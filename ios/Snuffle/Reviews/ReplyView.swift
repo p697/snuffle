@@ -1,17 +1,12 @@
 import SnuffleKit
 import SwiftUI
 
-/// Writing a public reply. "帮我起草" asks the model for a draft in the reviewer's language with a Chinese rendering
-/// (Pro; hidden while `Feature.replyDrafts` is off).
+/// Writing a public reply to a store review.
 struct ReplyView: View {
     var review: Review
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    /// This screen is itself a sheet, so it presents the paywall on top of itself.
-    @State private var paywall = false
     @State private var text = ""
-    @State private var draft: ReplyDraft?
-    @State private var drafting = false
     @State private var sending = false
     @State private var confirming = false
     @State private var error: String?
@@ -24,17 +19,6 @@ struct ReplyView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     original
                     editor
-                    if let translation = draft?.translation {
-                        VStack(alignment: .leading, spacing: 6) {
-                            SectionLabel(draft?.isSample == true ? String(localized: "中文对照 · 示例草稿") : String(localized: "中文对照"))
-                            Text(translation)
-                                .font(.system(size: 14))
-                                .foregroundStyle(Palette.ink2)
-                                .padding(14)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        }
-                    }
                     if let error {
                         Text(error).font(.system(size: 14)).foregroundStyle(Palette.bad)
                     }
@@ -61,7 +45,6 @@ struct ReplyView: View {
             } message: {
                 Text("发布后所有人都能在商店里看到。")
             }
-            .sheet(isPresented: $paywall) { PaywallView(reason: .drafts) }
         }
     }
 
@@ -88,11 +71,7 @@ struct ReplyView: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                SectionLabel(String(localized: "你的回复"))
-                Spacer()
-                if Feature.replyDrafts { draftButton }
-            }
+            SectionLabel(String(localized: "你的回复"))
             TextEditor(text: $text)
                 .font(.system(size: 15))
                 .scrollContentBackground(.hidden)
@@ -105,45 +84,6 @@ struct ReplyView: View {
                 .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(text.count > (review.platform == .appStore ? 5970 : 350) ? Palette.bad : Palette.ink2)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-    }
-
-    private var draftButton: some View {
-        Button {
-            Task { await makeDraft() }
-        } label: {
-            HStack(spacing: 6) {
-                if drafting { ProgressView().controlSize(.small) }
-                Text(drafting ? "起草中…" : "帮我起草")
-                if !model.pro.isPro && !model.settings.demoMode {
-                    Text(verbatim: "Pro").font(.system(size: 11, weight: .heavy)).padding(.horizontal, 6).padding(.vertical, 1).background(Palette.ink, in: Capsule()).foregroundStyle(Palette.paper)
-                }
-            }
-            .font(.system(size: 14, weight: .bold))
-            .frame(minHeight: 44)
-        }
-        .buttonStyle(.plain)
-        .disabled(drafting)
-        .accessibilityIdentifier("draftReply")
-    }
-
-    private func makeDraft() async {
-        guard model.pro.isPro || model.settings.demoMode else {
-            paywall = true
-            return
-        }
-        drafting = true
-        error = nil
-        defer { drafting = false }
-        do {
-            let result = try await model.draftReply(for: review)
-            draft = result
-            text = result.reply
-        } catch CloudError.proRequired(let message) {
-            // Already Pro here but refused by the server (e.g. shared on too many devices): say why, don't upsell.
-            if model.pro.isPro { error = message } else { paywall = true }
-        } catch {
-            self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 

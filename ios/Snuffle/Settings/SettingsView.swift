@@ -30,7 +30,6 @@ struct SettingsView: View {
                     Toggle("提示音", isOn: setting(\.sound))
                 }
                 .toggleStyle(InkToggleStyle())
-                if Feature.replyDrafts { drafts }
                 SectionLabel(String(localized: "示例数据")).padding(.top, 8)
                 demo
                 links.padding(.top, 20)
@@ -80,7 +79,7 @@ struct SettingsView: View {
                                 .padding(.vertical, 2)
                                 .background(accent, in: Capsule())
                         }
-                        Text(model.pro.isPro ? proPlan : (Feature.replyDrafts ? String(localized: "起草回复") + " · " : "") + String(localized: "不限项目 · 桌面和锁屏小组件 · 30 天历史"))
+                        Text(model.pro.isPro ? proPlan : String(localized: "不限项目 · 桌面和锁屏小组件 · 30 天历史"))
                             .font(.system(size: 13))
                             .foregroundStyle(Palette.stripMuted)
                     }
@@ -138,24 +137,6 @@ struct SettingsView: View {
         }
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-    }
-
-    private var drafts: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(String(localized: "起草回复")).padding(.top, 8)
-            VStack(alignment: .leading, spacing: 12) {
-                ChoiceBar(options: [(.warm, "亲切"), (.professional, "专业"), (.brief, "简短")], selection: setting(\.replyTone))
-                TextField("署名，例如：Mia，Lumen Notes 开发者", text: setting(\.replySignature))
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                Text("起草时会把评论内容发给 Snuffle 的服务器和模型供应商生成草稿，不会保存评论正文。发布前你都可以修改。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink2)
-            }
-            .padding(18)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        }
     }
 
     private var demo: some View {

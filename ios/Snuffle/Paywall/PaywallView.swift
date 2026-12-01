@@ -2,9 +2,8 @@ import SnuffleKit
 import StoreKit
 import SwiftUI
 
-/// Snuffle Pro. Refreshing stays free; Pro adds unlimited projects, 30-day history and widgets (and drafting
-/// replies when `Feature.replyDrafts` is on). A poster of the three in giant figures, the one that brought the
-/// person here first and inverted, over a panel with the plans.
+/// Snuffle Pro. Refreshing stays free; Pro adds unlimited projects, 30-day history and widgets. A poster of the
+/// three in giant figures, the one that brought the person here first and inverted, over a panel with the plans.
 struct PaywallView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -299,13 +298,12 @@ struct PaywallView: View {
 enum ProPerk: String, CaseIterable {
     case projects, history, widgets
 
-    /// Reply drafting is hidden (`Feature.replyDrafts`), so its paywall highlights no row for now.
     init?(_ reason: PaywallReason) {
         switch reason {
         case .projects: self = .projects
         case .history: self = .history
         case .widgets: self = .widgets
-        case .general, .drafts: return nil
+        case .general: return nil
         }
     }
 

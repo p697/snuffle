@@ -8,9 +8,7 @@
 	<array/>
 	<!-- Connected accounts and their data go straight to the services you connect, never to Snuffle.
 	     Anonymous usage analytics go to PostHog (ios/ANALYTICS.md): which features are used, how connects,
-	     refreshes and purchases end, error categories, a random install id and the country from the IP address.
-	     If Feature.replyDrafts is turned back on, the review text, install id and Pro receipt reach Snuffle's server
-	     (OtherUserContent, DeviceID, PurchaseHistory; unlinked, App Functionality) and must be declared here too. -->
+	     refreshes and purchases end, error categories, a random install id and the country from the IP address. -->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<dict>
