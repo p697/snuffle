@@ -31,7 +31,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.
-- `scripts/render-icon.swift` — draws the app icons from the design's geometry.
+- `scripts/render-icon.swift` — draws the icon (light, dark and tinted) and writes every copy: the app icons, the
+  site's favicon and touch icons, and the logo in the store screenshots.
 - `scripts/localization.py` — syncs, checks and fills the string catalogs (see "Localization").
 
 ## Build and test
