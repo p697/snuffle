@@ -71,6 +71,7 @@ struct SourceSlots: View {
 /// A project's sources as rows in its settings: what each connected one reads with a way to disconnect it, and the
 /// missing ones with a way to connect them.
 struct SourceRows: View {
+    @Environment(AppModel.self) private var model
     var project: Project
     var connect: (Platform) -> Void
     var disconnect: (Platform) -> Void
@@ -93,6 +94,9 @@ struct SourceRows: View {
                 Text(platform.displayName).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                 if let linked {
                     Text(verbatim: linked).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(1)
+                }
+                if let other = model.workspace.project(sharing: platform, with: project) {
+                    Text("\(other.name) 也连着它").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.warn).lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
