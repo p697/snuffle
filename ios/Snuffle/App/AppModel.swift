@@ -16,7 +16,8 @@ enum CardStage: Equatable {
 
 /// The cat behind the refresh button.
 struct CatState: Equatable {
-    enum Reaction: Equatable { case glee, cheer, blink, flat }
+    /// `look`: nothing changed anywhere; the cat looks left and right and has nothing to say.
+    enum Reaction: Equatable { case glee, cheer, blink, flat, look }
 
     var out = false
     var sniffing = false
@@ -47,9 +48,13 @@ final class AppModel {
     // MARK: Refresh choreography
 
     private(set) var isRefreshing = false
+    /// While a refresh runs, when the one before it finished: it is recorded before the cat's last reaction.
+    private(set) var refreshBefore: Date?
     private(set) var stages: [UUID: CardStage] = [:]
     /// What went up on each card in the latest refresh; shown as the highlighter and "+N" until it fades.
     private(set) var marks: [UUID: SnapshotChange] = [:]
+    /// Cards whose latest refresh read nothing new (`SnapshotChange.nothing`); they say 没变化 while the marks stay.
+    private(set) var unchanged: Set<UUID> = []
     private(set) var marksFading = false
     /// Sum of this refresh's changes across projects, for the 收入 tab.
     private(set) var refreshMark: SnapshotChange?
@@ -182,6 +187,7 @@ final class AppModel {
     func refresh(_ projects: [Project], trigger: Analytics.RefreshTrigger) async {
         guard !isRefreshing, !projects.isEmpty else { return }
         isRefreshing = true
+        refreshBefore = cache.lastRefresh
         defer { isRefreshing = false }
         let refreshStarted = ContinuousClock.now
 
@@ -206,6 +212,7 @@ final class AppModel {
         var total = SnapshotChange.none
         var anySale = false
         var failedProjects = 0
+        var quietProjects = 0
         for (index, (project, fetch)) in fetches.enumerated() {
             stages[project.id] = .loading
             let started = ContinuousClock.now
@@ -219,13 +226,22 @@ final class AppModel {
             let snapshot = cache.land(result, for: project)
             let layout = self.layout(project)
             // A sale is always celebrated and shown on the 收入 tab, wherever revenue is placed (or not).
-            let change = SnapshotChange(from: previous, to: snapshot, metrics: layout.metrics + MetricsInUse.board + Metric.sales)
+            let read = layout.metrics + MetricsInUse.board + Metric.sales
+            let change = SnapshotChange(from: previous, to: snapshot, metrics: read)
             stages[project.id] = .landed
 
-            let headline = layout.big[0]
-            let digits = headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count
-            playTicks(columns: digits)
-            try? await Task.sleep(for: Self.landDuration(columns: digits) + .milliseconds(60))
+            if SnapshotChange.nothing(from: previous, to: snapshot, metrics: read) {
+                // No digit rolls: one soft tap instead of a tick per column.
+                unchanged.insert(project.id)
+                quietProjects += 1
+                feedback.settle()
+                try? await Task.sleep(for: .milliseconds(350))
+            } else {
+                let headline = layout.big[0]
+                let digits = headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count
+                playTicks(columns: digits)
+                try? await Task.sleep(for: Self.landDuration(columns: digits) + .milliseconds(60))
+            }
 
             if change.isNews {
                 marks[project.id] = change
@@ -259,9 +275,10 @@ final class AppModel {
         let problem = SourceProblem(projects: projects, snapshot: snapshot(_:), muted: settings.mutedSources)
 
         cat.sniffing = false
-        let finale: CatState.Reaction = anySale ? .cheer : total.isUp ? .glee : problem != nil ? .flat : .blink
+        let nothingNew = quietProjects == projects.count
+        let finale: CatState.Reaction = anySale ? .cheer : total.isUp ? .glee : problem != nil ? .flat : nothingNew ? .look : .blink
         react(finale)
-        try? await Task.sleep(for: finale == .cheer ? .milliseconds(1250) : .milliseconds(900))
+        try? await Task.sleep(for: finale == .cheer ? .milliseconds(1250) : finale == .look ? .milliseconds(1600) : .milliseconds(900))
         cat = CatState()
         refreshProgress = 0
         // Once the cat is back in, so it never covers the note.
@@ -291,14 +308,24 @@ final class AppModel {
         cat.reactionToken += 1
         let token = cat.reactionToken
         Task {
-            try? await Task.sleep(for: reaction == .cheer ? .milliseconds(1200) : .milliseconds(560))
+            try? await Task.sleep(for: Self.reactionStay(reaction))
             if cat.reactionToken == token { cat.reaction = nil }
+        }
+    }
+
+    /// How long a reaction shows: a sale's two hops, a look left and right (`CatHead`), or one quick beat.
+    static func reactionStay(_ reaction: CatState.Reaction) -> Duration {
+        switch reaction {
+        case .cheer: .milliseconds(1200)
+        case .look: .milliseconds(1500)
+        default: .milliseconds(560)
         }
     }
 
     private func clearMarks() {
         fadeTask?.cancel()
         marks = [:]
+        unchanged = []
         refreshMark = nil
         marksFading = false
     }
@@ -312,6 +339,7 @@ final class AppModel {
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
             marks = [:]
+            unchanged = []
             refreshMark = nil
             marksFading = false
         }

@@ -8,7 +8,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   Store (search, ratings and reviews without a key), OAuth (PKCE),
   Keychain storage, the demo world and the refresh logic. Builds for macOS too, so its tests run with `swift test`.
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
-  digits that change roll up and the rise is marked); `Design/` holds the odometer, the cat and the refresh button;
+  digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
+  into the refresh's count while it runs); `Design/` holds the odometer, the cat and the refresh button;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
   numbers follow its counting (`MetricSettings`): read from its own PostHog dashboard when it has one (automatically
   when the project is added, `DashboardReading`), or Snuffle's own — any event, people, and the `Surface`s it

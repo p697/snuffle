@@ -15,6 +15,15 @@ struct PeekingCat: View {
         ZStack(alignment: .top) {
             CatHead(state: state, ready: ready)
                 .frame(width: width, height: height)
+                .overlay(alignment: .topTrailing) {
+                    // Nothing new: after a look to the left, a bubble with nothing in it.
+                    if state.reaction == .look {
+                        NothingBubble(width: buttonSize * 0.36)
+                            .offset(x: width * 0.34, y: -height * 0.08)
+                            .transition(.scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity))
+                    }
+                }
+                .animation(state.reaction == .look ? .spring(response: 0.3, dampingFraction: 0.6).delay(0.4) : .easeIn(duration: 0.15), value: state.reaction == .look)
                 .offset(y: -buttonSize * 0.07 + headLift)
                 .animation(.spring(response: 0.38, dampingFraction: state.ducking ? 1 : 0.62), value: state.out)
                 .animation(.easeOut(duration: 0.1), value: state.ducking)
@@ -27,6 +36,25 @@ struct PeekingCat: View {
     private var headLift: CGFloat {
         if state.ducking { return height * 0.16 }
         return state.out ? -height * 0.6 : 0
+    }
+}
+
+/// "…" in a speech bubble: the cat found nothing to report.
+private struct NothingBubble: View {
+    var width: CGFloat
+
+    var body: some View {
+        HStack(spacing: width * 0.1) {
+            ForEach(0..<3, id: \.self) { _ in
+                Circle().frame(width: width * 0.13, height: width * 0.13)
+            }
+        }
+        .foregroundStyle(Palette.paper)
+        .frame(width: width, height: width * 0.62)
+        .background(Palette.ink, in: Capsule())
+        .background(alignment: .bottomLeading) {
+            Circle().fill(Palette.ink).frame(width: width * 0.2, height: width * 0.2).offset(x: -width * 0.04, y: width * 0.08)
+        }
     }
 }
 
@@ -105,15 +133,21 @@ private struct CatHead: View {
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sniffStart = Date()
+    @State private var lookStart = Date()
 
     var body: some View {
-        TimelineView(.animation(paused: !(state.sniffing || ready) || reduceMotion)) { context in
+        TimelineView(.animation(paused: !(state.sniffing || ready || state.reaction == .look) || reduceMotion)) { context in
             let sniff = sniffPhase(at: context.date)
+            let look = lookSide(at: context.date)
             Canvas { canvas, size in
                 let scale = size.width / 120
                 canvas.scaleBy(x: scale, y: scale)
                 canvas.translateBy(x: 0, y: sniff.bob)
-                draw(&canvas, sniff: sniff, twitch: twitchAngle(at: context.date))
+                // The head tips towards where it looks, about the middle of its base.
+                canvas.translateBy(x: 60, y: 84)
+                canvas.rotate(by: .degrees(5 * look))
+                canvas.translateBy(x: -60, y: -84)
+                draw(&canvas, sniff: sniff, twitch: twitchAngle(at: context.date), look: look)
             }
         }
         .keyframeAnimator(initialValue: 0.0, trigger: hopTrigger) { content, lift in
@@ -128,6 +162,22 @@ private struct CatHead: View {
             }
         }
         .onChange(of: state.sniffing) { _, sniffing in if sniffing { sniffStart = .now } }
+        .onChange(of: state.reactionToken) { if state.reaction == .look { lookStart = .now } }
+    }
+
+    /// Where the eyes are during `look`, from -1 (left) to 1 (right): left, hold, right, hold, back, over 1.4 s.
+    private func lookSide(at date: Date) -> Double {
+        guard state.reaction == .look, !reduceMotion else { return 0 }
+        let t = date.timeIntervalSince(lookStart)
+        func ease(_ from: Double, _ to: Double, _ start: Double, _ length: Double) -> Double {
+            let x = min(1, max(0, (t - start) / length))
+            return from + (to - from) * x * x * (3 - 2 * x)
+        }
+        switch t {
+        case ..<0.55: return ease(0, -1, 0, 0.2)
+        case ..<1.15: return ease(-1, 1, 0.55, 0.25)
+        default: return ease(1, 0, 1.15, 0.25)
+        }
     }
 
     private var hopHeight: CGFloat { 9 }
@@ -165,7 +215,7 @@ private struct CatHead: View {
         }
     }
 
-    private func draw(_ canvas: inout GraphicsContext, sniff: Sniff, twitch: Double) {
+    private func draw(_ canvas: inout GraphicsContext, sniff: Sniff, twitch: Double, look: Double) {
         let cat = GraphicsContext.Shading.color(Palette.cat)
         let eye = GraphicsContext.Shading.color(accent)
         let flat = state.reaction == .flat
@@ -214,7 +264,7 @@ private struct CatHead: View {
                 let eyeRect = CGRect(x: x - 7.4, y: 45 - 8.4 * squint, width: 14.8, height: 16.8 * squint)
                 canvas.fill(Path(ellipseIn: eyeRect), with: eye)
                 if squint > 0.5 {
-                    let pupil = CGRect(x: x - 2.6, y: 45 - 6.2 + lookUp, width: 5.2, height: 12.4)
+                    let pupil = CGRect(x: x - 2.6 + 3.4 * look, y: 45 - 6.2 + lookUp, width: 5.2, height: 12.4)
                     canvas.fill(Path(ellipseIn: pupil), with: .color(Palette.onAccent))
                 }
             }
