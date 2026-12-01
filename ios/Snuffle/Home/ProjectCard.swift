@@ -93,6 +93,14 @@ struct ProjectCard: View {
             Text("正在刷新…")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Palette.ink)
+        } else if !isPreview, model.unchanged.contains(project.id) {
+            // Answers a refresh where nothing rolled; leaves with the marks.
+            Label("没变化", systemImage: "equal.circle")
+                .labelStyle(.titleAndIcon)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Palette.ink2)
+                .opacity(model.marksFading ? 0 : 1)
+                .transition(.opacity.combined(with: .offset(y: 4)))
         } else if let online = snapshot?.online {
             HStack(spacing: 6) {
                 Circle().fill(online > 0 ? Palette.up : Palette.faint).frame(width: 7, height: 7)

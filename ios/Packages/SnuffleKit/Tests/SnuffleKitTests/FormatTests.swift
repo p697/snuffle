@@ -30,6 +30,15 @@ struct FormatTests {
         #expect(Format.moment(yesterday, now: now).count > Format.clock(yesterday).count)
     }
 
+    @Test func agoCountsTheLastMinuteOnlyWhenAskedTo() {
+        let now = Date()
+        let justNow = Format.ago(now.addingTimeInterval(-12), now: now)
+        #expect(Format.ago(now.addingTimeInterval(-40), now: now) == justNow)
+        #expect(Format.ago(now.addingTimeInterval(-12), now: now, seconds: true).contains("12"))
+        #expect(Format.ago(now, now: now, seconds: true).contains("1"), "never \"now\": at least a second ago")
+        #expect(Format.ago(now.addingTimeInterval(-180), now: now, seconds: true) == Format.ago(now.addingTimeInterval(-180), now: now))
+    }
+
     @Test func ratesKeepTwoDecimalsLikePlayConsole() {
         #expect(Format.rate(0.0109, locale: Locale(identifier: "en_US")) == "1.09%")
         #expect(Format.rate(0.003, locale: Locale(identifier: "en_US")) == "0.30%")

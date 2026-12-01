@@ -83,6 +83,8 @@ final class SnuffleUITests: XCTestCase {
         refresh(app)
         refresh(app)
         XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 2 次"))
+        // The first refresh has nothing to compare with; the second read the same numbers.
+        XCTAssertTrue(app.buttons["card-Lumen Notes"].label.contains("没变化"))
     }
 
     func testTabsAndReply() {

@@ -270,4 +270,18 @@ public struct SnapshotChange: Hashable, Sendable {
     public mutating func add(_ other: SnapshotChange) {
         rises.merge(other.rises, uniquingKeysWith: +)
     }
+
+    /// Whether `new` read every one of `metrics` just as `old` held it, with no source failing: a refresh that found
+    /// nothing. Never after the first read or across midnight, when every number is new. People online come and go,
+    /// so they do not count.
+    public static func nothing(from old: ProjectSnapshot?, to new: ProjectSnapshot, metrics: some Sequence<Metric>) -> Bool {
+        guard let old, old.dayStart == new.dayStart, new.failures.isEmpty else { return false }
+        return Set(metrics).allSatisfy { metric in
+            switch (old[metric], new[metric]) {
+            case (nil, nil): true
+            case let (before?, after?): metric == .online || abs(after - before) <= 0.004
+            default: false
+            }
+        }
+    }
 }

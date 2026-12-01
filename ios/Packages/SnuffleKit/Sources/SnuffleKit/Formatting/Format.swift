@@ -71,14 +71,15 @@ public enum Format {
         return "\u{2066}" + text.replacingOccurrences(of: "\u{2066}", with: "").replacingOccurrences(of: "\u{2069}", with: "") + "\u{2069}"
     }
 
-    /// "刚刚", then "3 分钟前", "2 小时前", "昨天"… in the person's language.
-    public static func ago(_ date: Date, now: Date = .now) -> String {
-        if now.timeIntervalSince(date) < 60 { return String(localized: "刚刚", bundle: .module) }
+    /// "刚刚", then "3 分钟前", "2 小时前", "昨天"… in the person's language. With `seconds`, the last minute is
+    /// counted too: "12 秒前".
+    public static func ago(_ date: Date, now: Date = .now, seconds: Bool = false) -> String {
+        if !seconds, now.timeIntervalSince(date) < 60 { return String(localized: "刚刚", bundle: .module) }
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = latin()
         formatter.dateTimeStyle = .named
         formatter.unitsStyle = .full
-        return formatter.localizedString(for: min(date, now), relativeTo: now)
+        return formatter.localizedString(for: min(date, now.addingTimeInterval(-1)), relativeTo: now)
     }
 
     /// "20:05" or "8:05 PM", as the person's clock shows it.

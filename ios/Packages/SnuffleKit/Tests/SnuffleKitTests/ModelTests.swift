@@ -60,6 +60,19 @@ struct ModelTests {
         #expect(SnapshotChange(from: old, to: tomorrow, metrics: shown) == .none)
         #expect(SnapshotChange(from: nil, to: new, metrics: shown) == .none)
 
+        var online = old
+        online[.online] = 7
+        #expect(SnapshotChange.nothing(from: old, to: online, metrics: shown), "people online come and go")
+        #expect(!SnapshotChange.nothing(from: old, to: shrunk, metrics: shown), "a fall is a change too")
+        #expect(!SnapshotChange.nothing(from: old, to: withPrevious, metrics: shown), "a number that appears")
+        #expect(!SnapshotChange.nothing(from: nil, to: old, metrics: shown), "the first read")
+        var sameTomorrow = old
+        sameTomorrow.dayStart = tomorrow.dayStart
+        #expect(!SnapshotChange.nothing(from: old, to: sameTomorrow, metrics: shown), "a new day")
+        var failed = old
+        failed.failures = [SourceFailure(platform: .revenueCat, message: "x")]
+        #expect(!SnapshotChange.nothing(from: old, to: failed, metrics: shown), "a source that did not answer")
+
         var total = SnapshotChange.none
         total.add(change)
         total.add(SnapshotChange(rises: [.newUsers: 2]))

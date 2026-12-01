@@ -69,6 +69,7 @@ struct DemoTests {
         let quietBefore = world.snapshot(for: lumen)!
         world.advance(to: afternoon, calendar: calendar, random: &random)
         #expect(SnapshotChange(from: quietBefore, to: world.snapshot(for: lumen)!, metrics: lumen.card.metrics) == .none)
+        #expect(SnapshotChange.nothing(from: quietBefore, to: world.snapshot(for: lumen)!, metrics: lumen.card.metrics + MetricsInUse.board + Metric.sales))
 
         world.scenario = .sale
         let saleBefore = world.snapshot(for: lumen)!

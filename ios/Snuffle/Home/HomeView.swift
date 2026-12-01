@@ -5,6 +5,7 @@ import SwiftUI
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     @State private var adding = false
     @State private var editingCard: Project?
@@ -48,32 +49,38 @@ struct HomeView: View {
         }
     }
 
-    /// 总览, the way out of demo mode, then a short muted line with when the last refresh was. Where the title and
+    /// 总览, the way out of demo mode, then a short muted line with when the last refresh was. While a refresh runs
+    /// the title rolls over to its count ("第 12 次") and the line says when the one before it was. Where the title and
     /// the status do not fit on one line (long languages), the status sits under the title instead of shrinking away.
+    /// Each layout is sized for the widest the header gets, resting or refreshing, so it never switches mid-refresh.
     private var header: some View {
         HStack(spacing: 8) {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    title
-                    demo
-                    // Room for a long status, so the layout does not flip while the text changes during a refresh.
-                    Text(longStatus).font(.system(size: 13)).hidden().overlay(alignment: .leading) { status }
+                steady { phase in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        title(phase)
+                        demo
+                        status(phase)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        title
-                        demo
+                    steady { phase in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            title(phase)
+                            demo
+                        }
                     }
-                    status.padding(.leading, 2)
+                    steady { status($0) }.padding(.leading, 2)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    title
+                    steady { title($0) }
                     HStack(spacing: 8) {
                         demo
-                        status
+                        status(.live)
                     }
                 }
             }
+            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86), value: model.isRefreshing)
             Spacer(minLength: 0)
             // Demo projects are fixed; the way out is the 示例 button.
             if !model.settings.demoMode {
@@ -110,11 +117,43 @@ struct HomeView: View {
         .padding(.horizontal, 4)
     }
 
-    private var title: some View {
-        Text("总览")
-            .font(Typeface.title(40))
-            .foregroundStyle(Palette.ink)
-            .fixedSize()
+    /// The header as it rests and as it is during a refresh, at their widest, both hidden to size it; and as it is now.
+    private enum Phase { case resting, refreshing, live }
+
+    private func steady<Content: View>(@ViewBuilder _ content: (Phase) -> Content) -> some View {
+        ZStack(alignment: .leading) {
+            content(.resting).hidden().accessibilityHidden(true)
+            content(.refreshing).hidden().accessibilityHidden(true)
+            content(.live)
+        }
+    }
+
+    @ViewBuilder
+    private func title(_ phase: Phase) -> some View {
+        switch phase {
+        case .resting: HomeTitle.rest
+        case .refreshing: RefreshCount(count: model.refreshCountToday + 1)
+        case .live: HomeTitle()
+        }
+    }
+
+    @ViewBuilder
+    private func status(_ phase: Phase) -> some View {
+        switch phase {
+        case .resting: statusText(longStatus)
+        case .refreshing: statusText(String(localized: "上次 \(Format.ago(.now.addingTimeInterval(-50 * 60)))"))
+        case .live:
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                statusText(status(now: context.date)).accessibilityIdentifier("refreshStatus")
+            }
+        }
+    }
+
+    private func statusText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(Palette.ink2)
+            .lineLimit(1)
     }
 
     @ViewBuilder
@@ -125,15 +164,6 @@ struct HomeView: View {
         }
     }
 
-    private var status: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            Text(status(now: context.date)).accessibilityIdentifier("refreshStatus")
-        }
-        .font(.system(size: 13))
-        .foregroundStyle(Palette.ink2)
-        .lineLimit(1)
-    }
-
     /// The longest the status gets, with the failed sources it names.
     private var longStatus: String {
         let base = String(localized: "\(Format.ago(.now.addingTimeInterval(-50 * 60))) · 第 \(88) 次")
@@ -141,14 +171,87 @@ struct HomeView: View {
     }
 
     /// Empty before the first refresh: the button says what to do. Names the sources that failed, which stays after
-    /// their note is closed.
+    /// their note is closed. During a refresh, when the one before it was, to the second.
     private func status(now: Date) -> String {
-        if model.isRefreshing { return String(localized: "正在刷新…") }
+        if model.isRefreshing {
+            return model.refreshBefore.map { String(localized: "上次 \(Format.ago($0, now: now, seconds: true))") } ?? ""
+        }
         guard let last = model.lastRefresh else { return "" }
         let when = Format.ago(last, now: now)
         let count = model.refreshCountToday
         let base = count > 0 ? String(localized: "\(when) · 第 \(count) 次") : when
         return model.sourceProblem.map { base + " · " + $0.summary } ?? base
+    }
+}
+
+/// 总览, which rolls over to this refresh's count while it runs, the number rolling on from the one before, and back
+/// when the refresh is done.
+private struct HomeTitle: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = 1
+
+    static var rest: some View {
+        Text("总览")
+            .font(Typeface.title(40))
+            .foregroundStyle(Palette.ink)
+            .fixedSize()
+    }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if model.isRefreshing {
+                RefreshCount(count: shown).transition(slide)
+            } else {
+                Self.rest.transition(slide)
+            }
+        }
+        // A slot: the outgoing title leaves through the top as the incoming one comes up from below.
+        .clipped()
+        .onChange(of: model.isRefreshing) { _, refreshing in
+            guard refreshing else { return }
+            let next = model.refreshCountToday + 1
+            shown = max(1, next - 1)
+            guard shown != next else { return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(450))
+                shown = next
+            }
+        }
+    }
+
+    private var slide: AnyTransition { reduceMotion ? .opacity : .push(from: .bottom) }
+}
+
+/// "第 12 次" in the title's type, the number on odometer columns like the cards' numbers.
+private struct RefreshCount: View {
+    var count: Int
+
+    /// Marks where the number goes in the translated sentence; the number is drawn on its own.
+    private static let slot = "\u{2063}"
+    private static var gap: some View { Color.clear.frame(width: 10, height: 1) }
+
+    var body: some View {
+        let number = Format.number(count)
+        let parts = String(localized: "第 \(Self.slot) 次", comment: "The home title while a refresh runs: which refresh of the day this is.")
+            // Right-to-left languages get the number wrapped in direction isolates; the number has its own view.
+            .filter { !"\u{2066}\u{2067}\u{2068}\u{2069}".contains($0) }
+            .components(separatedBy: Self.slot)
+        let before = parts[0]
+        let after = parts.count > 1 ? parts[1] : ""
+        // Spaces beside the number become fixed gaps: right-to-left text drops a space at its end.
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(verbatim: before.trimmingCharacters(in: .whitespaces))
+            if before.last?.isWhitespace == true { Self.gap }
+            Odometer(text: number, size: 46)
+            if after.first?.isWhitespace == true { Self.gap }
+            Text(verbatim: after.trimmingCharacters(in: .whitespaces))
+        }
+        .font(Typeface.title(40))
+        .foregroundStyle(Palette.ink)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: parts.joined(separator: number)))
     }
 }
 

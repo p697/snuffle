@@ -29,6 +29,12 @@ final class Feedback {
         if soundOn { synth.play(frequency: 1050 + Double(column) * 90, duration: 0.04) }
     }
 
+    /// A card that read nothing new: one soft, low beat where the ticks would be.
+    func settle() {
+        if hapticsOn { light.impactOccurred(intensity: 0.5) }
+        if soundOn { synth.play(frequency: 620, duration: 0.05) }
+    }
+
     func sale() {
         if hapticsOn { notice.notificationOccurred(.success) }
         if soundOn {
