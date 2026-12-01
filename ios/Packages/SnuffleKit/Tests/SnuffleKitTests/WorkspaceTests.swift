@@ -50,6 +50,19 @@ struct WorkspaceTests {
         #expect(workspace.project(reading: .appStore, id: "337") == nil)
     }
 
+    /// One RevenueCat key reads one RevenueCat project; two products linked to it would show the same revenue twice.
+    @Test func projectsSharingASourceAreFound() {
+        let account = UUID()
+        let clawket = Project(name: "Clawket", tint: .ink, revenueCat: RevenueCatLink(accountId: account, projectId: "proj_c", projectName: "Clawket"))
+        var isaac = Project(name: "Isaac Codex", tint: .ink, revenueCat: RevenueCatLink(accountId: account, projectId: "proj_c", projectName: "Clawket"))
+        let workspace = Workspace(projects: [clawket, isaac])
+        #expect(workspace.project(sharing: .revenueCat, with: isaac)?.id == clawket.id)
+        #expect(workspace.project(sharing: .revenueCat, with: clawket)?.id == isaac.id)
+        #expect(workspace.project(sharing: .posthog, with: isaac) == nil, "not connected")
+        isaac.revenueCat?.projectId = "proj_i"
+        #expect(Workspace(projects: [clawket, isaac]).project(sharing: .revenueCat, with: isaac) == nil)
+    }
+
     @Test func aSecondProjectForTheSameProductMergesIntoTheFirst() {
         let account = UUID()
         let store = Project(name: "Isaac Codex", tint: .ocean, appStore: AppStoreLink(accountId: nil, appId: "1", appName: "Isaac Codex", bundleId: "a.isaac"), iconVersion: 2)

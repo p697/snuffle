@@ -124,9 +124,13 @@ struct MoneyView: View {
         }
     }
 
-    /// "来自 RevenueCat · 3 笔".
+    /// "来自 RevenueCat · 3 笔", or which other project reads the same source, so the total counts it twice.
     private func source(of project: Project) -> Text {
         let from = project.metrics.revenue == .revenueCat ? Text("来自 RevenueCat") : Text("来自 PostHog 付费事件")
+        let platform: Platform = project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
+        if let other = model.workspace.project(sharing: platform, with: project) {
+            return from + Text(verbatim: " · ") + Text("\(other.name) 也连着它").fontWeight(.semibold).foregroundStyle(Palette.warn)
+        }
         guard let count = model.snapshot(project.id)?[period.orders] else { return from }
         return from + Text(verbatim: " · ") + Text("\(Int(count)) 笔", comment: "Number of sales, after the revenue amount.")
     }
