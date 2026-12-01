@@ -1,108 +1,138 @@
-// Draws the app icon from the same 100-unit geometry as the design canvas: the cat peeking over the refresh button.
-// Usage: swift scripts/render-icon.swift <output directory>
+// Draws the icon: a black cat peeking over a lemon moon (the refresh button, grown past the edges), paws on the rim.
+// The light icon shows the whole cat; dark and tinted lose it in the night, leaving only its eyes and paws.
+// Usage: swift ios/scripts/render-icon.swift — rewrites the app icons, the site's icons and the store screenshots' logo.
 import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
 struct Style {
+    /// nil leaves the background transparent (tinted).
     var background: CGColor?
-    var cat: CGColor
-    var button: CGColor
-    var lip: CGColor
-    var ink: CGColor
+    /// nil hides the head, so only the eyes and paws show.
+    var head: CGColor?
+    var paws: CGColor
+    var moon: CGColor
     var eye: CGColor
+    var pupil: CGColor
 }
 
-func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
-    CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+func rgb(_ hex: UInt32) -> CGColor {
+    CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
 }
 
-func render(_ style: Style, size: Int, to url: URL) {
-    let space = CGColorSpace(name: CGColorSpace.sRGB)!
-    let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    // Work in the design's y-down, 100-unit space.
+// Geometry on a 1024 grid, y down. The head has its own 100-wide grid (ear tips at y 0); the rim crosses it at y 68.
+let moonCenter = CGPoint(x: 512, y: 940)
+let moonRadius: CGFloat = 470
+let headScale: CGFloat = 4.6
+let headOrigin = CGPoint(x: 512 - 50 * headScale, y: moonCenter.y - moonRadius - 68 * headScale)
+
+func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+
+func headPath() -> CGPath {
+    let p = CGMutablePath()
+    p.move(to: pt(-1, 170))
+    p.addLine(to: pt(-1, 84))
+    p.addCurve(to: pt(6.5, 47), control1: pt(-1, 70), control2: pt(3, 58))
+    p.addLine(to: pt(10.5, 6))
+    p.addQuadCurve(to: pt(17, 2.6), control: pt(11.8, -1.2))
+    p.addLine(to: pt(36, 20))
+    p.addQuadCurve(to: pt(64, 20), control: pt(50, 13.5))
+    p.addLine(to: pt(83, 2.6))
+    p.addQuadCurve(to: pt(89.5, 6), control: pt(88.2, -1.2))
+    p.addLine(to: pt(93.5, 47))
+    p.addCurve(to: pt(101, 84), control1: pt(97, 58), control2: pt(101, 70))
+    p.addLine(to: pt(101, 170))
+    p.closeSubpath()
+    return p
+}
+
+/// A paw on the head grid, centred on the rim: three round toes hang over the edge.
+func pawPath() -> CGPath {
+    let p = CGMutablePath()
+    p.move(to: pt(-12, -5))
+    p.addLine(to: pt(-12, 5.5))
+    p.addCurve(to: pt(-4, 8.4), control1: pt(-12, 10.6), control2: pt(-5.2, 11.8))
+    p.addCurve(to: pt(4, 8.4), control1: pt(-2.8, 12), control2: pt(2.8, 12))
+    p.addCurve(to: pt(12, 5.5), control1: pt(5.2, 11.8), control2: pt(12, 10.6))
+    p.addLine(to: pt(12, -5))
+    p.closeSubpath()
+    return p
+}
+
+func render(_ style: Style, size: Int) -> CGImage {
+    let alpha = style.background == nil ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast
+    let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: alpha.rawValue)!
     context.translateBy(x: 0, y: CGFloat(size))
-    context.scaleBy(x: CGFloat(size) / 100, y: -CGFloat(size) / 100)
-
+    context.scaleBy(x: CGFloat(size) / 1024, y: -CGFloat(size) / 1024)
     if let background = style.background {
         context.setFillColor(background)
-        context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        context.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
     }
 
-    // Head, drawn on its own 120 × 84 grid.
+    // Head and eyes, behind the moon.
     context.saveGState()
-    context.translateBy(x: 26.6, y: 6.1)
-    context.scaleBy(x: 0.39, y: 0.39)
-    let head = CGMutablePath()
-    head.move(to: CGPoint(x: 25, y: 38)); head.addLine(to: CGPoint(x: 27.5, y: 9.5))
-    head.addQuadCurve(to: CGPoint(x: 32.1, y: 7.5), control: CGPoint(x: 28.1, y: 4.9)); head.addLine(to: CGPoint(x: 52, y: 25)); head.closeSubpath()
-    head.move(to: CGPoint(x: 95, y: 38)); head.addLine(to: CGPoint(x: 92.5, y: 9.5))
-    head.addQuadCurve(to: CGPoint(x: 87.9, y: 7.5), control: CGPoint(x: 91.9, y: 4.9)); head.addLine(to: CGPoint(x: 68, y: 25)); head.closeSubpath()
-    head.move(to: CGPoint(x: 22, y: 88)); head.addLine(to: CGPoint(x: 22, y: 52))
-    head.addQuadCurve(to: CGPoint(x: 60, y: 22), control: CGPoint(x: 22, y: 24))
-    head.addQuadCurve(to: CGPoint(x: 98, y: 52), control: CGPoint(x: 98, y: 24))
-    head.addLine(to: CGPoint(x: 98, y: 88)); head.closeSubpath()
-    context.setFillColor(style.cat)
-    context.setStrokeColor(style.cat)
-    context.setLineWidth(4)
-    context.setLineJoin(.round)
-    context.addPath(head); context.fillPath()
-    context.addPath(head); context.strokePath()
-    context.setFillColor(style.eye)
-    context.fillEllipse(in: CGRect(x: 45 - 7.4, y: 45 - 8.4, width: 14.8, height: 16.8))
-    context.fillEllipse(in: CGRect(x: 75 - 7.4, y: 45 - 8.4, width: 14.8, height: 16.8))
-    context.setFillColor(style.ink)
-    context.fillEllipse(in: CGRect(x: 45 - 2.6, y: 45 - 6.2, width: 5.2, height: 12.4))
-    context.fillEllipse(in: CGRect(x: 75 - 2.6, y: 45 - 6.2, width: 5.2, height: 12.4))
+    context.translateBy(x: headOrigin.x, y: headOrigin.y)
+    context.scaleBy(x: headScale, y: headScale)
+    if let head = style.head {
+        context.setFillColor(head)
+        context.addPath(headPath())
+        context.fillPath()
+    }
+    for x in [31.0, 69.0] {
+        context.setFillColor(style.eye)
+        context.fillEllipse(in: CGRect(x: x - 10.37, y: 50 - 11.45, width: 20.74, height: 22.9))
+        context.setFillColor(style.pupil)
+        context.fillEllipse(in: CGRect(x: x - 3.35, y: 50 - 8.64, width: 6.7, height: 17.28))
+    }
     context.restoreGState()
 
-    // The button: a darker lip, then the face.
-    context.setFillColor(style.lip)
-    context.fillEllipse(in: CGRect(x: 20, y: 33, width: 60, height: 60))
-    context.setFillColor(style.button)
-    context.fillEllipse(in: CGRect(x: 20, y: 30, width: 60, height: 60))
+    let moon = CGRect(x: moonCenter.x - moonRadius, y: moonCenter.y - moonRadius, width: moonRadius * 2, height: moonRadius * 2)
+    context.setFillColor(style.moon)
+    context.fillEllipse(in: moon)
 
-    // The refresh arrow on the 24-unit grid.
+    // Paws sit on the rim, tilted a little toward its slope. Clipped just past the rim, so nothing shows above it
+    // where the head is hidden, while they still cover the rim's antialiased edge.
     context.saveGState()
-    context.translateBy(x: 33.2, y: 43.2)
-    context.scaleBy(x: 1.4, y: 1.4)
-    context.setStrokeColor(style.ink)
-    context.setLineWidth(2.6)
-    context.setLineCap(.round)
-    context.setLineJoin(.round)
-    context.addArc(center: CGPoint(x: 12, y: 12), radius: 8, startAngle: 0, endAngle: 7 * .pi / 4, clockwise: false)
-    context.strokePath()
-    context.move(to: CGPoint(x: 20, y: 4)); context.addLine(to: CGPoint(x: 20, y: 8)); context.addLine(to: CGPoint(x: 16, y: 8))
-    context.strokePath()
-    context.restoreGState()
-
-    // Paws on the rim, outlined in the background colour so they read apart from the face.
-    for (x, angle) in [(35.0, -14.0), (65.0, 14.0)] {
+    context.addEllipse(in: moon.insetBy(dx: -4, dy: -4))
+    context.clip()
+    context.setFillColor(style.paws)
+    for side in [-1.0, 1.0] {
+        let dx = side * 112.7
+        let y = moonCenter.y - (moonRadius * moonRadius - dx * dx).squareRoot()
         context.saveGState()
-        context.translateBy(x: x, y: 32.3)
-        context.rotate(by: angle * .pi / 180)
-        let paw = CGRect(x: -4.4, y: -3.1, width: 8.8, height: 6.2)
-        context.setFillColor(style.cat)
-        context.fillEllipse(in: paw)
-        if let outline = style.background {
-            context.setStrokeColor(outline)
-            context.setLineWidth(1.4)
-            context.strokeEllipse(in: paw)
-        }
+        context.translateBy(x: moonCenter.x + dx, y: y)
+        context.rotate(by: atan2(dx, moonCenter.y - y) * 0.6)
+        context.scaleBy(x: headScale, y: headScale)
+        context.addPath(pawPath())
+        context.fillPath()
         context.restoreGState()
     }
-
-    let image = context.makeImage()!
-    let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
-    CGImageDestinationAddImage(destination, image, nil)
-    CGImageDestinationFinalize(destination)
+    context.restoreGState()
+    return context.makeImage()!
 }
 
-let output = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
+func write(_ image: CGImage, to url: URL) {
+    let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, image, nil)
+    guard CGImageDestinationFinalize(destination) else { fatalError("could not write \(url.path)") }
+    print("wrote \(url.path)")
+}
+
+let ink = rgb(0x121210)
 let lemon = rgb(0xFFDD33)
-render(Style(background: rgb(0xF4F4F1), cat: rgb(0x121210), button: lemon, lip: rgb(0x121210, 0.16), ink: rgb(0x121210), eye: lemon), size: 1024, to: output.appending(path: "AppIcon.png"))
-render(Style(background: rgb(0x121210), cat: rgb(0x5A5A52), button: lemon, lip: rgb(0x000000, 0.55), ink: rgb(0x121210), eye: lemon), size: 1024, to: output.appending(path: "AppIcon-Dark.png"))
+let light = Style(background: rgb(0xF4F4F1), head: ink, paws: ink, moon: lemon, eye: lemon, pupil: ink)
+let dark = Style(background: ink, head: nil, paws: ink, moon: lemon, eye: lemon, pupil: ink)
 // Tinted icons are read as luminance on a dark backdrop: bright parts take the tint.
-render(Style(background: nil, cat: rgb(0x5C5C5C), button: rgb(0xFFFFFF), lip: rgb(0xFFFFFF, 0.25), ink: rgb(0x000000), eye: rgb(0xFFFFFF)), size: 1024, to: output.appending(path: "AppIcon-Tinted.png"))
-print("wrote icons to \(output.path)")
+let tinted = Style(background: nil, head: nil, paws: rgb(0x000000), moon: rgb(0xFFFFFF), eye: rgb(0xFFFFFF), pupil: rgb(0x000000))
+
+let repo = URL(fileURLWithPath: #filePath).standardizedFileURL
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+let appIcon = repo.appending(path: "ios/Snuffle/Assets.xcassets/AppIcon.appiconset")
+write(render(light, size: 1024), to: appIcon.appending(path: "AppIcon.png"))
+write(render(dark, size: 1024), to: appIcon.appending(path: "AppIcon-Dark.png"))
+write(render(tinted, size: 1024), to: appIcon.appending(path: "AppIcon-Tinted.png"))
+write(render(light, size: 1024), to: repo.appending(path: "marketing/app-store/logos/snuffle.png"))
+write(render(light, size: 180), to: repo.appending(path: "site/public/apple-touch-icon.png"))
+write(render(dark, size: 180), to: repo.appending(path: "site/public/icon-dark.png"))
+write(render(light, size: 64), to: repo.appending(path: "site/public/favicon.png"))
