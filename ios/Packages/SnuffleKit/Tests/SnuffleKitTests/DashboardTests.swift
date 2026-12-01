@@ -40,7 +40,8 @@ struct DashboardTests {
         let counting = try #require(DashboardReading.counting(DashboardReading.detail(appDashboard, ref: ref)))
         #expect(counting.activityEvent == "app_opened")
         // Conditions every people chart keeps to, one per part so each can be switched off.
-        #expect(counting.conditions == ["properties.client_app = 'demo_mobile'", "properties.app_environment = 'release'", "properties.app_platform IN ('ios','android')"])
+        // Written as a chart's own filters are, whether typed in SQL or in a chart's HogQL filter.
+        #expect(counting.conditions == ["properties['client_app'] = 'demo_mobile'", "properties['app_environment'] = 'release'", "properties['app_platform'] IN ('ios', 'android')"])
         #expect(counting.unit == .install, "its tables count distinct_id")
         #expect(counting.platformProperty == "app_platform")
         #expect(counting.since == "2026-09-01")
@@ -97,6 +98,34 @@ struct DashboardTests {
         #expect(DashboardReading.splitAnd("a = 'x AND y' AND (b = 1 AND c = 2) AND d IN ('p','q')") == ["a = 'x AND y'", "(b = 1 AND c = 2)", "d IN ('p','q')"])
         #expect(DashboardReading.splitAnd("ts BETWEEN 1 AND 2") == ["ts BETWEEN 1 AND 2"])
         #expect(DashboardReading.splitAnd("a = 1 and b = 2") == ["a = 1", "b = 2"])
+    }
+
+    @Test func onlyAPlatformBreakdownNamesThePlatform() throws {
+        func counting(_ breakdowns: String) throws -> DashboardReading.Counting {
+            try #require(DashboardReading.counting(DashboardReading.detail(json(#"""
+            {"tiles":[
+              {"insight":{"id":1,"name":"By source","query":{"kind":"InsightVizNode","source":{"kind":"TrendsQuery","series":[{"event":"$screen","math":"dau"}],"breakdownFilter":{"breakdown_type":"event","breakdown":"source"}}}}},
+              {"insight":{"id":2,"name":"By version","query":{"kind":"InsightVizNode","source":{"kind":"TrendsQuery","series":[{"event":"$screen","math":"dau"}],"breakdownFilter":{"breakdown_type":"event","breakdowns":[{"property":"app_version","type":"event"}]}}}}},
+              {"insight":{"id":3,"name":"By more","query":{"kind":"InsightVizNode","source":{"kind":"TrendsQuery","series":[{"event":"$screen","math":"dau"}],"breakdownFilter":{"breakdown_type":"event","breakdowns":\#(breakdowns)}}}}}
+            ]}
+            """#), ref: ref)))
+        }
+        #expect(try counting(#"[{"property":"source","type":"event"}]"#).platformProperty == nil, "versions and sources say nothing about the platform")
+        #expect(try counting(#"[{"property":"app_version","type":"event"},{"property":"$os","type":"event"}]"#).platformProperty == "$os")
+        #expect(try counting(#"[{"property":"client_platform","type":"event"}]"#).platformProperty == "client_platform")
+    }
+
+    @Test func aConditionTypedInSQLMatchesTheSameOnePickedInFilters() throws {
+        let detail = DashboardReading.detail(json(#"""
+        {"tiles":[
+          {"insight":{"id":1,"name":"Actives","query":{"kind":"DataVisualizationNode","source":{"kind":"HogQLQuery","query":"SELECT uniq(person_id) FROM events WHERE properties.client_app = 'demo' AND properties.app_variant IN ('production','beta') AND properties.tier IN ('pro')"}}}},
+          {"insight":{"id":2,"name":"Senders","query":{"kind":"InsightVizNode","source":{"kind":"TrendsQuery","series":[{"event":"message_sent","math":"dau"}],"properties":[{"key":"client_app","type":"event","value":["demo"],"operator":"exact"},{"key":"app_variant","type":"event","value":["production","beta"],"operator":"exact"},{"key":"tier","type":"event","value":"pro","operator":"exact"}]}}}}
+        ]}
+        """#), ref: ref)
+        let counting = try #require(DashboardReading.counting(detail))
+        #expect(counting.conditions == ["properties['client_app'] = 'demo'", "properties['app_variant'] IN ('production', 'beta')", "properties['tier'] = 'pro'"])
+        #expect(HogQLScan.canonical("properties.name IN ('a, b', 'c')") == "properties['name'] IN ('a, b', 'c')", "a comma inside quotes is not a separator")
+        #expect(HogQLScan.canonical("toString(properties.plan) ILIKE '%pro%'") == "toString(properties.plan) ILIKE '%pro%'", "anything else stays as written")
     }
 
     @Test func dashboardsWithoutPeopleChartsHaveNoCounting() {
