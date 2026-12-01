@@ -254,7 +254,7 @@ struct ModelTests {
     @Test func settingsKeepEarlierChoicesWhenNewOnesAreAdded() throws {
         let saved = #"{"demoMode":true,"theme":"dark","accent":"mint","haptics":false,"sound":true,"refreshOnOpen":false,"replyTone":"brief","replySignature":"— Liu"}"#
         let settings = try JSONDecoder().decode(AppSettings.self, from: Data(saved.utf8))
-        #expect(settings.theme == .dark && settings.accent == .mint && settings.replySignature == "— Liu")
+        #expect(settings.theme == .dark && settings.accent == .mint && !settings.haptics && settings.demoMode)
         #expect(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)) == settings)
     }
 

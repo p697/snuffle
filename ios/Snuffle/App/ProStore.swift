@@ -131,13 +131,4 @@ final class ProStore {
         await refreshTrialEligibility()
     }
 
-    /// The signed transaction the server checks before drafting a reply.
-    func entitlementProof() async -> String? {
-        for await result in Transaction.currentEntitlements {
-            if case .verified(let transaction) = result, Self.productIds.contains(transaction.productID) {
-                return result.jwsRepresentation
-            }
-        }
-        return nil
-    }
 }

@@ -43,8 +43,6 @@
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
-	<key>SnuffleAPIURL</key>
-	<string>$(SNUFFLE_API_URL)</string>
 	<key>SnuffleGoogleClientID</key>
 	<string>$(SNUFFLE_GOOGLE_CLIENT_ID)</string>
 	<key>SnufflePostHogHost</key>

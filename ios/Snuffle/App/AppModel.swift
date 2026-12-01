@@ -40,7 +40,6 @@ final class AppModel {
     let credentials: any CredentialStore
     let feedback = Feedback()
     let pro: ProStore
-    let cloud: CloudClient
 
     private var demo: DemoProvider?
     private var live: LiveProvider
@@ -80,10 +79,9 @@ final class AppModel {
     static let chargeDuration: TimeInterval = 600
     static let freeProjectLimit = 2
 
-    init(credentials: any CredentialStore, pro: ProStore, cloud: CloudClient) {
+    init(credentials: any CredentialStore, pro: ProStore) {
         self.credentials = credentials
         self.pro = pro
-        self.cloud = cloud
         let settings = SharedContainer.settings.load() ?? AppSettings()
         self.settings = settings
         workspace = SharedContainer.workspace.load() ?? Workspace()
@@ -406,15 +404,6 @@ final class AppModel {
             cache.snapshots[project.id]?[.reviewsToAnswer] = Double(list.filter(\.needsReply).count)
             saveCache()
         }
-    }
-
-    func draftReply(for review: Review) async throws -> ReplyDraft {
-        let appName = projects.first { $0.id == review.projectId }?.name ?? ""
-        if settings.demoMode {
-            try? await Task.sleep(for: .milliseconds(900))
-            return ReplyDraft.demo(for: review, appName: appName)
-        }
-        return try await cloud.draftReply(review: review, appName: appName, tone: settings.replyTone, signature: settings.replySignature, proof: await pro.entitlementProof())
     }
 
     // MARK: Workspace
