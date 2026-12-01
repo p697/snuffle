@@ -73,8 +73,8 @@ final class AppModel {
     /// How many connect flows are on screen, so an opened key file joins one instead of starting another.
     var openConnectFlows = 0
 
-    /// Mark stay time chosen with the user: five seconds after the last card lands.
-    static let markStay: Duration = .seconds(5)
+    /// Mark stay time chosen with the user: twelve seconds after the last card lands.
+    static let markStay: Duration = .seconds(12)
     /// Ten minutes after a refresh the cat starts flicking an ear: time to refresh again.
     static let chargeDuration: TimeInterval = 600
     static let freeProjectLimit = 2
