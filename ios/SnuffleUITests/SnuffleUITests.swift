@@ -101,8 +101,6 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         attach(app, name: "reviews")
         reply.tap()
-        // Drafting is hidden (Feature.replyDrafts), so the reply is written by hand.
-        XCTAssertFalse(app.buttons["draftReply"].exists)
         let field = app.textViews["replyText"]
         field.tap()
         field.typeText("Thanks for the review!")
@@ -414,7 +412,9 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '2.5.0 审核中'")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["connectSlot-googlePlay"].exists, "a store the project could be on")
         attach(app, name: "store-ferry")
-        app.buttons["storeScope-Quiet Atlas"].tap()
+        app.buttons["storeScope-all"].tap()
+        app.buttons["storeRow-Quiet Atlas"].tap()
+        XCTAssertTrue(app.buttons["storeScope-Quiet Atlas"].isHittable, "the picked project's chip scrolls into view")
         XCTAssertTrue(app.buttons["connectSlot-appStore"].waitForExistence(timeout: 5))
         attach(app, name: "store-atlas")
         app.buttons["storeScope-Lumen Notes"].tap()

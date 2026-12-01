@@ -128,6 +128,16 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
             .filter { !$0.isEmpty }
     }
 
+    /// What this project reads on `platform`, by the source's own id; nil when it is not connected.
+    public func linkId(_ platform: Platform) -> String? {
+        switch platform {
+        case .posthog: posthog.map { String($0.projectId) }
+        case .revenueCat: revenueCat?.projectId
+        case .appStore: appStore?.appId
+        case .googlePlay: googlePlay?.packageName
+        }
+    }
+
     /// Platforms this project reads from, in the order they are fetched.
     public var platforms: [Platform] {
         var list: [Platform] = []

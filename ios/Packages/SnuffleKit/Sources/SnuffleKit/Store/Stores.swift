@@ -33,23 +33,22 @@ public struct Workspace: Codable, Sendable, Equatable {
         return matches.count == 1 ? matches[0] : nil
     }
 
-    /// The saved project that already reads this PostHog project, App Store app or Google Play app.
+    /// The saved project that already reads this PostHog project, RevenueCat project, App Store app or Google Play app.
     public func project(reading platform: Platform, id: String) -> Project? {
-        projects.first { project in
-            switch platform {
-            case .posthog: project.posthog.map { String($0.projectId) } == id
-            case .revenueCat: project.revenueCat?.projectId == id
-            case .appStore: project.appStore?.appId == id
-            case .googlePlay: project.googlePlay?.packageName == id
-            }
-        }
+        projects.first { $0.linkId(platform) == id }
+    }
+
+    /// Another saved project reading the same source as `project` on `platform`, so its numbers count twice. Linking
+    /// prevents it; links from before that check stay until the person changes one.
+    public func project(sharing platform: Platform, with project: Project) -> Project? {
+        guard let id = project.linkId(platform) else { return nil }
+        return projects.first { $0.id != project.id && $0.linkId(platform) == id }
     }
 }
 
 public struct AppSettings: Codable, Sendable, Equatable {
     public enum Theme: String, Codable, CaseIterable, Sendable { case system, light, dark }
     public enum Accent: String, Codable, CaseIterable, Sendable { case lemon, mint, peach, lilac }
-    public enum ReplyTone: String, Codable, CaseIterable, Sendable { case warm, professional, brief }
 
     public var demoMode: Bool
     public var theme: Theme
@@ -58,8 +57,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var sound: Bool
     /// Off by default: a refresh is something the person does with the button. On, opening the app refreshes.
     public var refreshOnOpen: Bool
-    public var replyTone: ReplyTone
-    public var replySignature: String
     /// Sources the person asked not to be told about when they fail: the numbers read from them are still marked.
     public var mutedSources: Set<Platform>
 
@@ -70,8 +67,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         haptics: Bool = true,
         sound: Bool = false,
         refreshOnOpen: Bool = false,
-        replyTone: ReplyTone = .warm,
-        replySignature: String = "",
         mutedSources: Set<Platform> = []
     ) {
         self.demoMode = demoMode
@@ -80,13 +75,11 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.haptics = haptics
         self.sound = sound
         self.refreshOnOpen = refreshOnOpen
-        self.replyTone = replyTone
-        self.replySignature = replySignature
         self.mutedSources = mutedSources
     }
 
     enum CodingKeys: String, CodingKey {
-        case demoMode, theme, accent, haptics, sound, replyTone, replySignature, mutedSources
+        case demoMode, theme, accent, haptics, sound, mutedSources
         /// A new key: the setting used to be on by default and was saved either way, so the old `refreshOnOpen` cannot
         /// tell a choice from the old default. Every install starts from manual again.
         case refreshOnOpen = "autoRefreshOnOpen"
@@ -102,8 +95,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         haptics = try container.decodeIfPresent(Bool.self, forKey: .haptics) ?? standard.haptics
         sound = try container.decodeIfPresent(Bool.self, forKey: .sound) ?? standard.sound
         refreshOnOpen = try container.decodeIfPresent(Bool.self, forKey: .refreshOnOpen) ?? standard.refreshOnOpen
-        replyTone = (try? container.decodeIfPresent(ReplyTone.self, forKey: .replyTone)) ?? standard.replyTone
-        replySignature = try container.decodeIfPresent(String.self, forKey: .replySignature) ?? standard.replySignature
         mutedSources = Set((try container.decodeIfPresent([String].self, forKey: .mutedSources) ?? []).compactMap(Platform.init(rawValue:)))
     }
 
@@ -115,8 +106,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         try container.encode(haptics, forKey: .haptics)
         try container.encode(sound, forKey: .sound)
         try container.encode(refreshOnOpen, forKey: .refreshOnOpen)
-        try container.encode(replyTone, forKey: .replyTone)
-        try container.encode(replySignature, forKey: .replySignature)
         try container.encode(mutedSources.map(\.rawValue).sorted(), forKey: .mutedSources)
     }
 }

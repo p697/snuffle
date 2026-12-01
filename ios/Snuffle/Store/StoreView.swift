@@ -97,34 +97,53 @@ struct StoreView: View {
     // MARK: Projects
 
     private func projectPicker(_ storeProjects: [Project], focused: Project?) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                chip(nil, selected: focused == nil) {
-                    Text("全部项目")
-                }
-                .accessibilityIdentifier("storeScope-all")
-                ForEach(storeProjects) { project in
-                    let waiting = model.toAnswer(project.id)
-                    chip(project.id, selected: focused?.id == project.id) {
-                        ProjectBadge(project: project, size: 24)
-                        Text(verbatim: project.name).lineLimit(1)
-                        if waiting > 0 {
-                            Text(verbatim: Format.number(waiting))
-                                .font(.system(size: 12, weight: .heavy))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .frame(minWidth: 20, minHeight: 20)
-                                .background(Palette.bad, in: Capsule())
-                                .accessibilityLabel(Text("\(waiting) 条待回复"))
-                        }
-                    }
-                    .accessibilityIdentifier("storeScope-\(project.name)")
-                }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                chips(storeProjects, focused: focused)
             }
-            .padding(.horizontal, 16)
+            .scrollIndicators(.hidden)
+            .padding(.horizontal, -16)
+            // The picked chip may sit past the edge, as when a project is picked from 全部.
+            .onChange(of: focused?.id) { _, id in
+                withAnimation { proxy.scrollTo(id) }
+            }
         }
-        .scrollIndicators(.hidden)
-        .padding(.horizontal, -16)
+    }
+
+    private func chips(_ storeProjects: [Project], focused: Project?) -> some View {
+        HStack(spacing: 8) {
+            chip(nil, selected: focused == nil) {
+                Text("全部项目")
+            }
+            .accessibilityIdentifier("storeScope-all")
+            .id(UUID?.none)
+            ForEach(storeProjects) { project in
+                let waiting = model.toAnswer(project.id)
+                let selected = focused?.id == project.id
+                chip(project.id, selected: selected) {
+                    // A dark badge would vanish into the picked chip.
+                    ProjectBadge(project: project, size: 24)
+                        .overlay {
+                            if selected {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Palette.paper.opacity(0.5), lineWidth: 1)
+                            }
+                        }
+                    Text(verbatim: project.name).lineLimit(1)
+                    if waiting > 0 {
+                        Text(verbatim: Format.number(waiting))
+                            .font(.system(size: 12, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 20, minHeight: 20)
+                            .background(Palette.bad, in: Capsule())
+                            .accessibilityLabel(Text("\(waiting) 条待回复"))
+                    }
+                }
+                .accessibilityIdentifier("storeScope-\(project.name)")
+                .id(Optional(project.id))
+            }
+        }
+        .padding(.horizontal, 16)
     }
 
     private func chip(_ id: UUID?, selected: Bool, @ViewBuilder label: () -> some View) -> some View {

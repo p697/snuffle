@@ -468,7 +468,10 @@ struct RevenueCatConnectPage: View {
             CardGroup {
                 ForEach(Array(session.revenueCatProjects.enumerated()), id: \.element.id) { index, item in
                     if index > 0 { RowDivider() }
-                    ChoiceRow(title: item.name, detail: nil) { link(item) }
+                    // Two projects reading one RevenueCat project would count its revenue twice.
+                    let added = session.addedAs(.revenueCat, id: item.id, in: model.workspace)
+                    ChoiceRow(title: item.name, detail: nil, addedAs: added) { link(item) }
+                        .disabled(added != nil)
                 }
             }
             FinePrint(text: "RevenueCat 的每把密钥只能读它所在的项目。如果这不是你要的产品，到那个产品的 RevenueCat 项目里新建一把密钥。")

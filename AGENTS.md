@@ -1,8 +1,8 @@
 # Snuffle
 
 iPhone app (SwiftUI + widgets) that refreshes new users, revenue and store reviews across PostHog, RevenueCat,
-App Store Connect and Google Play; plus the Cloudflare Worker on snuffle.ai. Layout and commands: `README.md` and
-each folder's README. Product and architecture follow the code; fix docs you find stale.
+App Store Connect and Google Play; plus the static site on snuffle.ai. Layout and commands: `README.md` and each
+folder's README. Product and architecture follow the code; fix docs you find stale.
 
 ## Branches, worktrees and merging
 
@@ -34,13 +34,13 @@ each folder's README. Product and architecture follow the code; fix docs you fin
   always maps to a merged commit. Unmerged work is checked in its worktree (simulator or tests), not packaged,
   unless the owner asks to preview it.
 - TestFlight uploads, App Store submissions and anything public need the owner's explicit go-ahead each time.
-- snuffle.ai (server and site) deploys only through `.github/workflows/deploy.yml` on merge to main. Do not run
+- snuffle.ai deploys only through `.github/workflows/deploy.yml` on merge to main. Do not run
   `wrangler deploy` locally.
 
 ## Rules
 
 - The repository is public. Never commit secrets, account or key ids, personal emails, or data from other
-  companies' products. Secrets live in Worker secrets, GitHub secrets or the Keychain; never print them.
+  companies' products. Secrets live in GitHub secrets or the Keychain; never print them.
 - Code, comments, commits and docs are English. UI text is written in Simplified Chinese in the Swift code (the
   source language) and ships in 19 languages; English is the fallback for any other system language.
 - **Every feature ships localized.** A change that adds or edits user-facing text (screens, alerts, errors,
@@ -52,10 +52,11 @@ each folder's README. Product and architecture follow the code; fix docs you fin
   (`ios/Snuffle/App/Analytics.swift`). A feature change updates its events, `ios/ANALYTICS.md`,
   `PrivacyInfo.xcprivacy` and the privacy page together, and checks that the events really arrive.
   Never send names, ids, keys, numbers read from a source or review text.
-- AI reply drafting is built but hidden (`Feature.replyDrafts` in `ios/Snuffle/App/CloudClient.swift`), so the app
-  can ship in mainland China. Its comment lists everything to restore when turning it back on.
+- Snuffle has no backend: the app talks to each platform straight from the phone, and snuffle.ai only serves static
+  files. Anything that would send credentials, metrics or review text to a server of ours is a product decision for
+  the owner first; it ends the "no server" promise in the README, the App Store listing and the privacy page.
 - Test what the change touches:
-  - server or site: `cd server && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test`
+  - site: `cd site && pnpm install --frozen-lockfile && pnpm run check`
   - SnuffleKit: `cd ios/Packages/SnuffleKit && swift test`
   - app: `cd ios && xcodegen generate`, then `xcodebuild test -project Snuffle.xcodeproj -scheme Snuffle`
     on an iPhone simulator (Xcode 27).

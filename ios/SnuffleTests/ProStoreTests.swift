@@ -2,7 +2,7 @@ import StoreKitTest
 import XCTest
 @testable import Snuffle
 
-/// Buys Pro against the local StoreKit configuration and checks what the server will be shown.
+/// Buys Pro against the local StoreKit configuration.
 @MainActor
 final class ProStoreTests: XCTestCase {
     private var session: SKTestSession!
@@ -38,19 +38,6 @@ final class ProStoreTests: XCTestCase {
         XCTAssertEqual(outcome, .purchased)
         XCTAssertTrue(store.isPro)
         XCTAssertEqual(store.activeProductId, ProStore.yearly)
-
-        let maybeProof = await store.entitlementProof()
-        let proof = try XCTUnwrap(maybeProof)
-        let payload = try Self.payload(of: proof)
-        XCTAssertEqual(payload["bundleId"] as? String, "ai.snuffle.app")
-        XCTAssertEqual(payload["productId"] as? String, ProStore.yearly)
-        XCTAssertEqual(payload["environment"] as? String, "Xcode")
-        XCTAssertNotNil(payload["originalTransactionId"])
-        XCTAssertNotNil(payload["expiresDate"])
-        // Hand the signed transaction to the server's verifier when asked (see server/scripts/verify-jws.ts).
-        if let path = ProcessInfo.processInfo.environment["SNUFFLE_JWS_OUT"] {
-            try proof.write(toFile: path, atomically: true, encoding: .utf8)
-        }
 
         try session.expireSubscription(productIdentifier: ProStore.yearly)
         await Self.waitUntilNotPro(store)
@@ -89,12 +76,4 @@ final class ProStoreTests: XCTestCase {
         }
     }
 
-    private static func payload(of jws: String) throws -> [String: Any] {
-        let parts = jws.split(separator: ".")
-        XCTAssertEqual(parts.count, 3)
-        var text = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        while text.count % 4 != 0 { text += "=" }
-        let data = try XCTUnwrap(Data(base64Encoded: text))
-        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
 }
