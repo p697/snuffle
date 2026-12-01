@@ -101,8 +101,6 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         attach(app, name: "reviews")
         reply.tap()
-        // Drafting is hidden (Feature.replyDrafts), so the reply is written by hand.
-        XCTAssertFalse(app.buttons["draftReply"].exists)
         let field = app.textViews["replyText"]
         field.tap()
         field.typeText("Thanks for the review!")

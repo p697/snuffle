@@ -18,40 +18,37 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
-      server: ${{ steps.filter.outputs.server }}
+      site: ${{ steps.filter.outputs.site }}
       ios: ${{ steps.filter.outputs.ios }}
     steps:
       - uses: dorny/paths-filter@v3
         id: filter
         with:
           filters: |
-            server: ["server/**", "site/**", ".github/workflows/ci.yml"]
+            site: ["site/**", ".github/workflows/ci.yml"]
             ios: ["ios/**", ".github/workflows/ci.yml"]
 
-  server:
+  site:
     needs: changes
-    if: needs.changes.outputs.server == 'true'
+    if: needs.changes.outputs.site == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
       run:
-        working-directory: server
+        working-directory: site
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
-          package_json_file: server/package.json
+          package_json_file: site/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: server/pnpm-lock.yaml
+          cache-dependency-path: site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - name: Tests in the Workers runtime, with a local D1 and the real migration
-        run: pnpm test
-      - name: Bundle the Worker and the site
-        run: pnpm exec wrangler deploy --dry-run --outdir dist
+      - name: Bundle the site
+        run: pnpm run check
 
   # Same toolchain as development: Xcode 26.6's compiler crashes on this code (Swift frontend fatal error).
   kit:
@@ -95,7 +92,7 @@ jobs:
         run: python3 scripts/localization.py check --derived-data build/dd
 
   ci:
-    needs: [changes, server, kit, app]
+    needs: [changes, site, kit, app]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 1

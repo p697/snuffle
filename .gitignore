@@ -25,4 +25,4 @@ ios/Config/Local.xcconfig
 # Wrangler local state and secrets
 .wrangler/
 .dev.vars*
-server/dist/
+site/dist/

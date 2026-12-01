@@ -11,8 +11,7 @@ struct SnuffleApp: App {
         let group = prefix.map { $0 + SharedContainer.keychainGroupSuffix }
         _model = State(initialValue: AppModel(
             credentials: KeychainCredentialStore(accessGroup: group),
-            pro: ProStore(),
-            cloud: CloudClient()
+            pro: ProStore()
         ))
     }
 
