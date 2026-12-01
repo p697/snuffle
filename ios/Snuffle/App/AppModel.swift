@@ -266,6 +266,7 @@ final class AppModel {
         cache.recordRefresh(at: Date())
         saveCache()
         followDashboards(projects)
+        rereadFollowedDashboards()
         Analytics.refreshCompleted(
             trigger: trigger, projects: projects.count, failedProjects: failedProjects,
             wentUp: total.isUp, sale: anySale, duration: ContinuousClock.now - refreshStarted
@@ -525,11 +526,53 @@ final class AppModel {
                 workspace.projects[index] = current
                 SharedContainer.workspace.save(workspace)
                 guard follow != nil else { continue }
-                boards[current.id] = nil
-                while isRefreshing { try? await Task.sleep(for: .milliseconds(300)) }
-                await refresh([current], trigger: .project)
+                await refreshRecounted(current)
             }
         }
+    }
+
+    /// Bumped when `DashboardReading.counting` reads dashboards differently, so projects that follow one read it
+    /// again. 2: only a platform-like breakdown names the platform (a version or source breakdown put everyone under
+    /// "unknown"), and conditions typed in SQL match the same ones picked in a chart's filters.
+    /// Remove this and `rereadFollowedDashboards` after 2027-03-01, once every install has read its dashboards again.
+    private static let dashboardReader = 2
+    @ObservationIgnored private var rereadingDashboards = false
+
+    /// Reads the counting of every project that follows a dashboard once more with the current reader. Runs once per
+    /// install; when a dashboard cannot be read, the next refresh tries again.
+    private func rereadFollowedDashboards() {
+        let key = "dashboardReader"
+        guard !settings.demoMode, !rereadingDashboards, UserDefaults.standard.integer(forKey: key) < Self.dashboardReader else { return }
+        let following = workspace.projects.filter { $0.posthog != nil && $0.metrics.dashboard != nil }
+        rereadingDashboards = true
+        let provider = self.provider
+        Task {
+            defer { rereadingDashboards = false }
+            var unread = false
+            for project in following {
+                guard let ref = project.metrics.dashboard, let detail = try? await provider.dashboard(ref, for: project) else {
+                    unread = true
+                    continue
+                }
+                // Only a counting still following that dashboard is replaced: the person may have changed it meanwhile.
+                guard let index = workspace.projects.firstIndex(where: { $0.id == project.id }), workspace.projects[index].metrics.dashboard == ref,
+                      let counting = DashboardReading.counting(detail) else { continue }
+                var current = workspace.projects[index]
+                current.metrics = counting.applied(to: current.metrics, timeZone: current.zone)
+                guard current.metrics != workspace.projects[index].metrics else { continue }
+                workspace.projects[index] = current
+                SharedContainer.workspace.save(workspace)
+                await refreshRecounted(current)
+            }
+            if !unread { UserDefaults.standard.set(Self.dashboardReader, forKey: key) }
+        }
+    }
+
+    /// Reads a project again after its counting changed in the background, once no other refresh is running.
+    private func refreshRecounted(_ project: Project) async {
+        boards[project.id] = nil
+        while isRefreshing { try? await Task.sleep(for: .milliseconds(300)) }
+        await refresh([project], trigger: .project)
     }
 
     /// Boards read while the app is open, by project and range, so going back to a project shows it at once.
