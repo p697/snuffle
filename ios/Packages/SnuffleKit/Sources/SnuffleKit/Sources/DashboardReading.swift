@@ -169,14 +169,23 @@ public enum DashboardReading {
         }
     }
 
+    /// The platform a people chart is broken down by. Only a property named like a platform counts: dashboards break
+    /// people down by plenty else (version, screen, source), and none of those says which platform someone uses.
     static func breakdownProperty(_ query: JSONValue) -> String? {
         let filter = query["breakdownFilter"]
-        if case .array(let breakdowns)? = filter?["breakdowns"],
-           let first = breakdowns.first(where: { $0["type"]?.string == "event" }) {
-            return first["property"]?.string
+        let names: [String] = if case .array(let breakdowns)? = filter?["breakdowns"] {
+            breakdowns.filter { $0["type"]?.string == "event" }.compactMap { $0["property"]?.string }
+        } else if filter?["breakdown_type"]?.string == "event" {
+            [filter?["breakdown"]?.string].compactMap { $0 }
+        } else {
+            []
         }
-        if filter?["breakdown_type"]?.string == "event" { return filter?["breakdown"]?.string }
-        return nil
+        return names.first(where: isPlatformProperty)
+    }
+
+    /// `$os`, or a property with "platform" in its name (`app_platform`, `client_platform`).
+    static func isPlatformProperty(_ name: String) -> Bool {
+        name == "$os" || name.lowercased().contains("platform")
     }
 
     // MARK: Property filters
@@ -188,7 +197,7 @@ public enum DashboardReading {
         guard let properties else { return [] }
         var found: [String] = []
         func add(_ condition: String) {
-            for part in splitAnd(condition) where !found.contains(part) { found.append(part) }
+            for part in splitAnd(condition).map(HogQLScan.canonical) where !found.contains(part) { found.append(part) }
         }
         func walk(_ node: JSONValue) {
             switch node {
@@ -322,16 +331,66 @@ struct HogQLScan {
         countsPeople = countsInstalls || countsPersons
         guard countsPeople else { return nil }
         events = Self.matches(#"event\s*=\s*'([^']+)'"#, in: flat)
-        conditions = Self.matches(#"(properties\.[A-Za-z_$][\w$]*\s*(?:=|!=|NOT IN|IN)\s*(?:'[^']*'|\([^)]*\)|-?\d+(?:\.\d+)?))"#, in: flat)
+        conditions = Self.groups(Self.simpleCondition, in: flat)
+            .map(Self.canonical(parts:))
             .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         platformProperty = Self.matches(#"properties\.([A-Za-z_$]*platform[\w$]*)"#, in: flat).first
         since = Self.matches(#"timestamp\s*>=\s*toDateTime\('(\d{4}-\d{2}-\d{2})"#, in: flat).min()
     }
 
+    /// `properties.name` compared with a literal or a list of them: the name, the operator and the value.
+    static let simpleCondition = #"properties\.([A-Za-z_$][\w$]*)\s*(=|!=|NOT\s+IN|IN)\s*('[^']*'|\([^)]*\)|-?\d+(?:\.\d+)?)"#
+
+    /// A simple condition written the way filters from a chart's settings are (`DashboardReading.condition`), so the
+    /// same condition typed in SQL and picked in a chart's filters counts as one when the dashboard's shared conditions
+    /// are found. Anything else is kept as written.
+    static func canonical(_ condition: String) -> String {
+        groups("^\\s*\(simpleCondition)\\s*$", in: condition).first.map(canonical(parts:)) ?? condition
+    }
+
+    static func canonical(parts: [String]) -> String {
+        var op = parts[1].uppercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        var value = parts[2]
+        if value.hasPrefix("(") {
+            let items = listItems(String(value.dropFirst().dropLast()))
+            if items.count == 1, op == "IN" {
+                op = "="
+                value = items[0]
+            } else {
+                value = "(" + items.joined(separator: ", ") + ")"
+            }
+        }
+        return "\(PostHogQueries.property(parts[0])) \(op) \(value)"
+    }
+
+    /// The items of a SQL list, split at commas outside quotes.
+    static func listItems(_ list: String) -> [String] {
+        var items: [String] = []
+        var current = ""
+        var quoted = false
+        for character in list {
+            if character == "'" { quoted.toggle() }
+            if character == ",", !quoted {
+                items.append(current)
+                current = ""
+            } else {
+                current.append(character)
+            }
+        }
+        items.append(current)
+        return items.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
     static func matches(_ pattern: String, in text: String) -> [String] {
+        groups(pattern, in: text).map { $0[0] }
+    }
+
+    /// Every match's capture groups, in order.
+    static func groups(_ pattern: String, in text: String) -> [[String]] {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
-            Range(match.range(at: 1), in: text).map { String(text[$0]) }
+            let found = (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
+            return found.count == match.numberOfRanges - 1 ? found : nil
         }
     }
 }
