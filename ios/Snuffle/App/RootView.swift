@@ -2,7 +2,8 @@ import SnuffleKit
 import SwiftUI
 
 enum Tab: String, Hashable {
-    case today, money, reviews, projects
+    // The 商店 tab keeps its old name in analytics and launch arguments.
+    case today, money, store = "reviews", projects
 }
 
 /// Four tabs and the big refresh button between them. Tabs stay alive when hidden so their scroll position and
@@ -85,7 +86,7 @@ struct RootView: View {
             ZStack {
                 page(.today) { HomeView() }
                 page(.money) { MoneyView() }
-                page(.reviews) { ReviewsView() }
+                page(.store) { StoreView() }
                 page(.projects) { ProjectsView() }
             }
             .environment(\.tabBarClearance, barHeight)
@@ -117,7 +118,7 @@ private struct TabBar: View {
             item(.today, String(localized: "总览"), "waveform.path.ecg")
             item(.money, String(localized: "收入"), "dollarsign.circle")
             Color.clear.frame(width: 104, height: 46)
-            item(.reviews, String(localized: "评论"), "text.bubble", dot: (model.total(.reviewsToAnswer) ?? 0) > 0 ? Palette.bad : nil)
+            item(.store, String(localized: "商店"), "storefront", dot: (model.total(.reviewsToAnswer) ?? 0) > 0 ? Palette.bad : nil)
             // Stays until the source is signed in to again, after the note about it is closed.
             item(.projects, String(localized: "项目"), "square.grid.2x2", dot: model.sourceProblem?.kind == .signIn ? Palette.warn : nil)
                 .accessibilityValue(model.sourceProblem?.kind == .signIn ? Text("要重新登录") : Text(verbatim: ""))

@@ -23,7 +23,23 @@ struct LiveSmokeTests {
             let territories = Set(reviews.compactMap(\.territory)).count
             print("[live]   \(app.name): \(reviews.count) reviews, \(unanswered) to answer, \(territories) territories")
             #expect(reviews.allSatisfy { (1...5).contains($0.rating) })
+            let release = try await client.release(appId: app.id)
+            print("[live]   \(app.name): newest version \(release?.version ?? "none") \(release.map { "\($0.state)" } ?? "")")
         }
+    }
+
+    /// The public store pages, no account needed: `SNUFFLE_LIVE_STORE_PAGES=<App Store id>,<storefront>,<package>`,
+    /// for example `6759597015,us,com.p697.clawket`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SNUFFLE_LIVE_STORE_PAGES"] != nil))
+    func storePages() async throws {
+        let parts = env["SNUFFLE_LIVE_STORE_PAGES"]!.split(separator: ",").map(String.init)
+        let pages = StorePageClient()
+        let stars = try await pages.appStoreStars(appId: parts[0], country: parts[1])
+        print("[live] App Store \(parts[1]) stars, one first: \(stars.map { "\($0)" } ?? "none")")
+        #expect(stars?.count == 5)
+        let play = try await pages.googlePlay(packageName: parts[2])
+        print("[live] Google Play: rating \(play?.rating.map { "\($0)" } ?? "none") from \(play?.ratingCount ?? 0), installs \(play?.installs ?? "none"), updated \(play?.updated.map { "\($0)" } ?? "none")")
+        #expect(play?.installs != nil && play?.updated != nil)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SNUFFLE_LIVE_POSTHOG_KEY"] != nil))

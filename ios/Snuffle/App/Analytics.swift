@@ -288,7 +288,7 @@ extension Tab {
         switch self {
         case .today: "today"
         case .money: "money"
-        case .reviews: "reviews"
+        case .store: "reviews"
         case .projects: "projects"
         }
     }

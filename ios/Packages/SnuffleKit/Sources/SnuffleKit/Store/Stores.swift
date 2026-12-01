@@ -136,16 +136,46 @@ public enum MetricsInUse {
 public struct RefreshCache: Codable, Sendable, Equatable {
     public var snapshots: [UUID: ProjectSnapshot]
     public var reviews: [UUID: [Review]]
+    /// What each project's stores show besides reviews (`StoreListing`).
+    public var listings: [UUID: StoreListings]
     public var refreshDay: Date?
     public var refreshCountToday: Int
     public var lastRefresh: Date?
 
-    public init(snapshots: [UUID: ProjectSnapshot] = [:], reviews: [UUID: [Review]] = [:], refreshDay: Date? = nil, refreshCountToday: Int = 0, lastRefresh: Date? = nil) {
+    public init(snapshots: [UUID: ProjectSnapshot] = [:], reviews: [UUID: [Review]] = [:], listings: [UUID: StoreListings] = [:], refreshDay: Date? = nil, refreshCountToday: Int = 0, lastRefresh: Date? = nil) {
         self.snapshots = snapshots
         self.reviews = reviews
+        self.listings = listings
         self.refreshDay = refreshDay
         self.refreshCountToday = refreshCountToday
         self.lastRefresh = lastRefresh
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh
+    }
+
+    /// Caches saved before listings were kept have none.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        snapshots = try container.decode([UUID: ProjectSnapshot].self, forKey: .snapshots)
+        reviews = try container.decode([UUID: [Review]].self, forKey: .reviews)
+        listings = (try? container.decodeIfPresent([UUID: StoreListings].self, forKey: .listings)) ?? [:]
+        refreshDay = try container.decodeIfPresent(Date.self, forKey: .refreshDay)
+        refreshCountToday = try container.decode(Int.self, forKey: .refreshCountToday)
+        lastRefresh = try container.decodeIfPresent(Date.self, forKey: .lastRefresh)
+    }
+
+    /// Keeps the listings read for `project`, dropping those of stores it no longer connects, and returns how many new
+    /// ratings each store has since the last read.
+    @discardableResult
+    public mutating func land(_ read: StoreListings, for project: Project) -> [Platform: Int] {
+        var kept = read
+        if project.appStore == nil { kept.appStore = nil }
+        if project.googlePlay == nil { kept.googlePlay = nil }
+        let added = kept.newRatings(since: listings[project.id])
+        listings[project.id] = kept == StoreListings() ? nil : kept
+        return added
     }
 
     /// Keeps what a refresh of `project` read, and returns its snapshot as kept: gaps are filled from the last one
@@ -191,9 +221,10 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         return readAt
     }
 
-    /// Drops a project's reviews from one store, when the project is linked to another app there.
-    public mutating func forgetReviews(from platform: Platform, of projectId: UUID) {
+    /// Drops what was read from one store of a project, when the project is linked to another app there.
+    public mutating func forgetStore(_ platform: Platform, of projectId: UUID) {
         reviews[projectId]?.removeAll { $0.platform == platform }
+        listings[projectId]?[platform] = nil
     }
 
     /// Counts a finished refresh, starting the count over on a new local day.

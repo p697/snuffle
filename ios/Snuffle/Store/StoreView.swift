@@ -1,0 +1,225 @@
+import SnuffleKit
+import SwiftUI
+
+/// 商店: what each project's stores show, ratings first, then its reviews, unanswered first. With more than one project
+/// a row of projects picks one; 全部 lists every project's ratings side by side and mixes their reviews.
+struct StoreView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(RootSheets.self) private var sheets
+    @Environment(\.accent) private var accent
+    /// The project picked above; nil is 全部.
+    @State private var picked: UUID?
+    @State private var filter = Filter.toAnswer
+    /// Only reviews with this many stars, picked from a rating's bars.
+    @State private var stars: Int?
+    @State private var replying: Review?
+    @State private var regions: RegionsRequest?
+
+    enum Filter: Hashable { case toAnswer, all }
+
+    /// Projects with a store, in the person's order.
+    private var storeProjects: [Project] { model.projects.filter(\.hasStore) }
+
+    /// The one project shown on its own: the one picked, or the only one with a store.
+    private var focused: Project? {
+        let list = storeProjects
+        return list.first { $0.id == picked } ?? (list.count == 1 ? list[0] : nil)
+    }
+
+    var body: some View {
+        // Worked out once per update: the lists below are read several times.
+        let storeProjects = storeProjects
+        let focused = focused
+        let scope = focused.map { [$0] } ?? storeProjects
+        // Whether a store in scope says which reviews wait for a reply; without one there is nothing to filter by.
+        let answers = scope.contains(where: \.answersReviews)
+        let scoped = model.reviews(of: scope)
+        let toAnswer = scope.reduce(0) { $0 + model.toAnswer($1.id) }
+        let reviews = scoped.filter { review in
+            (filter == .all || !answers || review.needsReply) && (stars == nil || review.rating == stars)
+        }
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    ScreenTitle(title: String(localized: "商店"), subtitle: answers ? String(localized: "\(toAnswer) 条待回复") : nil)
+                    if storeProjects.isEmpty {
+                        noStore
+                    } else {
+                        if storeProjects.count > 1 { projectPicker(storeProjects, focused: focused) }
+                        if let focused {
+                            ListingPair(project: focused, stars: $stars) { regions = RegionsRequest(project: focused) }
+                            StoreTiles(project: focused)
+                        } else {
+                            StoreOverview(projects: storeProjects) { pick($0.id) }
+                        }
+                        reviewControls(answers: answers, toAnswer: toAnswer)
+                        if reviews.isEmpty { empty(answers: answers) }
+                        ForEach(reviews) { review in
+                            let project = model.projects.first { $0.id == review.projectId }
+                            ReviewCard(review: review, project: project, showsProject: focused == nil) {
+                                if review.canReply {
+                                    replying = review
+                                } else if let project, !model.settings.demoMode {
+                                    sheets.openSignIn(to: .appStore, of: project)
+                                }
+                            }
+                        }
+                        if let focused, offersKey(for: focused) { keyRow(focused) }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+            .clearsTabBar()
+            .background(Palette.paper)
+            .toolbar(.hidden, for: .navigationBar)
+            .refreshable { await model.refreshAll() }
+            .task { await model.loadMissingListings() }
+            .onChange(of: storeProjects.map(\.id)) { _, ids in
+                if let picked, !ids.contains(picked) { pick(nil) }
+            }
+            .sheet(item: $replying) { review in
+                ReplyView(review: review)
+            }
+            .sheet(item: $regions) { request in
+                RegionsSheet(project: request.project)
+            }
+        }
+    }
+
+    private func pick(_ id: UUID?) {
+        picked = id
+        stars = nil
+    }
+
+    // MARK: Projects
+
+    private func projectPicker(_ storeProjects: [Project], focused: Project?) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                chip(nil, selected: focused == nil) {
+                    Text("全部项目")
+                }
+                .accessibilityIdentifier("storeScope-all")
+                ForEach(storeProjects) { project in
+                    let waiting = model.toAnswer(project.id)
+                    chip(project.id, selected: focused?.id == project.id) {
+                        ProjectBadge(project: project, size: 24)
+                        Text(verbatim: project.name).lineLimit(1)
+                        if waiting > 0 {
+                            Text(verbatim: Format.number(waiting))
+                                .font(.system(size: 12, weight: .heavy))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .frame(minWidth: 20, minHeight: 20)
+                                .background(Palette.bad, in: Capsule())
+                                .accessibilityLabel(Text("\(waiting) 条待回复"))
+                        }
+                    }
+                    .accessibilityIdentifier("storeScope-\(project.name)")
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .scrollIndicators(.hidden)
+        .padding(.horizontal, -16)
+    }
+
+    private func chip(_ id: UUID?, selected: Bool, @ViewBuilder label: () -> some View) -> some View {
+        Button { pick(id) } label: {
+            HStack(spacing: 6) { label() }
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(selected ? Palette.paper : Palette.ink)
+                .padding(.leading, id == nil ? 14 : 8)
+                .padding(.trailing, 12)
+                .frame(minHeight: 44)
+                .background(selected ? Palette.ink : Palette.card, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    // MARK: Reviews
+
+    @ViewBuilder
+    private func reviewControls(answers: Bool, toAnswer: Int) -> some View {
+        if answers || stars != nil {
+            HStack(spacing: 8) {
+                if answers {
+                    ChoiceBar(options: [(Filter.toAnswer, "待回复 \(toAnswer)"), (Filter.all, "全部")], selection: $filter)
+                }
+                if let stars {
+                    Button { self.stars = nil } label: {
+                        HStack(spacing: 6) {
+                            Text("\(stars) 星")
+                            Image(systemName: "xmark").font(.system(size: 11, weight: .heavy))
+                        }
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(Palette.onAccent)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .background(accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Text("显示所有星级"))
+                    .accessibilityIdentifier("storeStarsFilter")
+                    if !answers { Spacer(minLength: 0) }
+                }
+            }
+        }
+    }
+
+    /// A project reading the App Store without a key beside Google Play: its App Store reviews are left out of 待回复,
+    /// so one row offers the key that would bring them in.
+    private func offersKey(for project: Project) -> Bool {
+        project.appStore?.hasKey == false && project.answersReviews && filter == .toAnswer && stars == nil && !model.settings.demoMode
+    }
+
+    private func keyRow(_ project: Project) -> some View {
+        Button { sheets.openSignIn(to: .appStore, of: project) } label: {
+            HStack(spacing: 10) {
+                PlatformLogo(platform: .appStore, size: 24)
+                Text("App Store 评论也在这里回复")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 52)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("storeKeyOffer")
+    }
+
+    private var noStore: some View {
+        VStack(spacing: 8) {
+            Text("还没有连接商店").font(.system(size: 17, weight: .bold))
+            Text("在项目里连接 App Store Connect 或 Google Play，评论会汇总到这里，可以直接回复。")
+                .font(.system(size: 14))
+                .foregroundStyle(Palette.ink2)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func empty(answers: Bool) -> some View {
+        Text(stars != nil ? "没有这个星级的评论" : filter == .all || !answers ? "还没有评论" : "都回复完了")
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(Palette.ink2)
+            .padding(24)
+            .frame(maxWidth: .infinity)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+struct RegionsRequest: Identifiable {
+    var project: Project
+    var id: UUID { project.id }
+}

@@ -40,6 +40,8 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     /// Set when the person picked a picture for the project; bumped on every change. The picture lives only on this
     /// phone (`SharedContainer.projectIcon`), so it is lost with the app, like the rest of the local data.
     public var iconVersion: Int?
+    /// Stores the person said the product is not on, so the 商店 tab stops offering to connect them.
+    public var storesLeftOut: Set<Platform>
 
     public init(
         id: UUID = UUID(),
@@ -54,7 +56,8 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         card: CardLayout? = nil,
         pins: [InsightTile] = [],
         dashboardChecked: Bool = false,
-        iconVersion: Int? = nil
+        iconVersion: Int? = nil,
+        storesLeftOut: Set<Platform> = []
     ) {
         self.id = id
         self.name = name
@@ -66,6 +69,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         self.googlePlay = googlePlay
         self.metrics = metrics
         self.iconVersion = iconVersion
+        self.storesLeftOut = storesLeftOut
         self.pins = pins
         self.dashboardChecked = dashboardChecked
         self.card = CardLayout(big: [])
@@ -86,6 +90,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         iconVersion = try container.decodeIfPresent(Int.self, forKey: .iconVersion)
         pins = try container.decodeIfPresent([InsightTile].self, forKey: .pins) ?? []
         dashboardChecked = try container.decodeIfPresent(Bool.self, forKey: .dashboardChecked) ?? false
+        storesLeftOut = try container.decodeIfPresent(Set<Platform>.self, forKey: .storesLeftOut) ?? []
         card = CardLayout(big: [])
         // Cards from before the dashboard redesign (TestFlight builds before November 26, 2026) start over with the
         // standard card, which shows the numbers the redesign is about. Remove once those builds are out of use.

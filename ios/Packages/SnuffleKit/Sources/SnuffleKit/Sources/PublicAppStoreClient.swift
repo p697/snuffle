@@ -10,8 +10,11 @@ public struct PublicApp: Hashable, Sendable, Identifiable {
     /// The storefront's average rating; nil before the first one.
     public var rating: Double?
     public var ratingCount: Int
+    /// The version on sale and when it came out.
+    public var version: String?
+    public var released: Date?
 
-    public init(id: String, name: String, bundleId: String, developer: String? = nil, icon: URL? = nil, rating: Double? = nil, ratingCount: Int = 0) {
+    public init(id: String, name: String, bundleId: String, developer: String? = nil, icon: URL? = nil, rating: Double? = nil, ratingCount: Int = 0, version: String? = nil, released: Date? = nil) {
         self.id = id
         self.name = name
         self.bundleId = bundleId
@@ -19,6 +22,8 @@ public struct PublicApp: Hashable, Sendable, Identifiable {
         self.icon = icon
         self.rating = rating
         self.ratingCount = ratingCount
+        self.version = version
+        self.released = released
     }
 }
 
@@ -103,13 +108,18 @@ public struct PublicAppStoreClient: Sendable {
 
     /// The average rating across `countries`, weighted by how many ratings each has; nil before the first.
     public func rating(appId: String, countries: [String]) async throws -> Double? {
-        let apps = try await withThrowingTaskGroup(of: PublicApp?.self) { group in
-            for country in countries { group.addTask { try await lookup(appId: appId, country: country) } }
-            var apps: [PublicApp] = []
-            for try await app in group { if let app { apps.append(app) } }
+        Self.average(Array(try await storefronts(appId: appId, countries: countries).values))
+    }
+
+    /// The app as each of `countries` sells it, read together; one storefront that fails fails them all, so an
+    /// average is never taken over part of them. A storefront that does not sell it is left out.
+    public func storefronts(appId: String, countries: [String]) async throws -> [String: PublicApp] {
+        try await withThrowingTaskGroup(of: (String, PublicApp?).self) { group in
+            for country in countries { group.addTask { (country, try await lookup(appId: appId, country: country)) } }
+            var apps: [String: PublicApp] = [:]
+            for try await (country, app) in group { if let app { apps[country] = app } }
             return apps
         }
-        return Self.average(apps)
     }
 
     /// The storefronts among `candidates` where the app has the most ratings, at most `AppStoreLink.maxCountries`,
@@ -201,6 +211,8 @@ public enum PublicAppStoreParsing {
                 let artworkUrl100: String?
                 let averageUserRating: Double?
                 let userRatingCount: Int?
+                let version: String?
+                let currentVersionReleaseDate: String?
             }
             let results: [Item]
         }
@@ -220,7 +232,9 @@ public enum PublicAppStoreParsing {
                 developer: item.artistName,
                 icon: item.artworkUrl100.flatMap(URL.init(string:)),
                 rating: count > 0 ? item.averageUserRating : nil,
-                ratingCount: count
+                ratingCount: count,
+                version: item.version,
+                released: item.currentVersionReleaseDate.flatMap(ISO8601.parse)
             )
         }
     }

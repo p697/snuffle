@@ -101,6 +101,11 @@ public actor DemoProvider: DataProvider {
 
     public func check(condition: String, for project: Project) async throws -> (kept: Int, total: Int) { (0, 0) }
 
+    public func listings(for project: Project, previous: StoreListings?) async -> StoreListings {
+        try? await Task.sleep(for: latency)
+        return world.listings(for: project, at: Date())
+    }
+
     public func reply(to review: Review, text: String, in project: Project) async throws {
         try? await Task.sleep(for: latency)
         world.markReplied(review.id, text: text, at: Date())
