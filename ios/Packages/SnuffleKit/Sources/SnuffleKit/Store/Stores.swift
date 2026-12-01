@@ -33,16 +33,16 @@ public struct Workspace: Codable, Sendable, Equatable {
         return matches.count == 1 ? matches[0] : nil
     }
 
-    /// The saved project that already reads this PostHog project, App Store app or Google Play app.
+    /// The saved project that already reads this PostHog project, RevenueCat project, App Store app or Google Play app.
     public func project(reading platform: Platform, id: String) -> Project? {
-        projects.first { project in
-            switch platform {
-            case .posthog: project.posthog.map { String($0.projectId) } == id
-            case .revenueCat: project.revenueCat?.projectId == id
-            case .appStore: project.appStore?.appId == id
-            case .googlePlay: project.googlePlay?.packageName == id
-            }
-        }
+        projects.first { $0.linkId(platform) == id }
+    }
+
+    /// Another saved project reading the same source as `project` on `platform`, so its numbers count twice. Linking
+    /// prevents it; links from before that check stay until the person changes one.
+    public func project(sharing platform: Platform, with project: Project) -> Project? {
+        guard let id = project.linkId(platform) else { return nil }
+        return projects.first { $0.id != project.id && $0.linkId(platform) == id }
     }
 }
 
