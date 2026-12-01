@@ -288,6 +288,45 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         return byStore
     }
 
+    /// What the demo projects' stores show: Lumen in both stores, Pocket Ferry with a version in review, and Quiet
+    /// Atlas on Google Play only, its crash rate past Google's threshold like its card.
+    public func listings(for project: Project, at now: Date) -> StoreListings {
+        let day: TimeInterval = 86_400
+        func appStore(_ regions: [RegionRating], version: String, released: TimeInterval, release: AppRelease) -> StoreListing {
+            StoreListing(
+                rating: PublicAppStoreClient.average(regions.map { PublicApp(id: $0.country, name: "", bundleId: "", rating: $0.rating, ratingCount: $0.count) }),
+                ratingCount: regions.map(\.count).reduce(0, +), stars: StoreListing.summed(regions.map(\.stars)), regions: regions,
+                version: version, updated: now.addingTimeInterval(-released * day), release: release, readAt: now, pagesReadAt: now
+            )
+        }
+        var listings = StoreListings()
+        switch project.id {
+        case DemoWorld.lumenId:
+            listings.appStore = appStore([
+                RegionRating(country: "us", rating: 4.7, count: 812, stars: [21, 12, 30, 118, 631]),
+                RegionRating(country: "jp", rating: 4.5, count: 296, stars: [9, 6, 14, 69, 198]),
+                RegionRating(country: "gb", rating: 4.6, count: 176, stars: [5, 4, 9, 33, 125])
+            ], version: "3.2.0", released: 6, release: AppRelease(version: "3.2.0", state: .live))
+            listings.googlePlay = StoreListing(
+                rating: 4.4, ratingCount: 612, stars: [31, 14, 37, 106, 424], updated: now.addingTimeInterval(-9 * day), installs: "50K+",
+                 crashRate: 0.0031, anrRate: 0.0012, readAt: now, pagesReadAt: now
+            )
+        case DemoWorld.ferryId:
+            listings.appStore = appStore([
+                RegionRating(country: "us", rating: 4.3, count: 241, stars: [14, 7, 15, 52, 153]),
+                RegionRating(country: "ca", rating: 4.4, count: 77, stars: [3, 2, 6, 17, 49])
+            ], version: "2.4.1", released: 23, release: AppRelease(version: "2.5.0", state: .inReview))
+        case DemoWorld.atlasId:
+            listings.googlePlay = StoreListing(
+                rating: 4.1, ratingCount: 96, stars: [8, 4, 7, 21, 56], updated: now.addingTimeInterval(-3 * day), installs: "10K+",
+                 crashRate: 0.0127, anrRate: 0.0021, readAt: now, pagesReadAt: now
+            )
+        default:
+            break
+        }
+        return listings
+    }
+
     /// The demo project's surfaces, as the surfaces page lists them.
     public func surfaceStats(for projectId: UUID) -> [SurfaceStat] {
         guard let book = books.first(where: { $0.projectId == projectId }) else { return [] }

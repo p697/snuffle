@@ -86,6 +86,16 @@ public struct AppStoreConnectClient: Sendable {
         return try AppStoreParsing.reviews(data, projectId: projectId)
     }
 
+    /// The app's newest iOS version and where it is in Apple's review.
+    public func release(appId: String) async throws -> AppRelease? {
+        let data = try await http.send(try request("v1/apps/\(appId)/appStoreVersions", query: [
+            URLQueryItem(name: "filter[platform]", value: "IOS"),
+            URLQueryItem(name: "fields[appStoreVersions]", value: "versionString,appVersionState,appStoreState,createdDate"),
+            URLQueryItem(name: "limit", value: "10")
+        ]), platform: .appStore)
+        return try AppStoreParsing.release(data)
+    }
+
     /// Posts a public reply. Apple reviews it before it shows on the store, so it comes back as pending.
     public func reply(reviewId: String, text: String) async throws {
         let body: [String: Any] = [
@@ -129,6 +139,36 @@ public enum AppStoreParsing {
         } catch {
             throw SourceError.invalidResponse(.appStore, "apps")
         }
+    }
+
+    /// The version created last whose state says something current; `appVersionState` replaced `appStoreState`, so
+    /// the newer is read first.
+    public static func release(_ data: Data) throws -> AppRelease? {
+        struct Page: Decodable {
+            struct Item: Decodable {
+                struct Attributes: Decodable {
+                    let versionString: String?
+                    let appVersionState: String?
+                    let appStoreState: String?
+                    let createdDate: String?
+                }
+                let attributes: Attributes
+            }
+            let data: [Item]
+        }
+        let page: Page
+        do {
+            page = try JSONDecoder().decode(Page.self, from: data)
+        } catch {
+            throw SourceError.invalidResponse(.appStore, "versions")
+        }
+        let versions = page.data.compactMap { item -> (created: Date, release: AppRelease)? in
+            let attributes = item.attributes
+            guard let version = attributes.versionString,
+                  let state = (attributes.appVersionState ?? attributes.appStoreState).flatMap(AppRelease.state) else { return nil }
+            return (attributes.createdDate.flatMap(ISO8601.parse) ?? .distantPast, AppRelease(version: version, state: state))
+        }
+        return versions.max { $0.created < $1.created }?.release
     }
 
     public static func reviews(_ data: Data, projectId: UUID) throws -> [Review] {

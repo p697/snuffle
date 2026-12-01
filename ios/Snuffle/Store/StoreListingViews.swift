@@ -1,0 +1,439 @@
+import SnuffleKit
+import SwiftUI
+
+/// A project's two stores side by side: App Store on the left, Google Play on the right, each with its own rating.
+/// A store the project does not connect keeps its place as a slot to connect it, unless the person said the product
+/// is not on it.
+struct ListingPair: View {
+    var project: Project
+    @Binding var stars: Int?
+    var showRegions: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let slots = [Platform.appStore, .googlePlay].filter { connects($0) || !project.storesLeftOut.contains($0) }
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(slots) { platform in
+                if connects(platform) {
+                    ListingCard(
+                        platform: platform,
+                        listing: model.listings(project.id)?[platform],
+                        added: model.marksFading ? nil : model.ratingMarks[project.id]?[platform],
+                        stars: $stars,
+                        showRegions: platform == .appStore ? showRegions : nil
+                    )
+                } else {
+                    ConnectSlot(project: project, platform: platform)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func connects(_ platform: Platform) -> Bool {
+        platform == .appStore ? project.appStore != nil : project.googlePlay != nil
+    }
+}
+
+/// One store's rating: the average, how many rated, how the stars split (a bar picks reviews with that many stars)
+/// and the release it is for.
+struct ListingCard: View {
+    var platform: Platform
+    var listing: StoreListing?
+    /// New ratings the latest refresh found.
+    var added: Int?
+    @Binding var stars: Int?
+    /// The App Store's ratings per storefront, when it has any.
+    var showRegions: (() -> Void)?
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let showRegions, canShowRegions {
+                Button(action: showRegions) { header }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint(Text("各地区评分"))
+                    .accessibilityIdentifier("listing-\(platform.rawValue)")
+            } else {
+                header
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("listing-\(platform.rawValue)")
+            }
+
+            countLine
+            StarBars(split: listing?.stars, selected: $stars)
+            Spacer(minLength: 4)
+            if let footer {
+                Text(verbatim: footer).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(2)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var canShowRegions: Bool { showRegions != nil && !(listing?.regions.isEmpty ?? true) }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                PlatformLogo(platform: platform, size: 18)
+                Text(verbatim: platform.displayName).font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.ink2)
+                if canShowRegions {
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.ink2)
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(verbatim: listing?.rating.map(Format.rating) ?? "—")
+                    .font(Typeface.number(52))
+                    .foregroundStyle(listing?.rating == nil ? Palette.faint : Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if let rating = listing?.rating { Stars(rating: Int(rating.rounded()), size: 10) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var countLine: some View {
+        if let listing, listing.rating != nil || listing.ratingCount ?? 0 > 0 {
+            HStack(spacing: 6) {
+                Text("\(listing.ratingCount ?? 0) 个评分").font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                if let added {
+                    Text(verbatim: Format.delta(users: added))
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(Palette.onAccent)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .transition(.opacity)
+                }
+            }
+        } else if listing?.readAt != nil {
+            // Google Play keeps an app's rating private until enough people rated.
+            Text(platform == .googlePlay ? "人数太少，暂不公开" : "还没有评分")
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink2)
+        }
+    }
+
+    /// "v3.0.0 · 9/22" on the App Store, "1K+ 安装 · 10/7 更新" on Google Play.
+    private var footer: String? {
+        guard let listing else { return nil }
+        let date = listing.updated.map { Format.day($0) }
+        let parts: [String?] = platform == .appStore
+            ? [listing.version.map { "v" + $0 }, date]
+            : [listing.installs.map { String(localized: "\($0) 安装") }, date.map { String(localized: "\($0) 更新") }]
+        let found = parts.compactMap { $0 }
+        return found.isEmpty ? nil : found.joined(separator: " · ")
+    }
+}
+
+/// Five rows from five stars down, each as long as its share of the most given; a row picks reviews with that many
+/// stars, and picking it again lets them all back.
+struct StarBars: View {
+    var split: [Int]?
+    @Binding var selected: Int?
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        let most = max(1, split?.max() ?? 1)
+        VStack(spacing: 2) {
+            ForEach((1...5).reversed(), id: \.self) { star in
+                let count = split.map { $0[star - 1] }
+                let chosen = selected == star
+                Button {
+                    selected = chosen ? nil : star
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(verbatim: "\(star)").frame(width: 10, alignment: .leading)
+                        Capsule()
+                            .fill(Palette.pill)
+                            .frame(height: 6)
+                            .overlay(alignment: .leading) {
+                                GeometryReader { geometry in
+                                    Capsule()
+                                        .fill(Palette.ink)
+                                        .frame(width: count.map { $0 == 0 ? 0 : max(4, geometry.size.width * Double($0) / Double(most)) } ?? 0)
+                                }
+                            }
+                        Text(verbatim: count.map(Format.number) ?? "").frame(minWidth: 26, alignment: .trailing)
+                    }
+                    .font(.system(size: 11, weight: chosen ? .heavy : .regular))
+                    .foregroundStyle(chosen ? Palette.onAccent : Palette.ink2)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 2)
+                    .background(chosen ? accent : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, -3)
+                .disabled(split == nil)
+                .accessibilityLabel(Text("\(star) 星"))
+                .accessibilityValue(Text(verbatim: count.map(Format.number) ?? ""))
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// A store the project could be on: one tap connects it, a long press says the product is not there.
+struct ConnectSlot: View {
+    var project: Project
+    var platform: Platform
+    @Environment(AppModel.self) private var model
+    @Environment(RootSheets.self) private var sheets
+
+    var body: some View {
+        Button(action: connect) {
+            VStack(spacing: 10) {
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(width: 40, height: 40)
+                    .background(Palette.pill, in: Circle())
+                Text(verbatim: platform.displayName).font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.ink2)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minHeight: 200)
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.faint, style: StrokeStyle(lineWidth: 2, dash: [6, 5])))
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(action: connect) { Label(String(localized: "连接 \(platform.displayName)"), systemImage: "plus") }
+            Button(role: .destructive) {
+                model.leaveOut(platform, of: project)
+            } label: {
+                Label(platform == .appStore ? String(localized: "没有 iOS 版") : String(localized: "没有 Android 版"), systemImage: "eye.slash")
+            }
+        }
+        .accessibilityLabel(Text("连接 \(platform.displayName)"))
+        .accessibilityIdentifier("connectSlot-\(platform.rawValue)")
+    }
+
+    private func connect() {
+        guard !model.settings.demoMode else { return }
+        sheets.openSignIn(to: platform, of: project)
+    }
+}
+
+/// 全部: each project's two ratings in a row; a row opens that project.
+struct StoreOverview: View {
+    var projects: [Project]
+    var pick: (Project) -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                header(.appStore)
+                header(.googlePlay)
+            }
+            .frame(minHeight: 24)
+            ForEach(projects) { project in
+                Button { pick(project) } label: {
+                    HStack(spacing: 8) {
+                        ProjectBadge(project: project, size: 24)
+                        Text(verbatim: project.name)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        cell(project, .appStore)
+                        cell(project, .googlePlay)
+                    }
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("storeRow-\(project.name)")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func header(_ platform: Platform) -> some View {
+        HStack(spacing: 5) {
+            PlatformLogo(platform: platform, size: 16)
+            Text(verbatim: platform.displayName).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .font(.system(size: 11, weight: .bold))
+        .foregroundStyle(Palette.ink2)
+        .frame(width: Self.cellWidth, alignment: .leading)
+    }
+
+    private func cell(_ project: Project, _ platform: Platform) -> some View {
+        let connected = platform == .appStore ? project.appStore != nil : project.googlePlay != nil
+        let listing = connected ? model.listings(project.id)?[platform] : nil
+        let added = model.marksFading ? nil : model.ratingMarks[project.id]?[platform]
+        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(verbatim: listing?.rating.map(Format.rating) ?? "—")
+                .font(Typeface.number(24))
+                .foregroundStyle(listing?.rating == nil ? Palette.faint : Palette.ink)
+            if let count = listing?.ratingCount, listing?.rating != nil {
+                Text(verbatim: Format.number(count)).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(1)
+            }
+            if let added {
+                Text(verbatim: Format.delta(users: added)).font(.system(size: 10, weight: .heavy)).foregroundStyle(Palette.ink2)
+            }
+        }
+        .frame(width: Self.cellWidth, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: platform.displayName))
+        .accessibilityValue(Text(verbatim: listing?.rating.map { Format.rating($0) + " · " + Format.number(listing?.ratingCount ?? 0) } ?? "—"))
+    }
+
+    static let cellWidth: CGFloat = 88
+}
+
+/// The store numbers beside the ratings: where the newest App Store version is in review, and Google Play's vitals,
+/// marked past Google's threshold. Only the ones a store gave.
+struct StoreTiles: View {
+    var project: Project
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let listings = model.listings(project.id)
+        let tiles = tiles(listings)
+        if !tiles.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(tiles, id: \.title) { tile in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 5) {
+                            PlatformLogo(platform: tile.platform, size: 14)
+                            Text(verbatim: tile.title).font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.ink2).lineLimit(1)
+                        }
+                        Text(verbatim: tile.value)
+                            .font(tile.isNumber ? Typeface.number(26) : .system(size: 15, weight: .heavy))
+                            .foregroundStyle(tile.bad ? Palette.bad : Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(tile.bad ? Palette.badSoft : Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    private struct Tile {
+        var platform: Platform
+        var title: String
+        var value: String
+        var isNumber = false
+        var bad = false
+    }
+
+    private func tiles(_ listings: StoreListings?) -> [Tile] {
+        var tiles: [Tile] = []
+        if let release = listings?.appStore?.release, project.appStore != nil {
+            tiles.append(Tile(platform: .appStore, title: String(localized: "审核"), value: release.version + " " + release.state.title, bad: release.state == .rejected))
+        }
+        if let play = listings?.googlePlay, project.googlePlay != nil {
+            for (metric, value) in [(Metric.crashRate, play.crashRate), (.anrRate, play.anrRate)] {
+                guard let value else { continue }
+                tiles.append(Tile(platform: .googlePlay, title: metric.title, value: Format.rate(value), isNumber: true, bad: value > (metric.threshold ?? 1)))
+            }
+        }
+        return tiles
+    }
+}
+
+extension AppRelease.State {
+    var title: String {
+        switch self {
+        case .preparing: String(localized: "准备提交")
+        case .waiting: String(localized: "等待审核")
+        case .inReview: String(localized: "审核中")
+        case .rejected: String(localized: "被拒")
+        case .pendingRelease: String(localized: "待发布")
+        case .processing: String(localized: "处理中")
+        case .live: String(localized: "已上架")
+        case .withdrawn: String(localized: "已撤回")
+        }
+    }
+}
+
+/// The App Store's rating in each storefront read, most ratings first, with how its stars split.
+struct RegionsSheet: View {
+    var project: Project
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    private static let colors: [Color] = [Palette.bad, Palette.badLine, Palette.faint, Palette.ink2, Palette.ink]
+
+    var body: some View {
+        let regions = model.listings(project.id)?.appStore?.regions ?? []
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                PlatformLogo(platform: .appStore, size: 22)
+                Text("各地区评分").font(.system(size: 20, weight: .heavy)).frame(maxWidth: .infinity, alignment: .leading)
+                RoundIconButton(systemName: "xmark", label: String(localized: "关闭")) { dismiss() }
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(regions.enumerated()), id: \.element.id) { index, region in
+                    if index > 0 { RowDivider() }
+                    HStack(spacing: 10) {
+                        Text(verbatim: Format.place(region.country) ?? region.country.uppercased())
+                            .font(.system(size: 15, weight: .bold))
+                            .lineLimit(1)
+                            .frame(width: 92, alignment: .leading)
+                        split(region)
+                        Text(verbatim: region.rating.map(Format.rating) ?? "—")
+                            .font(Typeface.number(24))
+                            .frame(width: 40, alignment: .trailing)
+                        Text(verbatim: Format.number(region.count))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink2)
+                            .frame(minWidth: 36, alignment: .trailing)
+                    }
+                    .frame(minHeight: 52)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.horizontal, 16)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            HStack(spacing: 12) {
+                ForEach((1...5).reversed(), id: \.self) { star in
+                    HStack(spacing: 4) {
+                        Circle().fill(Self.colors[star - 1]).frame(width: 8, height: 8)
+                        Text("\(star) 星")
+                    }
+                }
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(Palette.ink2)
+            .accessibilityHidden(true)
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(Palette.paper)
+        .presentationDetents([.medium, .large])
+    }
+
+    /// The storefront's ratings as one bar, five stars on the left.
+    private func split(_ region: RegionRating) -> some View {
+        GeometryReader { geometry in
+            let counts = region.stars ?? []
+            let total = max(1, counts.reduce(0, +))
+            HStack(spacing: 0) {
+                ForEach((0..<counts.count).reversed(), id: \.self) { index in
+                    Rectangle().fill(Self.colors[index]).frame(width: geometry.size.width * Double(counts[index]) / Double(total))
+                }
+            }
+        }
+        .frame(height: 6)
+        .background(Palette.pill)
+        .clipShape(Capsule())
+        .accessibilityHidden(true)
+    }
+}

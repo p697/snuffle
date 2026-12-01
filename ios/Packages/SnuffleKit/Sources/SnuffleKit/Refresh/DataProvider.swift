@@ -58,4 +58,7 @@ public protocol DataProvider: Sendable {
     /// How many of the last day's events `condition` keeps, out of all of them: checks a hand-typed condition.
     func check(condition: String, for project: Project) async throws -> (kept: Int, total: Int)
     func reply(to review: Review, text: String, in project: Project) async throws
+    /// What the project's stores show besides reviews (`StoreListing`), reading only the parts due since `previous`;
+    /// a part that fails keeps its last value.
+    func listings(for project: Project, previous: StoreListings?) async -> StoreListings
 }

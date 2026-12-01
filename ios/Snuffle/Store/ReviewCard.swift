@@ -1,0 +1,106 @@
+import SnuffleKit
+import SwiftUI
+
+/// One store review with its reply, or a button to write one. A review read without an App Store key has the same
+/// button: answering is what asks for the key.
+struct ReviewCard: View {
+    var review: Review
+    var project: Project?
+    /// Off when the list shows one project, whose badge and name would repeat on every card.
+    var showsProject = true
+    var onReply: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                if showsProject, let project { ProjectBadge(project: project, size: 22) }
+                Stars(rating: review.rating)
+                Spacer()
+                Text(review.platform.displayName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+            }
+            if let title = review.title, !title.isEmpty {
+                Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink)
+            }
+            Text(review.body)
+                .font(.system(size: 15))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(5)
+            Text(meta)
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink2)
+            if let details = review.details {
+                Text(verbatim: details)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+            }
+            if let reply = review.reply {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(reply.pending ? "你的回复 · 审核中" : "你的回复")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(reply.pending ? Palette.ink2 : Palette.up)
+                    Text(reply.text).font(.system(size: 14)).foregroundStyle(Palette.ink2).lineLimit(3)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else {
+                Button(action: onReply) {
+                    Text("回复")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(review.canReply ? Palette.paper : Palette.ink)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(review.canReply ? Palette.ink : .clear, in: Capsule())
+                        .overlay { if !review.canReply { Capsule().strokeBorder(Palette.ink, lineWidth: 1.5) } }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                // Read without a key, a reply starts with importing one.
+                .accessibilityIdentifier(review.canReply ? "reply-\(review.storeId)" : "addKey-\(review.storeId)")
+            }
+        }
+        .padding(16)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var meta: String {
+        [
+            review.author,
+            Format.place(review.territory) ?? Format.language(review.language),
+            Format.ago(review.createdAt),
+            showsProject ? project?.name : nil
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+extension Review {
+    /// What a review was written on: "v3.4.1 · Samsung Galaxy S23 · Android 14 · 12 人觉得有用" on Google Play, the
+    /// version for an App Store review read without a key.
+    var details: String? {
+        let parts = [
+            appVersion.map { "v" + $0 },
+            device,
+            system,
+            helpful.flatMap { $0 > 0 ? String(localized: "\($0) 人觉得有用") : nil }
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+struct Stars: View {
+    var rating: Int
+    var size: CGFloat = 11
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(1...5, id: \.self) { index in
+                Image(systemName: index <= rating ? "star.fill" : "star")
+                    .font(.system(size: size, weight: .bold))
+            }
+        }
+        .foregroundStyle(rating <= 2 ? Palette.bad : Palette.ink)
+        .accessibilityElement()
+        .accessibilityLabel(String(localized: "\(rating) 星"))
+    }
+}

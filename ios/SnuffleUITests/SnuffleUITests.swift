@@ -96,7 +96,7 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "money")
         app.buttons["今天"].tap()
         XCTAssertTrue(app.staticTexts["今天的订单"].waitForExistence(timeout: 5))
-        app.buttons["tab-reviews"].tap()
+        app.buttons["tab-store"].tap()
         let reply = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reply-'")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         attach(app, name: "reviews")
@@ -230,7 +230,7 @@ final class SnuffleUITests: XCTestCase {
         let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚'"), object: app.staticTexts["refreshStatus"])
         XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 30), .completed)
         attach(app, name: "live-asc-home")
-        app.buttons["tab-reviews"].tap()
+        app.buttons["tab-store"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reply-'")).firstMatch.waitForExistence(timeout: 5))
         attach(app, name: "live-asc-reviews")
     }
@@ -400,11 +400,39 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "home-customized")
     }
 
+    /// 商店: every project's ratings side by side, one project's two stores with their numbers, a star picked from the
+    /// bars, and a store the project is not on offered as a slot.
+    func testStoreTab() {
+        let app = launch()
+        app.buttons["tab-store"].tap()
+        let lumen = app.buttons["storeRow-Lumen Notes"]
+        XCTAssertTrue(lumen.waitForExistence(timeout: 10))
+        attach(app, name: "store-all")
+        app.buttons["storeScope-Pocket Ferry"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '2.5.0 审核中'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["connectSlot-googlePlay"].exists, "a store the project could be on")
+        attach(app, name: "store-ferry")
+        app.buttons["storeScope-all"].tap()
+        app.buttons["storeRow-Quiet Atlas"].tap()
+        XCTAssertTrue(app.buttons["storeScope-Quiet Atlas"].isHittable, "the picked project's chip scrolls into view")
+        XCTAssertTrue(app.buttons["connectSlot-appStore"].waitForExistence(timeout: 5))
+        attach(app, name: "store-atlas")
+        app.buttons["storeScope-Lumen Notes"].tap()
+        let one = app.buttons.matching(NSPredicate(format: "label == '1 星'")).firstMatch
+        XCTAssertTrue(one.waitForExistence(timeout: 5))
+        one.tap()
+        XCTAssertTrue(app.buttons["storeStarsFilter"].waitForExistence(timeout: 5))
+        attach(app, name: "store-lumen-one-star")
+        app.buttons["listing-appStore"].tap()
+        XCTAssertTrue(app.staticTexts["各地区评分"].waitForExistence(timeout: 5))
+        attach(app, name: "store-regions")
+    }
+
     /// Every tab scrolls its last row clear of the tab bar and the refresh button.
     func testEveryTabScrollsClearOfTheTabBar() {
         let app = launch()
         refresh(app)
-        for tab in ["today", "money", "reviews", "projects"] {
+        for tab in ["today", "money", "store", "projects"] {
             app.buttons["tab-\(tab)"].tap()
             for _ in 0..<6 { app.swipeUp(velocity: .fast) }
             sleep(1)

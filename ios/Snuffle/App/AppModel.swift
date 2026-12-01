@@ -57,6 +57,8 @@ final class AppModel {
     private(set) var marksFading = false
     /// Sum of this refresh's changes across projects, for the 收入 tab.
     private(set) var refreshMark: SnapshotChange?
+    /// New store ratings this refresh found, per project and store; shown as "+N" on the 商店 tab with the marks.
+    private(set) var ratingMarks: [UUID: [Platform: Int]] = [:]
     /// The note above the tab bar when a source failed (`SourceProblem`), or a retry under way or done.
     private(set) var notice: RefreshNotice?
     private(set) var cat = CatState()
@@ -137,10 +139,17 @@ final class AppModel {
 
     func stage(_ projectId: UUID) -> CardStage { stages[projectId] ?? .rest }
 
-    var allReviews: [Review] {
-        let ids = Set(projects.map(\.id))
-        return cache.reviews.filter { ids.contains($0.key) }.flatMap(\.value).sorted { $0.createdAt > $1.createdAt }
+    /// The reviews of `projects`, newest first.
+    func reviews(of projects: [Project]) -> [Review] {
+        projects.flatMap { cache.reviews[$0.id] ?? [] }.sorted { $0.createdAt > $1.createdAt }
     }
+
+    /// How many of a project's reviews wait for a reply.
+    func toAnswer(_ projectId: UUID) -> Int {
+        cache.reviews[projectId]?.count(where: \.needsReply) ?? 0
+    }
+
+    func listings(_ projectId: UUID) -> StoreListings? { cache.listings[projectId] }
 
     /// `metric` added up across projects (the revenue on the 收入 tab); nil when no project has it.
     func total(_ metric: Metric) -> Double? {
@@ -205,6 +214,7 @@ final class AppModel {
             let kept = cache.reviews[project.id] ?? []
             return (project, Task { await provider.refresh(project, metrics: metrics, previous: previous, kept: kept) })
         }
+        let listingReads = listingReads(projects)
         try? await Task.sleep(for: .milliseconds(380))
 
         var total = SnapshotChange.none
@@ -260,6 +270,11 @@ final class AppModel {
             try? await Task.sleep(for: .milliseconds(300))
             stages[project.id] = .rest
         }
+        // Read alongside the cards, so they are usually in by now.
+        for (project, read) in listingReads {
+            let added = cache.land(await read.value, for: project)
+            if !added.isEmpty { ratingMarks[project.id] = added }
+        }
 
         cache.recordRefresh(at: Date())
         saveCache()
@@ -286,6 +301,27 @@ final class AppModel {
         } else {
             show(problem.map(RefreshNotice.problem))
         }
+    }
+
+    /// Store listings of `projects` that are due a read (`StoreListing.readInterval`), started together.
+    private func listingReads(_ projects: [Project]) -> [(Project, Task<StoreListings, Never>)] {
+        let provider = self.provider
+        let now = Date()
+        return projects.compactMap { project in
+            let previous = cache.listings[project.id]
+            guard project.hasStore, previous?.needsRead(for: project, at: now) ?? true else { return nil }
+            return (project, Task { await provider.listings(for: project, previous: previous) })
+        }
+    }
+
+    /// Reads the listings of store projects that have none yet, such as right after an update, without a refresh.
+    func loadMissingListings() async {
+        let missing = projects.filter { $0.hasStore && cache.listings[$0.id] == nil }
+        guard !missing.isEmpty, !isRefreshing else { return }
+        for (project, read) in listingReads(missing) {
+            cache.land(await read.value, for: project)
+        }
+        saveCache()
     }
 
     /// Time for changed digits to roll up to their new value (`Odometer`).
@@ -326,6 +362,7 @@ final class AppModel {
         marks = [:]
         unchanged = []
         refreshMark = nil
+        ratingMarks = [:]
         marksFading = false
     }
 
@@ -340,6 +377,7 @@ final class AppModel {
             marks = [:]
             unchanged = []
             refreshMark = nil
+            ratingMarks = [:]
             marksFading = false
         }
     }
@@ -393,6 +431,15 @@ final class AppModel {
         await refreshAll(trigger: .open)
     }
 
+    // MARK: Stores
+
+    /// The person says the product is not on `platform`: the 商店 tab stops offering to connect it.
+    func leaveOut(_ platform: Platform, of project: Project) {
+        guard var current = workspace.projects.first(where: { $0.id == project.id }) else { return }
+        current.storesLeftOut.insert(platform)
+        save(project: current)
+    }
+
     // MARK: Reviews
 
     func reply(to review: Review, text: String) async throws {
@@ -428,9 +475,15 @@ final class AppModel {
     func save(project: Project) {
         let index = workspace.projects.firstIndex { $0.id == project.id }
         if let index {
-            // Google Play reviews are kept across refreshes; another app's are not this one's.
-            if let before = workspace.projects[index].googlePlay?.packageName, before != project.googlePlay?.packageName {
-                cache.forgetReviews(from: .googlePlay, of: project.id)
+            let before = workspace.projects[index]
+            // Google Play reviews are kept across refreshes; another app's are not this one's, nor its listing.
+            if let package = before.googlePlay?.packageName, package != project.googlePlay?.packageName {
+                cache.forgetStore(.googlePlay, of: project.id)
+                saveCache()
+            }
+            // Another app, or a key that can now read the review state: the listing is read again.
+            if let link = before.appStore, link.appId != project.appStore?.appId || link.accountId != project.appStore?.accountId {
+                cache.listings[project.id]?.appStore = nil
                 saveCache()
             }
             workspace.projects[index] = project
@@ -695,6 +748,7 @@ final class AppModel {
         SharedContainer.removeProjectIcons(project.id)
         cache.snapshots[project.id] = nil
         cache.reviews[project.id] = nil
+        cache.listings[project.id] = nil
         SharedContainer.workspace.save(workspace)
         saveCache()
         WidgetCenter.shared.reloadAllTimelines()
@@ -780,6 +834,7 @@ final class AppModel {
         for result in await provider.seed() {
             guard let project = DemoWorld.projects.first(where: { $0.id == result.snapshot.projectId }) else { continue }
             cache.land(result, for: project)
+            cache.land(await provider.listings(for: project, previous: nil), for: project)
         }
         saveCache()
     }

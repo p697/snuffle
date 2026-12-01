@@ -37,7 +37,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | Event | When | Properties |
 | --- | --- | --- |
 | `app_opened` | The app becomes active (launch or back from the background) | — |
-| `tab_viewed` | The person switches tab | `tab`: today, money, reviews, projects |
+| `tab_viewed` | The person switches tab | `tab`: today, money, reviews (the 商店 tab), projects |
 | `demo_mode_changed` | Demo mode turned on or off, from anywhere | `enabled` |
 | `add_project_opened` | The add-project flow opens | `source`: welcome, home, projects, key_file (a `.p8` opened in Snuffle) |
 | `source_connect_resolved` | A sign-in or key check against a platform ends, or an App Store app found without a key is picked (or its search fails) | `platform`, `method` (oauth, key, search, saved), `flow` (new_project, existing_project), `outcome` (succeeded, failed, cancelled), `error_kind` on failure |

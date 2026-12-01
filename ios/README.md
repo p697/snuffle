@@ -28,6 +28,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   project), and older ones still waiting for a reply are looked up by id once a day, three per refresh, so a reply
   written in Play Console or a deleted review shows up (`Review.toLookUp`); its crash and ANR rates are Play
   Console's 28-day user-perceived ones, read at most hourly.
+  The 商店 tab (`Store/`) puts each project's App Store and Google Play side by side, never merged into one rating:
+  `StoreListing` holds what a store shows besides reviews (rating, how the stars split, storefronts, version, Play
+  installs and vitals, the App Store review state with a key). A refresh reads its lookups at most hourly and the
+  public store pages, which no API replaces, at most every six hours (`LiveProvider.listings`); a store a project
+  lacks is a slot to connect it, which a long press hides for a product not on that platform.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.
@@ -109,7 +114,7 @@ SNUFFLE_POSTHOG_TOKEN =
 - `-forcePro` unlocks Pro in debug builds only.
 - `-sampleWorkspace` (debug) makes the demo projects the person's own and reads them from the demo world, dashboards
   included, so the project pages, editors and dashboard import can be tried without signing in.
-- `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|projects` opens on that tab; `-refreshAfterLaunch`
+- `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|projects` opens on that tab (`reviews` is 商店); `-refreshAfterLaunch`
   presses the refresh button two seconds in. `marketing/app-store/capture.sh` uses them for the App Store screenshots.
 - `-noAnalytics` keeps the PostHog SDK off (UI tests pass it; unit tests never start it).
 

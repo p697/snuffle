@@ -1,0 +1,94 @@
+import Foundation
+
+/// The stores' public web pages, read without any sign-in for what no API gives: how an App Store storefront's
+/// ratings split by stars, and Google Play's rating, installs and last update. Neither page is documented, so a page
+/// that changes shape reads as nothing and the listing keeps what it had (`StoreListing`).
+public struct StorePageClient: Sendable {
+    public var http: HTTPClient
+
+    public init(http: HTTPClient = HTTPClient()) {
+        self.http = http
+    }
+
+    /// One storefront's ratings by stars, one star first; nil when the page does not say.
+    public func appStoreStars(appId: String, country: String) async throws -> [Int]? {
+        guard appId.allSatisfy({ $0.isASCII && $0.isNumber }), country.count == 2,
+              let url = URL(string: "https://apps.apple.com/\(country.lowercased())/app/id\(appId)") else { return nil }
+        let data = try await page(url, platform: .appStore)
+        return StorePageParsing.appStoreStars(String(decoding: data, as: UTF8.self), appId: appId)
+    }
+
+    /// The app's Google Play page as the US store shows it, in English so its date reads one way; nil when Google
+    /// has no public page for it (not released yet, or testing only).
+    public func googlePlay(packageName: String) async throws -> StoreListing? {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._"))
+        guard !packageName.isEmpty, packageName.unicodeScalars.allSatisfy(allowed.contains),
+              let url = URL(string: "https://play.google.com/store/apps/details?id=\(packageName)&hl=en&gl=us") else { return nil }
+        do {
+            return StorePageParsing.googlePlay(String(decoding: try await page(url, platform: .googlePlay), as: UTF8.self))
+        } catch SourceError.http(.googlePlay, 404, _) {
+            return nil
+        }
+    }
+
+    private func page(_ url: URL, platform: Platform) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        do {
+            return try await http.send(request, platform: platform)
+        } catch SourceError.forbidden(let platform, _), SourceError.unauthorized(let platform) {
+            // Nothing to sign in to: a page turned away is too many requests.
+            throw SourceError.rateLimited(platform)
+        }
+    }
+}
+
+public enum StorePageParsing {
+    /// The product page embeds its ratings as `"productId":"<id>","ratingAverage":4.4,"totalNumberOfRatings":8,…,
+    /// "ratingCounts":[6,1,0,0,1]`, five stars first. Other apps on the page carry other ids.
+    public static func appStoreStars(_ html: String, appId: String) -> [Int]? {
+        guard let start = html.range(of: "\"productId\":\"\(appId)\",\"ratingAverage\"")?.upperBound else { return nil }
+        let rest = html[start...].prefix(400)
+        guard let match = rest.firstMatch(of: #/"ratingCounts":\[(\d+),(\d+),(\d+),(\d+),(\d+)\]/#) else { return nil }
+        let fiveFirst = [match.1, match.2, match.3, match.4, match.5].compactMap { Int($0) }
+        return fiveFirst.count == 5 ? fiveFirst.reversed() : nil
+    }
+
+    /// What the page's own data (its `ds:5` block) says: the rating as `[["4.6",4.6],[null,["3",3],…],["214",214]…`,
+    /// one star first and only once enough people rated, and the installs as `["1,000+",1000,1236,"1K+"]`. The last
+    /// update is read from the page text, "Updated on … Oct 7, 2026".
+    public static func googlePlay(_ html: String) -> StoreListing {
+        let data = dataBlock(html, key: "ds:5")
+        var listing = StoreListing()
+        let rating = #/\[\["([\d.]+)",[\d.]+\],\[null,\["(\d+)",\d+\],\["(\d+)",\d+\],\["(\d+)",\d+\],\["(\d+)",\d+\],\["(\d+)",\d+\]\],\["(\d+)",\d+\]/#
+        if let match = data.firstMatch(of: rating) {
+            let stars = [match.2, match.3, match.4, match.5, match.6].compactMap { Int($0) }
+            listing.rating = Double(match.1)
+            listing.ratingCount = Int(match.7)
+            listing.stars = stars.count == 5 ? stars : nil
+        }
+        if let match = data.firstMatch(of: #/\["[\d,.]+\+",\d+,\d+,"([^"]{1,12})"\]/#) {
+            listing.installs = String(match.1)
+        }
+        if let match = html.firstMatch(of: #/>Updated on</div><div[^>]*>([A-Z][a-z]{2}) (\d{1,2}), (\d{4})</div>/#) {
+            listing.updated = playDate(month: String(match.1), day: Int(match.2), year: Int(match.3))
+        }
+        return listing
+    }
+
+    /// "Oct 7, 2026" as Google writes it on an English page; its days are Pacific time.
+    static func playDate(month: String, day: Int?, year: Int?) -> Date? {
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        guard let index = months.firstIndex(of: month), let day, let year else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles") ?? .gmt
+        return calendar.date(from: DateComponents(year: year, month: index + 1, day: day))
+    }
+
+    /// The page's data callback for `key` up to the next one; the whole page when it is not found.
+    static func dataBlock(_ html: String, key: String) -> Substring {
+        guard let start = html.range(of: "key: '\(key)'")?.lowerBound else { return html[...] }
+        let end = html[start...].dropFirst().range(of: "AF_initDataCallback")?.lowerBound ?? html.endIndex
+        return html[start..<end]
+    }
+}
