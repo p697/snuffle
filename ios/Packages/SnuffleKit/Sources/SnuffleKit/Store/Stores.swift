@@ -56,6 +56,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var accent: Accent
     public var haptics: Bool
     public var sound: Bool
+    /// Off by default: a refresh is something the person does with the button. On, opening the app refreshes.
     public var refreshOnOpen: Bool
     public var replyTone: ReplyTone
     public var replySignature: String
@@ -68,7 +69,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         accent: Accent = .lemon,
         haptics: Bool = true,
         sound: Bool = false,
-        refreshOnOpen: Bool = true,
+        refreshOnOpen: Bool = false,
         replyTone: ReplyTone = .warm,
         replySignature: String = "",
         mutedSources: Set<Platform> = []
@@ -85,7 +86,10 @@ public struct AppSettings: Codable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case demoMode, theme, accent, haptics, sound, refreshOnOpen, replyTone, replySignature, mutedSources
+        case demoMode, theme, accent, haptics, sound, replyTone, replySignature, mutedSources
+        /// A new key: the setting used to be on by default and was saved either way, so the old `refreshOnOpen` cannot
+        /// tell a choice from the old default. Every install starts from manual again.
+        case refreshOnOpen = "autoRefreshOnOpen"
     }
 
     /// Every key is optional, so a setting added later never resets the others saved before it.
