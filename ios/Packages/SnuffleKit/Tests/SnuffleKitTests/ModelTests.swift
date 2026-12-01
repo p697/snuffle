@@ -245,6 +245,13 @@ struct ModelTests {
         #expect(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)) == settings)
     }
 
+    @Test func refreshOnOpenStartsOffEvenWhereTheOldDefaultWasSaved() throws {
+        let old = #"{"refreshOnOpen":true}"#
+        #expect(try !JSONDecoder().decode(AppSettings.self, from: Data(old.utf8)).refreshOnOpen)
+        let chosen = AppSettings(refreshOnOpen: true)
+        #expect(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(chosen)).refreshOnOpen)
+    }
+
     @Test func rateWithNothingToShowWaitsForTheHourLikeTheRest() throws {
         let id = UUID()
         let day = Date(timeIntervalSince1970: 1_000_000)

@@ -90,7 +90,7 @@ struct ProjectCard: View {
     @ViewBuilder
     private var stateLabel: some View {
         if stage == .loading {
-            Text("闻一闻…")
+            Text("正在刷新…")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Palette.ink)
         } else if let online = snapshot?.online {
