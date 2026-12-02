@@ -55,6 +55,37 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(welcome)
     }
 
+    /// Reviews in another language read translated, with the original a tap away; a reply goes out in the reviewer's
+    /// language. The simulator has no translation, so `-fakeTranslation` stands in for it.
+    func testReviewTranslation() {
+        let app = launch(["-fakeTranslation"])
+        app.buttons["tab-store"].tap()
+        let original = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'original-'")).firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '[译]'")).firstMatch.exists)
+        attach(app, name: "reviews-translated")
+        original.tap()
+        XCTAssertEqual(original.label, "看译文")
+        original.tap()
+
+        // A language still to download waits for the person to ask.
+        let translate = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'translate-'")).firstMatch
+        XCTAssertTrue(translate.waitForExistence(timeout: 5))
+        let id = translate.identifier.replacingOccurrences(of: "translate-", with: "")
+        translate.tap()
+        XCTAssertTrue(app.buttons["original-\(id)"].waitForExistence(timeout: 5))
+
+        app.buttons["reply-d1"].tap()
+        let toggle = app.switches["translateReply"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "1", "a review read translated is answered in its language")
+        let field = app.textViews["replyText"]
+        field.tap()
+        field.typeText("谢谢反馈")
+        XCTAssertTrue(app.staticTexts["[译] 谢谢反馈"].waitForExistence(timeout: 5))
+        attach(app, name: "reply-translated")
+    }
+
     func testRefreshCountsAndShowsCards() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))

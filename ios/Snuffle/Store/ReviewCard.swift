@@ -9,8 +9,10 @@ struct ReviewCard: View {
     /// Off when the list shows one project, whose badge and name would repeat on every card.
     var showsProject = true
     var onReply: () -> Void
+    @Environment(ReviewTranslator.self) private var translator
 
     var body: some View {
+        let shown = translator.shown(review)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 if showsProject, let project { ProjectBadge(project: project, size: 22) }
@@ -20,16 +22,20 @@ struct ReviewCard: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.ink2)
             }
-            if let title = review.title, !title.isEmpty {
-                Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink)
+            if let title = shown.title, !title.isEmpty {
+                Text(verbatim: title).font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink)
             }
-            Text(review.body)
+            Text(verbatim: shown.body)
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(5)
-            Text(meta)
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.ink2)
+            HStack(spacing: 8) {
+                Text(verbatim: meta)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                TranslationButton(review: review)
+            }
             if let details = review.details {
                 Text(verbatim: details)
                     .font(.system(size: 12))
@@ -62,6 +68,7 @@ struct ReviewCard: View {
         }
         .padding(16)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .task(id: review) { await translator.appeared(review) }
     }
 
     private var meta: String {
