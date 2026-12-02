@@ -300,6 +300,50 @@ enum Analytics {
         capture("restore_resolved", ["source": source.rawValue, "outcome": restored ? "restored" : "not_found"])
     }
 
+    /// The person agreed, once, to send questions to the model.
+    static func askConsented() {
+        capture("ask_consented")
+    }
+
+    enum AskEntry: String {
+        /// Typed on 问问's home.
+        case typed
+        /// One of 问问's suggested questions.
+        case suggestion
+        /// 「为什么？」 next to a number that moved a lot on 总览.
+        case why
+        /// A project's page.
+        case project
+        /// The low reviews on 商店.
+        case store
+        /// A follow-up in a conversation, typed or tapped.
+        case followUp = "follow_up"
+    }
+
+    static func askStarted(_ entry: AskEntry, scoped: Bool) {
+        capture("ask_started", ["entry": entry.rawValue, "scoped": scoped])
+    }
+
+    enum AskOutcome {
+        case answered, stopped
+        case failed(String)
+    }
+
+    /// How a question ended: answered, stopped by the person, or failed with a protocol error code
+    /// (`server/PROTOCOL.md`; never the message).
+    static func askResolved(_ outcome: AskOutcome, steps: Int, searches: Int, cards: Int = 0, seconds: Double? = nil) {
+        var properties: [String: Any] = ["steps": steps, "searches": searches, "cards": cards]
+        switch outcome {
+        case .answered: properties["outcome"] = "answered"
+        case .stopped: properties["outcome"] = "stopped"
+        case .failed(let code):
+            properties["outcome"] = "failed"
+            properties["error_code"] = code
+        }
+        if let seconds { properties["duration_s"] = Int(seconds.rounded()) }
+        capture("ask_resolved", properties)
+    }
+
     static func reviewReplyResolved(_ platform: Platform, translated: Bool, error: Error?) {
         var properties: [String: Any] = [
             "platform": platform.analyticsName, "translated": translated, "outcome": error == nil ? "succeeded" : "failed"
@@ -326,7 +370,7 @@ extension Tab {
         case .today: "today"
         case .money: "money"
         case .store: "reviews"
-        case .projects: "projects"
+        case .ask: "ask"
         }
     }
 }

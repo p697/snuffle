@@ -1,0 +1,147 @@
+import Foundation
+
+/// What a question carries about the projects in its scope (`server/PROTOCOL.md`, "Context"): how each one counts,
+/// what it is connected to and the numbers of its last refresh, so the model answers easy questions without a tool.
+/// Aggregates only, like the tools.
+public enum AskContext {
+    /// A project's id in questions and tool arguments: the first 8 hex characters of its UUID.
+    public static func id(_ project: Project) -> String {
+        String(project.id.uuidString.prefix(8)).lowercased()
+    }
+
+    public static func project(_ id: String, in projects: [Project]) -> Project? {
+        let wanted = id.trimmingCharacters(in: .whitespaces).lowercased()
+        return projects.first { Self.id($0) == wanted }
+    }
+
+    /// The context JSON for `projects`, from what `cache` holds.
+    public static func make(projects: [Project], cache: RefreshCache, now: Date) -> String {
+        let body: JSONValue = .object([
+            "now": .string(stamp(now)),
+            "projects": .array(projects.map { describe($0, cache: cache, now: now) })
+        ])
+        return encode(body)
+    }
+
+    static func describe(_ project: Project, cache: RefreshCache, now: Date) -> JSONValue {
+        var fields: [String: JSONValue] = [
+            "id": .string(id(project)),
+            "name": .string(project.name),
+            "sources": .array(project.platforms.map { .string($0.rawValue) }),
+            "notConnected": .array(Platform.allCases.filter { !project.platforms.contains($0) }.map { .string($0.rawValue) }),
+            "counting": counting(project)
+        ]
+        if let zone = project.posthog?.timeZone { fields["timeZone"] = .string(zone) }
+        if project.revenueCat != nil {
+            fields["currency"] = .string("USD")
+        } else if let currency = project.posthog?.baseCurrency {
+            fields["currency"] = .string(currency)
+        }
+        if let snapshot = cache.snapshots[project.id] {
+            fields["refreshedAt"] = .string(stamp(snapshot.fetchedAt))
+            fields["numbers"] = .array(numbers(snapshot, project: project))
+            if !snapshot.dailyActive.isEmpty {
+                // Oldest first, today (partial) last.
+                fields["activeLast14Days"] = .array(snapshot.dailyActive.map { .number(Double($0)) })
+            }
+            if !snapshot.platforms.isEmpty {
+                let counts = Dictionary(snapshot.platforms.map { ($0.name.isEmpty ? "unknown" : $0.name, $0.count) }, uniquingKeysWith: +)
+                fields["usersByPlatform"] = .object(counts.mapValues { .number(Double($0)) })
+            }
+            let failing = snapshot.failures.map { failure -> JSONValue in
+                .object(["source": .string(failure.platform.rawValue), "signIn": .bool(failure.kind?.needsSignIn == true)])
+            }
+            if !failing.isEmpty { fields["failing"] = .array(failing) }
+        }
+        let stores = stores(project, cache: cache, now: now)
+        if !stores.isEmpty { fields["stores"] = .array(stores) }
+        return .object(fields)
+    }
+
+    static func counting(_ project: Project) -> JSONValue {
+        let settings = project.metrics
+        var fields: [String: JSONValue] = [:]
+        if project.posthog != nil {
+            fields["people"] = .string(settings.unit == .install ? "install" : "person")
+            fields["active"] = .string(settings.activityEvent.map { "event \($0)" } ?? "any event")
+            switch settings.newUsers {
+            case .event(let name): fields["newUsers"] = .string("people who sent \(name)")
+            case .firstSeen: fields["newUsers"] = .string("first seen")
+            }
+            if let surfaces = settings.surfaces {
+                fields["platforms"] = .array(surfaces.counted.map { .string($0.id) })
+            }
+        }
+        switch settings.revenue {
+        case .posthogEvent(let event, let property): fields["revenue"] = .string("PostHog event \(event), property \(property)")
+        case .revenueCat: fields["revenue"] = .string("RevenueCat")
+        case .none: fields["revenue"] = .string("none")
+        }
+        return .object(fields)
+    }
+
+    /// The numbers the last refresh read, each with what it is set against.
+    static func numbers(_ snapshot: ProjectSnapshot, project: Project) -> [JSONValue] {
+        snapshot.values
+            .filter { $0.key.isAvailable(in: project) && $0.key != .online }
+            .sorted { $0.key.id < $1.key.id }
+            .map { metric, value in
+                var fields: [String: JSONValue] = [
+                    "metric": .string(metric.id),
+                    "label": .string(metric.title),
+                    "value": .number(rounded(value))
+                ]
+                if let previous = snapshot.previous[metric], let against = against(metric) {
+                    fields["previous"] = .number(rounded(previous))
+                    fields["against"] = .string(against)
+                }
+                return .object(fields)
+            }
+    }
+
+    static func against(_ metric: Metric) -> String? {
+        switch metric.reference {
+        case .today: "total before today"
+        case .sameTimeYesterday: "yesterday by the same time"
+        case .previousPeriod: "the window just before"
+        case .threshold: "Google Play bad-behaviour threshold"
+        case nil: nil
+        }
+    }
+
+    static func stores(_ project: Project, cache: RefreshCache, now: Date) -> [JSONValue] {
+        let listings = cache.listings[project.id]
+        let reviews = cache.reviews[project.id] ?? []
+        var result: [JSONValue] = []
+        for (platform, listing) in [(Platform.appStore, listings?.appStore), (.googlePlay, listings?.googlePlay)] {
+            guard platform == .appStore ? project.appStore != nil : project.googlePlay != nil else { continue }
+            var fields: [String: JSONValue] = ["store": .string(platform.rawValue)]
+            if let rating = listing?.rating { fields["rating"] = .number(rounded(rating)) }
+            if let count = listing?.ratingCount { fields["ratings"] = .number(Double(count)) }
+            if let version = listing?.version { fields["version"] = .string(version) }
+            let mine = reviews.filter { $0.platform == platform }
+            fields["toAnswer"] = .number(Double(mine.count(where: \.needsReply)))
+            let week = mine.filter { now.timeIntervalSince($0.createdAt) < 7 * 86_400 }
+            fields["reviewsLast7Days"] = .number(Double(week.count))
+            fields["lowReviewsLast7Days"] = .number(Double(week.count { $0.rating <= 2 }))
+            result.append(.object(fields))
+        }
+        return result
+    }
+
+    static func rounded(_ value: Double) -> Double {
+        abs(value) >= 100 ? value.rounded() : (value * 100).rounded() / 100
+    }
+
+    static func stamp(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.string(from: date)
+    }
+
+    static func encode(_ value: JSONValue) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(value)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+}

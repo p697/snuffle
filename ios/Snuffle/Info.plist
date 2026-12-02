@@ -49,5 +49,13 @@
 	<string>$(SNUFFLE_POSTHOG_HOST)</string>
 	<key>SnufflePostHogToken</key>
 	<string>$(SNUFFLE_POSTHOG_TOKEN)</string>
+	<key>SnuffleAPIURL</key>
+	<string>$(SNUFFLE_API_URL)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Only for a local `wrangler dev` during development; everything else stays HTTPS. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

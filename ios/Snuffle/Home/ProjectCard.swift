@@ -11,6 +11,7 @@ struct ProjectCard: View {
     @Environment(\.colorScheme) private var colorScheme
     /// Optional: the card also shows in sheets and previews that RootView does not present.
     @Environment(RootSheets.self) private var sheets: RootSheets?
+    @Environment(AskStore.self) private var ask: AskStore?
     var project: Project
     /// Numbers for a project that is not saved yet (the connect flow's "连上了" page); nil on the home screen.
     var preview: ProjectSnapshot?
@@ -58,6 +59,32 @@ struct ProjectCard: View {
         .accessibilityElement(children: editing == nil ? .combine : .contain)
         .accessibilityIdentifier("card-\(project.name)")
         .modifier(SourcesAction(available: !isPreview && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id) })
+        .accessibilityActions {
+            ForEach(layout.big + layout.small, id: \.self) { metric in
+                if let why = why(metric) {
+                    Button(why.text) { askWhy(why) }
+                }
+            }
+        }
+    }
+
+    // MARK: 为什么？
+
+    /// "为什么？" beside a number that moved far against what it is set against, on 总览 only.
+    private func why(_ metric: Metric) -> AskSuggestions.Suggestion? {
+        guard !isPreview, ask != nil, !model.isLocked(project), stage != .loading, staleMark(metric) == nil else { return nil }
+        return AskSuggestions.why(metric, in: snapshot)
+    }
+
+    private func askWhy(_ suggestion: AskSuggestions.Suggestion) {
+        ask?.ask(suggestion.text, about: project.id, from: .why)
+    }
+
+    private func whyChip(_ metric: Metric) -> some View {
+        why(metric).map { suggestion in
+            WhyChip { askWhy(suggestion) }
+                .accessibilityIdentifier("why-\(metric.id)")
+        }
     }
 
     /// "停在 10:42" under a number whose source failed, in the editor and previews too, but tappable only on 总览.
@@ -178,8 +205,13 @@ struct ProjectCard: View {
                     Text(verbatim: " · ").foregroundStyle(Palette.ink2)
                     Text(reference.text).fontWeight(.semibold).foregroundStyle(reference.tone.color)
                 }
+                whyChip(metric).padding(.leading, 6)
             }
             .fixedSize()
+            HStack(spacing: 0) {
+                Text(verbatim: title).foregroundStyle(Palette.ink2).lineLimit(1)
+                if stale == nil { whyChip(metric).padding(.leading, 6) }
+            }
             HStack(spacing: 0) {
                 Text(verbatim: title).foregroundStyle(Palette.ink2).lineLimit(1)
                 if let stale {
@@ -274,11 +306,15 @@ struct ProjectCard: View {
             if let stale {
                 stale.frame(height: 16, alignment: .leading)
             } else {
-                Text(reference?.text ?? " ")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(reference?.tone.color ?? Palette.ink2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                HStack(spacing: 6) {
+                    Text(reference?.text ?? " ")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(reference?.tone.color ?? Palette.ink2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    whyChip(metric)
+                }
+                .frame(height: 16, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

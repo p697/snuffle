@@ -1,14 +1,44 @@
 import SnuffleKit
 import SwiftUI
 
+/// Pages pushed inside 设置.
+enum SettingsRoute: Hashable { case projects, project(UUID), accounts }
+
+/// 设置: Pro, the projects and the accounts signed in to, how the app looks and refreshes, and demo mode.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @State private var paywall = false
     @State private var scenario = DemoWorld.Scenario.natural
+    @State private var path: [SettingsRoute]
+
+    /// `path` opens on a page inside, as 总览's 调整顺序 does with the projects.
+    init(path: [SettingsRoute] = []) {
+        _path = State(initialValue: path)
+    }
 
     var body: some View {
+        NavigationStack(path: $path) {
+            root
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: SettingsRoute.self) { route in
+                    switch route {
+                    case .projects:
+                        ProjectsView()
+                    case .project(let id):
+                        if let project = model.projects.first(where: { $0.id == id }) { ProjectDetailView(project: project) }
+                    case .accounts:
+                        AccountsView()
+                    }
+                }
+        }
+        // Not a tab: no room kept for the tab bar, and a project opened here is not the one the refresh button reads first.
+        .environment(\.tabBarClearance, 0)
+        .environment(\.pageTab, nil)
+    }
+
+    private var root: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -19,6 +49,7 @@ struct SettingsView: View {
                 .padding(.leading, 4)
                 if model.settings.demoMode { leaveDemo }
                 pro
+                places
                 SectionLabel(String(localized: "外观")).padding(.top, 8)
                 appearance
                 SectionLabel(String(localized: "刷新")).padding(.top, 8)
@@ -79,7 +110,7 @@ struct SettingsView: View {
                                 .padding(.vertical, 2)
                                 .background(accent, in: Capsule())
                         }
-                        Text(model.pro.isPro ? proPlan : String(localized: "不限项目 · 桌面和锁屏小组件 · 30 天历史"))
+                        Text(model.pro.isPro ? proPlan : String(localized: "问问 · 不限项目 · 小组件 · 30 天历史"))
                             .font(.system(size: 13))
                             .foregroundStyle(Palette.stripMuted)
                     }
@@ -110,6 +141,53 @@ struct SettingsView: View {
                 .frame(minHeight: 36)
                 .padding(.horizontal, 4)
         }
+    }
+
+    /// The projects and, outside demo mode, the accounts signed in to; an account that needs signing in again says so.
+    private var places: some View {
+        CardGroup {
+            NavigationLink(value: SettingsRoute.projects) {
+                placeRow(String(localized: "项目"), symbol: "square.grid.2x2", value: String(localized: "\(model.projects.count) 个", comment: "Number of projects."))
+            }
+            .accessibilityIdentifier("settingsProjects")
+            if !model.settings.demoMode, !model.workspace.accounts.isEmpty {
+                RowDivider()
+                NavigationLink(value: SettingsRoute.accounts) {
+                    placeRow(String(localized: "已登录的账号"), symbol: "key", value: String(localized: "\(model.workspace.accounts.count) 个", comment: "Number of signed-in accounts."), warning: signInWarning)
+                }
+                .accessibilityIdentifier("accounts")
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// "PostHog 要重新登录", while a source of a project in the last refresh needs it.
+    private var signInWarning: String? {
+        guard let problem = model.sourceProblem, problem.kind == .signIn, let platform = problem.platforms.first else { return nil }
+        return String(localized: "\(platform.displayName) 要重新登录")
+    }
+
+    private func placeRow(_ title: String, symbol: String, value: String, warning: String? = nil) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .frame(width: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+                if let warning {
+                    HStack(spacing: 6) {
+                        Circle().fill(Palette.warn).frame(width: 7, height: 7)
+                        Text(warning).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.warn)
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            Text(value).font(.system(size: 15)).foregroundStyle(Palette.ink2)
+            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+        }
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
     }
 
     private var appearance: some View {

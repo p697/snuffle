@@ -313,3 +313,15 @@ private struct CatHead: View {
         return path
     }()
 }
+
+/// The cat's head on its own, sniffing: 问问 while it looks for an answer.
+struct SniffingCat: View {
+    var size: CGFloat
+    var sniffing = true
+
+    var body: some View {
+        CatHead(state: CatState(out: true, sniffing: sniffing), ready: false)
+            .frame(width: size, height: size * 0.7)
+            .accessibilityHidden(true)
+    }
+}

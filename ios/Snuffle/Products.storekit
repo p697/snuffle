@@ -16,6 +16,21 @@
       "productID": "ai.snuffle.pro.lifetime",
       "referenceName": "Pro Lifetime",
       "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "4.99",
+      "familyShareable": false,
+      "internalID": "6744000004",
+      "localizations": [
+        {
+          "description": "问问 100 次，用完为止",
+          "displayName": "问问加油包",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "ai.snuffle.ask.pack",
+      "referenceName": "Ask Pack 100",
+      "type": "Consumable"
     }
   ],
   "settings": {

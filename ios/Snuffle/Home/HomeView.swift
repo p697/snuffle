@@ -7,6 +7,8 @@ struct HomeView: View {
     @Environment(RootSheets.self) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
+    /// Where 设置 opens: its first page, or the projects for 调整顺序.
+    @State private var settingsPath: [SettingsRoute] = []
     @State private var adding = false
     @State private var editingCard: Project?
 
@@ -30,6 +32,12 @@ struct HomeView: View {
                                 if project.id != model.projects.last?.id {
                                     Button("向下移动", systemImage: "arrow.down") { move(project, by: 1) }
                                 }
+                                if model.projects.count > 2 {
+                                    Button("调整顺序", systemImage: "arrow.up.arrow.down") {
+                                        settingsPath = [.projects]
+                                        showSettings = true
+                                    }
+                                }
                             }
                         }
                     }
@@ -49,7 +57,7 @@ struct HomeView: View {
                     ProjectDetailView(project: project)
                 }
             }
-            .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showSettings, onDismiss: { settingsPath = [] }) { SettingsView(path: settingsPath) }
             .sheet(isPresented: $adding) { AddProjectFlow() }
             .sheet(item: $editingCard) { project in CardEditor(project: project) }
             .toolbar(.hidden, for: .navigationBar)
