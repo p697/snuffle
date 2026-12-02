@@ -17,6 +17,10 @@ const out = new URL("dist/", site);
 const fonts = JSON.parse(readFileSync(new URL("src/fonts.json", site), "utf8"));
 const copies = Object.fromEntries(languages.map((language) => [language.code, loadCopy(language.code)]));
 const en = copies.en;
+const english = languages[0];
+const chinese = languages.find((language) => language.code === "zh-Hans");
+// The privacy policy and terms come in English and Chinese; both Chinese languages get the Chinese ones.
+const legalOf = (language) => (language.code.startsWith("zh") ? chinese : english);
 
 const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 // "[words]" in a title are drawn with the highlighter.
@@ -188,8 +192,8 @@ function footer(copy, language) {
   <div class="wrap foot-row">
     ${brand(home)}
     <nav class="foot-links">
-      <a href="/privacy/">${esc(copy.footer.privacy)}</a>
-      <a href="/terms/">${esc(copy.footer.terms)}</a>
+      <a href="${legalOf(language).path}privacy/">${esc(copy.footer.privacy)}</a>
+      <a href="${legalOf(language).path}terms/">${esc(copy.footer.terms)}</a>
       <a href="${repo}">GitHub</a>
       <a href="mailto:${email}">${esc(copy.footer.contact)}</a>
     </nav>
@@ -198,8 +202,9 @@ function footer(copy, language) {
 </footer>`;
 }
 
-// Root only: send a first visit to the visitor's language, and from then on to the one they picked.
-const redirect = `<script>(function(){try{var s=localStorage.getItem("lang"),c=${JSON.stringify(languages.map((l) => l.code))},p=s;if(!p)for(var t of navigator.languages||[navigator.language]){t=t.toLowerCase();var b=t.split("-")[0];p=b==="zh"?(/hant|tw|hk|mo/.test(t)?"zh-Hant":"zh-Hans"):b==="es"?(t==="es"||t.indexOf("es-es")===0?"es":"es-419"):b==="pt"?(t.indexOf("pt-pt")===0?"pt-PT":"pt-BR"):c.indexOf(b)>=0?b:null;if(p)break}if(p&&p!=="en"&&c.indexOf(p)>=0)location.replace("/"+p.toLowerCase()+"/")}catch(e){}})()</script>`;
+// English pages at the root: send a first visit to the visitor's language, and from then on to the one they picked.
+// `to` is a JavaScript function from that language's code to the page to open, or to false to stay.
+const redirect = (to) => `<script>(function(){try{var s=localStorage.getItem("lang"),c=${JSON.stringify(languages.map((l) => l.code))},p=s;if(!p)for(var t of navigator.languages||[navigator.language]){t=t.toLowerCase();var b=t.split("-")[0];p=b==="zh"?(/hant|tw|hk|mo/.test(t)?"zh-Hant":"zh-Hans"):b==="es"?(t==="es"||t.indexOf("es-es")===0?"es":"es-419"):b==="pt"?(t.indexOf("pt-pt")===0?"pt-PT":"pt-BR"):c.indexOf(b)>=0?b:null;if(p)break}var u=p&&c.indexOf(p)>=0&&(${to})(p);if(u)location.replace(u)}catch(e){}})()</script>`;
 
 const pageScript = `<script>
 document.addEventListener("click",function(e){
@@ -219,11 +224,14 @@ document.addEventListener("click",function(e){
 })();
 </script>`;
 
-function head(language, copy, { title, description, path = language.path, noindex = false, alternates = true, og = true }) {
+// [hreflang, URL] pairs: a page's versions in other languages.
+const homeAlternates = languages.flatMap((language) => language.hreflang.map((code) => [code, url(language)]));
+const legalAlternates = (name) => languages.filter((language) => language === english || language.code.startsWith("zh"))
+  .flatMap((language) => language.hreflang.map((code) => [code, `${origin}${legalOf(language).path}${name}/`]));
+
+function head(language, copy, { title, description, path = language.path, noindex = false, alternates = homeAlternates, script = "", og = true }) {
   const canonical = origin + path;
-  const links = alternates
-    ? languages.flatMap((other) => other.hreflang.map((code) => `<link rel="alternate" hreflang="${code}" href="${url(other)}">`)).join("\n")
-    : "";
+  const links = alternates.map(([code, href]) => `<link rel="alternate" hreflang="${code}" href="${href}">`).join("\n");
   const image = `${origin}${asset(`media/og/${language.code.toLowerCase()}.jpg`).url}`;
   const social = og ? `<meta property="og:type" content="website">
 <meta property="og:site_name" content="Snuffle">
@@ -242,7 +250,7 @@ ${languages.filter((other) => other !== language).map((other) => `<meta property
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-${language.code === "en" && path === "/" ? redirect : ""}
+${script}
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
 ${noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${canonical}">`}
@@ -318,7 +326,8 @@ function home(language) {
       <dd>${esc(note)}${index === 2 ? ` <a class="code-link" href="${repo}">${esc(copy.privacy.code)}${icons.arrow}</a>` : ""}</dd>
     </div>`).join("");
 
-  return `${head(language, copy, { title: copy.meta.title, description: copy.meta.description })}
+  const script = language === english ? redirect(`function(p){return p!=="en"&&"/"+p.toLowerCase()+"/"}`) : "";
+  return `${head(language, copy, { title: copy.meta.title, description: copy.meta.description, script })}
 <script type="application/ld+json">${JSON.stringify(structuredData(language, copy)).replace(/</g, "\\u003c")}</script>
 </head>
 <body>
@@ -415,14 +424,19 @@ ${pageScript}
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Other pages: the legal pages (Chinese, like the app's source language), 404, and the PostHog sign-in fallback.
+// Other pages: the legal pages in English and Chinese, 404, and the PostHog sign-in fallback (Chinese, like the app's
+// source language).
 
-function simple(language, { path, title: pageTitle, body, noindex = false, description = "" }) {
+// `other` is the same page in another language, linked from the header.
+function simple(language, { path, title: pageTitle, body, noindex = false, description = "", alternates = [], script = "", other }) {
   const copy = copies[language.code];
-  return `${head(language, copy, { title: pageTitle, description, path, noindex, alternates: false, og: false })}
+  const switcher = other
+    ? `<a class="switch" href="${other.path}" hreflang="${other.language.code}" lang="${other.language.code}" data-lang="${other.language.code}">${icons.globe}<span>${esc(copies[other.language.code].name)}</span></a>`
+    : "";
+  return `${head(language, copy, { title: pageTitle, description, path, noindex, alternates, script, og: false })}
 </head>
 <body class="doc">
-<header class="bar wrap">${brand("/")}</header>
+<header class="bar wrap">${brand(language.path)}${switcher}</header>
 <main class="wrap prose">
 ${body}
 </main>
@@ -434,25 +448,47 @@ ${footer(copy, language)}
 }
 
 const pageFile = (name) => readFileSync(new URL(`src/pages/${name}`, site), "utf8");
-const chinese = languages.find((language) => language.code === "zh-Hans");
-const english = languages[0];
+
+// Each legal page: its title and description per language; the text is in src/pages/<name>.<code>.html.
+const legal = {
+  privacy: {
+    en: ["Snuffle Privacy Policy", "How Snuffle handles your accounts, keys and data."],
+    "zh-Hans": ["Snuffle 隐私政策", "Snuffle 怎样处理你的账号、密钥和数据。"],
+  },
+  terms: {
+    en: ["Snuffle Terms of Use", "The terms for using Snuffle and Snuffle Pro."],
+    "zh-Hans": ["Snuffle 使用条款", "使用 Snuffle 和 Snuffle Pro 的条款。"],
+  },
+};
+const legalPath = (language, name) => `${language.path}${name}/`;
+
+// The English version also sends Chinese-speaking visitors (the app links it for every language) to the Chinese one.
+const legalPage = (name, language) => {
+  const [title, description] = legal[name][language.code];
+  const other = language === english ? chinese : english;
+  const script = language === english ? redirect(`function(p){return p.indexOf("zh")===0&&${JSON.stringify(legalPath(chinese, name))}}`) : "";
+  return simple(language, {
+    path: legalPath(language, name), title, description, script, alternates: legalAlternates(name),
+    other: { language: other, path: legalPath(other, name) }, body: pageFile(`${name}.${language.code.toLowerCase()}.html`),
+  });
+};
 
 const pages = () => ({
-  "privacy/index.html": simple(chinese, { path: "/privacy/", title: "Snuffle 隐私政策", description: "Snuffle 怎样处理你的账号、密钥和数据。", body: pageFile("privacy.html") }),
-  "terms/index.html": simple(chinese, { path: "/terms/", title: "Snuffle 使用条款", description: "使用 Snuffle 和 Snuffle Pro 的条款。", body: pageFile("terms.html") }),
+  ...Object.fromEntries(Object.keys(legal).flatMap((name) =>
+    [english, chinese].map((language) => [`${legalPath(language, name).slice(1)}index.html`, legalPage(name, language)]))),
   "oauth/posthog.html": simple(chinese, { path: "/oauth/posthog", title: "Snuffle · 连接 PostHog", noindex: true, body: pageFile("oauth-posthog.html") }),
   "404.html": simple(english, { path: "/404", title: "Snuffle · 404", noindex: true, body: pageFile("404.html") }),
 });
 
 // No lastmod: the build cannot tell which pages really changed.
 function sitemap() {
-  const alternates = languages.flatMap((language) => language.hreflang.map((code) =>
-    `<xhtml:link rel="alternate" hreflang="${code}" href="${url(language)}"/>`)).join("");
-  const homes = languages.map((language) => `<url><loc>${url(language)}</loc>${alternates}</url>`);
-  const legal = ["/privacy/", "/terms/"].map((path) => `<url><loc>${origin}${path}</loc></url>`);
+  const links = (pairs) => pairs.map(([code, href]) => `<xhtml:link rel="alternate" hreflang="${code}" href="${href}"/>`).join("");
+  const homes = languages.map((language) => `<url><loc>${url(language)}</loc>${links(homeAlternates)}</url>`);
+  const legalPages = Object.keys(legal).flatMap((name) => [english, chinese].map((language) =>
+    `<url><loc>${origin}${legalPath(language, name)}</loc>${links(legalAlternates(name))}</url>`));
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-${[...homes, ...legal].join("\n")}
+${[...homes, ...legalPages].join("\n")}
 </urlset>
 `;
 }
@@ -477,8 +513,10 @@ ${en.faq.items.map(({ q, a }) => `### ${q}\n\n${a}`).join("\n\n")}
 
 - [Snuffle (English)](${origin}/)
 ${languages.slice(1).map((language) => `- [Snuffle (${copies[language.code].name})](${url(language)})`).join("\n")}
-- [Privacy policy (Chinese)](${origin}/privacy/)
-- [Terms of use (Chinese)](${origin}/terms/)
+- [Privacy policy](${origin}${legalPath(english, "privacy")})
+- [Terms of use](${origin}${legalPath(english, "terms")})
+- [Privacy policy (Chinese)](${origin}${legalPath(chinese, "privacy")})
+- [Terms of use (Chinese)](${origin}${legalPath(chinese, "terms")})
 - [Source code on GitHub](${repo})
 `;
 }

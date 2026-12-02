@@ -70,11 +70,12 @@ a { color: inherit; }
 .icon-link:hover { background: rgba(18, 18, 16, 0.08); }
 
 .lang { position: relative; }
-.lang summary { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 18px 0 14px; border: 2.5px solid var(--ink); border-radius: 999px;
+.lang summary, .switch { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 18px 0 14px; border: 2.5px solid var(--ink); border-radius: 999px;
   font-size: 16px; font-weight: 700; cursor: pointer; list-style: none; white-space: nowrap; }
 .lang summary::-webkit-details-marker { display: none; }
-.lang summary:hover, .lang[open] summary { background: var(--ink); color: var(--yellow); }
-.lang summary svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.switch { text-decoration: none; }
+.lang summary:hover, .lang[open] summary, .switch:hover { background: var(--ink); color: var(--yellow); }
+.lang summary svg, .switch svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .lang ul { position: absolute; inset-inline-end: 0; top: calc(100% + 10px); z-index: 20; display: grid; grid-template-columns: repeat(2, minmax(140px, 1fr));
   gap: 2px; width: max-content; max-width: calc(100vw - 2 * var(--pad)); max-height: min(72vh, 600px); overflow: auto; margin: 0; padding: 8px;
   list-style: none; background: var(--card); border: 3px solid var(--ink); border-radius: 22px; box-shadow: 0 24px 60px rgba(18, 18, 16, 0.24); }
