@@ -49,5 +49,11 @@ final class AskClientTests: XCTestCase {
         let free = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"free","trial":{"used":2,"limit":5},"allowance":null,"packs":{"left":0},"state":"ok","level":0.6,"redeemed":[]}"#.utf8))
         XCTAssertTrue(free.onTrial)
         XCTAssertEqual(free.trialLeft, 3)
+        // An older server sends no testPacks: none are offered.
+        XCTAssertNil(free.testPacks)
+        let testing = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"free","trial":{"used":5,"limit":5},"allowance":null,"packs":{"left":100},"testPacks":{"left":2},"state":"ok","level":0.1}"#.utf8))
+        XCTAssertEqual(testing.testPacks?.left, 2)
+        XCTAssertFalse(testing.onTrial)
+        XCTAssertEqual(testing.trialLeft, 0)
     }
 }
