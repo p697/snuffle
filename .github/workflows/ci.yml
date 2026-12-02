@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       site: ${{ steps.filter.outputs.site }}
+      server: ${{ steps.filter.outputs.server }}
       ios: ${{ steps.filter.outputs.ios }}
     steps:
       - uses: dorny/paths-filter@v3
@@ -26,6 +27,7 @@ jobs:
         with:
           filters: |
             site: ["site/**", ".github/workflows/ci.yml"]
+            server: ["server/**", ".github/workflows/ci.yml"]
             ios: ["ios/**", ".github/workflows/ci.yml"]
 
   site:
@@ -48,6 +50,33 @@ jobs:
           cache-dependency-path: site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: Bundle the site
+        run: pnpm run check
+
+  # The snuffle.ai Worker: types, tests in the Workers runtime (local D1, real migrations), and a bundle with the
+  # site it serves. The site is plain Node, so `node ../site/build.mjs` needs no install of its own.
+  server:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: server/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: server/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - name: Tests in the Workers runtime
+        run: pnpm test
+      - name: Bundle the Worker and the site
         run: pnpm run check
 
   # Same toolchain as development: Xcode 26.6's compiler crashes on this code (Swift frontend fatal error).
@@ -92,7 +121,7 @@ jobs:
         run: python3 scripts/localization.py check --derived-data build/dd
 
   ci:
-    needs: [changes, site, kit, app]
+    needs: [changes, site, server, kit, app]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 1

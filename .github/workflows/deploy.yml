@@ -1,10 +1,11 @@
 name: Deploy
 
-# snuffle.ai: a static-assets Worker serving site/dist, which `pnpm run deploy` builds from site/.
+# snuffle.ai: one Worker (server/) serves the site built from site/ and runs the ask API under /api, so both ship
+# together: build the site, apply D1 migrations, deploy the Worker.
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/deploy.yml"]
+    paths: ["site/**", "server/**", ".github/workflows/deploy.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -19,7 +20,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     defaults:
       run:
-        working-directory: site
+        working-directory: server
     steps:
       - uses: actions/checkout@v4
       - name: Skip until Cloudflare is configured
@@ -31,18 +32,25 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: The D1 database is set up
+        if: steps.configured.outputs.ready == 'true'
+        run: |
+          if grep -q '"database_id": "00000000-0000-0000-0000-000000000000"' wrangler.jsonc; then
+            echo "::error::server/wrangler.jsonc still has the placeholder D1 id. Run 'npx wrangler d1 create snuffle' and put its id there (server/README.md, Deploy)."
+            exit 1
+          fi
       - uses: pnpm/action-setup@v4
         if: steps.configured.outputs.ready == 'true'
         with:
-          package_json_file: site/package.json
+          package_json_file: server/package.json
       - uses: actions/setup-node@v4
         if: steps.configured.outputs.ready == 'true'
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: site/pnpm-lock.yaml
+          cache-dependency-path: server/pnpm-lock.yaml
       - if: steps.configured.outputs.ready == 'true'
         run: pnpm install --frozen-lockfile
-      - name: Deploy the site
+      - name: Build the site, migrate D1, deploy the Worker
         if: steps.configured.outputs.ready == 'true'
         run: pnpm run deploy
