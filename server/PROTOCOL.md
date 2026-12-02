@@ -152,27 +152,36 @@ Project ids are the first 8 hex characters of the project's UUID.
 ## Tools
 
 Function tools the model may call; the server sends their schemas, the phone runs them. Arguments are JSON;
-outputs are JSON text. Dates are `YYYY-MM-DD` in the project's time zone (RevenueCat: UTC). Today is partial and
-says so (`"partialDay"`). A tool that cannot answer returns `{ "error": "not_available" | "sign_in" | "failed",
-"source", "detail" }` instead of throwing. Outputs never hold a person's id, name, email or any single user's row.
+outputs are compact JSON text of at most 24,000 characters (a longer list keeps its first rows and the output says
+`"truncated": true`). Dates are `YYYY-MM-DD` in the project's time zone (RevenueCat: UTC); a range is at most 92
+days, `to` defaults to today and is held there. Today is partial and says so (`"partialDay"`; today's window says
+`"until"` with the time it was read to). Every output says what it counted (`"definition"`). A tool that cannot
+answer returns `{ "error": "not_available" | "sign_in" | "failed", "source", "detail" }` instead of throwing;
+arguments the protocol does not allow return `{ "error": "invalid", "detail" }` (an unknown or shared project id
+also lists the valid ids in `"projects"`). `project` may be left out when only one project is in scope. Outputs
+never hold a person's id, name, email or any single user's row.
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `events` | `project`, `days` (1–30, default 7) | The project's events in the window, most people first (≤ 60): name, people, count. |
-| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to`, `breakdown` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and "other"). |
-| `metric_window` | `project`, `metric`, `event`, `count`, `window`, `from`, `to`, `breakdown` | Distinct people (or totals) over the window and over the window of the same length just before it, in total and per breakdown value (top 15). |
-| `retention` | `project`, `weeks` (4–12, default 8) | Weekly cohorts of new people and how many came back in each later week; unfinished weeks marked. |
-| `funnel` | `project`, `steps` (2–4 event names), `from`, `to`, `windowDays` (1–30, default 7), `by` (`week` or `none`) | People reaching each step in order, per week, with conversion. |
-| `traffic_sources` | `project`, `from`, `to`, `breakdown` (`referring_domain`, `utm_source`, `country`) | Web visitors by source (≤ 15 rows); PostHog web events only. |
-| `revenue` | `project`, `from`, `to` | RevenueCat: the overview (MRR, active subscriptions, trials, 28-day revenue, USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR and refunds where the API has them. |
-| `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | Ratings per store, and the reviews the phone holds: store, stars, date, version (Google Play), territory, title, text (≤ 600 characters), whether answered. Never the author. |
+| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`). |
+| `metric_window` | `project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform` | Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `"more"` when there are others). |
+| `retention` | `project`, `weeks` (4–12, default 8) | Weekly cohorts of new people (as the project counts new users) and how many came back in each later week; the current week is partial, weeks not yet come are null. Weeks start on the PostHog project's first weekday. |
+| `funnel` | `project`, `steps` (2–4 event names), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion. |
+| `traffic_sources` | `project`, `from`, `to` (default the last 7 days), `breakdown` (`referring_domain`, `utm_source`, `country`) | Web visitors and sessions by the source of each session's first page view (≤ 15 rows); PostHog web page views only. |
+| `revenue` | `project`, `from`, `to` (default the last 28 UTC days) | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. |
+| `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key). Never the author. |
 
 `metric` is one of `active_users`, `new_users`, `pageviews`, `event` (needs `event`; `count` is `people` or
-`times`, default `people`), `revenue` and `orders` (a PostHog event that carries revenue). `window` is one of
-`today`, `yesterday`, `last_7_days`, `last_14_days`, `last_28_days`, `last_30_days`, `this_month`, `last_month` or
-`custom` (with `from` and `to`). `breakdown` is `none`, `platform`, `app_version`, `country` or, for revenue and
-orders in `metric_window`, `product`. Every metric counts the way the project's card does (its people unit,
-activity event and surfaces).
+`times`, default `people`), `revenue` and `orders` (a PostHog event that carries revenue; for revenue counted by
+RevenueCat the model uses `revenue`). `window` is one of `today` (against yesterday up to the same time),
+`yesterday`, `last_7_days`, `last_14_days`, `last_28_days`, `last_30_days`, `custom` (with `from` and `to`), each
+against the same number of days just before it, or `this_month` (against the same days of the last month) and
+`last_month` (against the month before). `breakdown` is `none`, `platform`, `app_version`, `country` or, for revenue
+and orders in `metric_window`, `product`; a value an event does not carry is `(none)`. `platform` keeps one platform
+as the card names it (`ios`, `android`, `web`, a surface id or a value of the project's platform property).
+Every metric counts the way the project's card does (its people unit, activity event and surfaces); event metrics
+and event-based new users count from any surface, and split by platform by the platform of that event.
 
 The server also gives the model a hosted web search (at most 2 per question) for outside facts: benchmarks,
 competitors, platform news.
