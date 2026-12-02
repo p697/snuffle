@@ -90,6 +90,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         appStore = try container.decodeIfPresent(AppStoreLink.self, forKey: .appStore)
         googlePlay = try container.decodeIfPresent(GooglePlayLink.self, forKey: .googlePlay)
         metrics = try container.decode(MetricSettings.self, forKey: .metrics)
+        if let saved = try? container.decodeIfPresent(SavedRoles.self, forKey: .metrics), saved.isLegacy { metrics.migratingRoles() }
         iconVersion = try container.decodeIfPresent(Int.self, forKey: .iconVersion)
         cardCharts = try container.decodeIfPresent([InsightTile].self, forKey: .cardCharts) ?? []
         boards = try container.decodeIfPresent([DashboardRef].self, forKey: .boards)
@@ -324,7 +325,7 @@ public struct MetricSettings: Hashable, Sendable {
     public var newUsers: NewUsers
     public var revenue: Revenue
     /// Where the project's events come from (`ProjectSurface`): the people numbers (`Metric.isScoped`) count the
-    /// counted ones. Nil until the project's events were seen once; the first refresh detects them
+    /// users' ones (`SurfaceRole`). Nil until the project's events were seen once; the first refresh detects them
     /// (`SurfaceDetection`).
     public var surfaces: [ProjectSurface]?
     /// What earlier builds left out, carried into the detected surfaces (`SurfaceDetection.detect`) and then dropped.
@@ -389,11 +390,31 @@ public struct MetricSettings: Hashable, Sendable {
         if let surfaces {
             self.surfaces = surfaces.map { surface in
                 var surface = surface
-                surface.counted = true
+                surface.role = .user
                 return surface
             }
         } else {
             excludedSurfaces = []
+        }
+    }
+
+    /// Whether website visitors who never signed in are watched alone rather than counted as users: where people
+    /// sign in on the website, or the product has an app or a browser extension, they are mostly passing readers.
+    static func watchesVisitorsAlone(_ surfaces: [ProjectSurface]) -> Bool {
+        surfaces.contains { surface in
+            surface.rule.isInstalled || surface.rule.parts.contains { if case .web(_, false?) = $0 { true } else { false } }
+        }
+    }
+
+    /// Surfaces saved before roles (`ProjectSurface.role`), as they are counted now: website visitors still counted
+    /// beside an app or an extension are watched alone, so the total counts the people who use the product. Runs once,
+    /// when such settings are first read. Remove once builds before December 2026 are out of use.
+    mutating func migratingRoles() {
+        guard let list = surfaces, list.contains(where: { $0.counted && $0.rule.isInstalled }) else { return }
+        surfaces = list.map { surface in
+            var surface = surface
+            if case .web(_, true?) = surface.rule, surface.counted { surface.role = .alone }
+            return surface
         }
     }
 
@@ -442,6 +463,14 @@ extension MetricSettings: Codable {
         try container.encodeIfPresent(since, forKey: .since)
         try container.encodeIfPresent(dashboard, forKey: .dashboard)
     }
+}
+
+/// Whether saved surfaces predate roles: none has one. Remove with `MetricSettings.migratingRoles`.
+private struct SavedRoles: Decodable {
+    struct Entry: Decodable { var role: SurfaceRole? }
+    var surfaces: [Entry]?
+
+    var isLegacy: Bool { surfaces.map { !$0.isEmpty && $0.allSatisfy { $0.role == nil } } ?? false }
 }
 
 extension Project {

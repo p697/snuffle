@@ -86,12 +86,12 @@ struct LiveProviderTests {
         )
     }
 
-    /// An app on iOS and Android whose website visitors are left out, as detection finds it.
+    /// An app on iOS and Android whose website visitors are watched alone, as detection finds it.
     static let surfaces = [
         ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])),
         ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])),
-        ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false),
-        ProjectSurface(id: "other", rule: .other, counted: false)
+        ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone),
+        ProjectSurface(id: "other", rule: .other, role: .hidden)
     ]
 
     /// `settings` in effect with every surface counted.
@@ -245,6 +245,9 @@ struct LiveProviderTests {
             // Today, 5 days back (in the week), 10 (the week before), 19 (in the month) and 41 (the month before).
             "api.revenuecat.com/v2/projects/proj1/charts/revenue": (200, #"{"object":"chart_data","measures":[{"display_name":"Revenue"},{"display_name":"Transactions"}],"values":[{"cohort":1791590400,"incomplete":false,"measure":0,"value":7},{"cohort":1791590400,"incomplete":false,"measure":1,"value":1},{"cohort":1793491200,"incomplete":false,"measure":0,"value":5},{"cohort":1793491200,"incomplete":false,"measure":1,"value":1},{"cohort":1794268800,"incomplete":false,"measure":0,"value":4},{"cohort":1794268800,"incomplete":false,"measure":1,"value":1},{"cohort":1794700800,"incomplete":false,"measure":0,"value":10},{"cohort":1794700800,"incomplete":false,"measure":1,"value":2},{"cohort":1795132800,"incomplete":false,"measure":0,"value":3.5},{"cohort":1795132800,"incomplete":false,"measure":1,"value":1}]}"#)
         ])
+        // Without a row per surface: one scan of the project's days.
+        var project = project
+        project.card.split = false
         let result = await provider(store: store).refresh(project, metrics: [.newUsers, .revenue, .activeToday, .activeWeek], previous: nil)
         #expect(result.snapshot.newUsers == 17)
         #expect(result.snapshot.hourlyReadAt == nil, "nothing hourly was asked for")
@@ -370,19 +373,20 @@ struct LiveProviderTests {
 
     @Test func onlyADashboardCountingTheWholeProductIsFollowed() async throws {
         let chart = #"{"tiles":[{"layouts":{"sm":{"x":0,"y":0}},"insight":{"id":5,"name":"Active installations","query":{"kind":"InsightVizNode","source":{"kind":"TrendsQuery","series":[{"kind":"EventsNode","math":"dau","event":"app_opened"}],"properties":[{"key":"properties.client_app = 'codex_mobile'","type":"hogql"}]}}}}]}"#
-        func routes(webKept: Int) -> [String: (Int, String)] {
+        func routes(iosKept: Int) -> [String: (Int, String)] {
             [
                 "us.posthog.com/api/projects/42/": (200, #"{"timezone":"UTC","primary_dashboard":9,"app_urls":["https://codex.example"]}"#),
                 "us.posthog.com/api/projects/42/dashboards/?": (200, #"{"results":[{"id":9,"name":"Launch"},{"id":10,"name":"Web"}]}"#),
                 "us.posthog.com/api/projects/42/dashboards/9": (200, chart),
-                "us.posthog.com/api/projects/42/query#snuffle_counting_reach": (200, #"{"results":[["app","posthog-react-native","Android","",900,880],["app","posthog-react-native","iOS","",300,290],["web","codex.example","","false",600,\#(webKept)]]}"#)
+                "us.posthog.com/api/projects/42/query#snuffle_counting_reach": (200, #"{"results":[["app","posthog-react-native","Android","",900,880],["app","posthog-react-native","iOS","",300,\#(iosKept)],["web","codex.example","","false",600,0]]}"#)
             ]
         }
-        // The app's dashboard keeps nobody on the website: the total would leave it out.
-        StubProtocol.reset(routes(webKept: 0))
+        // A dashboard that keeps nobody on iOS: the total would leave the iOS app out.
+        StubProtocol.reset(routes(iosKept: 0))
         #expect(try await provider(store: store).dashboardCounting(for: project) == nil)
         #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_counting_reach"])
-        StubProtocol.reset(routes(webKept: 20))
+        // The apps' dashboard: the website's readers are only watched alone.
+        StubProtocol.reset(routes(iosKept: 290))
         #expect(try await provider(store: store).dashboardCounting(for: project)?.activityEvent == "app_opened")
     }
 
@@ -436,6 +440,29 @@ struct LiveProviderTests {
         let failed = await provider(store: store).refresh(charted, metrics: [.chart(number)], previous: nil)
         #expect(failed.snapshot[.chart(number)] == 14)
         #expect(failed.snapshot.surfaces.isEmpty)
+    }
+
+    @Test func aSurfacesOwnNumbersComeWithItsRow() async throws {
+        let days = (0..<14).map(String.init).joined(separator: ",")
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/query#snuffle_counts": (200, #"{"results":[[0,0]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_people_today": (200, #"{"results":[[50,54,2,900]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_people_days_by_surface": (200, #"{"results":[["ios","","u",300,200,\#(days)],["android","","u",250,240,\#(days)],["visitors","","a",90,60,\#(days)],["","","u",531,440,\#(days)],["","","a",90,60,\#(days)],["","","",600,480,\#(days)]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_first_seen": (200, #"{"results":[["ios",3,1,10,8],["android",2,1,5,5]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_tally": (200, #"{"results":[["ios",1000],["android",500]]}"#)
+        ])
+        var project = project
+        project.revenueCat = nil
+        project.metrics.revenue = .none
+        project.card.split = false
+        let visitors = Metric.surface("visitors", .week)
+        let ios = Metric.surface("ios", .total)
+        let result = await provider(store: store).refresh(project, metrics: [.totalUsers, .activeWeek, visitors, ios], previous: nil)
+        #expect(result.snapshot.failures.isEmpty)
+        #expect(result.snapshot[.activeWeek] == 531, "the users' total leaves the visitors out")
+        #expect(result.snapshot[visitors] == 90 && result.snapshot.previous[visitors] == 60)
+        #expect(result.snapshot[ios] == 1003 && result.snapshot.previous[ios] == 1000)
+        #expect(result.snapshot[.totalUsers] == 1505)
     }
 
     @Test func aRefreshReadsThePostHogProjectsZoneAndCurrency() async {

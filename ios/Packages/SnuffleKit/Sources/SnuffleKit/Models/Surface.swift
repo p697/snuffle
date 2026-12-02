@@ -3,8 +3,9 @@ import Foundation
 /// One place people use a product from (an "端"): the website, a browser extension, an app, a desktop client. One
 /// PostHog project often holds several, and the marketing site, test hosts and servers besides. A project's surfaces
 /// are found from the properties PostHog's SDKs set themselves (`SurfaceDetection`), so none need setting up, and the
-/// person can rename, merge, leave out or add one by a condition. People numbers (active, total, online, page views)
-/// count only the surfaces a project counts; the card shows each counted one.
+/// person can rename, merge or add one by a condition, and say what it is to the numbers (`SurfaceRole`). People
+/// numbers (total, active, new, online, page views) count only its users' surfaces; the card shows those and the ones
+/// watched alone.
 public struct ProjectSurface: Codable, Hashable, Sendable, Identifiable {
     /// Stable within the project: "web", "ios", "lib:posthog-ios", "host:example.com", "c:<uuid>". The surface's
     /// value in queries and in totals by platform.
@@ -14,8 +15,7 @@ public struct ProjectSurface: Codable, Hashable, Sendable, Identifiable {
     public var name: String?
     /// The person's icon for it; nil shows the rule's.
     public var icon: SurfaceIcon?
-    /// Counted in the people numbers and shown on the card.
-    public var counted: Bool
+    public var role: SurfaceRole
     /// An app on iOS and Android shows each system's people under its number.
     public var splitBySystem: Bool
     /// The dashboard chart (`InsightTile.id`, kept in `Project.cardCharts`) whose days its card row shows instead of
@@ -23,24 +23,29 @@ public struct ProjectSurface: Codable, Hashable, Sendable, Identifiable {
     /// count the surface by its rule.
     public var chart: Int?
 
-    public init(id: String, rule: SurfaceRule, name: String? = nil, icon: SurfaceIcon? = nil, counted: Bool = true, splitBySystem: Bool = false, chart: Int? = nil) {
+    public init(id: String, rule: SurfaceRule, name: String? = nil, icon: SurfaceIcon? = nil, role: SurfaceRole = .user, splitBySystem: Bool = false, chart: Int? = nil) {
         self.id = id
         self.rule = rule
         self.name = name
         self.icon = icon
-        self.counted = counted
+        self.role = role
         self.splitBySystem = splitBySystem
         self.chart = chart
     }
 
     public var title: String { name ?? rule.title }
     public var shownIcon: SurfaceIcon { icon ?? rule.icon }
+    /// Counted in the people numbers: its people are users.
+    public var counted: Bool { role == .user }
+    /// Has a row on the card: a users' surface or one watched alone.
+    public var shown: Bool { role != .hidden }
 
-    /// What the people numbers depend on: which events it takes and whether they count. Names, icons and the split
-    /// by system only change how it is shown, so changing them never reads the numbers again.
-    var counting: ProjectSurface { ProjectSurface(id: id, rule: rule, counted: counted) }
+    /// What the people numbers depend on: which events it takes and whether its people are users. Names, icons, the
+    /// split by system and whether one left out is watched alone only change what is shown, so changing them never
+    /// reads the total again.
+    var counting: ProjectSurface { ProjectSurface(id: id, rule: rule, role: counted ? .user : .hidden) }
 
-    enum CodingKeys: String, CodingKey { case id, rule, name, icon, counted, splitBySystem, chart }
+    enum CodingKeys: String, CodingKey { case id, rule, name, icon, role, counted, splitBySystem, chart }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -48,7 +53,18 @@ public struct ProjectSurface: Codable, Hashable, Sendable, Identifiable {
         rule = try container.decode(SurfaceRule.self, forKey: .rule)
         name = try container.decodeIfPresent(String.self, forKey: .name)
         icon = try? container.decodeIfPresent(SurfaceIcon.self, forKey: .icon)
-        counted = try container.decodeIfPresent(Bool.self, forKey: .counted) ?? true
+        // Surfaces saved before roles were counted or not (`counted`): left-out website visitors are watched alone,
+        // anything else left out is hidden (`MetricSettings.migratingRoles` does the rest). Remove once builds before
+        // December 2026 are out of use.
+        if let role = try? container.decodeIfPresent(SurfaceRole.self, forKey: .role) {
+            self.role = role
+        } else if try container.decodeIfPresent(Bool.self, forKey: .counted) ?? true {
+            role = .user
+        } else if case .web(_, true?) = rule {
+            role = .alone
+        } else {
+            role = .hidden
+        }
         splitBySystem = try container.decodeIfPresent(Bool.self, forKey: .splitBySystem) ?? false
         chart = try container.decodeIfPresent(Int.self, forKey: .chart)
     }
@@ -59,10 +75,21 @@ public struct ProjectSurface: Codable, Hashable, Sendable, Identifiable {
         try container.encode(rule, forKey: .rule)
         try container.encodeIfPresent(name, forKey: .name)
         try container.encodeIfPresent(icon, forKey: .icon)
-        try container.encode(counted, forKey: .counted)
+        try container.encode(role, forKey: .role)
         if splitBySystem { try container.encode(true, forKey: .splitBySystem) }
         try container.encodeIfPresent(chart, forKey: .chart)
     }
+}
+
+/// What a surface is to a project's numbers.
+public enum SurfaceRole: String, Codable, CaseIterable, Sendable {
+    /// Its people are the product's users: counted in every people number, with a row on the card.
+    case user
+    /// Left out of the people numbers but kept in sight with a row of its own ("单独看"): website visitors beside an
+    /// app, say.
+    case alone
+    /// Neither counted nor shown ("不看").
+    case hidden
 }
 
 /// Which events belong to a surface, by the properties PostHog's SDKs set (`$lib`, `$host`, `$os`, `$is_identified`)
@@ -185,6 +212,16 @@ public indirect enum SurfaceRule: Hashable, Sendable {
         return [self]
     }
 
+    /// An app or a browser extension, or a merge with one: something people install, so its people use the product.
+    var isInstalled: Bool {
+        parts.contains { part in
+            switch part {
+            case .app, .browserExtension: true
+            default: false
+            }
+        }
+    }
+
     /// Whether this is an app whose people can be split by system: one SDK, or any, on every system.
     public var spansSystems: Bool {
         guard case .app(_, let systems) = self else { return false }
@@ -244,7 +281,10 @@ public enum SurfaceIcon: String, Codable, CaseIterable, Sendable {
 }
 
 extension Array where Element == ProjectSurface {
+    /// The users' surfaces.
     public var counted: [ProjectSurface] { filter(\.counted) }
+    /// The surfaces with a row on the card: the users', then those watched alone.
+    public var shown: [ProjectSurface] { filter(\.counted) + filter { $0.role == .alone } }
 
     public subscript(id id: String) -> ProjectSurface? { first { $0.id == id } }
 
@@ -255,7 +295,7 @@ extension Array where Element == ProjectSurface {
         var list = self
         var kept = list[index]
         kept.rule = .merged(kept.rule.parts + moved.rule.parts)
-        kept.counted = kept.counted || moved.counted
+        kept.role = kept.counted || moved.counted ? .user : kept.shown || moved.shown ? .alone : .hidden
         kept.splitBySystem = false
         list[index] = kept
         list.removeAll { $0.id == id }
@@ -338,10 +378,10 @@ public enum SurfaceDetection {
                 .prefix(maxOwnHosts)
                 .map(\.key)
             for host in big {
-                surfaces.append(ProjectSurface(id: "host:\(host)", rule: .web(hosts: [host], visitors: nil), counted: false))
+                surfaces.append(ProjectSurface(id: "host:\(host)", rule: .web(hosts: [host], visitors: nil), role: .hidden))
             }
             // Smaller sites, and new hosts later.
-            surfaces.append(ProjectSurface(id: "sites", rule: .web(hosts: [], visitors: nil), counted: false))
+            surfaces.append(ProjectSurface(id: "sites", rule: .web(hosts: [], visitors: nil), role: .hidden))
         }
         if seen.contains(where: { $0.kind == .browserExtension }) {
             surfaces.append(ProjectSurface(id: "extension", rule: .browserExtension))
@@ -369,34 +409,30 @@ public enum SurfaceDetection {
                     surfaces.append(ProjectSurface(id: "lib:\(library)", rule: .app(library: library, systems: [])))
                 } else {
                     let share = Double(unknown) / Double(max(1, systems.values.reduce(0, +)))
-                    surfaces.append(ProjectSurface(id: "app", rule: .app(library: nil, systems: []), counted: share >= unknownSystemShare))
+                    surfaces.append(ProjectSurface(id: "app", rule: .app(library: nil, systems: []), role: share >= unknownSystemShare ? .user : .hidden))
                 }
             }
         }
 
         if seen.contains(where: { $0.kind == .test }) {
-            surfaces.append(ProjectSurface(id: "test", rule: .testHosts, counted: false))
+            surfaces.append(ProjectSurface(id: "test", rule: .testHosts, role: .hidden))
         }
         if seen.contains(where: { $0.kind == .server }) {
             surfaces.append(ProjectSurface(id: "server", rule: .server))
         }
         // Clients no other rule knows, counted when some were seen; and anything new, which the surfaces page shows.
-        surfaces.append(ProjectSurface(id: "other", rule: .other, counted: seen.contains { $0.kind == .other }))
+        surfaces.append(ProjectSurface(id: "other", rule: .other, role: seen.contains { $0.kind == .other } ? .user : .hidden))
 
         return applyingDefaults(surfaces, legacy: legacy)
     }
 
-    /// Website visitors who never signed in are left out where people sign in on the website, so passing readers of a
-    /// product's pages never count as its users; on a website nobody signs in to (a reference site beside its app) the
-    /// readers are its users and count. Servers are left out while the product has a website or an app, so background
-    /// jobs never count as users. What a person left out before (`legacy`) stays out, visitors they counted on purpose
-    /// stay counted, and leaving nothing out still counts everything. When that would leave every surface out (a
-    /// product seen only on test hosts so far), all of them count.
+    /// Website visitors who never signed in are watched alone where people sign in on the website or use an app or an
+    /// extension, so passing readers of a product's pages never count as its users; on a website nobody signs in to
+    /// with nothing else beside it, the readers are its users. Servers are hidden while the product has a website or
+    /// an app, so background jobs never count as users. What a person left out before (`legacy`) stays out, visitors
+    /// they counted on purpose stay users, and leaving nothing out still counts everything. When that would leave no
+    /// users at all (a product seen only on test hosts so far), every surface is a users' one.
     static func applyingDefaults(_ surfaces: [ProjectSurface], legacy: Set<Surface>?) -> [ProjectSurface] {
-        func isSignedInWeb(_ surface: ProjectSurface) -> Bool {
-            if case .web(_, false?) = surface.rule { true } else { false }
-        }
-        let signIn = surfaces.contains(where: isSignedInWeb)
         let clients = surfaces.contains { surface in
             switch surface.rule {
             case .web(_, _?), .browserExtension, .app: true
@@ -405,19 +441,19 @@ public enum SurfaceDetection {
         }
         let chosen = surfaces.map { surface in
             var surface = surface
-            if signIn, case .web(_, true?) = surface.rule { surface.counted = false }
-            if clients, surface.rule == .server { surface.counted = false }
+            if case .web(_, true?) = surface.rule, MetricSettings.watchesVisitorsAlone(surfaces) { surface.role = .alone }
+            if clients, surface.rule == .server { surface.role = .hidden }
             // Nothing left out counted every event.
-            if legacy?.isEmpty == true { surface.counted = true }
+            if legacy?.isEmpty == true { surface.role = .user }
             if let legacy, let old = legacyEquivalent(surface.rule) {
-                if legacy.contains(old) { surface.counted = false } else if old == .visitors { surface.counted = true }
+                if legacy.contains(old) { surface.role = old == .visitors ? .alone : .hidden } else if old == .visitors { surface.role = .user }
             }
             return surface
         }
         guard !chosen.contains(where: \.counted) else { return chosen }
         return chosen.map { surface in
             var surface = surface
-            surface.counted = true
+            surface.role = .user
             return surface
         }
     }
@@ -490,16 +526,16 @@ public enum SurfaceDetection {
 }
 
 extension Project {
-    /// The counted surfaces whose people are read one by one for the card: three or more, on a card that shows how its
-    /// people split. The card shows those somebody used (`surfaceRows(in:)`).
+    /// The surfaces whose people are read one by one for the card: the users' and those watched alone, two or more,
+    /// on a card that shows a row per surface. The card shows those somebody used (`surfaceRows(in:)`).
     public var surfaceRows: [ProjectSurface] {
-        guard posthog != nil, card.split, let counted = metrics.surfaces?.counted, counted.count >= Self.minSurfaceRows else { return [] }
-        return counted
+        guard posthog != nil, card.split, let shown = metrics.surfaces?.shown, shown.count >= Self.minSurfaceRows else { return [] }
+        return shown
     }
 
-    /// The surfaces the card gives a row each: those of `surfaceRows` somebody used in the last 14 days, three or more
+    /// The surfaces the card gives a row each: those of `surfaceRows` somebody used in the last 14 days, two or more
     /// of them. A surface the counting never reaches (a website under a dashboard that counts an app event) or a
-    /// catch-all nothing fell into has no row; fewer show as the split bar under the total.
+    /// catch-all nothing fell into has no row.
     public func surfaceRows(in snapshot: ProjectSnapshot?) -> [ProjectSurface] {
         let used = surfaceRows.filter { surface in
             snapshot?.surfaces.contains { $0.id == surface.id && $0.system.isEmpty && $0.isUsed } ?? false
@@ -507,7 +543,28 @@ extension Project {
         return used.count >= Self.minSurfaceRows ? used : []
     }
 
-    static let minSurfaceRows = 3
+    static let minSurfaceRows = 2
+
+    /// The surfaces `metric`, a project-wide people number, can also be counted on one at a time (`Metric.surface`):
+    /// every surface with a row for active people; for the total, the users' alone, as it is tallied by the surface
+    /// each person was first seen on (so not under the project's own platform property).
+    public func scopes(_ metric: Metric) -> [ProjectSurface] {
+        guard let surfaces = metrics.surfaces, SurfaceNumber(metric) != nil else { return [] }
+        if metric == .totalUsers { return metrics.platformProperty == nil ? surfaces.counted : [] }
+        return surfaces.shown
+    }
+
+    /// What `metric` is called on this project's card: the person's name for it, else `standardTitle(of:)`.
+    public func title(of metric: Metric) -> String {
+        card.names[metric.id] ?? standardTitle(of: metric)
+    }
+
+    /// A number's own name: a surface's by that surface ("网站访客 7 日活跃"), the rest by `Metric.title`.
+    public func standardTitle(of metric: Metric) -> String {
+        guard case .surface(let id, let number) = metric else { return metric.title }
+        let surface = metrics.surfaces?[id: id]?.title ?? id
+        return String(localized: "\(surface) \(number.metric.title)", bundle: .module)
+    }
 }
 
 /// The fixed sources of earlier builds, kept only to carry a person's choices (`MetricSettings.excludedSurfaces`)
@@ -515,15 +572,11 @@ extension Project {
 public enum Surface: String, Codable, CaseIterable, Sendable {
     case ios, android, web, visitors, other
 
-    /// Earlier builds' sources as surfaces, counted unless `leftOut`: how a project counts until its own surfaces are
+    /// Earlier builds' sources as surfaces, users' unless `leftOut`: how a project counts until its own surfaces are
     /// found (a first read that could not look at its events).
     static func surfaces(leavingOut leftOut: Set<Surface>) -> [ProjectSurface] {
-        [
-            ProjectSurface(id: "web", rule: .web(hosts: [], visitors: false), counted: !leftOut.contains(.web)),
-            ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: !leftOut.contains(.visitors)),
-            ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"]), counted: !leftOut.contains(.ios)),
-            ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"]), counted: !leftOut.contains(.android)),
-            ProjectSurface(id: "other", rule: .other, counted: !leftOut.contains(.other))
-        ]
+        [(Surface.web, "web", SurfaceRule.web(hosts: [], visitors: false)), (.visitors, "visitors", .web(hosts: [], visitors: true)),
+         (.ios, "ios", .app(library: nil, systems: ["iOS", "iPadOS"])), (.android, "android", .app(library: nil, systems: ["Android"])), (.other, "other", .other)]
+            .map { ProjectSurface(id: $1, rule: $2, role: leftOut.contains($0) ? .hidden : .user) }
     }
 }

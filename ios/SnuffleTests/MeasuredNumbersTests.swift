@@ -9,11 +9,11 @@ final class MeasuredNumbersTests: XCTestCase {
         let surfaces = [
             ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"])),
             ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])),
-            ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false),
+            ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone),
         ]
         let apps = MetricSettings(newUsers: .firstSeen, revenue: .revenueCat, surfaces: surfaces)
         var iosOnly = apps
-        iosOnly.surfaces?[1].counted = false
+        iosOnly.surfaces?[1].role = .hidden
         var measured = MeasuredNumbers()
         measured.add([.activeMonth: 814, .mrr: 86], countedAs: apps)
         XCTAssertEqual(measured.values(countedAs: apps), [.activeMonth: 814, .mrr: 86])
