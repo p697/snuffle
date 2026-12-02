@@ -68,11 +68,16 @@ public enum DashboardReading {
     }
 
     /// The dashboards of a project (`GET /api/projects/:id/dashboards/`), pinned ones first.
-    public static func summaries(_ json: JSONValue) -> [DashboardSummary] {
+    public static func summaries(_ json: JSONValue, primary: Int? = nil) -> [DashboardSummary] {
         guard case .array(let results)? = json["results"] else { return [] }
         return results.compactMap { item -> DashboardSummary? in
             guard item["deleted"] != .bool(true), let id = item["id"]?.int, let name = item["name"]?.string else { return nil }
-            return DashboardSummary(id: id, name: name, pinned: item["pinned"] == .bool(true))
+            let tags: [String] = if case .array(let tags)? = item["tags"] { tags.compactMap(\.string) } else { [] }
+            return DashboardSummary(
+                id: id, name: name, pinned: item["pinned"] == .bool(true), primary: id == primary,
+                generated: item["creation_mode"]?.string == "template", tags: tags,
+                lastSeen: (item["last_viewed_at"]?.string ?? item["last_accessed_at"]?.string).flatMap(ISO8601.parse)
+            )
         }
         .sorted { ($0.pinned ? 0 : 1, $0.name) < ($1.pinned ? 0 : 1, $1.name) }
     }

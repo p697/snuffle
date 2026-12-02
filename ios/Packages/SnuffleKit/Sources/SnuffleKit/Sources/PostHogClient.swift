@@ -99,9 +99,11 @@ public struct PostHogClient: Sendable {
 
     // MARK: Dashboards
 
-    /// The project's dashboards, pinned ones first. Needs `dashboard:read`.
+    /// The project's dashboards, pinned ones first, its home dashboard marked. Needs `dashboard:read`.
     public func dashboards(projectId: Int) async throws -> [DashboardSummary] {
-        DashboardReading.summaries(try await http.decode(JSONValue.self, try await request("api/projects/\(projectId)/dashboards/?limit=200"), platform: .posthog))
+        async let primary = try? settings(projectId: projectId).primaryDashboard
+        let list = try await http.decode(JSONValue.self, try await request("api/projects/\(projectId)/dashboards/?limit=200"), platform: .posthog)
+        return DashboardReading.summaries(list, primary: await primary ?? nil)
     }
 
     /// One dashboard: its charts' queries and text cards, with the results PostHog already has for the charts. Asks
@@ -124,8 +126,7 @@ public struct PostHogClient: Sendable {
                   let counting = DashboardReading.counting(detail), counting.isDeliberate else { return nil }
             return counting
         }
-        if let home = try? await settings(projectId: projectId).primaryDashboard, let summary = list.first(where: { $0.id == home }),
-           let found = await counting(summary) {
+        if let summary = list.first(where: \.primary), let found = await counting(summary) {
             return found
         }
         guard list.count <= 3 else { return nil }

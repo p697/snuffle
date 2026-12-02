@@ -5,11 +5,22 @@ public struct DashboardSummary: Codable, Hashable, Sendable, Identifiable {
     public var id: Int
     public var name: String
     public var pinned: Bool
+    /// The project's home dashboard.
+    public var primary: Bool
+    /// Made by PostHog, e.g. one per feature flag.
+    public var generated: Bool
+    public var tags: [String]
+    /// When the person last opened it in PostHog, else when anyone on the team did.
+    public var lastSeen: Date?
 
-    public init(id: Int, name: String, pinned: Bool = false) {
+    public init(id: Int, name: String, pinned: Bool = false, primary: Bool = false, generated: Bool = false, tags: [String] = [], lastSeen: Date? = nil) {
         self.id = id
         self.name = name
         self.pinned = pinned
+        self.primary = primary
+        self.generated = generated
+        self.tags = tags
+        self.lastSeen = lastSeen
     }
 
     public var ref: DashboardRef { DashboardRef(id: id, name: name) }

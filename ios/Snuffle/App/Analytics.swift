@@ -206,6 +206,29 @@ enum Analytics {
         ])
     }
 
+    enum DashboardEntry: String {
+        /// A chip on the project's page.
+        case chip
+        /// A row of every dashboard.
+        case all
+    }
+
+    /// A dashboard opens on a project's page. Its size in buckets and how it is shown, never its name.
+    static func dashboardOpened(_ entry: DashboardEntry, charts: Int, skim: Bool) {
+        let size = switch charts {
+        case ..<10: "under_10"
+        case ..<30: "10_29"
+        case ..<100: "30_99"
+        default: "100_plus"
+        }
+        capture("dashboard_opened", ["entry": entry.rawValue, "charts": size, "view": skim ? "skim" : "charts"])
+    }
+
+    /// A dashboard is starred or unstarred, adding it to the chips on its project's page or taking it off.
+    static func dashboardStarred(_ starred: Bool, count: Int) {
+        capture("dashboard_starred", ["starred": starred, "starred_count": count])
+    }
+
     static func projectDeleted(_ project: Project, projectCount: Int) {
         capture("project_deleted", ["source_count": project.sourceCount, "project_count": projectCount])
     }

@@ -795,6 +795,51 @@ final class AppModel {
         UserDefaults.standard.set(dismissedDashboardOffers.map(\.uuidString), forKey: "dismissedDashboardOffers")
     }
 
+    // MARK: Dashboards on a project's page
+
+    /// Each project's PostHog dashboards, listed once while the app is open.
+    private(set) var dashboardLists: [UUID: [DashboardSummary]] = [:]
+    /// The dashboard each project's page shows; none is its overview. Going back to the project shows it again.
+    var openBoards: [UUID: DashboardRef] = [:]
+    /// Stars given in the demo, which saves nothing.
+    private var demoShelves: [UUID: [DashboardRef]] = [:]
+
+    @discardableResult
+    func listDashboards(_ project: Project, again: Bool = false) async throws -> [DashboardSummary] {
+        if !again, let known = dashboardLists[project.id] { return known }
+        let list = try await provider.dashboards(for: project)
+        dashboardLists[project.id] = list
+        return list
+    }
+
+    /// The dashboards a project's page offers as chips: the starred ones, or until any were starred the ones to start
+    /// with (`DashboardShelf.starters`). Dashboards gone from PostHog drop out and renamed ones take their new name once
+    /// the list is read; nil while there is nothing to show yet.
+    func shelf(for project: Project) -> [DashboardRef]? {
+        let list = dashboardLists[project.id]
+        guard let saved = settings.demoMode ? demoShelves[project.id] : project.boards else {
+            let following = [project.metrics.dashboard].compactMap { $0 } + project.pins.map(\.dashboard)
+            return list.map { DashboardShelf.starters($0, following: following) }
+        }
+        guard let list else { return saved }
+        let byId = Dictionary(list.map { ($0.id, $0.ref) }, uniquingKeysWith: { first, _ in first })
+        return saved.compactMap { byId[$0.id] }
+    }
+
+    /// Adds a dashboard to the chips, at the end, or takes it off.
+    func star(_ ref: DashboardRef, _ on: Bool, in project: Project) {
+        var refs = shelf(for: project) ?? []
+        refs.removeAll { $0.id == ref.id }
+        if on { refs.append(ref) }
+        if settings.demoMode {
+            demoShelves[project.id] = refs
+        } else if let index = workspace.projects.firstIndex(where: { $0.id == project.id }) {
+            workspace.projects[index].boards = refs
+            SharedContainer.workspace.save(workspace)
+        }
+        Analytics.dashboardStarred(on, count: refs.count)
+    }
+
     /// Counts a project's people another way and reads its numbers again under it.
     func applyCounting(_ settings: MetricSettings, to project: Project, source: Analytics.CountingSource) {
         guard var current = workspace.projects.first(where: { $0.id == project.id }), current.metrics != settings else { return }
