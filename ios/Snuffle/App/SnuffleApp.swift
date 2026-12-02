@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct SnuffleApp: App {
     @State private var model: AppModel
+    @State private var translator = ReviewTranslator()
 
     init() {
         Analytics.start()
@@ -19,6 +20,7 @@ struct SnuffleApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(translator)
                 .environment(\.accent, model.settings.accent.color)
                 .preferredColorScheme(model.settings.theme.colorScheme)
                 .tint(Palette.ink)
