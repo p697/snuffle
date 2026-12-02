@@ -1,13 +1,15 @@
 import SnuffleKit
 import SwiftUI
 
-/// The big yellow button with the cat behind it: a flat circle and the arrow. A progress ring shows only while
-/// refreshing. Ten minutes after the last refresh the cat starts flicking an ear: worth another sniff.
+/// The big yellow button with the cat behind it: a flat circle and the arrow. While refreshing the arrow spins and
+/// is its own progress, then turns into a tick. Ten minutes after the last refresh the cat starts flicking an ear:
+/// worth another sniff.
 struct RefreshButton: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
     var size: CGFloat = 92
     @State private var pressed = false
+    @State private var spinStart = Date()
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -21,24 +23,31 @@ struct RefreshButton: View {
     }
 
     private var button: some View {
-        ZStack {
+        let ink = StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)
+        let done = model.refreshDone
+        return ZStack {
             Circle().fill(accent)
-            if model.isRefreshing {
-                Circle()
-                    .trim(from: 0, to: model.refreshProgress)
-                    .stroke(Palette.onAccent.opacity(0.85), style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .padding(size * 0.045 + 4)
-                    .animation(.linear(duration: 0.25), value: model.refreshProgress)
-                    .transition(.opacity)
+            ZStack {
+                // Turned from the clock rather than a repeating animation, which keeps going after it is stopped.
+                // Upright again at once when it stops, under the tick or after a failed refresh.
+                TimelineView(.animation(paused: !model.isRefreshing)) { context in
+                    RefreshArrow(sweep: arrowSweep)
+                        .stroke(Palette.onAccent, style: ink)
+                        .animation(.easeInOut(duration: 0.3), value: arrowSweep)
+                        .rotationEffect(.degrees(spin(at: context.date)))
+                }
+                .scaleEffect(done ? 0.2 : 1)
+                .opacity(done ? 0 : 1)
+                RefreshTick()
+                    .stroke(Palette.onAccent, style: ink)
+                    .scaleEffect(done ? 1 : 0.2)
+                    .opacity(done ? 1 : 0)
             }
-            RefreshArrow()
-                .stroke(Palette.onAccent, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-                .frame(width: size * 0.43, height: size * 0.43)
-                .rotationEffect(.degrees(model.isRefreshing ? 360 : 0))
-                .animation(model.isRefreshing ? .linear(duration: 0.8).repeatForever(autoreverses: false) : .default, value: model.isRefreshing)
+            .frame(width: size * 0.43, height: size * 0.43)
+            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: done)
         }
         .animation(.easeOut(duration: 0.2), value: model.isRefreshing)
+        .onChange(of: model.isRefreshing) { _, refreshing in if refreshing { spinStart = .now } }
         .shadow(color: Palette.shadow.opacity(pressed ? 0.14 : 0.18), radius: pressed ? 4 : 10, y: pressed ? 2 : 6)
         .scaleEffect(pressed ? 0.94 : 1)
         .animation(pressed ? .easeOut(duration: 0.08) : .spring(response: 0.3, dampingFraction: 0.55), value: pressed)
@@ -60,21 +69,52 @@ struct RefreshButton: View {
         .accessibilityAction { Task { await model.refreshAll() } }
     }
 
+    /// While refreshing the arrow shrinks to a short arc and grows back with each project read.
+    private var arrowSweep: Double {
+        model.isRefreshing ? 40 + 275 * model.refreshProgress : 315
+    }
+
+    /// One turn every 0.8 s while refreshing.
+    private func spin(at date: Date) -> Double {
+        guard model.isRefreshing else { return 0 }
+        return date.timeIntervalSince(spinStart).truncatingRemainder(dividingBy: 0.8) / 0.8 * 360
+    }
+
     private func isCharged(at date: Date) -> Bool {
         guard let last = model.lastRefresh else { return true }
         return date.timeIntervalSince(last) >= AppModel.chargeDuration
     }
 }
 
-/// The circular refresh arrow from the design (24-point grid).
+/// The circular refresh arrow from the design (24-point grid). `sweep` is how much of the circle its arc covers,
+/// ending under the head; 315° is the full arrow.
 nonisolated struct RefreshArrow: Shape {
+    var sweep: Double = 315
+
+    var animatableData: Double {
+        get { sweep }
+        set { sweep = newValue }
+    }
+
     func path(in rect: CGRect) -> Path {
         let s = min(rect.width, rect.height) / 24
         var path = Path()
-        path.addArc(center: CGPoint(x: 12 * s, y: 12 * s), radius: 8 * s, startAngle: .degrees(0), endAngle: .degrees(-45), clockwise: false)
+        path.addArc(center: CGPoint(x: 12 * s, y: 12 * s), radius: 8 * s, startAngle: .degrees(315 - sweep), endAngle: .degrees(-45), clockwise: false)
         path.move(to: CGPoint(x: 20 * s, y: 4 * s))
         path.addLine(to: CGPoint(x: 20 * s, y: 8 * s))
         path.addLine(to: CGPoint(x: 16 * s, y: 8 * s))
+        return path.offsetBy(dx: rect.minX, dy: rect.minY)
+    }
+}
+
+/// The tick the arrow turns into when a refresh finishes, on the arrow's grid.
+nonisolated struct RefreshTick: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        var path = Path()
+        path.move(to: CGPoint(x: 7 * s, y: 12.5 * s))
+        path.addLine(to: CGPoint(x: 10.5 * s, y: 16 * s))
+        path.addLine(to: CGPoint(x: 17.5 * s, y: 8.5 * s))
         return path.offsetBy(dx: rect.minX, dy: rect.minY)
     }
 }
