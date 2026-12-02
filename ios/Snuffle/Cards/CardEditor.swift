@@ -1,7 +1,7 @@
 import SnuffleKit
 import SwiftUI
 
-/// "调整卡片": the card itself, where tapping any number picks another from the library and holding one drags it onto
+/// "调整卡片内容": the card itself, where tapping any number picks another from the library and holding one drags it onto
 /// another number or an empty place.
 struct CardEditor: View {
     @Environment(AppModel.self) private var model
@@ -40,7 +40,9 @@ struct CardEditor: View {
                         .disabled(editing.layout.big.count > 1)
                         RowDivider()
                         Toggle(isOn: Binding(get: { editing.layout.split }, set: { on in withAnimation(.snappy) { editing.layout.split = on } })) {
-                            toggleLabel(String(localized: "平台占比"), String(localized: "累计的人里各平台各占多少"))
+                            // Three or more counted surfaces get a row each; fewer, the split bar.
+                            let rows = (draft.metrics.surfaces?.counted.count ?? 0) >= 3
+                            toggleLabel(String(localized: "分端"), rows ? String(localized: "每端一行：人数和近 14 天") : String(localized: "累计的人里各平台各占多少"))
                         }
                         .toggleStyle(InkToggleStyle())
                     }

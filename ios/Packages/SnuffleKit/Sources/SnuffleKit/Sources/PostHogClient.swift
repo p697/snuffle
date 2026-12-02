@@ -89,12 +89,13 @@ public struct PostHogClient: Sendable {
         let organizations: [Organization]?
     }
 
-    /// The project's time zone, first day of the week and home dashboard, read fresh in case they were changed in
-    /// PostHog.
-    public func settings(projectId: Int) async throws -> (timeZone: String?, weekStartsMonday: Bool, primaryDashboard: Int?) {
-        struct Row: Decodable { let timezone: String?; let week_start_day: Int?; let primary_dashboard: Int? }
+    /// The project's time zone, first day of the week, home dashboard, app URLs (the product's own sites, which tell
+    /// them from other sites sending to the project) and base currency (what its revenue charts count in), read fresh
+    /// in case they were changed in PostHog.
+    public func settings(projectId: Int) async throws -> (timeZone: String?, weekStartsMonday: Bool, primaryDashboard: Int?, appURLs: [String], baseCurrency: String?) {
+        struct Row: Decodable { let timezone: String?; let week_start_day: Int?; let primary_dashboard: Int?; let app_urls: [String?]?; let base_currency: String? }
         let row: Row = try await http.decode(Row.self, try await request("api/projects/\(projectId)/"), platform: .posthog)
-        return (row.timezone, row.week_start_day == 1, row.primary_dashboard)
+        return (row.timezone, row.week_start_day == 1, row.primary_dashboard, (row.app_urls ?? []).compactMap { $0 }, row.base_currency)
     }
 
     // MARK: Dashboards
@@ -110,7 +111,7 @@ public struct PostHogClient: Sendable {
     /// for cached results only (`refresh=force_cache`), so reading a dashboard never makes PostHog compute anything.
     /// Needs `dashboard:read` and `insight:read`.
     public func dashboard(projectId: Int, ref: DashboardRef) async throws -> DashboardDetail {
-        let path = "api/projects/\(projectId)/dashboards/\(ref.id)/?refresh=\(InsightRefresh.cacheOnly)"
+        let path = "api/projects/\(projectId)/dashboards/\(ref.id)/?refresh=force_cache"
         return DashboardReading.detail(try await http.decode(JSONValue.self, try await request(path), platform: .posthog), ref: ref)
     }
 
@@ -137,13 +138,13 @@ public struct PostHogClient: Sendable {
         return best
     }
 
-    /// Runs a saved insight's query as it is. `refresh` says whether a result PostHog still holds will do.
-    public func run(projectId: Int, query: JSONValue, refresh: InsightRefresh = .blocking, now: Date = Date()) async throws -> InsightResult {
-        struct Body: Encodable { let query: JSONValue; let name: String; let refresh: InsightRefresh }
+    /// Runs a saved insight's query as it is.
+    public func run(projectId: Int, query: JSONValue, now: Date = Date()) async throws -> InsightResult {
+        struct Body: Encodable { let query: JSONValue; let name: String }
         var request = try await request("api/projects/\(projectId)/query/")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(query: query, name: "snuffle_insight", refresh: refresh))
+        request.httpBody = try JSONEncoder().encode(Body(query: query, name: "snuffle_insight"))
         let kind = InsightTile.Kind(query: query["kind"]?.string)
         return InsightResult.parse(try await http.decode(JSONValue.self, request, platform: .posthog), kind: kind, at: now)
     }

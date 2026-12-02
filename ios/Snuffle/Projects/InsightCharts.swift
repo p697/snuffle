@@ -94,25 +94,26 @@ struct SplitView: View {
     var body: some View {
         let shown = Array(parts.prefix(6))
         let colors = SeriesStyle.colors(shown.map(\.name))
-        let total = max(1, parts.map(\.value).reduce(0, +))
+        let total = parts.map(\.value).reduce(0, +)
+        let share = { (value: Double) in total > 0 ? value / total : 0 }
         VStack(alignment: .leading, spacing: 8) {
             GeometryReader { geometry in
                 HStack(spacing: 2) {
-                    ForEach(shown, id: \.name) { part in
-                        Capsule().fill(colors[part.name] ?? Palette.faint)
-                            .frame(width: max(3, (geometry.size.width - CGFloat(shown.count - 1) * 2) * part.value / total))
+                    ForEach(Array(shown.enumerated()), id: \.offset) { index, part in
+                        Capsule().fill(colors[index])
+                            .frame(width: max(3, (geometry.size.width - CGFloat(shown.count - 1) * 2) * share(part.value)))
                     }
                 }
             }
             .frame(height: 10)
             .accessibilityHidden(true)
-            ForEach(shown, id: \.name) { part in
+            ForEach(Array(shown.enumerated()), id: \.offset) { index, part in
                 HStack(spacing: 6) {
-                    Circle().fill(colors[part.name] ?? Palette.faint).frame(width: 8, height: 8)
+                    Circle().fill(colors[index]).frame(width: 8, height: 8)
                     Text(verbatim: PlatformStyle.name(part.name)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                     Spacer()
                     Text(verbatim: format.text(part.value)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
-                    Text(Format.percent(part.value / total)).font(.system(size: 12)).foregroundStyle(Palette.ink2).frame(minWidth: 44, alignment: .trailing)
+                    Text(Format.percent(share(part.value))).font(.system(size: 12)).foregroundStyle(Palette.ink2).frame(minWidth: 44, alignment: .trailing)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -127,7 +128,8 @@ struct RankingView: View {
     static let shown = 8
 
     var body: some View {
-        let top = max(1, items.map { abs($0.value) }.max() ?? 1)
+        // Against the largest as it is: rates like 0.2 and 0.1 fill the whole bar and half of it.
+        let top = items.map { abs($0.value) }.max() ?? 0
         VStack(alignment: .leading, spacing: 9) {
             ForEach(Array(items.prefix(Self.shown).enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 4) {
@@ -136,7 +138,7 @@ struct RankingView: View {
                         Spacer(minLength: 8)
                         Text(verbatim: format.text(item.value)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
                     }
-                    ShareBar(share: abs(item.value) / top)
+                    ShareBar(share: top > 0 ? abs(item.value) / top : 0)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -171,11 +173,25 @@ struct ShareBar: View {
 struct SeriesChartView: View {
     var chart: InsightResult.Chart
     var title: String
+    // Worked out once per chart rather than on every frame of a drag.
+    private let names: [String]
+    private let colors: [Color]
+    private let plotted: [[Double]]
+    private let labelWidth: CGFloat
     @State private var selected: String?
     @State private var plotWidth: CGFloat = 300
 
-    private var names: [String] { chart.series.map(\.name) }
-    private var colors: [String: Color] { SeriesStyle.colors(names) }
+    init(chart: InsightResult.Chart, title: String) {
+        self.chart = chart
+        self.title = title
+        names = chart.series.map(\.name)
+        colors = SeriesStyle.colors(names)
+        plotted = chart.plotted
+        // The longest axis label's width in the axis font.
+        let longest = chart.labels.map { AxisText.short($0, chart.axis) }.max { $0.count < $1.count } ?? ""
+        labelWidth = ceil((longest as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .caption2)]).width)
+    }
+
     private var stacks: Bool { chart.style == .stackedBars || chart.style == .areas }
 
     var body: some View {
@@ -225,10 +241,10 @@ struct SeriesChartView: View {
 
     private func legend(_ index: Int, compact: Bool, named: Bool) -> some View {
         HStack(spacing: 8) {
-            ForEach(names, id: \.self) { name in
+            ForEach(Array(chart.series.enumerated()), id: \.offset) { offset, series in
                 HStack(spacing: 4) {
-                    Circle().fill(colors[name] ?? Palette.faint).frame(width: 7, height: 7)
-                    Text(verbatim: (named ? PlatformStyle.name(name) + " " : "") + chart.format.text(value(chart.series.first { $0.name == name }!, index), compact: compact))
+                    Circle().fill(colors[offset]).frame(width: 7, height: 7)
+                    Text(verbatim: (named ? PlatformStyle.name(series.name) + " " : "") + chart.format.text(value(series, index), compact: compact))
                 }
             }
             if chart.hidden > 0 {
@@ -240,15 +256,15 @@ struct SeriesChartView: View {
     private var plot: some View {
         let placed = StackedChart.axisLabels(chart.labels, plotWidth: plotWidth, labelWidth: labelWidth)
         return Chart {
-            ForEach(chart.series, id: \.name) { series in
+            ForEach(Array(chart.series.enumerated()), id: \.offset) { offset, series in
                 ForEach(Array(chart.labels.enumerated()), id: \.offset) { index, label in
-                    mark(series, label: label, value: value(series, index))
+                    mark(series, label: label, value: plotted[offset][index])
                 }
             }
-            ForEach(chart.previous, id: \.name) { series in
+            ForEach(Array(chart.previous.enumerated()), id: \.offset) { _, series in
                 ForEach(Array(chart.labels.enumerated()), id: \.offset) { index, label in
                     LineMark(x: .value("横轴", label), y: .value("数", value(series, index)), series: .value("部分", series.name + " ←"))
-                        .foregroundStyle((colors[series.name] ?? Palette.ink).opacity(0.35))
+                        .foregroundStyle((names.firstIndex(of: series.name).map { colors[$0] } ?? Palette.ink).opacity(0.35))
                         .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                         .interpolationMethod(.monotone)
                 }
@@ -257,7 +273,7 @@ struct SeriesChartView: View {
                 RuleMark(x: .value("横轴", selected)).foregroundStyle(Palette.faint).lineStyle(StrokeStyle(lineWidth: 1))
             }
         }
-        .chartForegroundStyleScale(domain: names, range: names.map { colors[$0] ?? Palette.faint })
+        .chartForegroundStyleScale(domain: names, range: colors)
         .chartLegend(.hidden)
         .chartXSelection(value: $selected)
         .chartXAxis {
@@ -282,12 +298,13 @@ struct SeriesChartView: View {
         }
     }
 
+    /// `value` as plotted: a 100% stack's are shares already (`Chart.plotted`).
     @ChartContentBuilder
     private func mark(_ series: InsightResult.NamedSeries, label: String, value: Double) -> some ChartContent {
         let faded = selected != nil && selected != label
         switch chart.style {
         case .stackedBars:
-            BarMark(x: .value("横轴", label), y: .value("数", value), stacking: chart.percentStack ? .normalized : .standard)
+            BarMark(x: .value("横轴", label), y: .value("数", value), stacking: .standard)
                 .foregroundStyle(by: .value("部分", series.name))
                 .opacity(faded ? 0.45 : 1)
         case .groupedBars:
@@ -301,16 +318,10 @@ struct SeriesChartView: View {
                 .lineStyle(StrokeStyle(lineWidth: 2))
                 .interpolationMethod(.monotone)
         case .areas:
-            AreaMark(x: .value("横轴", label), y: .value("数", value), stacking: chart.percentStack ? .normalized : .standard)
+            AreaMark(x: .value("横轴", label), y: .value("数", value), stacking: .standard)
                 .foregroundStyle(by: .value("部分", series.name))
                 .interpolationMethod(.monotone)
         }
-    }
-
-    /// The longest axis label's width in the axis font.
-    private var labelWidth: CGFloat {
-        let longest = chart.labels.map { AxisText.short($0, chart.axis) }.max { $0.count < $1.count } ?? ""
-        return ceil((longest as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .caption2)]).width)
     }
 }
 

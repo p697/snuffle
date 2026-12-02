@@ -4,6 +4,21 @@ import Testing
 
 @Suite("Naming and finding projects")
 struct WorkspaceTests {
+    @Test func foundSurfacesAreKeptOnce() {
+        let account = UUID()
+        var project = Project(name: "Lumen", tint: .ink, posthog: PostHogLink(accountId: account, projectId: 1, projectName: "Lumen", timeZone: "UTC"))
+        project.metrics.excludedSurfaces = [.visitors]
+        var workspace = Workspace(projects: [project])
+        let found = [ProjectSurface(id: "web", rule: .web(hosts: [], visitors: nil)), ProjectSurface(id: "other", rule: .other)]
+        let adopted = workspace.adopt(found, for: project.id)
+        #expect(adopted)
+        #expect(workspace.projects[0].metrics.surfaces == found && workspace.projects[0].metrics.excludedSurfaces == nil)
+        let again = workspace.adopt([ProjectSurface(id: "other", rule: .other)], for: project.id)
+        #expect(!again, "kept once")
+        let nothing = workspace.adopt(nil, for: project.id)
+        #expect(!nothing)
+    }
+
     @Test func storeNamesLoseTheirTagline() {
         #expect(Project.shortName("Isaac Codex: TBOI Guide & Wiki") == "Isaac Codex")
         #expect(Project.shortName("Clawket - AI Pocket Coder") == "Clawket")
@@ -105,11 +120,13 @@ struct WorkspaceTests {
         #expect(Set(detail.tiles.map(\.kind)) == [.text, .trends, .funnel, .retention, .lifecycle, .stickiness, .paths, .table])
         let charts = detail.tiles.filter(\.canDraw)
         #expect(charts.count == detail.tiles.count - 3)
-        #expect(Set(detail.cached.keys) == Set(charts.map(\.id)))
         for tile in charts {
-            let result = try await provider.run(tile, for: lumen, refresh: .forceBlocking)
+            let cached = try #require(detail.cachedResult(for: tile), "\(tile.name)")
+            #expect(cached.fetchedAt < Date(), "computed a while ago")
+            let result = try await provider.run(tile, for: lumen)
             #expect(result.shape(for: tile) != .empty, "\(tile.name)")
         }
+        #expect(detail.tiles.filter { !$0.canDraw }.allSatisfy { detail.cachedResult(for: $0) == nil })
         let daily = try await provider.run(detail.tiles[1], for: lumen)
         guard case .chart(let chart) = daily.shape(for: detail.tiles[1]) else {
             Issue.record("expected a chart")

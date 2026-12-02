@@ -214,12 +214,15 @@ public struct PostHogLink: Codable, Hashable, Sendable {
     public var projectName: String
     /// IANA identifier from the PostHog project; "today" starts at midnight here.
     public var timeZone: String
+    /// The PostHog project's base currency ("USD"), which its revenue charts count in; read with each refresh.
+    public var baseCurrency: String?
 
-    public init(accountId: UUID, projectId: Int, projectName: String, timeZone: String) {
+    public init(accountId: UUID, projectId: Int, projectName: String, timeZone: String, baseCurrency: String? = nil) {
         self.accountId = accountId
         self.projectId = projectId
         self.projectName = projectName
         self.timeZone = timeZone
+        self.baseCurrency = baseCurrency
     }
 }
 
@@ -320,16 +323,18 @@ public struct MetricSettings: Hashable, Sendable {
 
     public var newUsers: NewUsers
     public var revenue: Revenue
-    /// Surfaces left out of the people numbers (`Metric.isScoped`). Nil until the project's events were seen once;
-    /// the first refresh fills it with `Surface.defaultExcluded`.
+    /// Where the project's events come from (`ProjectSurface`): the people numbers (`Metric.isScoped`) count the
+    /// counted ones. Nil until the project's events were seen once; the first refresh detects them
+    /// (`SurfaceDetection`).
+    public var surfaces: [ProjectSurface]?
+    /// What earlier builds left out, carried into the detected surfaces (`SurfaceDetection.detect`) and then dropped.
     public var excludedSurfaces: Set<Surface>?
     /// The event that means someone used the product, e.g. `app_opened`; nil counts any event.
     public var activityEvent: String?
     /// HogQL conditions every people number keeps to, e.g. `properties.app_environment = 'release'`.
     public var conditions: [String]
     public var unit: PeopleUnit
-    /// The event property that names the platform, e.g. `app_platform`; nil tells platforms apart the way PostHog's
-    /// SDKs do (`Surface`).
+    /// The event property that names the platform, e.g. `app_platform`; nil splits the total by surface.
     public var platformProperty: String?
     /// The first day the totals count from (a day start in the project's zone); nil counts all history.
     public var since: Date?
@@ -339,7 +344,7 @@ public struct MetricSettings: Hashable, Sendable {
     public init(
         newUsers: NewUsers,
         revenue: Revenue,
-        excludedSurfaces: Set<Surface>? = nil,
+        surfaces: [ProjectSurface]? = nil,
         activityEvent: String? = nil,
         conditions: [String] = [],
         unit: PeopleUnit = .person,
@@ -349,7 +354,7 @@ public struct MetricSettings: Hashable, Sendable {
     ) {
         self.newUsers = newUsers
         self.revenue = revenue
-        self.excludedSurfaces = excludedSurfaces
+        self.surfaces = surfaces
         self.activityEvent = activityEvent
         self.conditions = conditions
         self.unit = unit
@@ -358,16 +363,34 @@ public struct MetricSettings: Hashable, Sendable {
         self.dashboard = dashboard
     }
 
-    /// What to leave out now: the person's choice, or website visitors while nothing was chosen or seen yet.
-    public var surfacesLeftOut: Set<Surface> { excludedSurfaces ?? [.visitors] }
-
-    /// These settings with the surfaces actually left out, as numbers are read under them.
-    public var inEffect: MetricSettings { leaving(out: surfacesLeftOut) }
-
-    public func leaving(out surfaces: Set<Surface>) -> MetricSettings {
+    /// What the numbers are read under: surfaces only by what they take and whether they count, so naming one,
+    /// picking its icon, splitting it by system or moving it on the card never reads the numbers again. They are
+    /// ordered as the query checks them: by rank, conditions in the person's order (an earlier one wins), the rest by
+    /// id, since rules of one rank never share events. Before surfaces are found, what earlier builds left out.
+    public var inEffect: MetricSettings {
         var settings = self
-        settings.excludedSurfaces = surfaces
+        settings.surfaces = surfaces.map { list in
+            func key(_ item: (offset: Int, element: ProjectSurface)) -> (Int, Int, String) {
+                let rank = item.element.rule.rank
+                return (rank, rank == 0 ? item.offset : 0, item.element.id)
+            }
+            return list.enumerated().sorted { key($0) < key($1) }.map(\.element.counting)
+        }
+        settings.excludedSurfaces = surfaces == nil ? excludedSurfaces ?? [.visitors] : nil
         return settings
+    }
+
+    /// Counts every surface, as when a dashboard's own conditions say who counts; surfaces found later start counted.
+    public mutating func countEverySurface() {
+        if let surfaces {
+            self.surfaces = surfaces.map { surface in
+                var surface = surface
+                surface.counted = true
+                return surface
+            }
+        } else {
+            excludedSurfaces = []
+        }
     }
 
     /// Counted the way Snuffle does by itself: any event, people, every surface but website visitors.
@@ -384,7 +407,7 @@ public struct MetricSettings: Hashable, Sendable {
 
 extension MetricSettings: Codable {
     enum CodingKeys: String, CodingKey {
-        case newUsers, revenue, excludedSurfaces, activityEvent, conditions, unit, platformProperty, since, dashboard
+        case newUsers, revenue, surfaces, excludedSurfaces, activityEvent, conditions, unit, platformProperty, since, dashboard
     }
 
     /// Settings saved before counting could follow a dashboard have none of its keys: they read as Snuffle's own.
@@ -392,7 +415,8 @@ extension MetricSettings: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         newUsers = try container.decode(NewUsers.self, forKey: .newUsers)
         revenue = try container.decode(Revenue.self, forKey: .revenue)
-        excludedSurfaces = try container.decodeIfPresent(Set<Surface>.self, forKey: .excludedSurfaces)
+        surfaces = try? container.decodeIfPresent([ProjectSurface].self, forKey: .surfaces)
+        excludedSurfaces = try? container.decodeIfPresent(Set<Surface>.self, forKey: .excludedSurfaces)
         activityEvent = try container.decodeIfPresent(String.self, forKey: .activityEvent)
         conditions = try container.decodeIfPresent([String].self, forKey: .conditions) ?? []
         unit = (try? container.decodeIfPresent(PeopleUnit.self, forKey: .unit)) ?? .person
@@ -405,6 +429,7 @@ extension MetricSettings: Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(newUsers, forKey: .newUsers)
         try container.encode(revenue, forKey: .revenue)
+        try container.encodeIfPresent(surfaces, forKey: .surfaces)
         try container.encodeIfPresent(excludedSurfaces, forKey: .excludedSurfaces)
         try container.encodeIfPresent(activityEvent, forKey: .activityEvent)
         if !conditions.isEmpty { try container.encode(conditions, forKey: .conditions) }

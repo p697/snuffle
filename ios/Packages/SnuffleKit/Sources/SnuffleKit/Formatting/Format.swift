@@ -19,11 +19,16 @@ public enum Format {
     /// Amounts are US dollars: "$943", "$3.28" in English, "943 $" in German. Cents only when there are some.
     public static func money(_ value: Double) -> String { money(value, locale: .current) }
 
-    static func money(_ value: Double, locale: Locale) -> String {
+    static func money(_ value: Double, locale: Locale) -> String { money(value, currency: "USD", locale: locale) }
+
+    /// An amount in another currency ("EUR", "JPY"), written the same way: a PostHog chart's, in its project's currency.
+    public static func money(_ value: Double, currency: String) -> String { money(value, currency: currency, locale: .current) }
+
+    static func money(_ value: Double, currency: String, locale: Locale) -> String {
         let rounded = (value * 100).rounded() / 100
         let whole = abs(rounded - rounded.rounded()) < 0.005
         return leftToRight(rounded.formatted(
-            .currency(code: "USD").presentation(.narrow).precision(.fractionLength(whole ? 0 : 2)).locale(latin(locale))
+            .currency(code: currency).presentation(.narrow).precision(.fractionLength(whole ? 0 : 2)).locale(latin(locale))
         ), locale: locale)
     }
 
@@ -37,9 +42,13 @@ public enum Format {
     /// "$2M", "$20K": money shortened the same way.
     public static func compactMoney(_ value: Double) -> String { compactMoney(value, locale: .current) }
 
-    static func compactMoney(_ value: Double, locale: Locale) -> String {
+    static func compactMoney(_ value: Double, locale: Locale) -> String { compactMoney(value, currency: "USD", locale: locale) }
+
+    public static func compactMoney(_ value: Double, currency: String) -> String { compactMoney(value, currency: currency, locale: .current) }
+
+    static func compactMoney(_ value: Double, currency: String, locale: Locale) -> String {
         leftToRight(value.formatted(
-            .currency(code: "USD").presentation(.narrow).notation(.compactName).locale(latin(locale))
+            .currency(code: currency).presentation(.narrow).notation(.compactName).locale(latin(locale))
         ), locale: locale)
     }
 
@@ -101,8 +110,8 @@ public enum Format {
         )
     }
 
-    /// A chart's period: "13:00" for an hour, "11/26" for a day or a week, "Nov" for a month; `long` adds the day to an
-    /// hour and the year to a month. PostHog's labels carry the project's clock without a zone, so they are read and
+    /// A chart's period: "13:00" for an hour, "13:05" for a minute, "11/26" for a day or a week, "Nov" for a month;
+    /// `long` adds the day to an hour or minute and the year to a month. PostHog's labels carry the project's clock without a zone, so they are read and
     /// written as UTC, keeping the wall time PostHog shows.
     public static func period(_ date: Date, interval: String, long: Bool = false) -> String {
         period(date, interval: interval, long: long, locale: .current)
@@ -111,7 +120,7 @@ public enum Format {
     static func period(_ date: Date, interval: String, long: Bool, locale: Locale) -> String {
         var style = Date.FormatStyle(locale: latin(locale), timeZone: TimeZone(identifier: "UTC")!)
         switch interval.lowercased() {
-        case "hour": style = long ? style.month(.defaultDigits).day().hour().minute() : style.hour().minute()
+        case "hour", "minute": style = long ? style.month(.defaultDigits).day().hour().minute() : style.hour().minute()
         case "month": style = long ? style.year().month(.abbreviated) : style.month(.abbreviated)
         default: style = style.month(.defaultDigits).day()
         }

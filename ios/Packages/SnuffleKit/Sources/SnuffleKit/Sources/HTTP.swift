@@ -203,12 +203,14 @@ public enum JSONValue: Codable, Hashable, Sendable {
         }
     }
 
-    public var int: Int? { double.map { Int($0.rounded()) } }
+    /// Nil for a number no `Int` holds.
+    public var int: Int? { double.flatMap { Int(exactly: $0.rounded()) } }
 
     public var string: String? {
         switch self {
         case .string(let value): value.isEmpty ? nil : value
-        case .number(let value): value == value.rounded() ? String(Int(value)) : String(value)
+        // Whole numbers without ".0"; one no `Int` holds (an id past 2^63) as the double writes it.
+        case .number(let value): Int(exactly: value).map(String.init) ?? String(value)
         default: nil
         }
     }

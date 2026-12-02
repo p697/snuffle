@@ -197,6 +197,8 @@ private struct ConnectedPage: View {
     var merge: (Project) -> Void
     var finish: () -> Void
     @State private var preview: ProjectSnapshot?
+    /// The surfaces the first preview found, which the project took.
+    @State private var foundSurfaces: [ProjectSurface]?
     @State private var loading = false
     @State private var confirmingCancel = false
     /// "另建一个": the person wants a project of its own.
@@ -260,8 +262,8 @@ private struct ConnectedPage: View {
         key.name = ""
         key.tint = .ink
         key.iconVersion = nil
-        // Adopting the surfaces the first preview found must not read it again when they match the default.
-        key.metrics.excludedSurfaces = key.metrics.surfacesLeftOut
+        // Taking the surfaces the first preview found must not read it again; changing them does.
+        if key.metrics.surfaces == foundSurfaces { key.metrics.surfaces = nil }
         return key
     }
 
@@ -270,8 +272,9 @@ private struct ConnectedPage: View {
         let project = session.finished
         let result = await model.provider.refresh(project, metrics: Set(project.card.metrics), previous: nil)
         preview = result.snapshot
-        if session.project.metrics.excludedSurfaces == nil, let excluded = result.excludedSurfaces {
-            session.project.metrics.excludedSurfaces = excluded
+        if session.project.metrics.surfaces == nil, let found = result.surfaces {
+            foundSurfaces = found
+            session.project.metrics.surfaces = found
         }
         loading = false
     }

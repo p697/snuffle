@@ -72,7 +72,10 @@ public struct InsightTile: Codable, Hashable, Sendable, Identifiable {
     /// PostHog's display: `BoldNumber`, `ActionsLineGraph`, `ActionsBar`, `ActionsStackedBar`, `ActionsPie`, … For a
     /// funnel, its `funnelVizType`: `steps`, `trends` or `time_to_convert`.
     public var display: String?
-    /// For tables drawn as charts: the column along the bottom and the columns plotted.
+    /// For tables drawn as charts: the column along the bottom and the columns plotted. `chartSettings` holds the
+    /// same and more; these are kept only for charts pinned before it was saved, which have nothing else. Delete them
+    /// (and their fallbacks in `InsightShape.swift`) once pins are re-read from their dashboards or saved before then
+    /// no longer matter.
     public var xColumn: String?
     public var yColumns: [String]
     /// A HogQL chart's settings as PostHog saved them (`chartSettings`: axes, labels, number formats, a column to
@@ -112,34 +115,50 @@ public struct InsightTile: Codable, Hashable, Sendable, Identifiable {
 
 /// A dashboard with its tiles (charts and text cards), in the order the dashboard lays them out.
 public struct DashboardDetail: Hashable, Sendable {
+    /// What PostHog last computed for the charts, kept as it came: only a chart asked about is read.
+    enum Cache: Hashable, Sendable {
+        /// The dashboard's insights by chart id, as PostHog returned them.
+        case posthog([Int: JSONValue])
+        /// The demo's charts, worked out when asked as if computed at `at`.
+        case demo(board: ProjectBoard, snapshot: ProjectSnapshot?, at: Date)
+    }
+
     public var ref: DashboardRef
     public var tiles: [InsightTile]
-    /// The result PostHog last computed for a chart, by chart id, when it still has one; `InsightResult.fetchedAt` is
-    /// when it was computed. Reading them computes nothing, so a viewer can show these at once and run only the rest.
-    public var cached: [Int: InsightResult]
+    var cache: Cache
 
-    public init(ref: DashboardRef, tiles: [InsightTile], cached: [Int: InsightResult] = [:]) {
+    public init(ref: DashboardRef, tiles: [InsightTile]) {
+        self.init(ref: ref, tiles: tiles, cache: .posthog([:]))
+    }
+
+    init(ref: DashboardRef, tiles: [InsightTile], cache: Cache) {
         self.ref = ref
         self.tiles = tiles
-        self.cached = cached
+        self.cache = cache
     }
-}
 
-/// How running a chart treats PostHog's cache: the query API's `refresh`.
-public enum InsightRefresh: String, Codable, Sendable {
-    /// A result PostHog still considers fresh, else computed now.
-    case blocking
-    /// Always computed now.
-    case forceBlocking = "force_blocking"
-
-    /// What a dashboard is read with: the results PostHog holds, never computed.
-    static let cacheOnly = "force_cache"
+    /// The result PostHog last computed for a chart, when it still has one; `InsightResult.fetchedAt` says when.
+    /// Reading it computes nothing, so a viewer can show it at once and run only the charts without one. It is read
+    /// on every call: keep what is shown.
+    public func cachedResult(for tile: InsightTile) -> InsightResult? {
+        guard tile.canDraw else { return nil }
+        switch cache {
+        case .posthog(let insights):
+            return insights[tile.id].flatMap { DashboardReading.cachedResult($0, for: tile) }
+        case .demo(let board, let snapshot, let at):
+            return DemoDashboards.result(tile, board: board, snapshot: snapshot, now: at)
+        }
+    }
 }
 
 /// What running an insight returned, kept in a form that draws without the original JSON.
 public struct InsightResult: Codable, Hashable, Sendable {
     public struct Series: Codable, Hashable, Sendable {
         public var label: String
+        /// Which of the chart's series this is, the same for its period before: the event's place in the query and
+        /// the breakdown value. Labels can repeat (one event counted two ways), so they cannot pair a series with its
+        /// period before.
+        public var key: String
         /// The x-axis labels: days ("2026-11-26", "2026-11-26 13:00:00"), or how many periods for stickiness.
         public var labels: [String]
         public var values: [Double]
@@ -150,8 +169,13 @@ public struct InsightResult: Codable, Hashable, Sendable {
         /// A lifecycle series: `new`, `returning`, `resurrecting` or `dormant`.
         public var status: String?
 
-        public init(label: String, labels: [String] = [], values: [Double] = [], total: Double? = nil, isPrevious: Bool = false, status: String? = nil) {
+        /// `key` defaults to the label.
+        public init(
+            label: String, key: String? = nil, labels: [String] = [], values: [Double] = [], total: Double? = nil, isPrevious: Bool = false,
+            status: String? = nil
+        ) {
             self.label = label
+            self.key = key ?? label
             self.labels = labels
             self.values = values
             self.total = total
@@ -182,12 +206,16 @@ public struct InsightResult: Codable, Hashable, Sendable {
 
     /// People who started in one period, and how many of them came back in each period after (the first is all).
     public struct Cohort: Codable, Hashable, Sendable {
+        /// When the period started on the project's clock, read as UTC like every PostHog label.
         public var date: Date?
+        /// How far the project's clock was ahead of UTC then, from the zone PostHog writes the date with.
+        public var utcOffset: TimeInterval
         public var counts: [Double]
         public var breakdown: String?
 
-        public init(date: Date?, counts: [Double], breakdown: String? = nil) {
+        public init(date: Date?, utcOffset: TimeInterval = 0, counts: [Double], breakdown: String? = nil) {
             self.date = date
+            self.utcOffset = utcOffset
             self.counts = counts
             self.breakdown = breakdown
         }
@@ -273,7 +301,12 @@ public struct InsightResult: Codable, Hashable, Sendable {
             guard case .array(let items)? = results else { break }
             result.cohorts = items.compactMap { item in
                 guard case .array(let values)? = item["values"] else { return nil }
-                return Cohort(date: item["date"]?.string.flatMap(ISO8601.parse), counts: values.map { $0["count"]?.double ?? 0 }, breakdown: breakdown(item["breakdown_value"]))
+                // "2026-11-01T00:00:00+08:00": the 1st on the project's clock, whatever the phone's zone.
+                let text = item["date"]?.string
+                let date = text.flatMap(day)
+                let instant = text.flatMap(ISO8601.parse)
+                let offset = if let date, let instant { date.timeIntervalSince(instant) } else { 0.0 }
+                return Cohort(date: date, utcOffset: offset, counts: values.map { $0["count"]?.double ?? 0 }, breakdown: breakdown(item["breakdown_value"]))
             }
         case .paths:
             guard case .array(let items)? = results else { break }
@@ -299,14 +332,20 @@ public struct InsightResult: Codable, Hashable, Sendable {
     /// the chart counts more than one event.
     private static func series(_ items: [JSONValue]) -> [Series] {
         let objects = items.filter { if case .object = $0 { true } else { false } }
-        let several = Set(objects.compactMap { $0["order"]?.int ?? $0["action"]?["order"]?.int }).count > 1
+        let several = Set(objects.compactMap(order)).count > 1
+        // Without an order, a series' place among the current (or previous) ones pairs it: PostHog lists both alike.
+        var places: [Bool: Int] = [:]
         return objects.map { item in
             let name = item["custom_name"]?.string ?? item["action"]?["custom_name"]?.string ?? item["label"]?.string ?? ""
-            let label: String = if let breakdown = breakdown(item["breakdown_value"]) {
-                several ? name + " · " + breakdown : breakdown
+            let value = breakdown(item["breakdown_value"])
+            let label: String = if let value {
+                several ? name + " · " + value : value
             } else {
                 name
             }
+            let isPrevious = item["compare_label"]?.string == "previous"
+            let place = places[isPrevious, default: 0]
+            places[isPrevious] = place + 1
             let values: [Double] = if case .array(let data)? = item["data"] { data.map { $0.double ?? 0 } } else { [] }
             // Days ("2026-11-26", or how many days for stickiness) draw better than PostHog's English labels.
             let labels: [String] = if case .array(let days)? = item["days"], !days.isEmpty {
@@ -317,8 +356,16 @@ public struct InsightResult: Codable, Hashable, Sendable {
                 []
             }
             let total = item["aggregated_value"]?.double ?? (values.isEmpty ? item["count"]?.double : nil)
-            return Series(label: label, labels: labels, values: values, total: total, isPrevious: item["compare_label"]?.string == "previous", status: item["status"]?.string)
+            return Series(
+                label: label, key: "\(order(item) ?? place)|\(value ?? "")", labels: labels, values: values, total: total, isPrevious: isPrevious,
+                status: item["status"]?.string
+            )
         }
+    }
+
+    /// A series' event's place in the query.
+    private static func order(_ item: JSONValue) -> Int? {
+        item["action"]?["order"]?.int ?? item["order"]?.int
     }
 
     private static func funnelStep(_ item: JSONValue) -> FunnelStep? {

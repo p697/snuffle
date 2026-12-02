@@ -64,8 +64,10 @@ final class AppModel {
     /// The note above the tab bar when a source failed (`SourceProblem`), or a retry under way or done.
     private(set) var notice: RefreshNotice?
     private(set) var cat = CatState()
-    /// Progress of the current refresh (0…1) for the ring around the button.
+    /// Progress of the current refresh (0…1): the button's arrow grows back to full length as it rises.
     private(set) var refreshProgress: Double = 0
+    /// From the cat's last reaction until it is back in, when no source failed: the button shows a tick.
+    private(set) var refreshDone = false
 
     private var fadeTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
@@ -256,8 +258,8 @@ final class AppModel {
             let lifted = ContinuousClock.now - started
             if lifted < Self.liftFloor { try? await Task.sleep(for: Self.liftFloor - lifted) }
 
-            adoptTimeZone(result.posthogTimeZone, for: project.id)
-            adoptSurfaces(result.excludedSurfaces, for: project.id)
+            adoptPostHogSettings(zone: result.posthogTimeZone, currency: result.posthogCurrency, for: project.id)
+            adoptSurfaces(result.surfaces, for: project.id)
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = cache.land(result, for: project)
@@ -266,10 +268,11 @@ final class AppModel {
             let layout = self.layout(project)
             // A sale is always celebrated and shown on the 收入 tab, wherever revenue is placed (or not).
             let read = layout.metrics + MetricsInUse.board + Metric.sales
-            let change = SnapshotChange(from: previous, to: snapshot, metrics: read)
+            let perSurface = project.surfaceRows.isEmpty ? nil : project.card.perSurface
+            let change = SnapshotChange(from: previous, to: snapshot, metrics: read, perSurface: perSurface)
             stages[project.id] = .landed
 
-            if SnapshotChange.nothing(from: previous, to: snapshot, metrics: read) {
+            if SnapshotChange.nothing(from: previous, to: snapshot, metrics: read, perSurface: perSurface) {
                 // No digit rolls: one soft tap instead of a tick per column.
                 unchanged.insert(project.id)
                 quietProjects += 1
@@ -317,12 +320,14 @@ final class AppModel {
         let problem = SourceProblem(projects: projects, snapshot: snapshot(_:), muted: settings.mutedSources)
 
         cat.sniffing = false
+        refreshDone = problem == nil
         let nothingNew = quietProjects == projects.count
         let finale: CatState.Reaction = anySale ? .cheer : total.isUp ? .glee : problem != nil ? .flat : nothingNew ? .look : .blink
         react(finale)
         try? await Task.sleep(for: finale == .cheer ? .milliseconds(1250) : finale == .look ? .milliseconds(1600) : .milliseconds(900))
         cat = CatState()
         refreshProgress = 0
+        refreshDone = false
         // Once the cat is back in, so it never covers the note.
         if case .retrying(let tried) = notice, problem == nil {
             show(.fixed(tried))
@@ -505,12 +510,15 @@ final class AppModel {
 
     // MARK: Workspace
 
-    /// Follows a time zone changed in PostHog after the project was connected; the next refresh counts by it.
-    private func adoptTimeZone(_ zone: String?, for projectId: UUID) {
-        guard let zone, TimeZone(identifier: zone) != nil,
-              let index = workspace.projects.firstIndex(where: { $0.id == projectId }),
-              let link = workspace.projects[index].posthog, link.timeZone != zone else { return }
-        workspace.projects[index].posthog?.timeZone = zone
+    /// Follows a time zone or base currency changed in PostHog after the project was connected; the next refresh
+    /// counts by the zone, and charts write amounts in the currency.
+    private func adoptPostHogSettings(zone: String?, currency: String?, for projectId: UUID) {
+        guard let index = workspace.projects.firstIndex(where: { $0.id == projectId }), let link = workspace.projects[index].posthog else { return }
+        var adopted = link
+        if let zone, TimeZone(identifier: zone) != nil { adopted.timeZone = zone }
+        if let currency, !currency.isEmpty { adopted.baseCurrency = currency }
+        guard adopted != link else { return }
+        workspace.projects[index].posthog = adopted
         SharedContainer.workspace.save(workspace)
     }
 
@@ -526,12 +534,10 @@ final class AppModel {
         SharedContainer.workspace.save(workspace)
     }
 
-    /// Keeps the surfaces a refresh chose for a project whose person never picked, so it looks only once.
-    private func adoptSurfaces(_ excluded: Set<Surface>?, for projectId: UUID) {
-        guard let excluded, let index = workspace.projects.firstIndex(where: { $0.id == projectId }),
-              workspace.projects[index].metrics.excludedSurfaces == nil else { return }
-        workspace.projects[index].metrics.excludedSurfaces = excluded
-        SharedContainer.workspace.save(workspace)
+    /// Keeps the surfaces a refresh found for a project that had none, so it looks only once; the earlier builds'
+    /// choices are in them now.
+    private func adoptSurfaces(_ surfaces: [ProjectSurface]?, for projectId: UUID) {
+        if workspace.adopt(surfaces, for: projectId) { SharedContainer.workspace.save(workspace) }
     }
 
     func save(project: Project) {
@@ -672,7 +678,7 @@ final class AppModel {
         }
     }
 
-    /// Reads a project again after its counting changed in the background, once no other refresh is running.
+    /// Reads a project again after its counting or surface rows changed, once no other refresh is running.
     private func refreshRecounted(_ project: Project) async {
         boards[project.id] = nil
         while isRefreshing { try? await Task.sleep(for: .milliseconds(300)) }
@@ -681,8 +687,8 @@ final class AppModel {
 
     /// Boards read while the app is open, by project and range, so going back to a project shows it at once.
     private(set) var boards: [UUID: [Int: ProjectBoard]] = [:]
-    /// The last result of each chart placed on a board, by chart id.
-    private(set) var insightResults: [Int: InsightResult] = [:]
+    /// The last result of each chart placed on a board, by chart id, with what it draws (worked out once, as it lands).
+    private(set) var insightResults: [Int: (result: InsightResult, shape: InsightResult.Shape)] = [:]
 
     /// Reads a project's board for the last `days` days; today's total by platform gives the daily totals.
     func loadBoard(_ project: Project, days: Int) async throws {
@@ -694,10 +700,16 @@ final class AppModel {
     /// Runs every chart placed on a project's board, each on its own; one that fails keeps its last result.
     func runPins(_ project: Project) async -> [Int: Error] {
         let provider = self.provider
-        return await withTaskGroup(of: (Int, Result<InsightResult, Error>).self) { group in
+        let currency = project.posthog?.baseCurrency
+        return await withTaskGroup(of: (Int, Result<(result: InsightResult, shape: InsightResult.Shape), Error>).self) { group in
             for tile in project.pins where tile.canDraw {
                 group.addTask {
-                    do { return (tile.id, .success(try await provider.run(tile, for: project))) } catch { return (tile.id, .failure(error)) }
+                    do {
+                        let result = try await provider.run(tile, for: project)
+                        return (tile.id, .success((result, result.shape(for: tile, currency: currency))))
+                    } catch {
+                        return (tile.id, .failure(error))
+                    }
                 }
             }
             var failures: [Int: Error] = [:]
@@ -735,10 +747,6 @@ final class AppModel {
         }
         dashboardNumbers[ref.id] = (Date(), numbers)
         return numbers
-    }
-
-    func keep(_ result: InsightResult, for tile: InsightTile) {
-        insightResults[tile.id] = result
     }
 
     /// Places charts on a project's board, in the order given.
@@ -850,6 +858,29 @@ final class AppModel {
         Task { await refresh([current], trigger: .project) }
     }
 
+    /// The surfaces page's 完成: keeps the surfaces and what each row shows, and reads the project again unless only
+    /// names and pictures changed.
+    func applySurfaces(_ surfaces: [ProjectSurface], perSurface: Metric, to project: Project) {
+        guard var current = workspace.projects.first(where: { $0.id == project.id }) else { return }
+        let before = current
+        current.metrics.surfaces = surfaces
+        current.metrics.excludedSurfaces = nil
+        current.card.perSurface = perSurface
+        guard current != before else { return }
+        // Counting other surfaces than a followed dashboard's is no longer counting by it.
+        let counting = current.metrics.inEffect != before.metrics.inEffect
+        if counting { current.metrics.dashboard = nil }
+        save(project: current)
+        Analytics.surfacesChanged(from: before.metrics.surfaces ?? [], to: surfaces, perSurface: perSurface)
+        // Rows only moved on the card keep their numbers; new rows, splits or another number per row are read.
+        func rows(_ project: Project) -> [String: Bool] {
+            Dictionary(project.surfaceRows.map { ($0.id, $0.splitBySystem) }, uniquingKeysWith: { first, _ in first })
+        }
+        let reread = rows(current) != rows(before) || (!current.surfaceRows.isEmpty && perSurface != before.card.perSurface)
+        guard counting || reread else { return }
+        Task { await refreshRecounted(current) }
+    }
+
     func delete(project: Project) {
         workspace.projects.removeAll { $0.id == project.id }
         SharedContainer.removeProjectIcons(project.id)
@@ -865,6 +896,14 @@ final class AppModel {
 
     func moveProjects(from source: IndexSet, to destination: Int) {
         workspace.projects.move(fromOffsets: source, toOffset: destination)
+        SharedContainer.workspace.save(workspace)
+    }
+
+    /// Trades places with the project `offset` places away (总览's 向上移动 / 向下移动).
+    func moveProject(_ id: UUID, by offset: Int) {
+        guard let from = workspace.projects.firstIndex(where: { $0.id == id }),
+              workspace.projects.indices.contains(from + offset) else { return }
+        workspace.projects.swapAt(from, from + offset)
         SharedContainer.workspace.save(workspace)
     }
 

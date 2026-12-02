@@ -1,10 +1,11 @@
 #!/bin/bash
 # Takes the simulator screenshots the posters use, for each language, into screens/<lang>/:
-#   home-rest.png  the home screen at rest          (poster 1)
-#   money.png      the revenue tab                   (poster 2)
-#   home.png       home right after a refresh that found something, cat out (poster 3)
-#   reviews.png    the reviews tab                   (poster 4)
-#   widget.png     the Home Screen with the medium Snuffle widget (poster 5)
+#   home-rest.png    the home screen at rest                                   (poster 1)
+#   card.png         its second project card, cut out                           (poster 2)
+#   home.png         home right after a refresh that found something, cat out   (poster 3)
+#   money-today.png  the revenue tab on 今天                                    (poster 4)
+#   store.png        the 商店 tab                                               (poster 5)
+#   widget.png       the Home Screen with the medium Snuffle widget             (poster 7)
 #
 # Needs: a booted iPhone 17 Pro Max simulator (1320 × 2868) with a debug build of the app installed and the medium
 # "今日" widget already placed at the top of its Home Screen (add it once by hand), plus python3 with Pillow.
@@ -26,7 +27,11 @@ locale_for() {
   esac
 }
 
-shot() { xcrun simctl io "$SIM" screenshot "$1" >/dev/null 2>&1; }
+# simctl now and then fails a screenshot right after a launch; try again before giving up.
+shot() {
+  for _ in 1 2 3; do xcrun simctl io "$SIM" screenshot "$1" >/dev/null 2>&1 && return; sleep 1; done
+  xcrun simctl io "$SIM" screenshot "$1" >/dev/null
+}
 
 launch() {
   xcrun simctl terminate "$SIM" "$app" >/dev/null 2>&1 || true
@@ -40,8 +45,9 @@ fi
 
 for lang in "${langs[@]}"; do
   out="screens/$lang"
+  # Start empty: simctl may not overwrite a file some other app wrote.
+  rm -rf "$out"
   mkdir -p "$out/burst"
-  rm -f "$out"/burst/*.png
 
   xcrun simctl spawn "$SIM" defaults write "Apple Global Domain" AppleLanguages -array "$lang"
   xcrun simctl spawn "$SIM" defaults write "Apple Global Domain" AppleLocale "$(locale_for "$lang")"
@@ -56,10 +62,10 @@ for lang in "${langs[@]}"; do
   sleep 12
   launch
   sleep 4; shot "$out/home-rest.png"
-  launch -tab money
-  sleep 4; shot "$out/money.png"
+  launch -tab money -revenuePeriod today
+  sleep 4; shot "$out/money-today.png"
   launch -tab reviews
-  sleep 4; shot "$out/reviews.png"
+  sleep 4; shot "$out/store.png"
 
   # Refresh with a sale coming in and keep shooting; pick the frame below.
   launch -scenario sale -refreshAfterLaunch
@@ -70,15 +76,37 @@ for lang in "${langs[@]}"; do
   sleep 4; shot "$out/widget.png"
 
   # The refresh frame: every card landed, highlights on, cat still out. The cat leaves a few frames after the last
-  # card lands, so take the frame before its last one.
+  # card lands, so take the frame before its last one. Then cut the second project card out of the resting home
+  # screen: cards are white on the paper background, found down a column just inside their rounded corners.
   python3 - "$out" <<'PY'
 import glob, shutil, sys
 from PIL import Image
 out = sys.argv[1]
+rest = Image.open(f"{out}/home-rest.png").convert("RGB")
+px = rest.load()
+paper = px[30, rest.height // 2]
+def white(x, y): return px[x, y] != paper and min(px[x, y]) >= 248
+spans, start = [], None
+for y in range(rest.height):
+    if white(72, y):
+        start = y if start is None else start
+    elif start is not None:
+        spans.append((start, y)); start = None
+spans = [s for s in spans if s[1] - s[0] > 600]
+if len(spans) < 2:
+    sys.exit(f"{out}: no second project card on the home screen")
+top, bottom = spans[1]
+while white(rest.width // 2, top - 1): top -= 1
+while white(rest.width // 2, bottom): bottom += 1
+left = 72
+while white(left - 1, (top + bottom) // 2): left -= 1
+rest.crop((left, top, rest.width - left, bottom)).save(f"{out}/card.png")
+def pixels(image):
+    return image.get_flattened_data() if hasattr(image, "get_flattened_data") else image.getdata()
 def cat(image):  # the head above the button is dark; at rest only ear tips show, below this band
-    return sum(1 for p in image.crop((590, 2380, 730, 2470)).getdata() if max(p) < 70)
+    return sum(1 for p in pixels(image.crop((590, 2380, 730, 2470))) if max(p) < 70)
 def highlights(image):
-    return sum(1 for r, g, b in image.crop((40, 600, 1280, 2300)).resize((310, 425)).getdata() if r > 230 and g > 190 and b < 110)
+    return sum(1 for r, g, b in pixels(image.crop((40, 600, 1280, 2300)).resize((310, 425))) if r > 230 and g > 190 and b < 110)
 frames = sorted(glob.glob(f"{out}/burst/*.png"))
 good = [f for f in frames if (lambda image: cat(image) > 3000 and highlights(image) > 500)(Image.open(f).convert("RGB"))]
 if len(good) < 2:

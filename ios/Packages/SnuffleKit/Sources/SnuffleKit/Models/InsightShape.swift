@@ -10,7 +10,7 @@ public struct ValueFormat: Hashable, Sendable {
         case fraction
         case seconds
         case milliseconds
-        /// US dollars, as every amount in Snuffle.
+        /// An amount: in the PostHog project's base currency, or with the prefix or suffix the chart gives.
         case money
         /// Large numbers shortened: "1.2K".
         case short
@@ -20,19 +20,22 @@ public struct ValueFormat: Hashable, Sendable {
     public var prefix: String
     public var suffix: String
     public var decimals: Int?
+    /// The PostHog project's base currency ("USD"), which amounts are in; nil when not known.
+    public var currency: String?
 
-    public init(unit: Unit = .number, prefix: String = "", suffix: String = "", decimals: Int? = nil) {
+    public init(unit: Unit = .number, prefix: String = "", suffix: String = "", decimals: Int? = nil, currency: String? = nil) {
         self.unit = unit
         self.prefix = prefix
         self.suffix = suffix
         self.decimals = decimals
+        self.currency = currency
     }
 
     public static let number = ValueFormat()
     public static let percent = ValueFormat(unit: .percent)
 
     /// A trends chart's `trendsFilter`.
-    init(trends filter: JSONValue?) {
+    init(trends filter: JSONValue?, currency: String? = nil) {
         let unit: Unit = switch filter?["aggregationAxisFormat"]?.string {
         case "percentage": .percent
         case "percentage_scaled": .fraction
@@ -44,19 +47,22 @@ public struct ValueFormat: Hashable, Sendable {
         }
         self.init(
             unit: unit, prefix: filter?["aggregationAxisPrefix"]?.string ?? "", suffix: filter?["aggregationAxisPostfix"]?.string ?? "",
-            decimals: filter?["decimalPlaces"]?.int
+            decimals: filter?["decimalPlaces"]?.int, currency: currency
         )
     }
 
     /// A HogQL column's `settings` in a chart's `yAxis`.
-    init(column settings: JSONValue?) {
+    init(column settings: JSONValue?, currency: String? = nil) {
         let formatting = settings?["formatting"]
         let unit: Unit = switch formatting?["style"]?.string {
         case "percent": .percent
         case "currency": .money
         default: .number
         }
-        self.init(unit: unit, prefix: formatting?["prefix"]?.string ?? "", suffix: formatting?["suffix"]?.string ?? "", decimals: formatting?["decimalPlaces"]?.int)
+        self.init(
+            unit: unit, prefix: formatting?["prefix"]?.string ?? "", suffix: formatting?["suffix"]?.string ?? "", decimals: formatting?["decimalPlaces"]?.int,
+            currency: currency
+        )
     }
 
     /// The number as the chart writes it; `compact` shortens it for an axis or a crowded line.
@@ -69,21 +75,32 @@ public struct ValueFormat: Hashable, Sendable {
         case .seconds: Format.duration(value)
         case .milliseconds: Format.duration(value / 1000)
         case .money:
-            // A currency PostHog names by its own prefix ("€", "$") is written with that; else as Snuffle's dollars.
-            prefix.isEmpty && suffix.isEmpty ? (compact ? Format.compactMoney(value) : Format.money(value)) : Format.decimal(value, digits: decimals ?? 2, compact: compact)
+            if !prefix.isEmpty || !suffix.isEmpty {
+                // The chart names its currency itself ("€", "$").
+                Format.decimal(value, digits: decimals ?? 2, compact: compact)
+            } else if let currency {
+                compact ? Format.compactMoney(value, currency: currency) : Format.money(value, currency: currency)
+            } else {
+                // No symbol rather than a wrong one.
+                Format.decimal(value, digits: decimals, compact: compact)
+            }
         }
         return prefix + body + suffix
     }
 }
 
 extension InsightTile {
-    /// How the chart writes single numbers, ranks and parts; a chart along an axis carries its own (`Chart.format`).
-    public var valueFormat: ValueFormat {
+    /// How the chart writes single numbers, ranks and parts, amounts in `currency`.
+    func valueFormat(currency: String?) -> ValueFormat {
         switch kind {
         case .trends:
-            ValueFormat(trends: query?["trendsFilter"])
+            ValueFormat(trends: query?["trendsFilter"], currency: currency)
         case .table:
-            if case .array(let axes)? = chartSettings?["yAxis"], let first = axes.first { ValueFormat(column: first["settings"]) } else { .number }
+            if case .array(let axes)? = chartSettings?["yAxis"], let first = axes.first {
+                ValueFormat(column: first["settings"], currency: currency)
+            } else {
+                .number
+            }
         default:
             .number
         }
@@ -94,11 +111,11 @@ extension InsightResult {
     /// How a tile draws this result.
     public enum Shape: Hashable, Sendable {
         /// Single numbers with their names, and the previous period's when the chart compares.
-        case numbers([NamedNumber])
+        case numbers([NamedNumber], ValueFormat)
         /// Parts of a whole, e.g. installs by platform.
-        case split([NamedNumber])
+        case split([NamedNumber], ValueFormat)
         /// Values largest first, e.g. people by version or country: drawn as rows, which fit a phone.
-        case ranking([NamedNumber])
+        case ranking([NamedNumber], ValueFormat)
         /// Bars, lines or areas along an axis.
         case chart(Chart)
         case table(columns: [String], rows: [[String]])
@@ -172,6 +189,15 @@ extension InsightResult {
             self.percentStack = percentStack
             self.hidden = hidden
             self.format = format
+        }
+
+        /// Each series' values as drawn, one per label: its own, or in a 100% stack its share of the point. A point
+        /// where every series is 0 stays 0 rather than dividing by zero.
+        public var plotted: [[Double]] {
+            let values = series.map { item in labels.indices.map { item.values.indices.contains($0) ? item.values[$0] : 0 } }
+            guard percentStack else { return values }
+            let totals = labels.indices.map { index in values.reduce(0) { $0 + $1[index] } }
+            return values.map { row in row.indices.map { totals[$0] != 0 ? row[$0] / totals[$0] : 0 } }
         }
     }
 
@@ -282,15 +308,17 @@ extension InsightResult {
         }
     }
 
-    public func shape(for tile: InsightTile) -> Shape {
+    /// How `tile` draws this result, amounts in `currency` (the PostHog project's base currency). Work it out once
+    /// when the result lands, not while drawing.
+    public func shape(for tile: InsightTile, currency: String? = nil) -> Shape {
         switch tile.kind {
-        case .trends: trendsShape(tile)
+        case .trends: trendsShape(tile, currency: currency)
         case .stickiness: stickinessShape(tile)
         case .lifecycle: lifecycleShape(tile)
         case .funnel: funnelShape(tile)
         case .retention: retentionShape(tile)
         case .paths: pathsShape()
-        case .table: tableShape(tile)
+        case .table: tableShape(tile, currency: currency)
         case .text, .unsupported: .empty
         }
     }
@@ -298,46 +326,48 @@ extension InsightResult {
     /// Every single number the result shows, to find the dashboard chart that says the same as a Snuffle number.
     public func numbers(for tile: InsightTile) -> [NamedNumber] {
         switch shape(for: tile) {
-        case .numbers(let numbers): numbers
+        case .numbers(let numbers, _): numbers
         default: []
         }
     }
 
     // MARK: Trends
 
-    private func trendsShape(_ tile: InsightTile) -> Shape {
+    private func trendsShape(_ tile: InsightTile, currency: String?) -> Shape {
         let current = series.filter { !$0.isPrevious }
         guard !current.isEmpty else { return .empty }
         let filter = tile.query?["trendsFilter"]
-        func previous(of item: Series) -> Series? { series.first { $0.isPrevious && $0.label == item.label } }
+        let format = tile.valueFormat(currency: currency)
+        let before = Dictionary(series.filter(\.isPrevious).map { ($0.key, $0) }) { first, _ in first }
+        func previous(of item: Series) -> Series? { before[item.key] }
         let display = tile.display ?? "ActionsLineGraph"
         switch display {
         case "BoldNumber":
-            return .numbers(current.map { NamedNumber(name: $0.label, value: $0.number, previous: previous(of: $0)?.number) })
+            return .numbers(current.map { NamedNumber(name: $0.label, value: $0.number, previous: previous(of: $0)?.number) }, format)
         case "Metric":
             // A number for the range, worked out from the series the way the chart sums it up.
             let summary = filter?["metricSummary"]?.string
-            return .numbers(current.map { NamedNumber(name: $0.label, value: Self.summary($0, summary), previous: previous(of: $0).map { Self.summary($0, summary) }) })
+            return .numbers(current.map { NamedNumber(name: $0.label, value: Self.summary($0, summary), previous: previous(of: $0).map { Self.summary($0, summary) }) }, format)
         case "ActionsPie":
-            return .split(current.map { NamedNumber(name: $0.label, value: $0.number) }.sorted { $0.value > $1.value })
+            return .split(current.map { NamedNumber(name: $0.label, value: $0.number) }.sorted { $0.value > $1.value }, format)
         case "ActionsBarValue", "ActionsTable":
-            return .ranking(current.map { NamedNumber(name: $0.label, value: $0.number) }.sorted { $0.value > $1.value })
+            return .ranking(current.map { NamedNumber(name: $0.label, value: $0.number) }.sorted { $0.value > $1.value }, format)
         case "WorldMap":
-            return .ranking(current.map { NamedNumber(name: Format.place($0.label) ?? $0.label, value: $0.number) }.sorted { $0.value > $1.value })
+            return .ranking(current.map { NamedNumber(name: Format.place($0.label) ?? $0.label, value: $0.number) }.sorted { $0.value > $1.value }, format)
         default:
             let labels = current[0].labels
-            guard !labels.isEmpty else { return .numbers(current.map { NamedNumber(name: $0.label, value: $0.number) }) }
+            guard !labels.isEmpty else { return .numbers(current.map { NamedNumber(name: $0.label, value: $0.number) }, format) }
             let style: Chart.Style = switch display {
             case "ActionsBar", "ActionsStackedBar", "CalendarHeatmap": .stackedBars
             case "ActionsUnstackedBar": .groupedBars
             case "ActionsAreaGraph": .areas
             default: .lines
             }
-            let previous = style == .lines ? current.compactMap { item in previous(of: item).map { NamedSeries(name: item.label, values: $0.values) } } : []
             return .chart(Self.chart(
                 style: style, axis: .dates(interval: tile.query?["interval"]?.string ?? "day"), labels: labels,
-                series: current.map { NamedSeries(name: $0.label, values: $0.values) }, previous: previous,
-                percentStack: filter?["showPercentStackView"] == .bool(true), format: ValueFormat(trends: filter)
+                series: current.map { NamedSeries(name: $0.label, values: $0.values) },
+                previous: style == .lines ? current.map { previous(of: $0)?.values } : [],
+                percentStack: filter?["showPercentStackView"] == .bool(true), format: format
             ))
         }
     }
@@ -371,35 +401,47 @@ extension InsightResult {
     }
 
     /// At most six series: stacks fold the rest into one so totals stay right; other charts leave them out.
+    /// `previous` is each series' period before, in the same order (empty when the chart does not compare).
     static func chart(
-        style: Chart.Style, axis: Chart.Axis, labels: [String], series: [NamedSeries], previous: [NamedSeries] = [],
+        style: Chart.Style, axis: Chart.Axis, labels: [String], series: [NamedSeries], previous: [[Double]?] = [],
         percentStack: Bool = false, format: ValueFormat = .number
     ) -> Chart {
         let limit = 6
         let stacks = style == .stackedBars || style == .areas
-        var shown = series
+        let other = breakdownName(otherBreakdown)
+        var kept = Array(series.indices)
+        var folded: [Int] = []
         var hidden = 0
         if series.count > limit {
-            let kept = Set(series.indices.sorted { series[$0].values.reduce(0, +) > series[$1].values.reduce(0, +) }.prefix(stacks ? limit - 1 : limit))
-            shown = series.indices.filter(kept.contains).map { series[$0] }
-            let rest = series.indices.filter { !kept.contains($0) }
-            if stacks {
-                let other = labels.indices.map { index in rest.reduce(0) { $0 + (series[$1].values.indices.contains(index) ? series[$1].values[index] : 0) } }
-                shown.append(NamedSeries(name: InsightResult.breakdownName(InsightResult.otherBreakdown), values: other))
-            } else {
-                hidden = rest.count
-            }
+            // PostHog's own "other" goes in with the rest, so a stack has one.
+            let ranked = series.indices.filter { !(stacks && series[$0].name == other) }
+                .sorted { series[$0].values.reduce(0, +) > series[$1].values.reduce(0, +) }
+            let keep = Set(ranked.prefix(stacks ? limit - 1 : limit))
+            kept = series.indices.filter(keep.contains)
+            let rest = series.indices.filter { !keep.contains($0) }
+            if stacks { folded = rest } else { hidden = rest.count }
         }
-        // Series named alike (the same event twice) stay apart: the chart tells series by name.
-        var seen: [String: Int] = [:]
+        var shown = kept.map { (series: series[$0], previous: previous.indices.contains($0) ? previous[$0] : nil) }
+        if !folded.isEmpty {
+            let values = labels.indices.map { index in folded.reduce(0) { $0 + (series[$1].values.indices.contains(index) ? series[$1].values[index] : 0) } }
+            shown.append((NamedSeries(name: other, values: values), nil))
+        }
+        // The chart and its legend tell series by name: names alike (the same event twice) are numbered until unique.
+        var used: Set<String> = []
         for index in shown.indices {
-            let name = shown[index].name
-            seen[name, default: 0] += 1
-            if let count = seen[name], count > 1 { shown[index].name = "\(name) (\(count))" }
+            let name = shown[index].series.name
+            var unique = name
+            var count = 2
+            while used.contains(unique) {
+                unique = "\(name) (\(count))"
+                count += 1
+            }
+            used.insert(unique)
+            shown[index].series.name = unique
         }
-        let names = Set(shown.map(\.name))
         return Chart(
-            style: style, axis: axis, labels: labels, series: shown, previous: previous.filter { names.contains($0.name) },
+            style: style, axis: axis, labels: labels, series: shown.map(\.series),
+            previous: shown.compactMap { item in item.previous.map { NamedSeries(name: item.series.name, values: $0) } },
             percentStack: percentStack && stacks, hidden: hidden, format: format
         )
     }
@@ -473,14 +515,19 @@ extension InsightResult {
     }
 
     static func retentionCells(_ cohorts: [Cohort], period: String, at now: Date) -> [RetentionCell] {
-        let length: TimeInterval = switch period {
-        case "Hour": 3_600
-        case "Week": 7 * 86_400
-        case "Month": 31 * 86_400
-        default: 86_400
+        let unit: Calendar.Component = switch period {
+        case "Hour": .hour
+        case "Week": .weekOfYear
+        case "Month": .month
+        default: .day
         }
         // A range ending now has its newest cohort's period still under way; one that ended in the past has none.
-        let current = cohorts.last?.date.map { $0.addingTimeInterval(length) > now } ?? true
+        // Periods are counted on the project's clock (calendar months), then compared with now.
+        let current = if let last = cohorts.last, let start = last.date, let end = utc.date(byAdding: unit, value: 1, to: start) {
+            end.addingTimeInterval(-last.utcOffset) > now
+        } else {
+            true
+        }
         return cohorts.enumerated().map { row, cohort in
             let reached = cohorts.count - 1 - row
             let counts = cohort.counts.enumerated().map { index, count -> Double? in index > reached && count == 0 ? nil : count }
@@ -551,10 +598,11 @@ extension InsightResult {
 
     // MARK: HogQL
 
-    private func tableShape(_ tile: InsightTile) -> Shape {
+    private func tableShape(_ tile: InsightTile, currency: String?) -> Shape {
         guard !rows.isEmpty, !columns.isEmpty else { return .empty }
         let numeric = columns.indices.filter { index in rows.allSatisfy { index < $0.count && ($0[index].double != nil || $0[index] == .null) } && rows.contains { index < $0.count && $0[index].double != nil } }
-        let axes = yAxes(tile)
+        let axes = yAxes(tile, currency: currency)
+        let format = tile.valueFormat(currency: currency)
         switch tile.display {
         case "BoldNumber", "Metric":
             guard let column = axes.first?.column ?? numeric.first else { break }
@@ -562,30 +610,33 @@ extension InsightResult {
             guard let first = values.first else { break }
             let summary = tile.chartSettings?["metric"]?["summary"]?.string
             let value = tile.display == "BoldNumber" ? first : summary == "average" ? values.reduce(0, +) / Double(values.count) : values.reduce(0, +)
-            return .numbers([NamedNumber(name: axes.first?.label ?? columns[column], value: value)])
+            return .numbers([NamedNumber(name: axes.first?.label ?? columns[column], value: value)], format)
         case "ActionsPie":
             guard let value = numeric.first, let name = columns.indices.first(where: { !numeric.contains($0) }) else { break }
-            return .split(rows.map { NamedNumber(name: $0[name].string ?? "–", value: $0[value].double ?? 0) }.sorted { $0.value > $1.value })
+            return .split(rows.map { row in
+                NamedNumber(name: name < row.count ? row[name].string ?? "–" : "–", value: value < row.count ? row[value].double ?? 0 : 0)
+            }.sorted { $0.value > $1.value }, format)
         case "ActionsBar", "ActionsLineGraph", "ActionsStackedBar", "ActionsAreaGraph":
             if let shape = hogQLChart(tile, numeric: numeric, axes: axes) { return shape }
         default:
             break
         }
         if rows.count == 1, numeric.count == columns.count {
-            return .numbers(numeric.map { NamedNumber(name: columns[$0], value: rows[0][$0].double ?? 0) })
+            return .numbers(numeric.map { NamedNumber(name: columns[$0], value: rows[0][$0].double ?? 0) }, format)
         }
         let shown = Array(columns.prefix(6))
         return .table(columns: shown, rows: rows.prefix(50).map { row in shown.indices.map { index in index < row.count ? Self.text(row[index]) : "" } })
     }
 
     /// The columns a HogQL chart plots, with their labels and number formats.
-    private func yAxes(_ tile: InsightTile) -> [(column: Int, label: String, format: ValueFormat)] {
+    private func yAxes(_ tile: InsightTile, currency: String?) -> [(column: Int, label: String, format: ValueFormat)] {
         if case .array(let axes)? = tile.chartSettings?["yAxis"] {
             return axes.compactMap { axis in
                 guard let name = axis["column"]?.string, let column = columns.firstIndex(of: name) else { return nil }
-                return (column, axis["settings"]?["display"]?["label"]?.string ?? name, ValueFormat(column: axis["settings"]))
+                return (column, axis["settings"]?["display"]?["label"]?.string ?? name, ValueFormat(column: axis["settings"], currency: currency))
             }
         }
+        // A chart pinned before `chartSettings` was saved (see `InsightTile.yColumns`).
         return tile.yColumns.compactMap { name in columns.firstIndex(of: name).map { ($0, name, ValueFormat.number) } }
     }
 
@@ -600,33 +651,34 @@ extension InsightResult {
         // One point per x value, in the order the rows bring them; rows sharing one add up.
         var labels: [String] = []
         var position: [String: Int] = [:]
-        for row in rows {
+        let points = rows.map { row in
             let label = x < row.count ? (row[x].string ?? "–") : "–"
-            if position[label] == nil {
-                position[label] = labels.count
-                labels.append(label)
-            }
+            if let index = position[label] { return index }
+            position[label] = labels.count
+            labels.append(label)
+            return labels.count - 1
         }
-        func sums(_ column: Int, where keep: ([JSONValue]) -> Bool = { _ in true }) -> [Double] {
-            var values = [Double](repeating: 0, count: labels.count)
-            for row in rows where keep(row) {
-                guard x < row.count, column < row.count, let index = position[row[x].string ?? "–"] else { continue }
-                values[index] += row[column].double ?? 0
-            }
-            return values
-        }
+        func value(_ row: [JSONValue], _ column: Int) -> Double { column < row.count ? row[column].double ?? 0 : 0 }
         let series: [NamedSeries]
         if let split {
+            // One pass: each row adds to its split value's series, which appear in the order the rows bring them.
             var names: [String] = []
-            for row in rows where split < row.count {
-                let name = InsightResult.breakdownName(row[split].string ?? InsightResult.nullBreakdown)
-                if !names.contains(name) { names.append(name) }
+            var sums: [String: [Double]] = [:]
+            for (row, point) in zip(rows, points) {
+                let name = Self.breakdownName(split < row.count ? row[split].string ?? Self.nullBreakdown : Self.nullBreakdown)
+                if sums[name] == nil {
+                    names.append(name)
+                    sums[name] = [Double](repeating: 0, count: labels.count)
+                }
+                sums[name]![point] += value(row, firstY.column)
             }
-            series = names.map { name in
-                NamedSeries(name: name, values: sums(firstY.column) { InsightResult.breakdownName($0[split].string ?? InsightResult.nullBreakdown) == name })
-            }
+            series = names.map { NamedSeries(name: $0, values: sums[$0]!) }
         } else {
-            series = plotted.map { NamedSeries(name: $0.label, values: sums($0.column)) }
+            series = plotted.map { axis in
+                var values = [Double](repeating: 0, count: labels.count)
+                for (row, point) in zip(rows, points) { values[point] += value(row, axis.column) }
+                return NamedSeries(name: axis.label, values: values)
+            }
         }
         let interval = Self.dateInterval(labels)
         let style: Chart.Style = switch tile.display {
@@ -637,7 +689,7 @@ extension InsightResult {
         }
         // Bars by category with one series read best as rows on a phone.
         if interval == nil, series.count == 1, style == .groupedBars || style == .stackedBars {
-            return .ranking(zip(labels, series[0].values).map { NamedNumber(name: $0, value: $1) })
+            return .ranking(zip(labels, series[0].values).map { NamedNumber(name: $0, value: $1) }, firstY.format)
         }
         return .chart(Self.chart(
             style: style, axis: interval.map { .dates(interval: $0) } ?? .categories, labels: labels, series: series,
@@ -657,13 +709,18 @@ extension InsightResult {
         return typical >= 28 ? "month" : typical >= 7 ? "week" : "day"
     }
 
-    /// "2026-11-26" or "2026-11-26 13:00:00" (also with a "T") as a UTC date.
+    /// Gregorian in UTC: PostHog's labels carry the project's clock, read as UTC.
+    static let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
+    /// "2026-11-26" or "2026-11-26 13:00:00" (also with a "T", and any zone after it) as that wall time in UTC.
     public static func day(_ label: String) -> Date? {
         guard label.count >= 10 else { return nil }
         let parts = label.prefix(10).split(separator: "-")
         guard parts.count == 3, parts[0].count == 4, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
         var components = DateComponents(year: year, month: month, day: day)
         if label.count >= 16 {
             let time = label.dropFirst(11).split(separator: ":")
@@ -672,13 +729,13 @@ extension InsightResult {
                 components.minute = minute
             }
         }
-        return calendar.date(from: components)
+        return utc.date(from: components)
     }
 
     static func text(_ value: JSONValue) -> String {
         switch value {
         case .null: "–"
-        case .number(let number): number == number.rounded() && abs(number) < 1e15 ? Format.number(Int(number)) : String(format: "%.2f", number)
+        case .number(let number): Format.decimal(number)
         case .bool(let flag): flag ? "true" : "false"
         case .string(let text): text
         case .array, .object: "…"

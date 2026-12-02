@@ -55,8 +55,8 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(welcome)
     }
 
-    /// Reviews in another language read translated, with the original a tap away; a reply goes out in the reviewer's
-    /// language. The simulator has no translation, so `-fakeTranslation` stands in for it.
+    /// Reviews in another language read translated, with the original a tap away; where translating fails the card
+    /// offers the system's sheet; a reply goes out in the reviewer's language. `-fakeTranslation` stands in for Google.
     func testReviewTranslation() {
         let app = launch(["-fakeTranslation"])
         app.buttons["tab-store"].tap()
@@ -68,13 +68,6 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(original.label, "看译文")
         original.tap()
 
-        // A language still to download waits for the person to ask.
-        let translate = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'translate-'")).firstMatch
-        XCTAssertTrue(translate.waitForExistence(timeout: 5))
-        let id = translate.identifier.replacingOccurrences(of: "translate-", with: "")
-        translate.tap()
-        XCTAssertTrue(app.buttons["original-\(id)"].waitForExistence(timeout: 5))
-
         app.buttons["reply-d1"].tap()
         let toggle = app.switches["translateReply"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -84,6 +77,13 @@ final class SnuffleUITests: XCTestCase {
         field.typeText("谢谢反馈")
         XCTAssertTrue(app.staticTexts["[译] 谢谢反馈"].waitForExistence(timeout: 5))
         attach(app, name: "reply-translated")
+        app.buttons["取消"].tap()
+
+        // The Spanish demo review stands for Google out of reach.
+        let unavailable = app.buttons["translate-d3"]
+        for _ in 0..<4 where !unavailable.exists { app.swipeUp() }
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        attach(app, name: "review-untranslated")
     }
 
     func testRefreshCountsAndShowsCards() {
@@ -329,8 +329,8 @@ final class SnuffleUITests: XCTestCase {
         let importButton = app.buttons["importDashboard"]
         XCTAssertTrue(importButton.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["followCounting"].waitForExistence(timeout: 5), "a dashboard with people charts brings its counting")
-        // The first six charts that draw are picked for the person; text tiles are not charts.
-        XCTAssertTrue(importButton.label.contains("6"), importButton.label)
+        // The first four charts that draw are picked for the person; text tiles are not charts.
+        XCTAssertTrue(importButton.label.contains("4"), importButton.label)
         attach(app, name: "dashboard-import")
         // Until the person ticks a chart, each dashboard suggests its own.
         func expectCharts(_ count: String) {
@@ -340,7 +340,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["dashboard-102"].tap()
         expectCharts("1")
         app.buttons["dashboard-101"].tap()
-        expectCharts("6")
+        expectCharts("4")
         importButton.tap()
         let chip = app.buttons["countingChip"]
         XCTAssertTrue(chip.waitForExistence(timeout: 10))
@@ -364,6 +364,34 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(chip.exists, "Snuffle's own counting needs no line")
     }
 
+    /// A card's menu moves it up or down; the first has no 向上移动 and the last no 向下移动.
+    func testHomeCardsMoveUpAndDown() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let first = app.buttons["card-Lumen Notes"]
+        let second = app.buttons["card-Pocket Ferry"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertLessThan(first.frame.minY, second.frame.minY)
+
+        first.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["向下移动"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["向上移动"].exists, "the first card cannot go up")
+        attach(app, name: "home-card-menu")
+        app.buttons["向下移动"].tap()
+        XCTAssertTrue(app.buttons["向下移动"].waitForNonExistence(timeout: 5))
+        XCTAssertGreaterThan(first.frame.minY, second.frame.minY)
+
+        // The last card starts under the tab bar.
+        app.swipeUp()
+        let last = app.buttons["card-Quiet Atlas"]
+        last.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["向上移动"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["向下移动"].exists, "the last card cannot go down")
+        app.buttons["向上移动"].tap()
+        XCTAssertTrue(app.buttons["向上移动"].waitForNonExistence(timeout: 5))
+        XCTAssertLessThan(last.frame.minY, first.frame.minY)
+    }
+
     /// Holding a number drags it: onto another number the two trade places, onto "再加一行数" it starts a second row,
     /// and the home card keeps both rows.
     func testCardNumbersDragAcrossRows() {
@@ -372,7 +400,7 @@ final class SnuffleUITests: XCTestCase {
         let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         card.press(forDuration: 1.2)
-        app.buttons["调整卡片"].tap()
+        app.buttons["调整卡片内容"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         let big = app.buttons["slot-big-0"]
         XCTAssertTrue(big.label.hasPrefix("累计用户"), big.label)
@@ -406,7 +434,7 @@ final class SnuffleUITests: XCTestCase {
         let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         card.press(forDuration: 1.2)
-        app.buttons["调整卡片"].tap()
+        app.buttons["调整卡片内容"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         // Two big numbers: the first small one moves up, which frees a slot.
         app.buttons["两个大数"].tap()

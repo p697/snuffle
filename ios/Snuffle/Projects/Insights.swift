@@ -12,18 +12,14 @@ enum SeriesStyle {
         Color(light: 0x8A8A80, dark: 0x6E6E66)
     ]
 
-    static func colors(_ names: [String]) -> [String: Color] {
-        var colors: [String: Color] = [:]
+    /// One colour per series, in order: names can repeat (several empty breakdown values), places cannot.
+    static func colors(_ names: [String]) -> [Color] {
         var next = 0
-        for name in names {
-            if ["ios", "ipados", "android", "web"].contains(name.lowercased()) {
-                colors[name] = PlatformStyle.color(name)
-            } else {
-                colors[name] = palette[next % palette.count]
-                next += 1
-            }
+        return names.map { name in
+            if ["ios", "ipados", "android", "web"].contains(name.lowercased()) { return PlatformStyle.color(name) }
+            defer { next += 1 }
+            return palette[next % palette.count]
         }
-        return colors
     }
 }
 
@@ -31,7 +27,8 @@ enum SeriesStyle {
 struct InsightCard: View {
     var project: Project
     var tile: InsightTile
-    var result: InsightResult?
+    /// What the chart's last result draws (`InsightResult.shape`); nil until one lands.
+    var shape: InsightResult.Shape?
     var failure: String?
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -92,8 +89,8 @@ struct InsightCard: View {
     private var content: some View {
         if !tile.canDraw {
             Text("这种图先不在手机上画，点右上角在 PostHog 里看。").font(.system(size: 13)).foregroundStyle(Palette.ink2)
-        } else if let result {
-            shape(result.shape(for: tile))
+        } else if let shape {
+            draw(shape)
             if let failure {
                 Text("这次没读到，显示的是上次的结果：\(failure)").font(.system(size: 12)).foregroundStyle(Palette.bad)
             }
@@ -105,11 +102,11 @@ struct InsightCard: View {
     }
 
     @ViewBuilder
-    private func shape(_ shape: InsightResult.Shape) -> some View {
+    private func draw(_ shape: InsightResult.Shape) -> some View {
         switch shape {
-        case .numbers(let numbers): NumbersView(numbers: numbers, format: tile.valueFormat)
-        case .split(let parts): SplitView(parts: parts, format: tile.valueFormat)
-        case .ranking(let items): RankingView(items: items, format: tile.valueFormat)
+        case .numbers(let numbers, let format): NumbersView(numbers: numbers, format: format)
+        case .split(let parts, let format): SplitView(parts: parts, format: format)
+        case .ranking(let items, let format): RankingView(items: items, format: format)
         case .chart(let chart): SeriesChartView(chart: chart, title: tile.name)
         case .table(let columns, let rows): TableView(columns: columns, rows: rows)
         case .funnel(let funnel): FunnelView(funnel: funnel)

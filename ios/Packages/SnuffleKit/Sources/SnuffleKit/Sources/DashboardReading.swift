@@ -5,11 +5,11 @@ public enum DashboardReading {
     // MARK: Tiles
 
     /// The tiles of a dashboard (`GET /api/projects/:id/dashboards/:id/`) in the order it lays them out: by row, then
-    /// column, with tiles that have no layout last in the order PostHog lists them. Charts bring the result PostHog
-    /// last computed for them, when it still has one.
+    /// column, with tiles that have no layout last in the order PostHog lists them. Charts keep what PostHog last
+    /// computed for them, read only when asked (`DashboardDetail.cachedResult`).
     public static func detail(_ json: JSONValue, ref: DashboardRef) -> DashboardDetail {
         guard case .array(let tiles)? = json["tiles"] else { return DashboardDetail(ref: ref, tiles: []) }
-        var cached: [Int: InsightResult] = [:]
+        var insights: [Int: JSONValue] = [:]
         let placed = tiles.enumerated().compactMap { index, tile -> (y: Int, x: Int, index: Int, tile: InsightTile)? in
             guard tile["deleted"] != .bool(true) else { return nil }
             let layout = tile["layouts"]?["sm"]
@@ -18,7 +18,7 @@ public enum DashboardReading {
             if let insight = tile["insight"], case .object = insight {
                 guard insight["deleted"] != .bool(true), let id = insight["id"]?.int else { return nil }
                 let found = self.tile(insight, id: id, dashboard: ref)
-                if let result = cachedResult(insight, for: found) { cached[id] = result }
+                if found.canDraw { insights[id] = insight }
                 return (y, x, index, found)
             }
             if let body = tile["text"]?["body"]?.string, let id = tile["id"]?.int {
@@ -27,7 +27,7 @@ public enum DashboardReading {
             return nil
         }
         let ordered = placed.sorted { ($0.y, $0.x, $0.index) < ($1.y, $1.x, $1.index) }.map(\.tile)
-        return DashboardDetail(ref: ref, tiles: ordered, cached: cached)
+        return DashboardDetail(ref: ref, tiles: ordered, cache: .posthog(insights))
     }
 
     static func tile(_ insight: JSONValue, id: Int, dashboard: DashboardRef) -> InsightTile {
@@ -113,7 +113,7 @@ public enum DashboardReading {
             next.platformProperty = platformProperty
             next.since = since.flatMap { Self.dayStart($0, in: timeZone) }
             next.dashboard = dashboard
-            next.excludedSurfaces = []
+            next.countEverySurface()
             return next
         }
 
