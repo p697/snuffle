@@ -81,9 +81,11 @@ struct PublicAppStoreTests {
     }
 
     @Test func looksInThePhonesStorefrontFirst() {
-        #expect(PublicAppStoreClient.candidates(region: "UA").prefix(3) == ["ua", "us", "cn"])
-        #expect(PublicAppStoreClient.candidates(region: "US").filter { $0 == "us" }.count == 1)
-        #expect(PublicAppStoreClient.candidates(region: "AQ").first == "us", "a region without a storefront is skipped")
+        #expect(PublicAppStoreClient.home(region: "UA") == "ua")
+        #expect(PublicAppStoreClient.home(region: "AQ") == "us", "a region without a storefront is the US")
+        #expect(PublicAppStoreClient.home(region: nil) == "us")
+        #expect(GooglePlayRegions.candidates(home: "UA", appStore: ["us", "jp"]).prefix(4) == ["ua", "us", "jp", "in"])
+        #expect(GooglePlayRegions.candidates(home: nil, appStore: []).count == GooglePlayRegions.most)
         #expect(Territory.alpha3(fromAlpha2: "gb") == "GBR")
         #expect(Territory.storefronts.contains("cn") && Territory.storefronts.allSatisfy { $0 == $0.lowercased() })
     }
@@ -93,7 +95,7 @@ struct PublicAppStoreTests {
         let old = #"{"accountId":"\#(account.uuidString)","appId":"1","appName":"Lumen","bundleId":"com.example.lumen"}"#
         let link = try JSONDecoder().decode(AppStoreLink.self, from: Data(old.utf8))
         #expect(link.accountId == account && link.hasKey && link.countries.isEmpty)
-        let keyless = AppStoreLink(accountId: nil, appId: "1", appName: "Lumen", bundleId: "b", countries: ["us", "cn", "jp", "gb", "de", "fr"])
+        let keyless = AppStoreLink(accountId: nil, appId: "1", appName: "Lumen", bundleId: "b", countries: Territory.storefronts)
         #expect(keyless.countries.count == AppStoreLink.maxCountries)
         let again = try JSONDecoder().decode(AppStoreLink.self, from: JSONEncoder().encode(keyless))
         #expect(again == keyless && !again.hasKey)

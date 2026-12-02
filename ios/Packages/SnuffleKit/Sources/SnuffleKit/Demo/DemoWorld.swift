@@ -294,9 +294,16 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         let day: TimeInterval = 86_400
         func appStore(_ regions: [RegionRating], version: String, released: TimeInterval, release: AppRelease) -> StoreListing {
             StoreListing(
-                rating: PublicAppStoreClient.average(regions.map { PublicApp(id: $0.country, name: "", bundleId: "", rating: $0.rating, ratingCount: $0.count) }),
-                ratingCount: regions.map(\.count).reduce(0, +), stars: StoreListing.summed(regions.map(\.stars)), regions: regions,
-                version: version, updated: now.addingTimeInterval(-released * day), release: release, readAt: now, pagesReadAt: now
+                rating: PublicAppStoreClient.average(regions.map { PublicApp(id: $0.country, name: "", bundleId: "", rating: $0.rating, ratingCount: $0.count ?? 0) }),
+                ratingCount: regions.compactMap(\.count).reduce(0, +), stars: StoreListing.summed(regions.map(\.stars)), regions: regions,
+                version: version, updated: now.addingTimeInterval(-released * day), release: release, readAt: now, pagesReadAt: now, sweptAt: now
+            )
+        }
+        /// Google Play gives each country its own average and the whole store's count, never one average.
+        func googlePlay(_ count: Int, _ regions: [RegionRating], updated: TimeInterval, installs: String, crash: Double, anr: Double) -> StoreListing {
+            StoreListing(
+                ratingCount: count, regions: regions, updated: now.addingTimeInterval(-updated * day), installs: installs,
+                crashRate: crash, anrRate: anr, readAt: now, pagesReadAt: now, sweptAt: now
             )
         }
         var listings = StoreListings()
@@ -305,22 +312,24 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             listings.appStore = appStore([
                 RegionRating(country: "us", rating: 4.7, count: 812, stars: [21, 12, 30, 118, 631]),
                 RegionRating(country: "jp", rating: 4.5, count: 296, stars: [9, 6, 14, 69, 198]),
-                RegionRating(country: "gb", rating: 4.6, count: 176, stars: [5, 4, 9, 33, 125])
+                RegionRating(country: "gb", rating: 4.6, count: 176, stars: [5, 4, 9, 33, 125]),
+                RegionRating(country: "de", rating: 4.4, count: 64, stars: [3, 2, 4, 15, 40]),
+                RegionRating(country: "br", rating: 4.8, count: 21, stars: [0, 0, 1, 3, 17])
             ], version: "3.2.0", released: 6, release: AppRelease(version: "3.2.0", state: .live))
-            listings.googlePlay = StoreListing(
-                rating: 4.4, ratingCount: 612, stars: [31, 14, 37, 106, 424], updated: now.addingTimeInterval(-9 * day), installs: "50K+",
-                 crashRate: 0.0031, anrRate: 0.0012, readAt: now, pagesReadAt: now
-            )
+            listings.googlePlay = googlePlay(612, [
+                RegionRating(country: "us", rating: 4.4, count: nil, stars: [31, 14, 37, 106, 424]),
+                RegionRating(country: "in", rating: 4.2, count: nil, stars: [43, 18, 37, 98, 416]),
+                RegionRating(country: "br", rating: 4.6, count: nil, stars: [18, 6, 24, 92, 472])
+            ], updated: 9, installs: "50K+", crash: 0.0031, anr: 0.0012)
         case DemoWorld.ferryId:
             listings.appStore = appStore([
                 RegionRating(country: "us", rating: 4.3, count: 241, stars: [14, 7, 15, 52, 153]),
                 RegionRating(country: "ca", rating: 4.4, count: 77, stars: [3, 2, 6, 17, 49])
             ], version: "2.4.1", released: 23, release: AppRelease(version: "2.5.0", state: .inReview))
         case DemoWorld.atlasId:
-            listings.googlePlay = StoreListing(
-                rating: 4.1, ratingCount: 96, stars: [8, 4, 7, 21, 56], updated: now.addingTimeInterval(-3 * day), installs: "10K+",
-                 crashRate: 0.0127, anrRate: 0.0021, readAt: now, pagesReadAt: now
-            )
+            listings.googlePlay = googlePlay(96, [
+                RegionRating(country: "gb", rating: 4.1, count: nil, stars: [8, 4, 7, 21, 56])
+            ], updated: 3, installs: "10K+", crash: 0.0127, anr: 0.0021)
         default:
             break
         }

@@ -423,9 +423,15 @@ final class SnuffleUITests: XCTestCase {
         one.tap()
         XCTAssertTrue(app.buttons["storeStarsFilter"].waitForExistence(timeout: 5))
         attach(app, name: "store-lumen-one-star")
-        app.buttons["listing-appStore"].tap()
-        XCTAssertTrue(app.staticTexts["各地区评分"].waitForExistence(timeout: 5))
+        app.buttons["storeRegion"].tap()
+        let japan = app.buttons["region-jp"]
+        XCTAssertTrue(japan.waitForExistence(timeout: 5), "every region either store rates in")
+        XCTAssertTrue(app.buttons["region-in"].exists, "a Google Play country the App Store has no ratings in")
         attach(app, name: "store-regions")
+        japan.tap()
+        XCTAssertTrue(app.buttons["storeRegion"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["storeRegion"].label.contains("日本"), app.buttons["storeRegion"].label)
+        attach(app, name: "store-japan")
     }
 
     /// Every tab scrolls its last row clear of the tab bar and the refresh button.

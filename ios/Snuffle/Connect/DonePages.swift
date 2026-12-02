@@ -107,7 +107,6 @@ struct StoreDonePage: View {
     @State private var showAll = false
     /// The App Store app whose storefronts were looked for, so an app on none is not looked for again.
     @State private var probed: String?
-    @State private var pickingCountries = false
 
     var body: some View {
         ScrollView {
@@ -115,7 +114,6 @@ struct StoreDonePage: View {
                 SuccessBadge(text: badge)
                 SourceHeader(platform: platform, title: String(localized: "\(platform.displayName) 连上了"), subtitle: String(localized: "已选 \(appName)"))
                 reviewsCard
-                if platform == .appStore { countriesCard }
                 if !keyless, apps.count > 1 { switcher }
             }
             .padding(16)
@@ -123,12 +121,6 @@ struct StoreDonePage: View {
         .safeAreaInset(edge: .bottom) { ContinueBar(action: next) }
         .sheetPage()
         .task(id: readKey) { await load() }
-        .sheet(isPresented: $pickingCountries) {
-            CountryPicker(selection: Binding(
-                get: { session.project.appStore?.countries ?? [] },
-                set: { session.project.appStore?.countries = $0 }
-            ))
-        }
     }
 
     /// Read without a key: the rating and the public reviews, no replies.
@@ -205,41 +197,6 @@ struct StoreDonePage: View {
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    /// Where the rating, and without a key the reviews, are read.
-    private var countriesCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(keyless ? String(localized: "读这些地区的评分和评论") : String(localized: "读这些地区的评分"))
-            VStack(alignment: .leading, spacing: 12) {
-                if countries.isEmpty {
-                    Text(loading ? "正在找 App 在哪些地区有评分…" : "在 App Store 上还没找到这个 App。已经上架的话，自己选地区。")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Palette.ink2)
-                } else {
-                    FlowLayout(spacing: 8) {
-                        ForEach(countries, id: \.self) { code in
-                            Text(verbatim: Format.place(code) ?? code.uppercased())
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Palette.ink)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(Palette.pill, in: Capsule())
-                        }
-                    }
-                }
-                if !loading || !countries.isEmpty {
-                    Button(countries.isEmpty ? "选择地区" : "修改地区") { pickingCountries = true }
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Palette.ink)
-                        .frame(minHeight: 36)
-                        .accessibilityIdentifier("pickCountries")
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        }
-    }
-
     private var switcher: some View {
         let shown = showAll ? apps : Array(apps.prefix(3))
         return VStack(alignment: .leading, spacing: 8) {
@@ -287,14 +244,14 @@ struct StoreDonePage: View {
         }
     }
 
-    /// An App Store app is first looked for in the large storefronts, once, to read it where it has the most ratings;
-    /// the storefronts found read it again.
+    /// An App Store app is first looked up in every storefront, once, to read it wherever it has ratings; the
+    /// storefronts found read it again.
     private func load() async {
         loading = true
         defer { loading = false }
         if platform == .appStore, let link = session.project.appStore, link.countries.isEmpty, probed != link.appId {
             probed = link.appId
-            let found = await PublicAppStoreClient().storefronts(appId: link.appId, candidates: PublicAppStoreClient.candidates(region: Locale.current.region?.identifier))
+            let found = await PublicAppStoreClient().storefronts(appId: link.appId, home: PublicAppStoreClient.home(region: Locale.current.region?.identifier))
             guard !Task.isCancelled, session.project.appStore?.appId == link.appId else { return }
             if !found.isEmpty {
                 session.project.appStore?.countries = found

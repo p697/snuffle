@@ -274,6 +274,7 @@ final class AppModel {
         for (project, read) in listingReads {
             let added = cache.land(await read.value, for: project)
             if !added.isEmpty { ratingMarks[project.id] = added }
+            adoptStorefronts(of: project.id)
         }
 
         cache.recordRefresh(at: Date())
@@ -320,6 +321,7 @@ final class AppModel {
         guard !missing.isEmpty, !isRefreshing else { return }
         for (project, read) in listingReads(missing) {
             cache.land(await read.value, for: project)
+            adoptStorefronts(of: project.id)
         }
         saveCache()
     }
@@ -461,6 +463,18 @@ final class AppModel {
               let index = workspace.projects.firstIndex(where: { $0.id == projectId }),
               let link = workspace.projects[index].posthog, link.timeZone != zone else { return }
         workspace.projects[index].posthog?.timeZone = zone
+        SharedContainer.workspace.save(workspace)
+    }
+
+    /// The App Store storefronts the daily look found ratings in become the ones its rating and keyless reviews are
+    /// read in (`AppStoreLink.countries`). An app nobody rated yet keeps the storefront it was linked in.
+    private func adoptStorefronts(of projectId: UUID) {
+        guard !settings.demoMode, let listing = cache.listings[projectId]?.appStore, listing.sweptAt != nil, !listing.regions.isEmpty,
+              let index = workspace.projects.firstIndex(where: { $0.id == projectId }),
+              let link = workspace.projects[index].appStore else { return }
+        let countries = listing.regions.map(\.country)
+        guard countries != link.countries else { return }
+        workspace.projects[index].appStore?.countries = countries
         SharedContainer.workspace.save(workspace)
     }
 
