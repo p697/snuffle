@@ -325,8 +325,8 @@ public struct CardLayout: Codable, Hashable, Sendable {
     public var rows: [[Metric]]
     /// Bars of the last 14 days' active people beside the big number.
     public var trend: Bool
-    /// How people split: a row per surface when three or more are counted (`Project.surfaceRows`), else the share of
-    /// each platform among everyone counted.
+    /// How people split: a row per surface when three or more counted ones were used (`Project.surfaceRows(in:)`),
+    /// else the share of each platform among everyone counted.
     public var split: Bool
     /// What each surface's row shows: people active today, over 7 days or over 30 days.
     public var perSurface: Metric

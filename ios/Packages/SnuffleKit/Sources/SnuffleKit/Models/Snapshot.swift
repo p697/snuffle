@@ -15,8 +15,8 @@ public struct ProjectSnapshot: Hashable, Sendable {
     public var dailyActive: [Int]
     /// Everyone counted in the total, by platform, largest first.
     public var platforms: [PlatformCount]
-    /// Each counted surface's active people, and each system's of a surface split by system, when the card shows a
-    /// row per surface (`Project.surfaceRows`).
+    /// Each counted surface's active people, and each system's of a surface split by system, when the card may show a
+    /// row per surface (`Project.surfaceRows`). A surface nobody used has none.
     public var surfaces: [SurfaceNumbers]
     public var revenueSource: Platform?
     /// When the hourly metrics (`Metric.isHourly`) were last read without a failure, and which ones were read then,
@@ -225,6 +225,9 @@ public struct SurfaceNumbers: Codable, Hashable, Sendable {
 
     /// The days a row draws: its dashboard chart's when it follows one.
     public var days: [Int] { board ?? daily }
+
+    /// Somebody was counted on it in the last 14 days, by Snuffle or by its chart.
+    public var isUsed: Bool { daily.contains { $0 > 0 } || board?.contains { $0 > 0 } == true }
 
     /// The number a row shows for `metric` (`CardLayout.perSurface`). A chart only has days, so a row following one
     /// shows its own 7 and 30 days.

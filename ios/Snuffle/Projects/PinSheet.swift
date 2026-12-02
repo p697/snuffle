@@ -37,7 +37,7 @@ struct PinSheet: View {
     private var choice: ChartChoice? { choices.first { $0.pick == pick } ?? choices.first }
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// The card's surface rows the chart can stand for.
-    private var rows: [ProjectSurface] { days == nil ? [] : current.surfaceRows }
+    private var rows: [ProjectSurface] { days == nil ? [] : current.surfaceRows(in: model.snapshot(current.id)) }
 
     private var number: ChartNumber? {
         guard let choice else { return nil }

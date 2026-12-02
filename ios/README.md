@@ -23,7 +23,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   browser extensions, apps by `$lib` and `$os`, test hosts, servers); signed-out visitors, test hosts, other sites and
   servers start left out while the product has signed-in or app users. Each event belongs to the first surface, by
   rank, that takes it (`PostHogQueries.surface`). The 分端 page (`Cards/Surfaces.swift`) renames, reorders, merges and
-  counts them, adds one by a HogQL condition, and with three or more counted the card shows a row per surface. Weeks and months are whole days counting today, as PostHog's charts
+  counts them, adds one by a HogQL condition, and when three or more counted ones had people in the last 14 days the card
+  shows a row for each of those. Weeks and months are whole days counting today, as PostHog's charts
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
   Adding a project (`Connect/AddProjectFlow.swift`) connects one source (PostHog follows the counting of its own
   dashboards when they show one, `PostHogLinker`), then shows the card with the four sources as tiles, the missing
