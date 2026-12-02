@@ -52,7 +52,7 @@ final class ProStoreTests: XCTestCase {
         shared.set(true, forKey: ProStore.sharedFlag)
         let store = ProStore()
         XCTAssertTrue(store.isPro, "Pro last time: no locked projects while StoreKit is asked")
-        await store.checked()
+        await store.refreshEntitlements()
         XCTAssertFalse(store.isPro, "StoreKit finds no purchase")
         XCTAssertFalse(shared.bool(forKey: ProStore.sharedFlag))
     }
