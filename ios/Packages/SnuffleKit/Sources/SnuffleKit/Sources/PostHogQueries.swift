@@ -168,12 +168,15 @@ public enum PostHogQueries {
     ])
 
     /// People of the last 30 days by where their events came from (`SurfaceSighting`), to find a project's surfaces.
-    public static func sightings(clock: ProjectClock) -> String {
+    /// With `reaching`, a last column counts only the people whose events that condition keeps
+    /// (`PostHogParsing.sightings(_:kept:)`), to see which surfaces a counting reaches.
+    public static func sightings(clock: ProjectClock, reaching keep: String? = nil) -> String {
         let kind = "multiIf(\(extensionCheck), 'extension', \(lib) = 'web' AND match(\(host), \(literal(testHost))), 'test', "
             + "\(lib) = 'web', 'web', \(condition(.app(library: nil, systems: []))), 'app', \(condition(.server)), 'server', 'other')"
         return "SELECT \(kind) AS k, multiIf(k = 'web', \(host), k IN ('app', 'other'), \(lib), '') AS d, "
             + "if(k = 'app', multiIf(\(os) IN ('iOS', 'iPadOS'), 'iOS', \(os) = 'Android', 'Android', ''), '') AS sys, "
-            + "if(k = 'web', \(identified), '') AS signed, uniq(person_id) AS people FROM events "
+            + "if(k = 'web', \(identified), '') AS signed, uniq(person_id) AS people"
+            + (keep.map { ", uniqIf(person_id, \($0)) AS kept" } ?? "") + " FROM events "
             + "WHERE timestamp >= \(at(clock.now.addingTimeInterval(-30 * 86_400))) GROUP BY k, d, sys, signed ORDER BY people DESC LIMIT 1000"
     }
 
@@ -554,17 +557,18 @@ public enum PostHogParsing {
         return days
     }
 
-    /// The rows of `PostHogQueries.sightings`.
-    public static func sightings(_ rows: [[JSONValue]]) -> [SurfaceSighting] {
-        rows.compactMap { row in
-            guard row.count >= 5, let kind = row[0].string.flatMap(SurfaceSighting.Kind.init(rawValue:)) else { return nil }
+    /// The rows of `PostHogQueries.sightings`; `kept`: with only the people its condition keeps.
+    public static func sightings(_ rows: [[JSONValue]], kept: Bool = false) -> [SurfaceSighting] {
+        let people = kept ? 5 : 4
+        return rows.compactMap { row in
+            guard row.count > people, let kind = row[0].string.flatMap(SurfaceSighting.Kind.init(rawValue:)) else { return nil }
             let signed = row[3].string
             return SurfaceSighting(
                 kind: kind,
                 detail: row[1].string ?? "",
                 system: row[2].string ?? "",
                 signedIn: signed == "true" ? true : signed == "false" ? false : nil,
-                people: row[4].int ?? 0
+                people: row[people].int ?? 0
             )
         }
     }

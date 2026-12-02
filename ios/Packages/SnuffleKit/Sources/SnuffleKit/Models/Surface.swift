@@ -386,21 +386,26 @@ public enum SurfaceDetection {
         return applyingDefaults(surfaces, legacy: legacy)
     }
 
-    /// Website visitors who never signed in and servers are left out while the product has people who sign in or
-    /// use an app, so passing readers and background jobs never count as users; a site without sign-in, or a product
-    /// with nothing but a server, keeps them. What a person left out before (`legacy`) stays out, visitors they
-    /// counted on purpose stay counted, and leaving nothing out still counts everything. When that would leave every
-    /// surface out (a product seen only on test hosts so far), all of them count.
+    /// Website visitors who never signed in are left out where people sign in on the website, so passing readers of a
+    /// product's pages never count as its users; on a website nobody signs in to (a reference site beside its app) the
+    /// readers are its users and count. Servers are left out while the product has a website or an app, so background
+    /// jobs never count as users. What a person left out before (`legacy`) stays out, visitors they counted on purpose
+    /// stay counted, and leaving nothing out still counts everything. When that would leave every surface out (a
+    /// product seen only on test hosts so far), all of them count.
     static func applyingDefaults(_ surfaces: [ProjectSurface], legacy: Set<Surface>?) -> [ProjectSurface] {
+        func isSignedInWeb(_ surface: ProjectSurface) -> Bool {
+            if case .web(_, false?) = surface.rule { true } else { false }
+        }
+        let signIn = surfaces.contains(where: isSignedInWeb)
         let clients = surfaces.contains { surface in
             switch surface.rule {
-            case .web(_, false?), .browserExtension, .app: true
+            case .web(_, _?), .browserExtension, .app: true
             default: false
             }
         }
         let chosen = surfaces.map { surface in
             var surface = surface
-            if clients, case .web(_, true?) = surface.rule { surface.counted = false }
+            if signIn, case .web(_, true?) = surface.rule { surface.counted = false }
             if clients, surface.rule == .server { surface.counted = false }
             // Nothing left out counted every event.
             if legacy?.isEmpty == true { surface.counted = true }
@@ -415,6 +420,15 @@ public enum SurfaceDetection {
             surface.counted = true
             return surface
         }
+    }
+
+    /// Whether a counting reaches every surface the product's people use: `counted` are the same sightings as `all`
+    /// with only the people the counting keeps. Each surface counted by default (`detect`) must keep someone; one
+    /// that keeps nobody on a website, an extension or an app (a dashboard of the mobile app alone) counts part of
+    /// the product, not all of it.
+    public static func reaches(_ all: [SurfaceSighting], counted: [SurfaceSighting], appHosts: [String] = []) -> Bool {
+        let reached = Set(detect(counted, appHosts: appHosts).map(\.id))
+        return detect(all, appHosts: appHosts).filter { $0.counted && $0.rule != .other }.allSatisfy { reached.contains($0.id) }
     }
 
     /// The source a project counted or left out before surfaces were detected (`MetricSettings.excludedSurfaces`).
