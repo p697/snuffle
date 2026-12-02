@@ -52,7 +52,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             posthog: PostHogLink(accountId: demoAccount, projectId: 1, projectName: "Lumen Notes", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
             appStore: AppStoreLink(accountId: demoAccount, appId: "1", appName: "Lumen Notes", bundleId: "com.example.lumen"),
             googlePlay: GooglePlayLink(accountId: demoAccount, packageName: "com.example.lumen"),
-            metrics: MetricSettings(newUsers: .event(MetricSettings.signupEvent), revenue: .posthogEvent(event: "purchase", valueProperty: "value"), excludedSurfaces: [.visitors]),
+            metrics: MetricSettings(newUsers: .event(MetricSettings.signupEvent), revenue: .posthogEvent(event: "purchase", valueProperty: "value"), surfaces: surfaces(lumenId)),
             card: CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .revenue]])
         ),
         Project(
@@ -60,39 +60,71 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             posthog: PostHogLink(accountId: demoAccount, projectId: 2, projectName: "Pocket Ferry", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
             revenueCat: RevenueCatLink(accountId: demoAccount, projectId: "demo", projectName: "Pocket Ferry"),
             appStore: AppStoreLink(accountId: demoAccount, appId: "2", appName: "Pocket Ferry", bundleId: "com.example.ferry"),
-            metrics: MetricSettings(newUsers: .event(MetricSettings.signupEvent), revenue: .revenueCat, excludedSurfaces: [.visitors]),
+            metrics: MetricSettings(newUsers: .event(MetricSettings.signupEvent), revenue: .revenueCat, surfaces: surfaces(ferryId)),
             card: CardLayout(big: [.totalUsers], rows: [[.newUsers, .mrr, .reviewsToAnswer]])
         ),
         Project(
             id: atlasId, name: "Quiet Atlas", tint: .cocoa,
             posthog: PostHogLink(accountId: demoAccount, projectId: 3, projectName: "Quiet Atlas", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
             googlePlay: GooglePlayLink(accountId: demoAccount, packageName: "com.example.atlas"),
-            metrics: MetricSettings(newUsers: .firstSeen, revenue: .none, excludedSurfaces: [.visitors]),
+            metrics: MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: surfaces(atlasId)),
             card: CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .newWeek]])
         )
     ]
 
-    /// Each demo project's surfaces, as shares of its monthly active people when website visitors are left out (so the
-    /// shares of the counted surfaces add up to 1).
-    static let surfaceShares: [UUID: [Surface: Double]] = [
-        lumenId: [.web: 0.52, .ios: 0.27, .android: 0.18, .other: 0.03, .visitors: 1.9],
-        ferryId: [.ios: 0.74, .android: 0.26, .visitors: 3.1],
-        atlasId: [.android: 0.81, .ios: 0.19, .visitors: 0.6]
+    /// Each demo project's surfaces, as detection finds them, with their shares of its monthly active people (the
+    /// counted ones adding up to 1).
+    static let surfaceShares: [UUID: [(surface: ProjectSurface, share: Double)]] = [
+        lumenId: [
+            (ProjectSurface(id: "web", rule: .web(hosts: [], visitors: false)), 0.5),
+            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false), 1.9),
+            (ProjectSurface(id: "extension", rule: .browserExtension), 0.1),
+            (ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])), 0.24),
+            (ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])), 0.16),
+            (ProjectSurface(id: "test", rule: .testHosts, counted: false), 0.01),
+            (ProjectSurface(id: "server", rule: .server, counted: false), 0.4),
+            (ProjectSurface(id: "other", rule: .other, counted: false), 0)
+        ],
+        ferryId: [
+            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false), 3.1),
+            (ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])), 0.74),
+            (ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])), 0.26),
+            (ProjectSurface(id: "other", rule: .other, counted: false), 0)
+        ],
+        atlasId: [
+            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false), 0.6),
+            (ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])), 0.81),
+            (ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])), 0.19),
+            (ProjectSurface(id: "other", rule: .other, counted: false), 0)
+        ]
     ]
 
-    /// The counted surfaces' shares of a demo project's people, adding up to 1.
-    static func shares(_ projectId: UUID, excluding excluded: Set<Surface>) -> [String: Double] {
-        let chosen = (surfaceShares[projectId] ?? [:]).filter { !excluded.contains($0.key) }
-        let sum = chosen.values.reduce(0, +)
-        guard sum > 0 else { return [:] }
-        return Dictionary(uniqueKeysWithValues: chosen.map { ($0.key.rawValue, $0.value / sum) })
+    static func surfaces(_ projectId: UUID) -> [ProjectSurface] { (surfaceShares[projectId] ?? []).map(\.surface) }
+
+    /// A surface's share of a demo project's people: a demo surface's own, or the shares of the demo surfaces merged
+    /// into it. One added by condition takes none.
+    static func share(of surface: ProjectSurface, in projectId: UUID) -> Double {
+        let demo = surfaceShares[projectId] ?? []
+        if surface.rule.parts.count == 1, let own = demo.first(where: { $0.surface.id == surface.id }) { return own.share }
+        return demo.filter { surface.rule.parts.contains($0.surface.rule) }.reduce(0) { $0 + $1.share }
     }
 
+    /// The counted surfaces' shares of a demo project's people, adding up to 1.
+    static func shares(_ projectId: UUID, counting surfaces: [ProjectSurface]?) -> [String: Double] {
+        let chosen = (surfaces ?? Self.surfaces(projectId)).counted.map { ($0.id, share(of: $0, in: projectId)) }.filter { $0.1 > 0 }
+        let sum = chosen.reduce(0) { $0 + $1.1 }
+        guard sum > 0 else { return [:] }
+        return Dictionary(chosen.map { ($0.0, $0.1 / sum) }, uniquingKeysWith: +)
+    }
+
+    /// A surface's own count as a share of everyone counted: people on more than one surface make it run a little
+    /// over its share of the people.
+    static func overlapping(_ share: Double) -> Double { min(1, share * 1.06) }
+
     /// How much bigger people-based numbers get with these surfaces than with the demo's own choice.
-    static func scale(_ projectId: UUID, excluding excluded: Set<Surface>) -> Double {
-        let shares = surfaceShares[projectId] ?? [:]
-        let chosen = shares.filter { !excluded.contains($0.key) }.values.reduce(0, +)
-        let standard = shares.filter { $0.key != .visitors }.values.reduce(0, +)
+    static func scale(_ projectId: UUID, counting surfaces: [ProjectSurface]?) -> Double {
+        let chosen = (surfaces ?? Self.surfaces(projectId)).counted.reduce(0) { $0 + share(of: $1, in: projectId) }
+        let standard = Self.surfaces(projectId).counted.reduce(0) { $0 + share(of: $1, in: projectId) }
         return standard > 0 ? chosen / standard : 1
     }
 
@@ -202,7 +234,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             .totalUsers: (pace.yesterdayTotal * 260).rounded()
         ]
         // Other surfaces than the demo's own (the surfaces page previews each choice).
-        let scale = DemoWorld.scale(project.id, excluding: project.metrics.surfacesLeftOut)
+        let scale = DemoWorld.scale(project.id, counting: project.metrics.surfaces)
         for metric in [Metric.activeToday, .online, .activeWeek, .activeMonth, .totalUsers] {
             values[metric] = values[metric].map { ($0 * scale).rounded() }
             previous[metric] = previous[metric].map { ($0 * scale).rounded() }
@@ -225,7 +257,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         }
         if project.metrics.newUsers == .firstSeen { previous[.newUsers] = previous[.newUsers].map { ($0 * 2.4 * scale).rounded() } }
         let total = values[.totalUsers] ?? 0
-        let shares = DemoWorld.shares(project.id, excluding: project.metrics.surfacesLeftOut)
+        let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
         let recent = board(for: project.id, days: PostHogQueries.recentDays, total: nil).days
         var snapshot = ProjectSnapshot(
             projectId: project.id,
@@ -239,6 +271,11 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             countedAs: project.metrics.inEffect,
             userTally: UserTally(byPlatform: shares.mapValues { Int(((previous[.totalUsers] ?? 0) * $0).rounded()) }, before: dayStart)
         )
+        snapshot.surfaces = project.surfaceRows.map { surface in
+            let share = DemoWorld.overlapping(shares[surface.id] ?? 0)
+            func part(_ value: Double?) -> Int { Int(((value ?? 0) * share).rounded()) }
+            return SurfaceNumbers(id: surface.id, daily: snapshot.dailyActive.map { part(Double($0)) }, week: part(values[.activeWeek]), month: part(values[.activeMonth]))
+        }
         if project.metrics.revenue != .none {
             // The made-up history before today, with today's own sales: orders worked back from the typical order.
             let history = board(for: project.id, days: SalesWindows.lookbackDays, total: nil).days.dropLast().reversed().map(\.revenue)
@@ -336,13 +373,21 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         return listings
     }
 
-    /// The demo project's surfaces, as the surfaces page lists them.
-    public func surfaceStats(for projectId: UUID) -> [SurfaceStat] {
-        guard let book = books.first(where: { $0.projectId == projectId }) else { return [] }
-        let month = book.pace.activePerDay * 8.1 + Double(book.active) * 0.6
-        return (DemoWorld.surfaceShares[projectId] ?? [:])
-            .map { SurfaceStat(surface: $0.key, people: Int(month * $0.value)) }
-            .sorted { $0.people > $1.people }
+    /// The demo project's surfaces with today's people on each, as the surfaces page shows them: the same numbers
+    /// as the card's surface rows and its active today.
+    public func surfaceReading(for project: Project) -> SurfaceReading {
+        let surfaces = project.metrics.surfaces ?? DemoWorld.surfaces(project.id)
+        guard let book = books.first(where: { $0.projectId == project.id }) else { return SurfaceReading(surfaces: surfaces) }
+        let counted = (Double(book.active) * DemoWorld.scale(project.id, counting: surfaces)).rounded()
+        let shares = DemoWorld.shares(project.id, counting: surfaces)
+        let countedShare = surfaces.counted.reduce(0) { $0 + DemoWorld.share(of: $1, in: project.id) }
+        // A surface left out is not part of everyone counted, so it can have more people than them.
+        let today = Dictionary(surfaces.map { surface -> (String, Int) in
+            let share = surface.counted ? DemoWorld.overlapping(shares[surface.id] ?? 0)
+                : countedShare > 0 ? DemoWorld.share(of: surface, in: project.id) / countedShare : 0
+            return (surface.id, Int((counted * share).rounded()))
+        }, uniquingKeysWith: +)
+        return SurfaceReading(surfaces: surfaces, today: today, countedToday: Int(counted))
     }
 
     /// The demo project's events, as the event picker lists them.
@@ -366,7 +411,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         var generator = SplitMix64(seed: UInt64(projectId.uuid.15) << 8 | UInt64(projectId.uuid.14))
         let project = DemoWorld.projects.first { $0.id == projectId }
         let hasRevenue = project?.metrics.revenue != MetricSettings.Revenue.none
-        let shares = DemoWorld.shares(projectId, excluding: project?.metrics.surfacesLeftOut ?? [.visitors])
+        let shares = DemoWorld.shares(projectId, counting: project?.metrics.surfaces)
         func split(_ count: Int) -> [String: Int] { shares.mapValues { Int((Double(count) * $0).rounded()) } }
         var boardDays = (0..<days).map { offset -> ProjectBoard.Day in
             let day = calendar.date(byAdding: .day, value: offset - (days - 1), to: dayStart)!

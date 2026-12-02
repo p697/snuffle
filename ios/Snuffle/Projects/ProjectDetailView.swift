@@ -21,6 +21,7 @@ struct ProjectDetailView: View {
     @State private var editing = false
     @State private var editingCard = false
     @State private var editingCounting = false
+    @State private var editingSurfaces = false
     @State private var importing: Analytics.DashboardImportEntry?
     @State private var connecting: Platform?
     @State private var sheetMetric: Metric?
@@ -48,7 +49,7 @@ struct ProjectDetailView: View {
                 heroes
                 if thin { sources }
                 if let platforms = snapshot?.platforms, !platforms.isEmpty {
-                    PlatformCard(platforms: platforms)
+                    PlatformCard(platforms: platforms, style: PlatformStyle(current), edit: current.metrics.surfaces == nil || demo ? nil : { editingSurfaces = true })
                 }
                 if current.posthog != nil, !current.pins.isEmpty { pins }
                 if current.posthog != nil {
@@ -75,6 +76,11 @@ struct ProjectDetailView: View {
         .sheet(isPresented: $editing) { ProjectEditor(project: current) }
         .sheet(isPresented: $editingCard) { CardEditor(project: current) }
         .sheet(isPresented: $editingCounting) { CountingEditor(project: current) }
+        .sheet(isPresented: $editingSurfaces) {
+            SurfacesSheet(project: current, perSurface: current.card.perSurface) { surfaces, perSurface in
+                model.applySurfaces(surfaces, perSurface: perSurface, to: current)
+            }
+        }
         .sheet(item: $importing) { entry in DashboardImportSheet(project: current, entry: entry) }
         .sheet(item: $connecting) { platform in ReconnectSheet(project: current, platform: platform) }
         .sheet(item: $sheetMetric) { metric in MetricSheet(project: current, metric: metric) }
@@ -102,6 +108,10 @@ struct ProjectDetailView: View {
             if current.posthog != nil {
                 Button("数字怎么算", systemImage: "chart.bar.xaxis") { editingCounting = true }
                     .accessibilityIdentifier("editCounting")
+                if current.metrics.surfaces != nil {
+                    Button("分端", systemImage: "square.split.2x2") { editingSurfaces = true }
+                        .accessibilityIdentifier("editSurfaces")
+                }
                 Button(imported ? "管理看板" : "从看板导入", systemImage: "square.grid.2x2") { importing = .menu }
                     .accessibilityIdentifier("menuImportDashboard")
             }
@@ -223,25 +233,32 @@ struct ProjectDetailView: View {
     private var charts: some View {
         if let board {
             let zone = current.zone
+            let style = PlatformStyle(current)
             if board.days.contains(where: { !$0.total.isEmpty }) {
                 StackedChart(
                     title: String(localized: "累计 · 按平台"),
                     note: String(localized: "每天结束时一共有多少，今天到现在为止"),
                     bars: board.days.map { StackedChart.Bar(label: Format.day($0.day, in: zone), parts: $0.total) },
-                    platforms: board.platforms
+                    platforms: board.platforms,
+                    names: style.names,
+                    colors: style.colors
                 )
             }
             StackedChart(
                 title: String(localized: "每日活跃 · 按平台"),
                 note: Metric.activeToday.explanation(in: current),
                 bars: board.days.map { StackedChart.Bar(label: Format.day($0.day, in: zone), parts: $0.active) },
-                platforms: board.platforms
+                platforms: board.platforms,
+                names: style.names,
+                colors: style.colors
             )
             StackedChart(
                 title: String(localized: "每日新增 · 按平台"),
                 note: Metric.newUsers.explanation(in: current),
                 bars: board.days.map { StackedChart.Bar(label: Format.day($0.day, in: zone), parts: $0.new) },
-                platforms: board.platforms
+                platforms: board.platforms,
+                names: style.names,
+                colors: style.colors
             )
             if !board.weeks.isEmpty {
                 StackedChart(
@@ -451,25 +468,39 @@ struct NumberTile: View {
     }
 }
 
-/// Everyone counted by platform, large: the bar and each platform's count and share.
+/// Everyone counted by platform, large: the bar and each platform's count and share. Tapping it opens the surfaces.
 private struct PlatformCard: View {
     var platforms: [PlatformCount]
+    var style: PlatformStyle
+    var edit: (() -> Void)?
 
     var body: some View {
+        if let edit {
+            Button(action: edit) { card(chevron: true) }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("分端"))
+                .accessibilityIdentifier("platformCard")
+        } else {
+            card(chevron: false)
+        }
+    }
+
+    private func card(chevron: Bool) -> some View {
         let total = max(1, platforms.map(\.count).reduce(0, +))
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("平台占比").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                 Spacer()
                 Text("累计").font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                if chevron { Image(systemName: "chevron.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.ink2) }
             }
-            SplitBar(platforms: platforms, height: 12, labels: false)
+            SplitBar(platforms: platforms, style: style, height: 12, labels: false)
             HStack(alignment: .top, spacing: 16) {
                 ForEach(platforms.prefix(4), id: \.name) { part in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Circle().fill(PlatformStyle.color(part.name)).frame(width: 9, height: 9)
-                            Text(PlatformStyle.name(part.name)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Circle().fill(style.color(part.name)).frame(width: 9, height: 9)
+                            Text(verbatim: style.name(part.name)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                         }
                         Text(Format.number(part.count)).font(Typeface.number(26)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.5)
                         Text(Format.percent(Double(part.count) / Double(total))).font(.system(size: 12)).foregroundStyle(Palette.ink2)

@@ -108,7 +108,7 @@ public enum DashboardReading {
             next.platformProperty = platformProperty
             next.since = since.flatMap { Self.dayStart($0, in: timeZone) }
             next.dashboard = dashboard
-            next.excludedSurfaces = []
+            next.countEverySurface()
             return next
         }
 

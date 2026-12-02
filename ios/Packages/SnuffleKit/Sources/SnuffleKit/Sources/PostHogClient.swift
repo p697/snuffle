@@ -89,12 +89,13 @@ public struct PostHogClient: Sendable {
         let organizations: [Organization]?
     }
 
-    /// The project's time zone, first day of the week, home dashboard and base currency (what its revenue charts
-    /// count in), read fresh in case they were changed in PostHog.
-    public func settings(projectId: Int) async throws -> (timeZone: String?, weekStartsMonday: Bool, primaryDashboard: Int?, baseCurrency: String?) {
-        struct Row: Decodable { let timezone: String?; let week_start_day: Int?; let primary_dashboard: Int?; let base_currency: String? }
+    /// The project's time zone, first day of the week, home dashboard, app URLs (the product's own sites, which tell
+    /// them from other sites sending to the project) and base currency (what its revenue charts count in), read fresh
+    /// in case they were changed in PostHog.
+    public func settings(projectId: Int) async throws -> (timeZone: String?, weekStartsMonday: Bool, primaryDashboard: Int?, appURLs: [String], baseCurrency: String?) {
+        struct Row: Decodable { let timezone: String?; let week_start_day: Int?; let primary_dashboard: Int?; let app_urls: [String?]?; let base_currency: String? }
         let row: Row = try await http.decode(Row.self, try await request("api/projects/\(projectId)/"), platform: .posthog)
-        return (row.timezone, row.week_start_day == 1, row.primary_dashboard, row.base_currency)
+        return (row.timezone, row.week_start_day == 1, row.primary_dashboard, (row.app_urls ?? []).compactMap { $0 }, row.base_currency)
     }
 
     // MARK: Dashboards

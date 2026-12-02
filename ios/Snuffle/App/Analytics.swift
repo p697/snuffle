@@ -145,8 +145,10 @@ enum Analytics {
             "has_app_store": project.appStore != nil,
             "has_google_play": project.googlePlay != nil,
             "project_count": projectCount,
-            // Which kinds of traffic the project leaves out of its people numbers: surface kinds, never counts.
-            "excluded_surfaces": project.posthog == nil ? [] : project.metrics.surfacesLeftOut.map(\.rawValue).sorted(),
+            // How many surfaces the project's PostHog events split into, and how many its people numbers count: counts
+            // only, never the surfaces (their hosts and names are the person's).
+            "surface_count": project.posthog == nil ? 0 : project.metrics.surfaces?.count ?? 0,
+            "counted_surface_count": project.posthog == nil ? 0 : project.metrics.surfaces?.counted.count ?? 0,
         ])
     }
 
@@ -179,6 +181,21 @@ enum Analytics {
             "unit": settings.unit.rawValue,
             "has_platform_property": settings.platformProperty != nil,
             "has_since": settings.since != nil,
+        ])
+    }
+
+    /// The surfaces page's 完成 with something changed. Counts and the kind of number each row shows only, never a
+    /// surface's name, rule or host.
+    static func surfacesChanged(from old: [ProjectSurface], to new: [ProjectSurface], perSurface: Metric) {
+        let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        capture("surfaces_changed", [
+            "surfaces": new.count,
+            "counted": new.counted.count,
+            "conditions": new.filter { if case .condition = $0.rule { true } else { false } }.count,
+            "merged": new.filter { if case .merged = $0.rule { true } else { false } }.count,
+            "renamed": new.filter { $0.name != nil && $0.name != before[$0.id]?.name }.count,
+            "split": new.filter(\.splitBySystem).count,
+            "per_surface": perSurface.analyticsName,
         ])
     }
 
@@ -271,12 +288,6 @@ enum Analytics {
         ]
         if let error { properties["error_kind"] = FailureKind(error).rawValue }
         capture("review_reply_resolved", properties)
-    }
-
-    /// The person asked to translate a review whose language was not on the phone; `downloaded` is false when the
-    /// download was turned down or failed.
-    static func reviewTranslationResolved(downloaded: Bool) {
-        capture("review_translation_resolved", ["outcome": downloaded ? "downloaded" : "declined"])
     }
 }
 
