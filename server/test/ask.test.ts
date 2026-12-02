@@ -292,6 +292,25 @@ describe("failures", () => {
     const account = await route(post("/api/v1/ask/account", { entitlement: null }), test.deps);
     expect((await account.json<any>()).trial.used).toBe(0);
   });
+
+  it("stops between steps when the app says so, only for its own running question", async () => {
+    const test = harness(() => sse(toolCallEvents([windowCall])));
+    await readEvents(await route(post("/api/v1/ask", startBody), test.deps));
+    await test.settle();
+    const stop = (headers: Record<string, string> = {}) =>
+      route(post("/api/v1/ask/stop", { questionId, entitlement: null }, headers), test.deps);
+
+    // Another install cannot stop it; the question still holds its unit.
+    const elsewhere = await stop({ "x-snuffle-install": "00000000-0000-4000-8000-00000000000b" });
+    expect(elsewhere.status).toBe(200);
+    expect(await question()).toMatchObject({ status: "running" });
+
+    const stopped = await stop();
+    expect(await stopped.json()).toMatchObject({ plan: "free", trial: { used: 0, limit: 5 } });
+    expect(await question()).toMatchObject({ status: "stopped", error: "stopped" });
+    expect((await stop()).status).toBe(200); // again: nothing changes
+    expect((await route(post("/api/v1/ask/stop", { questionId: "nope" }), test.deps)).status).toBe(400);
+  });
 });
 
 describe("refusals before the stream", () => {

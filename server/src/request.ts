@@ -115,6 +115,15 @@ export function parseAccount(body: Record<string, unknown>): AccountRequest {
   };
 }
 
+export interface StopRequest {
+  questionId: string;
+  entitlement: string | null;
+}
+
+export function parseStop(body: Record<string, unknown>): StopRequest {
+  return { questionId: uuid(body.questionId, "questionId"), entitlement: jws(body.entitlement, "entitlement") };
+}
+
 export interface AttestRequest {
   keyId: string;
   attestation: string;

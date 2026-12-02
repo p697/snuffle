@@ -181,8 +181,27 @@ public enum AskText {
         return runs
     }
 
-    /// The number written just before a marker: digits with their separators, sign, currency and unit, no spaces.
+    /// The number written just before a marker: digits with their separators, sign, currency and unit, no spaces;
+    /// or such a number and a word of at most two letters after it ("21 人[1]", "9,572 美元[1]"), which is where a
+    /// sentence in Chinese tends to put the marker.
     static func citedNumber(in text: Substring) -> Substring {
+        let none = text[text.endIndex...]
+        let number = trailingNumber(text)
+        if !number.isEmpty { return number }
+        var unit = text.endIndex
+        while unit > text.startIndex, text.distance(from: unit, to: text.endIndex) < 3 {
+            let previous = text.index(before: unit)
+            guard text[previous].isLetter else { break }
+            unit = previous
+        }
+        guard unit < text.endIndex, text.distance(from: unit, to: text.endIndex) <= 2 else { return none }
+        var end = unit
+        if end > text.startIndex, text[text.index(before: end)] == " " { end = text.index(before: end) }
+        let before = trailingNumber(text[..<end])
+        return before.isEmpty ? none : text[before.startIndex...]
+    }
+
+    private static func trailingNumber(_ text: Substring) -> Substring {
         let allowed = Set("0123456789.,%$¥€£₩₹+-−万千亿kKmMbB×x") // l10n-ignore
         var start = text.endIndex
         while start > text.startIndex {

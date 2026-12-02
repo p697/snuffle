@@ -27,8 +27,16 @@ struct AskAnswerTests {
         #expect(runs.map(\.card) == [nil, 1, nil, 2, nil])
     }
 
+    @Test func aMarkerAfterTheNumbersUnitCitesBoth() {
+        let runs = AskText.runs("今天新增 21 人[1]，收入 9,572 美元[2]，共 3次[3]。")
+        #expect(runs.map(\.text) == ["今天新增 ", "21 人", "，收入 ", "9,572 美元", "，共 ", "3次", "。"])
+        #expect(runs.map(\.card) == [nil, 1, nil, 2, nil, 3, nil])
+    }
+
     @Test func aMarkerAfterWordsOrAnotherMarkerCitesNothing() {
         #expect(AskText.runs("主要是 Android[1]。").map(\.card) == [nil, nil])
+        #expect(AskText.runs("iOS 7 日新增[1]").map(\.card) == [nil])
+        #expect(AskText.runs("105,424 total users[1]").map(\.card) == [nil])
         #expect(AskText.runs("12[1][2] 人").map(\.text) == ["12", " 人"])
         #expect(AskText.plain("12[1] 和 38%[2]") == "12 和 38%")
     }

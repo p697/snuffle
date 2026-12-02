@@ -220,21 +220,36 @@ final class AskStore {
         guard let (c, t) = locate(turnId), all[c].turns[t].isRunning else { return }
         runs[turnId]?.cancel()
         runs[turnId] = nil
+        release(all[c].turns[t].questionId)
         update(turnId) { turn in
             turn.status = .stopped
             turn.pending = nil
             turn.context = nil
             turn.outputs = [:]
         }
+        // Left saved as running, it would come back after a relaunch as cut off, and be asked again.
+        save()
         Analytics.askResolved(.stopped, steps: all[c].turns[t].steps.count, searches: all[c].turns[t].searches)
+    }
+
+    /// Tells the server a question stopped or was given up, so its unit is back at once and the dots show it.
+    private func release(_ questionId: UUID) {
+        let entitlement = model.pro.entitlement
+        Task {
+            guard let account = try? await client.stop(questionId: questionId.uuidString.lowercased(), entitlement: entitlement) else { return }
+            remember(account)
+        }
     }
 
     /// Asks a question that stopped or failed again: where its tools had run, from that step on; otherwise from the
     /// start under a new id (the server took the old one).
     func retry(_ turnId: UUID) {
         guard let (c, _) = locate(turnId) else { return }
+        var abandoned: UUID?
         update(turnId) { turn in
             if turn.pending == nil || turn.failure?.code == "state" || turn.failure?.code == "duplicate" {
+                // A stopped question was released already; any other may still hold a unit on the server.
+                if turn.status != .stopped { abandoned = turn.questionId }
                 turn.pending = nil
                 turn.questionId = UUID()
                 turn.steps = []
@@ -247,6 +262,7 @@ final class AskStore {
             turn.askedAt = .now
         }
         all[c].updatedAt = .now
+        if let abandoned { release(abandoned) }
         run(turnId, in: all[c].id)
     }
 
@@ -261,7 +277,11 @@ final class AskStore {
 
     func delete(_ conversationId: UUID) {
         guard let conversation = conversation(conversationId) else { return }
-        for turn in conversation.turns { runs[turn.id]?.cancel() }
+        // Running, or cut off in the background and waiting to go on: either still holds a question on the server.
+        for turn in conversation.turns where turn.isRunning || turn.failure == .interrupted {
+            runs[turn.id]?.cancel()
+            release(turn.questionId)
+        }
         all.removeAll { $0.id == conversationId }
         if openId == conversationId { openId = nil }
         save()
@@ -357,6 +377,8 @@ final class AskStore {
                         turn.outputs = outputs
                         turn.pending = AskTurn.Pending(state: state, outputs: sent)
                     }
+                    // Kept on disk, a question the app was closed in goes on from here, under the unit it holds.
+                    save()
                     next = AskClient.Continue(questionId: questionId, entitlement: model.pro.entitlement, state: state, outputs: sent)
                     continue
                 }

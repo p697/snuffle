@@ -28001,78 +28001,78 @@
         }
       }
     },
-    "刷新永远免费。上面三样，开了 Pro 就有。" : {
+    "刷新永远免费。上面这些，开了 Pro 就有。" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التحديث مجاني دائمًا. يضيف Pro الميزات الثلاث أعلاه."
+            "value" : "التحديث مجاني دائمًا. كل ما سبق يأتي مع Pro."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aktualisieren ist immer gratis. Pro bietet die drei Funktionen oben."
+            "value" : "Aktualisieren ist immer gratis. Alles oben bietet Pro."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Refreshing is always free. Pro adds the three above."
+            "value" : "Refreshing is always free. Pro adds everything above."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Actualizar siempre es gratis. Pro añade las tres funciones de arriba."
+            "value" : "Actualizar siempre es gratis. Pro añade todo lo de arriba."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Actualizar siempre es gratis. Pro añade las tres funciones de arriba."
+            "value" : "Actualizar siempre es gratis. Pro añade todo lo de arriba."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'actualisation est toujours gratuite. Pro ajoute les trois fonctions ci-dessus."
+            "value" : "L'actualisation est toujours gratuite. Pro ajoute tout ce qui est ci-dessus."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "रीफ़्रेश करना हमेशा मुफ़्त है। Pro ऊपर की तीनों चीज़ें जोड़ता है।"
+            "value" : "रीफ़्रेश करना हमेशा मुफ़्त है। ऊपर की सारी चीज़ें Pro में मिलती हैं।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'aggiornamento è sempre gratuito. Pro aggiunge le tre funzioni qui sopra."
+            "value" : "L'aggiornamento è sempre gratuito. Pro aggiunge tutto quello che vedi sopra."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更新はずっと無料。上の3つはProで使えます。"
+            "value" : "更新はずっと無料。上のすべてがProで使えます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "새로고침은 항상 무료예요. 위의 세 가지는 Pro에서 사용할 수 있어요."
+            "value" : "새로고침은 항상 무료예요. 위의 모든 기능은 Pro에서 사용할 수 있어요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Atualizar é sempre grátis. O Pro inclui os três itens acima."
+            "value" : "Atualizar é sempre grátis. O Pro inclui tudo o que está acima."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Atualizar é sempre grátis. O Pro inclui os três itens acima."
+            "value" : "Atualizar é sempre grátis. O Pro inclui tudo o que está acima."
           }
         },
         "ru" : {
@@ -28084,13 +28084,13 @@
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "การรีเฟรชฟรีเสมอ Pro เพิ่มสามอย่างข้างบนให้"
+            "value" : "การรีเฟรชฟรีเสมอ ทุกอย่างข้างบนมีใน Pro"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yenileme her zaman ücretsiz. Yukarıdaki üçü Pro ile gelir."
+            "value" : "Yenileme her zaman ücretsiz. Yukarıdakilerin hepsi Pro ile gelir."
           }
         },
         "uk" : {
@@ -28102,13 +28102,13 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Làm mới luôn miễn phí. Pro bổ sung ba mục trên."
+            "value" : "Làm mới luôn miễn phí. Pro bổ sung mọi thứ ở trên."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新整理永遠免費。上面三項，開通 Pro 就有。"
+            "value" : "重新整理永遠免費。上面這些，開通 Pro 就有。"
           }
         }
       }

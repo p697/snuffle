@@ -97,6 +97,11 @@ Continue it after running tools:
 `state` is opaque to the app: the server encrypts the conversation so far (AES-GCM, bound to the question and
 install) and the app sends it back unchanged. There is no server-side session.
 
+Stop it: `POST /api/v1/ask/stop` `{ "questionId", "entitlement" }` → the account, as from `/api/v1/ask/account`.
+Closing a step's stream stops the question too, but between steps, while the phone runs tools, no stream is open:
+without this call its unit would come back only after 10 minutes. Only a running question of this install stops;
+anything else is left as it is.
+
 ### Events
 
 Each event is `event: <name>` and `data: <json>`.
@@ -119,8 +124,8 @@ request again, a Start with the same `questionId` or the same Continue, picks th
 ### Charging and limits
 
 - One question costs one unit. It is reserved at start, charged when `done` is sent, and returned on `error`, when
-  the app closes the stream before `done` (it stopped the question), or when a question is not continued for 10
-  minutes.
+  the app stops the question (closes the stream before `done`, or calls Stop), or when a question is not continued
+  for 10 minutes.
 - 6 model calls per question (the last may not call tools), at most 8 tool calls per step, 2 web searches per
   question.
 - An install starts at most a set number of questions a day, whatever became of them (429 `busy`); past the day's

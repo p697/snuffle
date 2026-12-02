@@ -81,6 +81,14 @@ final class AskClient {
         return try Self.decoder.decode(AskAccount.self, from: data)
     }
 
+    /// Stops a question on the server, which gives its unit back now. Between steps, while the phone runs tools, no
+    /// stream is open for the server to see close.
+    func stop(questionId: String, entitlement: String?) async throws -> AskAccount {
+        struct Body: Encodable { var questionId: String; var entitlement: String? }
+        let data = try await send("api/v1/ask/stop", Body(questionId: questionId, entitlement: entitlement))
+        return try Self.decoder.decode(AskAccount.self, from: data)
+    }
+
     // MARK: Asking
 
     nonisolated struct Turn: Encodable, Sendable {

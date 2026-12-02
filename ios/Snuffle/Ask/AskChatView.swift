@@ -41,6 +41,11 @@ struct AskChatView: View {
                     guard let last else { return }
                     withAnimation(.snappy) { proxy.scrollTo(last, anchor: .top) }
                 }
+                .onChange(of: conversation?.turns.last?.status) { _, status in
+                    // Ended without an answer: what to do next is at the turn's foot, keep it in view.
+                    guard status == .stopped || status == .failed, let last = conversation?.turns.last?.id else { return }
+                    withAnimation(.snappy) { proxy.scrollTo(last, anchor: .bottom) }
+                }
             }
             bottom
         }
@@ -387,6 +392,8 @@ private struct AskCardTile: View {
                     Text(verbatim: (change > 0 ? "▲ " : "▼ ") + Format.percent(abs(change)))
                         .font(.system(size: 12, weight: .heavy))
                         .foregroundStyle(change < 0 ? Palette.bad : Palette.up)
+                        // Whole on one line; what it is set against gives way.
+                        .fixedSize()
                 }
                 if let previous = card.previous {
                     Text(verbatim: [card.previousLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))

@@ -4,7 +4,7 @@
 import { accountOf, resolvePlan } from "../account.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError } from "../http.ts";
-import { type AskRequest, type Caller, LIMITS, parseAsk, parseJson } from "../request.ts";
+import { type AskRequest, type Caller, LIMITS, parseAsk, parseJson, type StopRequest } from "../request.ts";
 import type { Claim, ClaimRefusal, Config, Plan } from "../store.ts";
 import { type Answer, parseAnswer } from "./answer.ts";
 import { addUsage, callModel, type CallResult, ModelError, type Progress, zeroUsage } from "./openai.ts";
@@ -63,6 +63,17 @@ export async function handleAsk(caller: Caller, body: Uint8Array, config: Config
 
   const step: Step = { deps, request, caller, config, plan, claim, state, input, keys: keys.state };
   return eventStream(deps, caller.signal, (send, signal) => runStep(step, send, signal));
+}
+
+/**
+ * POST /api/v1/ask/stop: the person stopped a question. Between steps (the phone running tools) no stream is open
+ * for the server to see close, so the app says so, and the unit comes back now rather than after 10 idle minutes.
+ */
+export async function handleStop(installId: string, request: StopRequest, config: Config, deps: Deps) {
+  const plan = await resolvePlan(request.entitlement, installId, deps);
+  const now = deps.now();
+  await deps.store.stop(request.questionId, installId, now);
+  return accountOf(plan, await deps.store.usage(installId, plan, now), config);
 }
 
 function refusal(reason: ClaimRefusal, plan: Plan): ApiError {

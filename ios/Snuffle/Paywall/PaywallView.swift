@@ -132,7 +132,7 @@ struct PaywallView: View {
 
     private var panel: some View {
         VStack(spacing: 0) {
-            Text("刷新永远免费。上面三样，开了 Pro 就有。")
+            Text("刷新永远免费。上面这些，开了 Pro 就有。")
                 .font(.system(size: 14))
                 .foregroundStyle(Palette.ink2)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -283,6 +283,16 @@ export class Store {
     return row !== null;
   }
 
+  /** The app stopped one of this install's questions: if still running, it gives its unit back now. */
+  async stop(questionId: string, installId: string, now: Date): Promise<boolean> {
+    const row = await this.db.prepare(
+      `UPDATE questions SET status = 'stopped', error = 'stopped', finished_at = ?3
+        WHERE question_id = ?1 AND install_id = ?2 AND status = 'running'
+       RETURNING status`,
+    ).bind(questionId, installId, now.toISOString()).first();
+    return row !== null;
+  }
+
   private sweep(now: Date) {
     // Lazily marks questions nobody continued as stopped. The partial index keeps this to the running rows.
     return this.db.prepare(

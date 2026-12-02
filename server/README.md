@@ -25,6 +25,7 @@ eval/                 offline model and prompt evaluation (see eval/README.md)
 | `POST /api/v1/attest` | Registers the install's App Attest key. |
 | `POST /api/v1/ask/account` | Plan, questions left, redeems question packs. |
 | `POST /api/v1/ask` | Starts or continues a question; answers with a server-sent event stream. |
+| `POST /api/v1/ask/stop` | Stops a question between its steps, giving its unit back. |
 
 With `ASK_REQUIRE_ATTEST` `"true"` (production), both ask endpoints need a fresh App Attest assertion over the exact
 body. A question that needs data runs as several requests, one model call each: the stream ends with `tools` and an
