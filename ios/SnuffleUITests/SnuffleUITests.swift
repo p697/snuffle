@@ -497,6 +497,9 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(second.label.hasPrefix("今日活跃"), second.label)
         XCTAssertFalse(app.buttons["addRow"].exists, "two rows are the most")
         XCTAssertTrue(app.buttons["移除"].waitForExistence(timeout: 2))
+        let openings = app.buttons.matching(identifier: "addNumber").allElementsBoundByIndex
+        XCTAssertEqual(openings.count, 2)
+        XCTAssertTrue(openings.contains { abs($0.frame.minY - second.frame.minY) < 1 && abs($0.frame.height - second.frame.height) < 1 })
         attach(app, name: "card-editor-two-rows")
 
         app.buttons["saveCard"].tap()
@@ -517,7 +520,13 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         // Two big numbers: the first small one moves up, which frees a slot.
         app.buttons["两个大数"].tap()
-        app.buttons["加一个数"].tap()
+        let opening = app.buttons["addNumber"]
+        XCTAssertTrue(opening.waitForExistence(timeout: 5))
+        let neighbor = app.buttons["slot-0-1"]
+        XCTAssertEqual(opening.frame.minY, neighbor.frame.minY, accuracy: 1)
+        XCTAssertEqual(opening.frame.height, neighbor.frame.height, accuracy: 1)
+        XCTAssertEqual(opening.frame.width, neighbor.frame.width, accuracy: 1)
+        opening.tap()
         XCTAssertTrue(app.staticTexts["加一个数"].waitForExistence(timeout: 5))
         attach(app, name: "metric-library")
         // How people are counted is said under the numbers it changes, with the way to change it.
