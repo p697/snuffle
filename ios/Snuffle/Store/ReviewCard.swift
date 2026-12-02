@@ -73,7 +73,7 @@ struct ReviewCard: View {
         }
         .padding(16)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .task(id: review) { await translator.appeared(review) }
+        .task(id: review) { translator.appeared(review) }
     }
 
     private var meta: String {

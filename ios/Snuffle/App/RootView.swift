@@ -10,6 +10,7 @@ enum Tab: String, Hashable {
 /// navigation are kept.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(ReviewTranslator.self) private var translator
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = Self.launchTab
     @State private var sheets = RootSheets(paywall: Self.launchPaywall)
@@ -59,7 +60,10 @@ struct RootView: View {
         .sheet(item: $sheets.sources) { request in SourcesSheet(projectId: request.id) }
         .sheet(item: $sheets.signIn) { request in ReconnectSheet(project: request.project, platform: request.platform) }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await model.refreshOnOpenIfNeeded() } }
+            guard phase == .active else { return }
+            Task { await model.refreshOnOpenIfNeeded() }
+            // Back on screen, maybe on another network: reviews Google missed try again.
+            translator.resume()
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { Analytics.appOpened() }
