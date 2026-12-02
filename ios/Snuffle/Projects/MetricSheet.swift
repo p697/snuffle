@@ -68,7 +68,9 @@ struct MetricSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(reference.text).font(.system(size: 15, weight: .bold)).foregroundStyle(reference.tone.color)
                     if metric.reference == .previousPeriod, let before = snapshot?.previous[metric] {
-                        Text("上一个 7 天是 \(Format.number(Int(before)))").font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                        Text(metric.isChart ? "上一期是 \(metric.format(before))" : "上一个 7 天是 \(Format.number(Int(before)))")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink2)
                     }
                 }
             }

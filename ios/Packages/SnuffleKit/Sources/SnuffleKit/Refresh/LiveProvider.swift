@@ -62,6 +62,8 @@ public struct LiveProvider: DataProvider {
         case firstSeen(PostHogParsing.FirstSeen)
         case surfaceDays([SurfaceNumbers])
         case surfaceMonth([String: Int])
+        /// The days of each surface that follows a dashboard chart, by surface id.
+        case surfaceBoards([String: [Int]])
         case revenueSource(Platform)
         case timeZone(String)
         case currency(String)
@@ -248,11 +250,38 @@ public struct LiveProvider: DataProvider {
                     }
                 }
             }
+            let charts = ChartNumber.among(wanted)
+            let following = project.surfaceRows.filter { $0.chart != nil }
+            if !charts.isEmpty || !following.isEmpty {
+                group.addTask { await self.chartPart(project, numbers: charts, surfaces: following, clock: clock) }
+            }
             var all: [Part] = []
             for await batch in group { all += batch }
             return all
         }
         return (parts, project)
+    }
+
+    /// The card's numbers and surface rows taken from dashboard charts, each chart run once. A chart that fails
+    /// leaves its numbers out, and the card keeps the day's last ones (`ProjectSnapshot.fillingGaps`); a surface
+    /// whose chart fails shows Snuffle's own days.
+    private func chartPart(_ project: Project, numbers: [ChartNumber], surfaces: [ProjectSurface], clock: ProjectClock) async -> [Part] {
+        let currency = project.posthog?.baseCurrency
+        let used = Set(numbers.map(\.tile) + surfaces.compactMap(\.chart))
+        let tiles = project.cardCharts.filter { used.contains($0.id) }
+        let shapes = await withTaskGroup(of: (Int, InsightResult.Shape?).self) { group in
+            for tile in tiles {
+                group.addTask { (tile.id, try? await self.run(tile, for: project, fresh: false).shape(for: tile, currency: currency)) }
+            }
+            var shapes: [Int: InsightResult.Shape] = [:]
+            for await (id, shape) in group { shapes[id] = shape }
+            return shapes
+        }
+        let read = ChartNumber.readings(numbers, shapes: shapes)
+        let boards = surfaces.reduce(into: [String: [Int]]()) { boards, surface in
+            boards[surface.id] = surface.chart.flatMap { shapes[$0]?.surfaceDays(zone: clock.timeZone, now: clock.now) }
+        }
+        return [.values(read.values), .previous(read.previous), .surfaceBoards(boards)]
     }
 
     /// Looks `reviews` up by id, together. One whose lookup fails is left for a later refresh.
@@ -366,14 +395,17 @@ public struct LiveProvider: DataProvider {
         var currency: String?
         var firstSeen: PostHogParsing.FirstSeen?
         var months: [String: Int]?
+        var boards: [String: [Int]] = [:]
+        var surfacesRead = false
         for part in parts {
             switch part {
             case .values(let values): snapshot.values.merge(values) { $1 }
             case .previous(let values): snapshot.previous.merge(values) { $1 }
             case .dailyActive(let days): snapshot.dailyActive = days
             case .firstSeen(let seen): firstSeen = seen
-            case .surfaceDays(let surfaces): snapshot.surfaces = surfaces
+            case .surfaceDays(let surfaces): snapshot.surfaces = surfaces; surfacesRead = true
             case .surfaceMonth(let read): months = read
+            case .surfaceBoards(let read): boards = read
             case .revenueSource(let platform): snapshot.revenueSource = platform
             case .timeZone(let identifier): zone = identifier
             case .currency(let code): currency = code
@@ -401,6 +433,15 @@ public struct LiveProvider: DataProvider {
         if let months {
             for index in snapshot.surfaces.indices {
                 snapshot.surfaces[index].month = months["\(snapshot.surfaces[index].id)/\(snapshot.surfaces[index].system)"]
+            }
+        }
+        // A surface nobody was seen on has no row of its own. When its days could not be read at all, the rows are
+        // left for the previous snapshot's (`ProjectSnapshot.fillingGaps`).
+        for (id, days) in boards {
+            if let index = snapshot.surfaces.firstIndex(where: { $0.id == id && $0.system.isEmpty }) {
+                snapshot.surfaces[index].board = days
+            } else if surfacesRead {
+                snapshot.surfaces.append(SurfaceNumbers(id: id, daily: [], week: 0, board: days))
             }
         }
         if readHourly && !hourlyFailed {

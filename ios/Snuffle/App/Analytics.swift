@@ -195,6 +195,7 @@ enum Analytics {
             "merged": new.filter { if case .merged = $0.rule { true } else { false } }.count,
             "renamed": new.filter { $0.name != nil && $0.name != before[$0.id]?.name }.count,
             "split": new.filter(\.splitBySystem).count,
+            "charted": new.filter { $0.chart != nil }.count,
             "per_surface": perSurface.analyticsName,
         ])
     }
@@ -242,6 +243,24 @@ enum Analytics {
     /// A dashboard is starred or unstarred, adding it to the chips on its project's page or taking it off.
     static func dashboardStarred(_ starred: Bool, count: Int) {
         capture("dashboard_starred", ["starred": starred, "starred_count": count])
+    }
+
+    enum ChartPlace: String {
+        /// One of its numbers as a small number on the card.
+        case number
+        /// The days of one of the card's surface rows.
+        case surface
+    }
+
+    /// "放到总览" puts a dashboard chart on its project's card: where, the kind of chart, and for a small number which
+    /// one (`latest`, `previous`, `total`) and whether the person renamed it. Never the chart, its name or a number.
+    static func chartPinned(_ place: ChartPlace, kind: InsightTile.Kind, pick: ChartNumber.Pick?, renamed: Bool) {
+        var properties: [String: Any] = ["place": place.rawValue, "kind": kind.rawValue]
+        if let pick {
+            properties["pick"] = pick.rawValue
+            properties["renamed"] = renamed
+        }
+        capture("chart_pinned", properties)
     }
 
     static func projectDeleted(_ project: Project, projectCount: Int) {

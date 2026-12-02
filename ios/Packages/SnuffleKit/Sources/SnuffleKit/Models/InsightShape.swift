@@ -1,8 +1,8 @@
 import Foundation
 
 /// How a chart writes its numbers, as saved in PostHog: a trends chart's axis format, or a HogQL column's formatting.
-public struct ValueFormat: Hashable, Sendable {
-    public enum Unit: Hashable, Sendable {
+public struct ValueFormat: Codable, Hashable, Sendable {
+    public enum Unit: String, Codable, Hashable, Sendable {
         case number
         /// 0–100, written as a percentage.
         case percent
@@ -33,6 +33,10 @@ public struct ValueFormat: Hashable, Sendable {
 
     public static let number = ValueFormat()
     public static let percent = ValueFormat(unit: .percent)
+    public static let fraction = ValueFormat(unit: .fraction)
+
+    /// Whether periods of it add up to a total: counts and amounts do, shares and durations do not.
+    public var addsUp: Bool { unit == .number || unit == .short || unit == .money }
 
     /// A trends chart's `trendsFilter`.
     init(trends filter: JSONValue?, currency: String? = nil) {
@@ -198,6 +202,20 @@ extension InsightResult {
             guard percentStack else { return values }
             let totals = labels.indices.map { index in values.reduce(0) { $0 + $1[index] } }
             return values.map { row in row.indices.map { totals[$0] != 0 ? row[$0] / totals[$0] : 0 } }
+        }
+
+        /// Series drawn on top of each other, which add up to each period's whole.
+        public var isStacked: Bool { series.count > 1 && (style == .stackedBars || style == .areas || percentStack) }
+
+        /// The series that speaks for a chart of several side by side (`totals`); nil when they add up or there is one.
+        public var leadSeries: String? { series.count > 1 && !isStacked ? series.first?.name : nil }
+
+        /// Each period's number: stacked series add up to the period's whole; side by side, the first series speaks
+        /// for the chart.
+        public var totals: [Double] {
+            guard let first = series.first else { return [] }
+            guard isStacked else { return first.values }
+            return first.values.indices.map { index in series.reduce(0) { $0 + (index < $1.values.count ? $1.values[index] : 0) } }
         }
     }
 

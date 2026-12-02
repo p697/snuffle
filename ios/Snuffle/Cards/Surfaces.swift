@@ -86,7 +86,7 @@ struct SurfacesSheet: View {
             }
             .sheetPage()
             .navigationDestination(for: String.self) { id in
-                SurfaceEditor(surfaces: $surfaces, id: id, today: measured == nil ? nil : today[id])
+                SurfaceEditor(project: project, surfaces: $surfaces, id: id, today: measured == nil ? nil : today[id])
             }
         }
         .task(id: key) { await read() }
@@ -340,14 +340,29 @@ private struct SurfaceLabel: View {
     }
 }
 
-/// One surface: its name and picture, how its events are picked, whether an app's people show by system, and
-/// merging it into another, leaving it out of the overview or, for one added by a condition, deleting it.
+/// One surface: its name and picture, how its events are picked or the dashboard chart its card row follows,
+/// whether an app's people show by system, and merging it into another, leaving it out of the overview or, for one
+/// added by a condition, deleting it.
 private struct SurfaceEditor: View {
+    /// As saved: the chart a surface followed when the page opened stays a choice after going back to Snuffle's own.
+    let project: Project
     @Binding var surfaces: [ProjectSurface]
     let id: String
     var today: Int?
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
+
+    /// The chart the surface's card row followed (`ProjectSurface.chart`), and what it is.
+    private var linked: InsightTile? {
+        guard let chart = project.metrics.surfaces?.first(where: { $0.id == id })?.chart else { return nil }
+        return project.cardCharts.first { $0.id == chart }
+    }
+
+    /// The surface's row as last read: Snuffle's own days, and its chart's.
+    private var numbers: SurfaceNumbers? {
+        model.snapshot(project.id)?.surfaces.first { $0.id == id && $0.system.isEmpty }
+    }
 
     var body: some View {
         ScrollView {
@@ -398,24 +413,35 @@ private struct SurfaceEditor: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(String(localized: "怎么算"))
-                HStack(alignment: .top, spacing: 12) {
-                    Text(verbatim: surface.rule.summary)
-                        .font(.system(size: 13, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Palette.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let today {
-                        VStack(alignment: .trailing, spacing: 0) {
-                            Text(verbatim: Format.number(today)).font(Typeface.number(24)).foregroundStyle(Palette.ink)
-                            Text("今天").font(.system(size: 11)).foregroundStyle(Palette.ink2)
+                if let linked {
+                    method(String(localized: "自动认出"), detail: surface.rule.summary, mono: true, today: today ?? numbers?.daily.last, days: numbers?.daily, chosen: surface.chart == nil) {
+                        edit { $0.chart = nil }
+                    }
+                    .accessibilityIdentifier("surfaceAuto")
+                    method(String(localized: "照看板"), detail: "\(DashboardShelf.name(linked.dashboard.name, in: project.name)) › \(linked.name)", mono: false, today: numbers?.board?.last, days: numbers?.board, chosen: surface.chart != nil) {
+                        edit {
+                            $0.chart = linked.id
+                            $0.splitBySystem = false
                         }
                     }
+                    .accessibilityIdentifier("surfaceBoard")
+                } else {
+                    method(nil, detail: surface.rule.summary, mono: true, today: today, days: nil, chosen: false, action: nil)
+                    if project.surfaceRows.contains(where: { $0.id == id }) {
+                        Text("想照看板算：在看板图的 ⋯ 里选「放到总览」")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink2)
+                            .padding(.horizontal, 6)
+                    }
                 }
-                .padding(16)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
 
-            if surface.rule.spansSystems {
+            if surface.chart != nil {
+                Label("全端去重仍按自动规则算", systemImage: "info.circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.ink2)
+                    .padding(.horizontal, 6)
+            } else if surface.rule.spansSystems {
                 CardGroup {
                     Toggle("按系统拆开", isOn: Binding(get: { surface.splitBySystem }, set: { on in edit { $0.splitBySystem = on } }))
                         .toggleStyle(InkToggleStyle())
@@ -468,6 +494,54 @@ private struct SurfaceEditor: View {
                     .foregroundStyle(Palette.ink2)
                     .padding(.horizontal, 6)
             }
+        }
+    }
+
+    /// One way the surface's row is counted, with today's number and its last 14 days; without a title, the only way.
+    @ViewBuilder
+    private func method(_ title: String?, detail: String, mono: Bool, today: Int?, days: [Int]?, chosen: Bool, action: (() -> Void)?) -> some View {
+        let card = VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let title {
+                        HStack(spacing: 10) {
+                            Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 20))
+                                .foregroundStyle(chosen ? Palette.ink : Palette.faint)
+                            Text(verbatim: title).font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink)
+                        }
+                    }
+                    Text(verbatim: detail)
+                        .font(mono ? .system(size: 13, weight: .medium, design: .monospaced) : .system(size: 13))
+                        .foregroundStyle(title == nil ? Palette.ink : Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let today {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(verbatim: Format.number(today)).font(Typeface.number(24)).foregroundStyle(Palette.ink)
+                        Text("今天").font(.system(size: 11)).foregroundStyle(Palette.ink2)
+                    }
+                }
+            }
+            if let days, !days.isEmpty {
+                DayBars(values: days, hot: chosen)
+                    .frame(height: 30)
+                    .opacity(chosen ? 1 : 0.5)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(16)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            if chosen { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2) }
+        }
+        if let action {
+            Button(action: action) { card.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+        } else {
+            card
         }
     }
 

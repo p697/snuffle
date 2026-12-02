@@ -8,7 +8,7 @@
 <ul>
   <li>Sign-in credentials and keys for PostHog, RevenueCat, App Store Connect and Google Play, stored in the iPhone Keychain.</li>
   <li>Data such as new users, revenue, orders, reviews and crash rates. The app requests it from these platforms directly from your phone and caches it there, for the app and its Home Screen widgets to show.</li>
-  <li>The dashboards and charts you built in PostHog: the app reads the list of dashboards, each chart's query and the results PostHog has already calculated, and shows the dashboards and calculates numbers the way they do on your phone; a chart without a calculated result runs in PostHog only once you scroll to it.</li>
+  <li>The dashboards and charts you built in PostHog: the app reads the list of dashboards, each chart's query and the results PostHog has already calculated, and shows the dashboards and calculates numbers the way they do on your phone; a chart without a calculated result runs in PostHog only once you scroll to it, and a chart placed on a card runs in PostHog on every refresh.</li>
   <li>When you connect the App Store without importing a key, the app searches for apps and reads ratings and reviews from Apple's public APIs directly from your phone. All it sends is the text you search for, the app ID and the region.</li>
   <li>The app also opens the app's public store pages on the App Store and Google Play directly from your phone, to read the star rating breakdown, install count and update date. All it sends is the app ID, package name and region.</li>
   <li>When you reply to a review, the app sends your reply directly from your phone to the App Store or Google Play.</li>
@@ -20,7 +20,7 @@
 <p>The app records anonymous usage through PostHog (USA), to help us understand which features are useful and where things go wrong:</p>
 <ul>
   <li>Opening the app, switching pages, turning sample data on or off, adding or removing projects, and which kinds of platforms are connected.</li>
-  <li>What kind of number a card shows, whether its definition comes from a dashboard or is set manually, how many conditions it has, how many platforms a project is split into and how many of them are counted, how many dashboard charts are added, roughly how many charts an opened dashboard has, and how many dashboards are starred. Not included: event names, condition contents, platform names or domains, or dashboard or chart names.</li>
+  <li>What kind of number a card shows, whether its definition comes from a dashboard or is set manually, how many conditions it has, how many platforms a project is split into and how many of them are counted, how many dashboard charts are added, roughly how many charts an opened dashboard has, how many dashboards are starred, and what kind of chart is placed on a card and which of its numbers. Not included: event names, condition contents, platform names or domains, or dashboard or chart names.</li>
   <li>The results of connecting, refreshing, replying to reviews and purchasing, such as success, failure or cancellation, and the kind of failure (such as “signed out” or “network error”); whether a reply was translated.</li>
   <li>App version, OS version, device model, whether you have Pro, the number of projects and widgets, and your approximate country and city, inferred from your IP address.</li>
 </ul>

@@ -114,11 +114,8 @@ extension InsightResult.Shape {
     private func chartGlance(_ chart: InsightResult.Chart, zone: TimeZone, now: Date) -> Glance {
         let format = chart.format
         guard let first = chart.series.first, !first.values.isEmpty else { return Glance(format: format) }
-        let stacked = chart.series.count > 1 && (chart.style == .stackedBars || chart.style == .areas || chart.percentStack)
-        // Stacked parts add up to the period's whole; side by side, the first series speaks for the chart.
-        let values: [Double] = stacked
-            ? first.values.indices.map { index in chart.series.reduce(0) { $0 + (index < $1.values.count ? $1.values[index] : 0) } }
-            : first.values
+        let stacked = chart.isStacked
+        let values = chart.totals
         let parts = stacked && !chart.percentStack
             ? chart.series.map { InsightResult.NamedNumber(name: $0.name, value: $0.values.last ?? 0) }.filter { $0.value != 0 }.sorted { $0.value > $1.value }
             : []
@@ -131,10 +128,9 @@ extension InsightResult.Shape {
         let before = values.count > 1
             ? Self.period(chart.labels.dropLast().last, interval: interval, zone: zone, now: now).map { "\($0) \(format.text(values[values.count - 2]))" }
             : nil
-        let name = stacked || chart.series.count == 1 ? nil : first.name
         return Glance(
             value: chart.percentStack ? nil : format.text(values[values.count - 1]),
-            note: [name, latest, before].compactMap { $0 }.joined(separator: " · ").nilIfEmpty,
+            note: [chart.leadSeries, latest, before].compactMap { $0 }.joined(separator: " · ").nilIfEmpty,
             spark: chart.percentStack ? [] : Array(values.suffix(Self.sparkLength)),
             parts: parts,
             format: format
@@ -144,15 +140,8 @@ extension InsightResult.Shape {
     /// The period a date label stands for, said relative to today when it is today or just before: "今天", "昨天", "这周",
     /// "上个月"; otherwise the date.
     static func period(_ label: String?, interval: String, zone: TimeZone, now: Date) -> String? {
-        guard let label, let date = InsightResult.day(label) else { return label }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        // Labels are the project's own dates written as UTC; today the same way.
-        let parts = calendar.dateComponents([.year, .month, .day], from: now)
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
-        guard let today = utc.date(from: parts) else { return label }
-        let days = Int((today.timeIntervalSince(utc.startOfDay(for: date)) / 86_400).rounded())
+        guard let label, let date = InsightResult.day(label), let today = today(zone: zone, now: now), let days = daysAgo(label, zone: zone, now: now) else { return label }
+        let utc = Self.utc
         switch interval {
         case "day":
             if days == 0 { return String(localized: "今天", bundle: .module) }
@@ -169,6 +158,25 @@ extension InsightResult.Shape {
         }
         return Format.period(date, interval: interval)
     }
+
+    /// Today as the chart's labels write dates: the project's date, as UTC.
+    private static func today(zone: TimeZone, now: Date) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return utc.date(from: calendar.dateComponents([.year, .month, .day], from: now))
+    }
+
+    /// How many days before today (in `zone`) a date label is; nil for a label that is not a date.
+    static func daysAgo(_ label: String, zone: TimeZone, now: Date) -> Int? {
+        guard let date = InsightResult.day(label), let today = today(zone: zone, now: now) else { return nil }
+        return Int((today.timeIntervalSince(utc.startOfDay(for: date)) / 86_400).rounded())
+    }
+
+    private static let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }()
 
     /// Retention's first period after the start: "次日", "次周", "次月".
     static func nextPeriod(_ period: String) -> String {

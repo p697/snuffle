@@ -98,11 +98,14 @@ public struct ProjectSnapshot: Hashable, Sendable {
     public func fillingGaps(from previous: ProjectSnapshot?) -> ProjectSnapshot {
         guard let previous else { return self }
         var merged = self
-        let sameDayFailure = previous.dayStart == dayStart && !failures.isEmpty
+        let sameDay = previous.dayStart == dayStart
+        let sameDayFailure = sameDay && !failures.isEmpty
         // Numbers read under other counting or scope count something else: never carry them over.
         let sameCounting = previous.countedAs == countedAs
-        for (metric, value) in previous.values where merged.values[metric] == nil && (metric.isHourly || sameDayFailure) && (sameCounting || !metric.followsCounting) {
+        // A dashboard chart that could not be run keeps the day's last number, without failing all of PostHog.
+        for (metric, value) in previous.values where merged.values[metric] == nil && (metric.isHourly || sameDayFailure || (sameDay && metric.isChart)) && (sameCounting || !metric.followsCounting) {
             merged.values[metric] = value
+            if sameDay, metric.isChart, merged.previous[metric] == nil { merged.previous[metric] = previous.previous[metric] }
         }
         // Each surface's month is hourly like the project's.
         if sameCounting {
@@ -207,21 +210,29 @@ public struct SurfaceNumbers: Codable, Hashable, Sendable {
     public var week: Int
     /// People active over the last 30 days counting today, read hourly; nil when not read.
     public var month: Int?
+    /// The days as the surface's dashboard chart has them (`ProjectSurface.chart`), oldest first and today last; nil
+    /// for a surface counted by Snuffle alone.
+    public var board: [Int]?
 
-    public init(id: String, system: String = "", daily: [Int], week: Int, month: Int? = nil) {
+    public init(id: String, system: String = "", daily: [Int], week: Int, month: Int? = nil, board: [Int]? = nil) {
         self.id = id
         self.system = system
         self.daily = daily
         self.week = week
         self.month = month
+        self.board = board
     }
 
-    /// The number a row shows for `metric` (`CardLayout.perSurface`).
+    /// The days a row draws: its dashboard chart's when it follows one.
+    public var days: [Int] { board ?? daily }
+
+    /// The number a row shows for `metric` (`CardLayout.perSurface`). A chart only has days, so a row following one
+    /// shows its own 7 and 30 days.
     public func value(_ metric: Metric) -> Int? {
         switch metric {
         case .activeWeek: week
         case .activeMonth: month
-        default: daily.last
+        default: days.last
         }
     }
 }
