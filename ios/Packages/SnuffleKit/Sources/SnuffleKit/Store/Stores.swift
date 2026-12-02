@@ -12,6 +12,17 @@ public struct Workspace: Codable, Sendable, Equatable {
 
     public func account(_ id: UUID) -> Account? { accounts.first { $0.id == id } }
 
+    /// Keeps the surfaces a refresh found (`RefreshResult.surfaces`) for a project that had none yet, so they are
+    /// looked for once. Returns whether anything changed.
+    @discardableResult
+    public mutating func adopt(_ surfaces: [ProjectSurface]?, for projectId: UUID) -> Bool {
+        guard let surfaces, let index = projects.firstIndex(where: { $0.id == projectId }),
+              projects[index].metrics.surfaces == nil else { return false }
+        projects[index].metrics.surfaces = surfaces
+        projects[index].metrics.excludedSurfaces = nil
+        return true
+    }
+
     /// Projects that would lose a source if this account were removed.
     public func projects(using accountId: UUID) -> [Project] {
         projects.filter { $0.accountIds.contains(accountId) }
@@ -119,7 +130,8 @@ public enum MetricsInUse {
     public static let subscriptions: [Metric] = [.mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days]
 
     public static func forProject(_ project: Project, widgets: Set<Metric>) -> Set<Metric> {
-        Set(project.card.metrics + board + subscriptions + widgets).filter { $0.isAvailable(in: project) }
+        let rows = project.surfaceRows.isEmpty ? [] : [project.card.perSurface]
+        return Set(project.card.metrics + rows + board + subscriptions + widgets).filter { $0.isAvailable(in: project) }
     }
 }
 

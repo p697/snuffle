@@ -10,16 +10,16 @@ public struct RefreshResult: Sendable {
     public var deletedReviews: Set<String>
     /// The PostHog project's current time zone, so a zone changed in PostHog after connecting is picked up.
     public var posthogTimeZone: String?
-    /// The surfaces to leave out, found from the project's events when none were chosen yet; the app saves them, so
-    /// this is read once per project.
-    public var excludedSurfaces: Set<Surface>?
+    /// The project's surfaces, found from its events when it had none yet; the app saves them, so this is read once
+    /// per project.
+    public var surfaces: [ProjectSurface]?
 
-    public init(snapshot: ProjectSnapshot, reviews: [Platform: [Review]] = [:], deletedReviews: Set<String> = [], posthogTimeZone: String? = nil, excludedSurfaces: Set<Surface>? = nil) {
+    public init(snapshot: ProjectSnapshot, reviews: [Platform: [Review]] = [:], deletedReviews: Set<String> = [], posthogTimeZone: String? = nil, surfaces: [ProjectSurface]? = nil) {
         self.snapshot = snapshot
         self.reviews = reviews
         self.deletedReviews = deletedReviews
         self.posthogTimeZone = posthogTimeZone
-        self.excludedSurfaces = excludedSurfaces
+        self.surfaces = surfaces
     }
 }
 
@@ -40,8 +40,9 @@ public protocol DataProvider: Sendable {
     func measure(_ project: Project, metrics: Set<Metric>) async throws -> [Metric: Double]
     /// The project's events of the last 7 days, for choosing one to count.
     func events(for project: Project) async throws -> [EventStat]
-    /// The project's surfaces with their people in the last 30 days, for choosing which to count.
-    func surfaces(for project: Project) async throws -> [SurfaceStat]
+    /// The project's surfaces with any seen since they were found (`SurfaceDetection.updating`), or when not
+    /// `detecting` its surfaces as they are, and today's people on each, for choosing which to count.
+    func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading
     /// Orders over the last `days` days counting today, newest first: PostHog revenue events only.
     func orders(for project: Project, days: Int) async throws -> [Order]
     func overview(for project: Project) async throws -> SubscriptionOverview?

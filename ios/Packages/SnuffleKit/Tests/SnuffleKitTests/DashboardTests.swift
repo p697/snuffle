@@ -47,8 +47,10 @@ struct DashboardTests {
         #expect(counting.since == "2026-09-01")
         #expect(counting.sources == ["Total installations", "Active installations", "Daily by platform"])
 
-        let applied = counting.applied(to: MetricSettings(newUsers: .firstSeen, revenue: .none, excludedSurfaces: [.visitors]), timeZone: TimeZone(identifier: "UTC")!)
-        #expect(applied.excludedSurfaces == [], "the dashboard's conditions say who counts")
+        let applied = counting.applied(to: MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: LiveProviderTests.surfaces), timeZone: TimeZone(identifier: "UTC")!)
+        #expect(applied.surfaces?.allSatisfy { $0.counted } == true, "the dashboard's conditions say who counts")
+        let unseen = counting.applied(to: MetricSettings(newUsers: .firstSeen, revenue: .none), timeZone: TimeZone(identifier: "UTC")!)
+        #expect(unseen.surfaces == nil && unseen.excludedSurfaces == [], "and surfaces found later all count")
         #expect(applied.since == ISO8601.parse("2026-09-01T00:00:00Z"))
         #expect(applied.dashboard == ref)
     }

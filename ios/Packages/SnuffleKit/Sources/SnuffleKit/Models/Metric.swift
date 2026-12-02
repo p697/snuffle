@@ -173,8 +173,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Counted only on the surfaces the project includes (`MetricSettings.excludedSurfaces`). Event metrics, sign-up
-    /// and revenue events are what they name, wherever they were sent from.
+    /// Counted only on the surfaces the project counts (`ProjectSurface.counted`). Event metrics, sign-up and revenue
+    /// events are what they name, wherever they were sent from.
     public var isScoped: Bool {
         switch self {
         case .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews: true
@@ -297,8 +297,11 @@ public struct CardLayout: Codable, Hashable, Sendable {
     public var rows: [[Metric]]
     /// Bars of the last 14 days' active people beside the big number.
     public var trend: Bool
-    /// The share of each platform among everyone counted.
+    /// How people split: a row per surface when three or more are counted (`Project.surfaceRows`), else the share of
+    /// each platform among everyone counted.
     public var split: Bool
+    /// What each surface's row shows: people active today, over 7 days or over 30 days.
+    public var perSurface: Metric
 
     public static let maxBig = 2
     public static let maxRows = 2
@@ -307,7 +310,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
     static let version = 2
 
     /// A metric appears once: repeats are dropped, as are numbers past a row's room and rows past the last.
-    public init(big: [Metric], rows: [[Metric]] = [], trend: Bool = true, split: Bool = true) {
+    public init(big: [Metric], rows: [[Metric]] = [], trend: Bool = true, split: Bool = true, perSurface: Metric = .activeToday) {
         var seen = Set<Metric>()
         func take(_ metrics: [Metric], upTo limit: Int) -> [Metric] {
             var kept: [Metric] = []
@@ -318,7 +321,10 @@ public struct CardLayout: Codable, Hashable, Sendable {
         self.rows = Array(rows.map { take($0, upTo: Self.perRow) }.filter { !$0.isEmpty }.prefix(Self.maxRows))
         self.trend = trend
         self.split = split
+        self.perSurface = Self.perSurfaceChoices.contains(perSurface) ? perSurface : .activeToday
     }
+
+    public static let perSurfaceChoices: [Metric] = [.activeToday, .activeWeek, .activeMonth]
 
     /// The smaller numbers, row after row.
     public var small: [Metric] { rows.flatMap(\.self) }
@@ -386,7 +392,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
             return nil
         }
         if row == rows.count { rows.append([metric]) } else { rows[row].append(metric) }
-        return CardLayout(big: big, rows: rows, trend: trend, split: split)
+        return CardLayout(big: big, rows: rows, trend: trend, split: split, perSurface: perSurface)
     }
 
     /// Without the number in `slot`. The only big number stays.
@@ -401,7 +407,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
         default:
             return self
         }
-        return CardLayout(big: big, rows: rows, trend: trend, split: split)
+        return CardLayout(big: big, rows: rows, trend: trend, split: split, perSurface: perSurface)
     }
 
     private mutating func put(_ metric: Metric, at slot: CardSlot) {
@@ -420,7 +426,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
         if big.isEmpty, !rows.isEmpty { big = [rows[0].removeFirst()] }
         if big.isEmpty { big = CardLayout.standard(for: project).big }
         let people = project.posthog != nil
-        return CardLayout(big: big, rows: rows, trend: trend && people, split: split && people)
+        return CardLayout(big: big, rows: rows, trend: trend && people, split: split && people, perSurface: perSurface)
     }
 
     /// The card a project starts with. With PostHog: everyone counted, with today's, the week's and the week's new
@@ -436,7 +442,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
 
     // Stored as metric ids so a renamed case never breaks saved layouts; unknown ids are dropped. Layouts saved
     // before rows keep their one row under `small`.
-    enum CodingKeys: String, CodingKey { case big, rows, small, trend, split, v }
+    enum CodingKeys: String, CodingKey { case big, rows, small, trend, split, perSurface, v }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -446,7 +452,8 @@ public struct CardLayout: Codable, Hashable, Sendable {
             big: try container.decode([String].self, forKey: .big).compactMap(Metric.init(id:)),
             rows: rows.map { $0.compactMap(Metric.init(id:)) },
             trend: try container.decodeIfPresent(Bool.self, forKey: .trend) ?? true,
-            split: try container.decodeIfPresent(Bool.self, forKey: .split) ?? true
+            split: try container.decodeIfPresent(Bool.self, forKey: .split) ?? true,
+            perSurface: try container.decodeIfPresent(String.self, forKey: .perSurface).flatMap(Metric.init(id:)) ?? .activeToday
         )
     }
 
@@ -456,6 +463,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
         try container.encode(rows.map { $0.map(\.id) }, forKey: .rows)
         try container.encode(trend, forKey: .trend)
         try container.encode(split, forKey: .split)
+        if perSurface != .activeToday { try container.encode(perSurface.id, forKey: .perSurface) }
         try container.encode(Self.version, forKey: .v)
     }
 
