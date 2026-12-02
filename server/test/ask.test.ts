@@ -57,7 +57,7 @@ const windowCall = {
   name: "metric_window",
   arguments: {
     project: "5f2c9a1e", metric: "new_users", event: null, count: null, window: "last_7_days", from: null, to: null,
-    breakdown: "platform",
+    breakdown: "platform", platform: null,
   },
 };
 

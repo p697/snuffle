@@ -10,12 +10,13 @@ const nullable = (schema: Schema): Schema => ({
   ...(Array.isArray(schema.enum) ? { enum: [...schema.enum, null] } : {}),
 });
 
-const project: Schema = { type: "string", description: "Project id from the context." };
-const date = (what: string): Schema => ({ type: "string", description: `${what}, YYYY-MM-DD, inclusive.` });
+const project: Schema = nullable({ type: "string", description: "Project id from the context; null when only one project is in scope." });
+const date = (what: string): Schema =>
+  nullable({ type: "string", description: `${what}, YYYY-MM-DD, inclusive. Ranges are at most 92 days; to is held at today.` });
 const metric: Schema = {
   type: "string",
   enum: ["active_users", "new_users", "pageviews", "event", "revenue", "orders"],
-  description: "revenue and orders come from the PostHog event that carries revenue (the project's `counting.revenue`).",
+  description: "revenue and orders: the PostHog event that carries revenue (counting.revenue). RevenueCat revenue is the revenue function.",
 };
 const event: Schema = nullable({ type: "string", description: "PostHog event name, for metric \"event\" only." });
 const count: Schema = nullable({
@@ -23,7 +24,13 @@ const count: Schema = nullable({
   enum: ["people", "times"],
   description: "For metric \"event\": distinct people (default) or times.",
 });
-const breakdown = ["none", "platform", "app_version", "country"];
+const breakdowns = ["none", "platform", "app_version", "country"];
+const breakdownNote = "A value an event does not carry is \"(none)\".";
+const platform: Schema = nullable({
+  type: "string",
+  description: "Keep one platform as the card names it: ios, android, web, a surface id from counting.platforms, or a "
+    + "value of the project's platform property.",
+});
 
 function tool(name: string, description: string, properties: Record<string, Schema>) {
   return {
@@ -44,8 +51,8 @@ export const TOOLS = [
   ),
   tool(
     "metric_daily",
-    "A metric per day (up to 92 days), optionally one column per breakdown value (top 8 and \"other\"). "
-      + "Daily distinct people must not be added up across days: use metric_window for a period.",
+    "A metric per day, optionally one column per breakdown value (top 8 and \"(other)\"). Default: the last 14 days. "
+      + "Never add up daily distinct people: use metric_window for a period.",
     {
       project,
       metric,
@@ -53,19 +60,22 @@ export const TOOLS = [
       count,
       from: date("First day"),
       to: date("Last day"),
-      breakdown: nullable({ type: "string", enum: breakdown }),
+      breakdown: nullable({ type: "string", enum: breakdowns, description: breakdownNote }),
+      platform,
     },
   ),
   tool(
     "metric_window",
-    "Distinct people (or totals) over a whole window and over the window of the same length just before it, in "
-      + "total and per breakdown value (top 15). The way to compare periods and find where a change sits.",
+    "Distinct people (or totals) over a window and the one before it, in total and per breakdown value (top 15). "
+      + "today compares with yesterday up to the same time, this_month with the same days of last month, last_month "
+      + "with the month before, the others with as many days just before. The way to compare periods and find where "
+      + "a change sits.",
     {
       project,
       metric,
       event,
       count,
-      window: {
+      window: nullable({
         type: "string",
         enum: [
           "today",
@@ -78,45 +88,58 @@ export const TOOLS = [
           "last_month",
           "custom",
         ],
-      },
-      from: nullable(date("For window \"custom\": first day")),
-      to: nullable(date("For window \"custom\": last day")),
+        description: "Default last_7_days, or custom when from and to are given.",
+      }),
+      from: date("For window \"custom\": first day"),
+      to: date("For window \"custom\": last day"),
       breakdown: nullable({
         type: "string",
-        enum: [...breakdown, "product"],
-        description: "product: for revenue and orders only.",
+        enum: [...breakdowns, "product"],
+        description: `product: for revenue and orders only. ${breakdownNote}`,
       }),
+      platform,
     },
   ),
   tool(
     "retention",
-    "Weekly cohorts of new people and how many came back in each later week; unfinished weeks are marked.",
+    "Weekly cohorts of new people and how many came back in each later week; the current week is partial.",
     { project, weeks: nullable({ type: "integer", description: "4–12, default 8." }) },
   ),
-  tool("funnel", "People reaching each step in order, per week or overall, with conversion.", {
-    project,
-    steps: { type: "array", items: { type: "string" }, description: "2–4 PostHog event names, in order." },
-    from: date("First day"),
-    to: date("Last day"),
-    windowDays: nullable({ type: "integer", description: "Days allowed from the first step to the last: 1–30, default 7." }),
-    by: nullable({ type: "string", enum: ["week", "none"] }),
-  }),
-  tool("traffic_sources", "Web visitors by source (up to 15 rows). PostHog web events only.", {
-    project,
-    from: date("First day"),
-    to: date("Last day"),
-    breakdown: { type: "string", enum: ["referring_domain", "utm_source", "country"] },
-  }),
+  tool(
+    "funnel",
+    "People who did the first step in the range and how many then did each later step in order, per week of the "
+      + "first step or overall, with conversion. Default: the last 28 days.",
+    {
+      project,
+      steps: { type: "array", items: { type: "string" }, description: "2–4 PostHog event names, in order." },
+      from: date("First day"),
+      to: date("Last day"),
+      windowDays: nullable({ type: "integer", description: "Days allowed from the first step to the last: 1–30, default 7." }),
+      by: nullable({ type: "string", enum: ["week", "none"] }),
+    },
+  ),
+  tool(
+    "traffic_sources",
+    "Web visitors and sessions by the source of each session's first page view (up to 15 rows). PostHog web page "
+      + "views only. Default: the last 7 days.",
+    {
+      project,
+      from: date("First day"),
+      to: date("Last day"),
+      breakdown: { type: "string", enum: ["referring_domain", "utm_source", "country"] },
+    },
+  ),
   tool(
     "revenue",
-    "RevenueCat, in USD: the overview (MRR, active subscriptions, trials, 28-day revenue) and per UTC day revenue, "
-      + "transactions, new customers, active subscriptions, MRR and refunds where the API has them.",
+    "RevenueCat, in USD: the overview (MRR, active subscriptions and trials now; 28-day revenue, new customers and "
+      + "active users) and per UTC day revenue, transactions, new customers, active subscriptions, MRR and refunds. "
+      + "Default: the last 28 UTC days.",
     { project, from: date("First UTC day"), to: date("Last UTC day") },
   ),
   tool(
     "reviews",
-    "Ratings per store, and the reviews the phone holds: store, stars, date, version (Google Play), territory, "
-      + "title, text, whether answered.",
+    "Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, "
+      + "text, whether answered.",
     {
       project,
       store: nullable({ type: "string", enum: ["all", "app_store", "google_play"], description: "Default all." }),
@@ -137,7 +160,7 @@ const card: Schema = {
     format: {
       type: "string",
       enum: ["count", "money", "percent", "rating", "number"],
-      description: "percent: 12.5 means 12.5%.",
+      description: "count: people, users or events. percent: 12.5 means 12.5%.",
     },
     currency: { type: ["string", "null"], description: "ISO code, only when the data states one." },
     previous: { type: ["number", "null"] },
