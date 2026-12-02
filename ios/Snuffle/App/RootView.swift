@@ -103,6 +103,8 @@ struct RootView: View {
 
     private func page(_ value: Tab, @ViewBuilder content: () -> some View) -> some View {
         content()
+            .environment(\.pageTab, value)
+            .environment(\.pageShown, tab == value)
             .opacity(tab == value ? 1 : 0)
             .allowsHitTesting(tab == value)
             .accessibilityHidden(tab != value)
@@ -131,7 +133,7 @@ private struct TabBar: View {
                 .ignoresSafeArea(edges: .bottom)
         }
         .overlay(alignment: .top) {
-            RefreshButton()
+            RefreshButton(tab: tab)
                 .offset(y: -34)
         }
         // Room above the bar for the cat's head when it peeks out, so it never covers a card.
@@ -220,6 +222,9 @@ enum PaywallReason: String, Identifiable {
 extension EnvironmentValues {
     /// Height of the floating tab bar, including the room above it for the cat. Zero outside the tabs.
     @Entry var tabBarClearance: CGFloat = 0
+    /// The tab a page is on, and whether that tab is in front (hidden tabs stay alive).
+    @Entry var pageTab: Tab?
+    @Entry var pageShown = true
 }
 
 extension View {

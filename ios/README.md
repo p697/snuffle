@@ -9,7 +9,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   Keychain storage, the demo world and the refresh logic. Builds for macOS too, so its tests run with `swift test`.
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
-  into the refresh's count while it runs); `Design/` holds the odometer, the cat and the refresh button;
+  into the refresh's count while it runs). The button and every pull to refresh mean the same: read every project,
+  revealed one by one on whichever page is open (`refreshLift`), with a project page's own project first; a pull
+  there lets go once that project has landed. `Design/` holds the odometer, the cat and the refresh button;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
   numbers follow its counting (`MetricSettings`): read from its own PostHog dashboard when it has one (automatically
   when the project is added, `DashboardReading`), or Snuffle's own — any event, people, and the `Surface`s it
@@ -32,7 +34,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   `StoreListing` holds what a store shows besides reviews (rating, how the stars split, the rating per region,
   version, Play installs and vitals, the App Store review state with a key). Both stores rate per region and the
   tab can show one region (`RegionsSheet`). The App Store is looked up in all of its ~180 storefronts once a day and in
-  the ones with ratings hourly, which also become `AppStoreLink.countries`; a storefront's product page (its star
+  the ones with ratings hourly, which also become `AppStoreLink.countries`; without a key its reviews come from
+  Apple's public feed, hourly too; a storefront's product page (its star
   split) is read again only once its count moved. Google Play's public page gives each country only its own
   average, and only once enough of its people rated, plus the whole store's count: a few likely countries
   (`GooglePlayRegions`) are read every three days and the ones with a rating every six hours. No Play API gives

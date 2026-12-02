@@ -8,6 +8,8 @@ struct RefreshButton: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
     var size: CGFloat = 92
+    /// The tab in front: a project page open on it is read first.
+    var tab: Tab = .today
     @State private var pressed = false
     @State private var spinStart = Date()
 
@@ -59,14 +61,18 @@ struct RefreshButton: View {
                 model.pressBegan()
             } else {
                 model.pressEnded()
-                Task { await model.refreshAll() }
+                refresh()
             }
         }
         .accessibilityElement()
         .accessibilityLabel(model.isRefreshing ? "正在刷新" : "刷新全部项目")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("refreshButton")
-        .accessibilityAction { Task { await model.refreshAll() } }
+        .accessibilityAction { refresh() }
+    }
+
+    private func refresh() {
+        Task { await model.refreshAll(first: model.openProjects[tab]) }
     }
 
     /// While refreshing the arrow shrinks to a short arc and grows back with each project read.

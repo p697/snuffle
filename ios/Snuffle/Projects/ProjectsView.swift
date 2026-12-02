@@ -85,6 +85,7 @@ struct ProjectsView: View {
                     if index > 0 { RowDivider() }
                     NavigationLink(value: Route.project(project.id)) {
                         ProjectRow(project: project)
+                            .refreshLift(model.stage(project.id), cornerRadius: 16, bleed: 10)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("projectRow-\(project.name)")
@@ -188,8 +189,8 @@ private struct ProjectRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(project.name).font(.system(size: 17, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
                 Text(detail)
-                    .font(.system(size: 13, weight: needsSignIn ? .semibold : .regular))
-                    .foregroundStyle(needsSignIn ? Palette.warn : Palette.ink2)
+                    .font(.system(size: 13, weight: loading ? .bold : needsSignIn ? .semibold : .regular))
+                    .foregroundStyle(loading ? Palette.ink : needsSignIn ? Palette.warn : Palette.ink2)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -211,7 +212,10 @@ private struct ProjectRow: View {
     private var needsSignIn: Bool { failure?.kind?.needsSignIn == true }
 
     /// Plain grey sources, or the source that failed; coloured only when it needs signing in to again.
+    private var loading: Bool { model.stage(project.id) == .loading }
+
     private var detail: String {
+        if loading { return String(localized: "正在刷新…") }
         if let failure {
             let name = failure.platform.displayName
             return needsSignIn ? String(localized: "\(name) 要重新登录") : String(localized: "\(name) 没连上")
