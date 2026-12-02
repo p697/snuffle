@@ -122,7 +122,7 @@ struct AskAnswerTests {
         #expect(list[2].kind == .reviews && list[2].highlight == Format.number(1))
         #expect(list[3].kind == .compare)
         // Asked about every project, a question names its project.
-        #expect(list[0].question(in: [one, two], scoped: false).hasPrefix("One "))
+        #expect(list[0].question(in: [one, two], scoped: false).hasPrefix("One"))
         #expect(list[0].question(in: [one, two], scoped: true) == list[0].text)
     }
 

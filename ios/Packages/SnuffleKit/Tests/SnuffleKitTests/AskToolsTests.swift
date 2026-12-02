@@ -265,6 +265,9 @@ struct AskToolsTests {
         #expect(AskJSON.obj(["text": .string(String(repeating: "x", count: 30_000))]).fitted() == AskJSON.tooLarge)
     }
 
+    /// Text as the tests' language shows it (the source is Chinese; any other language reads its translation).
+    static func local(_ text: String.LocalizationValue) -> String { String(localized: text, bundle: .module) }
+
     // MARK: Running
 
     static func run(_ call: AskToolCall, _ projects: [Project], outcome: AskOutcome = AskOutcome(json: .obj(["ok": true]))) async -> AskToolResult {
@@ -278,11 +281,11 @@ struct AskToolsTests {
 
         let found = await Self.run(Self.call("events", #"{"project":" 00000001 "}"#), [ferry, atlas])
         #expect(found.output == #"{"ok":true}"# && found.projectId == ferry.id)
-        #expect(found.title == "Pocket Ferry · 近 7 天的事件", "named when several projects are in scope")
+        #expect(found.title == "Pocket Ferry · " + Self.local("近 \(7) 天的事件"), "named when several projects are in scope")
         #expect(found.source == .posthog)
 
         let only = await Self.run(Self.call("events"), [ferry])
-        #expect(only.projectId == ferry.id && only.title == "近 7 天的事件", "the only project in scope")
+        #expect(only.projectId == ferry.id && only.title == Self.local("近 \(7) 天的事件"), "the only project in scope")
 
         let unknown = await Self.run(Self.call("events", #"{"project":"deadbeef"}"#), [ferry, atlas])
         #expect(unknown.output == #"{"error":"invalid","detail":"Unknown project \"deadbeef\".","projects":["00000001","00000002"]}"#)
@@ -298,6 +301,7 @@ struct AskToolsTests {
     @Test func saysWhatIsNotConnected() async throws {
         let bare = Self.project(posthog: false)
         let demo = AskDemo(world: Self.world)
+        let platforms: [String: Platform] = ["posthog": .posthog, "revenuecat": .revenueCat, "app_store": .appStore, "google_play": .googlePlay]
         for (call, source) in [
             (Self.call("metric_daily", #"{"metric":"active_users"}"#), "posthog"), (Self.call("events"), "posthog"),
             (Self.call("retention"), "posthog"), (Self.call("funnel", #"{"steps":["a","b"]}"#), "posthog"),
@@ -308,7 +312,7 @@ struct AskToolsTests {
             let object = try Self.object(result.output)
             #expect(object["error"] as? String == "not_available", "\(call.name)")
             #expect(object["source"] as? String == source, "\(call.name)")
-            #expect(result.detail?.hasPrefix("没有连接") == true)
+            #expect(result.detail == platforms[source].map { Self.local("没有连接 \($0.displayName)") })
         }
         // Revenue counted by RevenueCat is not a PostHog metric: the model is sent to the revenue tool.
         let counted = Self.project(revenueCat: true, metrics: MetricSettings(newUsers: .firstSeen, revenue: .revenueCat))
@@ -322,10 +326,10 @@ struct AskToolsTests {
         let signIn = AskRun.failed(.posthog, SourceError.unauthorized(.posthog), query: "SELECT 1")
         #expect(signIn.json["error"] == "sign_in" && signIn.json["source"] == "posthog")
         #expect(signIn.failure?.kind?.needsSignIn == true && signIn.query == "SELECT 1")
-        #expect(signIn.detail == "PostHog 要重新登录")
+        #expect(signIn.detail == Self.local("\(Platform.posthog.displayName) 要重新登录"))
         let failed = AskRun.failed(.revenueCat, SourceError.http(.revenueCat, 503, "down"))
         #expect(failed.json["error"] == "failed" && failed.failure?.kind?.needsSignIn != true)
-        #expect(failed.detail == "RevenueCat 没读到")
+        #expect(failed.detail == Self.local("\(Platform.revenueCat.displayName) 没读到"))
     }
 
     // MARK: Titles
@@ -333,19 +337,22 @@ struct AskToolsTests {
     @Test func titlesEachStepInTheMetricsOwnWords() {
         let ferry = Self.project(appStore: true)
         func title(_ name: String, _ json: String = "{}") -> String { Self.call(name, json).title(in: [ferry]) }
-        #expect(title("metric_window", #"{"metric":"new_users","window":"last_7_days"}"#) == "7 日新增，对比上 7 天")
-        #expect(title("metric_window", #"{"metric":"active_users","window":"today"}"#) == "今日活跃，对比昨天此时")
-        #expect(title("metric_window", #"{"metric":"active_users","window":"this_month"}"#) == "本月活跃，对比上月同期")
-        #expect(title("metric_window", #"{"metric":"new_users","from":"2026-11-01","to":"2026-11-10"}"#) == "11/1–11/10 新增，对比上 10 天")
-        #expect(title("metric_window", #"{"metric":"new_users","breakdown":"platform"}"#) == "7 日新增，按平台拆")
-        #expect(title("metric_daily", #"{"metric":"new_users","breakdown":"app_version","platform":"android"}"#) == "Android 每天新增，按版本拆")
-        #expect(title("metric_daily", #"{"metric":"event","event":"purchase","count":"times"}"#) == "每天purchase 次数")
-        #expect(title("retention") == "近 8 周的留存")
-        #expect(title("funnel", #"{"steps":["paywall_viewed","purchase"]}"#) == "paywall_viewed 到 purchase 的转化")
-        #expect(title("traffic_sources", #"{"breakdown":"utm_source"}"#) == "访客的 UTM 来源")
-        #expect(title("revenue") == "RevenueCat 收入和订阅")
-        #expect(title("reviews", #"{"stars":[1,2],"days":7}"#) == "近 7 天的差评")
-        #expect(title("reviews", #"{"stars":[5]}"#) == "近 30 天的好评")
+        let local = Self.local
+        let new = local("新增"), active = local("活跃")
+        let week = local("\(7) 日\(new)")
+        #expect(title("metric_window", #"{"metric":"new_users","window":"last_7_days"}"#) == local("\(week)，对比上 \(7) 天"))
+        #expect(title("metric_window", #"{"metric":"active_users","window":"today"}"#) == local("\(local("今日\(active)"))，对比昨天此时"))
+        #expect(title("metric_window", #"{"metric":"active_users","window":"this_month"}"#) == local("\(local("本月\(active)"))，对比上月同期"))
+        #expect(title("metric_window", #"{"metric":"new_users","from":"2026-11-01","to":"2026-11-10"}"#) == local("\(local("\(AskRequest.day(AskDay("2026-11-01")!))–\(AskRequest.day(AskDay("2026-11-10")!)) \(new)"))，对比上 \(10) 天"))
+        #expect(title("metric_window", #"{"metric":"new_users","breakdown":"platform"}"#) == local("\(week)，按平台拆"))
+        #expect(title("metric_daily", #"{"metric":"new_users","breakdown":"app_version","platform":"android"}"#) == local("\(local("\("Android") \(local("每天\(new)"))"))，按版本拆"))
+        #expect(title("metric_daily", #"{"metric":"event","event":"purchase","count":"times"}"#) == local("每天\(local("\("purchase") 次数"))"))
+        #expect(title("retention") == local("近 \(8) 周的留存"))
+        #expect(title("funnel", #"{"steps":["paywall_viewed","purchase"]}"#) == local("\("paywall_viewed") 到 \("purchase") 的转化"))
+        #expect(title("traffic_sources", #"{"breakdown":"utm_source"}"#) == local("访客的 UTM 来源"))
+        #expect(title("revenue") == local("RevenueCat 收入和订阅"))
+        #expect(title("reviews", #"{"stars":[1,2],"days":7}"#) == local("近 \(7) 天的差评"))
+        #expect(title("reviews", #"{"stars":[5]}"#) == local("近 \(30) 天的好评"))
         #expect(Self.call("reviews").source(in: [ferry]) == .appStore, "the only store connected")
         #expect(Self.call("revenue").source(in: [ferry]) == .revenueCat)
     }
@@ -371,7 +378,7 @@ struct AskToolsTests {
         #expect(held["inDays"] as? Int == 2 && held["matching"] as? Int == 1 && held["byStars"] as? [Int] == [1, 0, 0, 0, 1])
         let ratings = try #require(object["ratings"] as? [[String: Any]])
         #expect(ratings.count == 2 && ratings[0]["rating"] as? Double == 4.31 && ratings[1]["read"] as? Bool == false)
-        #expect(outcome.detail == "1 条评论")
+        #expect(outcome.detail == Self.local("\(1) 条评论"))
 
         let all = AskReviews.run(project: ferry, store: .googlePlay, stars: [], days: 365, limit: 20, cache: cache, now: Self.now)
         let kept = try #require(try Self.object(all.json.text)["reviews"] as? [[String: Any]])

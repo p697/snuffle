@@ -239,23 +239,27 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             values[metric] = values[metric].map { ($0 * scale).rounded() }
             previous[metric] = previous[metric].map { ($0 * scale).rounded() }
         }
-        // Counted another way than the demo project does (the counting page previews each choice).
+        // Counted another way than the demo project does (the counting page previews each choice). Yesterday is counted
+        // the same way, so the comparison stays the demo's own.
+        var counted = 1.0
         if project.metrics.newUsers != DemoWorld.projects.first(where: { $0.id == project.id })?.metrics.newUsers {
             switch project.metrics.newUsers {
-            case .firstSeen: values[.newUsers] = (Double(book.newUsers) * 2.4).rounded()
+            case .firstSeen: counted = 2.4
+            case .event(let name) where name == MetricSettings.signupEvent: counted = 0.45
             case .event(let name):
                 let share = DemoWorld.events[project.id]?.first { $0.name == name }?.peopleShare ?? 1
-                values[.newUsers] = name == MetricSettings.signupEvent ? (Double(book.newUsers) * 0.45).rounded() : (Double(book.events[name] ?? 0) * share).rounded()
+                counted = Double(book.events[name] ?? 0) * share / Double(max(1, book.newUsers))
             }
         }
-        if project.metrics.newUsers == .firstSeen { values[.newUsers] = values[.newUsers].map { ($0 * scale).rounded() } }
+        if project.metrics.newUsers == .firstSeen { counted *= scale }
+        values[.newUsers] = (Double(book.newUsers) * counted).rounded()
+        previous[.newUsers] = (Double(book.newUsersYesterday) * counted).rounded()
         for event in DemoWorld.events[project.id] ?? [] {
             let times = Double(book.events[event.name] ?? Int(event.perDay * fraction))
             values[.event(event.name, people: false)] = times
             values[.event(event.name, people: true)] = (times * event.peopleShare).rounded()
             if event.name == "$pageview" || event.name == "$screen" { values[.pageviews] = (times * scale).rounded() }
         }
-        if project.metrics.newUsers == .firstSeen { previous[.newUsers] = previous[.newUsers].map { ($0 * 2.4 * scale).rounded() } }
         let total = values[.totalUsers] ?? 0
         let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
         let recent = board(for: project.id, days: PostHogQueries.recentDays, total: nil).days

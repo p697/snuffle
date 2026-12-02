@@ -2941,7 +2941,7 @@
       }
     },
     "%lld 个" : {
-      "comment" : "How many projects or signed-in accounts, on a 设置 row.",
+      "comment" : "How many projects or signed-in accounts, on a Settings row.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -50625,103 +50625,103 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "الجدد"
+            "value" : "مستخدمون جدد"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neu"
+            "value" : "Neue Nutzer"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "New"
+            "value" : "New users"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nuevos"
+            "value" : "Usuarios nuevos"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nuevos"
+            "value" : "Usuarios nuevos"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nouveaux"
+            "value" : "Nouveaux utilisateurs"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "नए"
+            "value" : "नए यूज़र"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nuovi"
+            "value" : "Nuovi utenti"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新規"
+            "value" : "新規ユーザー"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "신규"
+            "value" : "신규 사용자"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Novos"
+            "value" : "Novos usuários"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Novos"
+            "value" : "Novos utilizadores"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Новые"
+            "value" : "Новые пользователи"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ใหม่"
+            "value" : "ผู้ใช้ใหม่"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yeni"
+            "value" : "Yeni kullanıcılar"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Нові"
+            "value" : "Нові користувачі"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mới"
+            "value" : "Người dùng mới"
           }
         },
         "zh-Hant" : {

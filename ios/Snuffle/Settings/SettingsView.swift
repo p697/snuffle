@@ -147,13 +147,13 @@ struct SettingsView: View {
     private var places: some View {
         CardGroup {
             NavigationLink(value: SettingsRoute.projects) {
-                placeRow(String(localized: "项目"), symbol: "square.grid.2x2", value: String(localized: "\(model.projects.count) 个", comment: "How many projects or signed-in accounts, on a 设置 row."))
+                placeRow(String(localized: "项目"), symbol: "square.grid.2x2", value: String(localized: "\(model.projects.count) 个", comment: "How many projects or signed-in accounts, on a Settings row."))
             }
             .accessibilityIdentifier("settingsProjects")
             if !model.settings.demoMode, !model.workspace.accounts.isEmpty {
                 RowDivider()
                 NavigationLink(value: SettingsRoute.accounts) {
-                    placeRow(String(localized: "已登录的账号"), symbol: "key", value: String(localized: "\(model.workspace.accounts.count) 个", comment: "How many projects or signed-in accounts, on a 设置 row."), warning: signInWarning)
+                    placeRow(String(localized: "已登录的账号"), symbol: "key", value: String(localized: "\(model.workspace.accounts.count) 个", comment: "How many projects or signed-in accounts, on a Settings row."), warning: signInWarning)
                 }
                 .accessibilityIdentifier("accounts")
             }

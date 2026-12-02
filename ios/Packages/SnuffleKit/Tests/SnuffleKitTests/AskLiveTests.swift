@@ -17,7 +17,9 @@ extension LiveProviderTests {
         #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_window"], "one query")
         let object = try AskToolsTests.object(window.output)
         #expect((object["total"] as? [String: Any])?["current"] as? Int == 58 && (object["total"] as? [String: Any])?["changePercent"] as? Double == -38.3)
-        #expect(window.detail == "58，上 7 天 94" && window.title == "7 日新增，对比上 7 天" && window.source == .posthog)
+        let local = AskToolsTests.local
+        #expect(window.detail == local("\(Format.number(58))，上 \(7) 天 \(Format.number(94))"))
+        #expect(window.title == local("\(local("\(7) 日\(local("新增"))"))，对比上 \(7) 天") && window.source == .posthog)
         #expect(window.query?.contains("event = 'user_signed_up'") == true && window.projectId == ferry.id)
 
         // A day per row, each day's total (empty value) and its platforms, the rest folded into one.
@@ -103,6 +105,6 @@ extension LiveProviderTests {
         let result = await provider(store: store).ask(AskToolsTests.call("reviews"), projects: [withStore], cache: RefreshCache(reviews: [withStore.id: [review]]))
         #expect(StubProtocol.seen.isEmpty)
         #expect(result.output.contains("Crashes") && !result.output.contains("Jane"))
-        #expect(result.source == .appStore && result.title == "近 30 天的评论")
+        #expect(result.source == .appStore && result.title == AskToolsTests.local("近 \(30) 天的评论"))
     }
 }
