@@ -147,7 +147,7 @@ the projects in scope (one, or all when the person asks about every project):
 }
 ```
 
-Project ids are the first 8 hex characters of the project's UUID.
+Project ids are the last 8 hex characters of the project's UUID, lowercase.
 
 ## Tools
 

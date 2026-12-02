@@ -12,8 +12,8 @@ struct AskOutcome: Sendable {
 /// The steps every tool call goes through, live or demo: check the arguments, find the project, run, and turn the
 /// outcome or the reason it could not run into the JSON the model reads.
 enum AskRun {
-    /// How a project is named to the model: the first 8 hex characters of its id, lowercase.
-    static func id(of project: Project) -> String { String(project.id.uuidString.prefix(8)).lowercased() }
+    /// How a project is named to the model (`AskContext.id`).
+    static func id(of project: Project) -> String { AskContext.id(project) }
 
     /// The project an argument names; with none given, the only project in scope. An id two projects share names
     /// neither: answering for the wrong one would be worse than not answering.

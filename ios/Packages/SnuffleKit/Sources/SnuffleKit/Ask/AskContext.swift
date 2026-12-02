@@ -4,14 +4,17 @@ import Foundation
 /// what it is connected to and the numbers of its last refresh, so the model answers easy questions without a tool.
 /// Aggregates only, like the tools.
 public enum AskContext {
-    /// A project's id in questions and tool arguments: the first 8 hex characters of its UUID.
+    /// A project's id in questions and tool arguments: the last 8 hex characters of its UUID (the demo's projects
+    /// share their first ones).
     public static func id(_ project: Project) -> String {
-        String(project.id.uuidString.prefix(8)).lowercased()
+        String(project.id.uuidString.suffix(8)).lowercased()
     }
 
+    /// The project `id` names; an id two projects share names neither.
     public static func project(_ id: String, in projects: [Project]) -> Project? {
         let wanted = id.trimmingCharacters(in: .whitespaces).lowercased()
-        return projects.first { Self.id($0) == wanted }
+        let matching = projects.filter { Self.id($0) == wanted }
+        return matching.count == 1 ? matching[0] : nil
     }
 
     /// The context JSON for `projects`, from what `cache` holds.

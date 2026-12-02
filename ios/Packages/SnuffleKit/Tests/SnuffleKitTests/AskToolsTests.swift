@@ -274,9 +274,9 @@ struct AskToolsTests {
     @Test func findsTheProjectByItsShortId() async throws {
         let ferry = Self.project()
         let atlas = Self.project(name: "Quiet Atlas", id: UUID(uuidString: "0A7B3C11-0000-4000-8000-000000000002")!)
-        #expect(AskRun.id(of: ferry) == "5f2c9a1e")
+        #expect(AskRun.id(of: ferry) == "00000001")
 
-        let found = await Self.run(Self.call("events", #"{"project":" 5F2C9A1E "}"#), [ferry, atlas])
+        let found = await Self.run(Self.call("events", #"{"project":" 00000001 "}"#), [ferry, atlas])
         #expect(found.output == #"{"ok":true}"# && found.projectId == ferry.id)
         #expect(found.title == "Pocket Ferry · 近 7 天的事件", "named when several projects are in scope")
         #expect(found.source == .posthog)
@@ -285,7 +285,7 @@ struct AskToolsTests {
         #expect(only.projectId == ferry.id && only.title == "近 7 天的事件", "the only project in scope")
 
         let unknown = await Self.run(Self.call("events", #"{"project":"deadbeef"}"#), [ferry, atlas])
-        #expect(unknown.output == #"{"error":"invalid","detail":"Unknown project \"deadbeef\".","projects":["5f2c9a1e","0a7b3c11"]}"#)
+        #expect(unknown.output == #"{"error":"invalid","detail":"Unknown project \"deadbeef\".","projects":["00000001","00000002"]}"#)
         #expect(unknown.projectId == nil)
         let unnamed = await Self.run(Self.call("events"), [ferry, atlas])
         #expect(try Self.object(unnamed.output)["detail"] as? String == "Say which project.")
@@ -392,7 +392,7 @@ struct AskToolsTests {
     }
 
     @Test(arguments: [
-        ("events", #"{"project":"6b2b6e8a"}"#),
+        ("events", #"{"project":"6b5d1a01"}"#),
         ("metric_daily", #"{"metric":"new_users","breakdown":"platform"}"#),
         ("metric_daily", #"{"metric":"active_users","breakdown":"country","from":"2026-08-21","to":"2026-11-20"}"#),
         ("metric_daily", #"{"metric":"event","event":"note_created","count":"times","platform":"ios"}"#),
