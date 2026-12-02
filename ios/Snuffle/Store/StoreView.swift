@@ -78,8 +78,11 @@ struct StoreView: View {
             .clearsTabBar()
             .background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
-            .refreshable { await model.refreshAll() }
-            .task { await model.loadMissingListings() }
+            .refreshable {
+                await model.refreshAll()
+                await model.listingsLanded()
+            }
+            .onAppear { model.loadMissingListings() }
             .onChange(of: storeProjects.map(\.id)) { _, ids in
                 if let picked, !ids.contains(picked) { pick(nil) }
             }
