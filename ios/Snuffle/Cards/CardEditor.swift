@@ -1,7 +1,7 @@
 import SnuffleKit
 import SwiftUI
 
-/// "调整卡片": the card itself, where tapping any number picks another from the library and holding one drags it onto
+/// "调整卡片内容": the card itself, where tapping any number picks another from the library and holding one drags it onto
 /// another number or an empty place.
 struct CardEditor: View {
     @Environment(AppModel.self) private var model
