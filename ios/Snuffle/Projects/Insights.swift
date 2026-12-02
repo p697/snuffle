@@ -54,7 +54,7 @@ struct InsightCard: View {
 
     /// The chart as the days of a surface row on the card, when it is a count by day and the card has such rows.
     private var days: [Int]? {
-        guard !project.surfaceRows.isEmpty else { return nil }
+        guard !project.surfaceRows(in: model.snapshot(project.id)).isEmpty else { return nil }
         return shape?.surfaceDays(zone: project.zone)
     }
 

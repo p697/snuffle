@@ -427,7 +427,7 @@ private struct SurfaceEditor: View {
                     .accessibilityIdentifier("surfaceBoard")
                 } else {
                     method(nil, detail: surface.rule.summary, mono: true, today: today, days: nil, chosen: false, action: nil)
-                    if project.surfaceRows.contains(where: { $0.id == id }) {
+                    if project.surfaceRows(in: model.snapshot(project.id)).contains(where: { $0.id == id }) {
                         Text("想照看板算：在看板图的 ⋯ 里选「放到总览」")
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.ink2)

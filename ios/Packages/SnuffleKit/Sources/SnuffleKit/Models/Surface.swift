@@ -476,12 +476,24 @@ public enum SurfaceDetection {
 }
 
 extension Project {
-    /// The counted surfaces the card gives a row each: three or more, on a card that shows how its people split.
-    /// Fewer show as the split bar under the total.
+    /// The counted surfaces whose people are read one by one for the card: three or more, on a card that shows how its
+    /// people split. The card shows those somebody used (`surfaceRows(in:)`).
     public var surfaceRows: [ProjectSurface] {
-        guard posthog != nil, card.split, let counted = metrics.surfaces?.counted, counted.count >= 3 else { return [] }
+        guard posthog != nil, card.split, let counted = metrics.surfaces?.counted, counted.count >= Self.minSurfaceRows else { return [] }
         return counted
     }
+
+    /// The surfaces the card gives a row each: those of `surfaceRows` somebody used in the last 14 days, three or more
+    /// of them. A surface the counting never reaches (a website under a dashboard that counts an app event) or a
+    /// catch-all nothing fell into has no row; fewer show as the split bar under the total.
+    public func surfaceRows(in snapshot: ProjectSnapshot?) -> [ProjectSurface] {
+        let used = surfaceRows.filter { surface in
+            snapshot?.surfaces.contains { $0.id == surface.id && $0.system.isEmpty && $0.isUsed } ?? false
+        }
+        return used.count >= Self.minSurfaceRows ? used : []
+    }
+
+    static let minSurfaceRows = 3
 }
 
 /// The fixed sources of earlier builds, kept only to carry a person's choices (`MetricSettings.excludedSurfaces`)
