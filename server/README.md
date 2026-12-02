@@ -123,8 +123,8 @@ Before the first deploy, once:
 
 `preview.snuffle.ai` is the same Worker deployed as `snuffle-preview`, with its own D1 `snuffle-preview` and its own
 secrets, for trying a branch on a phone before it is merged. Running the Deploy workflow by hand on a branch other
-than main deploys that branch there (`pnpm run deploy:preview`); `scripts/ios-build.sh preview` then uploads the
-branch's app to TestFlight pointed at it. Nothing reaches snuffle.ai or its D1. Its one-time setup mirrors the
+than main deploys that branch there (`pnpm run deploy:preview`); `scripts/ios-build.sh device --preview` (or
+`testflight --preview`) then builds the branch's app pointed at it. Nothing reaches snuffle.ai or its D1. Its one-time setup mirrors the
 above: the D1 id is the GitHub secret `SNUFFLE_PREVIEW_D1_DATABASE_ID`, and both secrets are set with
 `npx wrangler secret put <NAME> --env preview`. Its usage, packs and test packs are its own; test packs stay on.
 

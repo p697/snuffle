@@ -174,7 +174,8 @@ App Store Connect with the same ids as `Products.storekit`. Build from the lates
 ```
 scripts/ios-build.sh device       # Release build on the iPhone connected by cable
 scripts/ios-build.sh testflight   # archive and upload; the build number is the commit count of main
-scripts/ios-build.sh preview      # from a branch's worktree: upload it asking preview.snuffle.ai, build "273.40"
+scripts/ios-build.sh device --preview      # from a branch's worktree: that branch, asking preview.snuffle.ai
+scripts/ios-build.sh testflight --preview  # the same, uploaded as build "273.40"
 ```
 
 A preview build's number is main's commit count, a dot, and the branch's own commits, so it sorts above every main
