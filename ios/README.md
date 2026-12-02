@@ -68,8 +68,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   `ReviewLanguage` (SnuffleKit) tells the language from the words, or from what Google Play says when they are too
   few. iOS translates on the phone when both languages are already downloaded (iOS 26+); everything else goes to
   Google Translate's free endpoint (`GoogleTranslate`), a few requests at a time, so nothing waits for a download.
-  Where Google is out of reach, the card offers the system's translation sheet and Google is left alone for ten
-  minutes. A reply can go out translated into the reviewer's language the same way.
+  A dropped request is tried again at once. When Google still fails, the card shows 翻译 and Google is left alone
+  for 30 seconds, then longer each time it keeps failing (up to ten minutes); the missed reviews try again quietly
+  when the pause ends, when the app comes back to the screen, or when any request gets through. Tapping 翻译 asks
+  Google once more and falls back to the system's translation sheet (straight away after three failed pauses).
+  A reply can go out translated into the reviewer's language the same way.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.

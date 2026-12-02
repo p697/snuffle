@@ -68,7 +68,8 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(original.label, "看译文")
         original.tap()
 
-        app.buttons["reply-d1"].tap()
+        // The reply button on the same card.
+        app.buttons["reply-" + original.identifier.dropFirst("original-".count)].tap()
         let toggle = app.switches["translateReply"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.value as? String, "1", "a review read translated is answered in its language")

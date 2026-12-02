@@ -6,7 +6,7 @@ import SwiftUI
 /// Translates store reviews written in another language into the app's language as they come on screen. iOS
 /// translates on the phone when both languages are already downloaded (iOS 26 and later); otherwise Google Translate
 /// does, so no language waits for a download. Where Google is out of reach the card offers the system's translation
-/// sheet instead.
+/// sheet, and Google is tried again later, so a dropped request does not leave reviews untranslated.
 @MainActor @Observable
 final class ReviewTranslator {
     enum Status: Equatable {
@@ -14,7 +14,7 @@ final class ReviewTranslator {
         case asWritten
         case translating
         case translated(title: String?, body: String)
-        /// Google could not be reached: the system's translation sheet is a tap away.
+        /// Google could not be reached: tried again later, and the system's translation sheet is a tap away.
         case unavailable
     }
 
@@ -31,25 +31,46 @@ final class ReviewTranslator {
         }
     }
 
+    typealias Fetch = @Sendable (_ text: String, _ target: Locale.Language) async throws -> String
+
     /// Google requests in flight at once: a long list scrolled fast asks a few at a time.
     static let width = 4
-    /// After Google fails, it is not asked again for this long: where it is blocked every request would hang.
-    static let pause: TimeInterval = 600
+    /// After Google fails, it is left alone this long before reviews it missed try again: short at first, since a
+    /// dropped request is usually a blip, and longer while it stays out of reach, where every request would hang.
+    static let pauses: [Duration] = [.seconds(30), .seconds(60), .seconds(120), .seconds(300), .seconds(600)]
+    /// Failed pauses in a row after which a tap on 翻译 opens the system sheet without asking Google first.
+    static let givesUpAfter = 3
 
     /// The language the app speaks.
-    let reader = Locale.Language(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+    let reader: Locale.Language
     /// Reviews the person turned back to the original, by id.
     private(set) var showsOriginal: Set<String> = []
 
     private var statuses: [Key: Status] = [:]
     /// The language each translated review was written in.
     private var languages: [Key: Locale.Language] = [:]
+    /// Reviews that could not be translated, being tried again.
+    private var retrying: Set<Key> = []
     /// Whether iOS has each language pair downloaded, asked once per launch.
     private var installed: [String: Bool] = [:]
-    private let google = GoogleTranslate()
-    private var googleFailed: Date?
+    private let google: Fetch
+    private let retryDelay: Duration
+    /// Pauses in a row that ended with Google still failing.
+    private var failures = 0
+    private var pausedUntil: ContinuousClock.Instant?
+    private var wakeUp: Task<Void, Never>?
     private var inFlight = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    init(
+        reader: Locale.Language = Locale.Language(identifier: Bundle.main.preferredLocalizations.first ?? "en"),
+        retryDelay: Duration = .seconds(1),
+        google: @escaping Fetch = { try await GoogleTranslate().translate($0, to: $1).text }
+    ) {
+        self.reader = reader
+        self.retryDelay = retryDelay
+        self.google = google
+    }
 
     func status(_ review: Review) -> Status { statuses[Key(review)] ?? .asWritten }
 
@@ -71,27 +92,67 @@ final class ReviewTranslator {
         if showsOriginal.remove(review.id) == nil { showsOriginal.insert(review.id) }
     }
 
-    /// A review came on screen: translated once, if it is in another language.
-    func appeared(_ review: Review) async {
+    /// Whether a tap on 翻译 asks Google once more before the system sheet: not once it has kept failing.
+    var asksGoogleOnTap: Bool { failures < Self.givesUpAfter }
+
+    /// A review came on screen: translated once, if it is in another language. The translation runs on its own,
+    /// so a card redrawn by a refresh or scrolled past does not leave its review half done.
+    @discardableResult
+    func appeared(_ review: Review) -> Task<Void, Never>? {
         let key = Key(review)
-        guard statuses[key] == nil else { return }
+        guard statuses[key] == nil else { return nil }
         statuses[key] = .asWritten
-        guard let source = ReviewLanguage.of(review), !ReviewLanguage.reads(source, as: reader) else { return }
+        guard let source = ReviewLanguage.of(review), !ReviewLanguage.reads(source, as: reader) else { return nil }
         languages[key] = source
         statuses[key] = .translating
+        return Task { await translate(key, tries: 2) }
+    }
+
+    /// The person tapped 翻译: Google is asked once more, now. False when it still fails.
+    func retry(_ review: Review) async -> Bool {
+        let key = Key(review)
+        guard statuses[key] == .unavailable, !retrying.contains(key) else { return statuses[key] != .unavailable }
+        statuses[key] = .translating
+        pausedUntil = nil
+        await translate(key, tries: 1)
+        return statuses[key] != .unavailable
+    }
+
+    /// The app came back to the screen, maybe on another network: Google is asked again from the start.
+    func resume() {
+        guard failures > 0 || pausedUntil != nil else { return }
+        failures = 0
+        pausedUntil = nil
+        wakeUp?.cancel()
+        retryMissed()
+    }
+
+    private func translate(_ key: Key, tries: Int) async {
+        guard let source = languages[key] else { return }
         do {
-            var translatedTitle: String?
-            if let title = review.title, !title.isEmpty { translatedTitle = try await translate(title, from: source, to: reader) }
-            let body = try await translate(review.body, from: source, to: reader)
-            statuses[key] = body == review.body ? .asWritten : .translated(title: translatedTitle, body: body)
+            var title: String?
+            if let original = key.title, !original.isEmpty { title = try await translate(original, from: source, to: reader, tries: tries) }
+            let body = try await translate(key.body, from: source, to: reader, tries: tries)
+            statuses[key] = body == key.body ? .asWritten : .translated(title: title, body: body)
         } catch {
-            // Scrolled away: tried again when it comes back.
-            statuses[key] = Task.isCancelled ? nil : .unavailable
+            statuses[key] = .unavailable
+        }
+    }
+
+    /// Reviews Google missed try again, keeping their 翻译 button meanwhile so nothing flickers where Google stays
+    /// out of reach.
+    private func retryMissed() {
+        for (key, status) in statuses where status == .unavailable && !retrying.contains(key) {
+            retrying.insert(key)
+            Task {
+                await translate(key, tries: 1)
+                retrying.remove(key)
+            }
         }
     }
 
     /// `text` in `target`: on the phone when iOS has both languages downloaded, otherwise through Google.
-    func translate(_ text: String, from source: Locale.Language?, to target: Locale.Language) async throws -> String {
+    func translate(_ text: String, from source: Locale.Language?, to target: Locale.Language, tries: Int = 2) async throws -> String {
         #if DEBUG
         if Self.fakes {
             // Google Play reviews stand for the case where Google is out of reach.
@@ -104,14 +165,56 @@ final class ReviewTranslator {
                 return text
             }
         }
-        if let googleFailed, Date.now.timeIntervalSince(googleFailed) < Self.pause { throw URLError(.cannotConnectToHost) }
+        return try await askGoogle(text, to: target, tries: tries)
+    }
+
+    /// One request to Google. Tried twice when it comes from the screen on its own: a single dropped request is
+    /// common on a phone.
+    private func askGoogle(_ text: String, to target: Locale.Language, tries: Int) async throws -> String {
+        guard !paused else { throw URLError(.cannotConnectToHost) }
         await slot()
         defer { release() }
-        do {
-            return try await google.translate(text, to: target).text
-        } catch {
-            if !Task.isCancelled { googleFailed = .now }
-            throw error
+        var tried = 0
+        while true {
+            // Another request found Google out of reach while this one waited.
+            guard !paused else { throw URLError(.cannotConnectToHost) }
+            do {
+                let result = try await google(text, target)
+                reached()
+                return result
+            } catch {
+                // A reply being typed moved on: not Google's fault.
+                if Task.isCancelled { throw error }
+                tried += 1
+                if tried < tries, (try? await Task.sleep(for: retryDelay)) != nil { continue }
+                missed()
+                throw error
+            }
+        }
+    }
+
+    private var paused: Bool { pausedUntil.map { ContinuousClock.now < $0 } ?? false }
+
+    private func reached() {
+        guard failures > 0 || pausedUntil != nil else { return }
+        failures = 0
+        pausedUntil = nil
+        wakeUp?.cancel()
+        // The reviews it missed need not wait for the pause to end.
+        retryMissed()
+    }
+
+    private func missed() {
+        // Requests that ran together fail together: one pause for all of them.
+        guard !paused else { return }
+        let pause = Self.pauses[min(failures, Self.pauses.count - 1)]
+        failures += 1
+        pausedUntil = .now + pause
+        wakeUp?.cancel()
+        wakeUp = Task { [weak self] in
+            guard (try? await Task.sleep(for: pause)) != nil, let self else { return }
+            pausedUntil = nil
+            retryMissed()
         }
     }
 
@@ -144,8 +247,7 @@ final class ReviewTranslator {
     #endif
 }
 
-/// The small button under a review: 看原文 / 看译文, or 翻译 for the system's translation sheet when Google is out of
-/// reach.
+/// The small button under a review: 看原文 / 看译文, or 翻译 when Google could not be reached.
 struct TranslationButton: View {
     var review: Review
     @Environment(ReviewTranslator.self) private var translator
@@ -167,7 +269,11 @@ struct TranslationButton: View {
             }
             .accessibilityIdentifier("original-\(review.storeId)")
         case .unavailable:
-            pill(String(localized: "翻译"), outlined: true) { presenting = true }
+            // Google first, unless it has kept failing; the system's sheet when it still cannot be reached.
+            pill(String(localized: "翻译"), outlined: true) {
+                guard translator.asksGoogleOnTap else { return presenting = true }
+                Task { if !(await translator.retry(review)) { presenting = true } }
+            }
                 .accessibilityIdentifier("translate-\(review.storeId)")
                 .translationPresentation(isPresented: $presenting, text: [review.title, review.body].compactMap { $0 }.joined(separator: "\n"))
         }

@@ -41,7 +41,7 @@ public struct GoogleTranslate: Sendable {
         ]
         // A literal "+" would read as a space.
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        var request = URLRequest(url: components.url!, timeoutInterval: 15)
+        var request = URLRequest(url: components.url!, timeoutInterval: 10)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return request
     }
