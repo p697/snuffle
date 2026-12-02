@@ -162,6 +162,14 @@ final class AppModel {
         cache.reviews[projectId]?.count(where: \.needsReply) ?? 0
     }
 
+    /// Whether a review waiting for a reply came in since the 商店 tab was last open: the tab's dot.
+    var hasUnseenReviews: Bool { cache.hasUnseenReviews }
+
+    /// The 商店 tab is open: every review on it counts as seen, answered or not.
+    func markReviewsSeen() {
+        if cache.markReviewsSeen() { saveCache() }
+    }
+
     func listings(_ projectId: UUID) -> StoreListings? { cache.listings[projectId] }
 
     /// `metric` added up across projects (the revenue on the 收入 tab); nil when no project has it.
