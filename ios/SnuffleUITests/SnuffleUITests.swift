@@ -380,6 +380,35 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(onboarding.isSelected, "and opens")
     }
 
+    /// Scroll past charts of different heights while their cached results refresh on first appearance.
+    func testScrollToRetentionOnARefreshingDashboard() async throws {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let project = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(project.waitForExistence(timeout: 5))
+        project.tap()
+        let board = app.buttons["boardChip-101"]
+        XCTAssertTrue(board.waitForExistence(timeout: 10))
+        board.tap()
+        XCTAssertTrue(app.buttons["chartMenu-1011"].waitForExistence(timeout: 10))
+
+        let retention = app.buttons["chartMenu-10103"]
+        // Drag in the page margin so the gesture scrolls vertically even beside an interactive chart.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.76))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.44))
+        for _ in 0..<12 {
+            if retention.exists, retention.isHittable { break }
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(retention.isHittable)
+        let y = retention.frame.midY
+        for _ in 0..<4 {
+            try await Task.sleep(for: .milliseconds(150))
+            XCTAssertTrue(retention.isHittable)
+            XCTAssertEqual(retention.frame.midY, y, accuracy: 1, "the chart stays in place after scrolling stops")
+        }
+    }
+
     /// A dashboard chart onto the card: one of its numbers, renamed, as a small number; then as the days of a surface
     /// row, which the surface's page switches back to Snuffle's own.
     func testPinAChartToTheCard() {
