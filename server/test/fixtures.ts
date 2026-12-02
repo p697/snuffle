@@ -3,7 +3,7 @@
 import { env } from "cloudflare:test";
 import * as x509 from "@peculiar/x509";
 import { concat, sha256, toBase64, utf8 } from "../src/bytes.ts";
-import { type AppEnv, type Deps, liveDeps } from "../src/deps.ts";
+import { type Deps, liveDeps } from "../src/deps.ts";
 
 x509.cryptoProvider.set(crypto);
 export const alg = { name: "ECDSA", namedCurve: "P-256", hash: "SHA-256" } as const;
@@ -272,7 +272,7 @@ export function harness(script: Script = () => sse([]), overrides: Partial<Deps>
   const calls: any[] = [];
   const logs: Record<string, unknown>[] = [];
   const ctx = { waitUntil: (promise: Promise<unknown>) => pending.push(promise), passThroughOnException() {} };
-  const base = liveDeps(env as AppEnv, ctx as unknown as ExecutionContext);
+  const base = liveDeps(env, ctx as unknown as ExecutionContext);
   const deps: Deps = {
     ...base,
     requireAttest: false,

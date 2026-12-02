@@ -5,6 +5,8 @@
   "name": "snuffle",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
+  // request.signal aborts when the client disconnects: a question the app stops mid-stream is not charged.
+  "compatibility_flags": ["enable_request_signal"],
   "assets": {
     "directory": "../site/dist",
     "binding": "ASSETS",
@@ -33,7 +35,8 @@
     // Local StoreKit testing signs with a certificate that does not chain to Apple. Never "true" in production.
     "SNUFFLE_ALLOW_XCODE_TRANSACTIONS": "false"
   },
-  // Secrets (wrangler secret put): SNUFFLE_OPENAI_API_KEY, and ASK_STATE_KEY (base64 of 32 random bytes; it keys
-  // the encrypted question state and the App Attest challenges). See src/env.ts.
+  // Set with `wrangler secret put` (locally in .dev.vars). ASK_STATE_KEY is base64 of 32 random bytes; it keys the
+  // encrypted question state and the App Attest challenges. A deploy fails while either is missing.
+  "secrets": { "required": ["SNUFFLE_OPENAI_API_KEY", "ASK_STATE_KEY"] },
   "observability": { "enabled": true }
 }

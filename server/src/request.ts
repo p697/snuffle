@@ -29,6 +29,8 @@ export interface Caller {
   build: number;
   keyId: string | null;
   assertion: string | null;
+  /** Aborts when the app disconnects (compatibility flag enable_request_signal). */
+  signal: AbortSignal;
 }
 
 export function readCaller(request: Request): Caller {
@@ -41,6 +43,7 @@ export function readCaller(request: Request): Caller {
     build: Number(build),
     keyId: request.headers.get("x-snuffle-key-id"),
     assertion: request.headers.get("x-snuffle-assertion"),
+    signal: request.signal,
   };
 }
 

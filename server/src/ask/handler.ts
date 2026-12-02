@@ -62,7 +62,7 @@ export async function handleAsk(caller: Caller, body: Uint8Array, config: Config
   if (typeof claim === "string") throw refusal(claim, plan);
 
   const step: Step = { deps, request, caller, config, plan, claim, state, input, keys: keys.state };
-  return eventStream(deps, (send, signal) => runStep(step, send, signal));
+  return eventStream(deps, caller.signal, (send, signal) => runStep(step, send, signal));
 }
 
 function refusal(reason: ClaimRefusal, plan: Plan): ApiError {
@@ -102,13 +102,7 @@ async function runStep(step: Step, send: Send, signal: AbortSignal): Promise<voi
   const searchesLeft = Math.max(0, LIMITS.webSearches - claim.webSearches);
   const started = Date.now();
 
-  let lastProgress: Progress = { kind: "thinking" };
-  const progress = (event: Progress) => {
-    lastProgress = event;
-    send("progress", event);
-  };
-  // Keeps the connection busy (and the app's request timeout away) while the model thinks in silence.
-  const keepalive = setInterval(() => send("progress", lastProgress), deps.keepaliveMs);
+  const progress = (event: Progress) => send("progress", event);
   progress({ kind: "thinking" });
 
   let booked = false;
@@ -195,8 +189,6 @@ async function runStep(step: Step, send: Send, signal: AbortSignal): Promise<voi
     await deps.store.finish(questionId, "failed", now, { error: "model" });
     send("error", { code: "model", message: "the model call failed; try again" });
     log("failed", { costUsd: cost, error: failure?.message ?? String(error) });
-  } finally {
-    clearInterval(keepalive);
   }
 }
 
@@ -248,11 +240,21 @@ function withoutNulls(args: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null));
 }
 
-/** A text/event-stream response fed by `run`; closing it from the app aborts `signal`. */
-function eventStream(deps: Deps, run: (send: Send, signal: AbortSignal) => Promise<void>): Response {
+/**
+ * A text/event-stream response fed by `run`; the app disconnecting or cancelling the body aborts `signal`.
+ * After `keepaliveMs` without an event it repeats the last `progress`, so the connection (and the app's request
+ * timeout) stays alive while the model thinks in silence.
+ */
+function eventStream(deps: Deps, disconnect: AbortSignal, run: (send: Send, signal: AbortSignal) => Promise<void>): Response {
   const encoder = new TextEncoder();
   const hangUp = new AbortController();
   let open = true;
+  let lastProgress: unknown = { kind: "thinking" };
+  let quiet: ReturnType<typeof setTimeout> | null = null;
+  disconnect.addEventListener("abort", () => {
+    open = false;
+    hangUp.abort(new Error("the app disconnected"));
+  });
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
@@ -264,19 +266,23 @@ function eventStream(deps: Deps, run: (send: Send, signal: AbortSignal) => Promi
     },
   });
   const send: Send = (event, data) => {
+    if (quiet) clearTimeout(quiet);
     if (!open) return false;
+    if (event === "progress") lastProgress = data;
     try {
       controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-      return true;
     } catch {
       open = false;
       return false;
     }
+    quiet = setTimeout(() => send("progress", lastProgress), deps.keepaliveMs);
+    return true;
   };
   deps.waitUntil(
     run(send, hangUp.signal)
       .catch((error) => console.error(`ask stream: ${error}`))
       .finally(() => {
+        if (quiet) clearTimeout(quiet);
         if (!open) return;
         open = false;
         controller.close();

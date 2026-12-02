@@ -59,6 +59,12 @@ describe("finished answer", () => {
       { title: "example.com", url: "https://example.com/b" },
     ]);
     expect(() => parseAnswer('{"answer":"","cards":[]}')).toThrow(/empty/);
+    const cited = parseAnswer(JSON.stringify({
+      answer: "基准是 **8.6%**。([spreadcast.app](https://spreadcast.app/r?utm_source=openai)) 见 [报告](https://example.com/x)。",
+      cards: [], followUps: [], links: [{ title: "R", url: "https://spreadcast.app/r" }],
+    }), [{ title: "Spreadcast", url: "https://spreadcast.app/r?utm_source=openai" }]);
+    expect(cited.answer).toBe("基准是 8.6%。 见 报告。");
+    expect(cited.links).toEqual([{ title: "R", url: "https://spreadcast.app/r" }]);
     expect(() => parseAnswer('{"answer":"cut')).toThrow(/JSON/);
   });
 });

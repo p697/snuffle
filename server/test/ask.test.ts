@@ -154,6 +154,27 @@ describe("asking", () => {
     expect(test.calls).toHaveLength(1);
   });
 
+  it("repeats the last progress only while nothing else was sent for a while", async () => {
+    const chunks = answerEvents(answer).map((event) => utf8(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`));
+    const test = harness(() =>
+      new Response(
+        new ReadableStream({
+          async start(controller) {
+            await new Promise((resolve) => setTimeout(resolve, 150)); // the model thinks in silence
+            for (const chunk of chunks) controller.enqueue(chunk);
+            controller.close();
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      ), { keepaliveMs: 30 });
+    const events = await readEvents(await route(post("/api/v1/ask", startBody), test.deps));
+    await test.settle();
+    const firstDelta = events.findIndex(([name]) => name === "delta");
+    expect(firstDelta).toBeGreaterThanOrEqual(3);
+    expect(events.slice(0, firstDelta).every(([name, data]) => name === "progress" && data.kind === "thinking")).toBe(true);
+    expect(names(events.slice(firstDelta))).toEqual(["delta", "answer", "done"]);
+  });
+
   it("relays web searches as progress, caps them, and cites their pages", async () => {
     const search = { type: "web_search_call", id: "ws_1", status: "completed", action: { type: "search", query: "indie app D7 retention" } };
     const test = harness((_body, attempt) =>

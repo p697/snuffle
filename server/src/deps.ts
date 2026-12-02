@@ -4,15 +4,6 @@ import { type Keys, deriveKeys } from "./keys.ts";
 import { Store } from "./store.ts";
 import type { VerifyOptions } from "./storekit.ts";
 
-/** Secrets set with `wrangler secret put`. */
-export interface Secrets {
-  SNUFFLE_OPENAI_API_KEY?: string;
-  /** Base64 of 32 random bytes; keys the question state and App Attest challenges. */
-  ASK_STATE_KEY?: string;
-}
-
-export type AppEnv = Env & Secrets;
-
 export interface ModelSettings {
   apiKey: string;
   model: string;
@@ -42,7 +33,7 @@ export interface Deps {
   keepaliveMs: number;
 }
 
-export function liveDeps(env: AppEnv, ctx: ExecutionContext): Deps {
+export function liveDeps(env: Env, ctx: ExecutionContext): Deps {
   const appId = env.APPLE_APP_ID;
   const bundleId = appId.slice(appId.indexOf(".") + 1);
   const allowXcode = env.SNUFFLE_ALLOW_XCODE_TRANSACTIONS === "true";

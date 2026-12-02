@@ -33,15 +33,26 @@ const SOURCES = new Set(["posthog", "revenuecat", "app_store", "google_play", "w
 const str = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
 const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
+/** An http(s) URL without tracking parameters (web search adds utm_source=openai), or null. */
 function webUrl(value: unknown): string | null {
-  const url = str(value);
-  if (!url) return null;
+  const text = str(value);
+  if (!text) return null;
   try {
-    return ["https:", "http:"].includes(new URL(url).protocol) ? url : null;
+    const url = new URL(text);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    for (const key of [...url.searchParams.keys()]) if (key.startsWith("utm_")) url.searchParams.delete(key);
+    return url.toString();
   } catch {
     return null;
   }
 }
+
+// Web search makes models cite inline in Markdown; the app shows plain text and lists the pages under links.
+const plain = (text: string) =>
+  text
+    .replace(/\s*\(\[[^\]]*\]\(https?:\/\/[^)\s]+\)\)/g, "")
+    .replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, "$1")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1");
 
 export function parseAnswer(message: string, citations: Citation[] = []): Answer {
   let raw: any;
@@ -50,7 +61,7 @@ export function parseAnswer(message: string, citations: Citation[] = []): Answer
   } catch {
     throw new AnswerError("answer is not JSON");
   }
-  const answer = str(raw?.answer);
+  const answer = str(typeof raw?.answer === "string" ? plain(raw.answer) : null);
   if (!answer) throw new AnswerError("answer is empty");
 
   // Cards that are unusable or beyond six are dropped, and the [n] markers renumbered to match.

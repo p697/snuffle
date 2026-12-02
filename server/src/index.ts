@@ -1,5 +1,5 @@
 // snuffle.ai: static assets for the site, and the ask API under /api (the only paths that reach this code).
-import { type AppEnv, liveDeps } from "./deps.ts";
+import { liveDeps } from "./deps.ts";
 import { route } from "./routes.ts";
 
 export default {
@@ -7,4 +7,4 @@ export default {
     if (new URL(request.url).pathname.startsWith("/api/")) return route(request, liveDeps(env, ctx));
     return env.ASSETS.fetch(request);
   },
-} satisfies ExportedHandler<AppEnv>;
+} satisfies ExportedHandler<Env>;

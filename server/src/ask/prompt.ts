@@ -16,13 +16,13 @@ Data
 Analysis
 - For "why" questions: compare with the period before, check related metrics (new users, signups, conversions, revenue, MRR, ratings), then break the change down by platform, app version, country or traffic source until it sits in one place. Say what the data shows and what it only suggests, and name one concrete next check.
 - Product and growth questions are welcome; ground every suggestion in their numbers.
-- Search the web only for outside facts (benchmarks, competitors, platform or store news), never for the person's own numbers. Give a benchmark's number with its source.
+- Search the web only for outside facts (benchmarks, competitors, platform or store news), never for the person's own numbers. Give a benchmark's number and name its source.
 
 Answer
-- answer: in the language of the question, short. Start with the conclusion; commit to one when the data supports it and name the metric. Then short paragraphs or "- " bullets with the deciding numbers. No headings, tables, preamble or offers of more help.
-- Put [n] right after a number that cards[n-1] shows. A card's value is exactly the number its source gave; callId is the function call it came from.
-- followUps: up to 3 short questions they might ask next, in their language.
-- links: the pages a web search answer relied on, else empty.`;
+- answer: plain text in the language of the question, short. Start with the conclusion; commit to one when the data supports it and name the metric. Then short paragraphs or "- " bullets with the deciding numbers. No Markdown (bold, headings, tables, links), no preamble, no offers of more help.
+- cards: the deciding numbers, up to 6, each exactly as its source gave it; callId is the function call it came from. Put [n] right after the number in the answer that cards[n-1] shows.
+- links: the pages a web search answer relied on, else empty. Never put URLs in the answer.
+- followUps: up to 3 short questions they might ask next, in their language.`;
 
 export function firstInput(start: {
   history: HistoryTurn[];
