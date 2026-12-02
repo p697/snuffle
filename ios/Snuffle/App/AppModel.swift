@@ -268,13 +268,7 @@ final class AppModel {
 
         if let demo { await demo.advance() }
         // Every project is fetched at once; only the reveal is sequential.
-        let provider = self.provider
-        let fetches = projects.map { project in
-            let metrics = metricsInUse(project)
-            let previous = cache.snapshots[project.id]
-            let kept = cache.reviews[project.id] ?? []
-            return (project, Task { await provider.refresh(project, metrics: metrics, previous: previous, kept: kept) })
-        }
+        let fetches = read(projects)
         try? await Task.sleep(for: .milliseconds(380))
 
         var total = SnapshotChange.none
@@ -288,11 +282,9 @@ final class AppModel {
             let lifted = ContinuousClock.now - started
             if lifted < Self.liftFloor { try? await Task.sleep(for: Self.liftFloor - lifted) }
 
-            adoptPostHogSettings(zone: result.posthogTimeZone, currency: result.posthogCurrency, for: project.id)
-            adoptSurfaces(result.surfaces, for: project.id)
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
-            let snapshot = cache.land(result, for: project)
+            let snapshot = land(result, for: project)
             // A project read for the first time has nothing new: all of it is.
             if previous != nil { newReviews.formUnion((cache.reviews[project.id] ?? []).map(\.id).filter { !known.contains($0) }) }
             let layout = self.layout(project)
@@ -367,6 +359,49 @@ final class AppModel {
         } else {
             show(problem.map(RefreshNotice.problem))
         }
+    }
+
+    /// Reads `projects` again after their counting, sources or card changed, without a refresh's show: no cat, no
+    /// lifted cards, not counted as a refresh. The show is only for what the person starts (the button, a pull, 重试,
+    /// a new connection, or coming back with "打开 App 时自动刷新" on), never for reads Snuffle decides on itself.
+    /// Reads after the refresh running, if any, and lands only if no refresh started meanwhile: that one read the
+    /// projects as they are now too, and later.
+    func reread(_ projects: [Project]) async {
+        guard !projects.isEmpty else { return }
+        await untilIdle()
+        let lastRefresh = cache.lastRefresh
+        var results: [(Project, RefreshResult)] = []
+        for (project, read) in read(projects) { results.append((project, await read.value)) }
+        await untilIdle()
+        guard cache.lastRefresh == lastRefresh else { return }
+        for (project, result) in results { land(result, for: project) }
+        saveCache()
+        WidgetCenter.shared.reloadAllTimelines()
+        readListings(projects, marked: false)
+        // A note about these projects' sources says what is wrong now: a source signed in to again takes it away.
+        if case .problem(let shown) = notice, projects.contains(where: { shown.projects.contains($0.id) }) {
+            let noted = refreshable.filter { shown.projects.contains($0.id) }
+            show(SourceProblem(projects: noted, snapshot: snapshot(_:), muted: settings.mutedSources).map(RefreshNotice.problem))
+        }
+    }
+
+    /// Starts reading every one of `projects` at once.
+    private func read(_ projects: [Project]) -> [(Project, Task<RefreshResult, Never>)] {
+        let provider = self.provider
+        return projects.map { project in
+            let metrics = metricsInUse(project)
+            let previous = cache.snapshots[project.id]
+            let kept = cache.reviews[project.id] ?? []
+            return (project, Task { await provider.refresh(project, metrics: metrics, previous: previous, kept: kept) })
+        }
+    }
+
+    /// Keeps what a read of `project` found, and the settings it learned on the way.
+    @discardableResult
+    private func land(_ result: RefreshResult, for project: Project) -> ProjectSnapshot {
+        adoptPostHogSettings(zone: result.posthogTimeZone, currency: result.posthogCurrency, for: project.id)
+        adoptSurfaces(result.surfaces, for: project.id)
+        return cache.land(result, for: project)
     }
 
     /// A pause at the end of a refresh, skipped once a tap has queued the next refresh.
@@ -662,7 +697,7 @@ final class AppModel {
             let snapshot = cache.snapshots[target.id]
             return self.layout(target).metrics.contains { snapshot?[$0] == nil }
         }
-        if !unread.isEmpty { Task { await refresh(unread, trigger: .project) } }
+        if !unread.isEmpty { Task { await reread(unread) } }
     }
 
     /// Puts a number from a dashboard chart on `project`'s card (`CardLayout.pinning`) and keeps the chart, so every
@@ -693,7 +728,7 @@ final class AppModel {
             cache.snapshots[project.id]?.surfaces[row].board = days
             saveCache()
         } else {
-            Task { await refresh([current], trigger: .project) }
+            Task { await reread([current]) }
         }
     }
 
@@ -774,11 +809,10 @@ final class AppModel {
         }
     }
 
-    /// Reads a project again after its counting or surface rows changed, once no other refresh is running.
+    /// Reads a project again, quietly, after its counting or surface rows changed.
     private func refreshRecounted(_ project: Project) async {
         boards[project.id] = nil
-        await untilIdle()
-        await refresh([project], trigger: .project)
+        await reread([project])
     }
 
     /// Boards read while the app is open, by project and range, so going back to a project shows it at once.
@@ -887,7 +921,7 @@ final class AppModel {
         save(project: current)
         boards[project.id] = nil
         Analytics.countingChanged(source, settings: settings)
-        Task { await refresh([current], trigger: .project) }
+        Task { await reread([current]) }
     }
 
     /// The surfaces page's 完成: keeps the surfaces and what each row shows, and reads the project again unless only
