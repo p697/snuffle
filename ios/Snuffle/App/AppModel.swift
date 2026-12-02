@@ -64,8 +64,10 @@ final class AppModel {
     /// The note above the tab bar when a source failed (`SourceProblem`), or a retry under way or done.
     private(set) var notice: RefreshNotice?
     private(set) var cat = CatState()
-    /// Progress of the current refresh (0…1) for the ring around the button.
+    /// Progress of the current refresh (0…1): the button's arrow grows back to full length as it rises.
     private(set) var refreshProgress: Double = 0
+    /// From the cat's last reaction until it is back in, when no source failed: the button shows a tick.
+    private(set) var refreshDone = false
 
     private var fadeTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
@@ -318,12 +320,14 @@ final class AppModel {
         let problem = SourceProblem(projects: projects, snapshot: snapshot(_:), muted: settings.mutedSources)
 
         cat.sniffing = false
+        refreshDone = problem == nil
         let nothingNew = quietProjects == projects.count
         let finale: CatState.Reaction = anySale ? .cheer : total.isUp ? .glee : problem != nil ? .flat : nothingNew ? .look : .blink
         react(finale)
         try? await Task.sleep(for: finale == .cheer ? .milliseconds(1250) : finale == .look ? .milliseconds(1600) : .milliseconds(900))
         cat = CatState()
         refreshProgress = 0
+        refreshDone = false
         // Once the cat is back in, so it never covers the note.
         if case .retrying(let tried) = notice, problem == nil {
             show(.fixed(tried))
@@ -842,6 +846,14 @@ final class AppModel {
 
     func moveProjects(from source: IndexSet, to destination: Int) {
         workspace.projects.move(fromOffsets: source, toOffset: destination)
+        SharedContainer.workspace.save(workspace)
+    }
+
+    /// Trades places with the project `offset` places away (总览's 向上移动 / 向下移动).
+    func moveProject(_ id: UUID, by offset: Int) {
+        guard let from = workspace.projects.firstIndex(where: { $0.id == id }),
+              workspace.projects.indices.contains(from + offset) else { return }
+        workspace.projects.swapAt(from, from + offset)
         SharedContainer.workspace.save(workspace)
     }
 

@@ -53,8 +53,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, general |
 | `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
 | `restore_resolved` | "恢复购买" finishes | `source` (paywall, settings), `outcome` (restored, not_found) |
-| `review_reply_resolved` | A reply is published or fails | `platform`, `translated` (sent in the reviewer's language, translated on the phone), `outcome`, `error_kind` on failure |
-| `review_translation_resolved` | A review's language was not on the phone, the person asked to translate it, and the download ended | `outcome`: downloaded, declined (turned down or failed). Never the language or the text |
+| `review_reply_resolved` | A reply is published or fails | `platform`, `translated` (sent in the reviewer's language), `outcome`, `error_kind` on failure |
 
 `platform` is `posthog`, `revenuecat`, `app_store` or `google_play`. `error_kind` is a `FailureKind`:
 `unauthorized`, `forbidden`, `rate_limited`, `client_error`, `server_error`, `network`, `invalid_response`,

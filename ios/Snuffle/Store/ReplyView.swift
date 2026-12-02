@@ -1,6 +1,5 @@
 import SnuffleKit
 import SwiftUI
-import Translation
 
 /// Writing a public reply to a store review.
 struct ReplyView: View {
@@ -14,7 +13,6 @@ struct ReplyView: View {
     @Environment(ReviewTranslator.self) private var translator
     /// Sending the reply in the reviewer's language; on when the person read the review translated.
     @State private var translates = false
-    @State private var translation: TranslationSession.Configuration?
     /// The reply as typed, and what it became in the reviewer's language.
     @State private var translated: (text: String, result: String)?
 
@@ -75,27 +73,19 @@ struct ReplyView: View {
             }
             .task(id: needsTranslation ? typed : nil) {
                 guard needsTranslation, translated?.text != typed, let target = reviewerLanguage else { return }
-                #if DEBUG
-                if ReviewTranslator.fakes { translated = (typed, ReviewTranslator.fake(typed)); return }
-                #endif
                 // Waits for a pause in typing.
                 guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
+                let typed = typed
                 let source = ReviewLanguage.recognized(typed) ?? translator.reader
                 // Typed in the reviewer's language already: it goes as typed.
-                if ReviewLanguage.reads(source, as: target) {
+                guard !ReviewLanguage.reads(source, as: target) else {
                     translated = (typed, typed)
-                } else if translation?.source == source, translation?.target == target {
-                    translation?.invalidate()
-                } else {
-                    translation = .init(source: source, target: target)
+                    return
                 }
-            }
-            .translationTask(translation) { session in
-                let typed = typed
                 do {
-                    translated = (typed, try await translator.translate(typed, with: session))
+                    translated = (typed, try await translator.translate(typed, from: source, to: target))
                 } catch {
-                    // Turned down the download, or the words would not translate: the reply goes as typed.
+                    // Out of reach: the reply goes as typed.
                     if !Task.isCancelled { translates = false }
                 }
             }
@@ -121,7 +111,7 @@ struct ReplyView: View {
                     Text(verbatim: details).font(.system(size: 12)).foregroundStyle(Palette.ink2)
                 }
                 Spacer(minLength: 0)
-                TranslationButton(review: review, offersDownload: false)
+                TranslationButton(review: review)
             }
         }
         .padding(16)

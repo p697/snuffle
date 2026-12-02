@@ -289,12 +289,6 @@ enum Analytics {
         if let error { properties["error_kind"] = FailureKind(error).rawValue }
         capture("review_reply_resolved", properties)
     }
-
-    /// The person asked to translate a review whose language was not on the phone; `downloaded` is false when the
-    /// download was turned down or failed.
-    static func reviewTranslationResolved(downloaded: Bool) {
-        capture("review_translation_resolved", ["outcome": downloaded ? "downloaded" : "declined"])
-    }
 }
 
 extension Platform {
