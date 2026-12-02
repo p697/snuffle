@@ -61,41 +61,31 @@ jobs:
       - name: Bundle the site
         run: pnpm run check
 
-  # Same toolchain as development: Xcode 26.6's compiler crashes on this code (Swift frontend fatal error).
-  kit:
-    needs: changes
-    if: needs.changes.outputs.kit == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "27.2"
-      - uses: actions/cache@v4
-        with:
-          path: ios/Packages/SnuffleKit/.build
-          key: kit-xcode-27.2-${{ hashFiles('ios/Packages/SnuffleKit/Package.swift') }}
-      - name: SnuffleKit tests
-        working-directory: ios/Packages/SnuffleKit
-        run: swift test
-
-  app:
+  # One Mac for SnuffleKit's tests and the app: the Xcode 27 runners are few, and waiting for a second one
+  # took longer than the tests. Same toolchain as development: Xcode 26.6's compiler crashes on this code.
+  ios:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     runs-on: xcode-27
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "27.2"
-      # Swift packages (PostHog's SDK), their builds and the SDK's prebuilt modules. The app's own
-      # sources are newer than any cache after a checkout, so they always build afresh.
+      # Builds kept between runs: the package's for its tests, and the app's Swift packages (PostHog's
+      # SDK), their builds and the SDK's prebuilt modules. Sources are newer than any cache after a
+      # checkout, so they always build afresh.
       - uses: actions/cache@v4
         with:
-          path: ios/build/dd
-          key: app-xcode-27.2-${{ hashFiles('ios/project.yml') }}
+          path: |
+            ios/Packages/SnuffleKit/.build
+            ios/build/dd
+          key: ios-xcode-27.2-${{ hashFiles('ios/project.yml', 'ios/Packages/SnuffleKit/Package.swift') }}
+      - name: SnuffleKit tests
+        if: needs.changes.outputs.kit == 'true'
+        working-directory: ios/Packages/SnuffleKit
+        run: swift test
       - name: XcodeGen
         run: |
           curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
@@ -117,7 +107,7 @@ jobs:
         run: python3 scripts/localization.py check --derived-data build/dd
 
   ci:
-    needs: [changes, site, kit, app]
+    needs: [changes, site, ios]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 1
