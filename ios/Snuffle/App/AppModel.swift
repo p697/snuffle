@@ -52,7 +52,7 @@ final class AppModel {
     private(set) var stages: [UUID: CardStage] = [:]
     /// What went up on each card in the latest refresh; shown as the highlighter and "+N" until it fades.
     private(set) var marks: [UUID: SnapshotChange] = [:]
-    /// Cards whose latest refresh read nothing new (`SnapshotChange.nothing`); they say 没变化 while the marks stay.
+    /// Cards whose latest refresh read nothing new (`SnapshotChange.nothing`); they show "+0" while the marks stay.
     private(set) var unchanged: Set<UUID> = []
     private(set) var marksFading = false
     /// Sum of this refresh's changes across projects, for the 收入 tab.
