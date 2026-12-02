@@ -380,6 +380,10 @@ public struct MetricSettings: Hashable, Sendable {
         return settings
     }
 
+    /// Snuffle's own counting with the same new users and revenue: any event, by person, over the surfaces found
+    /// again on the next refresh.
+    public var snuffleDefault: MetricSettings { MetricSettings(newUsers: newUsers, revenue: revenue) }
+
     /// Counts every surface, as when a dashboard's own conditions say who counts; surfaces found later start counted.
     public mutating func countEverySurface() {
         if let surfaces {

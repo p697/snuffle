@@ -118,24 +118,36 @@ public struct PostHogClient: Sendable {
     /// The counting the project's own dashboards use, to count that way from the start. The project's home dashboard
     /// says it best; without one, a project with a few dashboards takes the one with the most people charts. One with
     /// many (often one per feature or page) is left for the person to choose. Only a counting chosen on purpose is
-    /// taken (`Counting.isDeliberate`). Nil when there is none; throws when the dashboards cannot be listed (an account
-    /// connected before Snuffle read dashboards has no `dashboard:read`).
-    public func dashboardCounting(projectId: Int) async throws -> DashboardReading.Counting? {
+    /// taken (`Counting.isDeliberate`), and only one that counts the whole product (`reachesEverySurface`): a
+    /// dashboard of the mobile app alone would leave the website out of the total. Nil when there is none; throws
+    /// when the dashboards cannot be listed (an account connected before Snuffle read dashboards has no
+    /// `dashboard:read`).
+    public func dashboardCounting(projectId: Int, now: Date = Date()) async throws -> DashboardReading.Counting? {
         let list = try await dashboards(projectId: projectId)
         func counting(_ summary: DashboardSummary) async -> DashboardReading.Counting? {
             guard let detail = try? await dashboard(projectId: projectId, ref: summary.ref),
                   let counting = DashboardReading.counting(detail), counting.isDeliberate else { return nil }
             return counting
         }
-        if let summary = list.first(where: \.primary), let found = await counting(summary) {
-            return found
+        var found: DashboardReading.Counting?
+        if let summary = list.first(where: \.primary) { found = await counting(summary) }
+        if found == nil, list.count <= 3 {
+            for summary in list {
+                if let next = await counting(summary), next.sources.count > (found?.sources.count ?? 0) { found = next }
+            }
         }
-        guard list.count <= 3 else { return nil }
-        var best: DashboardReading.Counting?
-        for summary in list {
-            if let found = await counting(summary), found.sources.count > (best?.sources.count ?? 0) { best = found }
-        }
-        return best
+        guard let found, try await reachesEverySurface(found, projectId: projectId, now: now) else { return nil }
+        return found
+    }
+
+    /// Whether `counting` keeps people on every surface the project's last 30 days show (`SurfaceDetection.reaches`).
+    public func reachesEverySurface(_ counting: DashboardReading.Counting, projectId: Int, now: Date = Date()) async throws -> Bool {
+        let scope = PeopleScope(counting.applied(to: .standard, timeZone: .gmt))
+        guard let keep = scope.activeFilter else { return true }
+        async let appURLs = try? settings(projectId: projectId).appURLs
+        let clock = ProjectClock(now: now, timeZoneIdentifier: nil)
+        let rows = try await query(projectId: projectId, PostHogQueries.sightings(clock: clock, reaching: keep), name: "snuffle_counting_reach")
+        return SurfaceDetection.reaches(PostHogParsing.sightings(rows), counted: PostHogParsing.sightings(rows, kept: true), appHosts: await appURLs ?? [])
     }
 
     /// Runs a saved insight's query as it is. PostHog answers with a result it still considers fresh when it has one
