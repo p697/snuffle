@@ -112,7 +112,8 @@ struct MetricSheet: View {
                 HStack(alignment: .top, spacing: 12) {
                     Text("只算").font(.system(size: 13)).foregroundStyle(Palette.ink2).frame(width: 60, alignment: .leading)
                     VStack(alignment: .leading, spacing: 6) {
-                        if settings.conditions.isEmpty && settings.surfacesLeftOut.isEmpty {
+                        let surfaces = metric.isScoped ? project.countedSurfacesLine : nil
+                        if settings.conditions.isEmpty && surfaces == nil {
                             Text("这个项目的全部事件").font(.system(size: 14)).foregroundStyle(Palette.ink)
                         }
                         ForEach(settings.conditions, id: \.self) { condition in
@@ -124,8 +125,8 @@ struct MetricSheet: View {
                                 .background(Palette.pill, in: RoundedRectangle(cornerRadius: 6))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        if !settings.surfacesLeftOut.isEmpty {
-                            Text(verbatim: project.scopeLine).font(.system(size: 13)).foregroundStyle(Palette.ink)
+                        if let surfaces {
+                            Text("来自\(surfaces)").font(.system(size: 13)).foregroundStyle(Palette.ink)
                         }
                     }
                 }
@@ -231,7 +232,7 @@ struct MetricSheet: View {
     /// The query Snuffle runs for this number, as it runs it now.
     private var hogql: String {
         let clock = ProjectClock(now: .now, timeZoneIdentifier: project.posthog?.timeZone)
-        let scope = PeopleScope(settings, excluding: settings.surfacesLeftOut)
+        let scope = PeopleScope(settings)
         switch metric {
         case .activeWeek: return PostHogQueries.peopleDays(scope, clock: clock)
         case .activeMonth: return PostHogQueries.month(scope, clock: clock)

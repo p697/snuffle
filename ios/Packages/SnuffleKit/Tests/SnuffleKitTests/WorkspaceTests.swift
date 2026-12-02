@@ -4,6 +4,21 @@ import Testing
 
 @Suite("Naming and finding projects")
 struct WorkspaceTests {
+    @Test func foundSurfacesAreKeptOnce() {
+        let account = UUID()
+        var project = Project(name: "Lumen", tint: .ink, posthog: PostHogLink(accountId: account, projectId: 1, projectName: "Lumen", timeZone: "UTC"))
+        project.metrics.excludedSurfaces = [.visitors]
+        var workspace = Workspace(projects: [project])
+        let found = [ProjectSurface(id: "web", rule: .web(hosts: [], visitors: nil)), ProjectSurface(id: "other", rule: .other)]
+        let adopted = workspace.adopt(found, for: project.id)
+        #expect(adopted)
+        #expect(workspace.projects[0].metrics.surfaces == found && workspace.projects[0].metrics.excludedSurfaces == nil)
+        let again = workspace.adopt([ProjectSurface(id: "other", rule: .other)], for: project.id)
+        #expect(!again, "kept once")
+        let nothing = workspace.adopt(nil, for: project.id)
+        #expect(!nothing)
+    }
+
     @Test func storeNamesLoseTheirTagline() {
         #expect(Project.shortName("Isaac Codex: TBOI Guide & Wiki") == "Isaac Codex")
         #expect(Project.shortName("Clawket - AI Pocket Coder") == "Clawket")

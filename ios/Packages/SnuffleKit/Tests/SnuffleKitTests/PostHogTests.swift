@@ -72,15 +72,23 @@ struct PostHogTests {
 
     /// Isaac Codex's dashboard counting: installs that opened the release app, by its own platform property.
     var isaac: MetricSettings {
-        MetricSettings(
-            newUsers: .firstSeen, revenue: .none, excludedSurfaces: [], activityEvent: "app_opened",
+        var settings = MetricSettings(
+            newUsers: .firstSeen, revenue: .none, activityEvent: "app_opened",
             conditions: ["properties.app_environment = 'release'", "properties.app_platform IN ('ios','android')"],
             unit: .install, platformProperty: "app_platform", since: ISO8601.parse("2026-09-01T00:00:00Z")
         )
+        // Its dashboard's conditions say who counts, on every surface.
+        settings.countEverySurface()
+        return settings
+    }
+
+    /// Snuffle's own counting of an app whose website visitors are left out.
+    var apps: MetricSettings {
+        MetricSettings(newUsers: .event(MetricSettings.signupEvent), revenue: .none, surfaces: LiveProviderTests.surfaces)
     }
 
     @Test func peopleNumbersCountTheActivityEventWithinTheConditions() {
-        let scope = PeopleScope(isaac, excluding: [])
+        let scope = PeopleScope(isaac)
         #expect(scope.unit == "distinct_id")
         #expect(scope.filter == "(properties.app_environment = 'release') AND (properties.app_platform IN ('ios','android'))")
         #expect(scope.activity == "event = 'app_opened'")
@@ -110,12 +118,12 @@ struct PostHogTests {
     @Test func firstUseIsReadFromTheCountingsFirstDayOrABoundedLookback() {
         let days = clock.dayStarts(days: 14)
         // With a first day, nobody before it counts, and nobody seen since it is new again.
-        let isaacSQL = PostHogQueries.firstSeen(PeopleScope(isaac, excluding: []), clock: clock)
+        let isaacSQL = PostHogQueries.firstSeen(PeopleScope(isaac), clock: clock)
         #expect(isaacSQL.contains("argMin(toString(properties['app_platform']), timestamp) AS p FROM events WHERE timestamp >= fromUnixTimestamp(\(Int(isaac.since!.timeIntervalSince1970)))"))
         #expect(isaacSQL.contains("GROUP BY distinct_id) WHERE first >= fromUnixTimestamp(\(Int(days[0].timeIntervalSince1970))) GROUP BY p"))
         // Without one, 30 days before the fortnight shown.
-        let standard = PostHogQueries.firstSeen(PeopleScope(.standard, excluding: [.visitors]), clock: clock)
-        #expect(standard.contains("WHERE timestamp >= fromUnixTimestamp(\(Int(days[0].timeIntervalSince1970) - 30 * 86_400)) AND \(PostHogQueries.scope(excluding: [.visitors])!) GROUP BY person_id"))
+        let standard = PostHogQueries.firstSeen(PeopleScope(apps), clock: clock)
+        #expect(standard.contains("WHERE timestamp >= fromUnixTimestamp(\(Int(days[0].timeIntervalSince1970) - 30 * 86_400)) AND \(PostHogQueries.scope(LiveProviderTests.surfaces)!) GROUP BY person_id"))
         #expect(!standard.contains("persons"), "anonymous events have no person profile, so first use comes from events")
 
         let seen = PostHogParsing.firstSeen([
@@ -127,13 +135,13 @@ struct PostHogTests {
     }
 
     @Test func totalsTallyByFirstPlatformAndMoveForwardADayAtATime() {
-        let scope = PeopleScope(isaac, excluding: [])
+        let scope = PeopleScope(isaac)
         let today = Int(clock.todayStart.timeIntervalSince1970)
         let base = PostHogQueries.tally(before: clock.todayStart, scope)
         #expect(base.contains("WHERE timestamp < fromUnixTimestamp(\(today)) AND timestamp >= fromUnixTimestamp(\(Int(isaac.since!.timeIntervalSince1970)))"))
         #expect(base.hasSuffix("GROUP BY distinct_id) GROUP BY p"))
         let since = clock.todayStart.addingTimeInterval(-2 * 86_400)
-        let move = PostHogQueries.tallyMove(since: since, PeopleScope(.standard, excluding: [.visitors]), clock: clock)
+        let move = PostHogQueries.tallyMove(since: since, PeopleScope(apps), clock: clock)
         #expect(move.contains("WHERE timestamp >= fromUnixTimestamp(\(today - 367 * 86_400)) AND timestamp < fromUnixTimestamp(\(today))"))
         #expect(move.hasSuffix("WHERE first >= fromUnixTimestamp(\(today - 2 * 86_400)) GROUP BY p"))
         #expect(PostHogParsing.platformCounts([[.string("ios"), .number(600)], [.null, .number(3)], [.string("ios"), .number(1)]]) == ["ios": 601, "": 3])
@@ -144,7 +152,7 @@ struct PostHogTests {
     }
 
     @Test func monthAndBoardQueriesFollowTheCounting() {
-        let scope = PeopleScope(isaac, excluding: [])
+        let scope = PeopleScope(isaac)
         let month = Int(clock.historyStart(days: 30).timeIntervalSince1970)
         #expect(PostHogQueries.month(scope, clock: clock) == "SELECT uniqExact(distinct_id) FROM events WHERE timestamp >= fromUnixTimestamp(\(month)) AND \(scope.activeFilter!)")
         let shanghai = ProjectClock(now: clock.now, timeZoneIdentifier: "Asia/Shanghai")
@@ -163,32 +171,227 @@ struct PostHogTests {
         #expect(totals == [["ios": 215, "android": 775], ["ios": 230, "android": 817], ["ios": 234, "android": 819]])
     }
 
-    @Test func surfacesComeFromTheSDKsOwnProperties() {
-        // Signed-out web traffic is someone reading the website; apps, servers and signed-in web users are the product.
-        let surface = PostHogQueries.surface
-        #expect(surface.hasPrefix("multiIf(properties.$lib = 'web', if(ifNull(toString(properties.$is_identified), '') = 'true', 'web', 'visitors')"))
-        #expect(surface.contains("properties.$lib IN ('posthog-ios', 'posthog-android', 'posthog-react-native', 'posthog-flutter')"))
-        #expect(PostHogQueries.scope(excluding: []) == nil)
-        #expect(PostHogQueries.scope(excluding: [.visitors, .other]) == "\(surface) NOT IN ('other', 'visitors')")
-        let stats = PostHogParsing.surfaceStats([[.string("android"), .number(639)], [.string("visitors"), .number(422)], [.string("tv"), .number(1)]])
-        #expect(stats == [SurfaceStat(surface: .android, people: 639), SurfaceStat(surface: .visitors, people: 422)])
+    @Test func eventsArePickedByPeople() {
         let events = PostHogParsing.eventStats([[.string("$set"), .number(9), .number(9)], [.string("user_signed_up"), .number(4), .number(5)]])
         #expect(events == [EventStat(name: "user_signed_up", people: 4, times: 5)])
         #expect(events.first?.looksLikeSignup == true)
     }
 
-    @Test func visitorsAreLeftOutOnlyBesideSignedInOrAppUsers() {
-        #expect(Surface.defaultExcluded(seen: [.ios, .visitors]) == [.visitors])
-        #expect(Surface.defaultExcluded(seen: [.web, .visitors]) == [.visitors])
-        // A website without sign-in that also sends a few server events keeps its visitors.
-        #expect(Surface.defaultExcluded(seen: [.visitors, .other]) == [])
-        #expect(Surface.defaultExcluded(seen: [.other]) == [])
-        #expect(Surface.defaultExcluded(seen: []) == [])
+    /// A big product: a website on two of its own hosts and a partner's, a browser extension, a cross-platform app
+    /// beside a new native one, test hosts and a server.
+    let big: [SurfaceSighting] = [
+        SurfaceSighting(kind: .web, detail: "example.com", signedIn: false, people: 48_000),
+        SurfaceSighting(kind: .web, detail: "example.com", signedIn: true, people: 11_000),
+        SurfaceSighting(kind: .web, detail: "app.example.com", signedIn: true, people: 300),
+        SurfaceSighting(kind: .web, detail: "partner.example.net", signedIn: true, people: 1_500),
+        SurfaceSighting(kind: .web, detail: "tiny.example.org", people: 10),
+        SurfaceSighting(kind: .browserExtension, people: 900),
+        SurfaceSighting(kind: .test, people: 700),
+        SurfaceSighting(kind: .app, detail: "posthog-react-native", system: "Android", people: 2_100),
+        SurfaceSighting(kind: .app, detail: "posthog-react-native", system: "iOS", people: 640),
+        SurfaceSighting(kind: .app, detail: "posthog-ios", system: "iOS", people: 15),
+        SurfaceSighting(kind: .server, people: 9_000)
+    ]
+
+    @Test func surfacesAreFoundFromTheSDKsOwnProperties() {
+        let found = SurfaceDetection.detect(big, appHosts: ["https://example.com", "https://App.example.com/", "http://localhost:3000"])
+        #expect(found.map(\.id) == ["web", "visitors", "host:partner.example.net", "sites", "extension", "lib:posthog-react-native", "lib:posthog-ios", "test", "server", "other"])
+        // Counted: signed-in web users on the product's own hosts, the extension and both apps. Passing readers,
+        // other sites, test hosts and servers are not users; an SDK the rules do not know was never seen.
+        #expect(found.counted.map(\.id) == ["web", "extension", "lib:posthog-react-native", "lib:posthog-ios"])
+        #expect(found[id: "web"]?.rule == .web(hosts: ["app.example.com", "example.com"], visitors: false))
+        #expect(found[id: "lib:posthog-react-native"]?.splitBySystem == true, "one SDK on two systems")
+        #expect(found[id: "lib:posthog-ios"]?.title == SurfaceRule.libraryTitle("posthog-ios"))
+
+        // A small product: a website whose SDK never says who signed in, and an iOS app whose SDK never says the
+        // system. Both count.
+        let small = SurfaceDetection.detect([
+            SurfaceSighting(kind: .web, people: 2_500),
+            SurfaceSighting(kind: .app, detail: "posthog-ios", people: 3),
+            SurfaceSighting(kind: .server, people: 1)
+        ], appHosts: ["https://prompt.example"])
+        #expect(small.map(\.id) == ["web", "lib:posthog-ios", "server", "other"])
+        #expect(small.counted.map(\.id) == ["web", "lib:posthog-ios"])
+        #expect(small[id: "lib:posthog-ios"]?.title == SurfaceRule.libraryTitle("posthog-ios"))
+
+        // An app with a website nobody signs in to: the apps count, its readers do not, and the few events without a
+        // system add no surface of their own.
+        let app = SurfaceDetection.detect([
+            SurfaceSighting(kind: .app, detail: "posthog-react-native", system: "Android", people: 900),
+            SurfaceSighting(kind: .app, detail: "posthog-react-native", system: "iOS", people: 300),
+            SurfaceSighting(kind: .app, detail: "posthog-react-native", people: 39),
+            SurfaceSighting(kind: .web, detail: "codex.example", signedIn: false, people: 600)
+        ])
+        #expect(app.counted.map(\.id) == ["android", "ios"])
+        #expect(app[id: "visitors"]?.counted == false && app[id: "app"]?.counted == false)
+
+        // A website without sign-in keeps its readers; a lone server counts.
+        #expect(SurfaceDetection.detect([SurfaceSighting(kind: .web, signedIn: false, people: 50)]).counted.map(\.id) == ["visitors"])
+        #expect(SurfaceDetection.detect([SurfaceSighting(kind: .server, people: 5)]).counted.map(\.id) == ["server"])
+    }
+
+    @Test func earlierChoicesCarryIntoTheFoundSurfaces() {
+        let sightings = [
+            SurfaceSighting(kind: .app, detail: "posthog-react-native", system: "iOS", people: 12),
+            SurfaceSighting(kind: .app, detail: "posthog-react-native", system: "Android", people: 10),
+            SurfaceSighting(kind: .web, signedIn: false, people: 10),
+            SurfaceSighting(kind: .server, people: 10)
+        ]
+        #expect(SurfaceDetection.detect(sightings, legacy: [.visitors]).counted.map(\.id) == ["ios", "android"])
+        #expect(SurfaceDetection.detect(sightings, legacy: [.visitors, .android]).counted.map(\.id) == ["ios"])
+        // Visitors counted on purpose stay counted; leaving nothing out counts everything.
+        #expect(SurfaceDetection.detect(sightings, legacy: [.other]).counted.map(\.id) == ["visitors", "ios", "android"])
+        #expect(SurfaceDetection.detect(sightings, legacy: []).allSatisfy { $0.counted })
+    }
+
+    @Test func surfacesSeenLaterAreAddedWithoutTakingPeopleFromOthers() {
+        var surfaces = SurfaceDetection.detect(Array(big.prefix(5)), appHosts: ["example.com"])
+        surfaces = surfaces.merging("host:partner.example.net", into: "web")
+        let later = SurfaceDetection.updating(surfaces, with: SurfaceDetection.detect(big, appHosts: ["example.com"]))
+        // The extension, the apps, test hosts and the server are new; the partner's site, merged into the website,
+        // is not found again.
+        #expect(later.map(\.id) == ["web", "visitors", "sites", "extension", "lib:posthog-react-native", "lib:posthog-ios", "test", "server", "other"])
+        #expect(later[id: "web"]?.rule == .merged([.web(hosts: ["app.example.com", "example.com"], visitors: false), .web(hosts: ["partner.example.net"], visitors: nil)]))
+        #expect(later[id: "web"]?.title == SurfaceRule.web(hosts: ["example.com"], visitors: false).title)
+
+        // A second app SDK on a system an app surface covers stays in it.
+        let apps = [ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])), ProjectSurface(id: "other", rule: .other)]
+        let native = [ProjectSurface(id: "lib:posthog-ios", rule: .app(library: "posthog-ios", systems: [])), ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"]))]
+        #expect(SurfaceDetection.updating(apps, with: native).map(\.id) == ["ios", "android", "other"])
+    }
+
+    @Test func mergedSurfacesStayMergedAndSomethingAlwaysCounts() {
+        // A website without app URLs: its readers merged into it stay there when its events are looked at again.
+        let site = [
+            SurfaceSighting(kind: .web, detail: "example.com", signedIn: true, people: 50),
+            SurfaceSighting(kind: .web, detail: "example.com", signedIn: false, people: 80)
+        ]
+        let merged = SurfaceDetection.detect(site).merging("visitors", into: "web")
+        #expect(SurfaceDetection.updating(merged, with: SurfaceDetection.detect(site)).map(\.id) == ["web", "other"])
+        // App URLs set later name a partner's site, which takes nobody from a website that had every host.
+        let partner = site + [SurfaceSighting(kind: .web, detail: "partner.example.net", signedIn: true, people: 40)]
+        let found = SurfaceDetection.detect(partner, appHosts: ["https://www.example.com"])
+        #expect(found.map(\.id) == ["web", "visitors", "host:partner.example.net", "sites", "other"])
+        #expect(SurfaceDetection.updating(SurfaceDetection.detect(site), with: found).map(\.id) == ["web", "visitors", "other"])
+        // The app URLs' subdomains are the product's too.
+        let app = SurfaceDetection.detect([SurfaceSighting(kind: .web, detail: "app.example.com", signedIn: true, people: 9)], appHosts: ["https://www.example.com"])
+        #expect(app[id: "web"]?.rule == .web(hosts: ["app.example.com"], visitors: false))
+
+        // A product seen only on test hosts so far counts them rather than nobody.
+        let testing = SurfaceDetection.detect([SurfaceSighting(kind: .test, people: 3)])
+        #expect(testing.map(\.id) == ["test", "other"] && testing.counted.count == testing.count)
+        let before = SurfaceDetection.detect([SurfaceSighting(kind: .test, people: 3)], legacy: [.visitors])
+        #expect(before.counted.count == before.count)
+    }
+
+    @Test func movingSurfacesKeepsTheCounting() {
+        let web = ProjectSurface(id: "web", rule: .web(hosts: [], visitors: false))
+        let ios = ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"]))
+        let android = ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"]))
+        let first = ProjectSurface(id: "c:1", rule: .condition("properties.a = 1"))
+        let second = ProjectSurface(id: "c:2", rule: .condition("properties.b = 1"))
+        var settings = MetricSettings.standard
+        settings.surfaces = [web, ios, android, first, second]
+        var moved = settings
+        moved.surfaces = [android, first, ios, web, second]
+        moved.surfaces?[0].name = "Play"
+        #expect(moved.inEffect == settings.inEffect)
+        var swapped = settings
+        swapped.surfaces = [web, ios, android, second, first]
+        #expect(swapped.inEffect != settings.inEffect, "the first condition that takes an event wins")
+    }
+
+    @Test func projectsCountAsBeforeUntilTheirSurfacesAreFound() {
+        let before = MetricSettings.standard
+        #expect(PeopleScope(before).filter?.hasSuffix(" IN ('web', 'ios', 'android', 'other')") == true, "website visitors left out")
+        #expect(before.inEffect.excludedSurfaces == [.visitors])
+        var everyone = before
+        everyone.excludedSurfaces = []
+        #expect(PeopleScope(everyone).filter == nil)
+        var found = before
+        found.surfaces = [ProjectSurface(id: "web", rule: .web(hosts: [], visitors: nil)), ProjectSurface(id: "other", rule: .other)]
+        #expect(found.inEffect.excludedSurfaces == nil && PeopleScope(found).filter == nil)
+    }
+
+    @Test func eachEventBelongsToTheFirstSurfaceThatTakesIt() {
+        var surfaces = SurfaceDetection.detect(big, appHosts: ["example.com"])
+        surfaces.insert(ProjectSurface(id: "c:desktop", rule: .condition("properties.platform = 'desktop'"), icon: .desktop), at: surfaces.count - 1)
+        let expression = PostHogQueries.surface(surfaces)
+        // The person's conditions first, the extension and test hosts before the website, catch-alls last, and
+        // whatever no rule takes in "其他来源".
+        #expect(expression.hasPrefix("multiIf((properties.platform = 'desktop'), 'c:desktop', length(lower(ifNull(toString(properties.$host), ''))) IN (32, 36) AND match("))
+        let order = ["'c:desktop'", "'extension'", "'test'", "'web'", "'host:partner.example.net'", "'sites'", "'lib:posthog-react-native'", "'server'"]
+        let positions = order.map { expression.range(of: ", \($0)")!.lowerBound }
+        #expect(positions == positions.sorted())
+        #expect(expression.hasSuffix(", 'other')"))
+        #expect(expression.contains("ifNull(toString(properties.$is_identified), '') != 'false'"), "a visit the SDK says nothing about is not a visitor's")
+
+        #expect(PostHogQueries.scope(surfaces) == "\(expression) IN ('web', 'extension', 'lib:posthog-react-native', 'lib:posthog-ios', 'c:desktop')")
+        #expect(PostHogQueries.scope(surfaces.map { var all = $0; all.counted = true; return all }) == nil, "every event counts")
+        // Without "其他来源", events no surface takes count nowhere.
+        #expect(PostHogQueries.surface([ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"]))]).hasSuffix(", '-')"))
+    }
+
+    @Test func testAndExtensionHostsAreToldApart() throws {
+        let test = try NSRegularExpression(pattern: PostHogQueries.testHost)
+        func isTest(_ host: String) -> Bool { test.firstMatch(in: host, range: NSRange(host.startIndex..., in: host)) != nil }
+        for host in ["localhost:3000", "127.0.0.1:8080", "192.168.1.20:5173", "preview.example.com", "app-staging.example.com", "int.example.com", "example-preview.vercel.app", "dev2.example.co.uk", "web.local", "abc.ngrok-free.app"] {
+            #expect(isTest(host), "\(host)")
+        }
+        for host in ["example.com", "app.example.com", "dev.to", "test-prep.com", "developer.example.com", "devtools.example.com", "staging-example.com", "chromewebstore.google.com"] {
+            #expect(!isTest(host), "\(host)")
+        }
+        let extensionHost = try NSRegularExpression(pattern: PostHogQueries.extensionHost)
+        for host in ["abcdefghijklmnopabcdefghijklmnop", "0f8fad5b-d9cb-469f-a165-70867728950e"] {
+            #expect(extensionHost.firstMatch(in: host, range: NSRange(host.startIndex..., in: host)) != nil)
+        }
+    }
+
+    @Test func eachSurfaceIsReadInTheSameScanAsTheTotal() throws {
+        var settings = apps
+        settings.surfaces?[0].splitBySystem = true
+        settings.surfaces?.insert(ProjectSurface(id: "app", rule: .app(library: nil, systems: [])), at: 2)
+        settings.surfaces?[2].splitBySystem = true
+        let scope = PeopleScope(settings)
+        #expect(scope.split == ["app"], "only an app on every system splits")
+        let days = try #require(PostHogQueries.peopleDaysBySurface(scope, clock: clock))
+        #expect(days.hasPrefix("SELECT \(scope.surface!) AS s, if(s IN ('app'), multiIf("))
+        #expect(days.contains("uniqExactIf(person_id, timestamp >= fromUnixTimestamp(\(Int(clock.dayStarts(days: 14)[7].timeIntervalSince1970)))) AS week"))
+        #expect(days.hasSuffix("AND \(scope.filter!) GROUP BY ROLLUP(s, o)"))
+        #expect(PostHogQueries.monthBySurface(PeopleScope(apps), clock: clock)!.hasSuffix("GROUP BY ROLLUP(s)"))
+        #expect(PostHogQueries.peopleDaysBySurface(PeopleScope(isaac), clock: clock) == nil, "before surfaces are found")
+
+        func row(_ id: JSONValue, _ system: JSONValue, _ values: [Double]) -> [JSONValue] { [id, system] + values.map { .number($0) } }
+        let fortnight = (0..<14).map(Double.init)
+        let split = PostHogParsing.bySurface([
+            row(.string("ios"), .string(""), [70, 60] + fortnight),
+            row(.string("app"), .string("iOS"), [5, 4] + fortnight),
+            row(.string("app"), .string("-"), [1, 1] + fortnight),
+            row(.string("app"), .null, [9, 8] + fortnight),
+            row(.null, .null, [80, 70] + fortnight)
+        ])
+        #expect(split.total.first?.int == 80)
+        let numbers = PostHogParsing.surfaceDays(split.rows)
+        #expect(numbers.map { "\($0.id)/\($0.system)" } == ["ios/", "app/iOS", "app/"])
+        #expect(numbers[0].week == 70 && numbers[0].daily == (0..<14).map { $0 } && numbers[0].value(.activeToday) == 13)
+
+        let today = PostHogQueries.surfaceToday(apps, surfaces: LiveProviderTests.surfaces, clock: clock)
+        #expect(today.contains("uniqExactIf(person_id, s IN ('ios', 'android')) AS counted"))
+        #expect(!today.contains(" IN ('ios', 'android') AND"), "every surface is read, counted or not")
+        let read = PostHogParsing.surfaceToday([[.string("ios"), .number(40), .number(40)], [.string("visitors"), .number(9), .number(0)], [.string(""), .number(48), .number(39)]])
+        #expect(read.bySurface == ["ios": 40, "visitors": 9] && read.counted == 39)
+
+        let sightings = PostHogParsing.sightings([[.string("web"), .string("example.com"), .string(""), .string("false"), .number(9)], [.string("app"), .string("posthog-ios"), .string("iOS"), .string(""), .number(3)], [.string("tv"), .string(""), .string(""), .string(""), .number(1)]])
+        #expect(sightings == [SurfaceSighting(kind: .web, detail: "example.com", signedIn: false, people: 9), SurfaceSighting(kind: .app, detail: "posthog-ios", system: "iOS", people: 3)])
+    }
+
+    @Test func settingsReadTheWayTheyWereSaved() {
         // Settings saved before counting could follow a dashboard read as Snuffle's own counting.
-        let old = try! JSONDecoder().decode(MetricSettings.self, from: Data(#"{"newUsers":{"firstSeen":{}},"revenue":{"none":{}}}"#.utf8))
-        #expect(old.excludedSurfaces == nil)
-        #expect(old.surfacesLeftOut == [.visitors])
+        let old = try! JSONDecoder().decode(MetricSettings.self, from: Data(#"{"newUsers":{"firstSeen":{}},"revenue":{"none":{}},"excludedSurfaces":["visitors"]}"#.utf8))
+        #expect(old.excludedSurfaces == [.visitors] && old.surfaces == nil)
         #expect(old.isStandardPeople && old.unit == .person && old.conditions.isEmpty)
+        let surfaces = try! JSONDecoder().decode(MetricSettings.self, from: JSONEncoder().encode(apps))
+        #expect(surfaces == apps)
         let roundTrip = try! JSONDecoder().decode(MetricSettings.self, from: JSONEncoder().encode(isaac))
         #expect(roundTrip == isaac)
     }

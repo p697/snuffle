@@ -59,13 +59,20 @@ struct RefreshAllIntent: AppIntent {
             projects = SharedContainer.workspace.load()?.projects ?? []
         }
         let widgets = SharedContainer.widgetMetrics()
+        var found: [UUID: [ProjectSurface]] = [:]
         for project in projects where project.includeInRefresh {
             let metrics = MetricsInUse.forProject(project, widgets: widgets)
             let result = await provider.refresh(project, metrics: metrics, previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
             cache.land(result, for: project)
+            found[project.id] = result.surfaces
         }
         cache.recordRefresh(at: Date())
         store.save(cache)
+        // Surfaces found here are kept, as the app keeps them, so they are not looked for on every tap.
+        if !settings.demoMode, !found.isEmpty, var workspace = SharedContainer.workspace.load() {
+            let adopted = found.map { workspace.adopt($0.value, for: $0.key) }
+            if adopted.contains(true) { SharedContainer.workspace.save(workspace) }
+        }
         return .result()
     }
 }

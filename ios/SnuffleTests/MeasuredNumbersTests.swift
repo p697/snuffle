@@ -6,8 +6,14 @@ import XCTest
 @MainActor
 final class MeasuredNumbersTests: XCTestCase {
     func testNumbersFromAnotherScopeAreNeverShown() {
-        let apps = MetricSettings(newUsers: .firstSeen, revenue: .revenueCat, excludedSurfaces: [.visitors])
-        let iosOnly = apps.leaving(out: [.visitors, .android])
+        let surfaces = [
+            ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"])),
+            ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])),
+            ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false),
+        ]
+        let apps = MetricSettings(newUsers: .firstSeen, revenue: .revenueCat, surfaces: surfaces)
+        var iosOnly = apps
+        iosOnly.surfaces?[1].counted = false
         var measured = MeasuredNumbers()
         measured.add([.activeMonth: 814, .mrr: 86], countedAs: apps)
         XCTAssertEqual(measured.values(countedAs: apps), [.activeMonth: 814, .mrr: 86])

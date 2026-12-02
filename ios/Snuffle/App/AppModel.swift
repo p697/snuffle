@@ -267,7 +267,7 @@ final class AppModel {
             if lifted < Self.liftFloor { try? await Task.sleep(for: Self.liftFloor - lifted) }
 
             adoptTimeZone(result.posthogTimeZone, for: project.id)
-            adoptSurfaces(result.excludedSurfaces, for: project.id)
+            adoptSurfaces(result.surfaces, for: project.id)
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = cache.land(result, for: project)
@@ -276,10 +276,11 @@ final class AppModel {
             let layout = self.layout(project)
             // A sale is always celebrated and shown on the 收入 tab, wherever revenue is placed (or not).
             let read = layout.metrics + MetricsInUse.board + Metric.sales
-            let change = SnapshotChange(from: previous, to: snapshot, metrics: read)
+            let perSurface = project.surfaceRows.isEmpty ? nil : project.card.perSurface
+            let change = SnapshotChange(from: previous, to: snapshot, metrics: read, perSurface: perSurface)
             stages[project.id] = .landed
 
-            if SnapshotChange.nothing(from: previous, to: snapshot, metrics: read) {
+            if SnapshotChange.nothing(from: previous, to: snapshot, metrics: read, perSurface: perSurface) {
                 // No digit rolls: one soft tap instead of a tick per column.
                 unchanged.insert(project.id)
                 quietProjects += 1
@@ -538,12 +539,10 @@ final class AppModel {
         SharedContainer.workspace.save(workspace)
     }
 
-    /// Keeps the surfaces a refresh chose for a project whose person never picked, so it looks only once.
-    private func adoptSurfaces(_ excluded: Set<Surface>?, for projectId: UUID) {
-        guard let excluded, let index = workspace.projects.firstIndex(where: { $0.id == projectId }),
-              workspace.projects[index].metrics.excludedSurfaces == nil else { return }
-        workspace.projects[index].metrics.excludedSurfaces = excluded
-        SharedContainer.workspace.save(workspace)
+    /// Keeps the surfaces a refresh found for a project that had none, so it looks only once; the earlier builds'
+    /// choices are in them now.
+    private func adoptSurfaces(_ surfaces: [ProjectSurface]?, for projectId: UUID) {
+        if workspace.adopt(surfaces, for: projectId) { SharedContainer.workspace.save(workspace) }
     }
 
     func save(project: Project) {
@@ -684,7 +683,7 @@ final class AppModel {
         }
     }
 
-    /// Reads a project again after its counting changed in the background, once no other refresh is running.
+    /// Reads a project again after its counting or surface rows changed, once no other refresh is running.
     private func refreshRecounted(_ project: Project) async {
         boards[project.id] = nil
         while isRefreshing { try? await Task.sleep(for: .milliseconds(300)) }
@@ -815,6 +814,29 @@ final class AppModel {
         boards[project.id] = nil
         Analytics.countingChanged(source, settings: settings)
         Task { await refresh([current], trigger: .project) }
+    }
+
+    /// The surfaces page's 完成: keeps the surfaces and what each row shows, and reads the project again unless only
+    /// names and pictures changed.
+    func applySurfaces(_ surfaces: [ProjectSurface], perSurface: Metric, to project: Project) {
+        guard var current = workspace.projects.first(where: { $0.id == project.id }) else { return }
+        let before = current
+        current.metrics.surfaces = surfaces
+        current.metrics.excludedSurfaces = nil
+        current.card.perSurface = perSurface
+        guard current != before else { return }
+        // Counting other surfaces than a followed dashboard's is no longer counting by it.
+        let counting = current.metrics.inEffect != before.metrics.inEffect
+        if counting { current.metrics.dashboard = nil }
+        save(project: current)
+        Analytics.surfacesChanged(from: before.metrics.surfaces ?? [], to: surfaces, perSurface: perSurface)
+        // Rows only moved on the card keep their numbers; new rows, splits or another number per row are read.
+        func rows(_ project: Project) -> [String: Bool] {
+            Dictionary(project.surfaceRows.map { ($0.id, $0.splitBySystem) }, uniquingKeysWith: { first, _ in first })
+        }
+        let reread = rows(current) != rows(before) || (!current.surfaceRows.isEmpty && perSurface != before.card.perSurface)
+        guard counting || reread else { return }
+        Task { await refreshRecounted(current) }
     }
 
     func delete(project: Project) {
