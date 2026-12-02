@@ -169,7 +169,12 @@ public enum AskQueries {
             "\(value.when(between(read.time, pair.current.start, pair.current.end))) AS current",
             "\(value.when(between(read.time, pair.previous.start, pair.previous.end))) AS previous"
         ]
-        let range = between(read.time, start, end) + PostHogQueries.and(read.filter)
+        // Events between two windows apart (this month so far against the same days of the last) are not read; first
+        // use needs every event in between, so its subquery reads them anyway.
+        let apart = scan.firstSeen == nil && pair.previous.end < pair.current.start
+        let range = (apart
+            ? "(\(between(read.time, pair.previous.start, pair.previous.end)) OR \(between(read.time, pair.current.start, pair.current.end)))"
+            : between(read.time, start, end)) + PostHogQueries.and(read.filter)
         guard let dimension = read.dimension else {
             return "SELECT \(columns.joined(separator: ", ")) FROM \(read.table) WHERE \(range)"
         }

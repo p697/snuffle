@@ -193,6 +193,11 @@ struct AskToolsTests {
         #expect(sql.contains("timestamp >= \(PostHogQueries.at(pair.previous.start)) AND timestamp < \(PostHogQueries.at(pair.current.end))"), "only the two windows")
         #expect(!sql.contains("LIMIT"), "one row")
 
+        // This month so far against the same days of the last: the days in between are not read.
+        let month = try AskWindowPair.resolve(.thisMonth, range: AskRange(), clock: Self.clock)
+        let pageviews = AskQueries.window(try #require(AskQueries.scan(AskMeasure(.pageviews), settings: Self.settings)), settings: Self.settings, pair: month, breakdown: .none, platform: nil)
+        #expect(pageviews.contains("WHERE (timestamp >= \(PostHogQueries.at(month.previous.start)) AND timestamp < \(PostHogQueries.at(month.previous.end)) OR timestamp >= \(PostHogQueries.at(month.current.start))"))
+
         let product = AskQueries.window(try #require(AskQueries.scan(AskMeasure(.revenue), settings: Self.settings)), settings: Self.settings, pair: pair, breakdown: .product, platform: nil)
         #expect(product.contains("sumIf(toFloat(properties['value'])"))
         #expect(product.contains("properties['product_name']") && product.contains("properties['plan_tier']"))
