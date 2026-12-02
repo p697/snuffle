@@ -5,8 +5,9 @@ An iPhone app for indie developers and founders: one big refresh button that pul
 ## Layout
 
 - `ios/` — the iPhone app, its widgets and tests (SwiftUI, generated with XcodeGen).
-- `site/` — snuffle.ai, static files only: home, privacy policy, terms, and the PostHog OAuth client (its metadata
-  document, and the https redirect that returns to the app through `.well-known/apple-app-site-association`).
+- `site/` — snuffle.ai, a static site in the app's 19 languages: home, privacy policy, terms, and the PostHog OAuth
+  client (its metadata document, and the https redirect that returns to the app through
+  `.well-known/apple-app-site-association`).
 - `marketing/app-store/` — the App Store screenshots in every language, made from the simulator.
 
 Each folder has its own README with the commands to build, test and deploy it.

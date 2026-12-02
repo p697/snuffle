@@ -1,0 +1,80 @@
+{
+  "name": "简体中文",
+  "meta": {
+    "title": "Snuffle — 用户、收入、评论，一个 App 全看到",
+    "description": "把 PostHog 的新用户、RevenueCat 的收入、App Store 和 Google Play 的评分评论放进一个 App，所有项目刷一下全部更新。开源，没有服务器，数据只在你的手机上。"
+  },
+  "nav": { "language": "语言" },
+  "hero": {
+    "title": ["用户、收入、评论", "一个 App 全看到"],
+    "sub": "PostHog、RevenueCat、App Store、Google Play 的数据，所有项目一键刷新"
+  },
+  "download": { "soon": "即将上架" },
+  "trust": ["开源", "没有服务器", "数据只在本机"],
+  "refresh": {
+    "title": ["刷一下，", "看今天[涨了多少]"],
+    "sub": "新用户、新订单，涨多少亮多少",
+    "button": "刷新"
+  },
+  "connect": {
+    "title": ["[登录]一下，", "数据就来了"],
+    "sub": "连上一个平台，就能开始",
+    "ways": ["账号登录", "Google 登录", "搜名字就行", "粘贴只读密钥"]
+  },
+  "features": {
+    "revenue": { "title": ["今天赚了多少，", "一眼看到"], "sub": "所有项目加在一起，每一笔订单都在" },
+    "stores": { "title": ["评分和评论，", "两个商店[一起看]"], "sub": "App Store 和 Google Play，全球每个地区" },
+    "widgets": { "title": ["不用打开 App，", "[桌面上]就能刷"], "sub": "桌面和锁屏小组件 · Pro" }
+  },
+  "privacy": {
+    "title": ["密钥只存在", "你的手机上"],
+    "sub": "你连接的账号和数据，不经过我们的服务器",
+    "rows": [
+      ["直连", "数据直接来自各个平台"],
+      ["本机", "账号和密钥只存在你的手机上"],
+      ["开源", "代码全部公开，随时可查"]
+    ],
+    "code": "看代码"
+  },
+  "faq": {
+    "title": "常见问题",
+    "items": [
+      {
+        "q": "Snuffle 是什么？",
+        "a": "Snuffle 是一个手机 App，把你所有项目的新用户、收入和商店评论放在一起。数据来自 PostHog、RevenueCat、App Store Connect 和 Google Play，按一下刷新就全部更新。适合同时运营好几个 App、网站或服务的独立开发者、产品经理和创业者。"
+      },
+      {
+        "q": "支持哪些平台？",
+        "a": "PostHog：新用户、活跃、在线人数和你的看板；RevenueCat 或你在 PostHog 里记录的付费事件：收入、订阅和订单；App Store Connect 和 Google Play：评分和评论。Snuffle 先上 iPhone，Android 版随后推出。"
+      },
+      {
+        "q": "我的数据安全吗？",
+        "a": "Snuffle 没有服务器。你连接的账号和密钥只存在手机上，App 直接向各个平台读取数据。我们只收集匿名的使用统计，不含账号、密钥、数字或评论内容。代码在 GitHub 上全部公开。"
+      },
+      {
+        "q": "免费吗？",
+        "a": "下载免费，刷新永远免费。免费版可以看 2 个项目、7 天走势；Pro 解锁不限项目、30 天走势和桌面、锁屏小组件，可以按月、按年订阅，也可以一次买断。"
+      },
+      {
+        "q": "要自己找 API 密钥吗？",
+        "a": "大多不用。PostHog 用账号登录，Google Play 用 Google 登录，App Store 搜名字就行，只有 RevenueCat 需要粘贴一把只读密钥。"
+      },
+      {
+        "q": "能回复评论吗？",
+        "a": "能。连上 App Store Connect 或 Google Play 后，直接在 App 里回复；其他语言的评论在 App 里就能翻译，回复也能译成对方的语言。"
+      }
+    ]
+  },
+  "final": { "title": ["猫已就位，", "等你来刷"] },
+  "footer": { "privacy": "隐私政策", "terms": "使用条款", "contact": "联系我们" },
+  "alt": {
+    "icon": "Snuffle 图标：一只黑猫趴在柠檬黄的圆按钮上偷看",
+    "overview": "Snuffle 总览：每个项目的累计用户、活跃和收入",
+    "refreshBefore": "刷新之前的总览",
+    "refreshAfter": "刷新之后，涨了的数字都亮起黄色",
+    "card": "一张项目卡片：用户、收入和待回复评论",
+    "revenue": "今天所有项目的收入，每一笔订单都在",
+    "stores": "App Store 和 Google Play 的评分，以及待回复的评论",
+    "widgets": "桌面小组件：每个项目今天的新用户和收入"
+  }
+}
