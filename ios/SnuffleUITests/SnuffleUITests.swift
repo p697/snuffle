@@ -364,6 +364,34 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(chip.exists, "Snuffle's own counting needs no line")
     }
 
+    /// A card's menu moves it up or down; the first has no 向上移动 and the last no 向下移动.
+    func testHomeCardsMoveUpAndDown() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let first = app.buttons["card-Lumen Notes"]
+        let second = app.buttons["card-Pocket Ferry"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertLessThan(first.frame.minY, second.frame.minY)
+
+        first.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["向下移动"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["向上移动"].exists, "the first card cannot go up")
+        attach(app, name: "home-card-menu")
+        app.buttons["向下移动"].tap()
+        XCTAssertTrue(app.buttons["向下移动"].waitForNonExistence(timeout: 5))
+        XCTAssertGreaterThan(first.frame.minY, second.frame.minY)
+
+        // The last card starts under the tab bar.
+        app.swipeUp()
+        let last = app.buttons["card-Quiet Atlas"]
+        last.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["向上移动"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["向下移动"].exists, "the last card cannot go down")
+        app.buttons["向上移动"].tap()
+        XCTAssertTrue(app.buttons["向上移动"].waitForNonExistence(timeout: 5))
+        XCTAssertLessThan(last.frame.minY, first.frame.minY)
+    }
+
     /// Holding a number drags it: onto another number the two trade places, onto "再加一行数" it starts a second row,
     /// and the home card keeps both rows.
     func testCardNumbersDragAcrossRows() {
@@ -372,7 +400,7 @@ final class SnuffleUITests: XCTestCase {
         let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         card.press(forDuration: 1.2)
-        app.buttons["调整卡片"].tap()
+        app.buttons["调整卡片内容"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         let big = app.buttons["slot-big-0"]
         XCTAssertTrue(big.label.hasPrefix("累计用户"), big.label)
@@ -406,7 +434,7 @@ final class SnuffleUITests: XCTestCase {
         let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         card.press(forDuration: 1.2)
-        app.buttons["调整卡片"].tap()
+        app.buttons["调整卡片内容"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         // Two big numbers: the first small one moves up, which frees a slot.
         app.buttons["两个大数"].tap()

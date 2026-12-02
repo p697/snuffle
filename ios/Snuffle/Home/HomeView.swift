@@ -21,9 +21,15 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            // Demo projects are fixed; the person's own can be changed.
+                            // Demo projects are fixed; the person's own can be changed and put in another order.
                             if !model.settings.demoMode {
-                                Button("调整卡片", systemImage: "slider.horizontal.3") { editingCard = project }
+                                Button("调整卡片内容", systemImage: "slider.horizontal.3") { editingCard = project }
+                                if project.id != model.projects.first?.id {
+                                    Button("向上移动", systemImage: "arrow.up") { move(project, by: -1) }
+                                }
+                                if project.id != model.projects.last?.id {
+                                    Button("向下移动", systemImage: "arrow.down") { move(project, by: 1) }
+                                }
                             }
                         }
                     }
@@ -48,6 +54,10 @@ struct HomeView: View {
             .sheet(item: $editingCard) { project in CardEditor(project: project) }
             .toolbar(.hidden, for: .navigationBar)
         }
+    }
+
+    private func move(_ project: Project, by offset: Int) {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy) { model.moveProject(project.id, by: offset) }
     }
 
     /// 总览, the way out of demo mode, then a short muted line with when the last refresh was. While a refresh runs
