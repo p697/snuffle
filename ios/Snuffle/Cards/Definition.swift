@@ -342,8 +342,7 @@ private struct DashboardBanner: View {
             }
         }
         .sheet(isPresented: $reconnecting) {
-            // Only the counting is saved from here, so the sign-in does not offer charts it would drop.
-            ConnectSourceSheet(platform: .posthog, project: $project, offersDashboards: false)
+            ConnectSourceSheet(platform: .posthog, project: $project)
         }
     }
 

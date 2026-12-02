@@ -2,11 +2,10 @@ import Charts
 import SnuffleKit
 import SwiftUI
 
-/// One project's board, the phone version of its PostHog dashboard: the offer to import its dashboards, the four people
-/// numbers (tap one for how it is counted), the charts brought over from its dashboards, the platform split, a chart
-/// per number by platform, everything else it reads, and its sources with the missing ones a tap away. Everything to
-/// change sits in one menu. Under the name, chips switch between this overview (核心数据) and the project's PostHog
-/// dashboards, each read as it is (`DashboardBoard`).
+/// One project's board, the phone version of its PostHog dashboard: the four people numbers (tap one for how it is
+/// counted), the platform split, a chart per number by platform, everything else it reads, and its sources with the
+/// missing ones a tap away. Everything to change sits in one menu. Under the name, chips switch between this overview
+/// (核心数据) and the project's PostHog dashboards, each read as it is (`DashboardBoard`).
 struct ProjectDetailView: View {
     var project: Project
     @Environment(AppModel.self) private var model
@@ -18,15 +17,16 @@ struct ProjectDetailView: View {
     @State private var picked: Int?
     @State private var loading = false
     @State private var boardError: String?
-    @State private var pinFailures: [Int: String] = [:]
     @State private var editing = false
     @State private var editingCard = false
     @State private var editingCounting = false
     @State private var editingSurfaces = false
-    @State private var importing: Analytics.DashboardImportEntry?
     @State private var connecting: Platform?
     @State private var sheetMetric: Metric?
-    @State private var offer = DashboardOffer.none
+    /// The PostHog account cannot read dashboards (connected before Snuffle asked to): signing in again allows it.
+    @State private var dashboardsNeedAccess = false
+    /// Bumped after signing in again, to list the dashboards once more.
+    @State private var signedIn = 0
     /// 速览 or 图表 per dashboard, once switched; until then large dashboards open in 速览.
     @State private var skims: [Int: Bool] = [:]
     @State private var showingAll = false
@@ -85,8 +85,7 @@ struct ProjectDetailView: View {
                 model.applySurfaces(surfaces, perSurface: perSurface, to: current)
             }
         }
-        .sheet(item: $importing) { entry in DashboardImportSheet(project: current, entry: entry) }
-        .sheet(item: $connecting) { platform in ReconnectSheet(project: current, platform: platform) }
+        .sheet(item: $connecting, onDismiss: { signedIn += 1 }) { platform in ReconnectSheet(project: current, platform: platform) }
         .sheet(item: $sheetMetric) { metric in MetricSheet(project: current, metric: metric) }
         // Deleted from the editor: leave the page instead of showing an empty one.
         .onChange(of: model.workspace.projects.contains { $0.id == project.id }) { _, exists in
@@ -94,13 +93,15 @@ struct ProjectDetailView: View {
         }
         // Read again when this project lands, not when the whole refresh ends.
         .task(id: BoardKey(days: days, refreshed: snapshot?.fetchedAt, counting: current.metrics)) { await loadBoard() }
-        .task(id: PinsKey(refreshed: snapshot?.fetchedAt, pins: current.pins.map(\.id))) { await runPins() }
-        .task(id: OfferKey(link: current.posthog, counting: current.metrics.dashboard, pins: current.pins.count, dismissed: model.dismissedDashboardOffers.contains(project.id))) {
-            offer = demo ? .none : await model.dashboardOffer(for: current)
-        }
-        .task(id: current.posthog) {
+        .task(id: ListKey(link: current.posthog, signedIn: signedIn)) {
             guard current.posthog != nil else { return }
-            try? await model.listDashboards(current)
+            do {
+                try await model.listDashboards(current)
+                dashboardsNeedAccess = false
+            } catch {
+                let kind = FailureKind(error)
+                if !Task.isCancelled { dashboardsNeedAccess = kind == .forbidden || kind == .unauthorized }
+            }
         }
         .task(id: openBoard) { await loadOpenBoard() }
         .navigationDestination(isPresented: $showingAll) {
@@ -114,13 +115,12 @@ struct ProjectDetailView: View {
     /// The overview: the project's numbers, charts and sources.
     @ViewBuilder
     private var overview: some View {
-        if current.posthog != nil { dashboardOffer }
+        if dashboardsNeedAccess, !demo, !model.dismissedDashboardOffers.contains(project.id) { reconnectOffer }
         heroes
         if thin { sources }
         if let platforms = snapshot?.platforms, !platforms.isEmpty {
             PlatformCard(platforms: platforms, style: PlatformStyle(current), edit: current.metrics.surfaces == nil || demo ? nil : { editingSurfaces = true })
         }
-        if current.posthog != nil, !current.pins.isEmpty { pins }
         if current.posthog != nil {
             rangePicker
             charts
@@ -178,11 +178,9 @@ struct ProjectDetailView: View {
         Analytics.dashboardOpened(openedFrom, charts: run.charts.count, skim: skims[openBoard.id] ?? (run.charts.count > DashboardBoard.skimFrom))
         openedFrom = .chip
     }
-    private struct PinsKey: Equatable { var refreshed: Date?; var pins: [Int] }
-    private struct OfferKey: Equatable { var link: PostHogLink?; var counting: DashboardRef?; var pins: Int; var dismissed: Bool }
+    private struct ListKey: Equatable { var link: PostHogLink?; var signedIn: Int }
 
-    /// The one place to change the project: its card on 总览, its counting, its platforms, the dashboard charts on 核心数据,
-    /// its settings.
+    /// The one place to change the project: its card on 总览, its counting, its platforms, its settings.
     private var menu: some View {
         Menu {
             Button("调整总览里的卡片", systemImage: "house") { editingCard = true }
@@ -194,8 +192,6 @@ struct ProjectDetailView: View {
                     Button("分端", systemImage: "laptopcomputer.and.iphone") { editingSurfaces = true }
                         .accessibilityIdentifier("editSurfaces")
                 }
-                Button("从看板挑图表", systemImage: "pin") { importing = .menu }
-                    .accessibilityIdentifier("menuImportDashboard")
             }
             Divider()
             Button("项目设置", systemImage: "gearshape") { editing = true }
@@ -230,22 +226,12 @@ struct ProjectDetailView: View {
         return parts.joined(separator: " · ")
     }
 
-    /// Above the numbers: a one-line offer to import the project's dashboards, until one is imported or the offer
-    /// closed (`AppModel.dashboardOffer`). Which dashboard the numbers follow is in "数字怎么算".
-    @ViewBuilder
-    private var dashboardOffer: some View {
-        switch offer {
-        case .none: EmptyView()
-        case .dashboards:
-            OfferRow(title: String(localized: "导入 PostHog 看板"), action: String(localized: "导入"), run: { importing = .offer }, close: {
-                model.dismissDashboardOffer(for: current)
-                Analytics.dashboardImportResolved(.offer, imported: false, charts: 0, followsCounting: false)
-            })
-        case .needsAccess:
-            OfferRow(title: String(localized: "重连 PostHog，导入看板"), action: String(localized: "重连"), run: { connecting = .posthog }, close: {
-                model.dismissDashboardOffer(for: current)
-            })
-        }
+    /// Above the numbers, when the PostHog account cannot read dashboards: a one-line offer to sign in again, until it
+    /// is closed.
+    private var reconnectOffer: some View {
+        OfferRow(title: String(localized: "重连 PostHog，读取看板"), action: String(localized: "重连"), run: { connecting = .posthog }, close: {
+            model.dismissDashboardOffer(for: current)
+        })
     }
 
     /// The four people numbers, or for a project without PostHog whatever its card shows.
@@ -282,7 +268,6 @@ struct ProjectDetailView: View {
             .pickerStyle(.segmented)
             .fixedSize()
         }
-        .padding(.top, current.pins.isEmpty ? 0 : 8)
         .padding(.leading, 4)
     }
 
@@ -366,41 +351,6 @@ struct ProjectDetailView: View {
         }
     }
 
-    // MARK: Charts from the project's dashboards
-
-    /// The charts brought over from its PostHog dashboards, right under the numbers: they are the person's own view.
-    private var pins: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("来自你的看板").font(.system(size: 18, weight: .heavy)).foregroundStyle(Palette.ink)
-                    Text(verbatim: ListFormatter.localizedString(byJoining: Array(Set(current.pins.map(\.dashboard.name))).sorted()))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink2)
-                }
-                Spacer()
-                if !demo {
-                    Button(String(localized: "管理")) { importing = .charts }
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Palette.ink)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("pickCharts")
-                }
-            }
-            .padding(.top, 8)
-            .padding(.horizontal, 4)
-            ForEach(current.pins) { tile in
-                InsightCard(project: current, tile: tile, shape: model.insightResults[tile.id]?.shape, failure: pinFailures[tile.id])
-            }
-        }
-    }
-
-    private func runPins() async {
-        guard !current.pins.isEmpty else { return }
-        let failures = await model.runPins(current)
-        pinFailures = failures.mapValues { ($0 as? LocalizedError)?.errorDescription ?? $0.localizedDescription }
-    }
-
     // MARK: Everything else
 
     /// Numbers the project reads besides the four above: revenue, orders, subscriptions, reviews.
@@ -440,10 +390,6 @@ struct ProjectDetailView: View {
         }
         .padding(.top, thin ? 0 : 8)
     }
-}
-
-extension Analytics.DashboardImportEntry: Identifiable {
-    var id: String { rawValue }
 }
 
 /// A chip under the project's name: the overview, a dashboard, or every dashboard (dashed, with a grid).

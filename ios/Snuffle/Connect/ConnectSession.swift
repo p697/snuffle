@@ -12,8 +12,6 @@ final class ConnectSession {
     var isNewProject: Bool { original == nil }
     var postHogAccount: Account?
     var postHogProjects: [PostHogProject] = []
-    /// The chosen PostHog project's dashboards; nil when they could not be read.
-    var postHogDashboards: [DashboardSummary]?
     var revenueCatProjects: [RevenueCatProject] = []
     var appStoreApps: [AppStoreApp] = []
     var googleApps: [GooglePlayApp] = []

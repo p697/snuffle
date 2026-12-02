@@ -72,12 +72,6 @@ public struct InsightTile: Codable, Hashable, Sendable, Identifiable {
     /// PostHog's display: `BoldNumber`, `ActionsLineGraph`, `ActionsBar`, `ActionsStackedBar`, `ActionsPie`, … For a
     /// funnel, its `funnelVizType`: `steps`, `trends` or `time_to_convert`.
     public var display: String?
-    /// For tables drawn as charts: the column along the bottom and the columns plotted. `chartSettings` holds the
-    /// same and more; these are kept only for charts pinned before it was saved, which have nothing else. Delete them
-    /// (and their fallbacks in `InsightShape.swift`) once pins are re-read from their dashboards or saved before then
-    /// no longer matter.
-    public var xColumn: String?
-    public var yColumns: [String]
     /// A HogQL chart's settings as PostHog saved them (`chartSettings`: axes, labels, number formats, a column to
     /// split series by, stacking to 100%).
     public var chartSettings: JSONValue?
@@ -88,16 +82,14 @@ public struct InsightTile: Codable, Hashable, Sendable, Identifiable {
     public var dashboard: DashboardRef
 
     public init(
-        id: Int, name: String, detail: String? = nil, kind: Kind, display: String? = nil, xColumn: String? = nil,
-        yColumns: [String] = [], chartSettings: JSONValue? = nil, text: String? = nil, query: JSONValue?, dashboard: DashboardRef
+        id: Int, name: String, detail: String? = nil, kind: Kind, display: String? = nil,
+        chartSettings: JSONValue? = nil, text: String? = nil, query: JSONValue?, dashboard: DashboardRef
     ) {
         self.id = id
         self.name = name
         self.detail = detail
         self.kind = kind
         self.display = display
-        self.xColumn = xColumn
-        self.yColumns = yColumns
         self.chartSettings = chartSettings
         self.text = text
         self.query = query

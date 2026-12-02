@@ -137,7 +137,7 @@ struct DashboardBoard: View {
     private func chart(_ tile: InsightTile) -> some View {
         switch run.state(of: tile) {
         case .ready, .failed:
-            InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: name(tile), onBoard: false)
+            InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: name(tile))
                 .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
         case .computing, .waiting:
             PendingCard(name: name(tile), computing: run.running.contains(tile.id), waiting: run.waiting.contains(tile.id))
@@ -388,7 +388,7 @@ private struct TileSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: name, onBoard: false)
+                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: name)
                     .padding(16)
             }
             .background(Palette.paper)

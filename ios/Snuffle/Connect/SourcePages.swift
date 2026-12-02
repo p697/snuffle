@@ -376,32 +376,26 @@ struct PostHogPickPage: View {
 enum PostHogLinker {
     static func link(_ item: PostHogProject, account: Account, session: ConnectSession, model: AppModel) async {
         let zone = item.timezone ?? TimeZone.current.identifier
-        // Another PostHog project than the one picked before: its charts and dashboard counting are not this one's.
+        // Another PostHog project than the one picked before: its dashboard counting is not this one's.
         if let previous = session.project.posthog, previous.projectId != item.id {
-            session.project.pins = []
-            if session.project.metrics.dashboard != nil { session.project.metrics.countStandard() }
+            if session.project.metrics.dashboard != nil {
+                session.project.metrics = MetricSettings(newUsers: session.project.metrics.newUsers, revenue: session.project.metrics.revenue)
+            }
             session.project.dashboardChecked = false
         }
         session.project.posthog = PostHogLink(accountId: account.id, projectId: item.id, projectName: item.displayName, timeZone: zone)
         if session.project.name.isEmpty { session.project.name = item.displayName }
-        session.postHogDashboards = nil
+        // Signing in again to the project it already reads keeps how it counts.
+        guard session.original?.posthog?.projectId != item.id else { return }
         // Keep the standard defaults if the checks fail.
         guard let (host, token) = try? await TokenBroker(store: model.credentials).posthogToken(account.id) else { return }
         let client = PostHogClient(host: host, token: { token })
-        // Listed for the dashboard step that follows.
-        async let dashboards = try? client.dashboards(projectId: item.id)
-        // Signing in again to the project it already reads keeps how it counts and the charts it shows.
-        guard session.original?.posthog?.projectId != item.id else {
-            session.postHogDashboards = await dashboards
-            return
-        }
         let query = PostHogQueries.eventsSeen([MetricSettings.signupEvent], since: Date().addingTimeInterval(-30 * 86_400))
         async let rows = try? client.query(projectId: item.id, query, name: "snuffle-defaults")
         // Nil when the dashboards could not be read: the first refresh looks again (`AppModel.followDashboards`).
         async let counting: DashboardReading.Counting?? = {
             do { return .some(try await client.dashboardCounting(projectId: item.id)) } catch { return .none }
         }()
-        session.postHogDashboards = await dashboards
         if let rows = await rows { session.project.adoptDefaults(seenEvents: PostHogParsing.eventNames(rows)) }
         guard let checked = await counting else { return }
         session.project.dashboardChecked = true
