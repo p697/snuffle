@@ -15,6 +15,9 @@ public struct ProjectSnapshot: Hashable, Sendable {
     public var dailyActive: [Int]
     /// Everyone counted in the total, by platform, largest first.
     public var platforms: [PlatformCount]
+    /// Each counted surface's active people, and each system's of a surface split by system, when the card shows a
+    /// row per surface (`Project.surfaceRows`).
+    public var surfaces: [SurfaceNumbers]
     public var revenueSource: Platform?
     /// When the hourly metrics (`Metric.isHourly`) were last read without a failure, and which ones were read then,
     /// so one with nothing to show (Google has no vitals for a small app) waits for the hour like the rest.
@@ -29,6 +32,8 @@ public struct ProjectSnapshot: Hashable, Sendable {
     public var countedAs: MetricSettings?
     /// Everyone counted up to the start of a day, so the total adds the days since instead of rescanning all history.
     public var userTally: UserTally?
+    /// When App Store reviews were last read without a key (Apple's public feed), which happens once an hour.
+    public var publicReviewsReadAt: Date?
 
     public init(
         projectId: UUID,
@@ -38,13 +43,15 @@ public struct ProjectSnapshot: Hashable, Sendable {
         previous: [Metric: Double] = [:],
         dailyActive: [Int] = [],
         platforms: [PlatformCount] = [],
+        surfaces: [SurfaceNumbers] = [],
         revenueSource: Platform? = nil,
         hourlyReadAt: Date? = nil,
         hourlyRead: Set<Metric>? = nil,
         failures: [SourceFailure] = [],
         readAt: [Platform: Date] = [:],
         countedAs: MetricSettings? = nil,
-        userTally: UserTally? = nil
+        userTally: UserTally? = nil,
+        publicReviewsReadAt: Date? = nil
     ) {
         self.projectId = projectId
         self.fetchedAt = fetchedAt
@@ -53,6 +60,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
         self.previous = previous
         self.dailyActive = dailyActive
         self.platforms = platforms
+        self.surfaces = surfaces
         self.revenueSource = revenueSource
         self.hourlyReadAt = hourlyReadAt
         self.hourlyRead = hourlyRead ?? Set(values.keys.filter(\.isHourly))
@@ -60,6 +68,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
         self.readAt = readAt
         self.countedAs = countedAs
         self.userTally = userTally
+        self.publicReviewsReadAt = publicReviewsReadAt
     }
 
     public subscript(metric: Metric) -> Double? {
@@ -89,21 +98,32 @@ public struct ProjectSnapshot: Hashable, Sendable {
     public func fillingGaps(from previous: ProjectSnapshot?) -> ProjectSnapshot {
         guard let previous else { return self }
         var merged = self
-        let sameDayFailure = previous.dayStart == dayStart && !failures.isEmpty
+        let sameDay = previous.dayStart == dayStart
+        let sameDayFailure = sameDay && !failures.isEmpty
         // Numbers read under other counting or scope count something else: never carry them over.
         let sameCounting = previous.countedAs == countedAs
-        for (metric, value) in previous.values where merged.values[metric] == nil && (metric.isHourly || sameDayFailure) && (sameCounting || !metric.followsCounting) {
+        // A dashboard chart that could not be run keeps the day's last number, without failing all of PostHog.
+        for (metric, value) in previous.values where merged.values[metric] == nil && (metric.isHourly || sameDayFailure || (sameDay && metric.isChart)) && (sameCounting || !metric.followsCounting) {
             merged.values[metric] = value
+            if sameDay, metric.isChart, merged.previous[metric] == nil { merged.previous[metric] = previous.previous[metric] }
+        }
+        // Each surface's month is hourly like the project's.
+        if sameCounting {
+            for index in merged.surfaces.indices where merged.surfaces[index].month == nil {
+                merged.surfaces[index].month = previous.surfaces.first { $0.id == merged.surfaces[index].id && $0.system == merged.surfaces[index].system }?.month
+            }
         }
         if hourlyReadAt == nil && sameCounting {
             merged.hourlyReadAt = previous.hourlyReadAt
             merged.hourlyRead = previous.hourlyRead
         }
         if userTally == nil && sameCounting { merged.userTally = previous.userTally }
+        if publicReviewsReadAt == nil { merged.publicReviewsReadAt = previous.publicReviewsReadAt }
         if sameDayFailure && sameCounting {
             merged.previous = self.previous.merging(previous.previous) { mine, _ in mine }
             if dailyActive.isEmpty { merged.dailyActive = previous.dailyActive }
             if platforms.isEmpty { merged.platforms = previous.platforms }
+            if surfaces.isEmpty { merged.surfaces = previous.surfaces }
         }
         if sameDayFailure { merged.revenueSource = revenueSource ?? previous.revenueSource }
         return merged
@@ -116,11 +136,18 @@ public struct ProjectSnapshot: Hashable, Sendable {
         guard let read = hourlyReadAt, now.timeIntervalSince(read) < Metric.hourlyInterval else { return true }
         return !hourly.isSubset(of: hourlyRead)
     }
+
+    /// Whether a refresh at `now` should read the App Store's reviews without a key again: once an hour, as they
+    /// cost a request per storefront and Apple's feed often answers nothing.
+    public func needsPublicReviewsRead(at now: Date) -> Bool {
+        guard let read = publicReviewsReadAt else { return true }
+        return now.timeIntervalSince(read) >= Metric.hourlyInterval
+    }
 }
 
 extension ProjectSnapshot: Codable {
     enum CodingKeys: String, CodingKey {
-        case projectId, fetchedAt, dayStart, values, previous, dailyActive, platforms, revenueSource, hourlyReadAt, hourlyRead, failures, readAt, countedAs, userTally
+        case projectId, fetchedAt, dayStart, values, previous, dailyActive, platforms, surfaces, revenueSource, hourlyReadAt, hourlyRead, failures, readAt, countedAs, userTally, publicReviewsReadAt
     }
 
     /// Values are stored by metric id. A cache from before metrics had ids reads as empty: the next refresh fills it.
@@ -133,6 +160,7 @@ extension ProjectSnapshot: Codable {
         previous = Self.decodeMetrics(try container.decodeIfPresent([String: Double].self, forKey: .previous))
         dailyActive = try container.decodeIfPresent([Int].self, forKey: .dailyActive) ?? []
         platforms = try container.decodeIfPresent([PlatformCount].self, forKey: .platforms) ?? []
+        surfaces = (try? container.decodeIfPresent([SurfaceNumbers].self, forKey: .surfaces)) ?? []
         revenueSource = try container.decodeIfPresent(Platform.self, forKey: .revenueSource)
         hourlyReadAt = try container.decodeIfPresent(Date.self, forKey: .hourlyReadAt)
         // Caches from before it was recorded: the hourly numbers they hold were read.
@@ -142,6 +170,7 @@ extension ProjectSnapshot: Codable {
         readAt = Dictionary((try container.decodeIfPresent([String: Date].self, forKey: .readAt) ?? [:]).compactMap { key, date in Platform(rawValue: key).map { ($0, date) } }, uniquingKeysWith: max)
         countedAs = try container.decodeIfPresent(MetricSettings.self, forKey: .countedAs)
         userTally = (try? container.decodeIfPresent(UserTally.self, forKey: .userTally)) ?? nil
+        publicReviewsReadAt = try container.decodeIfPresent(Date.self, forKey: .publicReviewsReadAt)
     }
 
     private static func decodeMetrics(_ stored: [String: Double]?) -> [Metric: Double] {
@@ -157,6 +186,7 @@ extension ProjectSnapshot: Codable {
         try container.encode(Dictionary(uniqueKeysWithValues: previous.map { ($0.key.id, $0.value) }), forKey: .previous)
         try container.encode(dailyActive, forKey: .dailyActive)
         try container.encode(platforms, forKey: .platforms)
+        if !surfaces.isEmpty { try container.encode(surfaces, forKey: .surfaces) }
         try container.encodeIfPresent(revenueSource, forKey: .revenueSource)
         try container.encodeIfPresent(hourlyReadAt, forKey: .hourlyReadAt)
         try container.encode(hourlyRead.map(\.id).sorted(), forKey: .hourlyRead)
@@ -164,11 +194,51 @@ extension ProjectSnapshot: Codable {
         try container.encode(Dictionary(uniqueKeysWithValues: readAt.map { ($0.key.rawValue, $0.value) }), forKey: .readAt)
         try container.encodeIfPresent(countedAs, forKey: .countedAs)
         try container.encodeIfPresent(userTally, forKey: .userTally)
+        try container.encodeIfPresent(publicReviewsReadAt, forKey: .publicReviewsReadAt)
     }
 }
 
-/// How many of the people counted use one platform. `name` is the platform as PostHog has it: a `Surface` raw value,
-/// or the value of the project's own platform property.
+/// One counted surface's active people (`ProjectSnapshot.surfaces`), or one system's of a surface split by system.
+public struct SurfaceNumbers: Codable, Hashable, Sendable {
+    /// The surface's id (`ProjectSurface.id`).
+    public var id: String
+    /// "iOS" or "Android" for a system's people; empty for the surface's.
+    public var system: String
+    /// People active on each of the last 14 days, oldest first; the last is today so far.
+    public var daily: [Int]
+    /// People active over the last 7 days counting today.
+    public var week: Int
+    /// People active over the last 30 days counting today, read hourly; nil when not read.
+    public var month: Int?
+    /// The days as the surface's dashboard chart has them (`ProjectSurface.chart`), oldest first and today last; nil
+    /// for a surface counted by Snuffle alone.
+    public var board: [Int]?
+
+    public init(id: String, system: String = "", daily: [Int], week: Int, month: Int? = nil, board: [Int]? = nil) {
+        self.id = id
+        self.system = system
+        self.daily = daily
+        self.week = week
+        self.month = month
+        self.board = board
+    }
+
+    /// The days a row draws: its dashboard chart's when it follows one.
+    public var days: [Int] { board ?? daily }
+
+    /// The number a row shows for `metric` (`CardLayout.perSurface`). A chart only has days, so a row following one
+    /// shows its own 7 and 30 days.
+    public func value(_ metric: Metric) -> Int? {
+        switch metric {
+        case .activeWeek: week
+        case .activeMonth: month
+        default: days.last
+        }
+    }
+}
+
+/// How many of the people counted use one platform. `name` is the platform as PostHog has it: a surface's id
+/// (`ProjectSurface.id`), or the value of the project's own platform property.
 public struct PlatformCount: Codable, Hashable, Sendable {
     public var name: String
     public var count: Int
@@ -238,25 +308,42 @@ public struct SourceFailure: Codable, Hashable, Sendable, LocalizedError {
 public struct SnapshotChange: Hashable, Sendable {
     /// How much each metric rose; metrics that stayed or fell are absent.
     public var rises: [Metric: Double]
+    /// How much each surface row's number (`CardLayout.perSurface`) rose, by surface id.
+    public var surfaces: [String: Double]
 
     public static let none = SnapshotChange(rises: [:])
 
-    public init(rises: [Metric: Double]) {
+    public init(rises: [Metric: Double], surfaces: [String: Double] = [:]) {
         self.rises = rises
+        self.surfaces = surfaces
     }
 
-    /// The rises among `metrics` (what a card or the strip shows), measured from `old` to `new`.
-    public init(from old: ProjectSnapshot?, to new: ProjectSnapshot, metrics: some Sequence<Metric>) {
+    /// The rises among `metrics` (what a card or the strip shows), and of each surface row's `perSurface` number when
+    /// the card shows rows, measured from `old` to `new`. Numbers counted another way than before are not compared.
+    public init(from old: ProjectSnapshot?, to new: ProjectSnapshot, metrics: some Sequence<Metric>, perSurface: Metric? = nil) {
         guard let old, old.dayStart == new.dayStart else {
             self = .none
             return
         }
+        let sameCounting = old.countedAs == new.countedAs
         var rises: [Metric: Double] = [:]
-        for metric in Set(metrics) where metric.rise != .ignore {
+        for metric in Set(metrics) where metric.rise != .ignore && (sameCounting || !metric.followsCounting) {
             guard let before = old[metric], let after = new[metric], after - before > 0.004 else { continue }
             rises[metric] = after - before
         }
-        self.rises = rises
+        var surfaces: [String: Double] = [:]
+        if let perSurface, sameCounting {
+            for (id, after) in Self.rows(new, perSurface) {
+                guard let before = Self.rows(old, perSurface)[id], after > before else { continue }
+                surfaces[id] = Double(after - before)
+            }
+        }
+        self.init(rises: rises, surfaces: surfaces)
+    }
+
+    /// Each surface's own number for `metric`, by id; a system's people are part of their surface's.
+    private static func rows(_ snapshot: ProjectSnapshot, _ metric: Metric) -> [String: Int] {
+        Dictionary(snapshot.surfaces.filter(\.system.isEmpty).compactMap { row in row.value(metric).map { (row.id, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
     public subscript(metric: Metric) -> Double? { rises[metric] }
@@ -265,8 +352,9 @@ public struct SnapshotChange: Hashable, Sendable {
     public var isUp: Bool { rises.keys.contains { $0.rise == .celebrate } }
     public var hasSale: Bool { rises.keys.contains(where: \.isSale) }
     /// Anything to mark, including a new review to answer.
-    public var isNews: Bool { !rises.isEmpty }
+    public var isNews: Bool { !rises.isEmpty || !surfaces.isEmpty }
 
+    /// Adds another project's rises, for the strip; surface rows belong to their own card and are not added.
     public mutating func add(_ other: SnapshotChange) {
         rises.merge(other.rises, uniquingKeysWith: +)
     }
@@ -274,8 +362,9 @@ public struct SnapshotChange: Hashable, Sendable {
     /// Whether `new` read every one of `metrics` just as `old` held it, with no source failing: a refresh that found
     /// nothing. Never after the first read or across midnight, when every number is new. People online come and go,
     /// so they do not count.
-    public static func nothing(from old: ProjectSnapshot?, to new: ProjectSnapshot, metrics: some Sequence<Metric>) -> Bool {
+    public static func nothing(from old: ProjectSnapshot?, to new: ProjectSnapshot, metrics: some Sequence<Metric>, perSurface: Metric? = nil) -> Bool {
         guard let old, old.dayStart == new.dayStart, new.failures.isEmpty else { return false }
+        if let perSurface, rows(old, perSurface) != rows(new, perSurface) { return false }
         return Set(metrics).allSatisfy { metric in
             switch (old[metric], new[metric]) {
             case (nil, nil): true

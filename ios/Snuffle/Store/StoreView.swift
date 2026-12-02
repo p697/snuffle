@@ -1,6 +1,5 @@
 import SnuffleKit
 import SwiftUI
-import Translation
 
 /// 商店: what each project's stores show, ratings first, then its reviews, unanswered first. With more than one project
 /// a row of projects picks one; 全部 lists every project's ratings side by side and mixes their reviews.
@@ -8,7 +7,6 @@ struct StoreView: View {
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
     @Environment(\.accent) private var accent
-    @Environment(ReviewTranslator.self) private var translator
     /// The project picked above; nil is 全部.
     @State private var picked: UUID?
     @State private var filter = Filter.toAnswer
@@ -85,7 +83,6 @@ struct StoreView: View {
                 await model.listingsLanded()
             }
             .onAppear { model.loadMissingListings() }
-            .translationTask(translator.configuration) { session in await translator.run(session) }
             .onChange(of: storeProjects.map(\.id)) { _, ids in
                 if let picked, !ids.contains(picked) { pick(nil) }
             }

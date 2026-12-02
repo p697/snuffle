@@ -1,0 +1,80 @@
+{
+  "name": "Français",
+  "meta": {
+    "title": "Snuffle — Utilisateurs, revenus et avis de tous vos projets",
+    "description": "Nouveaux utilisateurs PostHog, revenus RevenueCat, notes et avis de l’App Store et de Google Play. Tous vos projets dans une app. Open source, aucun serveur."
+  },
+  "nav": { "language": "Langue" },
+  "hero": {
+    "title": ["Utilisateurs,", "revenus, avis.", "Tout dans une app."],
+    "sub": "PostHog, RevenueCat, App Store et Google Play. Tous vos projets, actualisés d’un toucher."
+  },
+  "download": { "soon": "Bientôt disponible" },
+  "trust": ["Open source", "Aucun serveur", "Reste sur l’appareil"],
+  "refresh": {
+    "title": ["Un toucher.", "Voyez [ce qui monte]."],
+    "sub": "Nouveaux utilisateurs, nouvelles ventes. Chaque hausse s’allume.",
+    "button": "Actualiser"
+  },
+  "connect": {
+    "title": ["[Connectez-vous.]", "C’est tout."],
+    "sub": "Une seule plateforme suffit pour commencer.",
+    "ways": ["Connexion", "Connexion Google", "Cherchez le nom", "Collez une clé en lecture seule"]
+  },
+  "features": {
+    "revenue": { "title": ["Les revenus du jour,", "en un coup d’œil."], "sub": "Tous vos projets additionnés, commande par commande." },
+    "stores": { "title": ["Notes et avis", "des [deux stores]."], "sub": "App Store et Google Play, dans toutes les régions." },
+    "widgets": { "title": ["Actualisez depuis", "l’[écran d’accueil]."], "sub": "Widgets d’accueil et de verrouillage · Pro" }
+  },
+  "privacy": {
+    "title": ["Vos clés restent", "sur votre téléphone."],
+    "sub": "Vos comptes et vos données ne passent jamais par nos serveurs.",
+    "rows": [
+      ["Direct", "Les données viennent directement de chaque plateforme"],
+      ["Sur l’appareil", "Comptes et clés restent sur votre téléphone"],
+      ["Open source", "Tout le code est public"]
+    ],
+    "code": "Voir le code"
+  },
+  "faq": {
+    "title": "Questions",
+    "items": [
+      {
+        "q": "Qu’est-ce que Snuffle ?",
+        "a": "Snuffle est une app mobile qui réunit au même endroit les nouveaux utilisateurs, les revenus et les avis des stores de tous vos projets. Elle les récupère depuis PostHog, RevenueCat, App Store Connect et Google Play, et un seul toucher actualise tout. Elle s’adresse aux développeurs indépendants, chefs de produit et fondateurs qui gèrent plus d’une app, d’un site web ou d’un service."
+      },
+      {
+        "q": "Avec quelles plateformes fonctionne-t-il ?",
+        "a": "PostHog pour les nouveaux utilisateurs, les utilisateurs actifs, qui est en ligne et vos tableaux de bord ; RevenueCat, ou les événements d’achat que vous suivez dans PostHog, pour les revenus, les abonnements et les commandes ; App Store Connect et Google Play pour les notes et les avis. Snuffle arrive d’abord sur iPhone, Android suivra."
+      },
+      {
+        "q": "Mes données sont-elles en sécurité ?",
+        "a": "Snuffle n’a pas de serveur. Les comptes et clés que vous connectez restent sur votre téléphone, et l’app demande vos données directement à chaque plateforme. Nous ne collectons que des statistiques d’utilisation anonymes, jamais vos comptes, clés, chiffres ou avis. Le code est open source sur GitHub."
+      },
+      {
+        "q": "Est-ce gratuit ?",
+        "a": "Le téléchargement est gratuit, et l’actualisation le reste pour toujours. La version gratuite couvre 2 projets et 7 jours de tendances. Pro débloque les projets illimités, 30 jours de tendances et les widgets pour l’écran d’accueil et l’écran verrouillé, en abonnement mensuel ou annuel, ou en achat unique."
+      },
+      {
+        "q": "Faut-il dénicher des clés d’API ?",
+        "a": "Le plus souvent, non. Connectez-vous à PostHog, utilisez la connexion Google pour Google Play et, pour l’App Store, cherchez simplement le nom. Seul RevenueCat vous demande de coller une clé en lecture seule."
+      },
+      {
+        "q": "Puis-je répondre aux avis ?",
+        "a": "Oui. Une fois App Store Connect ou Google Play connecté, répondez directement dans l’app. Les avis dans d’autres langues sont traduits dans l’app, et votre réponse peut l’être aussi."
+      }
+    ]
+  },
+  "final": { "title": ["Le chat est prêt.", "À vous de jouer."] },
+  "footer": { "privacy": "Confidentialité", "terms": "Conditions", "contact": "Contact" },
+  "alt": {
+    "icon": "Icône de Snuffle : un chat noir qui jette un œil par-dessus un bouton jaune citron",
+    "overview": "L’aperçu de Snuffle : utilisateurs au total, utilisateurs actifs et revenus de chaque projet",
+    "refreshBefore": "L’aperçu avant une actualisation",
+    "refreshAfter": "Après une actualisation, chaque chiffre en hausse est surligné en jaune",
+    "card": "Une carte de projet : utilisateurs, revenus et avis sans réponse",
+    "revenue": "Les revenus du jour de tous les projets, commande par commande",
+    "stores": "Les notes de l’App Store et de Google Play, et les avis sans réponse",
+    "widgets": "Le widget d’écran d’accueil de Snuffle avec les nouveaux utilisateurs et les revenus du jour de chaque projet"
+  }
+}

@@ -1,6 +1,6 @@
 name: Deploy
 
-# snuffle.ai: a static-assets Worker serving site/public.
+# snuffle.ai: a static-assets Worker serving site/dist, which `pnpm run deploy` builds from site/.
 on:
   push:
     branches: [main]

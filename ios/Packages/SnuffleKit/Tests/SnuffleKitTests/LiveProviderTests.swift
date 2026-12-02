@@ -82,8 +82,23 @@ struct LiveProviderTests {
             tint: .coral,
             posthog: PostHogLink(accountId: posthogAccount, projectId: 42, projectName: "Ferry", timeZone: "UTC"),
             revenueCat: RevenueCatLink(accountId: revenueCatAccount, projectId: "proj1", projectName: "Ferry"),
-            metrics: MetricSettings(newUsers: .event("user_signed_up"), revenue: .revenueCat)
+            metrics: MetricSettings(newUsers: .event("user_signed_up"), revenue: .revenueCat, surfaces: Self.surfaces)
         )
+    }
+
+    /// An app on iOS and Android whose website visitors are left out, as detection finds it.
+    static let surfaces = [
+        ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])),
+        ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])),
+        ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false),
+        ProjectSurface(id: "other", rule: .other, counted: false)
+    ]
+
+    /// `settings` in effect with every surface counted.
+    func everySurface(_ settings: MetricSettings) -> MetricSettings {
+        var settings = settings
+        settings.countEverySurface()
+        return settings.inEffect
     }
 
     var store: MemoryCredentialStore {
@@ -252,8 +267,7 @@ struct LiveProviderTests {
 
     @Test func hourlyNumbersReadUnderOtherScopeAreReadAgain() async {
         StubProtocol.reset(["us.posthog.com/api/projects/42/query": (200, #"{"results":[[3,40,120,800]]}"#)])
-        var scoped = project
-        scoped.metrics.excludedSurfaces = [.visitors]
+        let scoped = project
         let now = ISO8601.parse("2026-11-20T01:30:00Z")!
         let queries = { StubProtocol.seen.filter { $0.url?.path().contains("/query") == true }.count }
         func previous(_ countedAs: MetricSettings?) -> ProjectSnapshot {
@@ -267,7 +281,7 @@ struct LiveProviderTests {
         #expect(kept.snapshot.fillingGaps(from: previous(scoped.metrics.inEffect))[.activeMonth] == 1233)
 
         // Read under other scope, or before scopes were recorded: read again now, and never carried over.
-        for other in [nil, scoped.metrics.leaving(out: [])] {
+        for other in [nil, everySurface(scoped.metrics)] {
             StubProtocol.reset(["us.posthog.com/api/projects/42/query": (200, #"{"results":[[3,40,120,800]]}"#)])
             let reread = await provider(store: store).refresh(scoped, metrics: [.activeMonth], previous: previous(other))
             #expect(queries() == 4, "and the month")
@@ -276,8 +290,7 @@ struct LiveProviderTests {
     }
 
     @Test func totalUsersReadsHistoryOnceThenAddsTheNewDays() async throws {
-        var scoped = project
-        scoped.metrics.excludedSurfaces = [.visitors]
+        let scoped = project
         let now = ISO8601.parse("2026-11-20T01:30:00Z")!
         let today = ProjectClock(now: now, timeZoneIdentifier: "UTC").todayStart
         let names = { StubProtocol.seen.compactMap(StubProtocol.queryName) }
@@ -318,7 +331,7 @@ struct LiveProviderTests {
 
         // A tally kept under another scope is not used: the history is read again.
         var other = earlier
-        other.countedAs = scoped.metrics.leaving(out: [])
+        other.countedAs = everySurface(scoped.metrics)
         StubProtocol.reset(["us.posthog.com/api/projects/42/query": (200, #"{"results":[[]]}"#)])
         _ = await provider(store: store).refresh(scoped, metrics: [.totalUsers], previous: other)
         #expect(names().contains("snuffle_tally"))
@@ -326,7 +339,7 @@ struct LiveProviderTests {
 
     @Test func firstSeenProjectsCountNewUsersFromFirstUse() async throws {
         var seen = project
-        seen.metrics = MetricSettings(newUsers: .firstSeen, revenue: .none, excludedSurfaces: [])
+        seen.metrics = MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: Self.surfaces)
         StubProtocol.reset([
             "us.posthog.com/api/projects/42/query#snuffle_first_seen": (200, #"{"results":[["ios",5,3,40,30],["android",2,1,20,10]]}"#),
             "us.posthog.com/api/projects/42/query": (200, #"{"results":[[]]}"#)
@@ -353,5 +366,69 @@ struct LiveProviderTests {
         let result = await provider(store: MemoryCredentialStore()).refresh(project, metrics: [.newUsers, .revenue], previous: nil)
         #expect(Set(result.snapshot.failures.map(\.platform)) == [.posthog, .revenueCat])
         #expect(result.snapshot.failures.first { $0.platform == .posthog }?.message == SourceError.missingCredential(.posthog).localizedDescription)
+    }
+
+    @Test func dashboardsAreReadFromCacheAndAChartRunsWhenAsked() async throws {
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/dashboards/9": (200, #"{"tiles":[{"layouts":{"sm":{"x":0,"y":0}},"insight":{"id":5,"name":"Active","last_refresh":"2026-11-20T01:00:00Z","result":[{"label":"Active","data":[],"aggregated_value":12}],"query":{"kind":"InsightVizNode","source":{"kind":"TrendsQuery","series":[],"trendsFilter":{"display":"BoldNumber"}}}}}]}"#),
+            "us.posthog.com/api/projects/42/query": (200, #"{"results":[{"label":"Active","data":[],"aggregated_value":13}],"last_refresh":"2026-11-20T01:30:00Z","is_cached":false}"#)
+        ])
+        let live = provider(store: store)
+        let detail = try await live.dashboard(DashboardRef(id: 9, name: "Launch"), for: project)
+        #expect(StubProtocol.seen.first?.url?.query() == "refresh=force_cache", "reading a dashboard never computes")
+        #expect(detail.cachedResult(for: detail.tiles[0])?.series.first?.total == 12)
+        #expect(detail.cachedResult(for: detail.tiles[0])?.fetchedAt == ISO8601.parse("2026-11-20T01:00:00Z"))
+
+        let fresh = try await live.run(detail.tiles[0], for: project)
+        #expect(fresh.series.first?.total == 13)
+        let request = try #require(StubProtocol.seen.last)
+        let body = try #require(request.httpBodyStream.map(Data.init(reading:)) ?? request.httpBody)
+        #expect(try JSONDecoder().decode(JSONValue.self, from: body)["query"]?["kind"]?.string == "TrendsQuery")
+    }
+
+    @Test func aChartOnTheCardRunsOnceForItsNumberAndItsSurfaceRow() async throws {
+        let days = (7...20).map { "\"2026-11-\($0)\"" }.joined(separator: ",")
+        let values = (1...14).map(String.init).joined(separator: ",")
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/query#snuffle_insight": (200, #"{"results":[{"label":"DAU","data":[\#(values)],"days":[\#(days)],"count":105}],"last_refresh":"2026-11-20T01:30:00Z"}"#),
+            "us.posthog.com/api/projects/42/query": (200, #"{"results":[]}"#)
+        ])
+        let tile = InsightTile(id: 5, name: "Mobile DAU", kind: .trends, display: "ActionsLineGraph", query: JSONValue.object(["kind": .string("TrendsQuery"), "interval": .string("day")]), dashboard: DashboardRef(id: 9, name: "Mobile"))
+        var charted = project
+        charted.revenueCat = nil
+        charted.metrics.surfaces = [
+            ProjectSurface(id: "web", rule: .web(hosts: [], visitors: false)),
+            ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"]), chart: 5),
+            ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"]))
+        ]
+        charted.cardCharts = [tile]
+        let number = ChartNumber(tile: 5, pick: .latest, name: "移动端活跃", format: .number, source: "Mobile › Mobile DAU")
+        let result = await provider(store: store).refresh(charted, metrics: [.chart(number)], previous: nil)
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName).filter { $0 == "snuffle_insight" }.count == 1)
+        #expect(result.snapshot[.chart(number)] == 14 && result.snapshot.previous[.chart(number)] == 13)
+        #expect(result.snapshot.surfaces.first { $0.id == "ios" }?.board == Array(1...14))
+        #expect(result.snapshot.surfaces.first { $0.id == "android" }?.board == nil)
+
+        // Surfaces whose days could not be read get no row of the chart's alone, so the last ones are kept.
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/query#snuffle_insight": (200, #"{"results":[{"label":"DAU","data":[\#(values)],"days":[\#(days)],"count":105}]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_people_days_by_surface": (500, "{}"),
+            "us.posthog.com/api/projects/42/query": (200, #"{"results":[]}"#)
+        ])
+        let failed = await provider(store: store).refresh(charted, metrics: [.chart(number)], previous: nil)
+        #expect(failed.snapshot[.chart(number)] == 14)
+        #expect(failed.snapshot.surfaces.isEmpty)
+    }
+
+    @Test func aRefreshReadsThePostHogProjectsZoneAndCurrency() async {
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/query": (200, #"{"results":[[18,5,1,3]]}"#),
+            "us.posthog.com/api/projects/42/": (200, #"{"timezone":"Asia/Shanghai","week_start_day":1,"base_currency":"EUR"}"#)
+        ])
+        var posthogOnly = project
+        posthogOnly.revenueCat = nil
+        let result = await provider(store: store).refresh(posthogOnly, metrics: [.newUsers], previous: nil)
+        #expect(result.posthogTimeZone == "Asia/Shanghai")
+        #expect(result.posthogCurrency == "EUR")
     }
 }

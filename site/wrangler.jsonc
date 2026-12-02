@@ -1,10 +1,10 @@
 {
-  // snuffle.ai: a Worker with static assets only. No code runs on the server.
+  // snuffle.ai: a Worker with static assets only. No code runs on the server. `pnpm run build` writes dist/.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "snuffle",
   "compatibility_date": "2026-11-01",
   "assets": {
-    "directory": "public",
+    "directory": "dist",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
   },

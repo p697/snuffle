@@ -59,17 +59,37 @@ final class AppModel {
     private(set) var refreshMark: SnapshotChange?
     /// New store ratings this refresh found, per project and store; shown as "+N" on the 商店 tab with the marks.
     private(set) var ratingMarks: [UUID: [Platform: Int]] = [:]
+    /// Reviews this refresh read for the first time (`Review.id`), marked on the 商店 tab with the marks.
+    private(set) var newReviews: Set<String> = []
     /// The note above the tab bar when a source failed (`SourceProblem`), or a retry under way or done.
     private(set) var notice: RefreshNotice?
     private(set) var cat = CatState()
-    /// Progress of the current refresh (0…1) for the ring around the button.
+    /// Progress of the current refresh (0…1): the button's arrow grows back to full length as it rises.
     private(set) var refreshProgress: Double = 0
+    /// From the cat's last reaction until it is back in, when no source failed: the button shows a tick.
+    private(set) var refreshDone = false
+    /// Every card of the running refresh has landed: only its end (the cat's reaction) is left, which a tap cuts short.
+    private(set) var cardsLanded = false
 
     private var fadeTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
     /// Counts the marks shown and cleared, so store ratings read after a refresh's marks are gone get none.
     @ObservationIgnored private var markRound = 0
     @ObservationIgnored private var listingsRead: Task<Void, Never>?
+    /// The full refresh `refreshAll` started or queued; calls while it waits or reads its cards join it.
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    /// Tells `refreshTask`s apart, so one that ends after the next was queued leaves that one alone.
+    @ObservationIgnored private var refreshRound = 0
+    /// `refreshTask` is waiting for the refresh running to end.
+    @ObservationIgnored private var refreshQueued = false
+    /// Callers waiting for the refresh running to end (`untilIdle`).
+    @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
+    /// The pause at the end of a refresh, cancelled when a tap queues the next one.
+    @ObservationIgnored private var endWait: Task<Void, Never>?
+    /// Pulls waiting for one project to land (`refreshAll(until:)`).
+    @ObservationIgnored private var landingWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
+    /// The project page open on each tab (总览 and 项目 both push them): a refresh started there reads it first.
+    @ObservationIgnored var openProjects: [Tab: UUID] = [:]
 
     // MARK: Connecting
 
@@ -152,6 +172,14 @@ final class AppModel {
         cache.reviews[projectId]?.count(where: \.needsReply) ?? 0
     }
 
+    /// Whether a review waiting for a reply came in since the 商店 tab was last open: the tab's dot.
+    var hasUnseenReviews: Bool { cache.hasUnseenReviews }
+
+    /// The 商店 tab is open: every review on it counts as seen, answered or not.
+    func markReviewsSeen() {
+        if cache.markReviewsSeen() { saveCache() }
+    }
+
     func listings(_ projectId: UUID) -> StoreListings? { cache.listings[projectId] }
 
     /// `metric` added up across projects (the revenue on the 收入 tab); nil when no project has it.
@@ -177,30 +205,58 @@ final class AppModel {
 
     // MARK: Refresh
 
-    /// Finger down on the button: the cat ducks.
-    func pressBegan() {
-        guard !isRefreshing else { return }
+    /// Whether a tap on the refresh button starts a refresh, now or right after the one running. Not while a full
+    /// refresh waits its turn or is still reading its cards: the tap would only join it.
+    var takesRefreshTap: Bool { refreshTask == nil || (!refreshQueued && cardsLanded) }
+
+    /// Finger down on the button: the cat ducks. False when the tap would only join the refresh running.
+    func pressBegan() -> Bool {
+        guard takesRefreshTap else { return false }
         cat.ducking = true
         feedback.press()
         feedback.prepare()
+        return true
     }
 
     func pressEnded() {
         cat.ducking = false
     }
 
-    /// Refreshes every included project, revealing them one after another.
-    func refreshAll(trigger: Analytics.RefreshTrigger = .manual) async {
-        // Without Pro only two projects are read, so which ones waits for StoreKit's word.
-        await pro.checked()
-        await refresh(refreshable, trigger: trigger)
+    /// Refreshes every included project, revealing them one after another with `first` first, on whichever page is
+    /// open. A full refresh waiting its turn or still reading its cards is joined; otherwise this one starts now, or
+    /// right after the refresh running, whose end is cut short. Returns once `until` has landed, so pulling on a
+    /// project's page lets go when that page is done, or else when every project has.
+    func refreshAll(first: UUID? = nil, until: UUID? = nil, trigger: Analytics.RefreshTrigger = .manual) async {
+        if takesRefreshTap {
+            refreshRound += 1
+            let round = refreshRound
+            refreshQueued = true
+            endWait?.cancel()
+            refreshTask = Task {
+                await untilIdle()
+                refreshQueued = false
+                // Which projects are read follows what StoreKit said last time (`ProStore.isPro`), never waiting for it.
+                let list = refreshable
+                await refresh(list.filter { $0.id == first } + list.filter { $0.id != first }, trigger: trigger)
+                guard round == refreshRound else { return }
+                refreshTask = nil
+                // Projects this refresh did not read (left out, or locked) have nothing more to wait for.
+                landingWaiters.values.joined().forEach { $0.resume() }
+                landingWaiters = [:]
+            }
+        }
+        if let until, refreshTask != nil {
+            await withCheckedContinuation { landingWaiters[until, default: []].append($0) }
+        } else {
+            await refreshTask?.value
+        }
     }
 
     func refresh(_ projects: [Project], trigger: Analytics.RefreshTrigger) async {
         guard !isRefreshing, !projects.isEmpty else { return }
         isRefreshing = true
         refreshBefore = cache.lastRefresh
-        defer { isRefreshing = false }
+        defer { endRefresh() }
         let refreshStarted = ContinuousClock.now
 
         feedback.release()
@@ -232,17 +288,21 @@ final class AppModel {
             let lifted = ContinuousClock.now - started
             if lifted < Self.liftFloor { try? await Task.sleep(for: Self.liftFloor - lifted) }
 
-            adoptTimeZone(result.posthogTimeZone, for: project.id)
-            adoptSurfaces(result.excludedSurfaces, for: project.id)
+            adoptPostHogSettings(zone: result.posthogTimeZone, currency: result.posthogCurrency, for: project.id)
+            adoptSurfaces(result.surfaces, for: project.id)
             let previous = cache.snapshots[project.id]
+            let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = cache.land(result, for: project)
+            // A project read for the first time has nothing new: all of it is.
+            if previous != nil { newReviews.formUnion((cache.reviews[project.id] ?? []).map(\.id).filter { !known.contains($0) }) }
             let layout = self.layout(project)
             // A sale is always celebrated and shown on the 收入 tab, wherever revenue is placed (or not).
             let read = layout.metrics + MetricsInUse.board + Metric.sales
-            let change = SnapshotChange(from: previous, to: snapshot, metrics: read)
+            let perSurface = project.surfaceRows.isEmpty ? nil : project.card.perSurface
+            let change = SnapshotChange(from: previous, to: snapshot, metrics: read, perSurface: perSurface)
             stages[project.id] = .landed
 
-            if SnapshotChange.nothing(from: previous, to: snapshot, metrics: read) {
+            if SnapshotChange.nothing(from: previous, to: snapshot, metrics: read, perSurface: perSurface) {
                 // No digit rolls: one soft tap instead of a tick per column.
                 unchanged.insert(project.id)
                 quietProjects += 1
@@ -271,9 +331,11 @@ final class AppModel {
             }
             refreshProgress = Double(index + 1) / Double(fetches.count)
             stages[project.id] = .rest
+            landingWaiters.removeValue(forKey: project.id)?.forEach { $0.resume() }
         }
+        cardsLanded = true
         // The last card's rise is seen before the cat's own reaction takes over.
-        try? await Task.sleep(for: .milliseconds(300))
+        await endPause(.milliseconds(300))
 
         cache.recordRefresh(at: Date())
         saveCache()
@@ -289,18 +351,44 @@ final class AppModel {
         let problem = SourceProblem(projects: projects, snapshot: snapshot(_:), muted: settings.mutedSources)
 
         cat.sniffing = false
+        refreshDone = problem == nil
         let nothingNew = quietProjects == projects.count
         let finale: CatState.Reaction = anySale ? .cheer : total.isUp ? .glee : problem != nil ? .flat : nothingNew ? .look : .blink
         react(finale)
-        try? await Task.sleep(for: finale == .cheer ? .milliseconds(1250) : finale == .look ? .milliseconds(1600) : .milliseconds(900))
+        await endPause(finale == .cheer ? .milliseconds(1250) : finale == .look ? .milliseconds(1600) : .milliseconds(900))
         cat = CatState()
         refreshProgress = 0
+        refreshDone = false
+        // The refresh queued next says how it went instead.
+        guard !refreshQueued else { return }
         // Once the cat is back in, so it never covers the note.
         if case .retrying(let tried) = notice, problem == nil {
             show(.fixed(tried))
         } else {
             show(problem.map(RefreshNotice.problem))
         }
+    }
+
+    /// A pause at the end of a refresh, skipped once a tap has queued the next refresh.
+    private func endPause(_ duration: Duration) async {
+        guard !refreshQueued else { return }
+        let pause = Task<Void, Never> { try? await Task.sleep(for: duration) }
+        endWait = pause
+        await pause.value
+        endWait = nil
+    }
+
+    private func endRefresh() {
+        isRefreshing = false
+        cardsLanded = false
+        let waiters = idleWaiters
+        idleWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    /// Returns once no refresh is running.
+    private func untilIdle() async {
+        while isRefreshing { await withCheckedContinuation { idleWaiters.append($0) } }
     }
 
     /// Reads the store listings of `projects` that are due (`StoreListing.readInterval`), all at once, after the cards:
@@ -382,6 +470,7 @@ final class AppModel {
         unchanged = []
         refreshMark = nil
         ratingMarks = [:]
+        newReviews = []
         marksFading = false
     }
 
@@ -398,6 +487,7 @@ final class AppModel {
             unchanged = []
             refreshMark = nil
             ratingMarks = [:]
+            newReviews = []
             marksFading = false
         }
     }
@@ -475,12 +565,15 @@ final class AppModel {
 
     // MARK: Workspace
 
-    /// Follows a time zone changed in PostHog after the project was connected; the next refresh counts by it.
-    private func adoptTimeZone(_ zone: String?, for projectId: UUID) {
-        guard let zone, TimeZone(identifier: zone) != nil,
-              let index = workspace.projects.firstIndex(where: { $0.id == projectId }),
-              let link = workspace.projects[index].posthog, link.timeZone != zone else { return }
-        workspace.projects[index].posthog?.timeZone = zone
+    /// Follows a time zone or base currency changed in PostHog after the project was connected; the next refresh
+    /// counts by the zone, and charts write amounts in the currency.
+    private func adoptPostHogSettings(zone: String?, currency: String?, for projectId: UUID) {
+        guard let index = workspace.projects.firstIndex(where: { $0.id == projectId }), let link = workspace.projects[index].posthog else { return }
+        var adopted = link
+        if let zone, TimeZone(identifier: zone) != nil { adopted.timeZone = zone }
+        if let currency, !currency.isEmpty { adopted.baseCurrency = currency }
+        guard adopted != link else { return }
+        workspace.projects[index].posthog = adopted
         SharedContainer.workspace.save(workspace)
     }
 
@@ -496,15 +589,15 @@ final class AppModel {
         SharedContainer.workspace.save(workspace)
     }
 
-    /// Keeps the surfaces a refresh chose for a project whose person never picked, so it looks only once.
-    private func adoptSurfaces(_ excluded: Set<Surface>?, for projectId: UUID) {
-        guard let excluded, let index = workspace.projects.firstIndex(where: { $0.id == projectId }),
-              workspace.projects[index].metrics.excludedSurfaces == nil else { return }
-        workspace.projects[index].metrics.excludedSurfaces = excluded
-        SharedContainer.workspace.save(workspace)
+    /// Keeps the surfaces a refresh found for a project that had none, so it looks only once; the earlier builds'
+    /// choices are in them now.
+    private func adoptSurfaces(_ surfaces: [ProjectSurface]?, for projectId: UUID) {
+        if workspace.adopt(surfaces, for: projectId) { SharedContainer.workspace.save(workspace) }
     }
 
     func save(project: Project) {
+        var project = project
+        project.keepCardChartsInUse()
         let index = workspace.projects.firstIndex { $0.id == project.id }
         if let index {
             let before = workspace.projects[index]
@@ -551,6 +644,7 @@ final class AppModel {
             } else {
                 continue
             }
+            target.keepCardChartsInUse()
             workspace.projects[index] = target
             changed.append(target)
         }
@@ -571,6 +665,38 @@ final class AppModel {
             return self.layout(target).metrics.contains { snapshot?[$0] == nil }
         }
         if !unread.isEmpty { Task { await refresh(unread, trigger: .project) } }
+    }
+
+    /// Puts a number from a dashboard chart on `project`'s card (`CardLayout.pinning`) and keeps the chart, so every
+    /// refresh reads it again. What the chart shows now is the number until then. False when the card has no room.
+    @discardableResult
+    func pinNumber(_ number: ChartNumber, chart tile: InsightTile, reading: ChartReading, on project: Project) -> Bool {
+        guard var current = workspace.projects.first(where: { $0.id == project.id }), let card = layout(current).pinning(number) else { return false }
+        current.cardCharts.removeAll { $0.id == tile.id }
+        current.cardCharts.append(tile)
+        saveCard(card, for: current, everywhere: false, measured: [.chart(number): reading.value])
+        if let before = reading.before, cache.snapshots[project.id] != nil {
+            cache.snapshots[project.id]?.previous[.chart(number)] = before
+            saveCache()
+        }
+        return true
+    }
+
+    /// Has a surface's card row show a dashboard chart's days (`ProjectSurface.chart`), from what the chart shows now
+    /// until the next refresh reads it again. A chart has no split by system, so the row's goes.
+    func followChart(_ tile: InsightTile, days: [Int], surface id: String, on project: Project) {
+        guard var current = workspace.projects.first(where: { $0.id == project.id }), let index = current.metrics.surfaces?.firstIndex(where: { $0.id == id }) else { return }
+        current.metrics.surfaces?[index].chart = tile.id
+        current.metrics.surfaces?[index].splitBySystem = false
+        current.cardCharts.removeAll { $0.id == tile.id }
+        current.cardCharts.append(tile)
+        save(project: current)
+        if let row = cache.snapshots[project.id]?.surfaces.firstIndex(where: { $0.id == id && $0.system.isEmpty }) {
+            cache.snapshots[project.id]?.surfaces[row].board = days
+            saveCache()
+        } else {
+            Task { await refresh([current], trigger: .project) }
+        }
     }
 
     // MARK: Boards and dashboards
@@ -642,17 +768,17 @@ final class AppModel {
         }
     }
 
-    /// Reads a project again after its counting changed in the background, once no other refresh is running.
+    /// Reads a project again after its counting or surface rows changed, once no other refresh is running.
     private func refreshRecounted(_ project: Project) async {
         boards[project.id] = nil
-        while isRefreshing { try? await Task.sleep(for: .milliseconds(300)) }
+        await untilIdle()
         await refresh([project], trigger: .project)
     }
 
     /// Boards read while the app is open, by project and range, so going back to a project shows it at once.
     private(set) var boards: [UUID: [Int: ProjectBoard]] = [:]
-    /// The last result of each chart placed on a board, by chart id.
-    private(set) var insightResults: [Int: InsightResult] = [:]
+    /// The last result of each chart placed on a board, by chart id, with what it draws (worked out once, as it lands).
+    private(set) var insightResults: [Int: (result: InsightResult, shape: InsightResult.Shape)] = [:]
 
     /// Reads a project's board for the last `days` days; today's total by platform gives the daily totals.
     func loadBoard(_ project: Project, days: Int) async throws {
@@ -664,10 +790,16 @@ final class AppModel {
     /// Runs every chart placed on a project's board, each on its own; one that fails keeps its last result.
     func runPins(_ project: Project) async -> [Int: Error] {
         let provider = self.provider
-        return await withTaskGroup(of: (Int, Result<InsightResult, Error>).self) { group in
+        let currency = project.posthog?.baseCurrency
+        return await withTaskGroup(of: (Int, Result<(result: InsightResult, shape: InsightResult.Shape), Error>).self) { group in
             for tile in project.pins where tile.canDraw {
                 group.addTask {
-                    do { return (tile.id, .success(try await provider.run(tile, for: project))) } catch { return (tile.id, .failure(error)) }
+                    do {
+                        let result = try await provider.run(tile, for: project)
+                        return (tile.id, .success((result, result.shape(for: tile, currency: currency))))
+                    } catch {
+                        return (tile.id, .failure(error))
+                    }
                 }
             }
             var failures: [Int: Error] = [:]
@@ -705,10 +837,6 @@ final class AppModel {
         }
         dashboardNumbers[ref.id] = (Date(), numbers)
         return numbers
-    }
-
-    func keep(_ result: InsightResult, for tile: InsightTile) {
-        insightResults[tile.id] = result
     }
 
     /// Places charts on a project's board, in the order given.
@@ -765,6 +893,61 @@ final class AppModel {
         UserDefaults.standard.set(dismissedDashboardOffers.map(\.uuidString), forKey: "dismissedDashboardOffers")
     }
 
+    // MARK: Dashboards on a project's page
+
+    /// Each project's PostHog dashboards, listed once while the app is open.
+    private(set) var dashboardLists: [UUID: [DashboardSummary]] = [:]
+    /// The dashboard each project's page shows; none is its overview. Going back to the project shows it again.
+    var openBoards: [UUID: DashboardRef] = [:]
+    /// Stars given in the demo, which saves nothing.
+    private var demoShelves: [UUID: [DashboardRef]] = [:]
+    /// Dashboards read on project pages while the app is open, so going back to one shows it at once.
+    @ObservationIgnored private var dashboardRuns: [String: DashboardRun] = [:]
+
+    func dashboardRun(for project: Project, _ ref: DashboardRef) -> DashboardRun {
+        let key = "\(project.id)-\(ref.id)"
+        if let run = dashboardRuns[key] { return run }
+        let run = DashboardRun(ref: ref)
+        dashboardRuns[key] = run
+        return run
+    }
+
+    @discardableResult
+    func listDashboards(_ project: Project, again: Bool = false) async throws -> [DashboardSummary] {
+        if !again, let known = dashboardLists[project.id] { return known }
+        let list = try await provider.dashboards(for: project)
+        dashboardLists[project.id] = list
+        return list
+    }
+
+    /// The dashboards a project's page offers as chips: the starred ones, or until any were starred the ones to start
+    /// with (`DashboardShelf.starters`). Dashboards gone from PostHog drop out and renamed ones take their new name once
+    /// the list is read; nil while there is nothing to show yet.
+    func shelf(for project: Project) -> [DashboardRef]? {
+        let list = dashboardLists[project.id]
+        guard let saved = settings.demoMode ? demoShelves[project.id] : project.boards else {
+            let following = [project.metrics.dashboard].compactMap { $0 } + project.pins.map(\.dashboard)
+            return list.map { DashboardShelf.starters($0, following: following) }
+        }
+        guard let list else { return saved }
+        let byId = Dictionary(list.map { ($0.id, $0.ref) }, uniquingKeysWith: { first, _ in first })
+        return saved.compactMap { byId[$0.id] }
+    }
+
+    /// Adds a dashboard to the chips, at the end, or takes it off.
+    func star(_ ref: DashboardRef, _ on: Bool, in project: Project) {
+        var refs = shelf(for: project) ?? []
+        refs.removeAll { $0.id == ref.id }
+        if on { refs.append(ref) }
+        if settings.demoMode {
+            demoShelves[project.id] = refs
+        } else if let index = workspace.projects.firstIndex(where: { $0.id == project.id }) {
+            workspace.projects[index].boards = refs
+            SharedContainer.workspace.save(workspace)
+        }
+        Analytics.dashboardStarred(on, count: refs.count)
+    }
+
     /// Counts a project's people another way and reads its numbers again under it.
     func applyCounting(_ settings: MetricSettings, to project: Project, source: Analytics.CountingSource) {
         guard var current = workspace.projects.first(where: { $0.id == project.id }), current.metrics != settings else { return }
@@ -773,6 +956,30 @@ final class AppModel {
         boards[project.id] = nil
         Analytics.countingChanged(source, settings: settings)
         Task { await refresh([current], trigger: .project) }
+    }
+
+    /// The surfaces page's 完成: keeps the surfaces and what each row shows, and reads the project again unless only
+    /// names and pictures changed.
+    func applySurfaces(_ surfaces: [ProjectSurface], perSurface: Metric, to project: Project) {
+        guard var current = workspace.projects.first(where: { $0.id == project.id }) else { return }
+        let before = current
+        current.metrics.surfaces = surfaces
+        current.metrics.excludedSurfaces = nil
+        current.card.perSurface = perSurface
+        guard current != before else { return }
+        // Counting other surfaces than a followed dashboard's is no longer counting by it.
+        let counting = current.metrics.inEffect != before.metrics.inEffect
+        if counting { current.metrics.dashboard = nil }
+        save(project: current)
+        Analytics.surfacesChanged(from: before.metrics.surfaces ?? [], to: surfaces, perSurface: perSurface)
+        // Rows only moved on the card keep their numbers; new rows, splits, charts or another number per row are read.
+        struct Row: Equatable { var split: Bool, chart: Int? }
+        func rows(_ project: Project) -> [String: Row] {
+            Dictionary(project.surfaceRows.map { ($0.id, Row(split: $0.splitBySystem, chart: $0.chart)) }, uniquingKeysWith: { first, _ in first })
+        }
+        let reread = rows(current) != rows(before) || (!current.surfaceRows.isEmpty && perSurface != before.card.perSurface)
+        guard counting || reread else { return }
+        Task { await refreshRecounted(current) }
     }
 
     func delete(project: Project) {
@@ -790,6 +997,14 @@ final class AppModel {
 
     func moveProjects(from source: IndexSet, to destination: Int) {
         workspace.projects.move(fromOffsets: source, toOffset: destination)
+        SharedContainer.workspace.save(workspace)
+    }
+
+    /// Trades places with the project `offset` places away (总览's 向上移动 / 向下移动).
+    func moveProject(_ id: UUID, by offset: Int) {
+        guard let from = workspace.projects.firstIndex(where: { $0.id == id }),
+              workspace.projects.indices.contains(from + offset) else { return }
+        workspace.projects.swapAt(from, from + offset)
         SharedContainer.workspace.save(workspace)
     }
 

@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "check": "wrangler deploy --dry-run --outdir dist",
-    "deploy": "wrangler deploy"
+    "build": "node build.mjs",
+    "fonts": "node scripts/fonts.mjs",
+    "dev": "node build.mjs && wrangler dev",
+    "check": "node build.mjs && wrangler deploy --dry-run --outdir .wrangler/bundle",
+    "deploy": "node build.mjs && wrangler deploy"
   },
   "devDependencies": {
     "wrangler": "4.158.0"

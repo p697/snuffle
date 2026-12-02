@@ -1,0 +1,80 @@
+{
+  "name": "Español (Latinoamérica)",
+  "meta": {
+    "title": "Snuffle — Usuarios, ingresos y reseñas de cada proyecto",
+    "description": "Nuevos usuarios de PostHog, ingresos de RevenueCat, calificaciones y reseñas de App Store y Google Play. Todo en una app. Código abierto, sin servidores."
+  },
+  "nav": { "language": "Idioma" },
+  "hero": {
+    "title": ["Usuarios, ingresos,", "reseñas.", "Todo en una app."],
+    "sub": "PostHog, RevenueCat, App Store y Google Play. Todos tus proyectos, al día con un toque."
+  },
+  "download": { "soon": "Muy pronto" },
+  "trust": ["Código abierto", "Sin servidores", "Datos en tu teléfono"],
+  "refresh": {
+    "title": ["Un toque.", "Mira [lo que subió]."],
+    "sub": "Nuevos usuarios, nuevas ventas. Cada subida se ilumina.",
+    "button": "Actualizar"
+  },
+  "connect": {
+    "title": ["[Inicia sesión.]", "Y listo."],
+    "sub": "Conecta cualquiera para empezar.",
+    "ways": ["Inicia sesión", "Con Google", "Busca el nombre", "Pega una clave de solo lectura"]
+  },
+  "features": {
+    "revenue": { "title": ["Los ingresos de hoy,", "de un vistazo."], "sub": "Todos tus proyectos sumados, pedido por pedido." },
+    "stores": { "title": ["Calificaciones y reseñas", "de [las dos tiendas]."], "sub": "App Store y Google Play, en todas las regiones." },
+    "widgets": { "title": ["Actualiza desde", "la [pantalla de inicio]."], "sub": "Widgets de pantalla de inicio y bloqueo · Pro" }
+  },
+  "privacy": {
+    "title": ["Tus claves se quedan", "en tu teléfono."],
+    "sub": "Tus cuentas y datos nunca pasan por nuestros servidores.",
+    "rows": [
+      ["Directo", "Los datos llegan directamente de cada plataforma"],
+      ["En tu teléfono", "Cuentas y claves se quedan en tu teléfono"],
+      ["Código abierto", "Todo el código es público"]
+    ],
+    "code": "Ver el código"
+  },
+  "faq": {
+    "title": "Preguntas",
+    "items": [
+      {
+        "q": "¿Qué es Snuffle?",
+        "a": "Snuffle es una app móvil que reúne en un solo lugar los nuevos usuarios, los ingresos y las reseñas de las tiendas de todos tus proyectos. Los obtiene de PostHog, RevenueCat, App Store Connect y Google Play, y con un toque se actualiza todo. Está pensada para desarrolladores independientes, gerentes de producto y fundadores que manejan más de una app, sitio web o servicio."
+      },
+      {
+        "q": "¿Con qué plataformas funciona?",
+        "a": "PostHog para nuevos usuarios, usuarios activos, quién está en línea y tus dashboards; RevenueCat, o los eventos de compra que registras en PostHog, para ingresos, suscripciones y pedidos; App Store Connect y Google Play para calificaciones y reseñas. Snuffle llega primero a iPhone; Android vendrá después."
+      },
+      {
+        "q": "¿Mis datos están seguros?",
+        "a": "Snuffle no tiene servidor. Las cuentas y claves que conectas se quedan en tu teléfono, y la app pide tus datos directamente a cada plataforma. Solo recopilamos estadísticas de uso anónimas, nunca tus cuentas, claves, números ni reseñas. El código es abierto y está en GitHub."
+      },
+      {
+        "q": "¿Es gratis?",
+        "a": "La descarga es gratis y actualizar es gratis para siempre. La versión gratuita incluye 2 proyectos y 7 días de tendencias. Pro desbloquea proyectos ilimitados, tendencias de 30 días y widgets de pantalla de inicio y bloqueo, con suscripción mensual o anual o con un pago único."
+      },
+      {
+        "q": "¿Tengo que buscar claves de API?",
+        "a": "En general, no. Inicia sesión en PostHog, entra con Google para Google Play y, para el App Store, basta con buscar el nombre. Solo RevenueCat te pide pegar una clave de solo lectura."
+      },
+      {
+        "q": "¿Puedo responder a las reseñas?",
+        "a": "Sí. Cuando conectas App Store Connect o Google Play, respondes directamente desde la app. Las reseñas en otros idiomas se traducen en la app, y tu respuesta también puede traducirse."
+      }
+    ]
+  },
+  "final": { "title": ["El gato está listo.", "Solo falta tu toque."] },
+  "footer": { "privacy": "Privacidad", "terms": "Términos", "contact": "Contacto" },
+  "alt": {
+    "icon": "Ícono de Snuffle: un gato negro que se asoma por encima de un botón amarillo limón",
+    "overview": "Resumen de Snuffle: usuarios totales, usuarios activos e ingresos de cada proyecto",
+    "refreshBefore": "El resumen antes de actualizar",
+    "refreshAfter": "Después de actualizar, cada número que subió se resalta en amarillo",
+    "card": "Una tarjeta de proyecto: usuarios, ingresos y reseñas por responder",
+    "revenue": "Los ingresos de hoy de todos los proyectos, pedido por pedido",
+    "stores": "Calificaciones de App Store y Google Play, y las reseñas por responder",
+    "widgets": "El widget de pantalla de inicio de Snuffle con los nuevos usuarios y los ingresos de hoy de cada proyecto"
+  }
+}

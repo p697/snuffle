@@ -12,6 +12,17 @@ public struct Workspace: Codable, Sendable, Equatable {
 
     public func account(_ id: UUID) -> Account? { accounts.first { $0.id == id } }
 
+    /// Keeps the surfaces a refresh found (`RefreshResult.surfaces`) for a project that had none yet, so they are
+    /// looked for once. Returns whether anything changed.
+    @discardableResult
+    public mutating func adopt(_ surfaces: [ProjectSurface]?, for projectId: UUID) -> Bool {
+        guard let surfaces, let index = projects.firstIndex(where: { $0.id == projectId }),
+              projects[index].metrics.surfaces == nil else { return false }
+        projects[index].metrics.surfaces = surfaces
+        projects[index].metrics.excludedSurfaces = nil
+        return true
+    }
+
     /// Projects that would lose a source if this account were removed.
     public func projects(using accountId: UUID) -> [Project] {
         projects.filter { $0.accountIds.contains(accountId) }
@@ -115,9 +126,12 @@ public struct AppSettings: Codable, Sendable, Equatable {
 public enum MetricsInUse {
     /// The board's four people numbers, read with the card so opening a project needs no wait.
     public static let board: [Metric] = [.totalUsers, .activeToday, .activeWeek, .newWeek]
+    /// RevenueCat's subscription overview on the 收入 tab: one hourly request with the other hourly numbers.
+    public static let subscriptions: [Metric] = [.mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days]
 
     public static func forProject(_ project: Project, widgets: Set<Metric>) -> Set<Metric> {
-        Set(project.card.metrics + board + widgets).filter { $0.isAvailable(in: project) }
+        let rows = project.surfaceRows.isEmpty ? [] : [project.card.perSurface]
+        return Set(project.card.metrics + rows + board + subscriptions + widgets).filter { $0.isAvailable(in: project) }
     }
 }
 
@@ -130,21 +144,24 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     public var refreshDay: Date?
     public var refreshCountToday: Int
     public var lastRefresh: Date?
+    /// The reviews kept the last time the 商店 tab was open (`Review.id`), so its dot only tells about new ones.
+    public var seenReviews: Set<String>
 
-    public init(snapshots: [UUID: ProjectSnapshot] = [:], reviews: [UUID: [Review]] = [:], listings: [UUID: StoreListings] = [:], refreshDay: Date? = nil, refreshCountToday: Int = 0, lastRefresh: Date? = nil) {
+    public init(snapshots: [UUID: ProjectSnapshot] = [:], reviews: [UUID: [Review]] = [:], listings: [UUID: StoreListings] = [:], refreshDay: Date? = nil, refreshCountToday: Int = 0, lastRefresh: Date? = nil, seenReviews: Set<String> = []) {
         self.snapshots = snapshots
         self.reviews = reviews
         self.listings = listings
         self.refreshDay = refreshDay
         self.refreshCountToday = refreshCountToday
         self.lastRefresh = lastRefresh
+        self.seenReviews = seenReviews
     }
 
     enum CodingKeys: String, CodingKey {
-        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh
+        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh, seenReviews
     }
 
-    /// Caches saved before listings were kept have none.
+    /// Caches saved before listings or seen reviews were kept have none.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         snapshots = try container.decode([UUID: ProjectSnapshot].self, forKey: .snapshots)
@@ -153,6 +170,22 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         refreshDay = try container.decodeIfPresent(Date.self, forKey: .refreshDay)
         refreshCountToday = try container.decode(Int.self, forKey: .refreshCountToday)
         lastRefresh = try container.decodeIfPresent(Date.self, forKey: .lastRefresh)
+        seenReviews = (try? container.decodeIfPresent(Set<String>.self, forKey: .seenReviews)) ?? []
+    }
+
+    /// Whether a review waiting for a reply came in since the 商店 tab was last open. One left unanswered on purpose
+    /// stops counting once it has been seen.
+    public var hasUnseenReviews: Bool {
+        reviews.values.contains { $0.contains { $0.needsReply && !seenReviews.contains($0.id) } }
+    }
+
+    /// Takes every review kept as seen, forgetting those no longer kept. Returns whether anything changed.
+    @discardableResult
+    public mutating func markReviewsSeen() -> Bool {
+        let kept = Set(reviews.values.joined().map(\.id))
+        guard kept != seenReviews else { return false }
+        seenReviews = kept
+        return true
     }
 
     /// Keeps the listings read for `project`, dropping those of stores it no longer connects, and returns how many new

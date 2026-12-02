@@ -32,6 +32,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// Google Play's Android vitals: the share of people who met a crash, or an ANR (the app not responding), while
     /// using the app, averaged over the last 28 days Google has posted, as Play Console shows them.
     case crashRate, anrRate
+    /// A number taken from one of the project's PostHog dashboard charts.
+    case chart(ChartNumber)
 
     /// PostHog's install event; shown as "安装" rather than by its name.
     public static let installs = Metric.event(MetricSettings.installEvent, people: false)
@@ -42,7 +44,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
 
     // MARK: Identity
 
-    /// Stable name for storage and analytics. Event metrics carry the event name after the colon.
+    /// Stable name for storage and analytics. Event metrics carry the event name after the colon, chart numbers what
+    /// they are as JSON.
     public var id: String {
         switch self {
         case .newUsers: "new_users"
@@ -68,10 +71,22 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .rating: "app_store_rating"
         case .crashRate: "crash_rate"
         case .anrRate: "anr_rate"
+        case .chart(let number): "chart:" + Self.chartJSON(number)
         }
     }
 
+    private static func chartJSON(_ number: ChartNumber) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(number)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
     public init?(id: String) {
+        if let json = id.dropPrefix("chart:") {
+            guard let number = try? JSONDecoder().decode(ChartNumber.self, from: Data(json.utf8)) else { return nil }
+            self = .chart(number)
+            return
+        }
         if let name = id.dropPrefix("event_people:") {
             self = .event(name, people: true)
             return
@@ -94,6 +109,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// What analytics may say about a choice: the kind, never an event name the person typed.
     public var analyticsName: String {
         if case .event = self { return self == .installs ? "installs" : "event" }
+        if case .chart = self { return "chart" }
         return id
     }
 
@@ -107,7 +123,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
 
     public var source: Source {
         switch self {
-        case .newUsers, .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews, .event: .posthog
+        case .newUsers, .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews, .event, .chart: .posthog
         case .revenue, .revenueWeek, .revenueMonth, .orders, .ordersWeek, .ordersMonth: .revenueSetting
         case .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days: .revenueCat
         case .reviewsToAnswer: .stores
@@ -135,7 +151,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
 
     /// Whether `project` has what this number is read from.
     public func isAvailable(in project: Project) -> Bool {
-        switch source {
+        if case .chart(let number) = self { return project.posthog != nil && project.cardCharts.contains { $0.id == number.tile } }
+        return switch source {
         case .posthog: project.posthog != nil
         case .revenueCat: project.revenueCat != nil
         case .stores: project.answersReviews
@@ -159,6 +176,12 @@ public enum Metric: Hashable, Sendable, Identifiable {
         }
     }
 
+    /// A number taken from a dashboard chart (`chart`).
+    public var isChart: Bool {
+        if case .chart = self { return true }
+        return false
+    }
+
     public var isMoney: Bool { Self.revenues.contains(self) || self == .mrr || self == .revenueLast28Days }
 
     /// A share of people (0.0109 is 1.09%), shown with two decimals as Play Console does.
@@ -173,8 +196,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Counted only on the surfaces the project includes (`MetricSettings.excludedSurfaces`). Event metrics, sign-up
-    /// and revenue events are what they name, wherever they were sent from.
+    /// Counted only on the surfaces the project counts (`ProjectSurface.counted`). Event metrics, sign-up and revenue
+    /// events are what they name, wherever they were sent from.
     public var isScoped: Bool {
         switch self {
         case .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews: true
@@ -206,15 +229,18 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .newUsers, .activeToday: .sameTimeYesterday
         case .activeWeek, .newWeek, .revenueWeek, .revenueMonth: .previousPeriod
         case .crashRate, .anrRate: .threshold
+        case .chart(let number): number.pick == .total ? nil : .previousPeriod
         default: nil
         }
     }
 
-    /// The same everywhere, so a card layout can carry it to every project. An event is one project's own. The widgets
-    /// add their own list of these up across projects.
+    /// The same everywhere, so a card layout can carry it to every project. An event or a chart number is one
+    /// project's own. The widgets add their own list of these up across projects.
     public var isShared: Bool {
-        if case .event = self { return false }
-        return true
+        switch self {
+        case .event, .chart: false
+        default: true
+        }
     }
 
     /// What going up means: worth celebrating, worth a mark only (a new review to answer), or nothing (people online
@@ -269,11 +295,13 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .rating: String(localized: "App Store 评分", bundle: .module)
         case .crashRate: String(localized: "崩溃率", bundle: .module)
         case .anrRate: String(localized: "ANR 率", bundle: .module)
+        case .chart(let number): number.name
         }
     }
 
     /// The number as shown: dollars for money, "0.27%" for a rate, "4.7" for a rating, whole counts otherwise.
     public func format(_ value: Double) -> String {
+        if case .chart(let number) = self { return number.format.text(value) }
         if isMoney { return Format.money(value) }
         if isRate { return Format.rate(value) }
         if self == .rating { return Format.rating(value) }
@@ -297,8 +325,11 @@ public struct CardLayout: Codable, Hashable, Sendable {
     public var rows: [[Metric]]
     /// Bars of the last 14 days' active people beside the big number.
     public var trend: Bool
-    /// The share of each platform among everyone counted.
+    /// How people split: a row per surface when three or more are counted (`Project.surfaceRows`), else the share of
+    /// each platform among everyone counted.
     public var split: Bool
+    /// What each surface's row shows: people active today, over 7 days or over 30 days.
+    public var perSurface: Metric
 
     public static let maxBig = 2
     public static let maxRows = 2
@@ -307,7 +338,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
     static let version = 2
 
     /// A metric appears once: repeats are dropped, as are numbers past a row's room and rows past the last.
-    public init(big: [Metric], rows: [[Metric]] = [], trend: Bool = true, split: Bool = true) {
+    public init(big: [Metric], rows: [[Metric]] = [], trend: Bool = true, split: Bool = true, perSurface: Metric = .activeToday) {
         var seen = Set<Metric>()
         func take(_ metrics: [Metric], upTo limit: Int) -> [Metric] {
             var kept: [Metric] = []
@@ -318,7 +349,10 @@ public struct CardLayout: Codable, Hashable, Sendable {
         self.rows = Array(rows.map { take($0, upTo: Self.perRow) }.filter { !$0.isEmpty }.prefix(Self.maxRows))
         self.trend = trend
         self.split = split
+        self.perSurface = Self.perSurfaceChoices.contains(perSurface) ? perSurface : .activeToday
     }
+
+    public static let perSurfaceChoices: [Metric] = [.activeToday, .activeWeek, .activeMonth]
 
     /// The smaller numbers, row after row.
     public var small: [Metric] { rows.flatMap(\.self) }
@@ -386,7 +420,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
             return nil
         }
         if row == rows.count { rows.append([metric]) } else { rows[row].append(metric) }
-        return CardLayout(big: big, rows: rows, trend: trend, split: split)
+        return CardLayout(big: big, rows: rows, trend: trend, split: split, perSurface: perSurface)
     }
 
     /// Without the number in `slot`. The only big number stays.
@@ -401,7 +435,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
         default:
             return self
         }
-        return CardLayout(big: big, rows: rows, trend: trend, split: split)
+        return CardLayout(big: big, rows: rows, trend: trend, split: split, perSurface: perSurface)
     }
 
     private mutating func put(_ metric: Metric, at slot: CardSlot) {
@@ -420,7 +454,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
         if big.isEmpty, !rows.isEmpty { big = [rows[0].removeFirst()] }
         if big.isEmpty { big = CardLayout.standard(for: project).big }
         let people = project.posthog != nil
-        return CardLayout(big: big, rows: rows, trend: trend && people, split: split && people)
+        return CardLayout(big: big, rows: rows, trend: trend && people, split: split && people, perSurface: perSurface)
     }
 
     /// The card a project starts with. With PostHog: everyone counted, with today's, the week's and the week's new
@@ -436,7 +470,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
 
     // Stored as metric ids so a renamed case never breaks saved layouts; unknown ids are dropped. Layouts saved
     // before rows keep their one row under `small`.
-    enum CodingKeys: String, CodingKey { case big, rows, small, trend, split, v }
+    enum CodingKeys: String, CodingKey { case big, rows, small, trend, split, perSurface, v }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -446,7 +480,8 @@ public struct CardLayout: Codable, Hashable, Sendable {
             big: try container.decode([String].self, forKey: .big).compactMap(Metric.init(id:)),
             rows: rows.map { $0.compactMap(Metric.init(id:)) },
             trend: try container.decodeIfPresent(Bool.self, forKey: .trend) ?? true,
-            split: try container.decodeIfPresent(Bool.self, forKey: .split) ?? true
+            split: try container.decodeIfPresent(Bool.self, forKey: .split) ?? true,
+            perSurface: try container.decodeIfPresent(String.self, forKey: .perSurface).flatMap(Metric.init(id:)) ?? .activeToday
         )
     }
 
@@ -456,6 +491,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
         try container.encode(rows.map { $0.map(\.id) }, forKey: .rows)
         try container.encode(trend, forKey: .trend)
         try container.encode(split, forKey: .split)
+        if perSurface != .activeToday { try container.encode(perSurface.id, forKey: .perSurface) }
         try container.encode(Self.version, forKey: .v)
     }
 

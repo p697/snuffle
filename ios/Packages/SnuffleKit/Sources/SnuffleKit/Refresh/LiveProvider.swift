@@ -60,9 +60,13 @@ public struct LiveProvider: DataProvider {
         case previous([Metric: Double])
         case dailyActive([Int])
         case firstSeen(PostHogParsing.FirstSeen)
+        case surfaceDays([SurfaceNumbers])
+        case surfaceMonth([String: Int])
+        /// The days of each surface that follows a dashboard chart, by surface id.
+        case surfaceBoards([String: [Int]])
         case revenueSource(Platform)
         case timeZone(String)
-        case surfaces(Set<Surface>)
+        case currency(String)
         case userTally(UserTally)
         case reviews(Platform, [Review])
         case deletedReviews(Set<String>)
@@ -78,27 +82,62 @@ public struct LiveProvider: DataProvider {
         let current = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0 : nil }
         let readHourly = current?.needsHourlyRead(wanted, at: clock.now) ?? wanted.contains(where: \.isHourly)
         let lookUp = project.googlePlay == nil ? [] : Review.toLookUp(kept, now: clock.now)
-        let parts = await read(project, wanted: wanted, clock: clock, readHourly: readHourly, reviews: project.hasStore, lookUp: lookUp, tally: current?.userTally)
-        return Self.assemble(parts, project: project, wanted: wanted, clock: clock, readHourly: readHourly)
+        let publicReviews = previous?.needsPublicReviewsRead(at: clock.now) ?? true
+        // A card that just started showing each surface's month, or a row newly split by system, reads it now rather
+        // than at the next hour.
+        let readMonth = readHourly || (project.card.perSurface == .activeMonth && !Self.hasMonths(current, for: project))
+        let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: readHourly, readMonth: readMonth, reviews: project.hasStore, publicReviews: publicReviews, lookUp: lookUp, tally: current?.userTally)
+        var result = Self.assemble(parts, project: counted, wanted: wanted, clock: clock, readHourly: readHourly)
+        if counted.metrics.surfaces != project.metrics.surfaces { result.surfaces = counted.metrics.surfaces }
+        if project.appStore?.accountId == nil, result.reviews[.appStore] != nil { result.snapshot.publicReviewsReadAt = clock.now }
+        return result
+    }
+
+    /// Whether `snapshot` has the month of each surface row the card shows, and of its systems where it is split.
+    static func hasMonths(_ snapshot: ProjectSnapshot?, for project: Project) -> Bool {
+        project.surfaceRows.allSatisfy { surface in
+            let rows = snapshot?.surfaces.filter { $0.id == surface.id && $0.month != nil } ?? []
+            let split = surface.splitBySystem && surface.rule.spansSystems
+            return rows.contains { $0.system.isEmpty } && (!split || rows.contains { !$0.system.isEmpty })
+        }
     }
 
     public func measure(_ project: Project, metrics: Set<Metric>) async throws -> [Metric: Double] {
         let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
         let wanted = metrics.filter { $0.isAvailable(in: project) }
-        let parts = await read(project, wanted: wanted, clock: clock, readHourly: true, reviews: wanted.contains(.reviewsToAnswer), lookUp: [], tally: nil)
-        let result = Self.assemble(parts, project: project, wanted: wanted, clock: clock, readHourly: true)
+        let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: true, readMonth: true, reviews: wanted.contains(.reviewsToAnswer), publicReviews: true, lookUp: [], tally: nil)
+        let result = Self.assemble(parts, project: counted, wanted: wanted, clock: clock, readHourly: true)
         let values = result.snapshot.values.filter { wanted.contains($0.key) }
         if values.isEmpty, let failure = result.snapshot.failures.first { throw failure }
         return values
     }
 
-    public func surfaces(for project: Project) async throws -> [SurfaceStat] {
-        guard let link = project.posthog else { return [] }
+    public func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading {
+        guard let link = project.posthog else { return SurfaceReading(surfaces: []) }
         let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)
+        let detected = detecting ? try await detectSurfaces(for: project) ?? [] : []
+        let surfaces = project.metrics.surfaces.map { SurfaceDetection.updating($0, with: detected) } ?? detected
+        guard !surfaces.isEmpty else { return SurfaceReading(surfaces: []) }
         let rows = try await withPostHog(link.accountId) {
-            try await $0.query(projectId: link.projectId, PostHogQueries.surfaceStats(clock: clock), name: "snuffle_surfaces")
+            try await $0.query(projectId: link.projectId, PostHogQueries.surfaceToday(project.metrics, surfaces: surfaces, clock: clock), name: "snuffle_surface_today")
         }
-        return PostHogParsing.surfaceStats(rows)
+        let today = PostHogParsing.surfaceToday(rows)
+        return SurfaceReading(surfaces: surfaces, today: today.bySurface, countedToday: today.counted)
+    }
+
+    /// The project's surfaces as its last 30 days of events show them (`SurfaceDetection.detect`), keeping what was
+    /// left out before surfaces were found; nil when it sent nothing.
+    func detectSurfaces(for project: Project) async throws -> [ProjectSurface]? {
+        guard let link = project.posthog else { return nil }
+        let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)
+        let (rows, appURLs) = try await withPostHog(link.accountId) { client in
+            async let settings = try? client.settings(projectId: link.projectId)
+            let rows = try await client.query(projectId: link.projectId, PostHogQueries.sightings(clock: clock), name: "snuffle_surfaces")
+            return (rows, await settings?.appURLs ?? [])
+        }
+        let sightings = PostHogParsing.sightings(rows)
+        guard sightings.contains(where: { $0.people > 0 }) else { return nil }
+        return SurfaceDetection.detect(sightings, appHosts: appURLs, legacy: project.metrics.excludedSurfaces)
     }
 
     public func events(for project: Project) async throws -> [EventStat] {
@@ -110,23 +149,25 @@ public struct LiveProvider: DataProvider {
         return PostHogParsing.eventStats(rows)
     }
 
-    /// Reads every source the wanted metrics need, at once; each fails on its own. `lookUp` are older Google Play
-    /// reviews to look up again by id.
-    private func read(_ project: Project, wanted: Set<Metric>, clock: ProjectClock, readHourly: Bool, reviews: Bool, lookUp: [Review], tally: UserTally?) async -> [Part] {
-        // A project whose surfaces were never chosen looks at its events once, before anything is counted by them.
-        var found: Set<Surface>?
-        if project.posthog != nil, project.metrics.excludedSurfaces == nil,
-           let stats = try? await surfaces(for: project), !stats.isEmpty {
-            found = Surface.defaultExcluded(seen: stats.filter { $0.people > 0 }.map(\.surface))
+    /// Reads every source the wanted metrics need, at once; each fails on its own. `publicReviews`: the App Store's
+    /// reviews are read without a key too (hourly, `ProjectSnapshot.needsPublicReviewsRead`). `lookUp` are older Google
+    /// Play reviews to look up again by id. Returns the project as counted: with its surfaces when this read found them.
+    private func read(_ project: Project, wanted: Set<Metric>, clock: ProjectClock, readHourly: Bool, readMonth: Bool, reviews: Bool, publicReviews: Bool, lookUp: [Review], tally: UserTally?) async -> ([Part], Project) {
+        // A project whose surfaces were never found looks at its events once, before anything is counted by them.
+        var project = project
+        var tally = tally
+        if project.posthog != nil, project.metrics.surfaces == nil, let found = try? await detectSurfaces(for: project) {
+            project.metrics.surfaces = found
+            // A tally read before the surfaces were found counts other people.
+            tally = nil
         }
-        let scope = PeopleScope(project.metrics, excluding: found ?? project.metrics.surfacesLeftOut)
-        // A tally read under other surfaces than this refresh found counts other people.
-        let tally = found == nil ? tally : nil
-        let parts = await withTaskGroup(of: [Part].self) { group in
+        let scope = PeopleScope(project.metrics)
+        let parts = await withTaskGroup(of: [Part].self) { [project, tally] group in
             if let link = project.posthog {
                 group.addTask { await self.posthogPart(project, link: link, wanted: wanted, clock: clock, scope: scope, tally: tally) }
-                if readHourly, wanted.contains(.activeMonth) {
-                    group.addTask { await self.posthogMonth(link: link, clock: clock, scope: scope) }
+                let bySurface = !project.surfaceRows.isEmpty && project.card.perSurface == .activeMonth
+                if readMonth, wanted.contains(.activeMonth) || bySurface {
+                    group.addTask { await self.posthogMonth(link: link, clock: clock, scope: scope, bySurface: bySurface) }
                 }
             }
             if let link = project.revenueCat {
@@ -166,7 +207,7 @@ public struct LiveProvider: DataProvider {
                         if let accountId = link.accountId {
                             return [.reviews(.appStore, try await self.appStore(accountId).reviews(appId: link.appId, projectId: project.id))]
                         }
-                        guard !link.countries.isEmpty else { return [] }
+                        guard publicReviews, !link.countries.isEmpty else { return [] }
                         let countries = Array(link.countries.prefix(PublicAppStoreClient.reviewCountries))
                         return [.reviews(.appStore, try await PublicAppStoreClient(http: self.http).reviews(appId: link.appId, countries: countries, projectId: project.id))]
                     } catch {
@@ -209,11 +250,38 @@ public struct LiveProvider: DataProvider {
                     }
                 }
             }
+            let charts = ChartNumber.among(wanted)
+            let following = project.surfaceRows.filter { $0.chart != nil }
+            if !charts.isEmpty || !following.isEmpty {
+                group.addTask { await self.chartPart(project, numbers: charts, surfaces: following, clock: clock) }
+            }
             var all: [Part] = []
             for await batch in group { all += batch }
             return all
         }
-        return parts + (found.map { [Part.surfaces($0)] } ?? [])
+        return (parts, project)
+    }
+
+    /// The card's numbers and surface rows taken from dashboard charts, each chart run once. A chart that fails
+    /// leaves its numbers out, and the card keeps the day's last ones (`ProjectSnapshot.fillingGaps`); a surface
+    /// whose chart fails shows Snuffle's own days.
+    private func chartPart(_ project: Project, numbers: [ChartNumber], surfaces: [ProjectSurface], clock: ProjectClock) async -> [Part] {
+        let currency = project.posthog?.baseCurrency
+        let used = Set(numbers.map(\.tile) + surfaces.compactMap(\.chart))
+        let tiles = project.cardCharts.filter { used.contains($0.id) }
+        let shapes = await withTaskGroup(of: (Int, InsightResult.Shape?).self) { group in
+            for tile in tiles {
+                group.addTask { (tile.id, try? await self.run(tile, for: project, fresh: false).shape(for: tile, currency: currency)) }
+            }
+            var shapes: [Int: InsightResult.Shape] = [:]
+            for await (id, shape) in group { shapes[id] = shape }
+            return shapes
+        }
+        let read = ChartNumber.readings(numbers, shapes: shapes)
+        let boards = surfaces.reduce(into: [String: [Int]]()) { boards, surface in
+            boards[surface.id] = surface.chart.flatMap { shapes[$0]?.surfaceDays(zone: clock.timeZone, now: clock.now) }
+        }
+        return [.values(read.values), .previous(read.previous), .surfaceBoards(boards)]
     }
 
     /// Looks `reviews` up by id, together. One whose lookup fails is left for a later refresh.
@@ -256,7 +324,9 @@ public struct LiveProvider: DataProvider {
                     return try await client.query(projectId: link.projectId, countsQuery.sql, name: "snuffle_counts")
                 }()
                 async let todayRows = client.query(projectId: link.projectId, PostHogQueries.peopleToday(scope, clock: clock), name: "snuffle_people_today")
-                async let daysRows = client.query(projectId: link.projectId, PostHogQueries.peopleDays(scope, clock: clock), name: "snuffle_people_days")
+                // A card with a row per surface reads each surface's days in the same scan as the project's.
+                let bySurface = project.surfaceRows.isEmpty ? nil : PostHogQueries.peopleDaysBySurface(scope, clock: clock)
+                async let daysRows = client.query(projectId: link.projectId, bySurface ?? PostHogQueries.peopleDays(scope, clock: clock), name: bySurface == nil ? "snuffle_people_days" : "snuffle_people_days_by_surface")
                 async let firstSeenRows: [[JSONValue]]? = {
                     guard needsFirstSeen else { return nil }
                     return try await client.query(projectId: link.projectId, PostHogQueries.firstSeen(scope, clock: clock), name: "snuffle_first_seen")
@@ -277,8 +347,11 @@ public struct LiveProvider: DataProvider {
                     parts += [.values(counts.values), .previous(counts.previous)]
                     if case .posthogEvent = settings.revenue { parts.append(.revenueSource(.posthog)) }
                 }
-                let people = PostHogParsing.people(today: try await todayRows.first ?? [], days: try await daysRows.first ?? [])
+                let days = try await daysRows
+                let split = bySurface == nil ? nil : PostHogParsing.bySurface(days)
+                let people = PostHogParsing.people(today: try await todayRows.first ?? [], days: split?.total ?? days.first ?? [])
                 parts += [.values(people.values), .previous(people.previous), .dailyActive(people.daily)]
+                if let split { parts.append(.surfaceDays(PostHogParsing.surfaceDays(split.rows))) }
                 if let rows = try await firstSeenRows { parts.append(.firstSeen(PostHogParsing.firstSeen(rows))) }
                 if let rows = try await tallyRows {
                     let counts = PostHogParsing.platformCounts(rows)
@@ -286,7 +359,9 @@ public struct LiveProvider: DataProvider {
                 } else if let tally {
                     parts.append(.userTally(tally))
                 }
-                if let zone = await settingsRead?.timeZone { parts.append(.timeZone(zone)) }
+                let read = await settingsRead
+                if let zone = read?.timeZone { parts.append(.timeZone(zone)) }
+                if let currency = read?.baseCurrency { parts.append(.currency(currency)) }
                 return parts
             }
         } catch {
@@ -294,13 +369,18 @@ public struct LiveProvider: DataProvider {
         }
     }
 
-    /// People active over the last 30 days: a month's scan, so hourly only.
-    private func posthogMonth(link: PostHogLink, clock: ProjectClock, scope: PeopleScope) async -> [Part] {
+    /// People active over the last 30 days, and each surface's when the card shows them: a month's scan, so hourly
+    /// only.
+    private func posthogMonth(link: PostHogLink, clock: ProjectClock, scope: PeopleScope, bySurface: Bool) async -> [Part] {
         do {
+            let grouped = bySurface ? PostHogQueries.monthBySurface(scope, clock: clock) : nil
             let rows = try await withPostHog(link.accountId) {
-                try await $0.query(projectId: link.projectId, PostHogQueries.month(scope, clock: clock), name: "snuffle_month")
+                try await $0.query(projectId: link.projectId, grouped ?? PostHogQueries.month(scope, clock: clock), name: grouped == nil ? "snuffle_month" : "snuffle_month_by_surface")
             }
-            return [.values([.activeMonth: rows.first?.first?.double ?? 0])]
+            guard grouped != nil else { return [.values([.activeMonth: rows.first?.first?.double ?? 0])] }
+            let split = PostHogParsing.bySurface(rows)
+            let months = Dictionary(split.rows.map { ("\($0.id)/\($0.system)", $0.values.first?.int ?? 0) }, uniquingKeysWith: max)
+            return [.values([.activeMonth: split.total.first?.double ?? 0]), .surfaceMonth(months)]
         } catch {
             return [.hourlyFailed]
         }
@@ -312,17 +392,23 @@ public struct LiveProvider: DataProvider {
         var deletedReviews: Set<String> = []
         var hourlyFailed = false
         var zone: String?
-        var surfaces: Set<Surface>?
+        var currency: String?
         var firstSeen: PostHogParsing.FirstSeen?
+        var months: [String: Int]?
+        var boards: [String: [Int]] = [:]
+        var surfacesRead = false
         for part in parts {
             switch part {
             case .values(let values): snapshot.values.merge(values) { $1 }
             case .previous(let values): snapshot.previous.merge(values) { $1 }
             case .dailyActive(let days): snapshot.dailyActive = days
             case .firstSeen(let seen): firstSeen = seen
+            case .surfaceDays(let surfaces): snapshot.surfaces = surfaces; surfacesRead = true
+            case .surfaceMonth(let read): months = read
+            case .surfaceBoards(let read): boards = read
             case .revenueSource(let platform): snapshot.revenueSource = platform
             case .timeZone(let identifier): zone = identifier
-            case .surfaces(let excluded): surfaces = excluded
+            case .currency(let code): currency = code
             case .userTally(let tally): snapshot.userTally = tally
             case .reviews(let platform, let list): reviews[platform] = list
             case .deletedReviews(let ids): deletedReviews.formUnion(ids)
@@ -344,6 +430,20 @@ public struct LiveProvider: DataProvider {
                 snapshot.platforms = PlatformCount.sorted(tally.byPlatform.merging(firstSeen.todayByPlatform, uniquingKeysWith: +))
             }
         }
+        if let months {
+            for index in snapshot.surfaces.indices {
+                snapshot.surfaces[index].month = months["\(snapshot.surfaces[index].id)/\(snapshot.surfaces[index].system)"]
+            }
+        }
+        // A surface nobody was seen on has no row of its own. When its days could not be read at all, the rows are
+        // left for the previous snapshot's (`ProjectSnapshot.fillingGaps`).
+        for (id, days) in boards {
+            if let index = snapshot.surfaces.firstIndex(where: { $0.id == id && $0.system.isEmpty }) {
+                snapshot.surfaces[index].board = days
+            } else if surfacesRead {
+                snapshot.surfaces.append(SurfaceNumbers(id: id, daily: [], week: 0, board: days))
+            }
+        }
         if readHourly && !hourlyFailed {
             snapshot.hourlyReadAt = clock.now
             snapshot.hourlyRead = wanted.filter(\.isHourly)
@@ -352,8 +452,8 @@ public struct LiveProvider: DataProvider {
         // `fillingGaps` keeps the last count when no store answered at all.
         if !reviews.isEmpty { snapshot.values[.reviewsToAnswer] = Double(reviews.values.joined().filter(\.needsReply).count) }
         snapshot.failures.sort { $0.platform.rawValue < $1.platform.rawValue }
-        snapshot.countedAs = project.metrics.leaving(out: surfaces ?? project.metrics.surfacesLeftOut)
-        return RefreshResult(snapshot: snapshot, reviews: reviews, deletedReviews: deletedReviews, posthogTimeZone: zone, excludedSurfaces: surfaces)
+        snapshot.countedAs = project.metrics.inEffect
+        return RefreshResult(snapshot: snapshot, reviews: reviews, deletedReviews: deletedReviews, posthogTimeZone: zone, posthogCurrency: currency)
     }
 
     static func failure(_ platform: Platform, _ error: Error) -> SourceFailure {
@@ -391,7 +491,7 @@ public struct LiveProvider: DataProvider {
     private func posthogBoard(for project: Project, days: Int, total: [String: Int]?, clock: ProjectClock) async throws -> ProjectBoard? {
         guard let link = project.posthog else { return nil }
         let settings = project.metrics
-        let scope = PeopleScope(settings, excluding: settings.surfacesLeftOut)
+        let scope = PeopleScope(settings)
         return try await withPostHog(link.accountId) { client in
             let weekStartsMonday = (try? await client.settings(projectId: link.projectId))?.weekStartsMonday ?? false
             let firstWeek = Self.weekStart(of: clock.todayStart.addingTimeInterval(-11 * 7 * 86_400), mondays: weekStartsMonday, zone: clock.timeZone)
@@ -467,10 +567,10 @@ public struct LiveProvider: DataProvider {
         return try await withPostHog(link.accountId) { try await $0.dashboardCounting(projectId: link.projectId) }
     }
 
-    public func run(_ tile: InsightTile, for project: Project) async throws -> InsightResult {
+    public func run(_ tile: InsightTile, for project: Project, fresh: Bool) async throws -> InsightResult {
         guard let link = project.posthog, let query = tile.query else { return InsightResult(fetchedAt: now()) }
         let date = now()
-        return try await withPostHog(link.accountId) { try await $0.run(projectId: link.projectId, query: query, now: date) }
+        return try await withPostHog(link.accountId) { try await $0.run(projectId: link.projectId, query: query, fresh: fresh, now: date) }
     }
 
     public func check(condition: String, for project: Project) async throws -> (kept: Int, total: Int) {

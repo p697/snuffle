@@ -46,8 +46,24 @@ public actor DemoProvider: DataProvider {
 
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult {
         try? await Task.sleep(for: latency + .milliseconds(Int.random(in: 0...250)))
-        guard let snapshot = world.snapshot(for: project) else {
+        guard var snapshot = world.snapshot(for: project) else {
             return RefreshResult(snapshot: ProjectSnapshot(projectId: project.id, fetchedAt: Date(), dayStart: world.dayStart))
+        }
+        // Dashboard charts the card takes numbers or surface rows from, drawn from the demo's own numbers.
+        if !project.cardCharts.isEmpty {
+            let now = Date()
+            let board = world.board(for: project.id, days: 7, total: nil)
+            let shapes = Dictionary(uniqueKeysWithValues: project.cardCharts.map { tile in
+                (tile.id, DemoDashboards.result(tile, board: board, snapshot: snapshot, now: now).shape(for: tile, currency: nil))
+            })
+            let read = ChartNumber.readings(ChartNumber.among(metrics.filter { $0.isAvailable(in: project) }), shapes: shapes)
+            snapshot.values.merge(read.values) { $1 }
+            snapshot.previous.merge(read.previous) { $1 }
+            for surface in project.surfaceRows {
+                guard let days = surface.chart.flatMap({ shapes[$0]?.surfaceDays(zone: .current, now: now) }),
+                      let index = snapshot.surfaces.firstIndex(where: { $0.id == surface.id && $0.system.isEmpty }) else { continue }
+                snapshot.surfaces[index].board = days
+            }
         }
         return RefreshResult(snapshot: Self.readNow(world.failing(snapshot, for: project)), reviews: world.reviews(of: project))
     }
@@ -57,9 +73,9 @@ public actor DemoProvider: DataProvider {
         return world.snapshot(for: project)?.values.filter { metrics.contains($0.key) && $0.key.isAvailable(in: project) } ?? [:]
     }
 
-    public func surfaces(for project: Project) async throws -> [SurfaceStat] {
+    public func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading {
         try? await Task.sleep(for: latency)
-        return world.surfaceStats(for: project.id)
+        return world.surfaceReading(for: project)
     }
 
     public func events(for project: Project) async throws -> [EventStat] {
@@ -88,13 +104,18 @@ public actor DemoProvider: DataProvider {
 
     public func dashboard(_ ref: DashboardRef, for project: Project) async throws -> DashboardDetail {
         try? await Task.sleep(for: latency)
-        return DemoDashboards.detail(ref)
+        // PostHog keeps what it last computed; the demo's was computed a little while ago, worked out when asked.
+        let detail = DemoDashboards.detail(ref)
+        let cache = DashboardDetail.Cache.demo(
+            board: world.board(for: project.id, days: 7, total: nil), snapshot: world.snapshot(for: project), at: Date().addingTimeInterval(-25 * 60)
+        )
+        return DashboardDetail(ref: detail.ref, tiles: detail.tiles, cache: cache)
     }
 
     /// Never followed on its own, so the demo shows what importing a dashboard changes.
     public func dashboardCounting(for project: Project) async throws -> DashboardReading.Counting? { nil }
 
-    public func run(_ tile: InsightTile, for project: Project) async throws -> InsightResult {
+    public func run(_ tile: InsightTile, for project: Project, fresh: Bool) async throws -> InsightResult {
         try? await Task.sleep(for: latency)
         return DemoDashboards.result(tile, board: world.board(for: project.id, days: 7, total: nil), snapshot: world.snapshot(for: project), now: Date())
     }

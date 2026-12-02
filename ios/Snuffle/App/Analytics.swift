@@ -145,8 +145,10 @@ enum Analytics {
             "has_app_store": project.appStore != nil,
             "has_google_play": project.googlePlay != nil,
             "project_count": projectCount,
-            // Which kinds of traffic the project leaves out of its people numbers: surface kinds, never counts.
-            "excluded_surfaces": project.posthog == nil ? [] : project.metrics.surfacesLeftOut.map(\.rawValue).sorted(),
+            // How many surfaces the project's PostHog events split into, and how many its people numbers count: counts
+            // only, never the surfaces (their hosts and names are the person's).
+            "surface_count": project.posthog == nil ? 0 : project.metrics.surfaces?.count ?? 0,
+            "counted_surface_count": project.posthog == nil ? 0 : project.metrics.surfaces?.counted.count ?? 0,
         ])
     }
 
@@ -182,6 +184,22 @@ enum Analytics {
         ])
     }
 
+    /// The surfaces page's 完成 with something changed. Counts and the kind of number each row shows only, never a
+    /// surface's name, rule or host.
+    static func surfacesChanged(from old: [ProjectSurface], to new: [ProjectSurface], perSurface: Metric) {
+        let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        capture("surfaces_changed", [
+            "surfaces": new.count,
+            "counted": new.counted.count,
+            "conditions": new.filter { if case .condition = $0.rule { true } else { false } }.count,
+            "merged": new.filter { if case .merged = $0.rule { true } else { false } }.count,
+            "renamed": new.filter { $0.name != nil && $0.name != before[$0.id]?.name }.count,
+            "split": new.filter(\.splitBySystem).count,
+            "charted": new.filter { $0.chart != nil }.count,
+            "per_surface": perSurface.analyticsName,
+        ])
+    }
+
     enum DashboardImportEntry: String {
         /// The step after choosing a PostHog project, adding a project or connecting PostHog to one.
         case connect
@@ -191,8 +209,6 @@ enum Analytics {
         case menu
         /// "管理" above the charts already placed.
         case charts
-        /// The "按看板算" line under the project's name.
-        case counting
     }
 
     /// The dashboard step or sheet ends: imported (charts placed and/or counting followed) or skipped. Counts only,
@@ -204,6 +220,47 @@ enum Analytics {
             "charts": charts,
             "follows_counting": followsCounting,
         ])
+    }
+
+    enum DashboardEntry: String {
+        /// A chip on the project's page.
+        case chip
+        /// A row of every dashboard.
+        case all
+    }
+
+    /// A dashboard opens on a project's page. Its size in buckets and how it is shown, never its name.
+    static func dashboardOpened(_ entry: DashboardEntry, charts: Int, skim: Bool) {
+        let size = switch charts {
+        case ..<10: "under_10"
+        case ..<30: "10_29"
+        case ..<100: "30_99"
+        default: "100_plus"
+        }
+        capture("dashboard_opened", ["entry": entry.rawValue, "charts": size, "view": skim ? "skim" : "charts"])
+    }
+
+    /// A dashboard is starred or unstarred, adding it to the chips on its project's page or taking it off.
+    static func dashboardStarred(_ starred: Bool, count: Int) {
+        capture("dashboard_starred", ["starred": starred, "starred_count": count])
+    }
+
+    enum ChartPlace: String {
+        /// One of its numbers as a small number on the card.
+        case number
+        /// The days of one of the card's surface rows.
+        case surface
+    }
+
+    /// "放到总览" puts a dashboard chart on its project's card: where, the kind of chart, and for a small number which
+    /// one (`latest`, `previous`, `total`) and whether the person renamed it. Never the chart, its name or a number.
+    static func chartPinned(_ place: ChartPlace, kind: InsightTile.Kind, pick: ChartNumber.Pick?, renamed: Bool) {
+        var properties: [String: Any] = ["place": place.rawValue, "kind": kind.rawValue]
+        if let pick {
+            properties["pick"] = pick.rawValue
+            properties["renamed"] = renamed
+        }
+        capture("chart_pinned", properties)
     }
 
     static func projectDeleted(_ project: Project, projectCount: Int) {
@@ -271,12 +328,6 @@ enum Analytics {
         ]
         if let error { properties["error_kind"] = FailureKind(error).rawValue }
         capture("review_reply_resolved", properties)
-    }
-
-    /// The person asked to translate a review whose language was not on the phone; `downloaded` is false when the
-    /// download was turned down or failed.
-    static func reviewTranslationResolved(downloaded: Bool) {
-        capture("review_translation_resolved", ["outcome": downloaded ? "downloaded" : "declined"])
     }
 }
 

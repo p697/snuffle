@@ -79,6 +79,30 @@ struct ModelTests {
         #expect(total[.newUsers] == 5)
     }
 
+    @Test func eachSurfaceRowMarksItsOwnRise() {
+        let day = Date(timeIntervalSince1970: 1_000_000)
+        var old = ProjectSnapshot(projectId: UUID(), fetchedAt: day, dayStart: day, values: [.activeToday: 100])
+        old.surfaces = [
+            SurfaceNumbers(id: "web", daily: [40, 60], week: 90),
+            SurfaceNumbers(id: "app", daily: [30, 40], week: 70),
+            SurfaceNumbers(id: "app", system: "iOS", daily: [10, 15], week: 30),
+        ]
+        var new = old
+        new.surfaces[1].daily = [30, 43]
+        new.surfaces[2].daily = [10, 18]
+        let change = SnapshotChange(from: old, to: new, metrics: [.activeToday], perSurface: .activeToday)
+        #expect(change.surfaces == ["app": 3], "a system's people are part of their surface's row")
+        #expect(change.isNews && change.rises.isEmpty)
+        #expect(SnapshotChange(from: old, to: new, metrics: [.activeToday]).surfaces.isEmpty, "no rows on the card")
+        #expect(SnapshotChange(from: old, to: new, metrics: [.activeToday], perSurface: .activeWeek) == .none)
+        #expect(!SnapshotChange.nothing(from: old, to: new, metrics: [.activeToday], perSurface: .activeToday))
+        #expect(SnapshotChange.nothing(from: old, to: new, metrics: [.activeToday], perSurface: .activeWeek))
+        var recounted = new
+        recounted.countedAs = MetricSettings.standard
+        recounted.values[.activeToday] = 150
+        #expect(SnapshotChange(from: old, to: recounted, metrics: [.activeToday], perSurface: .activeToday) == .none, "counted another way")
+    }
+
     @Test func failedSourceKeepsLastKnownValuesForTheSameDay() {
         let id = UUID()
         let day = Date(timeIntervalSince1970: 1_000_000)
@@ -159,8 +183,9 @@ struct ModelTests {
     @Test func numbersFollowTheCountingTheyWereReadUnder() throws {
         let id = UUID()
         let day = Date(timeIntervalSince1970: 1_000_000)
-        let settings = MetricSettings(newUsers: .firstSeen, revenue: .revenueCat, excludedSurfaces: [.visitors])
-        let everyone = settings.leaving(out: [])
+        let settings = MetricSettings(newUsers: .firstSeen, revenue: .revenueCat, surfaces: LiveProviderTests.surfaces).inEffect
+        var everyone = settings
+        everyone.countEverySurface()
         let read = ProjectSnapshot(projectId: id, fetchedAt: day, dayStart: day, values: [.activeMonth: 1233, .mrr: 86, .newUsers: 4], hourlyReadAt: day, countedAs: everyone)
         // Shown for the settings it was read under; under others only what does not follow counting.
         #expect(read.values(countedAs: everyone) == read.values)
@@ -171,8 +196,18 @@ struct ModelTests {
         #expect(merged.values == [.newUsers: 3, .mrr: 86])
         #expect(merged.hourlyReadAt == nil)
         #expect(try JSONDecoder().decode(ProjectSnapshot.self, from: JSONEncoder().encode(read)) == read)
-        // Settings saved before scopes existed are in effect with visitors left out.
-        #expect(MetricSettings(newUsers: .firstSeen, revenue: .revenueCat).inEffect == settings)
+        // Naming a surface, picking its icon or splitting it by system reads nothing again; leaving it out does.
+        var named = settings
+        named.surfaces?[0].name = "Lumen iOS"
+        named.surfaces?[0].icon = .tablet
+        named.surfaces?[1].splitBySystem = true
+        #expect(named.inEffect == settings)
+        named.surfaces = named.surfaces?.map { surface in
+            var surface = surface
+            if surface.id == "ios" { surface.counted = false }
+            return surface
+        }
+        #expect(named.inEffect != settings)
     }
 
     @Test func savedValuesRoundTripByMetricId() throws {
@@ -347,6 +382,43 @@ struct ModelTests {
         let kept = cache.reviews[project.id]!
         #expect(kept.count == GooglePlayClient.reviewLimit)
         #expect(kept.map(\.storeId).contains("g699") && !kept.map(\.storeId).contains("g199"))
+    }
+
+    @Test func storeDotOnlyTellsAboutReviewsNotSeenYet() throws {
+        let project = Project(name: "Atlas", tint: .ink, googlePlay: GooglePlayLink(accountId: UUID(), packageName: "com.example.atlas"))
+        let day = Date(timeIntervalSince1970: 1_000_000)
+        func review(_ id: String, replied: Bool = false) -> Review {
+            Review(storeId: id, platform: .googlePlay, projectId: project.id, rating: 3, body: id, createdAt: day,
+                   reply: replied ? ReviewReply(text: "Thanks", date: day, pending: false) : nil)
+        }
+        var cache = RefreshCache()
+        func land(_ reviews: [Review]) {
+            cache.land(RefreshResult(snapshot: ProjectSnapshot(projectId: project.id, fetchedAt: day, dayStart: day), reviews: [.googlePlay: reviews]), for: project)
+        }
+        #expect(!cache.hasUnseenReviews)
+        land([review("g1"), review("g2", replied: true)])
+        #expect(cache.hasUnseenReviews)
+
+        // Seen and left unanswered, it no longer lights the dot.
+        let took = cache.markReviewsSeen()
+        #expect(took)
+        #expect(!cache.hasUnseenReviews)
+        let tookAgain = cache.markReviewsSeen()
+        #expect(!tookAgain, "nothing new to take")
+
+        // A new answered review does not light it; a new unanswered one does.
+        land([review("g3", replied: true)])
+        #expect(!cache.hasUnseenReviews)
+        land([review("g4")])
+        #expect(cache.hasUnseenReviews)
+
+        // Kept across saves; caches from before have nothing seen.
+        cache.markReviewsSeen()
+        let decoded = try JSONDecoder().decode(RefreshCache.self, from: JSONEncoder().encode(cache))
+        #expect(decoded.seenReviews == Set(cache.reviews[project.id]!.map(\.id)))
+        #expect(!decoded.hasUnseenReviews)
+        let old = #"{"snapshots":[],"reviews":[],"refreshCountToday":0}"#
+        #expect(try JSONDecoder().decode(RefreshCache.self, from: Data(old.utf8)).seenReviews.isEmpty)
     }
 
     @Test func refreshCountStartsOverEachDay() {

@@ -55,8 +55,8 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(welcome)
     }
 
-    /// Reviews in another language read translated, with the original a tap away; a reply goes out in the reviewer's
-    /// language. The simulator has no translation, so `-fakeTranslation` stands in for it.
+    /// Reviews in another language read translated, with the original a tap away; where translating fails the card
+    /// offers the system's sheet; a reply goes out in the reviewer's language. `-fakeTranslation` stands in for Google.
     func testReviewTranslation() {
         let app = launch(["-fakeTranslation"])
         app.buttons["tab-store"].tap()
@@ -68,13 +68,6 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(original.label, "看译文")
         original.tap()
 
-        // A language still to download waits for the person to ask.
-        let translate = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'translate-'")).firstMatch
-        XCTAssertTrue(translate.waitForExistence(timeout: 5))
-        let id = translate.identifier.replacingOccurrences(of: "translate-", with: "")
-        translate.tap()
-        XCTAssertTrue(app.buttons["original-\(id)"].waitForExistence(timeout: 5))
-
         app.buttons["reply-d1"].tap()
         let toggle = app.switches["translateReply"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -84,6 +77,13 @@ final class SnuffleUITests: XCTestCase {
         field.typeText("谢谢反馈")
         XCTAssertTrue(app.staticTexts["[译] 谢谢反馈"].waitForExistence(timeout: 5))
         attach(app, name: "reply-translated")
+        app.buttons["取消"].tap()
+
+        // The Spanish demo review stands for Google out of reach.
+        let unavailable = app.buttons["translate-d3"]
+        for _ in 0..<4 where !unavailable.exists { app.swipeUp() }
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        attach(app, name: "review-untranslated")
     }
 
     func testRefreshCountsAndShowsCards() {
@@ -116,6 +116,29 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 2 次"))
         // The first refresh has nothing to compare with; the second read the same numbers.
         XCTAssertTrue(app.buttons["card-Lumen Notes"].label.contains("没变化"))
+    }
+
+    /// A tap while the cards are read joins that refresh; one once they have landed, under the cat's reaction,
+    /// starts the next instead of being lost.
+    func testTapsDuringARefreshAreNeverLost() {
+        let app = launch(["-scenario", "quiet"])
+        // The first refresh has nothing to compare with; from the second every card says it read nothing new.
+        refresh(app)
+        let button = app.buttons["refreshButton"]
+        button.tap()
+        let reading = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '正在刷新'"), object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [reading], timeout: 5), .completed)
+        button.tap()
+        let cards = ["Lumen Notes", "Pocket Ferry", "Quiet Atlas"].map { app.buttons["card-\($0)"] }
+        let deadline = Date.now.addingTimeInterval(25)
+        while !cards.allSatisfy({ $0.label.contains("没变化") }), Date.now < deadline {}
+        button.tap()
+        let status = app.staticTexts["refreshStatus"]
+        let third = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚' AND label CONTAINS '第 3 次'"), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [third], timeout: 25), .completed, "status: \(status.label)")
+        // The tap made while the cards were read started nothing of its own.
+        let fourth = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '第 4 次'"), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [fourth], timeout: 4), .timedOut, "status: \(status.label)")
     }
 
     func testTabsAndReply() {
@@ -329,7 +352,7 @@ final class SnuffleUITests: XCTestCase {
         let importButton = app.buttons["importDashboard"]
         XCTAssertTrue(importButton.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["followCounting"].waitForExistence(timeout: 5), "a dashboard with people charts brings its counting")
-        // Charts that draw are picked for the person; the funnel cannot be.
+        // The first four charts that draw are picked for the person; text tiles are not charts.
         XCTAssertTrue(importButton.label.contains("4"), importButton.label)
         attach(app, name: "dashboard-import")
         // Until the person ticks a chart, each dashboard suggests its own.
@@ -342,11 +365,8 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["dashboard-101"].tap()
         expectCharts("4")
         importButton.tap()
-        let chip = app.buttons["countingChip"]
-        XCTAssertTrue(chip.waitForExistence(timeout: 10))
-        XCTAssertTrue(chip.label.contains("Product health"), chip.label)
+        XCTAssertTrue(app.staticTexts["来自你的看板"].waitForExistence(timeout: 10))
         XCTAssertFalse(offer.exists, "the offer is gone once a dashboard is followed")
-        XCTAssertTrue(app.staticTexts["来自你的看板"].waitForExistence(timeout: 5))
         attach(app, name: "dashboard-imported")
         // "管理" opens the same sheet with the charts placed.
         app.buttons["pickCharts"].tap()
@@ -356,12 +376,146 @@ final class SnuffleUITests: XCTestCase {
 
         // Closing the offer on another project keeps it closed.
         app.buttons["返回"].firstMatch.tap()
+        // The first card's surface rows push this one under the refresh button.
+        app.swipeUp()
         app.buttons["card-Pocket Ferry"].tap()
         let close = app.buttons["不再提示"]
         XCTAssertTrue(close.waitForExistence(timeout: 10))
         close.tap()
         XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(chip.exists, "Snuffle's own counting needs no line")
+    }
+
+    /// The project page lists the PostHog dashboards as chips: the main one, then those pinned there. A large one opens
+    /// in 速览 with its text cards as headings; 全部 lists every dashboard, and a star adds one to the chips.
+    func testDashboardChipsAndAllBoards() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let web = app.buttons["boardChip-103"]
+        XCTAssertTrue(web.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["boardChip-101"].exists, "the main dashboard comes first")
+        XCTAssertEqual(web.label, "Web", "the project's name is left off")
+        XCTAssertFalse(app.buttons["boardChip-104"].exists, "a dashboard neither main nor pinned waits in 全部")
+
+        web.tap()
+        let views = app.segmentedControls["boardView"]
+        XCTAssertTrue(views.waitForExistence(timeout: 10))
+        XCTAssertTrue(views.buttons["速览"].isSelected, "a dashboard of 22 charts opens in 速览")
+        XCTAssertTrue(app.staticTexts["Pages"].waitForExistence(timeout: 5), "a text card is a heading")
+        XCTAssertTrue(app.staticTexts["Signups today"].exists, "the names' shared start is left off")
+        attach(app, name: "dashboard-skim")
+        views.buttons["图表"].tap()
+        XCTAssertTrue(app.staticTexts["Pages"].waitForExistence(timeout: 5), "a text card is a heading among the charts too")
+        attach(app, name: "dashboard-charts")
+
+        web.swipeLeft()
+        let all = app.buttons["boardChip-all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        all.tap()
+        let star = app.buttons["star-104"]
+        XCTAssertTrue(star.waitForExistence(timeout: 10))
+        XCTAssertEqual(star.label, "加入常看")
+        XCTAssertFalse(app.buttons["board-106"].exists, "dashboards PostHog made itself are folded away")
+        attach(app, name: "dashboard-all")
+        star.tap()
+        XCTAssertEqual(star.label, "移出常看")
+        app.buttons["board-104"].tap()
+        let onboarding = app.buttons["boardChip-104"]
+        XCTAssertTrue(onboarding.waitForExistence(timeout: 10), "a starred dashboard joins the chips")
+        XCTAssertTrue(onboarding.isSelected, "and opens")
+    }
+
+    /// A dashboard chart onto the card: one of its numbers, renamed, as a small number; then as the days of a surface
+    /// row, which the surface's page switches back to Snuffle's own.
+    func testPinAChartToTheCard() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let main = app.buttons["boardChip-101"]
+        XCTAssertTrue(main.waitForExistence(timeout: 10))
+        main.tap()
+        let chart = app.buttons["chartMenu-1011"]
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+
+        chart.tap()
+        app.buttons["放到总览"].tap()
+        let name = app.textFields["pinName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pick-latest"].isSelected)
+        XCTAssertTrue(app.buttons["pick-previous"].exists)
+        XCTAssertFalse(app.buttons["pick-total"].exists, "people on several days are not added up")
+        attach(app, name: "pin-number")
+        name.tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40) + "Daily active")
+        app.buttons["pinChart"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+
+        app.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "label CONTAINS 'Daily active'"), evaluatedWith: card)
+        waitForExpectations(timeout: 10)
+        attach(app, name: "pin-card")
+
+        card.tap()
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        chart.tap()
+        app.buttons["放到总览"].tap()
+        let place = app.buttons["pinPlace"]
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        place.tap()
+        let ios = app.buttons["iOS 这一端"]
+        XCTAssertTrue(ios.waitForExistence(timeout: 5))
+        ios.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5), "a surface keeps its own name")
+        attach(app, name: "pin-surface")
+        app.buttons["pinChart"].tap()
+        XCTAssertTrue(place.waitForNonExistence(timeout: 5))
+
+        app.buttons["projectMenu"].tap()
+        app.buttons["editSurfaces"].tap()
+        let row = app.buttons["surface-ios"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let board = app.buttons["surfaceBoard"]
+        XCTAssertTrue(board.waitForExistence(timeout: 5))
+        XCTAssertTrue(board.isSelected)
+        XCTAssertTrue(app.staticTexts["全端去重仍按自动规则算"].exists)
+        attach(app, name: "surface-board")
+        app.buttons["surfaceAuto"].tap()
+        XCTAssertTrue(app.buttons["surfaceAuto"].isSelected)
+        XCTAssertFalse(app.staticTexts["全端去重仍按自动规则算"].exists)
+    }
+
+    /// A card's menu moves it up or down; the first has no 向上移动 and the last no 向下移动.
+    func testHomeCardsMoveUpAndDown() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let first = app.buttons["card-Lumen Notes"]
+        let second = app.buttons["card-Pocket Ferry"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertLessThan(first.frame.minY, second.frame.minY)
+
+        first.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["向下移动"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["向上移动"].exists, "the first card cannot go up")
+        attach(app, name: "home-card-menu")
+        app.buttons["向下移动"].tap()
+        XCTAssertTrue(app.buttons["向下移动"].waitForNonExistence(timeout: 5))
+        XCTAssertGreaterThan(first.frame.minY, second.frame.minY)
+
+        // The last card starts under the tab bar.
+        app.swipeUp()
+        let last = app.buttons["card-Quiet Atlas"]
+        last.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["向上移动"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["向下移动"].exists, "the last card cannot go down")
+        app.buttons["向上移动"].tap()
+        XCTAssertTrue(app.buttons["向上移动"].waitForNonExistence(timeout: 5))
+        XCTAssertLessThan(last.frame.minY, first.frame.minY)
     }
 
     /// Holding a number drags it: onto another number the two trade places, onto "再加一行数" it starts a second row,
@@ -372,7 +526,7 @@ final class SnuffleUITests: XCTestCase {
         let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         card.press(forDuration: 1.2)
-        app.buttons["调整卡片"].tap()
+        app.buttons["调整卡片内容"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         let big = app.buttons["slot-big-0"]
         XCTAssertTrue(big.label.hasPrefix("累计用户"), big.label)
@@ -406,7 +560,7 @@ final class SnuffleUITests: XCTestCase {
         let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         card.press(forDuration: 1.2)
-        app.buttons["调整卡片"].tap()
+        app.buttons["调整卡片内容"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         // Two big numbers: the first small one moves up, which frees a slot.
         app.buttons["两个大数"].tap()

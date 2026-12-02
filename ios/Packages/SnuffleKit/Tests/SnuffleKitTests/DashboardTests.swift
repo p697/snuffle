@@ -29,10 +29,11 @@ struct DashboardTests {
     @Test func tilesKeepTheDashboardsOrderAndKnowWhatTheyCanDraw() {
         let detail = DashboardReading.detail(appDashboard, ref: ref)
         #expect(detail.tiles.map(\.id) == [1, 3, 2, 4, 5])
-        #expect(detail.tiles.map(\.kind) == [.table, .trends, .table, .table, .unsupported])
+        #expect(detail.tiles.map(\.kind) == [.table, .trends, .table, .table, .funnel])
         #expect(detail.tiles[0].display == "BoldNumber")
         #expect(detail.tiles[2].xColumn == "day" && detail.tiles[2].yColumns == ["ios", "android"])
-        #expect(!detail.tiles[4].canDraw)
+        #expect(detail.tiles[4].display == "steps")
+        #expect(detail.tiles.allSatisfy { $0.canDraw })
         #expect(detail.tiles.allSatisfy { $0.dashboard == ref })
     }
 
@@ -47,8 +48,10 @@ struct DashboardTests {
         #expect(counting.since == "2026-09-01")
         #expect(counting.sources == ["Total installations", "Active installations", "Daily by platform"])
 
-        let applied = counting.applied(to: MetricSettings(newUsers: .firstSeen, revenue: .none, excludedSurfaces: [.visitors]), timeZone: TimeZone(identifier: "UTC")!)
-        #expect(applied.excludedSurfaces == [], "the dashboard's conditions say who counts")
+        let applied = counting.applied(to: MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: LiveProviderTests.surfaces), timeZone: TimeZone(identifier: "UTC")!)
+        #expect(applied.surfaces?.allSatisfy { $0.counted } == true, "the dashboard's conditions say who counts")
+        let unseen = counting.applied(to: MetricSettings(newUsers: .firstSeen, revenue: .none), timeZone: TimeZone(identifier: "UTC")!)
+        #expect(unseen.surfaces == nil && unseen.excludedSurfaces == [], "and surfaces found later all count")
         #expect(applied.since == ISO8601.parse("2026-09-01T00:00:00Z"))
         #expect(applied.dashboard == ref)
     }
@@ -134,35 +137,39 @@ struct DashboardTests {
         #expect(DashboardReading.summaries(json(#"{"results":[{"id":2,"name":"B"},{"id":1,"name":"A","pinned":true},{"id":3,"name":"Gone","deleted":true}]}"#)).map(\.id) == [1, 2])
     }
 
-    @Test func trendResultsDrawAsNumbersBarsOrParts() {
+    @Test func trendResultsDrawAsNumbersLinesOrParts() {
         let now = Date(timeIntervalSince1970: 0)
         let trend = InsightTile(id: 1, name: "Actives", kind: .trends, display: "BoldNumber", query: .null, dashboard: ref)
-        let bold = InsightResult.parse(json(#"{"results":[{"label":"app_opened","custom_name":"Active","data":[],"days":[],"count":0,"aggregated_value":531,"compare_label":"current"},{"label":"app_opened","custom_name":"Active","data":[],"count":0,"aggregated_value":440,"compare_label":"previous"}]}"#), at: now)
-        #expect(bold.shape(for: trend) == .numbers([.init(name: "Active", value: 531, previous: 440)]))
+        let bold = InsightResult.parse(json(#"{"results":[{"label":"app_opened","custom_name":"Active","data":[],"days":[],"count":0,"aggregated_value":531,"compare_label":"current"},{"label":"app_opened","custom_name":"Active","data":[],"count":0,"aggregated_value":440,"compare_label":"previous"}]}"#), kind: .trends, at: now)
+        #expect(bold.shape(for: trend) == .numbers([.init(name: "Active", value: 531, previous: 440)], .number))
 
         var daily = trend
         daily.display = "ActionsLineGraph"
-        let lines = InsightResult.parse(json(#"{"results":[{"label":"web","breakdown_value":["web"],"data":[3,4],"labels":["25-Nov","26-Nov"],"days":["2026-11-25","2026-11-26"],"count":7},{"label":"ios","breakdown_value":["ios"],"data":[1,0],"labels":["25-Nov","26-Nov"],"count":1}]}"#), at: now)
-        #expect(lines.shape(for: daily) == .bars(labels: ["25-Nov", "26-Nov"], series: [.init(name: "web", values: [3, 4]), .init(name: "ios", values: [1, 0])]))
+        let lines = InsightResult.parse(json(#"{"results":[{"label":"web","breakdown_value":["web"],"data":[3,4],"labels":["25-Nov","26-Nov"],"days":["2026-11-25","2026-11-26"],"count":7},{"label":"ios","breakdown_value":["ios"],"data":[1,0],"labels":["25-Nov","26-Nov"],"days":["2026-11-25","2026-11-26"],"count":1}]}"#), kind: .trends, at: now)
+        #expect(lines.shape(for: daily) == .chart(.init(
+            style: .lines, axis: .dates(interval: "day"), labels: ["2026-11-25", "2026-11-26"], series: [.init(name: "web", values: [3, 4]), .init(name: "ios", values: [1, 0])]
+        )))
 
         var pie = trend
         pie.display = "ActionsPie"
-        #expect(lines.shape(for: pie) == .split([.init(name: "web", value: 7), .init(name: "ios", value: 1)]))
+        #expect(lines.shape(for: pie) == .split([.init(name: "web", value: 7), .init(name: "ios", value: 1)], .number))
     }
 
     @Test func tableResultsDrawByTheirChartSettings() {
         let now = Date(timeIntervalSince1970: 0)
         let detail = DashboardReading.detail(appDashboard, ref: ref)
-        let total = InsightResult.parse(json(#"{"columns":["total"],"results":[[1053]]}"#), at: now)
-        #expect(total.shape(for: detail.tiles[0]) == .numbers([.init(name: "total", value: 1053)]))
+        let total = InsightResult.parse(json(#"{"columns":["total"],"results":[[1053]]}"#), kind: .table, at: now)
+        #expect(total.shape(for: detail.tiles[0]) == .numbers([.init(name: "total", value: 1053)], .number))
         #expect(total.numbers(for: detail.tiles[0]).first?.value == 1053)
 
-        let stacked = InsightResult.parse(json(#"{"columns":["day","ios","android"],"results":[["2026-11-25",66,150],["2026-11-26",24,26]]}"#), at: now)
-        #expect(stacked.shape(for: detail.tiles[2]) == .bars(labels: ["2026-11-25", "2026-11-26"], series: [.init(name: "ios", values: [66, 24]), .init(name: "android", values: [150, 26])]))
+        let stacked = InsightResult.parse(json(#"{"columns":["day","ios","android"],"results":[["2026-11-25",66,150],["2026-11-26",24,26]]}"#), kind: .table, at: now)
+        #expect(stacked.shape(for: detail.tiles[2]) == .chart(.init(
+            style: .stackedBars, axis: .dates(interval: "day"), labels: ["2026-11-25", "2026-11-26"], series: [.init(name: "ios", values: [66, 24]), .init(name: "android", values: [150, 26])]
+        )))
 
-        let table = InsightResult.parse(json(#"{"columns":["version","platform","crashed"],"results":[["1.0.4","ios",0],["1.0.3","android",null]]}"#), at: now)
+        let table = InsightResult.parse(json(#"{"columns":["version","platform","crashed"],"results":[["1.0.4","ios",0],["1.0.3","android",null]]}"#), kind: .table, at: now)
         #expect(table.shape(for: detail.tiles[3]) == .table(columns: ["version", "platform", "crashed"], rows: [["1.0.4", "ios", "0"], ["1.0.3", "android", "–"]]))
-        let row = InsightResult.parse(json(#"{"columns":["viewed","tapped"],"results":[[238,12]]}"#), at: now)
-        #expect(row.shape(for: detail.tiles[3]) == .numbers([.init(name: "viewed", value: 238), .init(name: "tapped", value: 12)]))
+        let row = InsightResult.parse(json(#"{"columns":["viewed","tapped"],"results":[[238,12]]}"#), kind: .table, at: now)
+        #expect(row.shape(for: detail.tiles[3]) == .numbers([.init(name: "viewed", value: 238), .init(name: "tapped", value: 12)], .number))
     }
 }

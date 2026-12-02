@@ -2,16 +2,18 @@ import Charts
 import SnuffleKit
 import SwiftUI
 
-/// One project's board, the phone version of its PostHog dashboard: how it counts (or the offer to count like its own
-/// dashboard), the four people numbers (tap one for how it is counted), the charts brought over from its dashboard, the
-/// platform split, a chart per number by platform, everything else it reads, and its sources with the missing ones a
-/// tap away. Everything to change sits in one menu.
+/// One project's board, the phone version of its PostHog dashboard: the offer to import its dashboards, the four people
+/// numbers (tap one for how it is counted), the charts brought over from its dashboards, the platform split, a chart
+/// per number by platform, everything else it reads, and its sources with the missing ones a tap away. Everything to
+/// change sits in one menu. Under the name, chips switch between this overview (核心数据) and the project's PostHog
+/// dashboards, each read as it is (`DashboardBoard`).
 struct ProjectDetailView: View {
     var project: Project
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
+    @Environment(\.pageTab) private var pageTab
     /// The range picked; until then 30 days with Pro, 7 without.
     @State private var picked: Int?
     @State private var loading = false
@@ -20,40 +22,41 @@ struct ProjectDetailView: View {
     @State private var editing = false
     @State private var editingCard = false
     @State private var editingCounting = false
+    @State private var editingSurfaces = false
     @State private var importing: Analytics.DashboardImportEntry?
     @State private var connecting: Platform?
     @State private var sheetMetric: Metric?
     @State private var offer = DashboardOffer.none
+    /// 速览 or 图表 per dashboard, once switched; until then large dashboards open in 速览.
+    @State private var skims: [Int: Bool] = [:]
+    @State private var showingAll = false
+    @State private var openedFrom = Analytics.DashboardEntry.chip
 
     /// The saved project, which the editors change after this page opened.
     private var current: Project { model.projects.first { $0.id == project.id } ?? project }
     private var snapshot: ProjectSnapshot? { model.snapshot(project.id) }
+    /// What went up in the latest refresh, while its marks show.
+    private var mark: SnapshotChange? { model.marksFading ? nil : model.marks[project.id] }
     private var board: ProjectBoard? { model.boards[project.id]?[days] }
     private var canSeeMonth: Bool { model.pro.isPro || model.settings.demoMode }
     private var days: Int { picked ?? (canSeeMonth ? 30 : 7) }
     /// One source or none: what is missing matters more than the charts, so the sources come right after the numbers.
     private var thin: Bool { current.platforms.count <= 1 }
     private var demo: Bool { model.settings.demoMode }
-    /// Something was brought over from a PostHog dashboard: its counting or its charts.
-    private var imported: Bool { current.metrics.dashboard != nil || !current.pins.isEmpty }
+    /// The dashboard shown instead of the overview.
+    private var openBoard: DashboardRef? { current.posthog == nil ? nil : model.openBoards[project.id] }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
-                if current.posthog != nil { counting }
-                heroes
-                if thin { sources }
-                if let platforms = snapshot?.platforms, !platforms.isEmpty {
-                    PlatformCard(platforms: platforms)
+                if current.posthog != nil { boardChips }
+                if let openBoard {
+                    let run = model.dashboardRun(for: current, openBoard)
+                    DashboardBoard(project: current, run: run, skim: skimBinding(run))
+                } else {
+                    overview
                 }
-                if current.posthog != nil, !current.pins.isEmpty { pins }
-                if current.posthog != nil {
-                    rangePicker
-                    charts
-                }
-                others
-                if !thin { sources }
             }
             .padding(16)
         }
@@ -63,12 +66,25 @@ struct ProjectDetailView: View {
         .toolbar {
             if !demo { menu }
         }
+        // Every project, like the button, with this one first; the pull lets go once it has landed. On a dashboard, the
+        // pull computes its charts afresh instead.
         .refreshable {
-            await model.refresh([current], trigger: .project)
+            if let openBoard {
+                await model.dashboardRun(for: current, openBoard).reload(current, provider: model.provider)
+            } else {
+                await model.refreshAll(first: project.id, until: project.id)
+            }
         }
+        .onAppear { if let pageTab { model.openProjects[pageTab] = project.id } }
+        .onDisappear { if let pageTab, model.openProjects[pageTab] == project.id { model.openProjects[pageTab] = nil } }
         .sheet(isPresented: $editing) { ProjectEditor(project: current) }
         .sheet(isPresented: $editingCard) { CardEditor(project: current) }
         .sheet(isPresented: $editingCounting) { CountingEditor(project: current) }
+        .sheet(isPresented: $editingSurfaces) {
+            SurfacesSheet(project: current, perSurface: current.card.perSurface) { surfaces, perSurface in
+                model.applySurfaces(surfaces, perSurface: perSurface, to: current)
+            }
+        }
         .sheet(item: $importing) { entry in DashboardImportSheet(project: current, entry: entry) }
         .sheet(item: $connecting) { platform in ReconnectSheet(project: current, platform: platform) }
         .sheet(item: $sheetMetric) { metric in MetricSheet(project: current, metric: metric) }
@@ -76,26 +92,109 @@ struct ProjectDetailView: View {
         .onChange(of: model.workspace.projects.contains { $0.id == project.id }) { _, exists in
             if !exists { dismiss() }
         }
-        .task(id: BoardKey(days: days, refreshed: model.lastRefresh, counting: current.metrics)) { await loadBoard() }
-        .task(id: PinsKey(refreshed: model.lastRefresh, pins: current.pins.map(\.id))) { await runPins() }
+        // Read again when this project lands, not when the whole refresh ends.
+        .task(id: BoardKey(days: days, refreshed: snapshot?.fetchedAt, counting: current.metrics)) { await loadBoard() }
+        .task(id: PinsKey(refreshed: snapshot?.fetchedAt, pins: current.pins.map(\.id))) { await runPins() }
         .task(id: OfferKey(link: current.posthog, counting: current.metrics.dashboard, pins: current.pins.count, dismissed: model.dismissedDashboardOffers.contains(project.id))) {
             offer = demo ? .none : await model.dashboardOffer(for: current)
         }
+        .task(id: current.posthog) {
+            guard current.posthog != nil else { return }
+            try? await model.listDashboards(current)
+        }
+        .task(id: openBoard) { await loadOpenBoard() }
+        .navigationDestination(isPresented: $showingAll) {
+            AllBoardsView(project: current) { ref in
+                open(ref, from: .all)
+                showingAll = false
+            }
+        }
+    }
+
+    /// The overview: the project's numbers, charts and sources.
+    @ViewBuilder
+    private var overview: some View {
+        if current.posthog != nil { dashboardOffer }
+        heroes
+        if thin { sources }
+        if let platforms = snapshot?.platforms, !platforms.isEmpty {
+            PlatformCard(platforms: platforms, style: PlatformStyle(current), edit: current.metrics.surfaces == nil || demo ? nil : { editingSurfaces = true })
+        }
+        if current.posthog != nil, !current.pins.isEmpty { pins }
+        if current.posthog != nil {
+            rangePicker
+            charts
+        }
+        others
+        if !thin { sources }
     }
 
     private struct BoardKey: Equatable { var days: Int; var refreshed: Date?; var counting: MetricSettings }
+
+    // MARK: Dashboards
+
+    /// 核心数据, the starred dashboards (and one opened from the list of all), and every dashboard.
+    private var boardChips: some View {
+        let shelf = model.shelf(for: current) ?? []
+        let chips = shelf + (openBoard.map { open in shelf.contains { $0.id == open.id } ? [] : [open] } ?? [])
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                BoardChip(title: String(localized: "核心数据"), selected: openBoard == nil) { model.openBoards[project.id] = nil }
+                    .accessibilityIdentifier("boardChip-overview")
+                ForEach(chips, id: \.id) { ref in
+                    BoardChip(title: DashboardShelf.name(ref.name, in: current.name), selected: openBoard?.id == ref.id) { open(ref, from: .chip) }
+                        .accessibilityIdentifier("boardChip-\(ref.id)")
+                }
+                BoardChip(
+                    title: model.dashboardLists[project.id].map { String(localized: "全部 \($0.count)") } ?? String(localized: "全部"),
+                    selected: false, all: true
+                ) { showingAll = true }
+                    .accessibilityIdentifier("boardChip-all")
+            }
+            .padding(.horizontal, 16)
+        }
+        .scrollClipDisabled()
+        .padding(.horizontal, -16)
+    }
+
+    private func open(_ ref: DashboardRef, from entry: Analytics.DashboardEntry) {
+        openedFrom = entry
+        model.openBoards[project.id] = ref
+    }
+
+    private func skimBinding(_ run: DashboardRun) -> Binding<Bool> {
+        Binding(
+            get: { skims[run.ref.id] ?? (run.charts.count > DashboardBoard.skimFrom) },
+            set: { skims[run.ref.id] = $0 }
+        )
+    }
+
+    /// Reads the dashboard shown the first time it opens while the app is open; afterwards it shows what it has.
+    private func loadOpenBoard() async {
+        guard let openBoard else { return }
+        let run = model.dashboardRun(for: current, openBoard)
+        if run.detail == nil { await run.load(current, provider: model.provider) }
+        guard run.detail != nil, !Task.isCancelled else { return }
+        Analytics.dashboardOpened(openedFrom, charts: run.charts.count, skim: skims[openBoard.id] ?? (run.charts.count > DashboardBoard.skimFrom))
+        openedFrom = .chip
+    }
     private struct PinsKey: Equatable { var refreshed: Date?; var pins: [Int] }
     private struct OfferKey: Equatable { var link: PostHogLink?; var counting: DashboardRef?; var pins: Int; var dismissed: Bool }
 
-    /// The one place to change the project: its card, its counting, its dashboard, its settings.
+    /// The one place to change the project: its card on 总览, its counting, its platforms, the dashboard charts on 核心数据,
+    /// its settings.
     private var menu: some View {
         Menu {
-            Button("调整总览里的卡片", systemImage: "slider.horizontal.3") { editingCard = true }
+            Button("调整总览里的卡片", systemImage: "house") { editingCard = true }
                 .accessibilityIdentifier("editCard")
             if current.posthog != nil {
-                Button("数字怎么算", systemImage: "chart.bar.xaxis") { editingCounting = true }
+                Button("数字怎么算", systemImage: "function") { editingCounting = true }
                     .accessibilityIdentifier("editCounting")
-                Button(imported ? "管理看板" : "从看板导入", systemImage: "square.grid.2x2") { importing = .menu }
+                if current.metrics.surfaces != nil {
+                    Button("分端", systemImage: "laptopcomputer.and.iphone") { editingSurfaces = true }
+                        .accessibilityIdentifier("editSurfaces")
+                }
+                Button("从看板挑图表", systemImage: "pin") { importing = .menu }
                     .accessibilityIdentifier("menuImportDashboard")
             }
             Divider()
@@ -125,40 +224,24 @@ struct ProjectDetailView: View {
 
     /// "刚刚更新 · 按 UTC 计日".
     private var statusLine: String {
+        if model.stage(project.id) == .loading { return String(localized: "正在刷新…") }
         var parts = [snapshot.map { String(localized: "更新于 \(Format.ago($0.fetchedAt))") } ?? String(localized: "还没刷新过")]
         if let zone = current.dayZoneLabel { parts.append(String(localized: "按 \(zone) 计日")) }
         return parts.joined(separator: " · ")
     }
 
-    /// Under the name: the dashboard the numbers follow, or a one-line offer to import the project's dashboards.
-    /// Snuffle's own counting needs no line; "数字怎么算" in the menu says it.
+    /// Above the numbers: a one-line offer to import the project's dashboards, until one is imported or the offer
+    /// closed (`AppModel.dashboardOffer`). Which dashboard the numbers follow is in "数字怎么算".
     @ViewBuilder
-    private var counting: some View {
-        if let dashboard = current.metrics.dashboard {
-            Button { importing = .counting } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.grid.2x2").font(.system(size: 11, weight: .bold))
-                    Text(verbatim: dashboard.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Image(systemName: "chevron.forward").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.ink2)
-                }
-                .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
-                .background(Palette.card, in: Capsule())
-                .overlay(Capsule().strokeBorder(Palette.line))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(demo)
-            .accessibilityLabel(Text("按看板「\(dashboard.name)」算"))
-            .accessibilityIdentifier("countingChip")
-        } else if !demo, offer == .dashboards {
+    private var dashboardOffer: some View {
+        switch offer {
+        case .none: EmptyView()
+        case .dashboards:
             OfferRow(title: String(localized: "导入 PostHog 看板"), action: String(localized: "导入"), run: { importing = .offer }, close: {
                 model.dismissDashboardOffer(for: current)
                 Analytics.dashboardImportResolved(.offer, imported: false, charts: 0, followsCounting: false)
             })
-        } else if !demo, offer == .needsAccess {
+        case .needsAccess:
             OfferRow(title: String(localized: "重连 PostHog，导入看板"), action: String(localized: "重连"), run: { connecting = .posthog }, close: {
                 model.dismissDashboardOffer(for: current)
             })
@@ -174,7 +257,10 @@ struct ProjectDetailView: View {
     private var heroes: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             ForEach(heroMetrics, id: \.self) { metric in
-                Button { sheetMetric = metric } label: { NumberTile(project: current, metric: metric, snapshot: snapshot) }
+                Button { sheetMetric = metric } label: {
+                    NumberTile(project: current, metric: metric, snapshot: snapshot, rise: mark?[metric])
+                        .refreshLift(model.stage(project.id), cornerRadius: 20)
+                }
                     .buttonStyle(.plain)
                     .accessibilityHint("看这个数怎么算")
                     .accessibilityIdentifier("tile-\(metric.id)")
@@ -212,25 +298,32 @@ struct ProjectDetailView: View {
     private var charts: some View {
         if let board {
             let zone = current.zone
+            let style = PlatformStyle(current)
             if board.days.contains(where: { !$0.total.isEmpty }) {
                 StackedChart(
                     title: String(localized: "累计 · 按平台"),
                     note: String(localized: "每天结束时一共有多少，今天到现在为止"),
                     bars: board.days.map { StackedChart.Bar(label: Format.day($0.day, in: zone), parts: $0.total) },
-                    platforms: board.platforms
+                    platforms: board.platforms,
+                    names: style.names,
+                    colors: style.colors
                 )
             }
             StackedChart(
                 title: String(localized: "每日活跃 · 按平台"),
                 note: Metric.activeToday.explanation(in: current),
                 bars: board.days.map { StackedChart.Bar(label: Format.day($0.day, in: zone), parts: $0.active) },
-                platforms: board.platforms
+                platforms: board.platforms,
+                names: style.names,
+                colors: style.colors
             )
             StackedChart(
                 title: String(localized: "每日新增 · 按平台"),
                 note: Metric.newUsers.explanation(in: current),
                 bars: board.days.map { StackedChart.Bar(label: Format.day($0.day, in: zone), parts: $0.new) },
-                platforms: board.platforms
+                platforms: board.platforms,
+                names: style.names,
+                colors: style.colors
             )
             if !board.weeks.isEmpty {
                 StackedChart(
@@ -297,7 +390,7 @@ struct ProjectDetailView: View {
             .padding(.top, 8)
             .padding(.horizontal, 4)
             ForEach(current.pins) { tile in
-                InsightCard(project: current, tile: tile, result: model.insightResults[tile.id], failure: pinFailures[tile.id])
+                InsightCard(project: current, tile: tile, shape: model.insightResults[tile.id]?.shape, failure: pinFailures[tile.id])
             }
         }
     }
@@ -351,6 +444,35 @@ struct ProjectDetailView: View {
 
 extension Analytics.DashboardImportEntry: Identifiable {
     var id: String { rawValue }
+}
+
+/// A chip under the project's name: the overview, a dashboard, or every dashboard (dashed, with a grid).
+private struct BoardChip: View {
+    var title: String
+    var selected: Bool
+    var all = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if all { Image(systemName: "square.grid.2x2.fill").font(.system(size: 12, weight: .bold)) }
+                Text(verbatim: title).lineLimit(1)
+            }
+            .font(.system(size: 15, weight: selected ? .bold : .semibold))
+            .foregroundStyle(selected ? Palette.card : Palette.ink)
+            .padding(.horizontal, 15)
+            .frame(height: 40)
+            .background(selected ? Palette.ink : all ? Color.clear : Palette.card, in: Capsule())
+            .overlay {
+                if all { Capsule().strokeBorder(Palette.faint, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
 
 /// One dark line at the top of a project's page offering one step, with its button and a way to close it for good.
@@ -407,6 +529,8 @@ struct NumberTile: View {
     var metric: Metric
     var snapshot: ProjectSnapshot?
     var compact = false
+    /// How much it went up in the latest refresh, shown as "+N" beside it.
+    var rise: Double?
 
     var body: some View {
         let reference = metric.reference(in: snapshot)
@@ -419,8 +543,11 @@ struct NumberTile: View {
                     Image(systemName: "info.circle").font(.system(size: 12)).foregroundStyle(Palette.ink2)
                 }
             }
-            Odometer(text: text, size: NumberSize.fit(text, base: compact ? 30 : 40))
-                .frame(height: compact ? 32 : 42, alignment: .leading)
+            HStack(spacing: 6) {
+                Odometer(text: text, size: NumberSize.fit(text, base: compact ? 30 : 40))
+                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 13).fixedSize()
+            }
+            .frame(height: compact ? 32 : 42, alignment: .leading)
             Text(reference?.text ?? (compact ? metric.explanation(in: project) : " "))
                 .font(.system(size: 12, weight: reference == nil ? .regular : .semibold))
                 .foregroundStyle(reference?.tone.color ?? Palette.ink2)
@@ -435,25 +562,39 @@ struct NumberTile: View {
     }
 }
 
-/// Everyone counted by platform, large: the bar and each platform's count and share.
+/// Everyone counted by platform, large: the bar and each platform's count and share. Tapping it opens the surfaces.
 private struct PlatformCard: View {
     var platforms: [PlatformCount]
+    var style: PlatformStyle
+    var edit: (() -> Void)?
 
     var body: some View {
+        if let edit {
+            Button(action: edit) { card(chevron: true) }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("分端"))
+                .accessibilityIdentifier("platformCard")
+        } else {
+            card(chevron: false)
+        }
+    }
+
+    private func card(chevron: Bool) -> some View {
         let total = max(1, platforms.map(\.count).reduce(0, +))
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("平台占比").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                 Spacer()
                 Text("累计").font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                if chevron { Image(systemName: "chevron.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.ink2) }
             }
-            SplitBar(platforms: platforms, height: 12, labels: false)
+            SplitBar(platforms: platforms, style: style, height: 12, labels: false)
             HStack(alignment: .top, spacing: 16) {
                 ForEach(platforms.prefix(4), id: \.name) { part in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Circle().fill(PlatformStyle.color(part.name)).frame(width: 9, height: 9)
-                            Text(PlatformStyle.name(part.name)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Circle().fill(style.color(part.name)).frame(width: 9, height: 9)
+                            Text(verbatim: style.name(part.name)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                         }
                         Text(Format.number(part.count)).font(Typeface.number(26)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.5)
                         Text(Format.percent(Double(part.count) / Double(total))).font(.system(size: 12)).foregroundStyle(Palette.ink2)
@@ -512,18 +653,19 @@ struct StackedChart: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(shown.label + (shown == bars.last && !embedded ? " · " + String(localized: "进行中") : "")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink)
                         if keys.count > 1 {
-                            HStack(spacing: 8) {
-                                ForEach(keys, id: \.self) { key in
-                                    HStack(spacing: 4) {
-                                        Circle().fill(color(key)).frame(width: 7, height: 7)
-                                        Text(verbatim: name(key) + " " + (money ? Format.money(Double(shown.parts[key] ?? 0)) : Format.number(shown.parts[key] ?? 0)))
-                                    }
-                                }
+                            // One line beside the big number: names and exact counts while they fit, then shortened
+                            // counts, then the colored dots alone, which the bars below share.
+                            ViewThatFits(in: .horizontal) {
+                                legend(shown, compact: false, named: true)
+                                legend(shown, compact: true, named: true)
+                                legend(shown, compact: false, named: false)
+                                legend(shown, compact: true, named: false).minimumScaleFactor(0.75)
                             }
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.ink2)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Text(verbatim: keys.map { name($0) + " " + amount(shown.parts[$0] ?? 0, compact: false) }.joined(separator: ", ")))
                         }
                     }
                 }
@@ -552,9 +694,13 @@ struct StackedChart: View {
                 plot.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { plotWidth = $0 }
             }
             .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                     AxisGridLine().foregroundStyle(Palette.line)
-                    AxisValueLabel()
+                    AxisValueLabel {
+                        if let number = value.as(Double.self) {
+                            Text(verbatim: money ? Format.compactMoney(number) : Format.compact(Int(number.rounded())))
+                        }
+                    }
                 }
             }
             .frame(height: 150)
@@ -562,6 +708,23 @@ struct StackedChart: View {
         }
         .padding(embedded ? 0 : 16)
         .background(embedded ? .clear : Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func amount(_ value: Int, compact: Bool) -> String {
+        money
+            ? (compact ? Format.compactMoney(Double(value)) : Format.money(Double(value)))
+            : (compact ? Format.compact(value) : Format.number(value))
+    }
+
+    private func legend(_ bar: Bar, compact: Bool, named: Bool) -> some View {
+        HStack(spacing: 8) {
+            ForEach(keys, id: \.self) { key in
+                HStack(spacing: 4) {
+                    Circle().fill(color(key)).frame(width: 7, height: 7)
+                    Text(verbatim: (named ? name(key) + " " : "") + amount(bar.parts[key] ?? 0, compact: compact))
+                }
+            }
+        }
     }
 
     /// The longest label's width in the axis font.

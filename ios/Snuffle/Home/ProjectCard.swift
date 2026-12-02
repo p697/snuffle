@@ -1,8 +1,8 @@
 import SnuffleKit
 import SwiftUI
 
-/// One project on the home screen: a big number with what it is set against and the last 14 days beside it, up to
-/// two rows of smaller numbers, and the platform split. Every row has a fixed height and every number stays on screen
+/// One project on the home screen: a big number with what it is set against and the last 14 days beside it, a row per
+/// surface when three or more are counted, up to two rows of smaller numbers, and otherwise the platform split. Every row has a fixed height and every number stays on screen
 /// while refreshing: a short stroke runs round the card's outline, then the digits that changed roll up and the rise
 /// is marked. A number whose source did not answer stays where it was, greyed, with when it stopped under it.
 struct ProjectCard: View {
@@ -28,29 +28,29 @@ struct ProjectCard: View {
     /// grey while leaving.
     private var unchanged: Bool { editing == nil && !isPreview && model.unchanged.contains(project.id) }
 
+    /// The surfaces given a row each; none when the card shows the split bar instead.
+    private var surfaceRows: [ProjectSurface] { layout.split ? project.surfaceRows : [] }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
             heroRow
+            if !surfaceRows.isEmpty {
+                Rectangle().fill(Palette.line).frame(height: 1)
+                surfaces
+            }
             if !layout.small.isEmpty || editing != nil {
                 Rectangle().fill(Palette.line).frame(height: 1)
                 stats
             }
-            if layout.split {
-                SplitBar(platforms: snapshot?.platforms ?? [])
+            if layout.split && surfaceRows.isEmpty {
+                SplitBar(platforms: snapshot?.platforms ?? [], style: PlatformStyle(project))
             }
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 16)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay {
-            if stage == .loading { OutlineTrace(cornerRadius: 24) }
-        }
-        .shadow(color: Palette.shadow.opacity(stage == .loading ? (colorScheme == .dark ? 0.6 : 0.16) : 0), radius: 17, y: 14)
-        .scaleEffect(stage == .loading ? 1.02 : 1)
-        .zIndex(stage == .loading ? 1 : 0)
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: stage)
+        .refreshLift(stage, cornerRadius: 24)
         .overlay {
             if !isPreview, model.isLocked(project) { LockedOverlay() }
         }
@@ -164,9 +164,13 @@ struct ProjectCard: View {
     private func caption(_ metric: Metric) -> some View {
         let reference = referenceText(metric)
         let stale = staleMark(metric)
+        // Beside rows that add up to more: each person once, whichever surfaces they used.
+        let title = !surfaceRows.isEmpty && metric.isScoped && metric != .pageviews
+            ? String(localized: "\(metric.title(in: project)) · 全端去重", comment: "A people number counted once per person across web, apps and extension.")
+            : metric.title(in: project)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
-                Text(metric.title(in: project)).foregroundStyle(Palette.ink2)
+                Text(verbatim: title).foregroundStyle(Palette.ink2)
                 if let stale {
                     Text(verbatim: " · ").foregroundStyle(Palette.ink2)
                     stale
@@ -177,7 +181,7 @@ struct ProjectCard: View {
             }
             .fixedSize()
             HStack(spacing: 0) {
-                Text(metric.title(in: project)).foregroundStyle(Palette.ink2).lineLimit(1)
+                Text(verbatim: title).foregroundStyle(Palette.ink2).lineLimit(1)
                 if let stale {
                     Text(verbatim: " · ").foregroundStyle(Palette.ink2)
                     stale.fixedSize()
@@ -200,6 +204,26 @@ struct ProjectCard: View {
             return .init(text: String(localized: "\(Int(orders)) 笔", comment: "Number of sales, after the revenue amount."), tone: .muted)
         }
         return project.metrics.revenue == .revenueCat ? .init(text: "RevenueCat", tone: .muted) : nil
+    }
+
+    // MARK: Surfaces
+
+    private var surfaces: some View {
+        let metric = layout.perSurface
+        let numbers = snapshot?.surfaces ?? []
+        return VStack(spacing: 0) {
+            ForEach(surfaceRows) { surface in
+                let own = numbers.filter { $0.id == surface.id }
+                SurfaceRow(
+                    surface: surface,
+                    numbers: own.first { $0.system.isEmpty },
+                    systems: surface.splitBySystem ? own.filter { !$0.system.isEmpty } : [],
+                    metric: metric,
+                    rise: mark?.surfaces[surface.id],
+                    fading: model.marksFading
+                )
+            }
+        }
     }
 
     // MARK: Small numbers
@@ -433,54 +457,11 @@ private struct DragTile: View {
     }
 }
 
-/// A short ink stroke running round a card's outline while its numbers are read. It follows the card's own rounded
-/// shape, so it turns with the corners instead of running past them. With Reduce Motion the whole outline is drawn, still.
-private struct OutlineTrace: View {
-    var cornerRadius: CGFloat
-    @State private var phase: Double = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        TraceSegment(phase: phase, length: reduceMotion ? 1 : 0.16, cornerRadius: cornerRadius, inset: 1.25)
-            .stroke(Palette.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { phase = 1 }
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-/// The part of a rounded rectangle's outline from `phase` to `phase + length`, wrapping past the start.
-nonisolated private struct TraceSegment: Shape {
-    var phase: Double
-    var length: Double
-    var cornerRadius: CGFloat
-    /// Half the stroke width, so the stroke stays inside the card.
-    var inset: CGFloat
-
-    var animatableData: Double {
-        get { phase }
-        set { phase = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let outline = RoundedRectangle(cornerRadius: cornerRadius - inset, style: .continuous)
-            .path(in: rect.insetBy(dx: inset, dy: inset))
-        guard length < 1 else { return outline }
-        let start = phase - phase.rounded(.down)
-        let end = start + length
-        var path = outline.trimmedPath(from: start, to: min(end, 1))
-        if end > 1 { path.addPath(outline.trimmedPath(from: 0, to: end - 1)) }
-        return path
-    }
-}
-
 /// People active on each of the last 14 days; today, the last, in ink, or in the accent when it just went up.
 struct DayBars: View {
     var values: [Int]
     var hot = false
+    var spacing: CGFloat = 2
     @Environment(\.accent) private var accent
 
     var body: some View {
@@ -488,7 +469,7 @@ struct DayBars: View {
         let shown = Array(values.suffix(slots))
         let peak = max(1, shown.max() ?? 1)
         GeometryReader { geometry in
-            HStack(alignment: .bottom, spacing: 2) {
+            HStack(alignment: .bottom, spacing: spacing) {
                 ForEach(0..<slots, id: \.self) { index in
                     let offset = index - (slots - shown.count)
                     let value = offset >= 0 ? shown[offset] : 0
@@ -504,9 +485,75 @@ struct DayBars: View {
     }
 }
 
+/// One surface on a card: its picture and name, its systems' people when it is split by system, its last 14 days, and
+/// its number (`CardLayout.perSurface`), marked like the card's own when it rose.
+private struct SurfaceRow: View {
+    var surface: ProjectSurface
+    var numbers: SurfaceNumbers?
+    var systems: [SurfaceNumbers]
+    var metric: Metric
+    var rise: Double?
+    var fading: Bool
+
+    var body: some View {
+        let value = numbers?.value(metric)
+        let text = metric.text(value.map(Double.init))
+        let detail = systems.compactMap { row in row.value(metric).map { "\(PlatformStyle.name(row.system)) \(Format.number($0))" } }.joined(separator: " · ")
+        HStack(spacing: 10) {
+            Image(systemName: surface.shownIcon.symbol)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .frame(width: 22, height: 22)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    name
+                    if !detail.isEmpty { Text(verbatim: detail).font(.system(size: 11)).foregroundStyle(Palette.ink2).lineLimit(1) }
+                }
+                .fixedSize()
+                name.lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            DayBars(values: numbers?.days ?? [], hot: rise != nil && !fading, spacing: 1)
+                .frame(width: 52, height: 18)
+            Odometer(text: text, size: NumberSize.fit(text, base: 24), color: Palette.ink)
+                .padding(.horizontal, 1)
+                .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: fading, height: 9) }
+                .frame(minWidth: 62, alignment: .trailing)
+                .fixedSize()
+            DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 11)
+                .frame(width: 38, alignment: .trailing)
+        }
+        .frame(height: 38)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [surface.title, detail, "\(metric.title) \(text)"].filter { !$0.isEmpty }.joined(separator: ", ")))
+    }
+
+    private var name: some View {
+        Text(verbatim: surface.title)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Palette.ink)
+    }
+}
+
+extension SurfaceIcon {
+    var symbol: String {
+        switch self {
+        case .web: "globe"
+        case .browserExtension: "puzzlepiece.extension"
+        case .phone: "iphone"
+        case .tablet: "ipad"
+        case .desktop: "desktopcomputer"
+        case .server: "server.rack"
+        case .test: "hammer"
+        case .other: "square.dashed"
+        }
+    }
+}
+
 /// Everyone counted, by platform: a bar of shares and, beneath, each platform's count and share.
 struct SplitBar: View {
     var platforms: [PlatformCount]
+    var style: PlatformStyle
     var height: CGFloat = 8
     var labels = true
 
@@ -514,7 +561,7 @@ struct SplitBar: View {
     private var parts: [PlatformCount] {
         guard platforms.count > 4 else { return platforms }
         let rest = platforms.dropFirst(3).map(\.count).reduce(0, +)
-        return Array(platforms.prefix(3)) + [PlatformCount(name: Surface.other.rawValue, count: rest)]
+        return Array(platforms.prefix(3)) + [PlatformCount(name: PlatformStyle.rest, count: rest)]
     }
 
     var body: some View {
@@ -528,7 +575,7 @@ struct SplitBar: View {
                     }
                     ForEach(parts, id: \.name) { part in
                         Capsule()
-                            .fill(PlatformStyle.color(part.name))
+                            .fill(style.color(part.name))
                             .frame(width: max(3, (geometry.size.width - gaps) * CGFloat(part.count) / CGFloat(total)))
                     }
                 }
@@ -544,15 +591,15 @@ struct SplitBar: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(parts.map { "\(PlatformStyle.name($0.name)) \(Format.percent(Double($0.count) / Double(total)))" }.joined(separator: ", "))
+        .accessibilityLabel(parts.map { "\(style.name($0.name)) \(Format.percent(Double($0.count) / Double(total)))" }.joined(separator: ", "))
     }
 
     private func labelRow(total: Int, counts: Bool) -> some View {
         HStack(spacing: 12) {
             ForEach(parts, id: \.name) { part in
                 HStack(spacing: 5) {
-                    Circle().fill(PlatformStyle.color(part.name)).frame(width: 8, height: 8)
-                    Text(PlatformStyle.name(part.name)).fontWeight(.semibold).foregroundStyle(Palette.ink)
+                    Circle().fill(style.color(part.name)).frame(width: 8, height: 8)
+                    Text(verbatim: style.name(part.name)).fontWeight(.semibold).foregroundStyle(Palette.ink)
                     if counts { Text(Format.number(part.count)).foregroundStyle(Palette.ink2) }
                     Text(Format.percent(Double(part.count) / Double(total))).foregroundStyle(Palette.ink2)
                 }

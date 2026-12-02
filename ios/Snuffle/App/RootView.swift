@@ -65,6 +65,10 @@ struct RootView: View {
             if phase == .active { Analytics.appOpened() }
         }
         .onChange(of: tab) { _, value in Analytics.tabViewed(value) }
+        // Reviews that come in while 商店 is open are seen at once, so its dot only lights for ones not looked at.
+        .onChange(of: tab == .store && model.hasUnseenReviews, initial: true) { _, unseen in
+            if unseen { model.markReviewsSeen() }
+        }
         .task {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-refreshAfterLaunch") {
@@ -103,6 +107,8 @@ struct RootView: View {
 
     private func page(_ value: Tab, @ViewBuilder content: () -> some View) -> some View {
         content()
+            .environment(\.pageTab, value)
+            .environment(\.pageShown, tab == value)
             .opacity(tab == value ? 1 : 0)
             .allowsHitTesting(tab == value)
             .accessibilityHidden(tab != value)
@@ -118,7 +124,8 @@ private struct TabBar: View {
             item(.today, String(localized: "总览"), "house")
             item(.money, String(localized: "收入"), "dollarsign.circle")
             Color.clear.frame(width: 104, height: 50)
-            item(.store, String(localized: "商店"), "star", dot: (model.total(.reviewsToAnswer) ?? 0) > 0 ? Palette.bad : nil)
+            // New reviews waiting for a reply, not every unanswered one: one left on purpose stops counting once seen.
+            item(.store, String(localized: "商店"), "star", dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
             // Stays until the source is signed in to again, after the note about it is closed.
             item(.projects, String(localized: "项目"), "square.grid.2x2", dot: model.sourceProblem?.kind == .signIn ? Palette.warn : nil)
                 .accessibilityValue(model.sourceProblem?.kind == .signIn ? Text("要重新登录") : Text(verbatim: ""))
@@ -131,11 +138,15 @@ private struct TabBar: View {
                 .ignoresSafeArea(edges: .bottom)
         }
         .overlay(alignment: .top) {
-            RefreshButton()
+            RefreshButton(tab: tab)
                 .offset(y: -34)
         }
         // Room above the bar for the cat's head when it peeks out, so it never covers a card.
         .padding(.top, 26)
+        // A crisp tap when the tab changes (not when the open one is tapped again), like the counters' digit ticks.
+        .sensoryFeedback(trigger: tab) { _, _ in
+            model.settings.haptics ? .impact(flexibility: .rigid, intensity: 0.7) : nil
+        }
     }
 
     /// Outlined and grey at rest; the selected tab fills its symbol and sits in an ink capsule, the same ink as the
@@ -216,6 +227,9 @@ enum PaywallReason: String, Identifiable {
 extension EnvironmentValues {
     /// Height of the floating tab bar, including the room above it for the cat. Zero outside the tabs.
     @Entry var tabBarClearance: CGFloat = 0
+    /// The tab a page is on, and whether that tab is in front (hidden tabs stay alive).
+    @Entry var pageTab: Tab?
+    @Entry var pageShown = true
 }
 
 extension View {

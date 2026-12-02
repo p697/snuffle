@@ -4,21 +4,23 @@
 <meta charset="utf-8">
 <title>Snuffle App Store screenshots</title>
 <!--
-  Six 1320 × 2868 posters per language (the 6.9" iPhone size App Store Connect scales down for the others).
+  Seven 1320 × 2868 posters per language (the 6.9" iPhone size App Store Connect scales down for the others).
   Open the file for a contact sheet of every language; `?lang=en&shot=2` shows one poster at full size, which is
   what render.sh photographs. Text lives in copy.js, simulator screenshots in screens/<lang>/ (capture.sh).
   Languages with a `font` in copy.js load it from Google Fonts; the rest use the system's SF Pro.
+
+  The first three carry the pitch on their own, as App Store search shows them: what it is (1), how little it takes
+  to connect (2), how it feels to look (3). The rest: revenue, stores, privacy, widgets.
 -->
 <style>
   :root {
     --accent: #FFDD33; --ink: #121210; --paper: #F4F4F1; --card: #FFFFFF; --cat: #121210;
-    --number: "SF Pro";            /* compressed heavy, the app's own figures */
     --native: "Noto Sans SC";      /* set per language from copy.js */
     --leading: 1.14;
   }
   * { box-sizing: border-box; margin: 0; }
   body { background: #262623; font-family: "SF Pro", sans-serif; -webkit-font-smoothing: antialiased; }
-  body.sheet { background: #262623; padding: 40px; }
+  body.sheet { padding: 40px; }
   .lang { color: #B9B9B0; font: 600 28px "SF Pro", sans-serif; margin: 30px 0 14px; }
   .strip { display: flex; gap: 40px; zoom: 0.25; }
 
@@ -26,23 +28,35 @@
   .shot.accent { background: var(--accent); color: var(--ink); }
   .shot.paper { background: var(--paper); color: var(--ink); }
   .shot.ink { background: var(--ink); color: var(--paper); --cat: #5A5A52; }
+  /* Japanese wraps between phrases, not inside words. */
+  .strip:lang(ja) { word-break: auto-phrase; }
+  /* Korean wraps between words, as it is written. */
+  .strip:lang(ko) { word-break: keep-all; }
 
-  /* Headline: two lines, shrunk together until the longer one fits. */
+  /* Headline: its lines shrunk together until the longest one fits. */
   .head { position: absolute; left: 96px; right: 96px; top: 150px; }
-  [dir="rtl"] .phone, [dir="rtl"] .brand, [dir="rtl"] .sticker { direction: ltr; }
+  [dir="rtl"] .below, [dir="rtl"] .brand, [dir="rtl"] .sticker { direction: ltr; }
   .title { font-size: 190px; white-space: nowrap; }
   .title span { display: block; }
   [data-script="latin"] .title { font-family: "SF Pro"; font-variation-settings: "wdth" 46, "wght" 860; line-height: 1.02; }
   [data-script="latin"][data-tall] .title { line-height: var(--leading); }
   [data-script="native"] .title { font-family: var(--native); font-weight: 900; line-height: var(--leading); letter-spacing: -0.02em; }
-  .ink .title { color: var(--accent); }
-  .sub { margin-top: 38px; font-size: 54px; line-height: 1.3; font-weight: 600; opacity: 0.72; text-wrap: balance; }
-  [data-script="native"] .sub, [data-script="native"] .source b, [data-script="native"] .facts .note { font-family: var(--native); font-weight: 700; }
+  /* The app's highlighter, behind the words that matter. Not on yellow, where it would vanish. */
+  .title mark { color: var(--ink); background: var(--accent); border-radius: 0.07em; padding: 0 0.06em; margin: 0 -0.02em;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  [data-script="latin"] .title mark { padding: 0.02em 0.07em 0; }
+  .accent .title mark { background: none; padding: 0; margin: 0; }
+  .sub { margin-top: 36px; font-size: 54px; line-height: 1.3; font-weight: 600; opacity: 0.72; text-wrap: balance; }
+  .ink .sub { opacity: 0.66; }
+  [data-script="native"] .sub, [data-script="native"] .way span, [data-script="native"] .facts .note { font-family: var(--native); font-weight: 700; }
 
-  .figure { font-family: var(--number); font-variation-settings: "wdth" 30, "wght" 860; line-height: 1; }
+  .figure { font-family: "SF Pro"; font-variation-settings: "wdth" 30, "wght" 860; line-height: 1; }
+
+  /* Everything under the headline sits in one block that moves down when the headline runs long. */
+  .below { position: absolute; left: 0; width: 1320px; height: 0; }
 
   /* The phone: a simulator screenshot inside a plain bezel, with the Dynamic Island drawn on top. */
-  .phone { position: absolute; left: 50%; width: var(--w); margin-left: calc(var(--w) / -2); padding: calc(var(--w) * 0.021);
+  .phone { position: absolute; left: 50%; top: 0; width: var(--w); margin-left: calc(var(--w) / -2); padding: calc(var(--w) * 0.021);
     background: #0B0B0A; border-radius: calc(var(--w) * 0.158); box-shadow: inset 0 0 0 4px #3D3D38, 0 50px 110px rgba(0, 0, 0, 0.26); }
   .screen { position: relative; overflow: hidden; aspect-ratio: 1320 / 2868; border-radius: calc(var(--w) * 0.137); background: var(--paper); }
   .screen img { display: block; width: 100%; height: 100%; }
@@ -58,27 +72,43 @@
   .button { position: absolute; border-radius: 50%; background: var(--accent); display: grid; place-items: center;
     box-shadow: 0 24px 50px rgba(18, 18, 16, 0.3); }
 
-  /* 1 · connect: four sources wired into the phone */
-  .sources { position: absolute; left: 96px; right: 96px; top: 790px; display: grid; grid-template-columns: repeat(4, 1fr); }
-  .source { display: flex; flex-direction: column; align-items: center; }
-  .tile { width: 232px; height: 232px; border-radius: 58px; background: var(--card); border: 7px solid var(--ink); display: grid; place-items: center; }
-  .tile img { width: 150px; height: 150px; object-fit: contain; }
-  .source b { margin-top: 20px; height: 112px; padding: 0 6px; display: flex; align-items: center; text-align: center;
-    font-size: 42px; line-height: 1.15; font-weight: 700; }
-  .source i { margin-top: 10px; width: 7px; height: 160px; background: var(--ink); border-radius: 4px; }
+  /* 1 · the four platforms, stuck on the phone like stickers */
+  .logo { position: absolute; width: 210px; height: 210px; margin: -105px 0 0 -105px; border-radius: 54px; background: var(--card);
+    border: 7px solid var(--ink); display: grid; place-items: center; box-shadow: 0 22px 44px rgba(18, 18, 16, 0.24); }
+  .logo img { width: 132px; height: 132px; object-fit: contain; }
+  .trust { position: absolute; left: 0; right: 0; bottom: 0; height: 300px; padding: 0 56px 16px; border-radius: 108px 108px 0 0;
+    background: var(--ink); color: var(--paper); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; }
+  .trust div { display: flex; flex-direction: column; align-items: center; gap: 16px; min-width: 0; }
+  .trust svg { width: 84px; height: 84px; }
+  .trust b { font-size: 50px; font-weight: 800; white-space: nowrap; }
+  [data-script="native"] .trust b { font-family: var(--native); }
+
+  /* 2 · four ways in, then the project card they fill */
+  .ways { position: absolute; left: 96px; right: 96px; top: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+  .way { height: 420px; background: var(--card); border: 7px solid var(--ink); border-radius: 64px; padding: 42px 40px 40px 44px;
+    display: flex; flex-direction: column; align-items: flex-start; }
+  .way img { width: 116px; height: 116px; object-fit: contain; }
+  .way b { margin-top: 20px; font-size: 62px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
+  .way span { margin-top: auto; max-width: 100%; background: var(--ink); color: var(--accent); border-radius: 999px; padding: 12px 30px 15px;
+    font-size: 44px; font-weight: 800; white-space: nowrap; }
+  .flow { position: absolute; left: 50%; margin-left: -60px; width: 120px; }
+  .card { position: absolute; left: 96px; width: 1128px; border-radius: 72px; overflow: hidden; background: var(--card);
+    box-shadow: 0 0 0 7px var(--ink), 0 44px 90px rgba(18, 18, 16, 0.2); }
+  .card img { display: block; width: 100%; }
+
   .board { position: absolute; left: 96px; right: 96px; }
-  .row { border-top: 8px solid currentColor; display: flex; justify-content: space-between; align-items: baseline; gap: 30px; }
+  .row { border-top: 8px solid currentColor; }
   .board .row:last-child { border-bottom: 8px solid currentColor; }
   .panel { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 108px 108px 0 0; }
   .brand { position: absolute; left: 96px; display: flex; align-items: center; gap: 30px; font: 800 84px "SF Pro"; }
   .brand img { width: 150px; height: 150px; border-radius: 34px; }
 
-  /* 3–5 · a sticker on the phone's shoulder; none of them needs translating */
+  /* 4–6 · a sticker on the phone's shoulder; none of them needs translating */
   .sticker { position: absolute; right: 70px; top: 700px; padding: 16px 46px 12px; border-radius: 999px; border: 7px solid var(--ink);
     background: var(--accent); color: var(--ink); font-size: 124px; transform: rotate(7deg); box-shadow: 0 18px 40px rgba(18, 18, 16, 0.22); }
   .sticker.dark { background: var(--ink); color: var(--accent); font-size: 70px; padding: 30px 40px 28px; letter-spacing: 0.04em; }
 
-  /* 6 · privacy */
+  /* 7 · privacy */
   .facts .word { font-size: 264px; white-space: nowrap; padding-top: 30px; }
   .facts .word span { display: inline-block; }
   [data-script="latin"] .facts .word { font-family: "SF Pro"; font-variation-settings: "wdth" 30, "wght" 860; line-height: 1; }
@@ -94,97 +124,138 @@
 <script>
 const query = new URLSearchParams(location.search);
 const esc = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+// "[words]" in a title become highlighted.
+const marked = (text) => esc(text).replace(/\[([^\]]+)\]/g, "<mark>$1</mark>");
 
-function head(copy, max) {
-  return `<div class="head"><div class="title" data-max="${max || ""}">${copy.title.map((line) => `<span>${esc(line)}</span>`).join("")}</div>
-    <p class="sub">${esc(copy.sub)}</p></div>`;
+function head(copy) {
+  return `<div class="head"><div class="title">${copy.title.map((line) => `<span>${marked(line)}</span>`).join("")}</div>
+    ${copy.sub ? `<p class="sub">${esc(copy.sub)}</p>` : ""}</div>`;
 }
 
-function phone(lang, screen, width, top) {
+// A block under the headline, `top` px down unless the headline needs the room; `clear` is how far its contents reach
+// above its top (a cat looking over the phone).
+const below = (top, inner, clear = 0) => `<div class="below" style="top:${top}px" data-clear="${clear}">${inner}</div>`;
+
+function phone(lang, screen, width, top = 0) {
   return `<div class="phone" style="--w:${width}px; top:${top}px"><div class="screen">
     <img src="screens/${lang}/${screen}.png" alt=""><div class="island"></div></div></div>`;
 }
 
-// The head only; `happy` closes the eyes into arcs, as after a refresh that found something.
-function catHead(width, happy) {
+// The head only; `happy` closes the eyes into arcs, as after a refresh that found something; `sniff` adds the scent
+// lines it shows while loading.
+function catHead(width, happy, sniff) {
   const eyes = happy
     ? `<path d="M37.5 48Q45 39 52.5 48M67.5 48Q75 39 82.5 48" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"/>`
     : [45, 75].map((x) => `<ellipse cx="${x}" cy="45" rx="7.4" ry="8.4" fill="var(--accent)"/><ellipse cx="${x}" cy="45" rx="2.6" ry="6.2" fill="#121210"/>`).join("");
+  const scent = sniff
+    ? `<path d="M15 50H3M17 59H0M15 68H3M105 50H117M103 59H120M105 68H117" fill="none" stroke="var(--cat)" stroke-width="3.6" stroke-linecap="round"/>`
+    : "";
   return `<svg class="cat" viewBox="0 0 120 90" width="${width}" height="${width * 0.75}">
     <g fill="var(--cat)" stroke="var(--cat)" stroke-width="4" stroke-linejoin="round">
       <path d="M25 38L27.5 9.5Q28.1 4.9 32.1 7.5L52 25Z"/><path d="M95 38L92.5 9.5Q91.9 4.9 87.9 7.5L68 25Z"/>
       <path d="M22 88V52Q22 24 60 22Q98 24 98 52V88Z"/>
-    </g>${eyes}
+    </g>${eyes}${scent}
     <path d="M55.5 55H64.5L60 60.5Z" fill="var(--accent)" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 }
 
-// Head and paws for a "button" of `size` whose top edge is at `top`, centred on `center` (CatView's proportions).
-function peekingCat(size, center, top, happy, outline) {
+// Head and paws over an edge at `top`, centred on `center`, sized for a "button" of `size` (CatView's proportions).
+// `outline` rings the paws in the colour behind them; `lift` raises the paws onto the edge.
+function peekingCat(size, center, top, { happy = false, sniff = false, outline, lift = 0 } = {}) {
   const width = size * 0.78, paw = size * 0.15;
   const pawStyle = `width:${paw}px; height:${paw * 0.67}px; border-radius:${paw / 2}px ${paw / 2}px ${paw * 0.42}px ${paw * 0.42}px; box-shadow:0 0 0 ${size * 0.043}px ${outline}`;
-  return {
-    head: catHead(width, happy).replace('class="cat"', `class="cat" style="left:${center - width / 2}px; top:${top - size * 0.3976}px"`),
-    paws: `<div class="paws" style="left:${center - size / 2}px; width:${size}px; top:${top}px; gap:${size * 0.32}px">
+  return catHead(width, happy, sniff).replace('class="cat"', `class="cat" style="left:${center - width / 2}px; top:${top - size * 0.3976}px"`)
+    + `<div class="paws" style="left:${center - size / 2}px; width:${size}px; top:${top - lift}px; gap:${size * 0.32}px">
       <div class="paw" style="${pawStyle}; transform:rotate(-14deg); transform-origin:bottom"></div>
-      <div class="paw" style="${pawStyle}; transform:rotate(14deg); transform-origin:bottom"></div></div>`,
-  };
-}
-
-// A panel rising from the bottom with the cat looking over its top right corner, as on the app's welcome screen.
-function catPanel(top, fill, inner) {
-  const cat = peekingCat(576, 1020, top, false, fill);
-  return `${cat.head}<div class="panel" style="top:${top}px; background:${fill}">${inner}</div>
-    ${cat.paws.replace(`top:${top}px`, `top:${top - 24}px`)}`;
+      <div class="paw" style="${pawStyle}; transform:rotate(14deg); transform-origin:bottom"></div></div>`;
 }
 
 const brand = (top) => `<div class="brand" style="top:${top}px"><img src="logos/snuffle.png" alt="">Snuffle</div>`;
+const logos = { posthog: "posthog.svg", revenuecat: "revenuecat.svg", appstore: "appstore.png", googleplay: "googleplay.png" };
+const platformNames = { posthog: "PostHog", googleplay: "Google Play", appstore: "App Store", revenuecat: "RevenueCat" };
+// Open source, no server, on device: code brackets, a crossed-out cloud, a phone.
+const trustIcons = [
+  `<path d="M8 7L3 12L8 17M16 7L21 12L16 17M13.5 4.5L10.5 19.5"/>`,
+  `<path d="M7.5 18.5H17A4 4 0 0 0 17.6 10.6A6 6 0 0 0 6.2 9.6A4.5 4.5 0 0 0 7.5 18.5Z"/><path d="M3.5 3.5L20.5 20.5"/>`,
+  `<rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 5.5H13.5"/>`,
+].map((paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
 
 const shots = [
-  (c, lang) => `<section class="shot accent">${head(c.connect)}
-    <div class="sources">${["posthog.svg", "revenuecat.svg", "appstore.png", "googleplay.png"].map((logo, index) =>
-      `<div class="source"><div class="tile"><img src="logos/${logo}" alt=""></div><b>${esc(c.connect.sources[index])}</b><i></i></div>`).join("")}</div>
-    ${phone(lang, "home-rest", 920, 1196)}</section>`,
-
-  (c, lang) => `<section class="shot paper">${head(c.revenue)}${phone(lang, "money", 1000, 790)}<div class="sticker figure">+$40</div></section>`,
-
+  // 1 · What it is: every project's users, revenue and reviews on one home screen, fed by four platforms; along the
+  // bottom, why it is safe to connect them.
   (c, lang) => {
-    const size = 372, center = 660, middle = 2618;
-    const cat = peekingCat(size, center, middle - size / 2, true, "var(--paper)");
-    return `<section class="shot ink" style="--cat:#121210">${head(c.refresh)}${phone(lang, "home", 900, 806)}
-      ${cat.head}<div class="button" style="width:${size}px; height:${size}px; left:${center - size / 2}px; top:${middle - size / 2}px">
-        <svg viewBox="0 0 24 24" width="${size * 0.43}" height="${size * 0.43}" fill="none" stroke="#121210" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12A8 8 0 1 1 17.66 6.34M20 4V8H16"/></svg>
-      </div>${cat.paws}</section>`;
+    const stickers = [["posthog", 176, 300, -8], ["revenuecat", 1144, 560, 8], ["appstore", 170, 1170, 7], ["googleplay", 1150, 1430, -6]];
+    return `<section class="shot accent">${head(c.overview)}${below(600,
+      phone(lang, "home-rest", 860)
+      + peekingCat(300, 900, 0, { outline: "#0B0B0A", lift: 16 })
+      + stickers.map(([key, x, y, turn]) => `<div class="logo" style="left:${x}px; top:${y}px; transform:rotate(${turn}deg)"><img src="logos/${logos[key]}" alt=""></div>`).join(""),
+      150)}
+      <div class="trust">${c.overview.trust.map((label, index) => `<div>${trustIcons[index]}<b>${esc(label)}</b></div>`).join("")}</div></section>`;
   },
 
-  (c, lang) => `<section class="shot accent">${head(c.reviews)}${phone(lang, "reviews", 1000, 790)}<div class="sticker dark">★★★★★</div></section>`,
-  (c, lang) => `<section class="shot ink">${head(c.widgets)}${phone(lang, "widget", 1000, 790)}<div class="sticker figure" style="border-color:var(--accent)">PRO</div></section>`,
+  // 2 · How it connects: the way into each platform, then the card they fill.
+  (c, lang) => {
+    const ways = ["posthog", "googleplay", "appstore", "revenuecat"].map((key, index) =>
+      `<div class="way"><img src="logos/${logos[key]}" alt=""><b>${platformNames[key]}</b><span>${esc(c.connect.ways[index])}</span></div>`).join("");
+    const cardTop = 2 * 420 + 28 + 200;
+    return `<section class="shot paper">${head(c.connect)}${below(760,
+      `<div class="ways">${ways}</div>
+      <svg class="flow" style="top:${2 * 420 + 28 + 34}px" viewBox="0 0 120 130" height="130"><path d="M60 6V112M24 80L60 116L96 80" fill="none" stroke="var(--ink)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="card" style="top:${cardTop}px"><img src="screens/${lang}/card.png" alt=""></div>`
+      + peekingCat(280, 860, cardTop, { happy: true, sniff: true, outline: "var(--ink)", lift: 10 }))}</section>`;
+  },
 
-  (c) => `<section class="shot paper">${head(c.privacy)}
-    <div class="board facts" style="top:800px">${c.privacy.rows.map(([word, note]) =>
-      `<div class="row"><div class="word" data-max="264"><span>${esc(word)}</span></div><div class="note">${esc(note)}</div></div>`).join("")}</div>
-    ${catPanel(2520, "var(--accent)", brand(96))}</section>`,
+  // 3 · How it feels: one press refreshes every project, and what went up turns yellow.
+  (c, lang) => {
+    const size = 372, center = 660, middle = 2618;
+    return `<section class="shot ink" style="--cat:#121210">${head(c.refresh)}${below(806, phone(lang, "home", 900))}
+      <div class="button" style="width:${size}px; height:${size}px; left:${center - size / 2}px; top:${middle - size / 2}px">
+        <svg viewBox="0 0 24 24" width="${size * 0.43}" height="${size * 0.43}" fill="none" stroke="#121210" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12A8 8 0 1 1 17.66 6.34M20 4V8H16"/></svg>
+      </div>${peekingCat(size, center, middle - size / 2, { happy: true, outline: "var(--ink)" })}</section>`;
+  },
+
+  (c, lang) => `<section class="shot accent">${head(c.revenue)}${below(790, phone(lang, "money-today", 1000))}<div class="sticker figure">${esc(c.revenue.sticker)}</div></section>`,
+  (c, lang) => `<section class="shot paper">${head(c.stores)}${below(790, phone(lang, "store", 1000))}<div class="sticker dark">★★★★★</div></section>`,
+  (c) => {
+    const top = 2520;
+    return `<section class="shot accent">${head(c.privacy)}${below(800,
+      `<div class="board facts">${c.privacy.rows.map(([word, note]) =>
+        `<div class="row"><div class="word" data-max="264"><span>${esc(word)}</span></div><div class="note">${esc(note)}</div></div>`).join("")}</div>`)}
+      <div class="panel" style="top:${top}px; background:var(--ink); color:var(--paper)">${brand(96)}</div>
+      ${peekingCat(576, 1020, top, { outline: "var(--accent)", lift: 24 })}</section>`;
+  },
+
+  (c, lang) => `<section class="shot ink">${head(c.widgets)}${below(790, phone(lang, "widget", 1000))}<div class="sticker figure" style="border-color:var(--accent)">PRO</div></section>`,
 ];
 
 function render(lang, only) {
   const copy = COPY[lang];
   const html = shots.map((shot, index) => (only && only !== index + 1 ? "" : shot(copy, lang))).join("");
-  const attributes = `data-script="${copy.font ? "native" : "latin"}"${copy.lineHeight ? " data-tall" : ""}${copy.rtl ? ' dir="rtl"' : ""}`;
-  const style = `--native:'${copy.font || "Noto Sans SC"}'; --leading:${copy.lineHeight || 1.14}`;
+  const attributes = `lang="${lang}" data-script="${copy.font ? "native" : "latin"}"${copy.lineHeight ? " data-tall" : ""}${copy.rtl ? ' dir="rtl"' : ""}`;
+  // Latin words in a native script (Google, App Store) fall back to SF Pro, not the browser's serif.
+  const style = `--native:'${copy.font || "Noto Sans SC"}', "SF Pro", sans-serif; --leading:${copy.lineHeight || 1.14}`;
   return `<div class="strip" ${attributes} style="${style}">${html}</div>`;
 }
 
 const only = Number(query.get("shot")) || 0;
+const langs = query.get("lang") ? [query.get("lang")] : Object.keys(COPY);
 if (only) {
-  document.body.innerHTML = render(query.get("lang") || "zh-Hans", only);
+  document.body.innerHTML = render(langs[0], only);
   document.querySelector(".strip").style.zoom = 1;
 } else {
   document.body.className = "sheet";
-  const langs = query.get("lang") ? [query.get("lang")] : Object.keys(COPY);
   document.body.innerHTML = langs.map((lang) => `<p class="lang">${lang}</p>${render(lang)}`).join("");
 }
 
-// Load each shown language's font, then shrink every headline and fact until its longest line fits the column.
-const families = [...new Set((query.get("lang") ? [query.get("lang")] : Object.keys(COPY)).map((lang) => COPY[lang].font).filter(Boolean))];
+// Shrink `element`'s font until its widest child fits its box.
+function fit(element, max, min = 60) {
+  let size = max;
+  const fits = () => Math.max(...[...element.children].map((line) => { line.style.display = "inline-block"; const width = line.offsetWidth; line.style.display = ""; return width; })) <= element.clientWidth;
+  element.style.fontSize = size + "px";
+  while (!fits() && size > min) { size -= 2; element.style.fontSize = size + "px"; }
+}
+
+// Load each shown language's font, then fit the headlines, facts and ways in, and move what is below a long headline.
+const families = [...new Set(langs.map((lang) => COPY[lang].font).filter(Boolean))];
 const loaded = families.map((family) => new Promise((resolve) => {
   const link = document.createElement("link");
   link.rel = "stylesheet";
@@ -193,19 +264,30 @@ const loaded = families.map((family) => new Promise((resolve) => {
   document.head.append(link);
 }));
 Promise.all(loaded).then(() => document.fonts.ready).then(() => {
-  for (const title of document.querySelectorAll(".title, .facts .word")) {
-    let size = Number(title.dataset.max) || 190;
-    const fits = () => Math.max(...[...title.children].map((line) => { line.style.display = "inline-block"; const width = line.offsetWidth; line.style.display = ""; return width; })) <= title.clientWidth;
-    title.style.fontSize = size + "px";
-    while (!fits() && size > 60) { size -= 2; title.style.fontSize = size + "px"; }
+  for (const title of document.querySelectorAll(".title, .facts .word")) fit(title, Number(title.dataset.max) || 190);
+  for (const label of document.querySelectorAll(".trust b")) {
+    let size = 50;
+    while (label.scrollWidth > label.parentElement.clientWidth - 16 && size > 30) { size -= 2; label.style.fontSize = size + "px"; }
   }
-  // A headline or subtitle that runs long pushes the picture down rather than under it; stickers keep clear of the text.
+  // A chip is capped at its tile's width; shrink its text until the text itself fits inside the padding.
+  const textOverflows = (label) => {
+    const style = getComputedStyle(label), scale = label.getBoundingClientRect().width / label.offsetWidth;
+    const room = (label.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) * scale;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    return range.getBoundingClientRect().width > room + 0.5;
+  };
+  for (const label of document.querySelectorAll(".way span")) {
+    let size = 44;
+    while (textOverflows(label) && size > 26) { size -= 2; label.style.fontSize = size + "px"; }
+  }
   for (const shot of document.querySelectorAll(".shot")) {
     const head = shot.querySelector(".head");
     const bottom = head.offsetTop + head.offsetHeight;
-    const below = [...shot.querySelectorAll(".phone, .sources, .board")];
-    const delta = Math.max(0, bottom + 44 - Math.min(...below.map((element) => element.offsetTop)));
-    for (const element of below) element.style.top = element.offsetTop + delta + "px";
+    const block = shot.querySelector(".below");
+    if (!block) continue;
+    const delta = Math.max(0, bottom + 44 + Number(block.dataset.clear) - block.offsetTop);
+    block.style.top = block.offsetTop + delta + "px";
     for (const sticker of shot.querySelectorAll(".sticker")) sticker.style.top = Math.max(sticker.offsetTop + delta, bottom + 14) + "px";
   }
   document.documentElement.dataset.ready = "1";

@@ -9,12 +9,21 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   Keychain storage, the demo world and the refresh logic. Builds for macOS too, so its tests run with `swift test`.
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
-  into the refresh's count while it runs); `Design/` holds the odometer, the cat and the refresh button;
+  into the refresh's count while it runs). The button and every pull to refresh mean the same: read every project,
+  revealed one by one on whichever page is open (`refreshLift`), with a project page's own project first; a pull
+  there lets go once that project has landed. A tap is never lost: while the cards are read it joins that refresh;
+  once they have landed, or while another refresh runs, the next starts right after it, cutting the cat's reaction
+  short. Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit.
+  `Design/` holds the odometer, the cat and the refresh button;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
   numbers follow its counting (`MetricSettings`): read from its own PostHog dashboard when it has one (automatically
-  when the project is added, `DashboardReading`), or Snuffle's own — any event, people, and the `Surface`s it
-  includes, told apart by PostHog's `$lib`, `$os` and `$is_identified` (signed-out website visitors are left out when
-  the product also has signed-in or app users). Weeks and months are whole days counting today, as PostHog's charts
+  when the project is added, `DashboardReading`), or Snuffle's own — any event, people, and the surfaces it counts
+  (`ProjectSurface`). The first refresh finds a project's surfaces in its last 30 days of events
+  (`SurfaceDetection`: website by `$host` and the PostHog project's app URLs, signed in or not by `$is_identified`,
+  browser extensions, apps by `$lib` and `$os`, test hosts, servers); signed-out visitors, test hosts, other sites and
+  servers start left out while the product has signed-in or app users. Each event belongs to the first surface, by
+  rank, that takes it (`PostHogQueries.surface`). The 分端 page (`Cards/Surfaces.swift`) renames, reorders, merges and
+  counts them, adds one by a HogQL condition, and with three or more counted the card shows a row per surface. Weeks and months are whole days counting today, as PostHog's charts
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
   Adding a project (`Connect/AddProjectFlow.swift`) connects one source, then offers the PostHog project's
   dashboards (`Projects/DashboardImport.swift`: follow its counting and bring its charts over), then shows the card
@@ -22,8 +31,20 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   saved one missing those sources is offered to go into it (`Workspace.sameProduct`). The screens explain little in
   words: the tiles, logos and defaults carry it. Store names drop their tagline and the App Store icon
   becomes the project's picture. `Projects/` holds the board (how it counts or the offer to import its dashboards,
-  charts brought over from PostHog dashboards and run with their own queries, charts by platform, each number's
-  definition, its sources), with everything to change in one menu; one folder per tab. Google Play only returns the last week's reviews, so
+  charts brought over from PostHog dashboards and run with their own queries, drawn natively by `InsightCharts.swift`
+  from what `InsightShape.swift` reads of each result (trends and SQL charts, funnels, retention, lifecycle,
+  stickiness, paths), charts by platform, each number's
+  definition, its sources), with everything to change in one menu; one folder per tab. Under a project's name, chips
+  switch between that board and its PostHog dashboards (`DashboardBoard.swift`): the starred ones, or until any are
+  starred the home dashboard, the ones Snuffle follows and recently opened pinned ones (`DashboardShelf.starters`), plus
+  every dashboard (`AllBoards.swift`). A dashboard opens from PostHog's cached results; a chart without a fresh one is
+  run only once it scrolls into view, three at a time (`DashboardRun`), since the query allowance is the whole team's,
+  and a pull computes the charts in view afresh. Dashboards over 20 charts open in 速览, one row per chart with its
+  latest number (`Glance`). A chart's ⋯ 放到总览 (`PinSheet.swift`) puts it on the card, kept in
+  `Project.cardCharts` and run on every refresh: one of its numbers as a small number (`Metric.chart`, today's,
+  yesterday's or the span added up, never for people), or, for a count by day, the days of a surface row
+  (`ProjectSurface.chart`), which the surface's page switches back; totals across surfaces still count by the rules.
+  Google Play only returns the last week's reviews, so
   every refresh (app and widget) lands through `RefreshCache.land`, which keeps the ones read before (newest 500 per
   project), and older ones still waiting for a reply are looked up by id once a day, three per refresh, so a reply
   written in Play Console or a deleted review shows up (`Review.toLookUp`); its crash and ANR rates are Play
@@ -32,17 +53,19 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   `StoreListing` holds what a store shows besides reviews (rating, how the stars split, the rating per region,
   version, Play installs and vitals, the App Store review state with a key). Both stores rate per region and the
   tab can show one region (`RegionsSheet`). The App Store is looked up in all of its ~180 storefronts once a day and in
-  the ones with ratings hourly, which also become `AppStoreLink.countries`; a storefront's product page (its star
+  the ones with ratings hourly, which also become `AppStoreLink.countries`; without a key its reviews come from
+  Apple's public feed, hourly too; a storefront's product page (its star
   split) is read again only once its count moved. Google Play's public page gives each country only its own
   average, and only once enough of its people rated, plus the whole store's count: a few likely countries
   (`GooglePlayRegions`) are read every three days and the ones with a rating every six hours. No Play API gives
   ratings; Play Console's Cloud Storage reports would need a sensitive OAuth scope and the developer account id. A
   store a project lacks is a slot to connect it, which a long press hides for a product not on that platform.
-  Reviews in another language than the app's read translated (`ReviewTranslator`): Apple's Translation framework,
-  on the phone, nothing sent anywhere. `ReviewLanguage` (SnuffleKit) tells the language from the words, or from what
-  Google Play says when they are too few; a language already downloaded is translated as its reviews come on screen,
-  one still to download waits for the person's tap (the system asks first), and one iOS cannot translate stays as
-  written. A reply can go out translated into the reviewer's language. Translation does not run in the simulator.
+  Reviews in another language than the app's read translated as they come on screen (`ReviewTranslator`).
+  `ReviewLanguage` (SnuffleKit) tells the language from the words, or from what Google Play says when they are too
+  few. iOS translates on the phone when both languages are already downloaded (iOS 26+); everything else goes to
+  Google Translate's free endpoint (`GoogleTranslate`), a few requests at a time, so nothing waits for a download.
+  Where Google is out of reach, the card offers the system's translation sheet and Google is left alone for ten
+  minutes. A reply can go out translated into the reviewer's language the same way.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.
@@ -126,8 +149,8 @@ SNUFFLE_POSTHOG_TOKEN =
   included, so the project pages, editors and dashboard import can be tried without signing in.
 - `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|projects` opens on that tab (`reviews` is 商店); `-refreshAfterLaunch`
   presses the refresh button two seconds in. `marketing/app-store/capture.sh` uses them for the App Store screenshots.
-- `-fakeTranslation` (debug) stands in for the Translation framework, which the simulator lacks: App Store reviews
-  read as "[译] …" at once, Google Play ones wait for 翻译.
+- `-fakeTranslation` (debug) stands in for Google and iOS in UI tests: reviews read as "[译] …", and the Spanish and
+  Ukrainian demo reviews act as if Google were out of reach.
 - `-noAnalytics` keeps the PostHog SDK off (UI tests pass it; unit tests never start it).
 
 ## Release
