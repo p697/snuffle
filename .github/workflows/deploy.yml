@@ -1,7 +1,8 @@
 name: Deploy
 
 # snuffle.ai: one Worker (server/) serves the site built from site/ and runs the ask API under /api, so both ship
-# together: build the site, apply D1 migrations, deploy the Worker.
+# together: build the site, apply D1 migrations, deploy the Worker. Only main deploys; a manual run on any other
+# branch checks that the token reaches the D1 database and that the Worker bundles, and changes nothing.
 on:
   push:
     branches: [main]
@@ -55,6 +56,11 @@ jobs:
           cache-dependency-path: server/pnpm-lock.yaml
       - if: steps.configured.outputs.ready == 'true'
         run: pnpm install --frozen-lockfile
+      - name: Check the D1 database and the bundle
+        if: steps.configured.outputs.ready == 'true' && github.ref != 'refs/heads/main'
+        run: |
+          pnpm exec wrangler d1 migrations list snuffle --remote
+          pnpm run check
       - name: Build the site, migrate D1, deploy the Worker
-        if: steps.configured.outputs.ready == 'true'
+        if: steps.configured.outputs.ready == 'true' && github.ref == 'refs/heads/main'
         run: pnpm run deploy
