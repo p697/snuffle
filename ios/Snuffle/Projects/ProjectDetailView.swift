@@ -12,6 +12,7 @@ struct ProjectDetailView: View {
     @Environment(RootSheets.self) private var sheets
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
+    @Environment(\.pageTab) private var pageTab
     /// The range picked; until then 30 days with Pro, 7 without.
     @State private var picked: Int?
     @State private var loading = false
@@ -28,6 +29,8 @@ struct ProjectDetailView: View {
     /// The saved project, which the editors change after this page opened.
     private var current: Project { model.projects.first { $0.id == project.id } ?? project }
     private var snapshot: ProjectSnapshot? { model.snapshot(project.id) }
+    /// What went up in the latest refresh, while its marks show.
+    private var mark: SnapshotChange? { model.marksFading ? nil : model.marks[project.id] }
     private var board: ProjectBoard? { model.boards[project.id]?[days] }
     private var canSeeMonth: Bool { model.pro.isPro || model.settings.demoMode }
     private var days: Int { picked ?? (canSeeMonth ? 30 : 7) }
@@ -63,9 +66,12 @@ struct ProjectDetailView: View {
         .toolbar {
             if !demo { menu }
         }
+        // Every project, like the button, with this one first; the pull lets go once it has landed.
         .refreshable {
-            await model.refresh([current], trigger: .project)
+            await model.refreshAll(first: project.id, until: project.id)
         }
+        .onAppear { if let pageTab { model.openProjects[pageTab] = project.id } }
+        .onDisappear { if let pageTab, model.openProjects[pageTab] == project.id { model.openProjects[pageTab] = nil } }
         .sheet(isPresented: $editing) { ProjectEditor(project: current) }
         .sheet(isPresented: $editingCard) { CardEditor(project: current) }
         .sheet(isPresented: $editingCounting) { CountingEditor(project: current) }
@@ -76,8 +82,9 @@ struct ProjectDetailView: View {
         .onChange(of: model.workspace.projects.contains { $0.id == project.id }) { _, exists in
             if !exists { dismiss() }
         }
-        .task(id: BoardKey(days: days, refreshed: model.lastRefresh, counting: current.metrics)) { await loadBoard() }
-        .task(id: PinsKey(refreshed: model.lastRefresh, pins: current.pins.map(\.id))) { await runPins() }
+        // Read again when this project lands, not when the whole refresh ends.
+        .task(id: BoardKey(days: days, refreshed: snapshot?.fetchedAt, counting: current.metrics)) { await loadBoard() }
+        .task(id: PinsKey(refreshed: snapshot?.fetchedAt, pins: current.pins.map(\.id))) { await runPins() }
         .task(id: OfferKey(link: current.posthog, counting: current.metrics.dashboard, pins: current.pins.count, dismissed: model.dismissedDashboardOffers.contains(project.id))) {
             offer = demo ? .none : await model.dashboardOffer(for: current)
         }
@@ -125,6 +132,7 @@ struct ProjectDetailView: View {
 
     /// "刚刚更新 · 按 UTC 计日".
     private var statusLine: String {
+        if model.stage(project.id) == .loading { return String(localized: "正在刷新…") }
         var parts = [snapshot.map { String(localized: "更新于 \(Format.ago($0.fetchedAt))") } ?? String(localized: "还没刷新过")]
         if let zone = current.dayZoneLabel { parts.append(String(localized: "按 \(zone) 计日")) }
         return parts.joined(separator: " · ")
@@ -174,7 +182,10 @@ struct ProjectDetailView: View {
     private var heroes: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             ForEach(heroMetrics, id: \.self) { metric in
-                Button { sheetMetric = metric } label: { NumberTile(project: current, metric: metric, snapshot: snapshot) }
+                Button { sheetMetric = metric } label: {
+                    NumberTile(project: current, metric: metric, snapshot: snapshot, rise: mark?[metric])
+                        .refreshLift(model.stage(project.id), cornerRadius: 20)
+                }
                     .buttonStyle(.plain)
                     .accessibilityHint("看这个数怎么算")
                     .accessibilityIdentifier("tile-\(metric.id)")
@@ -407,6 +418,8 @@ struct NumberTile: View {
     var metric: Metric
     var snapshot: ProjectSnapshot?
     var compact = false
+    /// How much it went up in the latest refresh, shown as "+N" beside it.
+    var rise: Double?
 
     var body: some View {
         let reference = metric.reference(in: snapshot)
@@ -419,8 +432,11 @@ struct NumberTile: View {
                     Image(systemName: "info.circle").font(.system(size: 12)).foregroundStyle(Palette.ink2)
                 }
             }
-            Odometer(text: text, size: NumberSize.fit(text, base: compact ? 30 : 40))
-                .frame(height: compact ? 32 : 42, alignment: .leading)
+            HStack(spacing: 6) {
+                Odometer(text: text, size: NumberSize.fit(text, base: compact ? 30 : 40))
+                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 13).fixedSize()
+            }
+            .frame(height: compact ? 32 : 42, alignment: .leading)
             Text(reference?.text ?? (compact ? metric.explanation(in: project) : " "))
                 .font(.system(size: 12, weight: reference == nil ? .regular : .semibold))
                 .foregroundStyle(reference?.tone.color ?? Palette.ink2)

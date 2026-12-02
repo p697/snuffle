@@ -78,14 +78,17 @@ public struct LiveProvider: DataProvider {
         let current = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0 : nil }
         let readHourly = current?.needsHourlyRead(wanted, at: clock.now) ?? wanted.contains(where: \.isHourly)
         let lookUp = project.googlePlay == nil ? [] : Review.toLookUp(kept, now: clock.now)
-        let parts = await read(project, wanted: wanted, clock: clock, readHourly: readHourly, reviews: project.hasStore, lookUp: lookUp, tally: current?.userTally)
-        return Self.assemble(parts, project: project, wanted: wanted, clock: clock, readHourly: readHourly)
+        let publicReviews = previous?.needsPublicReviewsRead(at: clock.now) ?? true
+        let parts = await read(project, wanted: wanted, clock: clock, readHourly: readHourly, reviews: project.hasStore, publicReviews: publicReviews, lookUp: lookUp, tally: current?.userTally)
+        var result = Self.assemble(parts, project: project, wanted: wanted, clock: clock, readHourly: readHourly)
+        if project.appStore?.accountId == nil, result.reviews[.appStore] != nil { result.snapshot.publicReviewsReadAt = clock.now }
+        return result
     }
 
     public func measure(_ project: Project, metrics: Set<Metric>) async throws -> [Metric: Double] {
         let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
         let wanted = metrics.filter { $0.isAvailable(in: project) }
-        let parts = await read(project, wanted: wanted, clock: clock, readHourly: true, reviews: wanted.contains(.reviewsToAnswer), lookUp: [], tally: nil)
+        let parts = await read(project, wanted: wanted, clock: clock, readHourly: true, reviews: wanted.contains(.reviewsToAnswer), publicReviews: true, lookUp: [], tally: nil)
         let result = Self.assemble(parts, project: project, wanted: wanted, clock: clock, readHourly: true)
         let values = result.snapshot.values.filter { wanted.contains($0.key) }
         if values.isEmpty, let failure = result.snapshot.failures.first { throw failure }
@@ -110,9 +113,10 @@ public struct LiveProvider: DataProvider {
         return PostHogParsing.eventStats(rows)
     }
 
-    /// Reads every source the wanted metrics need, at once; each fails on its own. `lookUp` are older Google Play
-    /// reviews to look up again by id.
-    private func read(_ project: Project, wanted: Set<Metric>, clock: ProjectClock, readHourly: Bool, reviews: Bool, lookUp: [Review], tally: UserTally?) async -> [Part] {
+    /// Reads every source the wanted metrics need, at once; each fails on its own. `publicReviews`: the App Store's
+    /// reviews are read without a key too (hourly, `ProjectSnapshot.needsPublicReviewsRead`). `lookUp` are older Google
+    /// Play reviews to look up again by id.
+    private func read(_ project: Project, wanted: Set<Metric>, clock: ProjectClock, readHourly: Bool, reviews: Bool, publicReviews: Bool, lookUp: [Review], tally: UserTally?) async -> [Part] {
         // A project whose surfaces were never chosen looks at its events once, before anything is counted by them.
         var found: Set<Surface>?
         if project.posthog != nil, project.metrics.excludedSurfaces == nil,
@@ -166,7 +170,7 @@ public struct LiveProvider: DataProvider {
                         if let accountId = link.accountId {
                             return [.reviews(.appStore, try await self.appStore(accountId).reviews(appId: link.appId, projectId: project.id))]
                         }
-                        guard !link.countries.isEmpty else { return [] }
+                        guard publicReviews, !link.countries.isEmpty else { return [] }
                         let countries = Array(link.countries.prefix(PublicAppStoreClient.reviewCountries))
                         return [.reviews(.appStore, try await PublicAppStoreClient(http: self.http).reviews(appId: link.appId, countries: countries, projectId: project.id))]
                     } catch {
