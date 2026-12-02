@@ -1,5 +1,6 @@
-// Draws the icon: a black cat peeking over a lemon moon (the refresh button, grown past the edges), paws on the rim.
-// The light icon shows the whole cat; dark and tinted lose it in the night, leaving only its eyes and paws.
+// Draws the icon: a black cat peeking over a lemon moon (the refresh button, grown past the edges, its arrow arcing
+// across it), paws on the rim. The light icon shows the whole cat; dark and tinted lose it in the night, leaving only
+// its eyes and paws.
 // Usage: swift ios/scripts/render-icon.swift — rewrites the app icons, the site's icons and the store screenshots' logo.
 import CoreGraphics
 import Foundation
@@ -15,6 +16,7 @@ struct Style {
     var moon: CGColor
     var eye: CGColor
     var pupil: CGColor
+    var arrow: CGColor
 }
 
 func rgb(_ hex: UInt32) -> CGColor {
@@ -26,6 +28,11 @@ let moonCenter = CGPoint(x: 512, y: 940)
 let moonRadius: CGFloat = 470
 let headScale: CGFloat = 4.6
 let headOrigin = CGPoint(x: 512 - 50 * headScale, y: moonCenter.y - moonRadius - 68 * headScale)
+// The refresh arrow: an arc symmetric about the middle, travelling clockwise into an open head.
+let arrowCenter = CGPoint(x: 512, y: 900.3)
+let arrowRadius: CGFloat = 188
+let arrowSweep: CGFloat = 160 * .pi / 180
+let arrowWidth: CGFloat = 37
 
 func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
 
@@ -57,6 +64,24 @@ func pawPath() -> CGPath {
     p.addCurve(to: pt(12, 5.5), control1: pt(5.2, 11.8), control2: pt(12, 10.6))
     p.addLine(to: pt(12, -5))
     p.closeSubpath()
+    return p
+}
+
+func arrowPath() -> CGPath {
+    let start = -CGFloat.pi / 2 - arrowSweep / 2
+    let end = -CGFloat.pi / 2 + arrowSweep / 2
+    let p = CGMutablePath()
+    p.addArc(center: arrowCenter, radius: arrowRadius, startAngle: start, endAngle: end, clockwise: false)
+    // The head's arms open 40° either side of the way the line travels at the tip, turned a little toward the
+    // inside of the curve so the head follows the bend instead of only its last point.
+    let tip = CGPoint(x: arrowCenter.x + arrowRadius * cos(end), y: arrowCenter.y + arrowRadius * sin(end))
+    let arm = arrowWidth * 1.85
+    let heading = end - 0.35 * arm / (2 * arrowRadius)
+    let back = atan2(-cos(heading), sin(heading))
+    let spread: CGFloat = 40 * .pi / 180
+    p.move(to: CGPoint(x: tip.x + arm * cos(back - spread), y: tip.y + arm * sin(back - spread)))
+    p.addLine(to: tip)
+    p.addLine(to: CGPoint(x: tip.x + arm * cos(back + spread), y: tip.y + arm * sin(back + spread)))
     return p
 }
 
@@ -109,6 +134,13 @@ func render(_ style: Style, size: Int) -> CGImage {
         context.restoreGState()
     }
     context.restoreGState()
+
+    context.setStrokeColor(style.arrow)
+    context.setLineWidth(arrowWidth)
+    context.setLineCap(.round)
+    context.setLineJoin(.round)
+    context.addPath(arrowPath())
+    context.strokePath()
     return context.makeImage()!
 }
 
@@ -121,10 +153,12 @@ func write(_ image: CGImage, to url: URL) {
 
 let ink = rgb(0x121210)
 let lemon = rgb(0xFFDD33)
-let light = Style(background: rgb(0xF4F4F1), head: ink, paws: ink, moon: lemon, eye: lemon, pupil: ink)
-let dark = Style(background: ink, head: nil, paws: ink, moon: lemon, eye: lemon, pupil: ink)
+let black = rgb(0x000000)
+let white = rgb(0xFFFFFF)
+let light = Style(background: rgb(0xF4F4F1), head: ink, paws: ink, moon: lemon, eye: lemon, pupil: ink, arrow: ink)
+let dark = Style(background: ink, head: nil, paws: ink, moon: lemon, eye: lemon, pupil: ink, arrow: ink)
 // Tinted icons are read as luminance on a dark backdrop: bright parts take the tint.
-let tinted = Style(background: nil, head: nil, paws: rgb(0x000000), moon: rgb(0xFFFFFF), eye: rgb(0xFFFFFF), pupil: rgb(0x000000))
+let tinted = Style(background: nil, head: nil, paws: black, moon: white, eye: white, pupil: black, arrow: black)
 
 let repo = URL(fileURLWithPath: #filePath).standardizedFileURL
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
