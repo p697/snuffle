@@ -27,7 +27,29 @@ struct RefreshButton: View {
     private var button: some View {
         let ink = StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)
         let done = model.refreshDone
-        return ZStack {
+        return Button(action: refresh) {
+            face(done: done, ink: ink)
+                .shadow(color: Palette.shadow.opacity(pressed ? 0.14 : 0.18), radius: pressed ? 4 : 10, y: pressed ? 2 : 6)
+                .scaleEffect(pressed ? 0.94 : 1)
+                .animation(pressed ? .easeOut(duration: 0.08) : .spring(response: 0.3, dampingFraction: 0.55), value: pressed)
+                .contentShape(Circle())
+        }
+        // Fires when the finger lifts on it, not when it slides away. It looks pressed only when the tap will do
+        // something: not while a refresh is still reading its cards.
+        .buttonStyle(PressTracking { isPressing in
+            if isPressing {
+                pressed = model.pressBegan()
+            } else if pressed {
+                pressed = false
+                model.pressEnded()
+            }
+        })
+        .accessibilityLabel(model.isRefreshing && !model.cardsLanded ? "正在刷新" : "刷新全部项目")
+        .accessibilityIdentifier("refreshButton")
+    }
+
+    private func face(done: Bool, ink: StrokeStyle) -> some View {
+        ZStack {
             Circle().fill(accent)
             ZStack {
                 // Turned from the clock rather than a repeating animation, which keeps going after it is stopped.
@@ -50,25 +72,6 @@ struct RefreshButton: View {
         }
         .animation(.easeOut(duration: 0.2), value: model.isRefreshing)
         .onChange(of: model.isRefreshing) { _, refreshing in if refreshing { spinStart = .now } }
-        .shadow(color: Palette.shadow.opacity(pressed ? 0.14 : 0.18), radius: pressed ? 4 : 10, y: pressed ? 2 : 6)
-        .scaleEffect(pressed ? 0.94 : 1)
-        .animation(pressed ? .easeOut(duration: 0.08) : .spring(response: 0.3, dampingFraction: 0.55), value: pressed)
-        .contentShape(Circle())
-        .onLongPressGesture(minimumDuration: 0, maximumDistance: 40) {
-        } onPressingChanged: { isPressing in
-            pressed = isPressing
-            if isPressing {
-                model.pressBegan()
-            } else {
-                model.pressEnded()
-                refresh()
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel(model.isRefreshing ? "正在刷新" : "刷新全部项目")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("refreshButton")
-        .accessibilityAction { refresh() }
     }
 
     private func refresh() {
@@ -89,6 +92,16 @@ struct RefreshButton: View {
     private func isCharged(at date: Date) -> Bool {
         guard let last = model.lastRefresh else { return true }
         return date.timeIntervalSince(last) >= AppModel.chargeDuration
+    }
+}
+
+/// Draws the label as it is and reports the finger going down and up, for the button's own press.
+private struct PressTracking: ButtonStyle {
+    let changed: (Bool) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, isPressing in changed(isPressing) }
     }
 }
 

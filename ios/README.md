@@ -11,7 +11,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
   into the refresh's count while it runs). The button and every pull to refresh mean the same: read every project,
   revealed one by one on whichever page is open (`refreshLift`), with a project page's own project first; a pull
-  there lets go once that project has landed. `Design/` holds the odometer, the cat and the refresh button;
+  there lets go once that project has landed. A tap is never lost: while the cards are read it joins that refresh;
+  once they have landed, or while another refresh runs, the next starts right after it, cutting the cat's reaction
+  short. Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit.
+  `Design/` holds the odometer, the cat and the refresh button;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
   numbers follow its counting (`MetricSettings`): read from its own PostHog dashboard when it has one (automatically
   when the project is added, `DashboardReading`), or Snuffle's own — any event, people, and the surfaces it counts

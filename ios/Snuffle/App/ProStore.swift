@@ -15,7 +15,7 @@ final class ProStore {
 
     private(set) var products: [Product] = []
     /// Until StoreKit answers, what it said last time (`sharedFlag`), so a Pro person's projects never show locked
-    /// while the app starts.
+    /// while the app starts, and a refresh reads them without waiting for StoreKit.
     private(set) var isPro = UserDefaults(suiteName: SharedContainer.appGroup)?.bool(forKey: sharedFlag) ?? false
     private(set) var activeProductId: String?
     private(set) var loadError: String?
@@ -24,7 +24,6 @@ final class ProStore {
     private(set) var trialEligible = false
 
     private var updates: Task<Void, Never>?
-    private var firstCheck: Task<Void, Never>?
 
     init() {
         #if DEBUG
@@ -37,13 +36,8 @@ final class ProStore {
             }
         }
         // Entitlements come from StoreKit's local cache; prices need the network, so they do not hold them up.
-        firstCheck = Task { await refreshEntitlements() }
+        Task { await refreshEntitlements() }
         Task { await loadProducts() }
-    }
-
-    /// Waits for StoreKit's first word on entitlements since launch.
-    func checked() async {
-        await firstCheck?.value
     }
 
     func product(_ id: String) -> Product? { products.first { $0.id == id } }
