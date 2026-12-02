@@ -67,6 +67,9 @@ final class AppModel {
 
     private var fadeTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
+    /// Counts the marks shown and cleared, so store ratings read after a refresh's marks are gone get none.
+    @ObservationIgnored private var markRound = 0
+    @ObservationIgnored private var listingsRead: Task<Void, Never>?
 
     // MARK: Connecting
 
@@ -214,7 +217,6 @@ final class AppModel {
             let kept = cache.reviews[project.id] ?? []
             return (project, Task { await provider.refresh(project, metrics: metrics, previous: previous, kept: kept) })
         }
-        let listingReads = listingReads(projects)
         try? await Task.sleep(for: .milliseconds(380))
 
         var total = SnapshotChange.none
@@ -225,8 +227,8 @@ final class AppModel {
             stages[project.id] = .loading
             let started = ContinuousClock.now
             let result = await fetch.value
-            let elapsed = ContinuousClock.now - started
-            if elapsed < .milliseconds(650) { try? await Task.sleep(for: .milliseconds(650) - elapsed) }
+            let lifted = ContinuousClock.now - started
+            if lifted < Self.liftFloor { try? await Task.sleep(for: Self.liftFloor - lifted) }
 
             adoptTimeZone(result.posthogTimeZone, for: project.id)
             adoptSurfaces(result.excludedSurfaces, for: project.id)
@@ -243,13 +245,12 @@ final class AppModel {
                 unchanged.insert(project.id)
                 quietProjects += 1
                 feedback.settle()
-                try? await Task.sleep(for: .milliseconds(350))
             } else {
                 let headline = layout.big[0]
-                let digits = headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count
-                playTicks(columns: digits)
-                try? await Task.sleep(for: Self.landDuration(columns: digits) + .milliseconds(60))
+                playTicks(columns: headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count)
             }
+            // Changed or not, every card keeps the same beat.
+            try? await Task.sleep(for: Self.handOver)
 
             if change.isNews {
                 marks[project.id] = change
@@ -267,14 +268,10 @@ final class AppModel {
                 result.snapshot.failures.forEach(Analytics.refreshSourceFailed)
             }
             refreshProgress = Double(index + 1) / Double(fetches.count)
-            try? await Task.sleep(for: .milliseconds(300))
             stages[project.id] = .rest
         }
-        // Read alongside the cards, so they are usually in by now.
-        for (project, read) in listingReads {
-            let added = cache.land(await read.value, for: project)
-            if !added.isEmpty { ratingMarks[project.id] = added }
-        }
+        // The last card's rise is seen before the cat's own reaction takes over.
+        try? await Task.sleep(for: .milliseconds(300))
 
         cache.recordRefresh(at: Date())
         saveCache()
@@ -286,6 +283,7 @@ final class AppModel {
         )
         WidgetCenter.shared.reloadAllTimelines()
         scheduleFade()
+        readListings(projects, marked: true)
         let problem = SourceProblem(projects: projects, snapshot: snapshot(_:), muted: settings.mutedSources)
 
         cat.sniffing = false
@@ -303,31 +301,48 @@ final class AppModel {
         }
     }
 
-    /// Store listings of `projects` that are due a read (`StoreListing.readInterval`), started together.
-    private func listingReads(_ projects: [Project]) -> [(Project, Task<StoreListings, Never>)] {
+    /// Reads the store listings of `projects` that are due (`StoreListing.readInterval`), all at once, after the cards:
+    /// they are not on 总览, so they neither compete with the cards' reads nor hold up the refresh. Each lands as it
+    /// comes; with `marked`, new ratings are marked on the 商店 tab if this refresh's marks are still showing.
+    private func readListings(_ projects: [Project], marked: Bool) {
+        guard listingsRead == nil else { return }
         let provider = self.provider
         let now = Date()
-        return projects.compactMap { project in
+        let reads = projects.compactMap { project -> (Project, Task<StoreListings, Never>)? in
             let previous = cache.listings[project.id]
             guard project.hasStore, previous?.needsRead(for: project, at: now) ?? true else { return nil }
             return (project, Task { await provider.listings(for: project, previous: previous) })
         }
+        guard !reads.isEmpty else { return }
+        let round = markRound
+        listingsRead = Task {
+            for (project, read) in reads {
+                let listings = await read.value
+                guard !Task.isCancelled else { return }
+                let added = cache.land(listings, for: project)
+                if marked, round == markRound, !added.isEmpty { ratingMarks[project.id] = added }
+            }
+            saveCache()
+            listingsRead = nil
+        }
     }
 
     /// Reads the listings of store projects that have none yet, such as right after an update, without a refresh.
-    func loadMissingListings() async {
-        let missing = projects.filter { $0.hasStore && cache.listings[$0.id] == nil }
-        guard !missing.isEmpty, !isRefreshing else { return }
-        for (project, read) in listingReads(missing) {
-            cache.land(await read.value, for: project)
-        }
-        saveCache()
+    func loadMissingListings() {
+        guard !isRefreshing else { return }
+        readListings(projects.filter { $0.hasStore && cache.listings[$0.id] == nil }, marked: false)
     }
 
-    /// Time for changed digits to roll up to their new value (`Odometer`).
-    static func landDuration(columns: Int) -> Duration {
-        .milliseconds(600 + max(0, columns - 1) * 90)
+    /// Waits for the store listings being read, so pulling to refresh on 商店 ends once they are in.
+    func listingsLanded() async {
+        await listingsRead?.value
     }
+
+    /// The shortest a card stays lifted, so its trace is seen going round even when its numbers were already in.
+    static let liftFloor: Duration = .milliseconds(650)
+    /// From a card landing to its rise being marked and the next card lifting. `Odometer` eases out, so the digits
+    /// have about settled by then and the cards follow each other without a pause.
+    static let handOver: Duration = .milliseconds(450)
 
     private func playTicks(columns: Int) {
         for column in 0..<columns {
@@ -359,6 +374,7 @@ final class AppModel {
 
     private func clearMarks() {
         fadeTask?.cancel()
+        markRound += 1
         marks = [:]
         unchanged = []
         refreshMark = nil
@@ -374,6 +390,7 @@ final class AppModel {
             withAnimation(.easeIn(duration: 0.4)) { marksFading = true }
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
+            markRound += 1
             marks = [:]
             unchanged = []
             refreshMark = nil
@@ -812,6 +829,9 @@ final class AppModel {
 
     private func switchMode() {
         clearMarks()
+        // Listings still being read belong to the other mode's cache.
+        listingsRead?.cancel()
+        listingsRead = nil
         stages = [:]
         if settings.demoMode {
             startDemo()
