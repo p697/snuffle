@@ -4,36 +4,67 @@ import Foundation
 public enum DashboardReading {
     // MARK: Tiles
 
-    /// The insights on a dashboard (`GET /api/projects/:id/dashboards/:id/`), in the order it lays them out.
+    /// The tiles of a dashboard (`GET /api/projects/:id/dashboards/:id/`) in the order it lays them out: by row, then
+    /// column, with tiles that have no layout last in the order PostHog lists them. Charts bring the result PostHog
+    /// last computed for them, when it still has one.
     public static func detail(_ json: JSONValue, ref: DashboardRef) -> DashboardDetail {
         guard case .array(let tiles)? = json["tiles"] else { return DashboardDetail(ref: ref, tiles: []) }
-        let placed = tiles.compactMap { tile -> (Int, Int, InsightTile)? in
-            guard tile["deleted"] != .bool(true), let insight = tile["insight"], case .object = insight,
-                  insight["deleted"] != .bool(true), let id = insight["id"]?.int else { return nil }
+        var cached: [Int: InsightResult] = [:]
+        let placed = tiles.enumerated().compactMap { index, tile -> (y: Int, x: Int, index: Int, tile: InsightTile)? in
+            guard tile["deleted"] != .bool(true) else { return nil }
             let layout = tile["layouts"]?["sm"]
-            return (layout?["y"]?.int ?? Int.max, layout?["x"]?.int ?? 0, self.tile(insight, id: id, dashboard: ref))
+            let y = layout?["y"]?.int ?? Int.max
+            let x = layout?["x"]?.int ?? 0
+            if let insight = tile["insight"], case .object = insight {
+                guard insight["deleted"] != .bool(true), let id = insight["id"]?.int else { return nil }
+                let found = self.tile(insight, id: id, dashboard: ref)
+                if let result = cachedResult(insight, for: found) { cached[id] = result }
+                return (y, x, index, found)
+            }
+            if let body = tile["text"]?["body"]?.string, let id = tile["id"]?.int {
+                return (y, x, index, InsightTile(id: -id, name: "", kind: .text, text: body, query: nil, dashboard: ref))
+            }
+            return nil
         }
-        return DashboardDetail(ref: ref, tiles: placed.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.map(\.2))
+        let ordered = placed.sorted { ($0.y, $0.x, $0.index) < ($1.y, $1.x, $1.index) }.map(\.tile)
+        return DashboardDetail(ref: ref, tiles: ordered, cached: cached)
     }
 
     static func tile(_ insight: JSONValue, id: Int, dashboard: DashboardRef) -> InsightTile {
         let name = insight["name"]?.string ?? insight["derived_name"]?.string ?? "#\(id)"
         let detail = insight["description"]?.string
         let query = insight["query"]
-        let source = query?["source"]
-        switch (query?["kind"]?.string, source?["kind"]?.string) {
-        case ("DataVisualizationNode", "HogQLQuery"?), ("DataTableNode", "HogQLQuery"?):
+        let wrapped = ["InsightVizNode", "DataVisualizationNode", "DataTableNode"].contains(query?["kind"]?.string ?? "")
+        let source = wrapped ? query?["source"] : query
+        let kind = InsightTile.Kind(query: source?["kind"]?.string)
+        switch kind {
+        case .table:
             let settings = query?["chartSettings"]
             let yColumns: [String] = if case .array(let axes)? = settings?["yAxis"] { axes.compactMap { $0["column"]?.string } } else { [] }
             return InsightTile(
                 id: id, name: name, detail: detail, kind: .table, display: query?["display"]?.string,
-                xColumn: settings?["xAxis"]?["column"]?.string, yColumns: yColumns, query: source, dashboard: dashboard
+                xColumn: settings?["xAxis"]?["column"]?.string, yColumns: yColumns, chartSettings: settings, query: source, dashboard: dashboard
             )
-        case ("InsightVizNode", "TrendsQuery"?):
-            return InsightTile(id: id, name: name, detail: detail, kind: .trends, display: source?["trendsFilter"]?["display"]?.string, query: source, dashboard: dashboard)
-        default:
-            return InsightTile(id: id, name: name, detail: detail, kind: .unsupported, display: nil, query: nil, dashboard: dashboard)
+        case .trends, .stickiness:
+            let filter = source?[kind == .trends ? "trendsFilter" : "stickinessFilter"]
+            return InsightTile(id: id, name: name, detail: detail, kind: kind, display: filter?["display"]?.string, query: source, dashboard: dashboard)
+        case .funnel:
+            let viz = source?["funnelsFilter"]?["funnelVizType"]?.string ?? "steps"
+            return InsightTile(id: id, name: name, detail: detail, kind: .funnel, display: viz, query: source, dashboard: dashboard)
+        case .retention, .lifecycle, .paths:
+            return InsightTile(id: id, name: name, detail: detail, kind: kind, query: source, dashboard: dashboard)
+        case .text, .unsupported:
+            return InsightTile(id: id, name: name, detail: detail, kind: .unsupported, query: nil, dashboard: dashboard)
         }
+    }
+
+    /// The result PostHog keeps for a chart on its dashboard, read without computing anything; nil when it has none.
+    static func cachedResult(_ insight: JSONValue, for tile: InsightTile) -> InsightResult? {
+        guard tile.canDraw, let result = insight["result"], result != .null,
+              let computed = insight["last_refresh"]?.string.flatMap(ISO8601.parse) else { return nil }
+        // A table needs its columns to mean anything.
+        if tile.kind == .table, insight["columns"] == nil || insight["columns"] == .null { return nil }
+        return InsightResult.parse(insight, kind: tile.kind, at: computed)
     }
 
     /// The dashboards of a project (`GET /api/projects/:id/dashboards/`), pinned ones first.
@@ -124,7 +155,7 @@ public enum DashboardReading {
                 if let day = people.since { since.append(day) }
                 conditionSets.append(people.conditions)
                 sources.append(tile.name)
-            case .unsupported:
+            case .funnel, .retention, .lifecycle, .stickiness, .paths, .text, .unsupported:
                 continue
             }
         }

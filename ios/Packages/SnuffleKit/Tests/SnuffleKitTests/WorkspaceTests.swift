@@ -101,13 +101,22 @@ struct WorkspaceTests {
         #expect(counting.activityEvent == "app_opened")
         #expect(counting.conditions == ["properties['environment'] = 'production'"])
         #expect(counting.isDeliberate)
-        #expect(detail.tiles.filter(\.canDraw).count == 4)
-        let result = try await provider.run(detail.tiles[0], for: lumen)
-        guard case .bars(let labels, let series) = result.shape(for: detail.tiles[0]) else {
-            Issue.record("expected bars")
+        // A tile of every kind, each drawing something, and each already computed once.
+        #expect(Set(detail.tiles.map(\.kind)) == [.text, .trends, .funnel, .retention, .lifecycle, .stickiness, .paths, .table])
+        let charts = detail.tiles.filter(\.canDraw)
+        #expect(charts.count == detail.tiles.count - 3)
+        #expect(Set(detail.cached.keys) == Set(charts.map(\.id)))
+        for tile in charts {
+            let result = try await provider.run(tile, for: lumen, refresh: .forceBlocking)
+            #expect(result.shape(for: tile) != .empty, "\(tile.name)")
+        }
+        let daily = try await provider.run(detail.tiles[1], for: lumen)
+        guard case .chart(let chart) = daily.shape(for: detail.tiles[1]) else {
+            Issue.record("expected a chart")
             return
         }
-        #expect(labels.count == 7)
-        #expect(!series.isEmpty)
+        #expect(chart.style == .stackedBars)
+        #expect(chart.labels.count == 7)
+        #expect(!chart.series.isEmpty)
     }
 }

@@ -354,4 +354,27 @@ struct LiveProviderTests {
         #expect(Set(result.snapshot.failures.map(\.platform)) == [.posthog, .revenueCat])
         #expect(result.snapshot.failures.first { $0.platform == .posthog }?.message == SourceError.missingCredential(.posthog).localizedDescription)
     }
+
+    @Test func dashboardsAreReadFromCacheAndAChartRunsWhenAsked() async throws {
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/dashboards/9": (200, #"{"tiles":[{"layouts":{"sm":{"x":0,"y":0}},"insight":{"id":5,"name":"Active","last_refresh":"2026-11-20T01:00:00Z","result":[{"label":"Active","data":[],"aggregated_value":12}],"query":{"kind":"InsightVizNode","source":{"kind":"TrendsQuery","series":[],"trendsFilter":{"display":"BoldNumber"}}}}}]}"#),
+            "us.posthog.com/api/projects/42/query": (200, #"{"results":[{"label":"Active","data":[],"aggregated_value":13}],"last_refresh":"2026-11-20T01:30:00Z","is_cached":false}"#)
+        ])
+        let live = provider(store: store)
+        let detail = try await live.dashboard(DashboardRef(id: 9, name: "Launch"), for: project)
+        #expect(StubProtocol.seen.first?.url?.query() == "refresh=force_cache", "reading a dashboard never computes")
+        #expect(detail.cached[5]?.series.first?.total == 12)
+        #expect(detail.cached[5]?.fetchedAt == ISO8601.parse("2026-11-20T01:00:00Z"))
+
+        let fresh = try await live.run(detail.tiles[0], for: project, refresh: .forceBlocking)
+        #expect(fresh.series.first?.total == 13)
+        let request = try #require(StubProtocol.seen.last)
+        let body = try #require(request.httpBodyStream.map(Data.init(reading:)) ?? request.httpBody)
+        let sent = try JSONDecoder().decode(JSONValue.self, from: body)
+        #expect(sent["refresh"]?.string == "force_blocking")
+        #expect(sent["query"]?["kind"]?.string == "TrendsQuery")
+        _ = try await live.run(detail.tiles[0], for: project)
+        let plain = try #require(StubProtocol.seen.last.flatMap { $0.httpBodyStream.map(Data.init(reading:)) ?? $0.httpBody })
+        #expect(try JSONDecoder().decode(JSONValue.self, from: plain)["refresh"]?.string == "blocking")
+    }
 }

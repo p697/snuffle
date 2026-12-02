@@ -471,10 +471,10 @@ public struct LiveProvider: DataProvider {
         return try await withPostHog(link.accountId) { try await $0.dashboardCounting(projectId: link.projectId) }
     }
 
-    public func run(_ tile: InsightTile, for project: Project) async throws -> InsightResult {
+    public func run(_ tile: InsightTile, for project: Project, refresh: InsightRefresh) async throws -> InsightResult {
         guard let link = project.posthog, let query = tile.query else { return InsightResult(fetchedAt: now()) }
         let date = now()
-        return try await withPostHog(link.accountId) { try await $0.run(projectId: link.projectId, query: query, now: date) }
+        return try await withPostHog(link.accountId) { try await $0.run(projectId: link.projectId, query: query, refresh: refresh, now: date) }
     }
 
     public func check(condition: String, for project: Project) async throws -> (kept: Int, total: Int) {

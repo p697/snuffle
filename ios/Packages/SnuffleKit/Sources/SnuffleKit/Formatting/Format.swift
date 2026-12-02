@@ -71,6 +71,53 @@ public enum Format {
         return date.formatted(style)
     }
 
+    /// "1,234", "12.5", "0.42": a chart's value as the person writes numbers. Whole numbers stay whole; others get
+    /// `digits` decimals, or up to two. `compact` shortens large ones: "1.2K", "120万".
+    public static func decimal(_ value: Double, digits: Int? = nil, compact: Bool = false) -> String {
+        decimal(value, digits: digits, compact: compact, locale: .current)
+    }
+
+    static func decimal(_ value: Double, digits: Int?, compact: Bool, locale: Locale) -> String {
+        let style = FloatingPointFormatStyle<Double>.number.locale(latin(locale))
+        if compact, abs(value) >= 1000 {
+            return value.formatted(style.notation(.compactName).precision(.fractionLength(0...1)))
+        }
+        let fraction = digits.map { $0...$0 } ?? (value == value.rounded() ? 0...0 : 0...2)
+        return value.formatted(style.precision(.fractionLength(fraction)))
+    }
+
+    /// "2h 5m", "45s", "0.3s": a length of time in the person's language, two units at most.
+    public static func duration(_ seconds: Double) -> String { duration(seconds, locale: .current) }
+
+    static func duration(_ seconds: Double, locale: Locale) -> String {
+        guard seconds.isFinite else { return "–" }
+        if abs(seconds) < 1 {
+            return Duration.milliseconds(Int64((seconds * 1000).rounded())).formatted(
+                .units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 1)).locale(latin(locale))
+            )
+        }
+        return Duration.seconds(Int64(seconds.rounded())).formatted(
+            .units(allowed: [.days, .hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2).locale(latin(locale))
+        )
+    }
+
+    /// A chart's period: "13:00" for an hour, "11/26" for a day or a week, "Nov" for a month; `long` adds the day to an
+    /// hour and the year to a month. PostHog's labels carry the project's clock without a zone, so they are read and
+    /// written as UTC, keeping the wall time PostHog shows.
+    public static func period(_ date: Date, interval: String, long: Bool = false) -> String {
+        period(date, interval: interval, long: long, locale: .current)
+    }
+
+    static func period(_ date: Date, interval: String, long: Bool, locale: Locale) -> String {
+        var style = Date.FormatStyle(locale: latin(locale), timeZone: TimeZone(identifier: "UTC")!)
+        switch interval.lowercased() {
+        case "hour": style = long ? style.month(.defaultDigits).day().hour().minute() : style.hour().minute()
+        case "month": style = long ? style.year().month(.abbreviated) : style.month(.abbreviated)
+        default: style = style.month(.defaultDigits).day()
+        }
+        return date.formatted(style)
+    }
+
     /// A number as HogQL writes it: "1", "0.5". Never localized.
     public static func plain(_ value: Double) -> String {
         value == value.rounded() && abs(value) < 1e15 ? String(Int(value)) : String(value)

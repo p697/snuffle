@@ -104,9 +104,12 @@ public struct PostHogClient: Sendable {
         DashboardReading.summaries(try await http.decode(JSONValue.self, try await request("api/projects/\(projectId)/dashboards/?limit=200"), platform: .posthog))
     }
 
-    /// One dashboard with the queries of its charts. Needs `dashboard:read` and `insight:read`.
+    /// One dashboard: its charts' queries and text cards, with the results PostHog already has for the charts. Asks
+    /// for cached results only (`refresh=force_cache`), so reading a dashboard never makes PostHog compute anything.
+    /// Needs `dashboard:read` and `insight:read`.
     public func dashboard(projectId: Int, ref: DashboardRef) async throws -> DashboardDetail {
-        DashboardReading.detail(try await http.decode(JSONValue.self, try await request("api/projects/\(projectId)/dashboards/\(ref.id)/"), platform: .posthog), ref: ref)
+        let path = "api/projects/\(projectId)/dashboards/\(ref.id)/?refresh=\(InsightRefresh.cacheOnly)"
+        return DashboardReading.detail(try await http.decode(JSONValue.self, try await request(path), platform: .posthog), ref: ref)
     }
 
     /// The counting the project's own dashboards use, to count that way from the start. The project's home dashboard
@@ -133,14 +136,15 @@ public struct PostHogClient: Sendable {
         return best
     }
 
-    /// Runs a saved insight's query as it is.
-    public func run(projectId: Int, query: JSONValue, now: Date = Date()) async throws -> InsightResult {
-        struct Body: Encodable { let query: JSONValue; let name: String }
+    /// Runs a saved insight's query as it is. `refresh` says whether a result PostHog still holds will do.
+    public func run(projectId: Int, query: JSONValue, refresh: InsightRefresh = .blocking, now: Date = Date()) async throws -> InsightResult {
+        struct Body: Encodable { let query: JSONValue; let name: String; let refresh: InsightRefresh }
         var request = try await request("api/projects/\(projectId)/query/")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(query: query, name: "snuffle_insight"))
-        return InsightResult.parse(try await http.decode(JSONValue.self, request, platform: .posthog), at: now)
+        request.httpBody = try JSONEncoder().encode(Body(query: query, name: "snuffle_insight", refresh: refresh))
+        let kind = InsightTile.Kind(query: query["kind"]?.string)
+        return InsightResult.parse(try await http.decode(JSONValue.self, request, platform: .posthog), kind: kind, at: now)
     }
 
     // MARK: Query
