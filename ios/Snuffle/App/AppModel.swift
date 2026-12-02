@@ -191,6 +191,8 @@ final class AppModel {
 
     /// Refreshes every included project, revealing them one after another.
     func refreshAll(trigger: Analytics.RefreshTrigger = .manual) async {
+        // Without Pro only two projects are read, so which ones waits for StoreKit's word.
+        await pro.checked()
         await refresh(refreshable, trigger: trigger)
     }
 
