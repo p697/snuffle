@@ -3,7 +3,7 @@ import SwiftUI
 
 // Right after a source is connected, the page shows what it just read, so the person sees it working before moving on.
 
-/// RevenueCat's overview straight after the key was accepted, and which side the home screen counts revenue from.
+/// RevenueCat's overview straight after the key was accepted.
 struct RevenueCatDonePage: View {
     @Environment(ConnectSession.self) private var session
     @Environment(AppModel.self) private var model
@@ -18,17 +18,6 @@ struct RevenueCatDonePage: View {
                 SuccessBadge(text: String(localized: "密钥没问题"))
                 SourceHeader(platform: .revenueCat, title: String(localized: "RevenueCat 连上了"), subtitle: String(localized: "\(session.project.revenueCat?.projectName ?? "") · 刚刚读到"))
                 numbers
-                if session.project.posthog != nil {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("首页的收入用哪边的数").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
-                        ChoiceBar(options: [(.posthog, "PostHog 付费事件"), (.revenueCat, "RevenueCat")], selection: revenueChoice)
-                        Text("RevenueCat 含续订，更接近实际到账；PostHog 能看到每一笔订单。")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.ink2)
-                    }
-                    .padding(18)
-                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                }
                 ErrorText(text: error)
             }
             .padding(16)
@@ -59,16 +48,6 @@ struct RevenueCatDonePage: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-    }
-
-    private enum RevenueChoice: Hashable { case posthog, revenueCat }
-
-    private var revenueChoice: Binding<RevenueChoice> {
-        Binding {
-            session.project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
-        } set: { choice in
-            session.project.metrics.revenue = choice == .revenueCat ? .revenueCat : .posthogEvent(event: "purchase", valueProperty: "value")
-        }
     }
 }
 

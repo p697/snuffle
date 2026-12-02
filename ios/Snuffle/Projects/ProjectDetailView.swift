@@ -54,6 +54,7 @@ struct ProjectDetailView: View {
                 if let openBoard {
                     let run = model.dashboardRun(for: current, openBoard)
                     DashboardBoard(project: current, run: run, skim: skimBinding(run))
+                        .id(openBoard.id)
                 } else {
                     overview
                 }
@@ -166,7 +167,7 @@ struct ProjectDetailView: View {
 
     private func skimBinding(_ run: DashboardRun) -> Binding<Bool> {
         Binding(
-            get: { skims[run.ref.id] ?? (run.charts.count > DashboardBoard.skimFrom) },
+            get: { skims[run.ref.id] ?? (run.chartCount > DashboardBoard.skimFrom) },
             set: { skims[run.ref.id] = $0 }
         )
     }
@@ -177,7 +178,7 @@ struct ProjectDetailView: View {
         let run = model.dashboardRun(for: current, openBoard)
         if run.detail == nil { await run.load(current, provider: model.provider) }
         guard run.detail != nil, !Task.isCancelled else { return }
-        Analytics.dashboardOpened(openedFrom, charts: run.charts.count, skim: skims[openBoard.id] ?? (run.charts.count > DashboardBoard.skimFrom))
+        Analytics.dashboardOpened(openedFrom, charts: run.chartCount, skim: skims[openBoard.id] ?? (run.chartCount > DashboardBoard.skimFrom))
         openedFrom = .chip
     }
     private struct ListKey: Equatable { var link: PostHogLink?; var signedIn: Int }
