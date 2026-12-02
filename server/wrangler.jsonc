@@ -1,0 +1,39 @@
+{
+  // snuffle.ai: one Worker serves the static site (built from ../site into ../site/dist) and runs code only for
+  // /api/* (问问: App Attest, the question account and the model relay). See README.md.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "snuffle",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "../site/dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"]
+  },
+  "routes": [{ "pattern": "snuffle.ai", "custom_domain": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "snuffle",
+      // PLACEHOLDER: before the first deploy, run `npx wrangler d1 create snuffle` and put its id here.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // The App ID App Attest keys must belong to (team id + bundle id). Not a secret: it is in every signed build.
+    "APPLE_APP_ID": "C8TM82D73W.ai.snuffle.app",
+    // Every /api/v1/ask* request must carry a valid App Attest assertion. Local runs and tests set "false".
+    "ASK_REQUIRE_ATTEST": "true",
+    // The model and reasoning effort for every question; prices per model are in src/ask/pricing.ts.
+    "ASK_MODEL": "gpt-6.1-terra",
+    "ASK_EFFORT": "low",
+    // Local StoreKit testing signs with a certificate that does not chain to Apple. Never "true" in production.
+    "SNUFFLE_ALLOW_XCODE_TRANSACTIONS": "false"
+  },
+  // Secrets (wrangler secret put): SNUFFLE_OPENAI_API_KEY, and ASK_STATE_KEY (base64 of 32 random bytes; it keys
+  // the encrypted question state and the App Attest challenges). See src/env.ts.
+  "observability": { "enabled": true }
+}
