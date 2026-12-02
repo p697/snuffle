@@ -356,6 +356,8 @@ final class SnuffleUITests: XCTestCase {
 
         // Closing the offer on another project keeps it closed.
         app.buttons["返回"].firstMatch.tap()
+        // The first card's surface rows push this one under the refresh button.
+        app.swipeUp()
         app.buttons["card-Pocket Ferry"].tap()
         let close = app.buttons["不再提示"]
         XCTAssertTrue(close.waitForExistence(timeout: 10))
