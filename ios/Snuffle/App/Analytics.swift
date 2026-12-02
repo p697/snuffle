@@ -265,10 +265,18 @@ enum Analytics {
         capture("restore_resolved", ["source": source.rawValue, "outcome": restored ? "restored" : "not_found"])
     }
 
-    static func reviewReplyResolved(_ platform: Platform, error: Error?) {
-        var properties: [String: Any] = ["platform": platform.analyticsName, "outcome": error == nil ? "succeeded" : "failed"]
+    static func reviewReplyResolved(_ platform: Platform, translated: Bool, error: Error?) {
+        var properties: [String: Any] = [
+            "platform": platform.analyticsName, "translated": translated, "outcome": error == nil ? "succeeded" : "failed"
+        ]
         if let error { properties["error_kind"] = FailureKind(error).rawValue }
         capture("review_reply_resolved", properties)
+    }
+
+    /// The person asked to translate a review whose language was not on the phone; `downloaded` is false when the
+    /// download was turned down or failed.
+    static func reviewTranslationResolved(downloaded: Bool) {
+        capture("review_translation_resolved", ["outcome": downloaded ? "downloaded" : "declined"])
     }
 }
 
