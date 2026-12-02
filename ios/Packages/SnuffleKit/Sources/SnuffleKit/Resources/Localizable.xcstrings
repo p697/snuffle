@@ -4,10 +4,118 @@
     "%@ %@" : {
       "comment" : "A suggested question prefixed with the project it is about.",
       "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ : %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@"
           }
         }
       }
@@ -344,6 +452,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 人數"
+          }
+        }
+      }
+    },
+    "%@ 到 %@ 的转化" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ 到 %2$@ 的转化"
           }
         }
       }
@@ -690,6 +808,8 @@
         }
       }
     },
+    "%@ 次数" : {},
+    "%@ 没读到" : {},
     "%@ 的登录已失效，请重新连接" : {
       "localizations" : {
         "ar" : {
@@ -802,6 +922,7 @@
         }
       }
     },
+    "%@ 要重新登录" : {},
     "%@ 请求太频繁，稍后再试" : {
       "localizations" : {
         "ar" : {
@@ -1262,26 +1383,321 @@
         }
       }
     },
-    "%@为什么跌了 %@？" : {
+    "%@–%@ %@" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "new",
+            "value" : "%1$@–%2$@ %3$@"
+          }
+        }
+      }
+    },
+    "%@为什么跌了 %@？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لماذا انخفض «%@» بنسبة %@؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rückgang um %2$@ bei %1$@. Warum?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ down %@. Why?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caída del %2$@ en %1$@. ¿Por qué?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caída del %2$@ en %1$@. ¿Por qué?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baisse de %2$@ pour %1$@. Pourquoi ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ में %@ की गिरावट क्यों?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calo del %2$@ in %1$@. Perché?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@が%@減ったのはなぜ？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ 감소, 왜일까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queda de %2$@ em %1$@. Por quê?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queda de %2$@ em %1$@. Porquê?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» снизился на %@. Почему?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ลดลง %@ เพราะอะไร?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ düştü. Neden?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» знизився на %@. Чому?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ giảm %@. Vì sao?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
             "value" : "%1$@为什么跌了 %2$@？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@為什麼跌了 %@？"
           }
         }
       }
     },
     "%@涨了 %@，从哪来的？" : {
       "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "من أين جاء ارتفاع «%@» بنسبة %@؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anstieg um %2$@ bei %1$@. Woher kommt das?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ up %@. What's behind it?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subida del %2$@ en %1$@. ¿De dónde viene?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subida del %2$@ en %1$@. ¿De dónde viene?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hausse de %2$@ pour %1$@. D'où vient-elle ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ में %@ की बढ़त कहाँ से आई?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crescita del %2$@ in %1$@. Da dove arriva?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@が%@増えた要因は？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ 증가, 어디서 왔을까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alta de %2$@ em %1$@. De onde veio?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subida de %2$@ em %1$@. De onde veio?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» вырос на %@. Откуда рост?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ เพิ่มขึ้น %@ มาจากไหน?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ arttı. Nereden geldi?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» зріс на %@. Звідки зростання?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tăng %@. Đến từ đâu?"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@涨了 %2$@，从哪来的？"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@漲了 %@，從哪來的？"
+          }
         }
       }
     },
+    "%@，上 %lld 天 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@，上 %2$lld 天 %3$@"
+          }
+        }
+      }
+    },
+    "%@，上月同期 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@，上月同期 %2$@"
+          }
+        }
+      }
+    },
+    "%@，前一个月 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@，前一个月 %2$@"
+          }
+        }
+      }
+    },
+    "%@，前一天 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@，前一天 %2$@"
+          }
+        }
+      }
+    },
+    "%@，对比上 %lld 天" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@，对比上 %2$lld 天"
+          }
+        }
+      }
+    },
+    "%@，对比上月同期" : {},
+    "%@，对比前一个月" : {},
+    "%@，对比前一天" : {},
+    "%@，对比昨天此时" : {},
+    "%@，按产品拆" : {},
+    "%@，按国家拆" : {},
+    "%@，按平台拆" : {},
+    "%@，按版本拆" : {},
+    "%@，昨天此时 %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@，昨天此时 %2$@"
+          }
+        }
+      }
+    },
+    "%lld 个事件" : {},
     "%lld 个月合计" : {
       "localizations" : {
         "ar" : {
@@ -2402,6 +2818,17 @@
         }
       }
     },
+    "%lld 日%@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld 日%2$@"
+          }
+        }
+      }
+    },
+    "%lld 条评论" : {},
     "%lld 步转化" : {
       "localizations" : {
         "ar" : {
@@ -3750,6 +4177,8 @@
         }
       }
     },
+    "MRR %@" : {},
+    "RevenueCat 收入和订阅" : {},
     "iOS App" : {
       "localizations" : {
         "ar" : {
@@ -4086,6 +4515,7 @@
         }
       }
     },
+    "上月%@" : {},
     "下一小时" : {
       "localizations" : {
         "ar" : {
@@ -4422,6 +4852,7 @@
         }
       }
     },
+    "今日%@" : {},
     "今日活跃" : {
       "localizations" : {
         "ar" : {
@@ -4646,6 +5077,7 @@
         }
       }
     },
+    "共 %@" : {},
     "其他" : {
       "localizations" : {
         "ar" : {
@@ -5766,7 +6198,119 @@
         }
       }
     },
-    "收入最近怎么样？" : {},
+    "收入最近怎么样？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف حال الإيرادات مؤخرًا؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie läuft der Umsatz zuletzt?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How's revenue lately?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo van los ingresos últimamente?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo van los ingresos últimamente?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment évoluent les revenus récemment ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हाल में आय कैसी रही?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come vanno le entrate ultimamente?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近の収益はどう？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요즘 수익은 어때요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como está a receita ultimamente?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como estão as receitas ultimamente?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как дела с доходом в последнее время?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ช่วงนี้รายได้เป็นอย่างไร?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gelir son zamanlarda nasıl?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Як справи з доходом останнім часом?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doanh thu gần đây thế nào?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收入最近怎麼樣？"
+          }
+        }
+      }
+    },
+    "新增" : {},
     "新增用户" : {
       "localizations" : {
         "ar" : {
@@ -5879,7 +6423,119 @@
         }
       }
     },
-    "新用户的留存怎么样？" : {},
+    "新用户的留存怎么样？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف معدل الاحتفاظ بالمستخدمين الجدد؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie ist die Retention neuer Nutzer?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How's retention for new users?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué tal la retención de usuarios nuevos?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué tal la retención de usuarios nuevos?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quelle est la rétention des nouveaux utilisateurs ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "नए यूज़र की रिटेंशन कैसी है?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com'è la retention dei nuovi utenti?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新規ユーザーのリテンションはどう？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "신규 사용자 리텐션은 어때요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como está a retenção de novos usuários?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como está a retenção de novos utilizadores?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как удерживаются новые пользователи?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "การรักษาผู้ใช้ใหม่เป็นอย่างไร?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni kullanıcıları elde tutma oranı nasıl?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Як утримуються нові користувачі?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tỷ lệ giữ chân người dùng mới thế nào?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新使用者的留存怎麼樣？"
+          }
+        }
+      }
+    },
+    "日均 %@" : {},
     "昨天" : {
       "localizations" : {
         "ar" : {
@@ -5992,8 +6648,231 @@
         }
       }
     },
-    "最近 7 天和上周比怎么样？" : {},
-    "最近的评论在说什么？" : {},
+    "昨天%@" : {},
+    "最近 7 天和上周比怎么样？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كيف تبدو آخر 7 أيام مقارنةً بالأسبوع السابق؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie schneiden die letzten 7 Tage gegenüber der Vorwoche ab?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How do the last 7 days compare with the week before?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo van los últimos 7 días frente a la semana anterior?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cómo van los últimos 7 días frente a la semana anterior?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les 7 derniers jours par rapport à la semaine d'avant ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पिछले 7 दिन पिछले हफ़्ते की तुलना में कैसे रहे?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come vanno gli ultimi 7 giorni rispetto alla settimana prima?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直近7日間は前の週と比べてどう？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근 7일은 지난주와 비교해 어때요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como foram os últimos 7 dias em relação à semana anterior?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como foram os últimos 7 dias em relação à semana anterior?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как последние 7 дней выглядят по сравнению с прошлой неделей?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 วันล่าสุดเทียบกับสัปดาห์ก่อนเป็นอย่างไร?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son 7 gün, önceki haftaya göre nasıl?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Як останні 7 днів порівняно з попереднім тижнем?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 ngày qua so với tuần trước thế nào?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 7 天和上週比怎麼樣？"
+          }
+        }
+      }
+    },
+    "最近的评论在说什么？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ماذا تقول المراجعات الأخيرة؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was steht in den letzten Bewertungen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What are recent reviews saying?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué dicen las reseñas recientes?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué dicen las reseñas recientes?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que disent les avis récents ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हाल की समीक्षाएँ क्या कह रही हैं?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cosa dicono le recensioni recenti?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近のレビューでは何が言われている？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근 리뷰에서는 뭐라고 해요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que dizem as avaliações recentes?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que dizem as avaliações recentes?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "О чём пишут в последних отзывах?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รีวิวช่วงนี้พูดถึงอะไร?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son yorumlarda neler söyleniyor?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Про що пишуть в останніх відгуках?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các đánh giá gần đây nói gì?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近的評論在說什麼？"
+          }
+        }
+      }
+    },
     "服务暂时不可用" : {
       "localizations" : {
         "ar" : {
@@ -6330,6 +7209,7 @@
         }
       }
     },
+    "本月%@" : {},
     "次周" : {
       "localizations" : {
         "ar" : {
@@ -6442,6 +7322,7 @@
         }
       }
     },
+    "次周留存 %@" : {},
     "次日" : {
       "localizations" : {
         "ar" : {
@@ -6890,6 +7771,7 @@
         }
       }
     },
+    "每天%@" : {},
     "没有 $lib，或服务端 SDK" : {
       "localizations" : {
         "ar" : {
@@ -7114,6 +7996,8 @@
         }
       }
     },
+    "没有连接 %@" : {},
+    "活跃" : {},
     "活跃订阅" : {
       "localizations" : {
         "ar" : {
@@ -7338,6 +8222,7 @@
         }
       }
     },
+    "浏览" : {},
     "浏览器插件" : {
       "localizations" : {
         "ar" : {
@@ -8122,6 +9007,9 @@
         }
       }
     },
+    "访客从哪些网站来" : {},
+    "访客来自哪些国家" : {},
+    "访客的 UTM 来源" : {},
     "试用中" : {
       "localizations" : {
         "ar" : {
@@ -8234,6 +9122,12 @@
         }
       }
     },
+    "转化 %@" : {},
+    "近 %lld 周的留存" : {},
+    "近 %lld 天的事件" : {},
+    "近 %lld 天的好评" : {},
+    "近 %lld 天的差评" : {},
+    "近 %lld 天的评论" : {},
     "近 28 天收入" : {
       "localizations" : {
         "ar" : {
@@ -9130,8 +10024,230 @@
         }
       }
     },
-    "这周 %@ 条差评在说什么？" : {},
-    "这周哪个项目最值得看？" : {},
+    "这周 %@ 条差评在说什么？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المراجعات السلبية هذا الأسبوع: %@. ماذا تقول؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schlechte Bewertungen diese Woche: %@. Was steht drin?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Negative reviews this week: %@. What do they say?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reseñas negativas esta semana: %@. ¿Qué dicen?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reseñas negativas esta semana: %@. ¿Qué dicen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avis négatifs cette semaine : %@. Que disent-ils ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस हफ़्ते की ख़राब समीक्षाएँ: %@। इनमें क्या कहा गया है?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recensioni negative questa settimana: %@. Cosa dicono?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今週の低評価レビュー%@件は何と言っている？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번 주 낮은 별점 리뷰 %@개, 무슨 내용이에요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avaliações negativas nesta semana: %@. O que dizem?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avaliações negativas esta semana: %@. O que dizem?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Негативных отзывов за неделю: %@. О чём они?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รีวิวแย่ %@ รายการในสัปดาห์นี้พูดถึงอะไร?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu hafta %@ olumsuz yorum var. Ne diyorlar?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Негативних відгуків за тиждень: %@. Про що вони?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đánh giá xấu tuần này nói gì?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這週 %@ 則負評在說什麼？"
+          }
+        }
+      }
+    },
+    "这周哪个项目最值得看？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أي مشروع يستحق النظر أكثر هذا الأسبوع؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Welches Projekt sollte ich mir diese Woche ansehen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which project deserves a look this week?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué proyecto merece más atención esta semana?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué proyecto merece más atención esta semana?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quel projet mérite le plus d'attention cette semaine ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस हफ़्ते किस प्रोजेक्ट पर सबसे ज़्यादा ध्यान देना चाहिए?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quale progetto merita più attenzione questa settimana?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今週いちばん注目すべきプロジェクトは？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번 주 가장 살펴볼 만한 프로젝트는?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qual projeto merece mais atenção nesta semana?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que projeto merece mais atenção esta semana?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Какой проект стоит посмотреть на этой неделе?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "สัปดาห์นี้โปรเจกต์ไหนน่าดูที่สุด?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu hafta en çok hangi projeye bakmalı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Який проєкт варто переглянути цього тижня?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tuần này dự án nào đáng xem nhất?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這週哪個專案最值得看？"
+          }
+        }
+      }
+    },
     "连不上 %@：%@" : {
       "localizations" : {
         "ar" : {

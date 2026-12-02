@@ -315,11 +315,14 @@ final class AskStore {
                 var calls: [AskToolCall] = []
                 var state: String?
                 var answered = false
+                // The server repeats the last progress to keep a quiet stream open: one search is one step.
+                var searching: String??
                 update(turnId) { $0.draft = "" }
                 for try await event in client.ask(next) {
                     switch event {
                     case .progress(let kind, let query):
-                        guard kind == "searching" else { continue }
+                        guard kind == "searching", searching != .some(query) else { continue }
+                        searching = .some(query)
                         searches += 1
                         let id = "search-\(searches)"
                         update(turnId) { turn in

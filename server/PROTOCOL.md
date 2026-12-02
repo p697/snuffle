@@ -15,7 +15,8 @@ JSON over HTTPS. Every request carries:
 | `X-Snuffle-Key-Id`, `X-Snuffle-Assertion` | App Attest key id and an assertion (both base64) whose client data is the exact request body bytes. Required when the server runs with `ASK_REQUIRE_ATTEST=true`; ignored otherwise. |
 
 Bodies may carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the newest verified Pro transaction
-(`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`), or null.
+(`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`), or null. One the server cannot use (invalid, expired, or shared
+by too many installs) counts as the free plan, not an error.
 
 ### App Attest
 
@@ -47,14 +48,16 @@ must carry a counter above the stored one.
 ```
 
 - `plan`: `free`, `subscription` (monthly or yearly Pro) or `lifetime`.
+- `trial`: always present; only the free plan asks with it.
 - `allowance`: the subscription's questions for the current month of the subscription (months counted from the
   transaction's purchase date, so they follow the billing day), or the lifetime purchase's one-time grant
   (`resetsAt` null). Null on the free plan.
 - `packs`: questions bought as packs (consumable `ai.snuffle.ask.pack`) and not yet used. `packs` in the request are
   JWS of pack transactions; each is credited once per transaction id, to the install that sends it first, and listed
   in `redeemed` so the app can finish it.
-- `state`: `ok`, `low` (under 20% of the plan's questions left) or `out` (nothing left to ask with).
-- `level`: share of the plan's questions left, 0–1, for the bar the app shows instead of counts.
+- `level`: `min(1, (plan left + packs left) / plan limit)`, rounded to 2 decimals, for the bar the app shows
+  instead of counts.
+- `state`: `out` when nothing is left to ask with, `low` when `level` is under 0.2, else `ok`.
 
 Questions are taken from: the subscription allowance, then the lifetime grant, then the trial (free plan only),
 then packs.
@@ -100,18 +103,18 @@ Each event is `event: <name>` and `data: <json>`.
 
 | Event | Data | |
 | --- | --- | --- |
-| `progress` | `{ "kind": "thinking" }` or `{ "kind": "searching", "query": "…" }` | Optional, any number. |
+| `progress` | `{ "kind": "thinking" }` or `{ "kind": "searching", "query": "…" }` | Optional, any number. The last one repeats after 15 s without an event, to keep the stream open. |
 | `delta` | `{ "text": "…" }` | The next piece of the answer text, as the model writes it. |
-| `tools` | `{ "calls": [{ "id", "name", "arguments": {…} }], "state": "…" }` | Run these on the phone and continue. Ends the stream. |
-| `answer` | `{ "answer", "cards", "followUps", "links" }` | The finished answer (below). |
+| `tools` | `{ "calls": [{ "id", "name", "arguments": {…} }], "state": "…" }` | Run these on the phone and continue. Ends the stream; any `delta` before it is dropped. Optional arguments are absent, never null. |
+| `answer` | `{ "answer", "cards", "followUps", "links" }` | The finished answer (below). Its text replaces the deltas: markers are renumbered, Markdown removed, links lose `utm_*`. |
 | `done` | `{ "account": {…} }` | The question was charged; the account as it now stands. Ends the stream. |
 | `error` | `{ "code", "message" }` | Ends the stream; the question is not charged. |
 
 Error codes (HTTP status before the stream, or an `error` event): `invalid` (400), `trial_over` and `quota` (402),
 `attest` (403), `duplicate` and `state` (409: a started question id reused, or a state that does not match),
 `upgrade` (426: toolset or build too old), `busy` (429: too many questions from this install today), `unavailable`
-(503: the day's spending ceiling, or the model is not configured), `model` (the model call failed; retrying
-continues the same question).
+(503: the day's spending ceiling, or the model is not configured), `model` (the model call failed; sending the same
+request again, a Start with the same `questionId` or the same Continue, picks the question up where it was).
 
 ### Charging and limits
 
@@ -120,8 +123,12 @@ continues the same question).
   minutes.
 - 6 model calls per question (the last may not call tools), at most 8 tool calls per step, 2 web searches per
   question.
-- Question ≤ 800 characters; history ≤ 4 turns, each answer ≤ 2,000 characters; context ≤ 40,000 characters; each
-  tool output ≤ 24,000 characters (the app truncates); state ≤ 400 KB.
+- An install starts at most a set number of questions a day, whatever became of them (429 `busy`); past the day's
+  spending ceiling no question starts (503 `unavailable`).
+- Characters are counted as Swift's `String.count`. Body ≤ 2 MiB; question ≤ 800 characters; history ≤ 4 turns,
+  each answer ≤ 2,000 characters; context ≤ 40,000 characters; at most 20 packs of ≤ 16,000 characters each; a
+  Continue carries 1–8 outputs of ≤ 24,000 characters (the app truncates), answering exactly the pending call ids
+  (else 409 `state`); state ≤ 400 KB.
 
 ## Context
 
