@@ -26,3 +26,4 @@ ios/Config/Local.xcconfig
 .wrangler/
 .dev.vars*
 site/dist/
+site/.og/

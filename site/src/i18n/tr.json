@@ -1,0 +1,80 @@
+{
+  "name": "Türkçe",
+  "meta": {
+    "title": "Snuffle — Kullanıcılar, gelir ve yorumlar tek uygulamada",
+    "description": "PostHog’dan yeni kullanıcılar, RevenueCat’ten gelir, App Store ve Google Play’den puanlar ve yorumlar. Tüm projelerin tek uygulamada. Açık kaynak, sunucu yok."
+  },
+  "nav": { "language": "Dil" },
+  "hero": {
+    "title": ["Kullanıcılar, gelir,", "yorumlar.", "Hepsi tek uygulamada."],
+    "sub": "PostHog, RevenueCat, App Store ve Google Play. Tüm projelerin tek dokunuşla yenilenir."
+  },
+  "download": { "soon": "Çok yakında" },
+  "trust": ["Açık kaynak", "Sunucu yok", "Veriler cihazda"],
+  "refresh": {
+    "title": ["Tek dokunuş.", "[Neyin arttığını] gör."],
+    "sub": "Yeni kullanıcılar, yeni satışlar. Her artış parlar.",
+    "button": "Yenile"
+  },
+  "connect": {
+    "title": ["[Giriş yap.]", "Kurulum bu kadar."],
+    "sub": "Başlamak için birini bağlaman yeterli.",
+    "ways": ["Hesapla giriş", "Google ile giriş", "Adını ara", "Salt okunur anahtar yapıştır"]
+  },
+  "features": {
+    "revenue": { "title": ["Bugünün geliri,", "tek bakışta."], "sub": "Tüm projelerinin toplamı, sipariş sipariş." },
+    "stores": { "title": ["[İki mağazanın]", "puanları ve yorumları."], "sub": "App Store ve Google Play, her bölgede." },
+    "widgets": { "title": ["[Ana ekrandan]", "yenile."], "sub": "Ana ekran ve kilitli ekran widget’ları · Pro" }
+  },
+  "privacy": {
+    "title": ["Anahtarların", "telefonunda kalır."],
+    "sub": "Hesapların ve verilerin sunucularımızdan geçmez.",
+    "rows": [
+      ["Doğrudan", "Veriler doğrudan her platformdan gelir"],
+      ["Cihazda", "Hesaplar ve anahtarlar telefonunda kalır"],
+      ["Açık kaynak", "Kodun tamamı herkese açık"]
+    ],
+    "code": "Kodu incele"
+  },
+  "faq": {
+    "title": "Sık sorulan sorular",
+    "items": [
+      {
+        "q": "Snuffle nedir?",
+        "a": "Snuffle, yürüttüğün tüm projelerin yeni kullanıcılarını, gelirini ve mağaza yorumlarını tek yerde toplayan bir telefon uygulaması. Verileri PostHog, RevenueCat, App Store Connect ve Google Play’den okur; tek dokunuş hepsini yeniler. Birden fazla uygulama, web sitesi ya da hizmet yöneten bağımsız geliştiriciler, ürün yöneticileri ve kurucular için yapıldı."
+      },
+      {
+        "q": "Hangi platformlarla çalışır?",
+        "a": "Yeni kullanıcılar, aktif kullanıcılar, kimlerin çevrim içi olduğu ve panoların için PostHog; gelir, abonelikler ve siparişler için RevenueCat ya da PostHog’da izlediğin satın alma olayları; puanlar ve yorumlar için App Store Connect ve Google Play. Snuffle önce iPhone’a geliyor, Android sürümü ardından gelecek."
+      },
+      {
+        "q": "Verilerim güvende mi?",
+        "a": "Snuffle’ın sunucusu yok. Bağladığın hesaplar ve anahtarlar telefonunda kalır; uygulama verileri doğrudan her platformdan ister. Yalnızca anonim kullanım istatistikleri toplarız; hesaplarını, anahtarlarını, sayılarını ya da yorumlarını asla toplamayız. Kod GitHub’da açık kaynak."
+      },
+      {
+        "q": "Ücretsiz mi?",
+        "a": "İndirmek ücretsiz, yenilemek ise sonsuza dek ücretsiz. Ücretsiz sürüm 2 projeyi ve 7 günlük eğilimleri kapsar. Pro; sınırsız proje, 30 günlük eğilimler ve ana ekran ile kilitli ekran widget’larının kilidini açar. Aylık ya da yıllık abonelikle veya tek seferlik satın almayla alınabilir."
+      },
+      {
+        "q": "API anahtarlarıyla uğraşmam gerekir mi?",
+        "a": "Çoğunlukla hayır. PostHog’a giriş yap, Google Play için Google ile giriş yap, App Store için de projenin adını ara. Yalnızca RevenueCat salt okunur bir anahtar yapıştırmanı ister."
+      },
+      {
+        "q": "Yorumlara yanıt verebilir miyim?",
+        "a": "Evet. App Store Connect ya da Google Play’i bağladıktan sonra doğrudan uygulamadan yanıtla. Başka dillerdeki yorumlar uygulamada çevrilir, yanıtını da çevirebilirsin."
+      }
+    ]
+  },
+  "final": { "title": ["Kedi hazır.", "Dokunma sırası sende."] },
+  "footer": { "privacy": "Gizlilik", "terms": "Koşullar", "contact": "İletişim" },
+  "alt": {
+    "icon": "Snuffle simgesi: limon sarısı bir düğmenin üzerinden bakan siyah bir kedi",
+    "overview": "Snuffle’ın Genel Bakış ekranı: her projenin toplam kullanıcıları, aktif kullanıcıları ve geliri",
+    "refreshBefore": "Yenilemeden önce Genel Bakış ekranı",
+    "refreshAfter": "Yeniledikten sonra artan her sayı sarıyla vurgulanır",
+    "card": "Bir proje kartı: kullanıcılar, gelir ve yanıt bekleyen yorumlar",
+    "revenue": "Tüm projelerin bugünkü geliri, sipariş sipariş",
+    "stores": "App Store ve Google Play puanları ve yanıt bekleyen yorumlar",
+    "widgets": "Her projenin bugünkü yeni kullanıcılarını ve gelirini gösteren Snuffle ana ekran widget’ı"
+  }
+}
