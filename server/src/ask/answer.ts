@@ -72,11 +72,13 @@ export function parseAnswer(message: string, citations: Citation[] = []): Answer
     const value = num(card?.value);
     if (!label || value === null || !FORMATS.has(card.format) || !SOURCES.has(card.source) || cards.length === 6) continue;
     renumbered.set(index + 1, cards.length + 1);
+    const currency = str(card.currency);
     cards.push({
       label,
       value,
-      format: card.format,
-      currency: str(card.currency),
+      // A number with a currency is money, whatever format the model gave it.
+      format: currency && (card.format === "count" || card.format === "number") ? "money" : card.format,
+      currency,
       previous: num(card.previous),
       previousLabel: str(card.previousLabel),
       note: str(card.note),

@@ -67,6 +67,18 @@ describe("finished answer", () => {
     expect(cited.links).toEqual([{ title: "R", url: "https://spreadcast.app/r" }]);
     expect(() => parseAnswer('{"answer":"cut')).toThrow(/JSON/);
   });
+
+  it("shows a number with a currency as money", () => {
+    const card = (format: string, currency: string | null) => ({
+      label: "收入", value: 9572, format, currency, previous: 8285, previousLabel: null, note: null, source: "context", callId: null,
+    });
+    const answer = parseAnswer(JSON.stringify({
+      answer: "收入 9,572 美元[1]。",
+      cards: [card("number", "USD"), card("count", "CNY"), card("count", null), card("percent", "USD")],
+      followUps: [], links: [],
+    }));
+    expect(answer.cards.map((c) => c.format)).toEqual(["money", "money", "count", "percent"]);
+  });
 });
 
 describe("question state", () => {

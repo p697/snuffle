@@ -223,8 +223,10 @@ written, then sends the whole object as the `answer` event.
 ```
 
 - `answer`: plain text in the language of the question, conclusion first, short paragraphs or `- ` bullets, no
-  headings or tables. `[n]` right after a number refers to `cards[n-1]`.
-- `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number`; `source` is `posthog`,
+  headings or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
+  a short unit, "21 人[1]"; the app cites the number with its unit).
+- `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number` (a count or number with a
+  `currency` arrives as `money`); `source` is `posthog`,
   `revenuecat`, `app_store`, `google_play`, `web` or `context`; `callId` is the tool call the number came from
   (null for `context` and `web`).
 - `followUps`: up to 3 short questions the person might ask next, in their language.
