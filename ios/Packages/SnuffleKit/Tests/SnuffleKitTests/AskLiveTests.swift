@@ -1,0 +1,108 @@
+import Foundation
+import Testing
+@testable import SnuffleKit
+
+/// In the live refresh suite, which runs one test at a time: the stub routes are shared.
+extension LiveProviderTests {
+    func ask(_ name: String, _ json: String = "{}", project: Project? = nil) async -> AskToolResult {
+        await provider(store: store).ask(AskToolsTests.call(name, json), projects: [project ?? self.project], cache: RefreshCache())
+    }
+
+    static let query = "us.posthog.com/api/projects/42/query"
+
+    @Test func asksPostHogOnceAndReadsTheRows() async throws {
+        StubProtocol.reset([Self.query: (200, #"{"results":[[58,94]]}"#)])
+        let ferry = project
+        let window = await ask("metric_window", #"{"metric":"new_users"}"#, project: ferry)
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_window"], "one query")
+        let object = try AskToolsTests.object(window.output)
+        #expect((object["total"] as? [String: Any])?["current"] as? Int == 58 && (object["total"] as? [String: Any])?["changePercent"] as? Double == -38.3)
+        #expect(window.detail == "58，上 7 天 94" && window.title == "7 日新增，对比上 7 天" && window.source == .posthog)
+        #expect(window.query?.contains("event = 'user_signed_up'") == true && window.projectId == ferry.id)
+
+        // A day per row, each day's total (empty value) and its platforms, the rest folded into one.
+        StubProtocol.reset([Self.query: (200, #"{"results":[["2026-11-19","",50],["2026-11-19","ios",30],["2026-11-19","android",22],["2026-11-20","",8],["2026-11-20","ios",8]]}"#)])
+        let daily = try AskToolsTests.object(await ask("metric_daily", #"{"metric":"active_users","breakdown":"platform","from":"2026-11-19"}"#).output)
+        #expect(daily["columns"] as? [String] == ["day", "total", "ios", "android"])
+        #expect((daily["rows"] as? [[Any]])?.map { $0.compactMap { $0 as? Int } } == [[50, 30, 22], [8, 8, 0]])
+        #expect(daily["partialDay"] as? String == "2026-11-20")
+
+        StubProtocol.reset([Self.query: (200, #"{"results":[["$pageview",120,800],["user_signed_up",17,17]]}"#)])
+        let events = try AskToolsTests.object(await ask("events", #"{"days":1}"#).output)
+        #expect((events["rows"] as? [[Any]])?.count == 2)
+    }
+
+    @Test func readsTheWeekStartForRetentionAndFunnels() async throws {
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/": (200, #"{"timezone":"UTC","week_start_day":1}"#),
+            Self.query: (200, #"{"results":[["2026-11-09",40,null],["2026-11-09",0,40],["2026-11-09",1,12],["2026-11-16",0,9]]}"#)
+        ])
+        let retention = await ask("retention", #"{"weeks":4}"#)
+        #expect(retention.query?.contains("toStartOfWeek(toTimeZone(timestamp, \(PostHogQueries.literal(TimeZone(identifier: "UTC")!.identifier))), 1)") == true, "Monday weeks")
+        let object = try AskToolsTests.object(retention.output)
+        #expect(object["currentWeek"] as? String == "2026-11-16")
+        let rows = try #require(object["rows"] as? [[Any]])
+        #expect(rows.count == 4 && rows[2].first as? String == "2026-11-09" && rows[2][1] as? Int == 40 && rows[2][2] as? Int == 12)
+        #expect(rows[3][2] is NSNull, "next week has not come")
+
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/": (200, #"{"week_start_day":0}"#),
+            Self.query: (200, #"{"results":[["2026-11-08",100,25],["2026-11-15",40,4]]}"#)
+        ])
+        let funnel = try AskToolsTests.object(await ask("funnel", #"{"steps":["paywall_viewed","purchase"]}"#).output)
+        let total = try #require(funnel["total"] as? [String: Any])
+        #expect(total["people"] as? [Int] == [140, 29] && total["conversionPercent"] as? Double == 20.7)
+        #expect((funnel["definition"] as? String)?.contains("Sunday") == true)
+    }
+
+    @Test func turnsPostHogErrorsIntoSignInOrFailed() async throws {
+        StubProtocol.reset([Self.query: (401, #"{"detail":"Invalid personal API key."}"#)])
+        let signIn = await ask("events")
+        #expect(try AskToolsTests.object(signIn.output)["error"] as? String == "sign_in")
+        #expect(signIn.failure?.kind?.needsSignIn == true && signIn.query?.hasPrefix("SELECT event") == true)
+
+        StubProtocol.reset([Self.query: (500, #"{"detail":"Query timed out"}"#)])
+        let failed = await ask("metric_daily", #"{"metric":"active_users"}"#)
+        #expect(try AskToolsTests.object(failed.output)["error"] as? String == "failed" && failed.source == .posthog)
+    }
+
+    @Test func readsRevenueCatsOverviewAndCharts() async throws {
+        let charts = "api.revenuecat.com/v2/projects/proj1/charts/"
+        let day = 1795132800 // 2026-11-20
+        StubProtocol.reset([
+            "api.revenuecat.com/v2/projects/proj1/metrics/overview": (200, #"{"metrics":[{"id":"mrr","value":90.12},{"id":"active_subscriptions","value":48},{"id":"revenue","value":133.94}]}"#),
+            charts + "revenue": (200, #"{"measures":[{"display_name":"Revenue"},{"display_name":"Transactions"}],"values":[{"cohort":\#(day),"measure":0,"value":9.98},{"cohort":\#(day),"measure":1,"value":2}]}"#),
+            charts + "customers_new": (200, #"{"measures":[{"display_name":"New Customers"}],"values":[{"cohort":\#(day),"measure":0,"value":25}]}"#),
+            charts + "actives": (200, #"{"measures":[{"display_name":"Actives"}],"values":[{"cohort":\#(day),"measure":0,"value":48}]}"#),
+            charts + "mrr": (200, #"{"measures":[{"display_name":"MRR"}],"values":[{"cohort":\#(day),"measure":0,"value":90.12}]}"#),
+            charts + "refunds": (500, #"{"message":"Internal error"}"#)
+        ])
+        let result = await ask("revenue", #"{"from":"2026-11-19"}"#)
+        let object = try AskToolsTests.object(result.output)
+        #expect(object["overview"] as? [String: Double] == ["mrr": 90.12, "activeSubscriptions": 48, "revenueLast28Days": 133.94])
+        #expect(object["columns"] as? [String] == ["day", "revenue", "transactions", "newCustomers", "activeSubscriptions", "mrr"], "refunds left out")
+        #expect(object["unavailable"] as? [String] == ["refunds"])
+        let rows = try #require(object["rows"] as? [[Any]])
+        #expect(rows.count == 2 && rows[0][1] is NSNull && rows[1][1] as? Double == 9.98 && rows[1][3] as? Int == 25)
+        #expect((object["sums"] as? [String: Double])?["revenue"] == 9.98)
+        #expect(result.detail?.hasPrefix("MRR") == true && result.source == .revenueCat)
+        #expect(result.query?.contains("GET https://api.revenuecat.com/v2/projects/proj1/charts/revenue?start_date=2026-11-19&end_date=2026-11-20") == true)
+        #expect(result.query?.contains("sk_test") == false, "never the key")
+        #expect(StubProtocol.seen.filter { $0.url?.host() == "api.revenuecat.com" }.count == 6, "the overview and five charts")
+
+        StubProtocol.reset([charts: (401, #"{"message":"Invalid API key"}"#)])
+        let signIn = await ask("revenue")
+        #expect(try AskToolsTests.object(signIn.output)["error"] as? String == "sign_in" && signIn.failure?.kind?.needsSignIn == true)
+    }
+
+    @Test func readsReviewsWithoutTheNetwork() async throws {
+        StubProtocol.reset([:])
+        var withStore = project
+        withStore.appStore = AppStoreLink(accountId: nil, appId: "1", appName: "Ferry", bundleId: "com.example.ferry")
+        let review = Review(storeId: "1", platform: .appStore, projectId: withStore.id, rating: 1, body: "Crashes", author: "Jane", createdAt: ISO8601.parse("2026-11-19T00:00:00Z")!)
+        let result = await provider(store: store).ask(AskToolsTests.call("reviews"), projects: [withStore], cache: RefreshCache(reviews: [withStore.id: [review]]))
+        #expect(StubProtocol.seen.isEmpty)
+        #expect(result.output.contains("Crashes") && !result.output.contains("Jane"))
+        #expect(result.source == .appStore && result.title == "近 30 天的评论")
+    }
+}

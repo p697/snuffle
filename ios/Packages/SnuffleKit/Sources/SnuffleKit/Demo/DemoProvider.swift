@@ -6,7 +6,7 @@ public actor DemoProvider: DataProvider {
     private var world: DemoWorld
     private var random = SystemRandomNumberGenerator()
     private let persist: @Sendable (DemoWorld) -> Void
-    private let latency: Duration
+    let latency: Duration
 
     /// `lateInDay`: see `DemoWorld.make`.
     public init(world: DemoWorld?, latency: Duration = .milliseconds(350), lateInDay: Bool = false, persist: @escaping @Sendable (DemoWorld) -> Void) {
