@@ -1,0 +1,213 @@
+# Ask protocol (toolset 1)
+
+问问 answers questions about the person's own products. The app asks, snuffle.ai relays to the model, and every
+data tool runs on the phone: credentials never leave it, and the server only ever sees the question, the aggregates
+the tools return and the answer. Nothing but metadata (counts, tokens, cost, timing, error codes) is stored.
+
+## Requests
+
+JSON over HTTPS. Every request carries:
+
+| Header | Value |
+| --- | --- |
+| `X-Snuffle-Install` | Install id: a random UUID the app keeps in its Keychain (survives reinstalls). |
+| `X-Snuffle-Build` | The app's build number (`CFBundleVersion`), an integer. Below `min_build` → 426 `upgrade`. |
+| `X-Snuffle-Key-Id`, `X-Snuffle-Assertion` | App Attest key id and an assertion (both base64) whose client data is the exact request body bytes. Required when the server runs with `ASK_REQUIRE_ATTEST=true`; ignored otherwise. |
+
+Bodies may carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the newest verified Pro transaction
+(`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`), or null.
+
+### App Attest
+
+1. `POST /api/v1/attest/challenge` `{}` → `{ "challenge": "<base64url>" }`, valid for 5 minutes and bound to the
+   install id (stateless: an HMAC the server can check).
+2. The app creates a key (`DCAppAttestService.generateKey`) and attests it with `clientDataHash = SHA256(challenge
+   bytes as UTF-8)`.
+3. `POST /api/v1/attest` `{ "keyId", "attestation", "challenge" }` (base64) → 204. The server verifies the
+   attestation (Apple App Attestation Root CA, nonce, App ID `<team>.ai.snuffle.app`, counter 0, key id) and stores
+   the key for the install, replacing any earlier one.
+
+Any later request answered with 403 `{ "code": "attest" }` makes the app attest again and retry once. Assertions
+must carry a counter above the stored one.
+
+## Account
+
+`POST /api/v1/ask/account` `{ "entitlement", "packs": ["<JWS>", …] }` →
+
+```json
+{
+  "plan": "free",
+  "trial": { "used": 2, "limit": 5 },
+  "allowance": { "used": 12, "limit": 50, "resetsAt": "2026-12-28T03:12:00Z" },
+  "packs": { "left": 0 },
+  "state": "ok",
+  "level": 0.76,
+  "redeemed": ["2000000123456789"]
+}
+```
+
+- `plan`: `free`, `subscription` (monthly or yearly Pro) or `lifetime`.
+- `allowance`: the subscription's questions for the current month of the subscription (months counted from the
+  transaction's purchase date, so they follow the billing day), or the lifetime purchase's one-time grant
+  (`resetsAt` null). Null on the free plan.
+- `packs`: questions bought as packs (consumable `ai.snuffle.ask.pack`) and not yet used. `packs` in the request are
+  JWS of pack transactions; each is credited once per transaction id, to the install that sends it first, and listed
+  in `redeemed` so the app can finish it.
+- `state`: `ok`, `low` (under 20% of the plan's questions left) or `out` (nothing left to ask with).
+- `level`: share of the plan's questions left, 0–1, for the bar the app shows instead of counts.
+
+Questions are taken from: the subscription allowance, then the lifetime grant, then the trial (free plan only),
+then packs.
+
+## Asking
+
+`POST /api/v1/ask` answers with `text/event-stream` once the request is admitted. Before that, errors are JSON
+`{ "code", "message" }` with an HTTP status.
+
+Start a question:
+
+```json
+{
+  "questionId": "uuid",
+  "entitlement": null,
+  "toolset": 1,
+  "question": "Clawket 7 日新增为什么跌了 38%？",
+  "history": [{ "question": "…", "answer": "…" }],
+  "context": "{…}",
+  "locale": "zh-Hans",
+  "timeZone": "Asia/Shanghai"
+}
+```
+
+Continue it after running tools:
+
+```json
+{
+  "questionId": "uuid",
+  "entitlement": null,
+  "toolset": 1,
+  "state": "<opaque>",
+  "outputs": [{ "callId": "call_abc", "output": "{…}" }]
+}
+```
+
+`state` is opaque to the app: the server encrypts the conversation so far (AES-GCM, bound to the question and
+install) and the app sends it back unchanged. There is no server-side session.
+
+### Events
+
+Each event is `event: <name>` and `data: <json>`.
+
+| Event | Data | |
+| --- | --- | --- |
+| `progress` | `{ "kind": "thinking" }` or `{ "kind": "searching", "query": "…" }` | Optional, any number. |
+| `delta` | `{ "text": "…" }` | The next piece of the answer text, as the model writes it. |
+| `tools` | `{ "calls": [{ "id", "name", "arguments": {…} }], "state": "…" }` | Run these on the phone and continue. Ends the stream. |
+| `answer` | `{ "answer", "cards", "followUps", "links" }` | The finished answer (below). |
+| `done` | `{ "account": {…} }` | The question was charged; the account as it now stands. Ends the stream. |
+| `error` | `{ "code", "message" }` | Ends the stream; the question is not charged. |
+
+Error codes (HTTP status before the stream, or an `error` event): `invalid` (400), `trial_over` and `quota` (402),
+`attest` (403), `duplicate` and `state` (409: a started question id reused, or a state that does not match),
+`upgrade` (426: toolset or build too old), `busy` (429: too many questions from this install today), `unavailable`
+(503: the day's spending ceiling, or the model is not configured), `model` (the model call failed; retrying
+continues the same question).
+
+### Charging and limits
+
+- One question costs one unit. It is reserved at start, charged when `done` is sent, and returned on `error`, when
+  the app closes the stream before `done` (it stopped the question), or when a question is not continued for 10
+  minutes.
+- 6 model calls per question (the last may not call tools), at most 8 tool calls per step, 2 web searches per
+  question.
+- Question ≤ 800 characters; history ≤ 4 turns, each answer ≤ 2,000 characters; context ≤ 40,000 characters; each
+  tool output ≤ 24,000 characters (the app truncates); state ≤ 400 KB.
+
+## Context
+
+`context` is JSON text the app builds from its last refresh, so simple questions need no tool call. It holds only
+the projects in scope (one, or all when the person asks about every project):
+
+```json
+{
+  "now": "2026-12-02T08:00:00Z",
+  "projects": [{
+    "id": "5f2c9a1e",
+    "name": "Clawket",
+    "timeZone": "Asia/Shanghai",
+    "currency": "USD",
+    "sources": ["posthog", "googlePlay"],
+    "notConnected": ["revenueCat", "appStore"],
+    "counting": { "people": "person", "active": "any event", "newUsers": "first seen", "revenue": "none", "platforms": ["ios", "android"] },
+    "refreshedAt": "2026-12-02T07:58:00Z",
+    "numbers": [{ "metric": "new_users_7d", "label": "7 日新增", "value": 58, "previous": 94, "against": "previous 7 days" }],
+    "stores": [{ "store": "googlePlay", "rating": 4.6, "ratings": 120, "toAnswer": 2 }],
+    "failing": [{ "source": "googlePlay", "signIn": true }]
+  }]
+}
+```
+
+Project ids are the first 8 hex characters of the project's UUID.
+
+## Tools
+
+Function tools the model may call; the server sends their schemas, the phone runs them. Arguments are JSON;
+outputs are JSON text. Dates are `YYYY-MM-DD` in the project's time zone (RevenueCat: UTC). Today is partial and
+says so (`"partialDay"`). A tool that cannot answer returns `{ "error": "not_available" | "sign_in" | "failed",
+"source", "detail" }` instead of throwing. Outputs never hold a person's id, name, email or any single user's row.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `events` | `project`, `days` (1–30, default 7) | The project's events in the window, most people first (≤ 60): name, people, count. |
+| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to`, `breakdown` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and "other"). |
+| `metric_window` | `project`, `metric`, `event`, `count`, `window`, `from`, `to`, `breakdown` | Distinct people (or totals) over the window and over the window of the same length just before it, in total and per breakdown value (top 15). |
+| `retention` | `project`, `weeks` (4–12, default 8) | Weekly cohorts of new people and how many came back in each later week; unfinished weeks marked. |
+| `funnel` | `project`, `steps` (2–4 event names), `from`, `to`, `windowDays` (1–30, default 7), `by` (`week` or `none`) | People reaching each step in order, per week, with conversion. |
+| `traffic_sources` | `project`, `from`, `to`, `breakdown` (`referring_domain`, `utm_source`, `country`) | Web visitors by source (≤ 15 rows); PostHog web events only. |
+| `revenue` | `project`, `from`, `to` | RevenueCat: the overview (MRR, active subscriptions, trials, 28-day revenue, USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR and refunds where the API has them. |
+| `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | Ratings per store, and the reviews the phone holds: store, stars, date, version (Google Play), territory, title, text (≤ 600 characters), whether answered. Never the author. |
+
+`metric` is one of `active_users`, `new_users`, `pageviews`, `event` (needs `event`; `count` is `people` or
+`times`, default `people`), `revenue` and `orders` (a PostHog event that carries revenue). `window` is one of
+`today`, `yesterday`, `last_7_days`, `last_14_days`, `last_28_days`, `last_30_days`, `this_month`, `last_month` or
+`custom` (with `from` and `to`). `breakdown` is `none`, `platform`, `app_version`, `country` or, for revenue and
+orders in `metric_window`, `product`. Every metric counts the way the project's card does (its people unit,
+activity event and surfaces).
+
+The server also gives the model a hosted web search (at most 2 per question) for outside facts: benchmarks,
+competitors, platform news.
+
+## Answer
+
+The model's final message is JSON with this shape; the server streams `answer` as `delta` events while it is
+written, then sends the whole object as the `answer` event.
+
+```json
+{
+  "answer": "主要是 Android 少了。\n\nAndroid 7 日新增 12[1]，上 7 天 41；iOS 基本持平，46[2] 对 53。",
+  "cards": [{
+    "label": "Android 7 日新增",
+    "value": 12,
+    "format": "count",
+    "currency": null,
+    "previous": 41,
+    "previousLabel": "上 7 天",
+    "note": null,
+    "source": "posthog",
+    "callId": "call_abc"
+  }],
+  "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
+  "links": [{ "title": "…", "url": "https://…" }]
+}
+```
+
+- `answer`: plain text in the language of the question, conclusion first, short paragraphs or `- ` bullets, no
+  headings or tables. `[n]` right after a number refers to `cards[n-1]`.
+- `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number`; `source` is `posthog`,
+  `revenuecat`, `app_store`, `google_play`, `web` or `context`; `callId` is the tool call the number came from
+  (null for `context` and `web`).
+- `followUps`: up to 3 short questions the person might ask next, in their language.
+- `links`: the pages a web search answer relied on (from the search's citations), else empty.
+
+The app shows a card only when its `value` appears in the output of `callId` (or in the context), and drops its
+`[n]` marker otherwise.
