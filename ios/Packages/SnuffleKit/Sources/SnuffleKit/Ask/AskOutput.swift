@@ -1,0 +1,448 @@
+import Foundation
+
+/// Turns what a tool read (live or demo) into the JSON the model reads and the short line the person sees. Numbers
+/// the model may quote are written exactly once, already rounded; people over several days are never added up.
+enum AskOutput {
+    // MARK: What was counted
+
+    /// What a metric counts in this project, for the model: the unit, the events, the surfaces and conditions, the
+    /// days' time zone.
+    static func definition(_ measure: AskMeasure, project: Project, platform: String?) -> String {
+        let settings = project.metrics
+        let unit = settings.unit == .install ? "installations (distinct_id)" : "people (person_id)"
+        let surfaces = surfaceText(settings) + conditionText(settings)
+        var text: String
+        switch measure.metric {
+        case .activeUsers:
+            let activity = settings.activityEvent.map { "sent \(quoted($0))" } ?? "sent any event"
+            text = "distinct \(unit) who \(activity) \(surfaces)"
+        case .newUsers:
+            switch settings.newUsers {
+            case .event(let name):
+                text = "distinct people (person_id) who sent \(quoted(name)), from any surface"
+            case .firstSeen:
+                let lookback = settings.since.map { "counted from \(AskDay($0, in: zone(project)))" }
+                    ?? "nothing counted in the \(PostHogQueries.firstSeenLookbackDays) days before"
+                let activity = settings.activityEvent.map { "sending \(quoted($0))" } ?? "sending any event"
+                text = "\(unit) seen for the first time (\(lookback)), \(activity) \(surfaces)"
+            }
+        case .pageviews:
+            text = "$pageview and $screen events \(surfaces)"
+        case .event:
+            let name = quoted(measure.event ?? "")
+            text = measure.people ? "distinct people (person_id) who sent \(name), from any surface" : "times \(name) was sent, from any surface"
+        case .revenue, .orders:
+            guard case .posthogEvent(let event, let property) = settings.revenue else { return "" }
+            text = measure.metric == .revenue
+                ? "sum of the \(quoted(property)) property of \(quoted(event)) events, in the amounts the events carry"
+                : "number of \(quoted(event)) events"
+        }
+        if let platform { text += "; only events whose platform is \(quoted(platform))" }
+        return text + "; days in \(zone(project).identifier)"
+    }
+
+    static func surfaceText(_ settings: MetricSettings) -> String {
+        guard let surfaces = settings.surfaces else { return "on every surface but website visitors" }
+        let counted = surfaces.counted.map(\.id)
+        let left = surfaces.filter { !$0.counted }.map(\.id)
+        if left.isEmpty { return "on every surface" }
+        if counted.isEmpty { return "on no surface (all are left out)" }
+        return "on the counted surfaces \(counted.joined(separator: ", ")) (left out: \(left.joined(separator: ", ")))"
+    }
+
+    static func conditionText(_ settings: MetricSettings) -> String {
+        settings.conditions.isEmpty ? "" : ", where " + settings.conditions.joined(separator: " and ")
+    }
+
+    static func quoted(_ text: String) -> String { "'\(text)'" }
+
+    static func zone(_ project: Project) -> TimeZone {
+        project.posthog.flatMap { TimeZone(identifier: $0.timeZone) } ?? .current
+    }
+
+    /// A platform as the card names it: a surface's title, or the value of the project's own platform property.
+    static func platformName(_ value: String, in project: Project) -> String {
+        if let surface = project.metrics.surfaces?[id: value] { return surface.title }
+        if project.metrics.platformProperty != nil { return value }
+        switch value {
+        case "ios": return "iOS"
+        case "android": return "Android"
+        case "web": return String(localized: "网页", bundle: .module)
+        case "other": return String(localized: "其他来源", bundle: .module)
+        default: return value
+        }
+    }
+
+    /// The names the card gives the platforms in `values` where they differ from the value, so the model can call
+    /// them that.
+    static func platformLabels(_ values: [String], project: Project) -> AskJSON? {
+        let fields = values.compactMap { value -> AskJSON.Field? in
+            let name = platformName(value, in: project)
+            return name == value ? nil : AskJSON.Field(key: value, value: .string(name))
+        }
+        return fields.isEmpty ? nil : .object(fields)
+    }
+
+    static func value(_ number: Double, _ measure: AskMeasure) -> AskJSON {
+        measure.metric == .revenue ? .amount(number) : .number(number, digits: 0)
+    }
+
+    /// A number for the person's line: money as the card shows it, counts whole.
+    static func shown(_ number: Double, _ measure: AskMeasure) -> String {
+        measure.metric == .revenue ? Format.money(number) : Format.number(Int(number.rounded()))
+    }
+
+    static func header(_ project: Project, _ measure: AskMeasure, platform: String?) -> [AskJSON.Field] {
+        var fields = [
+            AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
+            AskJSON.Field(key: "metric", value: .string(measure.metric.rawValue))
+        ]
+        if let event = measure.event {
+            fields.append(AskJSON.Field(key: "event", value: .string(event)))
+            fields.append(AskJSON.Field(key: "count", value: .string(measure.people ? "people" : "times")))
+        }
+        fields.append(AskJSON.Field(key: "definition", value: .string(definition(measure, project: project, platform: platform))))
+        if let platform { fields.append(AskJSON.Field(key: "platform", value: .string(platform))) }
+        return fields
+    }
+
+    static func spanFields(_ span: AskSpan) -> [AskJSON.Field] {
+        var fields = [AskJSON.Field(key: "from", value: .string(span.first.description)), AskJSON.Field(key: "to", value: .string(span.last.description))]
+        if let partial = span.partialDay { fields.append(AskJSON.Field(key: "partialDay", value: .string(partial.description))) }
+        return fields
+    }
+
+    // MARK: metric_daily
+
+    /// Each day's count, and per breakdown value when split: `total` holds each day's count over every value
+    /// (people counted once), `values` each value's.
+    struct Daily: Sendable {
+        var total: [AskDay: Double] = [:]
+        var values: [String: [AskDay: Double]] = [:]
+    }
+
+    static func daily(_ read: Daily, measure: AskMeasure, project: Project, span: AskSpan, breakdown: AskBreakdown, platform: String?, query: String?) -> AskOutcome {
+        let zone = zone(project)
+        let days = span.dayList(in: zone)
+        // Values by their sum over the span, the rest last.
+        let names = read.values.keys.filter { $0 != AskQueries.other }
+            .sorted { (read.values[$0]!.values.reduce(0, +), $1) > (read.values[$1]!.values.reduce(0, +), $0) }
+            + (read.values[AskQueries.other] == nil ? [] : [AskQueries.other])
+        var fields = header(project, measure, platform: platform)
+        fields.append(AskJSON.Field(key: "timeZone", value: .string(zone.identifier)))
+        fields += spanFields(span)
+        let rows: [AskJSON]
+        if breakdown == .none {
+            fields.append(AskJSON.Field(key: "columns", value: ["day", .string(measure.metric.rawValue)]))
+            rows = days.map { day in [.string(day.description), value(read.total[day] ?? 0, measure)] }
+        } else {
+            fields.append(AskJSON.Field(key: "breakdown", value: .string(breakdown.rawValue)))
+            if breakdown == .platform, let labels = platformLabels(names, project: project) {
+                fields.append(AskJSON.Field(key: "labels", value: labels))
+            }
+            fields.append(AskJSON.Field(key: "columns", value: .array((["day", "total"] + names).map { .string($0) })))
+            rows = days.map { day in
+                .array([.string(day.description), value(read.total[day] ?? 0, measure)] + names.map { value(read.values[$0]?[day] ?? 0, measure) })
+            }
+        }
+        fields.append(AskJSON.Field(key: "rows", value: .array(rows)))
+        if breakdown != .none, !measure.isAdditive {
+            fields.append(AskJSON.Field(key: "note", value: "A day's total counts each person once; the values can add up to more."))
+        }
+        // Whole days only: today is not over.
+        let whole = days.filter { $0 != span.partialDay }.map { (day: $0, value: read.total[$0] ?? 0) }
+        var summary: [AskJSON.Field] = []
+        if measure.isAdditive {
+            summary.append(AskJSON.Field(key: "sum", value: value(days.reduce(0) { $0 + (read.total[$1] ?? 0) }, measure)))
+        }
+        if let high = whole.max(by: { $0.value < $1.value }), let low = whole.min(by: { $0.value < $1.value }) {
+            let average = whole.reduce(0) { $0 + $1.value } / Double(whole.count)
+            summary += [
+                AskJSON.Field(key: "averageWholeDay", value: measure.metric == .revenue ? .amount(average) : .number(average, digits: 1)),
+                AskJSON.Field(key: "highest", value: [.string(high.day.description), value(high.value, measure)]),
+                AskJSON.Field(key: "lowest", value: [.string(low.day.description), value(low.value, measure)])
+            ]
+        }
+        if !summary.isEmpty { fields.append(AskJSON.Field(key: "summary", value: .object(summary))) }
+
+        let detail: String
+        if breakdown == .none || names.isEmpty {
+            if measure.isAdditive {
+                detail = String(localized: "共 \(shown(days.reduce(0) { $0 + (read.total[$1] ?? 0) }, measure))", bundle: .module)
+            } else {
+                let average = whole.isEmpty ? (read.total[days.last!] ?? 0) : whole.reduce(0) { $0 + $1.value } / Double(whole.count)
+                detail = String(localized: "日均 \(shown(average, measure))", bundle: .module)
+            }
+        } else {
+            detail = names.filter { $0 != AskQueries.other }.prefix(3).map { name in
+                let label = breakdown == .platform ? platformName(name, in: project) : name
+                let sum = read.values[name]!.values.reduce(0, +)
+                return "\(label) \(shown(measure.isAdditive ? sum : sum / Double(days.count), measure))"
+            }.joined(separator: " · ")
+        }
+        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query)
+    }
+
+    // MARK: metric_window
+
+    struct Window: Sendable {
+        var current: Double
+        var previous: Double
+        /// Breakdown values, most in the current window first.
+        var rows: [(value: String, current: Double, previous: Double)] = []
+        /// More values than `rows` holds.
+        var more = false
+    }
+
+    static func window(_ read: Window, measure: AskMeasure, project: Project, window: AskWindow, pair: AskWindowPair, breakdown: AskBreakdown, platform: String?, now: Date, query: String?) -> AskOutcome {
+        let zone = zone(project)
+        func describe(_ span: AskSpan, until: Date?) -> AskJSON {
+            var fields = [
+                AskJSON.Field(key: "from", value: .string(span.first.description)),
+                AskJSON.Field(key: "to", value: .string(span.last.description)),
+                AskJSON.Field(key: "days", value: .int(span.days))
+            ]
+            if let until { fields.append(AskJSON.Field(key: "until", value: .string(time(until, in: zone)))) }
+            if let partial = span.partialDay, until == nil { fields.append(AskJSON.Field(key: "partialDay", value: .string(partial.description))) }
+            return .object(fields)
+        }
+        var fields = header(project, measure, platform: platform)
+        fields.append(AskJSON.Field(key: "window", value: .string(window.rawValue)))
+        fields.append(AskJSON.Field(key: "current", value: describe(pair.current, until: pair.sameTime ? pair.current.end : nil)))
+        fields.append(AskJSON.Field(key: "previous", value: describe(pair.previous, until: pair.sameTime ? pair.previous.end : nil)))
+        fields.append(AskJSON.Field(key: "total", value: .obj([
+            "current": value(read.current, measure), "previous": value(read.previous, measure),
+            "changePercent": AskJSON.change(read.current, from: read.previous)
+        ])))
+        if breakdown != .none {
+            fields.append(AskJSON.Field(key: "breakdown", value: .string(breakdown.rawValue)))
+            if breakdown == .platform, let labels = platformLabels(read.rows.map(\.value), project: project) {
+                fields.append(AskJSON.Field(key: "labels", value: labels))
+            }
+            fields.append(AskJSON.Field(key: "columns", value: [.string(breakdown.rawValue), "current", "previous", "changePercent"]))
+            fields.append(AskJSON.Field(key: "rows", value: .array(read.rows.map { row in
+                [.string(row.value), value(row.current, measure), value(row.previous, measure), AskJSON.change(row.current, from: row.previous) ?? .null]
+            })))
+            if read.more { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
+            if !measure.isAdditive {
+                fields.append(AskJSON.Field(key: "note", value: "The total counts each person once; the values can add up to more."))
+            }
+        }
+        let detail: String
+        if breakdown == .none {
+            let current = shown(read.current, measure), previous = shown(read.previous, measure)
+            switch window {
+            case .today: detail = String(localized: "\(current)，昨天此时 \(previous)", bundle: .module)
+            case .yesterday: detail = String(localized: "\(current)，前一天 \(previous)", bundle: .module)
+            case .thisMonth: detail = String(localized: "\(current)，上月同期 \(previous)", bundle: .module)
+            case .lastMonth: detail = String(localized: "\(current)，前一个月 \(previous)", bundle: .module)
+            default: detail = String(localized: "\(current)，上 \(pair.previous.days) 天 \(previous)", bundle: .module)
+            }
+        } else {
+            detail = read.rows.prefix(3).map { row in
+                let label = breakdown == .platform ? platformName(row.value, in: project) : row.value
+                return "\(label) \(shown(row.current, measure))"
+            }.joined(separator: " · ")
+        }
+        return AskOutcome(json: .object(fields), detail: detail.isEmpty ? nil : detail, source: .posthog, query: query)
+    }
+
+    /// "16:05" in the project's zone: up to when today (and yesterday) were read.
+    static func time(_ date: Date, in zone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
+    // MARK: events
+
+    static func events(_ rows: [(name: String, people: Int, times: Int)], project: Project, span: AskSpan, query: String?) -> AskOutcome {
+        var fields = [
+            AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
+            AskJSON.Field(key: "definition", value: .string("every event the project received, from any surface; people are distinct person_id; most people first; PostHog's bookkeeping events left out; days in \(zone(project).identifier)"))
+        ]
+        fields += spanFields(span)
+        fields.append(AskJSON.Field(key: "columns", value: ["event", "people", "times"]))
+        fields.append(AskJSON.Field(key: "rows", value: .array(rows.map { [.string($0.name), .int($0.people), .int($0.times)] })))
+        if rows.count >= AskQueries.eventsLimit { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
+        return AskOutcome(json: .object(fields), detail: String(localized: "\(rows.count) 个事件", bundle: .module), source: .posthog, query: query)
+    }
+
+    // MARK: retention
+
+    /// Each cohort's size and how many came back each later week (index 1 on), by cohort week start.
+    struct Retention: Sendable {
+        var cohorts: [AskDay: [Int: Int]] = [:]
+    }
+
+    static func retention(_ read: Retention, project: Project, weeks: [AskDay], mondays: Bool, query: String?) -> AskOutcome {
+        let settings = project.metrics
+        let cohort = switch settings.newUsers {
+        case .event(let name): "people (person_id) who first sent \(quoted(name)) that week"
+        case .firstSeen: "\(settings.unit == .install ? "installations (distinct_id)" : "people (person_id)") first seen that week (nothing counted in the \(PostHogQueries.firstSeenLookbackDays) days before)"
+        }
+        let activity = settings.activityEvent.map { "sending \(quoted($0))" } ?? "any event"
+        let definition = "cohorts: \(cohort); returning: active in a later week (\(activity) \(surfaceText(settings))\(conditionText(settings))); weeks start on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)"
+        let current = weeks.count - 1
+        var rows: [AskJSON] = []
+        var returned = Array(repeating: 0.0, count: weeks.count), base = Array(repeating: 0.0, count: weeks.count)
+        for (index, week) in weeks.enumerated() {
+            let cells = read.cohorts[week] ?? [:]
+            let size = cells[0] ?? 0
+            var row: [AskJSON] = [.string(week.description), .int(size)]
+            for later in 1..<weeks.count {
+                guard index + later <= current else {
+                    row.append(.null)
+                    continue
+                }
+                let count = cells[later] ?? 0
+                row.append(.int(count))
+                // Only weeks that are over count towards the average.
+                if index + later < current {
+                    returned[later] += Double(count)
+                    base[later] += Double(size)
+                }
+            }
+            rows.append(.array(row))
+        }
+        let averages = (1..<weeks.count).compactMap { later -> AskJSON.Field? in
+            base[later] > 0 ? AskJSON.Field(key: "week\(later)", value: .percent(returned[later] / base[later])) : nil
+        }
+        let fields: [AskJSON.Field] = [
+            AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
+            AskJSON.Field(key: "definition", value: .string(definition)),
+            AskJSON.Field(key: "currentWeek", value: .string(weeks[current].description)),
+            AskJSON.Field(key: "columns", value: .array((["cohort", "new"] + (1..<weeks.count).map { "week\($0)" }).map { .string($0) })),
+            AskJSON.Field(key: "rows", value: .array(rows)),
+            AskJSON.Field(key: "averagePercent", value: .object(averages)),
+            AskJSON.Field(key: "note", value: "Cells in the current week are partial and left out of averagePercent; null means that week has not come yet.")
+        ]
+        let detail = averages.first.flatMap { field -> String? in
+            guard case .number(let percent, _) = field.value else { return nil }
+            return String(localized: "次周留存 \(Format.percent(percent / 100))", bundle: .module)
+        }
+        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query)
+    }
+
+    // MARK: funnel
+
+    static func funnel(_ weeks: [(week: AskDay, steps: [Int])], steps: [String], project: Project, span: AskSpan, windowDays: Int, byWeek: Bool, mondays: Bool, now: Date, query: String?) -> AskOutcome {
+        let totals = (0..<steps.count).map { index in weeks.reduce(0) { $0 + ($1.steps.indices.contains(index) ? $1.steps[index] : 0) } }
+        func conversion(_ counts: [Int]) -> AskJSON {
+            guard let first = counts.first, first > 0, let last = counts.last else { return .null }
+            return .percent(Double(last) / Double(first))
+        }
+        var fields: [AskJSON.Field] = [
+            AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
+            AskJSON.Field(key: "definition", value: .string("people (person_id) who did the first step in the range, and how many then did each later step in order within \(windowDays) days of it (other events may come in between), from any surface; weeks are the week of the first step, starting on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)")),
+            AskJSON.Field(key: "steps", value: .array(steps.map { .string($0) })),
+            AskJSON.Field(key: "windowDays", value: .int(windowDays))
+        ]
+        fields += spanFields(span)
+        let stepPercent: [AskJSON] = totals.indices.map { index in
+            index == 0 ? 100 : totals[index - 1] > 0 ? .percent(Double(totals[index]) / Double(totals[index - 1])) : .null
+        }
+        fields.append(AskJSON.Field(key: "total", value: .obj([
+            "people": .array(totals.map { .int($0) }),
+            "conversionPercent": conversion(totals),
+            "stepPercent": .array(stepPercent)
+        ])))
+        if byWeek {
+            fields.append(AskJSON.Field(key: "columns", value: .array((["week"] + steps.indices.map { "step\($0 + 1)" } + ["conversionPercent"]).map { .string($0) })))
+            fields.append(AskJSON.Field(key: "rows", value: .array(weeks.map { row in
+                .array([.string(row.week.description)] + row.steps.map { .int($0) } + [conversion(row.steps)])
+            })))
+        }
+        if span.end.addingTimeInterval(-Double(windowDays) * 86_400) < now {
+            fields.append(AskJSON.Field(key: "note", value: .string("People who started in the last \(windowDays) days may still go on.")))
+        }
+        let detail = totals.first.flatMap { $0 > 0 ? String(localized: "转化 \(Format.percent(Double(totals.last ?? 0) / Double($0)))", bundle: .module) : nil }
+        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query)
+    }
+
+    // MARK: traffic_sources
+
+    struct Traffic: Sendable {
+        var visitors = 0
+        var sessions = 0
+        var rows: [(source: String, visitors: Int, sessions: Int)] = []
+        var more = false
+    }
+
+    static func traffic(_ read: Traffic, project: Project, span: AskSpan, breakdown: AskTrafficBreakdown, query: String?) -> AskOutcome {
+        let by = switch breakdown {
+        case .referringDomain: "the referring domain ($referring_domain; $direct is none)"
+        case .utmSource: "utm_source"
+        case .country: "country ($geoip_country_code)"
+        }
+        var fields: [AskJSON.Field] = [
+            AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
+            AskJSON.Field(key: "definition", value: .string("web sessions (posthog-js page views, test hosts and extensions left out) by \(by) of their first page view; visitors are distinct people (person_id); days in \(zone(project).identifier)"))
+        ]
+        fields += spanFields(span)
+        fields.append(AskJSON.Field(key: "total", value: .obj(["visitors": .int(read.visitors), "sessions": .int(read.sessions)])))
+        fields.append(AskJSON.Field(key: "columns", value: [.string(breakdown.rawValue), "visitors", "sessions"]))
+        fields.append(AskJSON.Field(key: "rows", value: .array(read.rows.map { [.string($0.source), .int($0.visitors), .int($0.sessions)] })))
+        if read.more { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
+        let detail = read.rows.prefix(3).map { "\($0.source) \(Format.number($0.visitors))" }.joined(separator: " · ")
+        return AskOutcome(json: .object(fields), detail: detail.isEmpty ? nil : detail, source: .posthog, query: query)
+    }
+
+    // MARK: revenue
+
+    /// RevenueCat's overview by metric id, and each UTC day's chart measures.
+    struct Revenue: Sendable {
+        var overview: [String: Double] = [:]
+        var days: [String: [String: Double]] = [:]
+        /// Charts that could not be read; their columns are left out.
+        var missing: [String] = []
+    }
+
+    /// The overview metrics shown, by RevenueCat id and the key the model reads.
+    static let overviewKeys: [(id: String, key: String, money: Bool)] = [
+        ("mrr", "mrr", true), ("active_subscriptions", "activeSubscriptions", false), ("active_trials", "activeTrials", false),
+        ("revenue", "revenueLast28Days", true), ("new_customers", "newCustomersLast28Days", false), ("active_users", "activeUsersLast28Days", false)
+    ]
+
+    /// The daily columns: key, the chart measure it comes from, money, and whether days add up.
+    static let revenueColumns: [(key: String, measure: String, chart: RevenueCatClient.ChartName, money: Bool, additive: Bool)] = [
+        ("revenue", "revenue", .revenue, true, true),
+        ("transactions", "transactions", .revenue, false, true),
+        ("newCustomers", "new customers", .customersNew, false, true),
+        ("activeSubscriptions", "actives", .actives, false, false),
+        ("mrr", "mrr", .mrr, true, false),
+        ("refunds", "refunded transactions", .refunds, false, true),
+        ("refundedRevenue", "refunded revenue", .refunds, true, true)
+    ]
+
+    static func revenue(_ read: Revenue, project: Project, span: AskSpan, query: String?) -> AskOutcome {
+        let utc = TimeZone(identifier: "UTC")!
+        let days = span.dayList(in: utc)
+        let columns = revenueColumns.filter { !read.missing.contains($0.chart.rawValue) }
+        var fields: [AskJSON.Field] = [
+            AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
+            AskJSON.Field(key: "definition", value: .string("RevenueCat in USD: gross revenue and transactions, new customers, active paid subscriptions, MRR and refunds per UTC date; overview: MRR, active subscriptions and trials now, revenue, new customers and active users over the last 28 days"))
+        ]
+        let overview = overviewKeys.compactMap { item -> AskJSON.Field? in
+            read.overview[item.id].map { AskJSON.Field(key: item.key, value: item.money ? .amount($0) : .number($0, digits: 0)) }
+        }
+        if !overview.isEmpty { fields.append(AskJSON.Field(key: "overview", value: .object(overview))) }
+        fields += spanFields(span)
+        fields.append(AskJSON.Field(key: "columns", value: .array((["day"] + columns.map(\.key)).map { .string($0) })))
+        fields.append(AskJSON.Field(key: "rows", value: .array(days.map { day in
+            let measures = read.days[day.description] ?? [:]
+            return .array([.string(day.description)] + columns.map { column in
+                measures[column.measure].map { column.money ? .amount($0) : .number($0, digits: 0) } ?? .null
+            })
+        })))
+        let sums = columns.filter(\.additive).map { column -> AskJSON.Field in
+            let total = days.reduce(0) { $0 + (read.days[$1.description]?[column.measure] ?? 0) }
+            return AskJSON.Field(key: column.key, value: column.money ? .amount(total) : .number(total, digits: 0))
+        }
+        fields.append(AskJSON.Field(key: "sums", value: .object(sums)))
+        if !read.missing.isEmpty { fields.append(AskJSON.Field(key: "unavailable", value: .array(read.missing.map { .string($0) }))) }
+        let detail = read.overview["mrr"].map { String(localized: "MRR \(Format.money($0))", bundle: .module) }
+        return AskOutcome(json: .object(fields), detail: detail, source: .revenueCat, query: query)
+    }
+}

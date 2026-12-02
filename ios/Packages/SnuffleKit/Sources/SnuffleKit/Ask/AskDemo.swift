@@ -1,0 +1,368 @@
+import Foundation
+
+extension DemoProvider {
+    /// 问问's tools in demo mode: the same steps, JSON and queries as live, answered from the demo world, the same
+    /// every time for the same world.
+    public func ask(_ call: AskToolCall, projects: [Project], cache: RefreshCache) async -> AskToolResult {
+        try? await Task.sleep(for: latency)
+        let demo = AskDemo(world: current)
+        return await AskRun.result(call, projects: projects) { request, project in
+            demo.run(request, project: project, cache: cache)
+        }
+    }
+}
+
+/// The demo world read the way the live tools read PostHog, RevenueCat and the stores. Days come from the demo's
+/// made-up history (`DemoWorld.board`), split by the demo's platform, version, country and product shares.
+struct AskDemo: Sendable {
+    var world: DemoWorld
+    var now: Date { world.simulatedNow }
+
+    func run(_ request: AskRequest, project: Project, cache: RefreshCache) -> AskOutcome {
+        do {
+            switch request.kind {
+            case .reviews(let store, let stars, let days, let limit):
+                return AskReviews.run(project: project, store: store, stars: stars, days: days, limit: limit, cache: held(project, cache: cache), now: now)
+            case .revenue(let range):
+                return try revenue(range, project: project)
+            case .events(let days):
+                return try events(days, project: project)
+            case .daily(let measure, let range, let breakdown, let platform):
+                return try daily(measure, range: range, breakdown: breakdown, platform: platform, project: project)
+            case .window(let measure, let window, let range, let breakdown, let platform):
+                return try self.window(measure, window: window, range: range, breakdown: breakdown, platform: platform, project: project)
+            case .retention(let weeks):
+                return retention(weeks, project: project)
+            case .funnel(let steps, let range, let windowDays, let byWeek):
+                return try funnel(steps, range: range, windowDays: windowDays, byWeek: byWeek, project: project)
+            case .traffic(let range, let breakdown):
+                return try traffic(range, breakdown: breakdown, project: project)
+            }
+        } catch {
+            return AskRun.invalid(error)
+        }
+    }
+
+    private func clock(_ project: Project) -> ProjectClock {
+        ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone)
+    }
+
+    private var mondays: Bool { Calendar.current.firstWeekday == 2 }
+
+    private func pace(_ project: Project) -> DemoWorld.Pace? {
+        world.books.first { $0.projectId == project.id }?.pace
+    }
+
+    /// How much of the demo's today has passed.
+    private func fraction(_ clock: ProjectClock) -> Double {
+        min(1, max(0.08, now.timeIntervalSince(clock.todayStart) / 86_400))
+    }
+
+    // MARK: Shares
+
+    /// App versions per platform (web and extensions carry none).
+    static let versions: [UUID: [String: [(String, Double)]]] = [
+        DemoWorld.lumenId: ["ios": [("3.2.0", 0.58), ("3.1.4", 0.27), ("3.1.0", 0.15)], "android": [("3.4.1", 0.49), ("3.4.0", 0.33), ("3.3.2", 0.18)]],
+        DemoWorld.ferryId: ["ios": [("2.4.1", 0.71), ("2.4.0", 0.29)], "android": [("2.4.1", 0.64), ("2.3.9", 0.36)]],
+        DemoWorld.atlasId: ["android": [("2.0.3", 0.52), ("2.0.2", 0.3), ("1.9.8", 0.18)], "ios": [("2.0.1", 0.77), ("1.9.8", 0.23)]]
+    ]
+
+    static let countries: [UUID: [(String, Double)]] = [
+        DemoWorld.lumenId: [
+            ("US", 0.27), ("CN", 0.14), ("JP", 0.1), ("DE", 0.07), ("GB", 0.06), ("IN", 0.06), ("BR", 0.05), ("FR", 0.04), ("KR", 0.04),
+            ("CA", 0.03), ("ES", 0.03), ("IT", 0.02), ("NL", 0.02), ("AU", 0.02), ("SG", 0.02), ("TW", 0.01), ("MX", 0.01), ("SE", 0.01)
+        ],
+        DemoWorld.ferryId: [("JP", 0.38), ("US", 0.24), ("TW", 0.1), ("HK", 0.08), ("KR", 0.07), ("CA", 0.05), ("GB", 0.04), ("SG", 0.04)],
+        DemoWorld.atlasId: [("US", 0.31), ("GB", 0.16), ("DE", 0.11), ("IN", 0.1), ("BR", 0.08), ("FR", 0.06), ("ID", 0.05), ("PL", 0.04), ("TR", 0.03), (AskQueries.missing, 0.06)]
+    ]
+
+    /// Lumen's plans as its orders pick them: by orders, and by revenue.
+    static let products: [(name: String, orders: Double, revenue: Double)] = [
+        (PostHogQueries.planName("Max", yearly: false), 0.2, 300.0 / 572),
+        (PostHogQueries.planName("Pro", yearly: true), 0.2, 192.0 / 572),
+        (PostHogQueries.planName("Pro", yearly: false), 0.4, 40.0 / 572),
+        (PostHogQueries.planName("Plus", yearly: false), 0.2, 40.0 / 572)
+    ]
+
+    static let visitorsPerDay: [UUID: Double] = [DemoWorld.lumenId: 19_000, DemoWorld.ferryId: 96, DemoWorld.atlasId: 460]
+
+    static let referrers: [UUID: [(String, Double)]] = [
+        DemoWorld.lumenId: [
+            ("$direct", 0.41), ("www.google.com", 0.29), ("t.co", 0.06), ("news.ycombinator.com", 0.05), ("www.reddit.com", 0.04),
+            ("github.com", 0.03), ("chatgpt.com", 0.03), ("duckduckgo.com", 0.02), ("www.bing.com", 0.02), ("www.producthunt.com", 0.02),
+            ("www.youtube.com", 0.01), ("medium.com", 0.01), ("www.linkedin.com", 0.005), ("search.brave.com", 0.003), ("l.facebook.com", 0.002), ("substack.com", 0.002)
+        ],
+        DemoWorld.ferryId: [("$direct", 0.5), ("www.google.com", 0.2), ("apps.apple.com", 0.15), ("t.co", 0.1), ("www.reddit.com", 0.05)],
+        DemoWorld.atlasId: [("$direct", 0.45), ("www.google.com", 0.3), ("play.google.com", 0.15), ("www.reddit.com", 0.06), ("www.bing.com", 0.04)]
+    ]
+
+    static let campaigns: [UUID: [(String, Double)]] = [
+        DemoWorld.lumenId: [(AskQueries.missing, 0.78), ("newsletter", 0.08), ("twitter", 0.06), ("producthunt", 0.05), ("google_ads", 0.03)],
+        DemoWorld.ferryId: [(AskQueries.missing, 0.9), ("appstore", 0.1)],
+        DemoWorld.atlasId: [(AskQueries.missing, 0.85), ("reddit", 0.1), ("newsletter", 0.05)]
+    ]
+
+    // MARK: PostHog tools
+
+    private func events(_ days: Int, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+        guard project.posthog != nil else { return AskRun.noPostHog() }
+        let clock = clock(project)
+        let span = try AskSpan.resolve(AskRange(), defaultDays: days, now: now, zone: clock.timeZone)
+        let elapsed = Double(days - 1) + fraction(clock)
+        let rows = (DemoWorld.events[project.id] ?? []).map { event -> (name: String, people: Int, times: Int) in
+            let times = Int(event.perDay * elapsed)
+            let people = event.peopleShare >= 1 ? times : Int(event.perDay * event.peopleShare * Self.distinct(elapsed))
+            return (event.name, people, times)
+        }.sorted { ($0.people, $1.name) > ($1.people, $0.name) }
+        return AskOutput.events(rows, project: project, span: span, query: AskQueries.events(days: days, clock: clock))
+    }
+
+    private func daily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+        if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
+        let clock = clock(project)
+        let span = try AskSpan.resolve(range, defaultDays: 14, now: now, zone: clock.timeZone)
+        let days = span.dayList(in: clock.timeZone)
+        let board = board(project, reaching: span.first, zone: clock.timeZone)
+        var read = AskOutput.Daily()
+        var values: [String: [AskDay: Double]] = [:]
+        for day in days {
+            let parts = parts(measure, day: board[day], project: project, platform: platform)
+            read.total[day] = parts.values.reduce(0, +)
+            for (name, value) in split(parts, breakdown, measure: measure, project: project) { values[name, default: [:]][day] = value }
+        }
+        // The biggest values over the span, the rest added up, like the query.
+        let ranked = values.keys.sorted { (values[$0]!.values.reduce(0, +), $1) > (values[$1]!.values.reduce(0, +), $0) }
+        for name in ranked.prefix(AskQueries.dailyTop) { read.values[name] = values[name] }
+        for name in ranked.dropFirst(AskQueries.dailyTop) {
+            read.values[AskQueries.other, default: [:]].merge(values[name]!, uniquingKeysWith: +)
+        }
+        let scan = AskQueries.scan(measure, settings: project.metrics)
+        let query = scan.map { AskQueries.daily($0, settings: project.metrics, span: span, breakdown: breakdown, platform: platform, clock: clock) }
+        return AskOutput.daily(read, measure: measure, project: project, span: span, breakdown: breakdown, platform: platform, query: query)
+    }
+
+    private func window(_ measure: AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+        if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
+        let clock = clock(project)
+        let zone = clock.timeZone
+        let pair = try AskWindowPair.resolve(window, range: range, clock: clock)
+        let board = board(project, reaching: pair.previous.first, zone: zone)
+        /// A span's count and its values: days added up, or people over several days counted once (fewer than the
+        /// days' sum). Yesterday, set against today so far, only up to the same time.
+        func count(_ span: AskSpan, upTo share: Double = 1) -> (total: Double, values: [String: Double]) {
+            var total: [Double] = [], values: [String: [Double]] = [:]
+            for day in span.dayList(in: zone) {
+                let parts = parts(measure, day: board[day], project: project, platform: platform).mapValues { $0 * share }
+                total.append(parts.values.reduce(0, +))
+                for (name, value) in split(parts, breakdown, measure: measure, project: project) { values[name, default: []].append(value) }
+            }
+            func combine(_ days: [Double]) -> Double {
+                measure.isAdditive || days.count <= 1 ? days.reduce(0, +) : (days.reduce(0, +) / Double(days.count) * Self.distinct(Double(days.count))).rounded()
+            }
+            return (combine(total), values.mapValues(combine))
+        }
+        let current = count(pair.current)
+        let previous = count(pair.previous, upTo: pair.sameTime ? fraction(clock) : 1)
+        var read = AskOutput.Window(current: current.total, previous: previous.total)
+        if breakdown == .none, platform == nil, let card = card(measure, window: window, project: project) {
+            (read.current, read.previous) = card
+        }
+        let ranked = current.values.keys.sorted { (current.values[$0]!, $1) > (current.values[$1]!, $0) }
+        read.rows = ranked.prefix(AskQueries.windowTop).map { ($0, current.values[$0]!, previous.values[$0] ?? 0) }
+        read.more = ranked.count > AskQueries.windowTop
+        let scan = AskQueries.scan(measure, settings: project.metrics)
+        let query = scan.map { AskQueries.window($0, settings: project.metrics, pair: pair, breakdown: breakdown, platform: platform) }
+        return AskOutput.window(read, measure: measure, project: project, window: window, pair: pair, breakdown: breakdown, platform: platform, now: now, query: query)
+    }
+
+    /// The card's own numbers where the window is one the card shows, so the answer matches the card.
+    private func card(_ measure: AskMeasure, window: AskWindow, project: Project) -> (Double, Double)? {
+        let metric: Metric? = switch (measure.metric, window) {
+        case (.activeUsers, .today): .activeToday
+        case (.activeUsers, .last7): .activeWeek
+        case (.newUsers, .today): .newUsers
+        case (.newUsers, .last7): .newWeek
+        default: nil
+        }
+        guard let metric, let snapshot = world.snapshot(for: project),
+              let current = snapshot.values[metric], let previous = snapshot.previous[metric] else { return nil }
+        return (current, previous)
+    }
+
+    private func retention(_ weeks: Int, project: Project) -> AskOutcome {
+        guard project.posthog != nil, let pace = pace(project) else { return AskRun.noPostHog() }
+        let clock = clock(project)
+        let starts = LiveProvider.weekStarts(weeks, mondays: mondays, clock: clock)
+        let firstWeek = [DemoWorld.lumenId: 0.42, DemoWorld.ferryId: 0.35, DemoWorld.atlasId: 0.28][project.id] ?? 0.3
+        var read = AskOutput.Retention()
+        for (index, start) in starts.enumerated() {
+            let days = min(7, now.timeIntervalSince(start) / 86_400)
+            let size = Int(pace.yesterdayTotal * days * (0.8 + 0.2 * Double(index) / Double(max(1, weeks - 1))))
+            var cells = [0: size]
+            for later in 1..<max(1, weeks - index) {
+                let partial = index + later == weeks - 1 ? 0.6 : 1
+                cells[later] = Int(Double(size) * firstWeek * pow(Double(later), -0.5) * partial)
+            }
+            read.cohorts[AskDay(start, in: clock.timeZone)] = cells
+        }
+        let query = AskQueries.retention(settings: project.metrics, firstWeek: starts[0], mode: mondays ? 1 : 0, clock: clock)
+        return AskOutput.retention(read, project: project, weeks: starts.map { AskDay($0, in: clock.timeZone) }, mondays: mondays, query: query)
+    }
+
+    private func funnel(_ steps: [String], range: AskRange, windowDays: Int, byWeek: Bool, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+        guard project.posthog != nil else { return AskRun.noPostHog() }
+        let clock = clock(project)
+        let zone = clock.timeZone
+        let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: zone)
+        let events = DemoWorld.events[project.id] ?? []
+        func people(_ name: String) -> Double { events.first { $0.name == name }.map { $0.perDay * $0.peopleShare } ?? 0 }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        var weeks: [(week: AskDay, steps: [Int])] = []
+        var start = LiveProvider.weekStart(of: span.start, mondays: mondays, zone: zone)
+        while start < span.end {
+            let next = calendar.date(byAdding: .day, value: 7, to: start)!
+            let days = (min(next, span.end, max(now, span.start)).timeIntervalSince(max(start, span.start))) / 86_400
+            var count = people(steps[0]) * Self.distinct(max(0, days))
+            var row = [Int(count.rounded())]
+            for (before, step) in zip(steps, steps.dropFirst()) {
+                count *= people(before) > 0 ? min(0.85, max(0.04, people(step) / people(before) * 0.7)) : 0
+                row.append(Int(count.rounded()))
+            }
+            if row[0] > 0 { weeks.append((AskDay(start, in: zone), row)) }
+            start = next
+        }
+        let query = AskQueries.funnel(steps: steps, span: span, windowDays: windowDays, mode: mondays ? 1 : 0, clock: clock)
+        return AskOutput.funnel(weeks, steps: steps, project: project, span: span, windowDays: windowDays, byWeek: byWeek, mondays: mondays, now: now, query: query)
+    }
+
+    private func traffic(_ range: AskRange, breakdown: AskTrafficBreakdown, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+        guard project.posthog != nil else { return AskRun.noPostHog() }
+        let clock = clock(project)
+        let span = try AskSpan.resolve(range, defaultDays: 7, now: now, zone: clock.timeZone)
+        let days = Double(span.days - (span.partialDay == nil ? 0 : 1)) + (span.partialDay == nil ? 0 : fraction(clock))
+        let perDay = Self.visitorsPerDay[project.id] ?? 0
+        let visitors = perDay * Self.distinct(days), sessions = perDay * 1.35 * days
+        let shares = switch breakdown {
+        case .referringDomain: Self.referrers[project.id] ?? []
+        case .utmSource: Self.campaigns[project.id] ?? []
+        case .country: Self.countries[project.id] ?? []
+        }
+        var read = AskOutput.Traffic(visitors: Int(visitors), sessions: Int(sessions))
+        read.rows = shares.prefix(AskQueries.windowTop).map { ($0.0, Int(visitors * $0.1), Int(sessions * $0.1)) }
+        read.more = shares.count > AskQueries.windowTop
+        return AskOutput.traffic(read, project: project, span: span, breakdown: breakdown, query: AskQueries.traffic(breakdown, span: span))
+    }
+
+    // MARK: Counting
+
+    /// Distinct people over `days` days against one day's: most come back, so far fewer than the days' sum.
+    static func distinct(_ days: Double) -> Double { days <= 1 ? days : pow(days, 0.63) }
+
+    /// The demo's history reaching back to `first`, by day: 60 days when that is enough, so the same day reads the
+    /// same in every answer.
+    private func board(_ project: Project, reaching first: AskDay, zone: TimeZone) -> [AskDay: ProjectBoard.Day] {
+        let needed = first.days(through: AskDay(now, in: zone))
+        let board = world.board(for: project.id, days: needed <= 60 ? 60 : min(needed, 400), total: nil)
+        return Dictionary(board.days.map { (AskDay($0.day, in: zone), $0) }, uniquingKeysWith: { $1 })
+    }
+
+    /// One day of a metric by platform (surface id); on one platform only when asked.
+    private func parts(_ measure: AskMeasure, day: ProjectBoard.Day?, project: Project, platform: String?) -> [String: Double] {
+        guard let day, let pace = pace(project) else { return [:] }
+        let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
+        // The day's level against a typical one; today's is the part of the day so far.
+        let level = Double(day.active.values.reduce(0, +)) / max(1, pace.activePerDay)
+        func spread(_ total: Double, whole: Bool = true) -> [String: Double] {
+            shares.mapValues { whole ? (total * $0).rounded() : total * $0 }
+        }
+        let events = DemoWorld.events[project.id] ?? []
+        var parts: [String: Double] = switch measure.metric {
+        case .activeUsers: day.active.mapValues(Double.init)
+        case .newUsers: day.new.mapValues(Double.init)
+        case .pageviews:
+            spread(events.filter { $0.name == "$pageview" || $0.name == "$screen" }.reduce(0) { $0 + $1.perDay } * level)
+        case .event:
+            spread(events.first { $0.name == measure.event }.map { $0.perDay * level * (measure.people ? $0.peopleShare : 1) } ?? 0)
+        case .revenue: spread(day.revenue ?? 0, whole: false)
+        case .orders: spread(pace.averageOrder > 0 ? ((day.revenue ?? 0) / pace.averageOrder).rounded() : 0)
+        }
+        if let platform { parts = parts.filter { $0.key == platform } }
+        return parts
+    }
+
+    /// A day's platform parts split by `breakdown`; empty without one.
+    private func split(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project) -> [String: Double] {
+        let total = parts.values.reduce(0, +)
+        func by(_ shares: [(String, Double)]) -> [String: Double] {
+            Dictionary(shares.map { ($0.0, measure.metric == .revenue ? total * $0.1 : (total * $0.1).rounded()) }, uniquingKeysWith: +)
+        }
+        switch breakdown {
+        case .none: return [:]
+        case .platform: return parts
+        case .country: return by(Self.countries[project.id] ?? [])
+        case .product: return by(Self.products.map { ($0.name, measure.metric == .revenue ? $0.revenue : $0.orders) })
+        case .appVersion:
+            var values: [String: Double] = [:]
+            for (platform, value) in parts {
+                guard let versions = Self.versions[project.id]?[platform] else {
+                    values[AskQueries.missing, default: 0] += value
+                    continue
+                }
+                for (version, share) in versions { values[version, default: 0] += (value * share).rounded() }
+            }
+            return values
+        }
+    }
+
+    // MARK: RevenueCat
+
+    private func revenue(_ range: AskRange, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+        guard let link = project.revenueCat, let pace = pace(project) else { return AskRun.noRevenueCat() }
+        let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: TimeZone(identifier: "UTC")!)
+        let query = AskRun.revenueQuery(projectId: link.projectId, span: span)
+        if world.scenario == .failure {
+            let error = SourceError.http(.revenueCat, 503, String(localized: "服务暂时不可用", bundle: .module))
+            return AskRun.failed(.revenueCat, error, query: query)
+        }
+        let snapshot = world.snapshot(for: project)
+        let mrr = snapshot?.values[.mrr] ?? 0, actives = snapshot?.values[.activeSubscriptions] ?? 0
+        let zone = Calendar.current.timeZone
+        let board = board(project, reaching: span.first, zone: zone)
+        let recent = board.filter { $0.key.days(through: AskDay(now, in: zone)) <= 28 }
+        var read = AskOutput.Revenue()
+        read.overview = [
+            "mrr": mrr, "active_subscriptions": actives, "active_trials": snapshot?.values[.activeTrials] ?? 0,
+            "revenue": snapshot?.values[.revenueLast28Days] ?? 0,
+            "new_customers": Double(recent.values.reduce(0) { $0 + $1.new.values.reduce(0, +) }),
+            "active_users": (pace.activePerDay * Self.distinct(28)).rounded()
+        ]
+        let days = span.dayList(in: TimeZone(identifier: "UTC")!)
+        for (index, day) in days.enumerated() {
+            guard let entry = board[day] else { continue }
+            let revenue = entry.revenue ?? 0
+            let growth = 0.85 + 0.15 * Double(index + 1) / Double(days.count)
+            let refunded = (day.year * 400 + day.month * 31 + day.day) % 11 == 0
+            read.days[day.description] = [
+                "revenue": revenue,
+                "transactions": pace.averageOrder > 0 ? (revenue / pace.averageOrder).rounded() : 0,
+                "new customers": Double(entry.new.values.reduce(0, +)),
+                "actives": (actives * growth).rounded(),
+                "mrr": (mrr * growth * 100).rounded() / 100,
+                "refunded transactions": refunded ? 1 : 0,
+                "refunded revenue": refunded ? pace.averageOrder : 0
+            ]
+        }
+        return AskOutput.revenue(read, project: project, span: span, query: query)
+    }
+
+    // MARK: Stores
+
+    /// The reviews and listings the app keeps, or the demo world's when it has kept none yet.
+    private func held(_ project: Project, cache: RefreshCache) -> RefreshCache {
+        var held = cache
+        if held.reviews[project.id] == nil { held.reviews[project.id] = world.reviews.filter { $0.projectId == project.id } }
+        if held.listings[project.id] == nil { held.listings[project.id] = world.listings(for: project, at: now) }
+        return held
+    }
+}
