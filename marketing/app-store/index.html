@@ -28,6 +28,8 @@
   .shot.accent { background: var(--accent); color: var(--ink); }
   .shot.paper { background: var(--paper); color: var(--ink); }
   .shot.ink { background: var(--ink); color: var(--paper); --cat: #5A5A52; }
+  /* Japanese wraps between phrases, not inside words. */
+  .strip:lang(ja) { word-break: auto-phrase; }
 
   /* Headline: its lines shrunk together until the longest one fits. */
   .head { position: absolute; left: 96px; right: 96px; top: 150px; }
@@ -226,7 +228,7 @@ const shots = [
 function render(lang, only) {
   const copy = COPY[lang];
   const html = shots.map((shot, index) => (only && only !== index + 1 ? "" : shot(copy, lang))).join("");
-  const attributes = `data-script="${copy.font ? "native" : "latin"}"${copy.lineHeight ? " data-tall" : ""}${copy.rtl ? ' dir="rtl"' : ""}`;
+  const attributes = `lang="${lang}" data-script="${copy.font ? "native" : "latin"}"${copy.lineHeight ? " data-tall" : ""}${copy.rtl ? ' dir="rtl"' : ""}`;
   const style = `--native:'${copy.font || "Noto Sans SC"}'; --leading:${copy.lineHeight || 1.14}`;
   return `<div class="strip" ${attributes} style="${style}">${html}</div>`;
 }
