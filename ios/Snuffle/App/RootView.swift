@@ -65,6 +65,10 @@ struct RootView: View {
             if phase == .active { Analytics.appOpened() }
         }
         .onChange(of: tab) { _, value in Analytics.tabViewed(value) }
+        // Reviews that come in while 商店 is open are seen at once, so its dot only lights for ones not looked at.
+        .onChange(of: tab == .store && model.hasUnseenReviews, initial: true) { _, unseen in
+            if unseen { model.markReviewsSeen() }
+        }
         .task {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-refreshAfterLaunch") {
@@ -120,7 +124,8 @@ private struct TabBar: View {
             item(.today, String(localized: "总览"), "house")
             item(.money, String(localized: "收入"), "dollarsign.circle")
             Color.clear.frame(width: 104, height: 50)
-            item(.store, String(localized: "商店"), "star", dot: (model.total(.reviewsToAnswer) ?? 0) > 0 ? Palette.bad : nil)
+            // New reviews waiting for a reply, not every unanswered one: one left on purpose stops counting once seen.
+            item(.store, String(localized: "商店"), "star", dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
             // Stays until the source is signed in to again, after the note about it is closed.
             item(.projects, String(localized: "项目"), "square.grid.2x2", dot: model.sourceProblem?.kind == .signIn ? Palette.warn : nil)
                 .accessibilityValue(model.sourceProblem?.kind == .signIn ? Text("要重新登录") : Text(verbatim: ""))
