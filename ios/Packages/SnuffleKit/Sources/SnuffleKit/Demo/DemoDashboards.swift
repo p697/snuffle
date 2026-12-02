@@ -122,11 +122,9 @@ enum DemoDashboards {
     }
 
     private static func hogQL(_ id: Int, _ name: String, display: String, sql: String, settings: String?, in ref: DashboardRef) -> InsightTile {
-        let chartSettings = settings.map(json)
-        let yColumns: [String] = if case .array(let axes)? = chartSettings?["yAxis"] { axes.compactMap { $0["column"]?.string } } else { [] }
-        return InsightTile(
-            id: id, name: name, kind: .table, display: display, xColumn: chartSettings?["xAxis"]?["column"]?.string, yColumns: yColumns,
-            chartSettings: chartSettings, query: .object(["kind": .string("HogQLQuery"), "query": .string(sql)]), dashboard: ref
+        InsightTile(
+            id: id, name: name, kind: .table, display: display, chartSettings: settings.map(json),
+            query: .object(["kind": .string("HogQLQuery"), "query": .string(sql)]), dashboard: ref
         )
     }
 

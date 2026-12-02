@@ -32,8 +32,6 @@ struct InsightCard: View {
     var failure: String?
     /// The name to show, when shorter than the chart's own.
     var name: String?
-    /// Placed on the project's board, under the dashboard it came from; false inside that dashboard.
-    var onBoard = true
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var pinning = false
@@ -71,27 +69,16 @@ struct InsightCard: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: name ?? tile.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                    if onBoard {
-                        Text(verbatim: tile.dashboard.name).font(.system(size: 12)).foregroundStyle(Palette.ink2)
-                    }
-                }
+                Text(verbatim: name ?? tile.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                let removable = onBoard && !model.settings.demoMode
                 let pinnable = !choices.isEmpty || days != nil
-                if posthogURL != nil || removable || pinnable {
+                if posthogURL != nil || pinnable {
                     Menu {
                         if pinnable {
                             Button("放到总览", systemImage: "rectangle.stack.badge.plus") { pinning = true }
                         }
                         if let url = posthogURL {
                             Button("在 PostHog 打开", systemImage: "safari") { openURL(url) }
-                        }
-                        if removable {
-                            Button("从看板拿掉", systemImage: "minus.circle", role: .destructive) {
-                                model.pin(project.pins.filter { $0.id != tile.id }, on: project)
-                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis")

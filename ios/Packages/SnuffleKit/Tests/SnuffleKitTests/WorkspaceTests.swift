@@ -89,7 +89,7 @@ struct WorkspaceTests {
             name: "Isaac Codex", tint: .coral,
             posthog: PostHogLink(accountId: account, projectId: 5, projectName: "Isaac Codex", timeZone: "UTC"),
             revenueCat: RevenueCatLink(accountId: account, projectId: "rc", projectName: "Isaac Codex"),
-            metrics: counting, pins: [tile], dashboardChecked: true
+            metrics: counting, cardCharts: [tile], dashboardChecked: true
         )
         let merged = store.merging(incoming)
         #expect(merged.id == store.id)
@@ -99,7 +99,7 @@ struct WorkspaceTests {
         #expect(merged.metrics.activityEvent == "app_opened")
         // Revenue already counted from PostHog events stays so; RevenueCat does not take over.
         #expect(merged.metrics.revenue == .posthogEvent(event: "purchase", valueProperty: "value"))
-        #expect(merged.pins == [tile])
+        #expect(merged.cardCharts == [tile])
         #expect(merged.dashboardChecked)
         // The store-only card grows the people numbers the new source brings.
         #expect(merged.card == CardLayout.standard(for: merged))

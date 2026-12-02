@@ -337,54 +337,6 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "editor-metrics")
     }
 
-    /// A project whose PostHog has dashboards offers them at the top of its page; importing one counts the numbers
-    /// its way and brings its charts under them.
-    func testDashboardImportFromTheOffer() {
-        let app = makeApp(["-resetState", "-sampleWorkspace"])
-        app.launch()
-        let card = app.buttons["card-Lumen Notes"]
-        XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.tap()
-        let offer = app.buttons["offerAction"]
-        XCTAssertTrue(offer.waitForExistence(timeout: 10), "the dashboards are offered")
-        attach(app, name: "dashboard-offer")
-        offer.tap()
-        let importButton = app.buttons["importDashboard"]
-        XCTAssertTrue(importButton.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.descendants(matching: .any)["followCounting"].waitForExistence(timeout: 5), "a dashboard with people charts brings its counting")
-        // The first four charts that draw are picked for the person; text tiles are not charts.
-        XCTAssertTrue(importButton.label.contains("4"), importButton.label)
-        attach(app, name: "dashboard-import")
-        // Until the person ticks a chart, each dashboard suggests its own.
-        func expectCharts(_ count: String) {
-            let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", count), object: importButton)
-            XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed, importButton.label)
-        }
-        app.buttons["dashboard-102"].tap()
-        expectCharts("1")
-        app.buttons["dashboard-101"].tap()
-        expectCharts("4")
-        importButton.tap()
-        XCTAssertTrue(app.staticTexts["来自你的看板"].waitForExistence(timeout: 10))
-        XCTAssertFalse(offer.exists, "the offer is gone once a dashboard is followed")
-        attach(app, name: "dashboard-imported")
-        // "管理" opens the same sheet with the charts placed.
-        app.buttons["pickCharts"].tap()
-        XCTAssertTrue(importButton.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["dashboard-101"].isSelected, "the dashboard followed is the one shown")
-        app.buttons["取消"].tap()
-
-        // Closing the offer on another project keeps it closed.
-        app.buttons["返回"].firstMatch.tap()
-        // The first card's surface rows push this one under the refresh button.
-        app.swipeUp()
-        app.buttons["card-Pocket Ferry"].tap()
-        let close = app.buttons["不再提示"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
-        close.tap()
-        XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
-    }
-
     /// The project page lists the PostHog dashboards as chips: the main one, then those pinned there. A large one opens
     /// in 速览 with its text cards as headings; 全部 lists every dashboard, and a star adds one to the chips.
     func testDashboardChipsAndAllBoards() {
