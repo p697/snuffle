@@ -14,19 +14,16 @@ struct DashboardBoard: View {
     /// Dashboards with more charts than this open in 速览.
     static let skimFrom = 20
 
-    private var names: [Int: String] { DashboardShelf.tileNames(run.tiles) }
-    private func name(_ tile: InsightTile) -> String { names[tile.id] ?? tile.name }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            status
+            DashboardStatus(run: run, skim: $skim)
             if run.detail == nil {
                 if let error = run.loadError {
                     ErrorText(text: error)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                 }
-            } else if run.charts.isEmpty {
+            } else if run.chartCount == 0 {
                 Text("这个看板还没有图")
                     .font(.system(size: 15))
                     .foregroundStyle(Palette.ink2)
@@ -38,37 +35,8 @@ struct DashboardBoard: View {
             }
         }
         .sheet(item: $opened) { tile in
-            TileSheet(project: project, tile: tile, name: name(tile), run: run)
+            TileSheet(project: project, tile: tile, name: run.name(of: tile), run: run)
         }
-    }
-
-    // MARK: Status and view
-
-    /// "20 张 · 在算 3".
-    private var statusText: String {
-        guard run.detail != nil else { return " " }
-        let charts = String(localized: "\(run.charts.count) 张")
-        return run.running.isEmpty ? charts : charts + " · " + String(localized: "在算 \(run.running.count)")
-    }
-
-    private var status: some View {
-        HStack(spacing: 8) {
-            if !run.running.isEmpty { PulseDot() }
-            Text(verbatim: statusText)
-            .font(.system(size: 13))
-            .foregroundStyle(Palette.ink2)
-            .contentTransition(.numericText())
-            Spacer(minLength: 8)
-            Picker("看法", selection: $skim) {
-                Text("速览").tag(true)
-                Text("图表").tag(false)
-            }
-            .pickerStyle(.segmented)
-            .fixedSize()
-            .accessibilityIdentifier("boardView")
-        }
-        .padding(.leading, 4)
-        .animation(.default, value: run.running.count)
     }
 
     // MARK: 图表
@@ -120,7 +88,7 @@ struct DashboardBoard: View {
                 case .numbers(let tiles):
                     HStack(alignment: .top, spacing: 8) {
                         ForEach(tiles) { tile in
-                            NumberCell(name: name(tile), shape: run.shapes[tile.id], state: run.state(of: tile)) { opened = tile }
+                            NumberCell(name: run.name(of: tile), shape: run.shapes[tile.id], state: run.state(of: tile)) { opened = tile }
                                 .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
                         }
                         // Keep each number a third wide in a short last row.
@@ -133,16 +101,18 @@ struct DashboardBoard: View {
         }
     }
 
-    @ViewBuilder
     private func chart(_ tile: InsightTile) -> some View {
-        switch run.state(of: tile) {
-        case .ready, .failed:
-            InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: name(tile))
-                .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
-        case .computing, .waiting:
-            PendingCard(name: name(tile), computing: run.running.contains(tile.id), waiting: run.waiting.contains(tile.id))
-                .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
+        // The task belongs to the row. Changing its contents must not cancel the request that changed them.
+        VStack {
+            let state = run.state(of: tile)
+            switch state {
+            case .ready, .failed:
+                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: run.name(of: tile))
+            case .computing, .waiting:
+                PendingCard(name: run.name(of: tile), computing: state == .computing)
+            }
         }
+        .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
     }
 
     // MARK: 速览
@@ -156,7 +126,7 @@ struct DashboardBoard: View {
                     }
                 } else {
                     Button { opened = tile } label: {
-                        GlanceRow(name: name(tile), glance: run.shapes[tile.id]?.glance(zone: project.zone), state: run.state(of: tile), canDraw: tile.canDraw)
+                        GlanceRow(name: run.name(of: tile), glance: run.shapes[tile.id]?.glance(zone: project.zone), state: run.state(of: tile), canDraw: tile.canDraw)
                     }
                     .buttonStyle(.plain)
                     .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
@@ -173,6 +143,39 @@ struct DashboardBoard: View {
         guard let line = text?.split(whereSeparator: \.isNewline).first else { return nil }
         let plain = line.trimmingCharacters(in: CharacterSet(charactersIn: "#*_> ").union(.whitespaces))
         return plain.isEmpty ? nil : plain
+    }
+}
+
+/// Observe the running count here so starting a query does not regroup the dashboard's tiles.
+private struct DashboardStatus: View {
+    var run: DashboardRun
+    @Binding var skim: Bool
+
+    /// "20 张 · 在算 3".
+    private var statusText: String {
+        guard run.detail != nil else { return " " }
+        let charts = String(localized: "\(run.chartCount) 张")
+        return run.running.isEmpty ? charts : charts + " · " + String(localized: "在算 \(run.running.count)")
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if !run.running.isEmpty { PulseDot() }
+            Text(verbatim: statusText)
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.ink2)
+                .contentTransition(.numericText())
+            Spacer(minLength: 8)
+            Picker("看法", selection: $skim) {
+                Text("速览").tag(true)
+                Text("图表").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .accessibilityIdentifier("boardView")
+        }
+        .padding(.leading, 4)
+        .animation(.default, value: run.running.count)
     }
 }
 
@@ -340,34 +343,33 @@ private struct NumberCell: View {
 }
 
 /// A chart still to come: its name, and grey bars that breathe while it is computed.
-private struct PendingCard: View {
+struct PendingCard: View {
     var name: String
     var computing: Bool
-    var waiting: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text(verbatim: name).font(.system(size: 15, weight: .bold)).foregroundStyle(computing ? Palette.ink : Palette.ink2)
                 Spacer(minLength: 8)
-                if computing {
-                    Text("正在算…").font(.system(size: 12)).foregroundStyle(Palette.ink2)
-                } else if waiting {
-                    Text("等着算").font(.system(size: 12)).foregroundStyle(Palette.mute)
+                // Reserve both labels' widths so a long chart title wraps identically when its turn starts.
+                ZStack(alignment: .trailing) {
+                    Text("正在算…").foregroundStyle(Palette.ink2).opacity(computing ? 1 : 0)
+                    Text("等着算").foregroundStyle(Palette.mute).opacity(computing ? 0 : 1)
                 }
+                .font(.system(size: 12))
+                .fixedSize()
             }
-            if computing {
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach([1.0, 0.82, 0.64, 0.4], id: \.self) { width in
-                        GeometryReader { proxy in
-                            RoundedRectangle(cornerRadius: 4).fill(Palette.line).frame(width: proxy.size.width * width)
-                        }
-                        .frame(height: 14)
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach([1.0, 0.82, 0.64, 0.4], id: \.self) { width in
+                    GeometryReader { proxy in
+                        RoundedRectangle(cornerRadius: 4).fill(Palette.line).frame(width: proxy.size.width * width)
                     }
+                    .frame(height: 14)
                 }
-                .modifier(Pulse())
-                .accessibilityHidden(true)
             }
+            .modifier(Pulse(on: computing))
+            .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
@@ -412,15 +414,15 @@ private struct PulseDot: View {
 private struct Pulse: ViewModifier {
     var on = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
 
     func body(content: Content) -> some View {
-        content
-            .opacity(on && dim ? 0.45 : 1)
-            .onAppear {
-                guard on, !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { dim = true }
-            }
+        if on && !reduceMotion {
+            content.phaseAnimator([false, true]) { view, dim in
+                view.opacity(dim ? 0.45 : 1)
+            } animation: { _ in .easeInOut(duration: 0.6) }
+        } else {
+            content
+        }
     }
 }
 

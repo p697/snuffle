@@ -14,7 +14,7 @@ final class DashboardRun {
     private(set) var shapes: [Int: InsightResult.Shape] = [:]
     /// Charts being computed now, and charts in view waiting for their turn.
     private(set) var running: Set<Int> = []
-    private(set) var waiting: Set<Int> = []
+    private var waiting: Set<Int> = []
     private(set) var failures: [Int: String] = [:]
     private(set) var loadError: String?
     /// Bumped by a pull: charts run again, computed afresh, as they come into view.
@@ -30,7 +30,10 @@ final class DashboardRun {
     }
 
     var tiles: [InsightTile] { detail?.tiles ?? [] }
-    var charts: [InsightTile] { tiles.filter { $0.kind != .text } }
+    private(set) var chartCount = 0
+    private var tileNames: [Int: String] = [:]
+
+    func name(of tile: InsightTile) -> String { tileNames[tile.id] ?? tile.name }
 
     func load(_ project: Project, provider: any DataProvider) async {
         do {
@@ -44,10 +47,13 @@ final class DashboardRun {
                     return (tile.id, cached, cached.shape(for: tile, currency: currency))
                 }
             }.value
-            for (id, result, shape) in drawn {
+            // A visible row may have finished refreshing while the dashboard cache was being decoded.
+            for (id, result, shape) in drawn where (results[id]?.fetchedAt ?? .distantPast) < result.fetchedAt {
                 results[id] = result
                 shapes[id] = shape
             }
+            tileNames = DashboardShelf.tileNames(detail.tiles)
+            chartCount = detail.tiles.count { $0.kind != .text }
             self.detail = detail
             loadError = nil
         } catch {
@@ -98,11 +104,11 @@ final class DashboardRun {
         }
     }
 
-    /// What a chart's row shows while it has no result.
+    /// Keep the last drawing on screen while its replacement is queued or running.
     func state(of tile: InsightTile) -> TileState {
+        if shapes[tile.id] != nil || !tile.canDraw { return .ready }
+        if let failure = failures[tile.id] { return .failed(failure) }
         if running.contains(tile.id) { return .computing }
-        if let failure = failures[tile.id], results[tile.id] == nil { return .failed(failure) }
-        if results[tile.id] != nil { return .ready }
         return .waiting
     }
 
