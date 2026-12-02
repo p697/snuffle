@@ -2831,7 +2831,7 @@
       }
     },
     "%lld 个" : {
-      "comment" : "Number of projects.\nNumber of signed-in accounts."
+      "comment" : "How many projects or signed-in accounts, on a 设置 row."
     },
     "%lld 个地区的平均分，按评分数加权 · 每小时更新" : {
       "localizations" : {

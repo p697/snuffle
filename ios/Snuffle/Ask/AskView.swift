@@ -62,8 +62,9 @@ struct AskHomeView: View {
             // Clear of the cat's ears over the refresh button.
             .padding(.bottom, focused ? 8 : clearance + 16)
         }
-        .task(id: shown) {
-            if shown { await ask.refreshAccount() }
+        // Nothing goes to snuffle.ai before the person agreed to ask.
+        .task(id: shown && ask.consented) {
+            if shown, ask.consented { await ask.refreshAccount() }
         }
         .sheet(isPresented: $quota) { AskQuotaSheet() }
     }

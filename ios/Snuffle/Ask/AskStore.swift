@@ -200,6 +200,7 @@ final class AskStore {
     func consent() {
         consented = true
         Analytics.askConsented()
+        Task { await refreshAccount(force: true) }
         if let waiting {
             self.waiting = nil
             ask(waiting.question, about: waiting.projectId, from: waiting.entry)
