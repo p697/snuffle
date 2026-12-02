@@ -19,7 +19,7 @@
     {
       "binding": "DB",
       "database_name": "snuffle",
-      // PLACEHOLDER: before the first deploy, run `npx wrangler d1 create snuffle` and put its id here.
+      // Placeholder: the deploy workflow puts in the id from the SNUFFLE_D1_DATABASE_ID secret (README, Deploy).
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }

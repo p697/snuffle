@@ -32,13 +32,17 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: The D1 database is set up
+      # The repository is public: the D1 id lives in a secret and replaces the placeholder only here.
+      - name: Point the Worker at its D1 database
         if: steps.configured.outputs.ready == 'true'
+        env:
+          D1_ID: ${{ secrets.SNUFFLE_D1_DATABASE_ID }}
         run: |
-          if grep -q '"database_id": "00000000-0000-0000-0000-000000000000"' wrangler.jsonc; then
-            echo "::error::server/wrangler.jsonc still has the placeholder D1 id. Run 'npx wrangler d1 create snuffle' and put its id there (server/README.md, Deploy)."
+          if [ -z "$D1_ID" ]; then
+            echo "::error::Set the SNUFFLE_D1_DATABASE_ID secret to the id 'npx wrangler d1 create snuffle' printed (server/README.md, Deploy)."
             exit 1
           fi
+          sed -i "s/00000000-0000-0000-0000-000000000000/$D1_ID/" wrangler.jsonc
       - uses: pnpm/action-setup@v4
         if: steps.configured.outputs.ready == 'true'
         with:

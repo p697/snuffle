@@ -98,8 +98,9 @@ it builds the site, applies D1 migrations, then deploys the Worker. Never run `w
 
 Before the first deploy, once:
 
-1. `npx wrangler d1 create snuffle` and replace the placeholder `database_id` in `wrangler.jsonc` (the workflow
-   refuses to deploy while it is the placeholder).
+1. `npx wrangler d1 create snuffle` and save the id it prints as the GitHub secret `SNUFFLE_D1_DATABASE_ID`. The
+   repository is public, so `wrangler.jsonc` keeps a placeholder and the workflow fills it in (it refuses to deploy
+   without the secret).
 2. Set both secrets with `npx wrangler secret put`.
 
 Plan on the Workers Paid plan: App Attest and StoreKit signature checks plus the streaming relay are likely to pass
