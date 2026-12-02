@@ -38,9 +38,20 @@ if (!apiKey || !dataDir || !outDir || !args.questions) {
 const snapshots = loadSnapshots(dataDir);
 const tools = [...toolSchemas, { type: 'web_search' }];
 
-async function respond(config: Config, input: unknown[], final: boolean) {
+// One retry: connections to the API occasionally drop or hang for minutes.
+async function respond(config: Config, input: unknown[], final: boolean, attempt = 1): Promise<any> {
+  try {
+    return await respondOnce(config, input, final);
+  } catch (thrown) {
+    if (attempt >= 2 || !(thrown instanceof TypeError || (thrown as Error).name === 'TimeoutError')) throw thrown;
+    return respond(config, input, final, attempt + 1);
+  }
+}
+
+async function respondOnce(config: Config, input: unknown[], final: boolean) {
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
+    signal: AbortSignal.timeout(90_000),
     headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
       model: config.model,
