@@ -54,11 +54,12 @@ struct InsightShapeTests {
             "query":{"kind":"InsightVizNode","source":{"kind":"FunnelsQuery","series":[]}}}}
         ]}
         """#), ref: ref)
-        #expect(Set(detail.cached.keys) == [1, 3, 5])
-        #expect(detail.cached[1]?.fetchedAt == ISO8601.parse("2026-11-26T10:15:00Z"))
-        #expect(detail.cached[1]?.numbers(for: detail.tiles[0]) == [.init(name: "Active", value: 42)])
-        #expect(detail.cached[3]?.rows.count == 1)
-        #expect(detail.cached[5]?.funnels.first?.map(\.count) == [10, 4])
+        let cached = detail.tiles.map { detail.cachedResult(for: $0) }
+        #expect(cached.map { $0 != nil } == [true, false, true, false, true], "none for a chart never run, nor a table without its columns")
+        #expect(cached[0]?.fetchedAt == ISO8601.parse("2026-11-26T10:15:00Z"))
+        #expect(cached[0]?.numbers(for: detail.tiles[0]) == [.init(name: "Active", value: 42)])
+        #expect(cached[2]?.rows.count == 1)
+        #expect(cached[4]?.funnels.first?.map(\.count) == [10, 4])
     }
 
     // MARK: Trends
@@ -83,8 +84,29 @@ struct InsightShapeTests {
         #expect(chart("ActionsAreaGraph")?.style == .areas)
         #expect(chart("ActionsLineGraph")?.labels == ["2026-11-24", "2026-11-25", "2026-11-26"])
         #expect(chart("ActionsLineGraph")?.series.count == 1)
-        #expect(result.shape(for: tile(.trends, display: "Metric")) == .numbers([.init(name: "a", value: 6, previous: 6)]))
-        #expect(result.shape(for: tile(.trends, display: "Metric", query: #"{"trendsFilter":{"metricSummary":"average"}}"#)) == .numbers([.init(name: "a", value: 2, previous: 2)]))
+        #expect(result.shape(for: tile(.trends, display: "Metric")) == .numbers([.init(name: "a", value: 6, previous: 6)], .number))
+        #expect(result.shape(for: tile(.trends, display: "Metric", query: #"{"trendsFilter":{"metricSummary":"average"}}"#)) == .numbers([.init(name: "a", value: 2, previous: 2)], .number))
+    }
+
+    /// One event counted two ways (total and people), compared with the period before: labels alike, orders apart.
+    @Test func eachSeriesComparesWithItsOwnPeriodBefore() {
+        let result = InsightResult.parse(json(#"""
+        {"results":[
+          {"label":"opened","action":{"order":0},"data":[10,20],"days":["2026-11-25","2026-11-26"],"aggregated_value":30,"compare_label":"current"},
+          {"label":"opened","action":{"order":1},"data":[3,4],"days":["2026-11-25","2026-11-26"],"aggregated_value":5,"compare_label":"current"},
+          {"label":"opened","action":{"order":0},"data":[8,9],"days":["2026-11-23","2026-11-24"],"aggregated_value":17,"compare_label":"previous"},
+          {"label":"opened","action":{"order":1},"data":[2,2],"days":["2026-11-23","2026-11-24"],"aggregated_value":3,"compare_label":"previous"}
+        ]}
+        """#), kind: .trends, at: now)
+        #expect(result.shape(for: tile(.trends, display: "BoldNumber")) == .numbers([
+            .init(name: "opened", value: 30, previous: 17), .init(name: "opened", value: 5, previous: 3)
+        ], .number))
+        guard case .chart(let chart) = result.shape(for: tile(.trends, display: "ActionsLineGraph")) else {
+            Issue.record("expected lines")
+            return
+        }
+        #expect(chart.series.map(\.name) == ["opened", "opened (2)"])
+        #expect(chart.previous == [.init(name: "opened", values: [8, 9]), .init(name: "opened (2)", values: [2, 2])], "renamed with their series")
     }
 
     @Test func breakdownsAreNamedAndRankedValuesComeLargestFirst() {
@@ -96,14 +118,15 @@ struct InsightShapeTests {
           {"label":"Opened - JP","custom_name":"Opened","order":0,"breakdown_value":["JP"],"aggregated_value":40,"data":[]}
         ]}
         """#), kind: .trends, at: now)
-        guard case .ranking(let ranking) = result.shape(for: tile(.trends, display: "ActionsBarValue")) else {
+        guard case .ranking(let ranking, _) = result.shape(for: tile(.trends, display: "ActionsBarValue")) else {
             Issue.record("expected a ranking")
             return
         }
         #expect(ranking.map(\.value) == [40, 30, 5, 2])
+        #expect(result.shape(for: tile(.trends, display: "ActionsBarValue")) == .ranking(ranking, .number))
         #expect(ranking.map(\.name) == ["JP", "US", InsightResult.breakdownName(InsightResult.otherBreakdown), InsightResult.breakdownName(InsightResult.nullBreakdown)])
         #expect(!ranking[2].name.contains("$$"))
-        guard case .ranking(let countries) = result.shape(for: tile(.trends, display: "WorldMap")) else {
+        guard case .ranking(let countries, _) = result.shape(for: tile(.trends, display: "WorldMap")) else {
             Issue.record("expected countries")
             return
         }
@@ -136,6 +159,50 @@ struct InsightShapeTests {
         #expect(lines.series.map(\.name).contains("s9") && !lines.series.map(\.name).contains("s1"))
     }
 
+    @Test func seriesNamesStayUniqueAndAStackHasOneOther() {
+        let other = InsightResult.breakdownName(InsightResult.otherBreakdown)
+        let alike = InsightResult.chart(style: .lines, axis: .categories, labels: ["x"], series: [
+            .init(name: "a", values: [1]), .init(name: "a", values: [2]), .init(name: "a (2)", values: [3])
+        ])
+        #expect(Set(alike.series.map(\.name)).count == 3)
+        // PostHog's own "other" goes in with the series folded away.
+        let many = (1...7).map { InsightResult.NamedSeries(name: "s\($0)", values: [Double($0)]) } + [.init(name: other, values: [100])]
+        let stacked = InsightResult.chart(style: .stackedBars, axis: .categories, labels: ["x"], series: many)
+        #expect(stacked.series.filter { $0.name == other }.count == 1)
+        #expect(stacked.series.count == 6)
+        #expect(stacked.series.reduce(0) { $0 + $1.values[0] } == 128, "nothing lost")
+    }
+
+    @Test func aHundredPercentStackSkipsPointsWithNothing() {
+        let chart = InsightResult.Chart(
+            style: .stackedBars, axis: .categories, labels: ["x", "y"], series: [.init(name: "a", values: [0, 1]), .init(name: "b", values: [0, 3])], percentStack: true
+        )
+        #expect(chart.plotted == [[0, 0.25], [0, 0.75]])
+        var plain = chart
+        plain.percentStack = false
+        #expect(plain.plotted == [[0, 1], [0, 3]])
+    }
+
+    @Test func amountsAreInTheProjectsCurrencyOrPlain() {
+        let us = Locale(identifier: "en_US")
+        #expect(Format.money(12, currency: "EUR", locale: us) == "€12")
+        #expect(Format.money(3.5, currency: "USD", locale: us) == "$3.50")
+        #expect(!ValueFormat(unit: .money).text(12).contains("$"), "no symbol rather than a wrong one")
+        #expect(ValueFormat(unit: .money, currency: "EUR").text(12) == Format.money(12, currency: "EUR"))
+        let result = InsightResult.parse(json(#"{"results":[{"label":"Revenue","data":[],"aggregated_value":120}]}"#), kind: .trends, at: now)
+        let revenue = tile(.trends, display: "BoldNumber", query: #"{"trendsFilter":{"aggregationAxisFormat":"currency"}}"#)
+        #expect(result.shape(for: revenue, currency: "JPY") == .numbers([.init(name: "Revenue", value: 120)], ValueFormat(unit: .money, currency: "JPY")))
+    }
+
+    @Test func oddJSONNumbersNeverCrash() {
+        #expect(JSONValue.number(1e20).int == nil)
+        #expect(JSONValue.number(1e20).string == String(1e20))
+        #expect(JSONValue.number(42).string == "42")
+        #expect(JSONValue.number(2.5).string == "2.5")
+        #expect(!InsightResult.text(.number(1e20)).isEmpty)
+        #expect(InsightResult.text(.number(12.5)) == Format.decimal(12.5))
+    }
+
     @Test func numberFormatsComeFromTheChart() {
         #expect(ValueFormat(trends: json(#"{"aggregationAxisFormat":"percentage_scaled","decimalPlaces":1}"#)) == ValueFormat(unit: .fraction, decimals: 1))
         #expect(ValueFormat(trends: json(#"{"aggregationAxisFormat":"duration_ms"}"#)).unit == .milliseconds)
@@ -154,6 +221,9 @@ struct InsightShapeTests {
         #expect(Format.duration(125, locale: us) == "2m 5s")
         #expect(Format.duration(2 * 86_400 + 3 * 3_600 + 60, locale: us) == "2d 3h")
         #expect(Format.duration(0.25, locale: us) == "0.2s" || Format.duration(0.25, locale: us) == "0.3s")
+        let minute = ISO8601.parse("2026-11-26T13:05:00Z")!
+        #expect(Format.period(minute, interval: "minute", long: false, locale: us) == Format.period(minute, interval: "hour", long: false, locale: us))
+        #expect(Format.period(minute, interval: "minute", long: false, locale: us).contains("05"), "a minute's label shows its minute")
     }
 
     // MARK: Funnels
@@ -270,6 +340,47 @@ struct InsightShapeTests {
         #expect(retention.mean == [1, 7.0 / 30])
     }
 
+    /// PostHog writes a cohort's start in the project's zone: the 1st in Shanghai is 16:00 on the 31st in UTC.
+    @Test func cohortsGoByTheProjectsClock() {
+        let result = InsightResult.parse(json(#"""
+        {"results":[
+          {"date":"2026-11-25T00:00:00+08:00","values":[{"count":100},{"count":40}]},
+          {"date":"2026-11-26T00:00:00+08:00","values":[{"count":50},{"count":0}]}
+        ]}
+        """#), kind: .retention, at: now)
+        #expect(result.cohorts.map(\.date) == [InsightResult.day("2026-11-25"), InsightResult.day("2026-11-26")])
+        #expect(result.cohorts.first?.utcOffset == TimeInterval(8 * 3_600))
+        #expect(Format.period(result.cohorts[0].date!, interval: "day", long: false, locale: Locale(identifier: "en_US")) == "11/25")
+        func mean(at time: String) -> [Double?] {
+            let read = InsightResult.parse(json(#"""
+            {"results":[
+              {"date":"2026-11-25T00:00:00+08:00","values":[{"count":100},{"count":40}]},
+              {"date":"2026-11-26T00:00:00+08:00","values":[{"count":50},{"count":0}]}
+            ]}
+            """#), kind: .retention, at: ISO8601.parse(time)!)
+            guard case .retention(let retention) = read.shape(for: tile(.retention)) else { return [] }
+            return retention.mean
+        }
+        // 20:00 on the 26th in Shanghai: the day is under way. 01:00 on the 27th there: it is over.
+        #expect(mean(at: "2026-11-26T12:00:00Z") == [1, nil])
+        #expect(mean(at: "2026-11-26T17:00:00Z") == [1, 0.4])
+    }
+
+    @Test func monthlyCohortsEndWithTheirCalendarMonth() {
+        let result = InsightResult.parse(json(#"""
+        {"results":[
+          {"date":"2026-10-01T00:00:00Z","values":[{"count":100},{"count":40}]},
+          {"date":"2026-11-01T00:00:00Z","values":[{"count":50},{"count":0}]}
+        ]}
+        """#), kind: .retention, at: ISO8601.parse("2026-12-01T12:00:00Z")!)
+        guard case .retention(let retention) = result.shape(for: tile(.retention, query: #"{"retentionFilter":{"period":"Month"}}"#)) else {
+            Issue.record("expected retention")
+            return
+        }
+        // November is over on December 1st, though it is not 31 days since it began.
+        #expect(retention.mean == [1, 0.4])
+    }
+
     // MARK: Lifecycle, stickiness, paths
 
     @Test func lifecycleSplitsPeopleByStatus() {
@@ -337,13 +448,28 @@ struct InsightShapeTests {
             .init(name: InsightResult.breakdownName(InsightResult.nullBreakdown), values: [0, 1])
         ])
         #expect(chart.format.unit == .money)
+
+        // Rows shorter than the columns count as nothing rather than failing.
+        let short = InsightResult.parse(json(#"{"columns":["day","plan","revenue"],"results":[["2026-11-25","monthly",10],["2026-11-25"],["2026-11-26","yearly"]]}"#), kind: .table, at: now)
+        guard case .chart(let partial) = short.shape(for: tile(.table, display: "ActionsStackedBar", settings: settings)) else {
+            Issue.record("expected a chart")
+            return
+        }
+        #expect(partial.series.map(\.values) == [[10, 0], [0, 0], [0, 0]])
+        let pie = InsightResult.parse(json(#"{"columns":["people","plan"],"results":[[3,"monthly"],[2,null],[1,null],[0]]}"#), kind: .table, at: now)
+        guard case .split(let parts, _) = pie.shape(for: tile(.table, display: "ActionsPie")) else {
+            Issue.record("expected parts")
+            return
+        }
+        #expect(parts.map(\.value) == [3, 2, 1, 0])
+        #expect(parts.map(\.name) == ["monthly", "–", "–", "–"], "names can repeat: the views tell parts by place")
     }
 
     @Test func hogQLBarsByCategoryReadAsRowsAndNumbersTakeTheirLabel() {
         let result = InsightResult.parse(json(#"{"columns":["screen","views"],"results":[["home",50],["search",80],["item",20]]}"#), kind: .table, at: now)
         #expect(result.shape(for: tile(.table, display: "ActionsBar", settings: #"{"xAxis":{"column":"screen"},"yAxis":[{"column":"views"}]}"#)) == .ranking([
             .init(name: "home", value: 50), .init(name: "search", value: 80), .init(name: "item", value: 20)
-        ]), "in the order the query sorts them")
+        ], .number), "in the order the query sorts them")
         let lines = result.shape(for: tile(.table, display: "ActionsLineGraph", settings: #"{"xAxis":{"column":"screen"},"yAxis":[{"column":"views"}]}"#))
         guard case .chart(let chart) = lines else {
             Issue.record("expected lines")
@@ -353,7 +479,7 @@ struct InsightShapeTests {
 
         let total = InsightResult.parse(json(#"{"columns":["count()"],"results":[[1234]]}"#), kind: .table, at: now)
         let labelled = #"{"yAxis":[{"column":"count()","settings":{"display":{"label":"Signups"}}}]}"#
-        #expect(total.shape(for: tile(.table, display: "BoldNumber", settings: labelled)) == .numbers([.init(name: "Signups", value: 1234)]))
+        #expect(total.shape(for: tile(.table, display: "BoldNumber", settings: labelled)) == .numbers([.init(name: "Signups", value: 1234)], .number))
     }
 
     @Test func dateLabelsKnowTheirPeriod() {

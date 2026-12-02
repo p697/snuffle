@@ -10,15 +10,21 @@ public struct RefreshResult: Sendable {
     public var deletedReviews: Set<String>
     /// The PostHog project's current time zone, so a zone changed in PostHog after connecting is picked up.
     public var posthogTimeZone: String?
+    /// The PostHog project's base currency, which its revenue charts count in.
+    public var posthogCurrency: String?
     /// The surfaces to leave out, found from the project's events when none were chosen yet; the app saves them, so
     /// this is read once per project.
     public var excludedSurfaces: Set<Surface>?
 
-    public init(snapshot: ProjectSnapshot, reviews: [Platform: [Review]] = [:], deletedReviews: Set<String> = [], posthogTimeZone: String? = nil, excludedSurfaces: Set<Surface>? = nil) {
+    public init(
+        snapshot: ProjectSnapshot, reviews: [Platform: [Review]] = [:], deletedReviews: Set<String> = [], posthogTimeZone: String? = nil,
+        posthogCurrency: String? = nil, excludedSurfaces: Set<Surface>? = nil
+    ) {
         self.snapshot = snapshot
         self.reviews = reviews
         self.deletedReviews = deletedReviews
         self.posthogTimeZone = posthogTimeZone
+        self.posthogCurrency = posthogCurrency
         self.excludedSurfaces = excludedSurfaces
     }
 }
@@ -27,11 +33,6 @@ extension DataProvider {
     /// A refresh with no reviews kept yet, as when a project is being connected.
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async -> RefreshResult {
         await refresh(project, metrics: metrics, previous: previous, kept: [])
-    }
-
-    /// Runs one dashboard chart, taking a result PostHog still considers fresh.
-    public func run(_ tile: InsightTile, for project: Project) async throws -> InsightResult {
-        try await run(tile, for: project, refresh: .blocking)
     }
 }
 
@@ -58,8 +59,8 @@ public protocol DataProvider: Sendable {
     func dashboard(_ ref: DashboardRef, for project: Project) async throws -> DashboardDetail
     /// The counting the project's own dashboards use (`PostHogClient.dashboardCounting`).
     func dashboardCounting(for project: Project) async throws -> DashboardReading.Counting?
-    /// Runs one dashboard chart's own query; `refresh` says whether a result PostHog still holds will do.
-    func run(_ tile: InsightTile, for project: Project, refresh: InsightRefresh) async throws -> InsightResult
+    /// Runs one dashboard chart's own query.
+    func run(_ tile: InsightTile, for project: Project) async throws -> InsightResult
     /// How many of the last day's events `condition` keeps, out of all of them: checks a hand-typed condition.
     func check(condition: String, for project: Project) async throws -> (kept: Int, total: Int)
     func reply(to review: Review, text: String, in project: Project) async throws

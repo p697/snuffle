@@ -105,11 +105,13 @@ struct WorkspaceTests {
         #expect(Set(detail.tiles.map(\.kind)) == [.text, .trends, .funnel, .retention, .lifecycle, .stickiness, .paths, .table])
         let charts = detail.tiles.filter(\.canDraw)
         #expect(charts.count == detail.tiles.count - 3)
-        #expect(Set(detail.cached.keys) == Set(charts.map(\.id)))
         for tile in charts {
-            let result = try await provider.run(tile, for: lumen, refresh: .forceBlocking)
+            let cached = try #require(detail.cachedResult(for: tile), "\(tile.name)")
+            #expect(cached.fetchedAt < Date(), "computed a while ago")
+            let result = try await provider.run(tile, for: lumen)
             #expect(result.shape(for: tile) != .empty, "\(tile.name)")
         }
+        #expect(detail.tiles.filter { !$0.canDraw }.allSatisfy { detail.cachedResult(for: $0) == nil })
         let daily = try await provider.run(detail.tiles[1], for: lumen)
         guard case .chart(let chart) = daily.shape(for: detail.tiles[1]) else {
             Issue.record("expected a chart")

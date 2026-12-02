@@ -308,7 +308,7 @@ struct ProjectDetailView: View {
             .padding(.top, 8)
             .padding(.horizontal, 4)
             ForEach(current.pins) { tile in
-                InsightCard(project: current, tile: tile, result: model.insightResults[tile.id], failure: pinFailures[tile.id])
+                InsightCard(project: current, tile: tile, shape: model.insightResults[tile.id]?.shape, failure: pinFailures[tile.id])
             }
         }
     }

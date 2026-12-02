@@ -256,7 +256,7 @@ final class AppModel {
             let lifted = ContinuousClock.now - started
             if lifted < Self.liftFloor { try? await Task.sleep(for: Self.liftFloor - lifted) }
 
-            adoptTimeZone(result.posthogTimeZone, for: project.id)
+            adoptPostHogSettings(zone: result.posthogTimeZone, currency: result.posthogCurrency, for: project.id)
             adoptSurfaces(result.excludedSurfaces, for: project.id)
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
@@ -505,12 +505,15 @@ final class AppModel {
 
     // MARK: Workspace
 
-    /// Follows a time zone changed in PostHog after the project was connected; the next refresh counts by it.
-    private func adoptTimeZone(_ zone: String?, for projectId: UUID) {
-        guard let zone, TimeZone(identifier: zone) != nil,
-              let index = workspace.projects.firstIndex(where: { $0.id == projectId }),
-              let link = workspace.projects[index].posthog, link.timeZone != zone else { return }
-        workspace.projects[index].posthog?.timeZone = zone
+    /// Follows a time zone or base currency changed in PostHog after the project was connected; the next refresh
+    /// counts by the zone, and charts write amounts in the currency.
+    private func adoptPostHogSettings(zone: String?, currency: String?, for projectId: UUID) {
+        guard let index = workspace.projects.firstIndex(where: { $0.id == projectId }), let link = workspace.projects[index].posthog else { return }
+        var adopted = link
+        if let zone, TimeZone(identifier: zone) != nil { adopted.timeZone = zone }
+        if let currency, !currency.isEmpty { adopted.baseCurrency = currency }
+        guard adopted != link else { return }
+        workspace.projects[index].posthog = adopted
         SharedContainer.workspace.save(workspace)
     }
 
@@ -681,8 +684,8 @@ final class AppModel {
 
     /// Boards read while the app is open, by project and range, so going back to a project shows it at once.
     private(set) var boards: [UUID: [Int: ProjectBoard]] = [:]
-    /// The last result of each chart placed on a board, by chart id.
-    private(set) var insightResults: [Int: InsightResult] = [:]
+    /// The last result of each chart placed on a board, by chart id, with what it draws (worked out once, as it lands).
+    private(set) var insightResults: [Int: (result: InsightResult, shape: InsightResult.Shape)] = [:]
 
     /// Reads a project's board for the last `days` days; today's total by platform gives the daily totals.
     func loadBoard(_ project: Project, days: Int) async throws {
@@ -694,10 +697,16 @@ final class AppModel {
     /// Runs every chart placed on a project's board, each on its own; one that fails keeps its last result.
     func runPins(_ project: Project) async -> [Int: Error] {
         let provider = self.provider
-        return await withTaskGroup(of: (Int, Result<InsightResult, Error>).self) { group in
+        let currency = project.posthog?.baseCurrency
+        return await withTaskGroup(of: (Int, Result<(result: InsightResult, shape: InsightResult.Shape), Error>).self) { group in
             for tile in project.pins where tile.canDraw {
                 group.addTask {
-                    do { return (tile.id, .success(try await provider.run(tile, for: project))) } catch { return (tile.id, .failure(error)) }
+                    do {
+                        let result = try await provider.run(tile, for: project)
+                        return (tile.id, .success((result, result.shape(for: tile, currency: currency))))
+                    } catch {
+                        return (tile.id, .failure(error))
+                    }
                 }
             }
             var failures: [Int: Error] = [:]
@@ -735,10 +744,6 @@ final class AppModel {
         }
         dashboardNumbers[ref.id] = (Date(), numbers)
         return numbers
-    }
-
-    func keep(_ result: InsightResult, for tile: InsightTile) {
-        insightResults[tile.id] = result
     }
 
     /// Places charts on a project's board, in the order given.

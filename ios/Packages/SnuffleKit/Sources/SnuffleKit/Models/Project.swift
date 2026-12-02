@@ -208,12 +208,15 @@ public struct PostHogLink: Codable, Hashable, Sendable {
     public var projectName: String
     /// IANA identifier from the PostHog project; "today" starts at midnight here.
     public var timeZone: String
+    /// The PostHog project's base currency ("USD"), which its revenue charts count in; read with each refresh.
+    public var baseCurrency: String?
 
-    public init(accountId: UUID, projectId: Int, projectName: String, timeZone: String) {
+    public init(accountId: UUID, projectId: Int, projectName: String, timeZone: String, baseCurrency: String? = nil) {
         self.accountId = accountId
         self.projectId = projectId
         self.projectName = projectName
         self.timeZone = timeZone
+        self.baseCurrency = baseCurrency
     }
 }
 
