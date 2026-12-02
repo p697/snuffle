@@ -15,12 +15,14 @@ enum AskRun {
     /// How a project is named to the model: the first 8 hex characters of its id, lowercase.
     static func id(of project: Project) -> String { String(project.id.uuidString.prefix(8)).lowercased() }
 
-    /// The project an argument names; with none given, the only project in scope.
+    /// The project an argument names; with none given, the only project in scope. An id two projects share names
+    /// neither: answering for the wrong one would be worse than not answering.
     static func project(_ id: String?, in projects: [Project]) -> Project? {
-        guard let id else { return projects.count == 1 ? projects[0] : nil }
-        let wanted = id.trimmingCharacters(in: .whitespaces).lowercased()
-        return projects.first { Self.id(of: $0) == wanted }
+        let matching = id.map { id in projects.filter { Self.id(of: $0) == normalized(id) } } ?? projects
+        return matching.count == 1 ? matching[0] : nil
     }
+
+    static func normalized(_ id: String) -> String { id.trimmingCharacters(in: .whitespaces).lowercased() }
 
     static func result(
         _ call: AskToolCall, projects: [Project],
@@ -35,7 +37,9 @@ enum AskRun {
         }
         guard let project = project(request.project, in: projects) else {
             let ids: AskJSON = .array(projects.map { .string(id(of: $0)) })
-            let detail = request.project.map { "Unknown project \"\($0)\"." } ?? "Say which project."
+            let detail = request.project.map { id in
+                projects.contains { Self.id(of: $0) == normalized(id) } ? "\"\(id)\" names more than one project." : "Unknown project \"\(id)\"."
+            } ?? "Say which project."
             return AskToolResult(callId: call.id, output: invalid(detail, projects: ids).text, title: title)
         }
         let outcome = await run(request, project)
@@ -226,14 +230,15 @@ extension AskRequest {
         }
     }
 
-    /// "按平台拆，看 7 日新增"; nil without a breakdown.
+    /// "7 日新增，按平台拆"; nil without a breakdown. The label leads, as in "7 日新增，对比上 7 天", so a label that
+    /// starts with a number or a platform's name needs no space set before it.
     static func split(_ breakdown: AskBreakdown, _ label: String) -> String? {
         switch breakdown {
         case .none: nil
-        case .platform: String(localized: "按平台拆，看\(label)", bundle: .module)
-        case .appVersion: String(localized: "按版本拆，看\(label)", bundle: .module)
-        case .country: String(localized: "按国家拆，看\(label)", bundle: .module)
-        case .product: String(localized: "按产品拆，看\(label)", bundle: .module)
+        case .platform: String(localized: "\(label)，按平台拆", bundle: .module)
+        case .appVersion: String(localized: "\(label)，按版本拆", bundle: .module)
+        case .country: String(localized: "\(label)，按国家拆", bundle: .module)
+        case .product: String(localized: "\(label)，按产品拆", bundle: .module)
         }
     }
 

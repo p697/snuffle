@@ -218,12 +218,17 @@ struct AskDemo: Sendable {
         func people(_ name: String) -> Double { events.first { $0.name == name }.map { $0.perDay * $0.peopleShare } ?? 0 }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
+        let board = board(project, reaching: span.first, zone: zone)
+        let typical = max(1, pace(project)?.activePerDay ?? 1)
         var weeks: [(week: AskDay, steps: [Int])] = []
         var start = LiveProvider.weekStart(of: span.start, mondays: mondays, zone: zone)
         while start < span.end {
             let next = calendar.date(byAdding: .day, value: 7, to: start)!
             let days = (min(next, span.end, max(now, span.start)).timeIntervalSince(max(start, span.start))) / 86_400
-            var count = people(steps[0]) * Self.distinct(max(0, days))
+            // As busy as the demo's days that week.
+            let active = span.dayList(in: zone).filter { (start..<next).contains($0.start(in: zone)) }.compactMap { board[$0] }
+            let level = active.isEmpty ? 1 : active.reduce(0) { $0 + Double($1.active.values.reduce(0, +)) } / Double(active.count) / typical
+            var count = people(steps[0]) * Self.distinct(max(0, days)) * level
             var row = [Int(count.rounded())]
             for (before, step) in zip(steps, steps.dropFirst()) {
                 count *= people(before) > 0 ? min(0.85, max(0.04, people(step) / people(before) * 0.7)) : 0

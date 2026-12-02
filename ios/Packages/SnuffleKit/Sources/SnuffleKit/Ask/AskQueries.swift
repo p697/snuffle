@@ -232,7 +232,7 @@ public enum AskQueries {
     static func traffic(_ breakdown: AskTrafficBreakdown, span: AskSpan) -> String {
         let property = switch breakdown {
         case .referringDomain: "properties.$referring_domain"
-        case .utmSource: "properties.$utm_source"
+        case .utmSource: "properties.utm_source"
         case .country: "properties.$geoip_country_code"
         }
         let web = "\(PostHogQueries.lib) = 'web' AND NOT match(\(PostHogQueries.host), \(PostHogQueries.literal(PostHogQueries.testHost))) AND NOT (\(PostHogQueries.extensionCheck))"

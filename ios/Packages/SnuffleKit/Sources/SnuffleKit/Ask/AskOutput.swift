@@ -174,7 +174,7 @@ enum AskOutput {
                 detail = String(localized: "日均 \(shown(average, measure))", bundle: .module)
             }
         } else {
-            detail = names.filter { $0 != AskQueries.other }.prefix(3).map { name in
+            detail = names.filter { $0 != AskQueries.other && $0 != AskQueries.missing }.prefix(3).map { name in
                 let label = breakdown == .platform ? platformName(name, in: project) : name
                 let sum = read.values[name]!.values.reduce(0, +)
                 return "\(label) \(shown(measure.isAdditive ? sum : sum / Double(days.count), measure))"
@@ -239,7 +239,7 @@ enum AskOutput {
             default: detail = String(localized: "\(current)，上 \(pair.previous.days) 天 \(previous)", bundle: .module)
             }
         } else {
-            detail = read.rows.prefix(3).map { row in
+            detail = read.rows.filter { $0.value != AskQueries.other && $0.value != AskQueries.missing }.prefix(3).map { row in
                 let label = breakdown == .platform ? platformName(row.value, in: project) : row.value
                 return "\(label) \(shown(row.current, measure))"
             }.joined(separator: " · ")
