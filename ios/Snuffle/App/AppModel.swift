@@ -823,6 +823,14 @@ final class AppModel {
         SharedContainer.workspace.save(workspace)
     }
 
+    /// Trades places with the project `offset` places away (总览's 向上移动 / 向下移动).
+    func moveProject(_ id: UUID, by offset: Int) {
+        guard let from = workspace.projects.firstIndex(where: { $0.id == id }),
+              workspace.projects.indices.contains(from + offset) else { return }
+        workspace.projects.swapAt(from, from + offset)
+        SharedContainer.workspace.save(workspace)
+    }
+
     /// Saves a newly connected account, reusing an existing one with the same title on the same platform.
     @discardableResult
     func add(account: Account, credential: Credential) throws -> Account {
