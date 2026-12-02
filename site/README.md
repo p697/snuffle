@@ -6,7 +6,10 @@ A static site in the app's 19 languages, served by a Cloudflare Worker with no c
 - the home page, English at `/` and every other language at `/<code>/` (`/zh-hans/`, `/pt-br/`, …), each with its
   own social card, canonical and hreflang links, and JSON-LD; `/` sends first-time visitors to their browser's
   language, and a language picked from the menu sticks;
-- the privacy policy, terms and 404 page (`src/pages/`);
+- the privacy policy and terms in English (`/privacy/`, `/terms/`) and Chinese (`/zh-hans/privacy/`,
+  `/zh-hans/terms/`), from `src/pages/<name>.<code>.html`; the Chinese home pages link the Chinese ones, and since the app
+  links the English URLs for every language, those send Chinese-speaking visitors on to the Chinese ones;
+- the 404 page and the PostHog sign-in fallback (`src/pages/`);
 - what the PostHog OAuth sign-in needs: `oauth/posthog-client.json`, the `oauth/posthog` https redirect, and
   `.well-known/apple-app-site-association`, which hands it back to the app;
 - `sitemap.xml` (with every language's alternates), `robots.txt` and `llms.txt` (a plain summary for AI search,
