@@ -99,7 +99,7 @@ public actor DemoProvider: DataProvider {
     /// Never followed on its own, so the demo shows what importing a dashboard changes.
     public func dashboardCounting(for project: Project) async throws -> DashboardReading.Counting? { nil }
 
-    public func run(_ tile: InsightTile, for project: Project) async throws -> InsightResult {
+    public func run(_ tile: InsightTile, for project: Project, fresh: Bool) async throws -> InsightResult {
         try? await Task.sleep(for: latency)
         return DemoDashboards.result(tile, board: world.board(for: project.id, days: 7, total: nil), snapshot: world.snapshot(for: project), now: Date())
     }

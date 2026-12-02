@@ -811,6 +811,16 @@ final class AppModel {
     var openBoards: [UUID: DashboardRef] = [:]
     /// Stars given in the demo, which saves nothing.
     private var demoShelves: [UUID: [DashboardRef]] = [:]
+    /// Dashboards read on project pages while the app is open, so going back to one shows it at once.
+    @ObservationIgnored private var dashboardRuns: [String: DashboardRun] = [:]
+
+    func dashboardRun(for project: Project, _ ref: DashboardRef) -> DashboardRun {
+        let key = "\(project.id)-\(ref.id)"
+        if let run = dashboardRuns[key] { return run }
+        let run = DashboardRun(ref: ref)
+        dashboardRuns[key] = run
+        return run
+    }
 
     @discardableResult
     func listDashboards(_ project: Project, again: Bool = false) async throws -> [DashboardSummary] {

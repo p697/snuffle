@@ -138,13 +138,14 @@ public struct PostHogClient: Sendable {
         return best
     }
 
-    /// Runs a saved insight's query as it is.
-    public func run(projectId: Int, query: JSONValue, now: Date = Date()) async throws -> InsightResult {
-        struct Body: Encodable { let query: JSONValue; let name: String }
+    /// Runs a saved insight's query as it is. PostHog answers with a result it still considers fresh when it has one
+    /// (`refresh=blocking`, its default); `fresh` computes it now (`force_blocking`).
+    public func run(projectId: Int, query: JSONValue, fresh: Bool = false, now: Date = Date()) async throws -> InsightResult {
+        struct Body: Encodable { let query: JSONValue; let name: String; let refresh: String? }
         var request = try await request("api/projects/\(projectId)/query/")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(query: query, name: "snuffle_insight"))
+        request.httpBody = try JSONEncoder().encode(Body(query: query, name: "snuffle_insight", refresh: fresh ? "force_blocking" : nil))
         let kind = InsightTile.Kind(query: query["kind"]?.string)
         return InsightResult.parse(try await http.decode(JSONValue.self, request, platform: .posthog), kind: kind, at: now)
     }

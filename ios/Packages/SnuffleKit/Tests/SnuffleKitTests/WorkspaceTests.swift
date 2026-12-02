@@ -110,7 +110,8 @@ struct WorkspaceTests {
         let provider = DemoProvider(world: nil, latency: .zero) { _ in }
         let lumen = DemoWorld.projects[0]
         let list = try await provider.dashboards(for: lumen)
-        #expect(list.map(\.name) == ["Product health", "Growth"])
+        #expect(list.prefix(2).map(\.name) == ["Product health", "Growth"])
+        #expect(list.first?.primary == true)
         let detail = try await provider.dashboard(list[0].ref, for: lumen)
         let counting = try #require(DashboardReading.counting(detail))
         #expect(counting.activityEvent == "app_opened")

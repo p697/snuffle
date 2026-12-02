@@ -30,6 +30,10 @@ struct InsightCard: View {
     /// What the chart's last result draws (`InsightResult.shape`); nil until one lands.
     var shape: InsightResult.Shape?
     var failure: String?
+    /// The name to show, when shorter than the chart's own.
+    var name: String?
+    /// Placed on the project's board, under the dashboard it came from; false inside that dashboard.
+    var onBoard = true
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
 
@@ -47,29 +51,34 @@ struct InsightCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: tile.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                    Text(verbatim: tile.dashboard.name).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                    Text(verbatim: name ?? tile.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                    if onBoard {
+                        Text(verbatim: tile.dashboard.name).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                    }
                 }
                 Spacer()
-                Menu {
-                    if let url = posthogURL {
-                        Button("在 PostHog 打开", systemImage: "safari") { openURL(url) }
-                    }
-                    if !model.settings.demoMode {
-                        Button("从看板拿掉", systemImage: "minus.circle", role: .destructive) {
-                            model.pin(project.pins.filter { $0.id != tile.id }, on: project)
+                let removable = onBoard && !model.settings.demoMode
+                if posthogURL != nil || removable {
+                    Menu {
+                        if let url = posthogURL {
+                            Button("在 PostHog 打开", systemImage: "safari") { openURL(url) }
                         }
+                        if removable {
+                            Button("从看板拿掉", systemImage: "minus.circle", role: .destructive) {
+                                model.pin(project.pins.filter { $0.id != tile.id }, on: project)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(Palette.ink2)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Palette.ink2)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    .accessibilityLabel("更多")
+                    .padding(.top, -10)
+                    .padding(.trailing, -10)
                 }
-                .accessibilityLabel("更多")
-                .padding(.top, -10)
-                .padding(.trailing, -10)
             }
             content
         }

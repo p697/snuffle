@@ -4,10 +4,19 @@ import Foundation
 /// PostHog account. Their charts draw from the same made-up world as the cards, and one dashboard has a tile of every
 /// kind Snuffle draws.
 enum DemoDashboards {
-    static func list(for projectId: UUID) -> [DashboardSummary] {
-        switch projectId {
-        case DemoWorld.lumenId: [DashboardSummary(id: 101, name: "Product health", pinned: true), DashboardSummary(id: 102, name: "Growth")]
-        case DemoWorld.ferryId: [DashboardSummary(id: 201, name: "Launch & Business", pinned: true)]
+    static func list(for projectId: UUID, now: Date = Date()) -> [DashboardSummary] {
+        func daysAgo(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
+        return switch projectId {
+        case DemoWorld.lumenId: [
+            DashboardSummary(id: 101, name: "Product health", pinned: true, primary: true, tags: ["product"], lastSeen: daysAgo(0)),
+            DashboardSummary(id: 102, name: "Growth", tags: ["growth"], lastSeen: daysAgo(1)),
+            DashboardSummary(id: 103, name: "Lumen Notes Web", pinned: true, tags: ["growth", "web"], lastSeen: daysAgo(3)),
+            DashboardSummary(id: 104, name: "Onboarding", tags: ["growth"], lastSeen: daysAgo(9)),
+            DashboardSummary(id: 105, name: "Paywall", pinned: true, tags: ["revenue"], lastSeen: daysAgo(20)),
+            DashboardSummary(id: 106, name: "Generated Dashboard: new-editor Usage", generated: true, lastSeen: daysAgo(40)),
+            DashboardSummary(id: 107, name: "Generated Dashboard: ai-summary Usage", generated: true, lastSeen: daysAgo(45))
+        ]
+        case DemoWorld.ferryId: [DashboardSummary(id: 201, name: "Launch & Business", pinned: true, primary: true, lastSeen: daysAgo(0))]
         default: []
         }
     }
@@ -56,6 +65,30 @@ enum DemoDashboards {
             ]
         case 102:
             [trends(1021, "Signups", display: "ActionsLineGraph", event: MetricSettings.signupEvent, math: "total", compare: true, in: ref)]
+        case 103:
+            // A large dashboard, one chart per page, whose names all start the same way: what 速览 is for.
+            [
+                trends(10301, "Web · Signups today", display: "BoldNumber", event: MetricSettings.signupEvent, math: "total", compare: true, in: ref),
+                trends(10302, "Web · Visitors today", display: "BoldNumber", event: "$pageview", math: "dau", compare: true, in: ref),
+                trends(10303, "Web · Trials today", display: "BoldNumber", event: "trial_started", math: "total", compare: true, in: ref),
+                text(10304, "## Pages", in: ref)
+            ] + ["Home", "Pricing", "Blog", "Templates", "Changelog", "Docs", "Download", "Compare", "Careers", "Help center", "Status", "Login", "Integrations", "Security"]
+                .enumerated().map { index, page in
+                    trends(10310 + index, "Web · \(page) visitors", display: index % 3 == 2 ? "ActionsBar" : "ActionsLineGraph", event: "$pageview", math: "dau", breakdown: index % 3 == 2 ? "$os" : nil, in: ref)
+                } + [
+                    text(10330, "## Where they come from", in: ref),
+                    trends(10331, "Web · Visitors by country", display: "WorldMap", event: "$pageview", math: "dau", breakdown: "$geoip_country_code", in: ref),
+                    trends(10332, "Web · Visitors by device", display: "ActionsPie", event: "$pageview", math: "dau", breakdown: "$os", in: ref),
+                    tile(10333, "Web · Visit to signup", .funnel, display: "steps", query: """
+                        {"kind": "FunnelsQuery", "series": [{"kind": "EventsNode", "event": "$pageview"}, {"kind": "EventsNode", "event": "\(MetricSettings.signupEvent)"}],
+                         "funnelsFilter": {"funnelVizType": "steps", "funnelWindowInterval": 7, "funnelWindowIntervalUnit": "day"}}
+                        """, in: ref),
+                    tile(10334, "Web · Daily retention", .retention, query: """
+                        {"kind": "RetentionQuery", "retentionFilter": {"period": "Day", "totalIntervals": 8, "retentionType": "retention_first_time",
+                         "targetEntity": {"id": "$pageview", "type": "events"}, "returningEntity": {"id": "$pageview", "type": "events"}}}
+                        """, in: ref),
+                    trends(10335, "Web · Active by version", display: "ActionsBarValue", event: "$pageview", math: "dau", breakdown: "$app_version", in: ref)
+                ]
         default:
             []
         }

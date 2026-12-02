@@ -35,14 +35,14 @@ final class DashboardRun {
     func load(_ project: Project, provider: any DataProvider) async {
         do {
             let detail = try await provider.dashboard(ref, for: project)
-            // What this page computed stays; PostHog's cache fills the rest.
-            let newer = detail.tiles.compactMap { tile -> (InsightTile, InsightResult)? in
-                guard let cached = detail.cached[tile.id], (results[tile.id]?.fetchedAt ?? .distantPast) < cached.fetchedAt else { return nil }
-                return (tile, cached)
-            }
+            // What PostHog last computed, read and drawn off the main thread; what this page computed since stays.
             let currency = project.posthog?.baseCurrency
+            let known = results.mapValues(\.fetchedAt)
             let drawn = await Task.detached(priority: .userInitiated) {
-                newer.map { tile, result in (tile.id, result, result.shape(for: tile, currency: currency)) }
+                detail.tiles.compactMap { tile -> (Int, InsightResult, InsightResult.Shape)? in
+                    guard let cached = detail.cachedResult(for: tile), (known[tile.id] ?? .distantPast) < cached.fetchedAt else { return nil }
+                    return (tile.id, cached, cached.shape(for: tile, currency: currency))
+                }
             }.value
             for (id, result, shape) in drawn {
                 results[id] = result
@@ -83,7 +83,7 @@ final class DashboardRun {
             gate.leave()
         }
         do {
-            let result = try await provider.run(tile, for: project, refresh: round > 0 ? .forceBlocking : .blocking)
+            let result = try await provider.run(tile, for: project, fresh: round > 0)
             let currency = project.posthog?.baseCurrency
             let shape = await Task.detached(priority: .userInitiated) { result.shape(for: tile, currency: currency) }.value
             results[tile.id] = result

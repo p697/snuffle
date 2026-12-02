@@ -44,18 +44,17 @@ struct DashboardBoard: View {
 
     // MARK: Status and view
 
+    /// "20 张 · 在算 3".
+    private var statusText: String {
+        guard run.detail != nil else { return " " }
+        let charts = String(localized: "\(run.charts.count) 张")
+        return run.running.isEmpty ? charts : charts + " · " + String(localized: "在算 \(run.running.count)")
+    }
+
     private var status: some View {
         HStack(spacing: 8) {
             if !run.running.isEmpty { PulseDot() }
-            Group {
-                if run.detail == nil {
-                    Text(verbatim: " ")
-                } else if run.running.isEmpty {
-                    Text("\(run.charts.count) 张")
-                } else {
-                    Text("\(run.charts.count) 张 · 在算 \(run.running.count)")
-                }
-            }
+            Text(verbatim: statusText)
             .font(.system(size: 13))
             .foregroundStyle(Palette.ink2)
             .contentTransition(.numericText())
