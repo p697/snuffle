@@ -1,0 +1,80 @@
+{
+  "name": "English",
+  "meta": {
+    "title": "Snuffle — Users, revenue & reviews for every app you run",
+    "description": "New users from PostHog, revenue from RevenueCat, ratings and reviews from the App Store and Google Play. Every project in one app, one tap to refresh. Open source, no servers."
+  },
+  "nav": { "language": "Language" },
+  "hero": {
+    "title": ["Users, revenue,", "reviews.", "All in one app."],
+    "sub": "PostHog, RevenueCat, App Store and Google Play. Every project, one tap to refresh."
+  },
+  "download": { "soon": "Coming soon" },
+  "trust": ["Open source", "No servers", "Stays on device"],
+  "refresh": {
+    "title": ["One tap.", "See [what went up]."],
+    "sub": "New users, new sales. Every gain lights up.",
+    "button": "Refresh"
+  },
+  "connect": {
+    "title": ["[Sign in.]", "That’s the setup."],
+    "sub": "Connect any one of them to start.",
+    "ways": ["Sign in", "Google sign-in", "Search the name", "Paste a read-only key"]
+  },
+  "features": {
+    "revenue": { "title": ["Today’s revenue,", "at a glance."], "sub": "Every project added up, down to each order." },
+    "stores": { "title": ["Ratings & reviews", "from [both stores]."], "sub": "App Store and Google Play, in every region." },
+    "widgets": { "title": ["Refresh right from", "your [Home Screen]."], "sub": "Home and Lock Screen widgets · Pro" }
+  },
+  "privacy": {
+    "title": ["Your keys stay", "on your phone."],
+    "sub": "Your accounts and data never pass through our servers.",
+    "rows": [
+      ["Direct", "Data comes straight from each platform"],
+      ["On device", "Accounts and keys stay on your phone"],
+      ["Open source", "Every line of code is public"]
+    ],
+    "code": "Read the code"
+  },
+  "faq": {
+    "title": "Questions",
+    "items": [
+      {
+        "q": "What is Snuffle?",
+        "a": "Snuffle is a phone app that puts the new users, revenue and store reviews of every project you run in one place. It reads them from PostHog, RevenueCat, App Store Connect and Google Play, and one tap refreshes them all. It is made for indie developers, product managers and founders who run more than one app, website or service."
+      },
+      {
+        "q": "Which platforms does it work with?",
+        "a": "PostHog for new users, active users, who is online and your dashboards; RevenueCat, or the purchase events you track in PostHog, for revenue, subscriptions and orders; App Store Connect and Google Play for ratings and reviews. Snuffle comes to iPhone first, with Android to follow."
+      },
+      {
+        "q": "Is my data safe?",
+        "a": "Snuffle has no server. The accounts and keys you connect stay on your phone, and the app asks each platform for your data directly. We only collect anonymous usage analytics, never your accounts, keys, numbers or reviews. The code is open source on GitHub."
+      },
+      {
+        "q": "Is it free?",
+        "a": "Downloading is free, and refreshing is free forever. The free version covers 2 projects and 7 days of trends. Pro unlocks unlimited projects, 30-day trends and Home and Lock Screen widgets, as a monthly or yearly subscription or a one-time purchase."
+      },
+      {
+        "q": "Do I need to dig up API keys?",
+        "a": "Mostly not. Sign in to PostHog, sign in with Google for Google Play, and search your app’s name for the App Store. Only RevenueCat asks you to paste a read-only key."
+      },
+      {
+        "q": "Can I reply to reviews?",
+        "a": "Yes. Once App Store Connect or Google Play is connected, reply right in the app. Reviews in other languages are translated in the app, and your reply can be too."
+      }
+    ]
+  },
+  "final": { "title": ["The cat’s ready.", "Your turn to tap."] },
+  "footer": { "privacy": "Privacy", "terms": "Terms", "contact": "Contact" },
+  "alt": {
+    "icon": "Snuffle icon: a black cat peeking over a lemon-yellow button",
+    "overview": "Snuffle’s overview: total users, active users and revenue for each project",
+    "refreshBefore": "The overview before a refresh",
+    "refreshAfter": "After a refresh, every number that went up is highlighted in yellow",
+    "card": "A project card: users, revenue and reviews to answer",
+    "revenue": "Today’s revenue across all projects, with each order",
+    "stores": "Ratings from the App Store and Google Play, and the reviews to answer",
+    "widgets": "Snuffle’s Home Screen widget with each project’s new users and revenue today"
+  }
+}
