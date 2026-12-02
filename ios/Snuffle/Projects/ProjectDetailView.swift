@@ -512,18 +512,19 @@ struct StackedChart: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(shown.label + (shown == bars.last && !embedded ? " · " + String(localized: "进行中") : "")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink)
                         if keys.count > 1 {
-                            HStack(spacing: 8) {
-                                ForEach(keys, id: \.self) { key in
-                                    HStack(spacing: 4) {
-                                        Circle().fill(color(key)).frame(width: 7, height: 7)
-                                        Text(verbatim: name(key) + " " + (money ? Format.money(Double(shown.parts[key] ?? 0)) : Format.number(shown.parts[key] ?? 0)))
-                                    }
-                                }
+                            // One line beside the big number: names and exact counts while they fit, then shortened
+                            // counts, then the colored dots alone, which the bars below share.
+                            ViewThatFits(in: .horizontal) {
+                                legend(shown, compact: false, named: true)
+                                legend(shown, compact: true, named: true)
+                                legend(shown, compact: false, named: false)
+                                legend(shown, compact: true, named: false).minimumScaleFactor(0.75)
                             }
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.ink2)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Text(verbatim: keys.map { name($0) + " " + amount(shown.parts[$0] ?? 0, compact: false) }.joined(separator: ", ")))
                         }
                     }
                 }
@@ -552,9 +553,13 @@ struct StackedChart: View {
                 plot.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { plotWidth = $0 }
             }
             .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                     AxisGridLine().foregroundStyle(Palette.line)
-                    AxisValueLabel()
+                    AxisValueLabel {
+                        if let number = value.as(Double.self) {
+                            Text(verbatim: money ? Format.compactMoney(number) : Format.compact(Int(number.rounded())))
+                        }
+                    }
                 }
             }
             .frame(height: 150)
@@ -562,6 +567,23 @@ struct StackedChart: View {
         }
         .padding(embedded ? 0 : 16)
         .background(embedded ? .clear : Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func amount(_ value: Int, compact: Bool) -> String {
+        money
+            ? (compact ? Format.compactMoney(Double(value)) : Format.money(Double(value)))
+            : (compact ? Format.compact(value) : Format.number(value))
+    }
+
+    private func legend(_ bar: Bar, compact: Bool, named: Bool) -> some View {
+        HStack(spacing: 8) {
+            ForEach(keys, id: \.self) { key in
+                HStack(spacing: 4) {
+                    Circle().fill(color(key)).frame(width: 7, height: 7)
+                    Text(verbatim: (named ? name(key) + " " : "") + amount(bar.parts[key] ?? 0, compact: compact))
+                }
+            }
+        }
     }
 
     /// The longest label's width in the axis font.

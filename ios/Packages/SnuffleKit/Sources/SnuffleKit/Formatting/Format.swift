@@ -27,6 +27,22 @@ public enum Format {
         ), locale: locale)
     }
 
+    /// "2M", "200万", "1.5K": a number shortened for a chart's axis or a crowded line. Small numbers stay whole.
+    public static func compact(_ value: Int) -> String { compact(value, locale: .current) }
+
+    static func compact(_ value: Int, locale: Locale) -> String {
+        value.formatted(.number.notation(.compactName).locale(latin(locale)))
+    }
+
+    /// "$2M", "$20K": money shortened the same way.
+    public static func compactMoney(_ value: Double) -> String { compactMoney(value, locale: .current) }
+
+    static func compactMoney(_ value: Double, locale: Locale) -> String {
+        leftToRight(value.formatted(
+            .currency(code: "USD").presentation(.narrow).notation(.compactName).locale(latin(locale))
+        ), locale: locale)
+    }
+
     /// "20.7%" in the person's language, one decimal at most: a change from the period before.
     public static func percent(_ fraction: Double) -> String { percent(fraction, locale: .current) }
 

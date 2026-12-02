@@ -22,6 +22,16 @@ struct FormatTests {
         #expect(arabic.hasPrefix("\u{2066}") && arabic.hasSuffix("\u{2069}"))
     }
 
+    @Test func compactNumbersShortenLargeValuesInTheLanguagesWords() {
+        #expect(Format.compact(2_000_000, locale: Locale(identifier: "en_US")) == "2M")
+        #expect(Format.compact(2_000_000, locale: Locale(identifier: "zh_CN")) == "200万")
+        #expect(Format.compact(500, locale: Locale(identifier: "en_US")) == "500")
+        #expect(Format.compact(0, locale: Locale(identifier: "en_US")) == "0")
+        #expect(Format.compact(2_000_000, locale: Locale(identifier: "ar_SA")).allSatisfy { !$0.isNumber || $0.isASCII })
+        #expect(Format.compactMoney(20_000, locale: Locale(identifier: "en_US")) == "$20K")
+        #expect(Format.compactMoney(2_000_000, locale: Locale(identifier: "zh_CN")) == "$200万")
+    }
+
     @Test func aMomentNamesTheDayOnlyWhenItIsNotToday() {
         let now = Date()
         let earlier = now.addingTimeInterval(-60)
