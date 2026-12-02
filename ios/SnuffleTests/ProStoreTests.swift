@@ -1,4 +1,5 @@
 import SnuffleKit
+import StoreKit
 import StoreKitTest
 import XCTest
 @testable import Snuffle
@@ -24,7 +25,7 @@ final class ProStoreTests: XCTestCase {
     func testYearlyTrialUnlocksProUntilItExpires() async throws {
         let store = ProStore()
         await store.loadProducts()
-        XCTAssertEqual(Set(store.products.map(\.id)), Set(ProStore.productIds))
+        XCTAssertEqual(Set(store.products.map(\.id)), Set(ProStore.productIds + [ProStore.askPack]))
         let yearly = try XCTUnwrap(store.product(ProStore.yearly))
         XCTAssertEqual(yearly.displayPrice, "$19.99")
         XCTAssertEqual(yearly.subscription?.introductoryOffer?.paymentMode, .freeTrial)
@@ -66,6 +67,27 @@ final class ProStoreTests: XCTestCase {
         XCTAssertEqual(ProStore.planName(lifetime.id), "lifetime")
         XCTAssertTrue(store.isPro)
         XCTAssertEqual(store.activeProductId, ProStore.lifetime)
+        XCTAssertNotNil(store.entitlement, "问问's server reads Pro from the signed transaction")
+    }
+
+    /// A pack of questions stays unfinished until 问问's server has credited it; it never makes anyone Pro.
+    func testPackIsLeftForTheServerToRedeem() async throws {
+        let store = ProStore()
+        await store.loadProducts()
+        XCTAssertEqual(store.product(ProStore.askPack)?.displayPrice, "$4.99")
+        let install = UUID()
+        let outcome = try await store.purchasePack(for: install)
+        XCTAssertEqual(outcome, .purchased)
+        var unfinished: [StoreKit.Transaction] = []
+        for await result in StoreKit.Transaction.unfinished {
+            if case .verified(let transaction) = result, transaction.productID == ProStore.askPack { unfinished.append(transaction) }
+        }
+        XCTAssertEqual(unfinished.count, 1)
+        XCTAssertEqual(unfinished.first?.appAccountToken, install)
+        await store.refreshEntitlements()
+        XCTAssertFalse(store.isPro)
+        XCTAssertNil(store.entitlement)
+        XCTAssertEqual(ProStore.planName(ProStore.askPack), "ask_pack")
     }
 
     func testRefundTakesProAway() async throws {

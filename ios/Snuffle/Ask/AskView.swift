@@ -47,7 +47,7 @@ struct AskHomeView: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        .contentMargins(.bottom, clearance + 76, for: .scrollContent)
+        .contentMargins(.bottom, clearance + 88, for: .scrollContent)
         .background(Palette.paper)
         .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
@@ -59,7 +59,8 @@ struct AskHomeView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.bottom, focused ? 8 : clearance + 4)
+            // Clear of the cat's ears over the refresh button.
+            .padding(.bottom, focused ? 8 : clearance + 16)
         }
         .task(id: shown) {
             if shown { await ask.refreshAccount() }
@@ -465,5 +466,67 @@ struct WhyChip: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
+    }
+}
+
+/// 问一问 on a project's page: up to three questions worth asking about it, and the way to ask something else.
+struct AskProjectSection: View {
+    var project: Project
+    @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+
+    var body: some View {
+        let list = AskSuggestions.make(projects: [project], cache: model.cache, now: .now, limit: 3)
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(String(localized: "问一问"))
+            CardGroup {
+                ForEach(list) { suggestion in
+                    AskEntryRow(text: suggestion.text, highlight: suggestion.highlight, kind: suggestion.kind) {
+                        ask.ask(suggestion.text, about: project.id, from: .project)
+                    }
+                    RowDivider()
+                }
+                AskEntryRow(text: String(localized: "问点别的…"), kind: nil) { ask.openHome(scope: project.id) }
+            }
+        }
+        .accessibilityIdentifier("askProjectSection")
+    }
+}
+
+/// A question to ask in one tap, from a page outside 问问.
+struct AskEntryRow: View {
+    var text: String
+    var highlight: String?
+    var kind: AskSuggestions.Kind?
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: kind == nil ? "bubble.left.and.text.bubble.right" : "sparkle")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .frame(width: 28, height: 28)
+                    .background(Palette.pill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Text(attributed)
+                    .font(.system(size: 15))
+                    .foregroundStyle(kind == nil ? Palette.ink2 : Palette.ink)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.up.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.faint)
+            }
+            .frame(minHeight: 50)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var attributed: AttributedString {
+        var result = AttributedString(text)
+        if let highlight, let range = result.range(of: highlight) {
+            result[range].font = .system(size: 15, weight: .heavy)
+            result[range].foregroundColor = kind == .drop ? Palette.bad : kind == .rise ? Palette.up : Palette.ink
+        }
+        return result
     }
 }

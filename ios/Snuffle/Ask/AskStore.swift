@@ -208,6 +208,13 @@ final class AskStore {
 
     func dropWaiting() { waiting = nil }
 
+    /// 问问's home, about `scope`, in front.
+    func openHome(scope: UUID?) {
+        self.scope = scope
+        openId = nil
+        showToken += 1
+    }
+
     func stop(_ turnId: UUID) {
         guard let (c, t) = locate(turnId), all[c].turns[t].isRunning else { return }
         runs[turnId]?.cancel()

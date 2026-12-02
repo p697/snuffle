@@ -193,7 +193,7 @@ final class AskClient {
         guard status != 200 else { return bytes }
         var refusal = Data()
         for try await byte in bytes { refusal.append(byte) }
-        let failure = (try? Self.decoder.decode(AskFailure.self, from: refusal)) ?? AskFailure(code: status >= 500 ? "unavailable" : "invalid")
+        let failure = (try? Self.decoder.decode(AskFailure.self, from: refusal)) ?? AskFailure(code: "unavailable")
         if failure.code == "attest", !attested, await identity.attest(client: self) {
             return try await open(path, body, attested: true)
         }

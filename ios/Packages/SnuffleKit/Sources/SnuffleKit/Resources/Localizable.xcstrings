@@ -1,6 +1,17 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "%@ %@" : {
+      "comment" : "A suggested question prefixed with the project it is about.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
     "%@ · 没登录" : {
       "localizations" : {
         "ar" : {
@@ -1247,6 +1258,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未登入 %@"
+          }
+        }
+      }
+    },
+    "%@为什么跌了 %@？" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@为什么跌了 %2$@？"
+          }
+        }
+      }
+    },
+    "%@涨了 %@，从哪来的？" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@涨了 %2$@，从哪来的？"
           }
         }
       }
@@ -5735,6 +5766,7 @@
         }
       }
     },
+    "收入最近怎么样？" : {},
     "新增用户" : {
       "localizations" : {
         "ar" : {
@@ -5847,6 +5879,7 @@
         }
       }
     },
+    "新用户的留存怎么样？" : {},
     "昨天" : {
       "localizations" : {
         "ar" : {
@@ -5959,6 +5992,8 @@
         }
       }
     },
+    "最近 7 天和上周比怎么样？" : {},
+    "最近的评论在说什么？" : {},
     "服务暂时不可用" : {
       "localizations" : {
         "ar" : {
@@ -9095,6 +9130,8 @@
         }
       }
     },
+    "这周 %@ 条差评在说什么？" : {},
+    "这周哪个项目最值得看？" : {},
     "连不上 %@：%@" : {
       "localizations" : {
         "ar" : {

@@ -5,6 +5,7 @@ import SwiftUI
 /// a row of projects picks one; 全部 lists every project's ratings side by side and mixes their reviews.
 struct StoreView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
     @Environment(RootSheets.self) private var sheets
     @Environment(\.accent) private var accent
     /// The project picked above; nil is 全部.
@@ -52,6 +53,7 @@ struct StoreView: View {
                             if hasRegions(focused) { regionButton }
                             ListingPair(project: focused, region: region, stars: $stars)
                             StoreTiles(project: focused)
+                            lowReviews(focused)
                         } else {
                             StoreOverview(projects: storeProjects) { pick($0.id) }
                         }
@@ -92,6 +94,20 @@ struct StoreView: View {
             .sheet(isPresented: $pickingRegion) {
                 if let focused { RegionsSheet(project: focused, region: $region) }
             }
+        }
+    }
+
+    /// "这周 3 条差评在说什么？" when the project had low reviews this week.
+    @ViewBuilder
+    private func lowReviews(_ project: Project) -> some View {
+        if !model.isLocked(project),
+           let suggestion = AskSuggestions.make(projects: [project], cache: model.cache, now: .now).first(where: { $0.kind == .reviews }) {
+            AskEntryRow(text: suggestion.text, highlight: suggestion.highlight, kind: suggestion.kind) {
+                ask.ask(suggestion.text, about: project.id, from: .store)
+            }
+            .padding(.horizontal, 16)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityIdentifier("askLowReviews")
         }
     }
 

@@ -2,7 +2,7 @@ import SnuffleKit
 import XCTest
 @testable import Snuffle
 
-/// What the note after a refresh, the status line and the dot on 项目 say about failed sources.
+/// What the note after a refresh, the status line and the accounts row in 设置 say about failed sources.
 @MainActor
 final class SourceProblemTests: XCTestCase {
     private let day = Date(timeIntervalSince1970: 1_000_000)

@@ -1,0 +1,176 @@
+import Foundation
+import Testing
+@testable import SnuffleKit
+
+@Suite("问问: answers, cards and suggestions")
+struct AskAnswerTests {
+    // MARK: Numbers
+
+    @Test func aCardsNumberIsFoundInWhatItsToolReturned() {
+        let output = #"{"current":{"total":58},"previous":{"total":94},"rows":[{"day":"2026-12-01","value":12.5}]}"#
+        #expect(AskNumbers.mentions(58, in: output, percent: false))
+        #expect(AskNumbers.mentions(12.5, in: output, percent: false))
+        #expect(!AskNumbers.mentions(57, in: output, percent: false))
+        // A sentence rounds: 1.26 written as 1.3.
+        #expect(AskNumbers.mentions(1.3, in: #"{"rate":1.26}"#, percent: false))
+        // A share in the output, a percentage on the card.
+        #expect(AskNumbers.mentions(38.3, in: #"{"change":-0.383}"#, percent: true))
+        #expect(!AskNumbers.mentions(38.3, in: #"{"change":-0.383}"#, percent: false))
+        #expect(AskNumbers.mentions(-12, in: #"{"delta":-12}"#, percent: false))
+    }
+
+    // MARK: Text
+
+    @Test func aMarkerCitesTheNumberRightBeforeIt() {
+        let runs = AskText.runs("Android 7 日新增 12[1]，上 7 天 41；收入 $1,234[2]。")
+        #expect(runs.map(\.text) == ["Android 7 日新增 ", "12", "，上 7 天 41；收入 ", "$1,234", "。"])
+        #expect(runs.map(\.card) == [nil, 1, nil, 2, nil])
+    }
+
+    @Test func aMarkerAfterWordsOrAnotherMarkerCitesNothing() {
+        #expect(AskText.runs("主要是 Android[1]。").map(\.card) == [nil, nil])
+        #expect(AskText.runs("12[1][2] 人").map(\.text) == ["12", " 人"])
+        #expect(AskText.plain("12[1] 和 38%[2]") == "12 和 38%")
+    }
+
+    @Test func markersAreRenumberedAndDroppedOnesGo() {
+        #expect(AskText.renumber("a 1[1] b 2[2] c 3[3]", [1: 1, 3: 2]) == "a 1[1] b 2 c 3[2]")
+    }
+
+    // MARK: Verifying
+
+    @Test func onlyCardsWhoseNumbersAreWhereTheySayStay() {
+        let answer = AskAnswer(
+            answer: "新增 58[1]，上周 94[2]，评分 4.6[3]，行业平均 3%[4]。",
+            cards: [
+                AskCard(label: "7 日新增", value: 58, previous: 94, source: "posthog", callId: "call_a"),
+                AskCard(label: "上 7 天", value: 95, source: "posthog", callId: "call_a"),
+                AskCard(label: "评分", value: 4.6, format: "rating", source: "context"),
+                AskCard(label: "行业平均", value: 3, format: "percent", source: "web")
+            ],
+            links: []
+        )
+        let verified = answer.verified(outputs: ["call_a": #"{"total":58,"previous":94}"#], context: #"{"stores":[{"rating":4.6}]}"#)
+        #expect(verified.cards.map(\.label) == ["7 日新增", "评分"])
+        #expect(verified.answer == "新增 58[1]，上周 94，评分 4.6[2]，行业平均 3%。")
+
+        var withLinks = answer
+        withLinks.links = [AskLink(title: "Benchmarks", url: "https://example.com")]
+        #expect(withLinks.verified(outputs: [:], context: "{}").cards.map(\.source) == ["web"])
+    }
+
+    @Test func anAnswerMissingPartsStillDecodes() throws {
+        let answer = try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"好","cards":[{"label":"x"}]}"#.utf8))
+        #expect(answer.answer == "好")
+        #expect(answer.cards.isEmpty)
+        #expect(answer.followUps.isEmpty)
+    }
+
+    @Test func cardsShowTheirNumberAndChange() {
+        let card = AskCard(label: "新增", value: 58, previous: 94, source: "posthog")
+        #expect(card.text(58) == Format.number(58))
+        #expect(abs((card.change ?? 0) + 0.383) < 0.001)
+        #expect(AskCard(label: "留存", value: 21, format: "percent", previous: 25, source: "posthog").change == nil)
+        #expect(AskCard(label: "x", value: 1, source: "revenuecat").platform == .revenueCat)
+        #expect(AskCard(label: "x", value: 1, source: "web").platform == nil)
+    }
+
+    // MARK: Suggestions
+
+    @Test func whyIsOfferedOnlyForBigMovesAgainstAComparableWindow() {
+        #expect(AskSuggestions.isAnomaly(58, previous: 94))
+        // 30% but only 3 people.
+        #expect(!AskSuggestions.isAnomaly(7, previous: 10))
+        // 10 people but only 10%.
+        #expect(!AskSuggestions.isAnomaly(110, previous: 100))
+        #expect(!AskSuggestions.isAnomaly(5, previous: 0))
+
+        let project = Project(name: "Acme", tint: .ink)
+        let snapshot = ProjectSnapshot(projectId: project.id, fetchedAt: .now, dayStart: .now,
+                                       values: [.newWeek: 58, .totalUsers: 900, .revenueWeek: 300],
+                                       previous: [.newWeek: 94, .totalUsers: 400, .revenueWeek: 290])
+        let why = AskSuggestions.why(.newWeek, in: snapshot)
+        #expect(why?.kind == .drop)
+        #expect(why?.projectId == project.id)
+        #expect(why?.highlight == Format.percent(36.0 / 94))
+        // A total is set against today's start, not a window: never "why".
+        #expect(AskSuggestions.why(.totalUsers, in: snapshot) == nil)
+        #expect(AskSuggestions.why(.revenueWeek, in: snapshot) == nil)
+    }
+
+    @Test func suggestionsLeadWithTheBiggestDropAndRise() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var one = Project(name: "One", tint: .ink)
+        one.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "One", timeZone: "UTC")
+        var two = Project(name: "Two", tint: .coral)
+        two.posthog = PostHogLink(accountId: UUID(), projectId: 2, projectName: "Two", timeZone: "UTC")
+        let cache = RefreshCache(
+            snapshots: [
+                one.id: ProjectSnapshot(projectId: one.id, fetchedAt: now, dayStart: now, values: [.newWeek: 50, .activeWeek: 300], previous: [.newWeek: 100, .activeWeek: 200]),
+                two.id: ProjectSnapshot(projectId: two.id, fetchedAt: now, dayStart: now, values: [.newWeek: 40], previous: [.newWeek: 50])
+            ],
+            reviews: [two.id: [
+                Review(storeId: "1", platform: .appStore, projectId: two.id, rating: 1, body: "bad", createdAt: now.addingTimeInterval(-3600)),
+                Review(storeId: "2", platform: .appStore, projectId: two.id, rating: 5, body: "good", createdAt: now.addingTimeInterval(-3600)),
+                Review(storeId: "3", platform: .appStore, projectId: two.id, rating: 2, body: "old", createdAt: now.addingTimeInterval(-10 * 86_400))
+            ]]
+        )
+        let list = AskSuggestions.make(projects: [one, two], cache: cache, now: now)
+        try #require(list.count == 4)
+        #expect(list[0].kind == .drop && list[0].projectId == one.id)
+        #expect(list[1].kind == .rise && list[1].projectId == one.id)
+        #expect(list[2].kind == .reviews && list[2].highlight == Format.number(1))
+        #expect(list[3].kind == .compare)
+        // Asked about every project, a question names its project.
+        #expect(list[0].question(in: [one, two], scoped: false).hasPrefix("One "))
+        #expect(list[0].question(in: [one, two], scoped: true) == list[0].text)
+    }
+
+    @Test func aQuietProjectGetsGeneralQuestions() {
+        var project = Project(name: "Quiet", tint: .ink)
+        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Quiet", timeZone: "UTC")
+        let list = AskSuggestions.make(projects: [project], cache: RefreshCache(), now: .now, limit: 3)
+        #expect(list.count == 2)
+        #expect(list.allSatisfy { $0.kind == .general && $0.projectId == project.id })
+    }
+
+    // MARK: Context
+
+    @Test func theContextCarriesWhatTheLastRefreshRead() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var project = Project(name: "Acme", tint: .ink)
+        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Acme", timeZone: "Asia/Shanghai", baseCurrency: "CNY")
+        project.appStore = AppStoreLink(accountId: nil, appId: "1", appName: "Acme", bundleId: "a.b")
+        let cache = RefreshCache(
+            snapshots: [project.id: ProjectSnapshot(projectId: project.id, fetchedAt: now, dayStart: now, values: [.newWeek: 58, .online: 3], previous: [.newWeek: 94], dailyActive: [1, 2, 3], failures: [SourceFailure(platform: .appStore, message: "x", kind: .unauthorized)])],
+            reviews: [project.id: [Review(storeId: "1", platform: .appStore, projectId: project.id, rating: 2, body: "meh", createdAt: now.addingTimeInterval(-60))]]
+        )
+        let json = AskContext.make(projects: [project], cache: cache, now: now)
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        let described = try #require(value["projects"]?.items?.first)
+        #expect(described["id"]?.string == AskContext.id(project))
+        #expect(AskContext.id(project).count == 8)
+        #expect(AskContext.project(AskContext.id(project).uppercased(), in: [project])?.id == project.id)
+        #expect(described["timeZone"]?.string == "Asia/Shanghai")
+        #expect(described["currency"]?.string == "CNY")
+        #expect(described["notConnected"]?.items?.compactMap(\.string).sorted() == ["googlePlay", "revenueCat"])
+        let numbers = described["numbers"]?.items ?? []
+        // People online are not a number to reason about.
+        #expect(numbers.count == 1)
+        #expect(numbers.first?["value"]?.double == 58)
+        #expect(numbers.first?["previous"]?.double == 94)
+        #expect(described["activeLast14Days"]?.items?.count == 3)
+        #expect(described["failing"]?.items?.first?["signIn"] == .bool(FailureKind.unauthorized.needsSignIn))
+        let store = described["stores"]?.items?.first
+        #expect(store?["lowReviewsLast7Days"]?.double == 1)
+        // Sorted keys: the same refresh gives the same text, which the server can cache.
+        #expect(json == AskContext.make(projects: [project], cache: cache, now: now))
+    }
+}
+
+private extension JSONValue {
+    var items: [JSONValue]? {
+        if case .array(let items) = self { return items }
+        return nil
+    }
+}

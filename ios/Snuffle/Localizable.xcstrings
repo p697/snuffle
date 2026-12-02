@@ -1022,6 +1022,9 @@
         }
       }
     },
+    "%@ 恢复" : {
+      "comment" : "When a subscriber's monthly questions come back."
+    },
     "%@ 更新" : {
       "localizations" : {
         "ar" : {
@@ -2827,358 +2830,8 @@
         }
       }
     },
-    "%lld 个 · 只存在这台 iPhone 上" : {
-      "comment" : "Number of signed-in accounts.",
-      "localizations" : {
-        "ar" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld حسابات · على هذا الـ iPhone فقط"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld حسابًا · على هذا الـ iPhone فقط"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "حساب واحد · على هذا الـ iPhone فقط"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld حساب · على هذا الـ iPhone فقط"
-                }
-              },
-              "two" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "حسابان · على هذا الـ iPhone فقط"
-                }
-              },
-              "zero" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "لا توجد حسابات · على هذا الـ iPhone فقط"
-                }
-              }
-            }
-          }
-        },
-        "de" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Account · nur auf diesem iPhone"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Accounts · nur auf diesem iPhone"
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld account · only on this iPhone"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld accounts · only on this iPhone"
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld cuentas · solo en este iPhone"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld cuenta · solo en este iPhone"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld cuentas · solo en este iPhone"
-                }
-              }
-            }
-          }
-        },
-        "es-419" : {
-          "variations" : {
-            "plural" : {
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld cuentas · solo en este iPhone"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld cuenta · solo en este iPhone"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld cuentas · solo en este iPhone"
-                }
-              }
-            }
-          }
-        },
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld comptes · uniquement sur cet iPhone"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld compte · uniquement sur cet iPhone"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld comptes · uniquement sur cet iPhone"
-                }
-              }
-            }
-          }
-        },
-        "hi" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld खाता · सिर्फ़ इस iPhone पर"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld खाते · सिर्फ़ इस iPhone पर"
-                }
-              }
-            }
-          }
-        },
-        "it" : {
-          "variations" : {
-            "plural" : {
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld account · solo su questo iPhone"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld account · solo su questo iPhone"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld account · solo su questo iPhone"
-                }
-              }
-            }
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld件 · このiPhoneにのみ保存"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld개 · 이 iPhone에만 저장됨"
-          }
-        },
-        "pt-BR" : {
-          "variations" : {
-            "plural" : {
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld contas · só neste iPhone"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld conta · só neste iPhone"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld contas · só neste iPhone"
-                }
-              }
-            }
-          }
-        },
-        "pt-PT" : {
-          "variations" : {
-            "plural" : {
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld contas · só neste iPhone"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld conta · só neste iPhone"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld contas · só neste iPhone"
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld аккаунта · только на этом iPhone"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld аккаунтов · только на этом iPhone"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld аккаунт · только на этом iPhone"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld аккаунта · только на этом iPhone"
-                }
-              }
-            }
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld บัญชี · อยู่บน iPhone เครื่องนี้เท่านั้น"
-          }
-        },
-        "tr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld hesap · yalnızca bu iPhone’da"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld hesap · yalnızca bu iPhone’da"
-                }
-              }
-            }
-          }
-        },
-        "uk" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld акаунти · лише на цьому iPhone"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld акаунтів · лише на цьому iPhone"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld акаунт · лише на цьому iPhone"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld акаунта · лише на цьому iPhone"
-                }
-              }
-            }
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld tài khoản · chỉ trên iPhone này"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 個 · 只儲存在這部 iPhone 上"
-          }
-        }
-      }
+    "%lld 个" : {
+      "comment" : "Number of projects.\nNumber of signed-in accounts."
     },
     "%lld 个地区的平均分，按评分数加权 · 每小时更新" : {
       "localizations" : {
@@ -8889,6 +8542,7 @@
         }
       }
     },
+    "App 去了后台，回来后会接着问" : {},
     "App 名称或 App Store 链接" : {
       "localizations" : {
         "ar" : {
@@ -10345,6 +9999,7 @@
         }
       }
     },
+    "Pro 每月 %lld 次" : {},
     "RevenueCat" : {
       "localizations" : {
         "ar" : {
@@ -13817,6 +13472,8 @@
         }
       }
     },
+    "上次刷新的数字" : {},
+    "上网搜" : {},
     "下一次刷新带来" : {
       "localizations" : {
         "ar" : {
@@ -15049,118 +14706,6 @@
         }
       }
     },
-    "不限项目 · 桌面和锁屏小组件 · 30 天历史" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "مشاريع غير محدودة · أدوات الشاشة الرئيسية وشاشة القفل · سجل 30 يومًا"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unbegrenzte Projekte · Home- und Sperrbildschirm-Widgets · 30 Tage Verlauf"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unlimited projects · Home and Lock Screen widgets · 30-day history"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proyectos ilimitados · Widgets en la pantalla de inicio y bloqueada · Historial de 30 días"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proyectos ilimitados · Widgets en la pantalla de inicio y bloqueada · Historial de 30 días"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Projets illimités · Widgets pour l'écran d'accueil et l'écran verrouillé · 30 jours d'historique"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "असीमित प्रोजेक्ट · होम स्क्रीन और लॉक स्क्रीन विजेट · 30 दिनों का इतिहास"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Progetti illimitati · Widget per Home e schermata di blocco · 30 giorni di cronologia"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プロジェクト無制限 · ホーム画面とロック画面のウィジェット · 30日間の履歴"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "프로젝트 무제한 · 홈 화면 및 잠금 화면 위젯 · 30일 기록"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Projetos ilimitados · Widgets na Tela de Início e na Tela Bloqueada · Histórico de 30 dias"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Projetos ilimitados · Widgets no ecrã principal e no ecrã bloqueado · Histórico de 30 dias"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Проекты без ограничений · виджеты для экрана «Домой» и экрана блокировки · история за 30 дней"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "โปรเจกต์ไม่จำกัด · วิดเจ็ตหน้าจอโฮมและหน้าจอล็อค · ประวัติ 30 วัน"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sınırsız proje · Ana Ekran ve Kilitli Ekran araç takımları · 30 günlük geçmiş"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Проєкти без обмежень · віджети для екрана «Початок» і замкненого екрана · історія за 30 днів"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Không giới hạn dự án · Tiện ích Màn hình chính và Màn hình khóa · Lịch sử 30 ngày"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不限專案 · 主畫面和鎖定畫面小工具 · 30 天歷史"
-          }
-        }
-      }
-    },
     "两个大数" : {
       "localizations" : {
         "ar" : {
@@ -15722,6 +15267,7 @@
         }
       }
     },
+    "为什么？" : {},
     "主看板" : {
       "localizations" : {
         "ar" : {
@@ -16058,6 +15604,17 @@
         }
       }
     },
+    "买加油包 · %lld 次" : {},
+    "买加油包 · %lld 次 · %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "买加油包 · %1$lld 次 · %2$@"
+          }
+        }
+      }
+    },
     "买断" : {
       "localizations" : {
         "ar" : {
@@ -16282,6 +15839,7 @@
         }
       }
     },
+    "买断赠送 %lld 次" : {},
     "事件" : {
       "localizations" : {
         "ar" : {
@@ -18528,6 +18086,7 @@
         }
       }
     },
+    "今天问得太多了，明天再来" : {},
     "今日活跃" : {
       "localizations" : {
         "ar" : {
@@ -20208,6 +19767,8 @@
         }
       }
     },
+    "值得问" : {},
+    "停下、出错或没答完的问题不扣次数。" : {},
     "停在 %@" : {
       "localizations" : {
         "ar" : {
@@ -20320,6 +19881,7 @@
         }
       }
     },
+    "停止" : {},
     "像注册的" : {
       "localizations" : {
         "ar" : {
@@ -21344,6 +20906,9 @@
           }
         }
       }
+    },
+    "免费版试问 %lld 次" : {
+      "comment" : "Questions to the AI in the free version."
     },
     "免费试用 %lld 天" : {
       "localizations" : {
@@ -25161,6 +24726,7 @@
         }
       }
     },
+    "删除" : {},
     "删除 %@？" : {
       "localizations" : {
         "ar" : {
@@ -26617,6 +26183,7 @@
         }
       }
     },
+    "加油包" : {},
     "包名，例如 com.example.app" : {
       "localizations" : {
         "ar" : {
@@ -27737,6 +27304,7 @@
         }
       }
     },
+    "发送" : {},
     "发送中…" : {
       "localizations" : {
         "ar" : {
@@ -28185,6 +27753,7 @@
         }
       }
     },
+    "口径" : {},
     "另建一个" : {
       "localizations" : {
         "ar" : {
@@ -28633,6 +28202,7 @@
         }
       }
     },
+    "只在本机" : {},
     "只存在这台 iPhone 上。添加下一个项目时可以直接用。" : {
       "localizations" : {
         "ar" : {
@@ -30873,6 +30443,8 @@
         }
       }
     },
+    "回答时出了点问题" : {},
+    "回答时，问题和要用到的汇总数字会经 snuffle.ai 发给 OpenAI，不含任何用户的个人信息。账号和密钥一直留在这台 iPhone 上。" : {},
     "团队密钥 %@" : {
       "localizations" : {
         "ar" : {
@@ -33226,6 +32798,8 @@
         }
       }
     },
+    "好，开始问" : {},
+    "好，问吧" : {},
     "安卓评论和回复" : {
       "localizations" : {
         "ar" : {
@@ -35370,6 +34944,8 @@
         }
       }
     },
+    "已停止" : {},
+    "已加上" : {},
     "已在卡片上，选它就和这个数换位置" : {
       "localizations" : {
         "ar" : {
@@ -38074,6 +37650,7 @@
         }
       }
     },
+    "开通 Pro · 每月 %lld 次" : {},
     "往前移" : {
       "localizations" : {
         "ar" : {
@@ -43898,6 +43475,7 @@
         }
       }
     },
+    "接着问…" : {},
     "推荐" : {
       "localizations" : {
         "ar" : {
@@ -48720,6 +48298,7 @@
         }
       }
     },
+    "更新 Snuffle 后才能接着问" : {},
     "更新于 %@" : {
       "localizations" : {
         "ar" : {
@@ -49056,6 +48635,7 @@
         }
       }
     },
+    "最近" : {},
     "最近 1 分钟" : {
       "localizations" : {
         "ar" : {
@@ -51318,6 +50898,7 @@
         }
       }
     },
+    "有新回答" : {},
     "服务端" : {
       "localizations" : {
         "ar" : {
@@ -52327,6 +51908,17 @@
         }
       }
     },
+    "查了 %lld 处 · %lld 秒" : {
+      "comment" : "How many sources and searches an answer looked at, and how long it took.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "查了 %1$lld 处 · %2$lld 秒"
+          }
+        }
+      }
+    },
     "核心数据" : {
       "localizations" : {
         "ar" : {
@@ -52887,6 +52479,9 @@
         }
       }
     },
+    "次问问每月" : {
+      "comment" : "Paywall row after a big 50: 50 questions to the AI each month."
+    },
     "款小组件" : {
       "comment" : "Paywall row after a big 4: four widgets.",
       "localizations" : {
@@ -53000,6 +52595,8 @@
         }
       }
     },
+    "正在上网搜…" : {},
+    "正在写…" : {},
     "正在刷新" : {
       "localizations" : {
         "ar" : {
@@ -53336,6 +52933,9 @@
         }
       }
     },
+    "正在回答…" : {},
+    "正在想…" : {},
+    "正在查数据…" : {},
     "正在看示例数据，退出并回到我的项目" : {
       "localizations" : {
         "ar" : {
@@ -55352,6 +54952,7 @@
         }
       }
     },
+    "每月问问 %lld 次" : {},
     "每次刷新，这几个平台各读一次。没连上的那个，用到它的数字会停在上次读到的时间。" : {
       "localizations" : {
         "ar" : {
@@ -55912,6 +55513,7 @@
         }
       }
     },
+    "没买成，稍后再试" : {},
     "没变化" : {
       "localizations" : {
         "ar" : {
@@ -56024,6 +55626,7 @@
         }
       }
     },
+    "没扣次数" : {},
     "没找到。试试 App Store 上的完整名称，或者粘贴 App 的 App Store 链接。" : {
       "localizations" : {
         "ar" : {
@@ -60392,6 +59995,7 @@
         }
       }
     },
+    "用了 %lld 秒，没有另外查数据" : {},
     "用回首字母" : {
       "localizations" : {
         "ar" : {
@@ -65501,6 +65105,7 @@
         }
       }
     },
+    "等待批准，批准后自动加上" : {},
     "等待授权…" : {
       "localizations" : {
         "ar" : {
@@ -66621,6 +66226,7 @@
         }
       }
     },
+    "网上的公开资料" : {},
     "网页" : {
       "localizations" : {
         "ar" : {
@@ -70093,6 +69699,8 @@
         }
       }
     },
+    "试问" : {},
+    "试问用完了" : {},
     "读不出这个文件，请确认是 App Store Connect 下载的密钥文件（.p8）" : {
       "localizations" : {
         "ar" : {
@@ -71117,6 +70725,7 @@
         }
       }
     },
+    "调整顺序" : {},
     "走势" : {
       "localizations" : {
         "ar" : {
@@ -73037,6 +72646,7 @@
         }
       }
     },
+    "还剩 %lld 次" : {},
     "还有 %lld 个" : {
       "localizations" : {
         "ar" : {
@@ -74405,6 +74015,7 @@
         }
       }
     },
+    "还能试问 %lld 次" : {},
     "这个 Apple 账户下没有找到可以恢复的购买" : {
       "localizations" : {
         "ar" : {
@@ -74629,6 +74240,7 @@
         }
       }
     },
+    "这个月的问问用完了" : {},
     "这个登录还没有读取 App 列表的权限，重新登录一次就能直接选。" : {
       "localizations" : {
         "ar" : {
@@ -75077,6 +74689,7 @@
         }
       }
     },
+    "这个问题发不出去，换个说法试试" : {},
     "这个项目在 PostHog 里还没有看板" : {
       "localizations" : {
         "ar" : {
@@ -75525,6 +75138,7 @@
         }
       }
     },
+    "这台设备没通过校验" : {},
     "这张图现在没有数据" : {
       "localizations" : {
         "ar" : {
@@ -76645,6 +76259,7 @@
         }
       }
     },
+    "连不上 snuffle.ai，检查网络后再试" : {},
     "连接" : {
       "localizations" : {
         "ar" : {
@@ -78773,6 +78388,7 @@
         }
       }
     },
+    "重新登录 %@" : {},
     "重新登录以列出 App" : {
       "localizations" : {
         "ar" : {
@@ -79109,6 +78725,7 @@
         }
       }
     },
+    "重新问" : {},
     "重试" : {
       "localizations" : {
         "ar" : {
@@ -79669,6 +79286,16 @@
         }
       }
     },
+    "问一问" : {},
+    "问点别的…" : {},
+    "问问" : {},
+    "问问 · 不限项目 · 小组件 · 30 天历史" : {},
+    "问问你的数据" : {},
+    "问问你的数据…" : {},
+    "问问暂时不可用，稍后再试" : {},
+    "问问次数" : {},
+    "问问次数用完了" : {},
+    "问问次数还剩 %@" : {},
     "阈值 %@" : {
       "localizations" : {
         "ar" : {

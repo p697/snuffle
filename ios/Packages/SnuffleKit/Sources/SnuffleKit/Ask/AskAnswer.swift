@@ -127,8 +127,10 @@ public enum AskNumbers {
         let scales: [Double] = percent ? [1, 100] : [1]
         return all(in: text).contains { candidate in
             scales.contains { scale in
-                let scaled = candidate * scale
-                return abs(scaled - value) <= max(abs(value) * 0.005, 1e-9) || rounded(scaled, decimals) == value
+                // A change written as a drop ("跌了 38.3%") is the size of a negative share.
+                let scaled = percent ? abs(candidate * scale) : candidate * scale
+                let wanted = percent ? abs(value) : value
+                return abs(scaled - wanted) <= max(abs(wanted) * 0.005, 1e-9) || rounded(scaled, decimals) == wanted
             }
         }
     }
@@ -173,7 +175,7 @@ public enum AskText {
 
     /// The number written just before a marker: digits with their separators, sign, currency and unit, no spaces.
     static func citedNumber(in text: Substring) -> Substring {
-        let allowed = Set("0123456789.,%$¥€£₩₹+-−万千亿kKmMbB×x")
+        let allowed = Set("0123456789.,%$¥€£₩₹+-−万千亿kKmMbB×x") // l10n-ignore
         var start = text.endIndex
         while start > text.startIndex {
             let previous = text.index(before: start)

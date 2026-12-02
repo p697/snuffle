@@ -166,10 +166,10 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["全部"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '你的回复'")).firstMatch.waitForExistence(timeout: 5))
         attach(app, name: "reviews-replied")
-        app.buttons["tab-projects"].tap()
-        let row = app.buttons["projectRow-Pocket Ferry"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
+        app.buttons["tab-today"].tap()
+        let card = app.buttons["card-Pocket Ferry"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
         XCTAssertTrue(app.staticTexts["数据来源"].waitForExistence(timeout: 5))
         // The 收入 tab has a 7 天 button too.
         app.segmentedControls.buttons["7 天"].tap()
@@ -206,7 +206,7 @@ final class SnuffleUITests: XCTestCase {
         let trial = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '免费试用 7 天'"), object: purchase)
         XCTAssertEqual(XCTWaiter.wait(for: [trial], timeout: 10), .completed, "button says \(purchase.label)")
         XCTAssertTrue(app.staticTexts["先免费 7 天"].exists)
-        for perk in ["projects", "history", "widgets"] {
+        for perk in ["ask", "projects", "history", "widgets"] {
             let row = app.descendants(matching: .any)["perk-\(perk)"]
             XCTAssertTrue(row.exists, perk)
             XCTAssertFalse(row.isSelected, perk)
@@ -316,13 +316,12 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["settings"].tap()
         XCTAssertTrue(app.buttons["upgradePro"].waitForExistence(timeout: 5))
         attach(app, name: "settings")
-        app.buttons["完成"].tap()
-        app.buttons["tab-projects"].tap()
+        // The sample projects have no accounts on this phone: no empty accounts page to open.
+        XCTAssertFalse(app.buttons["accounts"].exists)
+        app.buttons["settingsProjects"].tap()
         let row = app.buttons["projectRow-Lumen Notes"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         attach(app, name: "projects")
-        // The sample projects have no accounts on this phone: no empty accounts page to open.
-        XCTAssertFalse(app.buttons["accounts"].exists)
         row.tap()
         // Everything to change sits in one menu; sources missing from the project are connected on the page itself.
         XCTAssertTrue(app.buttons["addSource-revenueCat"].waitForExistence(timeout: 5))
@@ -571,11 +570,30 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "store-japan")
     }
 
+    /// 问问 before the first question: what leaves the phone is said once, and a suggestion tapped before agreeing waits
+    /// on that card instead of being sent. Nothing is sent: the server is not part of UI tests.
+    func testAskWaitsForConsent() {
+        let app = launch()
+        app.buttons["tab-ask"].tap()
+        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
+        let suggestion = app.buttons["askSuggestion-0"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        attach(app, name: "ask-home")
+        suggestion.tap()
+        XCTAssertTrue(app.buttons["好，问吧"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["askInput"].exists || app.textViews["askInput"].exists)
+        attach(app, name: "ask-waiting")
+        // Projects and accounts moved into 设置; 总览's long press reaches the order there.
+        app.buttons["tab-today"].tap()
+        app.buttons["settings"].tap()
+        XCTAssertTrue(app.buttons["settingsProjects"].waitForExistence(timeout: 5))
+    }
+
     /// Every tab scrolls its last row clear of the tab bar and the refresh button.
     func testEveryTabScrollsClearOfTheTabBar() {
         let app = launch()
         refresh(app)
-        for tab in ["today", "money", "store", "projects"] {
+        for tab in ["today", "money", "store", "ask"] {
             app.buttons["tab-\(tab)"].tap()
             for _ in 0..<6 { app.swipeUp(velocity: .fast) }
             sleep(1)
@@ -620,7 +638,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-today"].waitForExistence(timeout: 10))
         // One accessibility snapshot per screen; reading elements one by one takes minutes.
         var screens: [String] = []
-        for tab in ["today", "money", "projects"] {
+        for tab in ["today", "money", "ask"] {
             app.buttons["tab-\(tab)"].tap()
             screens.append(app.debugDescription)
             attach(app, name: "\(language)-\(tab)")
@@ -637,7 +655,7 @@ final class SnuffleUITests: XCTestCase {
         }
         if language == "ar" {
             // Right to left: the first tab sits on the right.
-            XCTAssertGreaterThan(app.buttons["tab-today"].frame.minX, app.buttons["tab-projects"].frame.minX)
+            XCTAssertGreaterThan(app.buttons["tab-today"].frame.minX, app.buttons["tab-ask"].frame.minX)
         }
     }
 
