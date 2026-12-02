@@ -326,8 +326,7 @@ struct ImportBoardPage: View {
 
 // MARK: On a project's page
 
-/// "导入看板" for a saved project: from the offer on its page, its menu, the dashboard line under its name, or
-/// "管理" above its charts.
+/// "从看板挑图表" for a saved project: from the offer on its page, its menu, or "管理" above its charts.
 struct DashboardImportSheet: View {
     var project: Project
     var entry: Analytics.DashboardImportEntry
@@ -351,7 +350,7 @@ struct DashboardImportSheet: View {
                         RoundIconButton(systemName: "xmark", label: String(localized: "取消")) { dismiss() }
                         Spacer()
                     }
-                    PageTitle(title: String(localized: "导入看板"))
+                    PageTitle(title: String(localized: "从看板挑图表"))
                     DashboardForm(picker: picker, project: project) { reconnecting = true }
                 }
                 .padding(16)
