@@ -55,8 +55,8 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(welcome)
     }
 
-    /// Reviews in another language read translated, with the original a tap away; a reply goes out in the reviewer's
-    /// language. The simulator has no translation, so `-fakeTranslation` stands in for it.
+    /// Reviews in another language read translated, with the original a tap away; where translating fails the card
+    /// offers the system's sheet; a reply goes out in the reviewer's language. `-fakeTranslation` stands in for Google.
     func testReviewTranslation() {
         let app = launch(["-fakeTranslation"])
         app.buttons["tab-store"].tap()
@@ -68,13 +68,6 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(original.label, "看译文")
         original.tap()
 
-        // A language still to download waits for the person to ask.
-        let translate = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'translate-'")).firstMatch
-        XCTAssertTrue(translate.waitForExistence(timeout: 5))
-        let id = translate.identifier.replacingOccurrences(of: "translate-", with: "")
-        translate.tap()
-        XCTAssertTrue(app.buttons["original-\(id)"].waitForExistence(timeout: 5))
-
         app.buttons["reply-d1"].tap()
         let toggle = app.switches["translateReply"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -84,6 +77,13 @@ final class SnuffleUITests: XCTestCase {
         field.typeText("谢谢反馈")
         XCTAssertTrue(app.staticTexts["[译] 谢谢反馈"].waitForExistence(timeout: 5))
         attach(app, name: "reply-translated")
+        app.buttons["取消"].tap()
+
+        // The Spanish demo review stands for Google out of reach.
+        let unavailable = app.buttons["translate-d3"]
+        for _ in 0..<4 where !unavailable.exists { app.swipeUp() }
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        attach(app, name: "review-untranslated")
     }
 
     func testRefreshCountsAndShowsCards() {
