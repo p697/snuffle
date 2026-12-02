@@ -96,23 +96,67 @@ public struct ReviewReply: Codable, Hashable, Sendable {
     }
 }
 
-/// One paid order, read from a PostHog revenue event.
+/// One paid order: read from a PostHog revenue event, or worked out from RevenueCat's daily charts
+/// (`OrderMatching`), which give the day but not the time.
 public struct Order: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var projectId: UUID
+    /// When it was paid; for an order known only by its day (`dayOnly`), the start of that day.
     public var date: Date
+    /// Negative for a refund.
     public var amount: Double
     public var product: String?
-    /// ISO 3166 alpha-2 country code when PostHog knows it.
+    /// ISO 3166 alpha-2 country code when it is known.
     public var country: String?
+    /// RevenueCat only: what kind of sale it was, the plan's length ("P1M", "P1Y", "lifetime"), the store
+    /// ("app_store") and the money left after the store's fee and taxes.
+    public var kind: Kind?
+    public var plan: String?
+    public var store: String?
+    public var proceeds: Double?
+    /// Orders this row stands for when they cannot be told apart, or were not listed; nil is one.
+    public var count: Int?
+    /// Only the day is known, not the time.
+    public var dayOnly: Bool?
 
-    public init(id: String, projectId: UUID, date: Date, amount: Double, product: String?, country: String?) {
+    public init(
+        id: String, projectId: UUID, date: Date, amount: Double, product: String?, country: String?, kind: Kind? = nil,
+        plan: String? = nil, store: String? = nil, proceeds: Double? = nil, count: Int? = nil, dayOnly: Bool? = nil
+    ) {
         self.id = id
         self.projectId = projectId
         self.date = date
         self.amount = amount
         self.product = product
         self.country = country
+        self.kind = kind
+        self.plan = plan
+        self.store = store
+        self.proceeds = proceeds
+        self.count = count
+        self.dayOnly = dayOnly
+    }
+
+    /// How many orders the row stands for.
+    public var orders: Int { count ?? 1 }
+
+    public var isRefund: Bool { amount < 0 }
+
+    /// What a RevenueCat sale was.
+    public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
+        case new, renewal, comeback, change, purchase, other
+
+        /// A `transaction_type` option of RevenueCat's revenue chart.
+        public init(revenueCat id: String) {
+            switch id {
+            case "New subscription": self = .new
+            case "Renewal": self = .renewal
+            case "Resubscription": self = .comeback
+            case "Product change": self = .change
+            case "New one-time purchase", "Returning one-time purchase": self = .purchase
+            default: self = .other
+            }
+        }
     }
 }
 

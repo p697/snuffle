@@ -462,13 +462,41 @@ public struct LiveProvider: DataProvider {
 
     // MARK: Detail screens
 
-    public func orders(for project: Project, days: Int) async throws -> [Order] {
-        guard let link = project.posthog, case .posthogEvent(let event, let property) = project.metrics.revenue else { return [] }
-        let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)
-        let rows = try await withPostHog(link.accountId) {
-            try await $0.query(projectId: link.projectId, PostHogQueries.orders(event: event, valueProperty: property, since: clock.historyStart(days: days)), name: "snuffle_orders")
+    public func revenueDetail(for project: Project, previous: RevenueDetail?) async throws -> RevenueDetail? {
+        guard project.metrics.revenue != .none || project.revenueCat != nil else { return nil }
+        let now = now()
+        async let subscriptions = subscriptions(for: project, previous: previous?.subscriptions, now: now)
+        let days = try await salesDays(for: project, now: now)
+        return RevenueDetail(projectId: project.id, days: days, subscriptions: await subscriptions)
+    }
+
+    /// The days of `RevenueDetail` from the project's revenue source: five RevenueCat charts, or two PostHog queries.
+    private func salesDays(for project: Project, now: Date) async throws -> [RevenueDetail.Day] {
+        switch project.metrics.revenue {
+        case .none:
+            return []
+        case .revenueCat:
+            guard let link = project.revenueCat else { return [] }
+            return try await revenueCat(link.accountId).salesDays(projectId: link.projectId, for: project.id, today: now)
+        case .posthogEvent(let event, let property):
+            guard let link = project.posthog else { return [] }
+            let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+            let span = RevenueDetail.span
+            return try await withPostHog(link.accountId) { client in
+                async let days = client.query(projectId: link.projectId, PostHogQueries.salesDays(event: event, valueProperty: property, clock: clock, days: span), name: "snuffle_sales_days")
+                async let orders = client.query(projectId: link.projectId, PostHogQueries.orders(event: event, valueProperty: property, clock: clock, days: span), name: "snuffle_orders")
+                let listed = PostHogParsing.orders(try await orders, projectId: project.id)
+                return PostHogParsing.salesDays(try await days, orders: listed, projectId: project.id, clock: clock, days: span)
+            }
         }
-        return PostHogParsing.orders(rows, projectId: project.id)
+    }
+
+    /// RevenueCat's subscriptions of a project linked to it, read again once `previous` is an hour old; a failed read
+    /// keeps the ones before.
+    private func subscriptions(for project: Project, previous: RevenueDetail.Subscriptions?, now: Date) async -> RevenueDetail.Subscriptions? {
+        guard let link = project.revenueCat else { return nil }
+        if let previous, !previous.isDue(at: now) { return previous }
+        return (try? await revenueCat(link.accountId).subscriptions(projectId: link.projectId, today: now)) ?? previous
     }
 
     public func overview(for project: Project) async throws -> SubscriptionOverview? {

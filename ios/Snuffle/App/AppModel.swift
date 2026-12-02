@@ -61,6 +61,8 @@ final class AppModel {
     private(set) var ratingMarks: [UUID: [Platform: Int]] = [:]
     /// Reviews this refresh read for the first time (`Review.id`), marked on the 商店 tab with the marks.
     private(set) var newReviews: Set<String> = []
+    /// Orders the 收入 tab read for the first time while a refresh's marks were up (`Order.id`), marked with them.
+    private(set) var newOrders: Set<String> = []
     /// The note above the tab bar when a source failed (`SourceProblem`), or a retry under way or done.
     private(set) var notice: RefreshNotice?
     private(set) var cat = CatState()
@@ -76,6 +78,14 @@ final class AppModel {
     /// Counts the marks shown and cleared, so store ratings read after a refresh's marks are gone get none.
     @ObservationIgnored private var markRound = 0
     @ObservationIgnored private var listingsRead: Task<Void, Never>?
+    /// The 收入 tab's detail being read (`readRevenueDetails`).
+    @ObservationIgnored private var revenueDetailTask: Task<Void, Never>?
+    /// What each project's detail was last read for, and when.
+    @ObservationIgnored private var revenueDetailRead: [UUID: (key: RevenueDetailKey, at: Date)] = [:]
+    /// Details that failed in the reads since the tab last asked: not tried again until it asks again.
+    @ObservationIgnored private var revenueDetailTried: [UUID: RevenueDetailKey] = [:]
+    /// Counts mode switches, so a detail read for the other mode is dropped.
+    @ObservationIgnored private var revenueDetailRound = 0
     /// The full refresh `refreshAll` started or queued; calls while it waits or reads its cards join it.
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     /// Tells `refreshTask`s apart, so one that ends after the next was queued leaves that one alone.
@@ -471,6 +481,7 @@ final class AppModel {
         refreshMark = nil
         ratingMarks = [:]
         newReviews = []
+        newOrders = []
         marksFading = false
     }
 
@@ -488,8 +499,77 @@ final class AppModel {
             refreshMark = nil
             ratingMarks = [:]
             newReviews = []
+            newOrders = []
             marksFading = false
         }
+    }
+
+    // MARK: 收入 detail
+
+    /// The 收入 tab's detail of each project (`RevenueDetail`), read while the tab is in front; kept for this launch.
+    private(set) var revenueDetails: [UUID: RevenueDetail] = [:]
+    /// Why a project's detail could not be read, until it can.
+    private(set) var revenueDetailFailures: [UUID: String] = [:]
+
+    /// The projects the 收入 tab shows: those that take revenue, and those linked to RevenueCat for its subscriptions.
+    var moneyProjects: [Project] { refreshable.filter { $0.metrics.revenue != .none || $0.revenueCat != nil } }
+
+    /// Reads the detail of each project whose sales changed since its last read, one project at a time (RevenueCat
+    /// allows 25 chart reads a minute), and a RevenueCat project's again once an hour has passed for its
+    /// subscriptions. A call during a read waits for it; the read picks up what changed meanwhile.
+    func readRevenueDetails() async {
+        revenueDetailTried = [:]
+        if revenueDetailTask == nil {
+            let round = revenueDetailRound
+            revenueDetailTask = Task {
+                while round == revenueDetailRound, let (project, key) = nextRevenueDetail(now: Date()) {
+                    await readRevenueDetail(project, key: key, round: round)
+                }
+                if round == revenueDetailRound { revenueDetailTask = nil }
+            }
+        }
+        await revenueDetailTask?.value
+    }
+
+    private func nextRevenueDetail(now: Date) -> (Project, RevenueDetailKey)? {
+        for project in moneyProjects {
+            let key = RevenueDetailKey(project: project, snapshot: snapshot(project.id), now: now)
+            guard revenueDetailTried[project.id] != key else { continue }
+            guard let read = revenueDetailRead[project.id] else { return (project, key) }
+            if read.key != key || (project.revenueCat != nil && now.timeIntervalSince(read.at) >= RevenueDetail.subscriptionsStay) {
+                return (project, key)
+            }
+        }
+        return nil
+    }
+
+    private func readRevenueDetail(_ project: Project, key: RevenueDetailKey, round: Int) async {
+        let previous = revenueDetails[project.id]
+        do {
+            let detail = try await provider.revenueDetail(for: project, previous: previous)
+            guard round == revenueDetailRound else { return }
+            revenueDetails[project.id] = detail
+            revenueDetailRead[project.id] = (key, Date())
+            revenueDetailFailures[project.id] = nil
+            // Orders a refresh brought are marked while its marks are up; a first read has nothing new.
+            if let previous, let detail, refreshMark != nil, !marksFading {
+                let known = Set(previous.days.flatMap(\.sales).map(\.id))
+                newOrders.formUnion(detail.days.flatMap(\.sales).map(\.id).filter { !known.contains($0) })
+            }
+        } catch {
+            guard round == revenueDetailRound else { return }
+            revenueDetailTried[project.id] = key
+            revenueDetailFailures[project.id] = describe(error)
+        }
+    }
+
+    private func forgetRevenueDetails() {
+        revenueDetailRound += 1
+        revenueDetailTask = nil
+        revenueDetailRead = [:]
+        revenueDetailTried = [:]
+        revenueDetails = [:]
+        revenueDetailFailures = [:]
     }
 
     // MARK: Failed sources
@@ -991,6 +1071,7 @@ final class AppModel {
 
     private func switchMode() {
         clearMarks()
+        forgetRevenueDetails()
         // Listings still being read belong to the other mode's cache.
         listingsRead?.cancel()
         listingsRead = nil
@@ -1071,5 +1152,19 @@ final class AppModel {
            let scenario = DemoWorld.Scenario(rawValue: arguments[index + 1]) {
             Task { await demo?.setScenario(scenario) }
         }
+    }
+}
+
+/// What a project's 收入 detail was read for: its sales as the latest refresh counted them, the day (RevenueCat's
+/// UTC one and the project's own), and how it takes revenue. The detail is read again when any of them changes.
+private struct RevenueDetailKey: Equatable {
+    var sales: [Double?]
+    var days: [String]
+    var revenue: MetricSettings.Revenue
+
+    init(project: Project, snapshot: ProjectSnapshot?, now: Date) {
+        sales = Metric.sales.map { snapshot?[$0] }
+        days = [RevenueCatClient.utcDate(now), ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone ?? "UTC").dayKey(now)]
+        revenue = project.metrics.revenue
     }
 }

@@ -1,0 +1,72 @@
+import SnuffleKit
+import SwiftUI
+
+/// A row of chips that scrolls sideways: 全部项目, then each project with its badge; the picked one is ink. Narrows a
+/// tab (商店, 收入) to one project.
+struct ProjectPicker<Extra: View>: View {
+    var projects: [Project]
+    var picked: UUID?
+    /// The chips' accessibility identifiers: "<identifier>-all", "<identifier>-<project name>".
+    var identifier: String
+    var pick: (UUID?) -> Void
+    /// Shown after a project's name, like the reviews waiting for a reply.
+    @ViewBuilder var extra: (Project) -> Extra
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    chip(nil) {
+                        Text("全部项目")
+                    }
+                    .accessibilityIdentifier("\(identifier)-all")
+                    .id(UUID?.none)
+                    ForEach(projects) { project in
+                        chip(project.id) {
+                            // A dark badge would vanish into the picked chip.
+                            ProjectBadge(project: project, size: 24)
+                                .overlay {
+                                    if picked == project.id {
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Palette.paper.opacity(0.5), lineWidth: 1)
+                                    }
+                                }
+                            Text(verbatim: project.name).lineLimit(1)
+                            extra(project)
+                        }
+                        .accessibilityIdentifier("\(identifier)-\(project.name)")
+                        .id(Optional(project.id))
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .scrollIndicators(.hidden)
+            .padding(.horizontal, -16)
+            // The picked chip may sit past the edge, as when a project is picked from 全部.
+            .onChange(of: picked) { _, id in
+                withAnimation { proxy.scrollTo(id) }
+            }
+        }
+    }
+
+    private func chip(_ id: UUID?, @ViewBuilder label: () -> some View) -> some View {
+        let selected = picked == id
+        return Button { pick(id) } label: {
+            HStack(spacing: 6) { label() }
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(selected ? Palette.paper : Palette.ink)
+                .padding(.leading, id == nil ? 14 : 8)
+                .padding(.trailing, 12)
+                .frame(minHeight: 44)
+                .background(selected ? Palette.ink : Palette.card, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension ProjectPicker where Extra == EmptyView {
+    init(projects: [Project], picked: UUID?, identifier: String, pick: @escaping (UUID?) -> Void) {
+        self.init(projects: projects, picked: picked, identifier: identifier, pick: pick) { _ in EmptyView() }
+    }
+}

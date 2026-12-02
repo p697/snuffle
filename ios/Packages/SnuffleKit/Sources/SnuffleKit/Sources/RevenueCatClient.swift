@@ -52,19 +52,27 @@ public struct RevenueCatClient: Sendable {
 
     struct Chart: Decodable {
         struct Measure: Decodable { let display_name: String }
-        struct Value: Decodable { let cohort: Double; let measure: Int; let value: Double? }
+        struct Segment: Decodable { let display_name: String; let is_total: Bool? }
+        /// `cohort` is the day's start; a chart of how things stand now has none. `segment` points into `segments`.
+        struct Value: Decodable { let cohort: Double?; let measure: Int; let segment: Int?; let value: Double? }
         let measures: [Measure]?
+        let segments: [Segment]?
         let values: [Value]
+
+        /// The index of the measure named `name`, any case.
+        func measure(_ name: String) -> Int? {
+            measures?.firstIndex { $0.display_name.lowercased() == name }
+        }
     }
 
     /// Values come as one row per day and measure, found by name; revenue falls back to the first measure.
     static func dailySales(from chart: Chart) -> [String: DaySales] {
-        let names = chart.measures?.map { $0.display_name.lowercased() } ?? []
-        let revenueMeasure = names.firstIndex(of: "revenue") ?? 0
-        let transactionsMeasure = names.firstIndex(of: "transactions")
+        let revenueMeasure = chart.measure("revenue") ?? 0
+        let transactionsMeasure = chart.measure("transactions")
         var byDay: [String: DaySales] = [:]
         for value in chart.values {
-            let day = utcDate(Date(timeIntervalSince1970: value.cohort))
+            guard let cohort = value.cohort else { continue }
+            let day = utcDate(Date(timeIntervalSince1970: cohort))
             if value.measure == revenueMeasure {
                 byDay[day, default: DaySales()].revenue += value.value ?? 0
             } else if value.measure == transactionsMeasure {
@@ -103,6 +111,197 @@ public struct RevenueCatClient: Sendable {
             activeTrials: byId["active_trials"].map { Int($0) },
             revenueLast28Days: byId["revenue"]
         )
+    }
+
+    // MARK: The 收入 tab
+
+    /// The 收入 tab's `RevenueDetail.span` UTC dates through `today`: revenue split by country, plan length, kind
+    /// and store, and proceeds by country, five charts read together, each day's orders worked out from the splits
+    /// (`OrderMatching`). The names of the parts are read once per launch.
+    public func salesDays(projectId: String, for project: UUID, today: Date) async throws -> [RevenueDetail.Day] {
+        let from = Self.utcDate(today.addingTimeInterval(-Double(RevenueDetail.span - 1) * 86_400)), to = Self.utcDate(today)
+        async let names = Self.options.names(for: projectId) { try await revenueOptions(projectId: projectId) }
+        async let country = revenue(projectId: projectId, by: "country", from: from, to: to)
+        async let plan = revenue(projectId: projectId, by: "product_duration", from: from, to: to)
+        async let kind = revenue(projectId: projectId, by: "transaction_type", from: from, to: to)
+        async let store = revenue(projectId: projectId, by: "store", from: from, to: to)
+        async let proceeds = revenue(projectId: projectId, by: "country", from: from, to: to, proceeds: true)
+        return Self.days(
+            splits: [.country: try await country, .plan: try await plan, .kind: try await kind, .store: try await store],
+            proceeds: try await proceeds, names: try await names, project: project, today: today
+        )
+    }
+
+    /// The option ids of the revenue chart's filters ("country", "store", "product_duration", "transaction_type"), by
+    /// the name RevenueCat shows: a split chart names its parts only by those names.
+    public func revenueOptions(projectId: String) async throws -> [String: [String: String]] {
+        struct Response: Decodable {
+            struct Filter: Decodable { let id: String; let options: [Option]? }
+            struct Option: Decodable { let id: String; let display_name: String }
+            let filters: [Filter]
+        }
+        let response: Response = try await http.decode(Response.self, request("projects/\(projectId)/charts/revenue/options", query: []), platform: .revenueCat)
+        return Dictionary(response.filters.map { filter in
+            (filter.id, Dictionary((filter.options ?? []).map { ($0.display_name, $0.id) }, uniquingKeysWith: { first, _ in first }))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Revenue (or `proceeds`, what is left after the store's fee and taxes) and transactions per UTC date and part of
+    /// `segment`, keyed "yyyy-MM-dd" and then by the part's name. The total is left out.
+    public func revenue(projectId: String, by segment: String, from: String, to: String, proceeds: Bool = false) async throws -> [String: [String: DaySales]] {
+        var query = [URLQueryItem(name: "segment", value: segment)]
+        if proceeds { query.append(URLQueryItem(name: "selectors", value: #"{"revenue_type":"proceeds"}"#)) }
+        let chart: Chart = try await http.decode(Chart.self, request("projects/\(projectId)/charts/revenue", query: query + [
+            URLQueryItem(name: "start_date", value: from),
+            URLQueryItem(name: "end_date", value: to),
+            URLQueryItem(name: "resolution", value: "0"),
+            URLQueryItem(name: "currency", value: "USD")
+        ]), platform: .revenueCat)
+        return Self.segmentedSales(from: chart)
+    }
+
+    static func segmentedSales(from chart: Chart) -> [String: [String: DaySales]] {
+        let revenueMeasure = chart.measure("revenue") ?? 0
+        let transactionsMeasure = chart.measure("transactions")
+        let segments = chart.segments ?? []
+        var byDay: [String: [String: DaySales]] = [:]
+        for value in chart.values {
+            guard let cohort = value.cohort, let index = value.segment, segments.indices.contains(index), segments[index].is_total != true else { continue }
+            let day = utcDate(Date(timeIntervalSince1970: cohort)), name = segments[index].display_name
+            var sales = byDay[day]?[name] ?? DaySales()
+            if value.measure == revenueMeasure {
+                sales.revenue += value.value ?? 0
+            } else if value.measure == transactionsMeasure {
+                sales.transactions = (sales.transactions ?? 0) + (value.value ?? 0)
+            } else {
+                continue
+            }
+            byDay[day, default: [:]][name] = sales
+        }
+        return byDay
+    }
+
+    /// `RevenueDetail`'s days from the revenue `splits` and the `proceeds` by country (each keyed by UTC date, then
+    /// by the name RevenueCat shows, which `names` turns into option ids), newest first, with each day's orders.
+    static func days(
+        splits: [RevenueDetail.Split: [String: [String: DaySales]]], proceeds: [String: [String: DaySales]], names: [String: [String: String]],
+        project: UUID, today: Date
+    ) -> [RevenueDetail.Day] {
+        let filters: [RevenueDetail.Split: String] = [.country: "country", .plan: "product_duration", .kind: "transaction_type", .store: "store"]
+        func id(_ name: String, in split: RevenueDetail.Split) -> String {
+            let id = names[filters[split]!]?[name] ?? name
+            if id.lowercased() == "unknown" { return "unknown" }
+            return split == .kind ? Order.Kind(revenueCat: id).rawValue : id
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let ways: [RevenueDetail.Split] = [.country, .plan, .kind, .store]
+        return (0..<RevenueDetail.span).map { offset in
+            let start = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -offset, to: today)!)
+            let key = utcDate(start)
+            var split: [RevenueDetail.Split: [String: RevenueDetail.Slice]] = [:]
+            for way in ways {
+                for (name, sales) in splits[way]?[key] ?? [:] {
+                    var slice = split[way]?[id(name, in: way)] ?? RevenueDetail.Slice(revenue: 0, orders: 0)
+                    slice.revenue += sales.revenue
+                    slice.orders += Int((sales.transactions ?? 0).rounded())
+                    split[way, default: [:]][id(name, in: way)] = slice
+                }
+            }
+            split = split.mapValues { $0.filter { abs($0.value.revenue) > 0.004 || $0.value.orders != 0 } }
+            let countries = split[.country] ?? [:]
+            let net = (proceeds[key] ?? [:]).reduce(into: [String: Double]()) { $0[id($1.key, in: .country), default: 0] += $1.value.revenue }
+            var day = RevenueDetail.Day(
+                revenue: OrderMatching.rounded(countries.values.reduce(0) { $0 + $1.revenue }),
+                orders: countries.values.reduce(0) { $0 + $1.orders },
+                proceeds: OrderMatching.rounded(net.values.reduce(0, +)),
+                split: split
+            )
+            if let pieces = OrderMatching.pieces(ways.map { split[$0] ?? [:] }) {
+                day.sales = pieces.map { piece in
+                    let country = piece.keys[0], countryRevenue = countries[country]?.revenue ?? 0
+                    // A country's proceeds shared by its orders in proportion: exact when it has one.
+                    let share = abs(countryRevenue) > 0.004 ? net[country].map { OrderMatching.rounded($0 * piece.amount / countryRevenue) } : nil
+                    func known(_ key: String) -> String? { key == "unknown" ? nil : key }
+                    return Order(
+                        id: "rc:\(key):\(piece.keys.joined(separator: ":")):\(Int((piece.amount * 100).rounded()))", projectId: project, date: start,
+                        amount: piece.amount, product: nil, country: known(country), kind: Order.Kind(rawValue: piece.keys[2]), plan: known(piece.keys[1]),
+                        store: known(piece.keys[3]), proceeds: share, count: piece.count > 1 ? piece.count : nil, dayOnly: true
+                    )
+                }
+                .sorted { $0.amount > $1.amount }
+            } else if day.orders > 0 || abs(day.revenue) > 0.004 {
+                // Orders that cannot be told apart: one row for the day.
+                day.sales = [Order(id: "rc:\(key):all", projectId: project, date: start, amount: day.revenue, product: nil, country: nil, proceeds: day.proceeds, count: day.orders, dayOnly: true)]
+            }
+            return day
+        }
+    }
+
+    /// Subscriptions now, and over the `RevenueDetail.span` UTC dates through `today` (the MRR from a day earlier, so
+    /// it reaches 30 days back): three charts read together.
+    public func subscriptions(projectId: String, today: Date) async throws -> RevenueDetail.Subscriptions {
+        func range(days: Int) -> [URLQueryItem] {
+            [
+                URLQueryItem(name: "start_date", value: Self.utcDate(today.addingTimeInterval(-Double(days - 1) * 86_400))),
+                URLQueryItem(name: "end_date", value: Self.utcDate(today)),
+                URLQueryItem(name: "resolution", value: "0")
+            ]
+        }
+        async let status = chart("subscription_status", projectId: projectId, query: [])
+        async let movement = chart("actives_movement", projectId: projectId, query: range(days: RevenueDetail.span))
+        async let mrr = chart("mrr", projectId: projectId, query: range(days: RevenueDetail.span + 1) + [URLQueryItem(name: "currency", value: "USD")])
+        return Self.subscriptions(status: try await status, movement: try await movement, mrr: try await mrr, today: today)
+    }
+
+    private func chart(_ name: String, projectId: String, query: [URLQueryItem]) async throws -> Chart {
+        try await http.decode(Chart.self, request("projects/\(projectId)/charts/\(name)", query: query), platform: .revenueCat)
+    }
+
+    static func subscriptions(status: Chart, movement: Chart, mrr: Chart, today: Date) -> RevenueDetail.Subscriptions {
+        /// The latest value of a measure of a chart of how things stand now.
+        func now(_ name: String) -> Int {
+            guard let measure = status.measure(name) else { return 0 }
+            return Int((status.values.last { $0.measure == measure }?.value ?? 0).rounded())
+        }
+        let started = zip(daily(movement, "new actives", today: today), daily(movement, "resubscription actives", today: today)).map { Int(($0 + $1).rounded()) }
+        return RevenueDetail.Subscriptions(
+            active: now("total active subscriptions"),
+            renewing: now("active subscriptions set to renew"),
+            cancelling: now("active subscriptions set to cancel"),
+            billingIssue: now("active subscriptions billing issue"),
+            mrr: daily(mrr, "mrr", today: today, days: RevenueDetail.span + 1),
+            started: started,
+            // A churn RevenueCat takes back later shows as a negative day: only a range adds up.
+            churned: daily(movement, "churned actives", today: today).map { Int($0.rounded()) },
+            readAt: today
+        )
+    }
+
+    /// A measure's value on each of the `days` UTC dates through `today`, today first; nothing is 0.
+    static func daily(_ chart: Chart, _ name: String, today: Date, days: Int = RevenueDetail.span) -> [Double] {
+        guard let measure = chart.measure(name) else { return Array(repeating: 0, count: days) }
+        var byDay: [String: Double] = [:]
+        for value in chart.values where value.measure == measure {
+            guard let cohort = value.cohort else { continue }
+            byDay[utcDate(Date(timeIntervalSince1970: cohort))] = value.value ?? 0
+        }
+        return (0..<days).map { byDay[utcDate(today.addingTimeInterval(-Double($0) * 86_400))] ?? 0 }
+    }
+
+    /// The names of each RevenueCat project's chart options, read once per launch: they change only when RevenueCat
+    /// adds one.
+    static let options = OptionNames()
+
+    actor OptionNames {
+        private var byProject: [String: [String: [String: String]]] = [:]
+
+        func names(for projectId: String, read: @Sendable () async throws -> [String: [String: String]]) async throws -> [String: [String: String]] {
+            if let names = byProject[projectId] { return names }
+            let names = try await read()
+            byProject[projectId] = names
+            return names
+        }
     }
 
     private func request(_ path: String, query: [URLQueryItem]) -> URLRequest {

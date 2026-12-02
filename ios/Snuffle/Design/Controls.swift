@@ -146,7 +146,8 @@ struct InkToggleStyle: ToggleStyle {
     }
 }
 
-/// Two to four mutually exclusive choices on a pill track; the chosen one is ink.
+/// Two to four mutually exclusive choices on a track; the chosen one is ink. A selection none of the options has
+/// leaves them all unchosen.
 struct ChoiceBar<Value: Hashable>: View {
     var options: [(value: Value, label: LocalizedStringKey)]
     @Binding var selection: Value
@@ -173,7 +174,7 @@ struct ChoiceBar<Value: Hashable>: View {
             }
         }
         .padding(3)
-        .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Palette.track, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .animation(.easeOut(duration: 0.15), value: selection)
     }
 }

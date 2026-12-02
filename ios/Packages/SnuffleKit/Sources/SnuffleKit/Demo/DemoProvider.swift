@@ -83,8 +83,9 @@ public actor DemoProvider: DataProvider {
         return world.eventStats(for: project.id)
     }
 
-    public func orders(for project: Project, days: Int) async throws -> [Order] {
-        world.books.first { $0.projectId == project.id && project.metrics.revenue != .revenueCat }?.orders ?? []
+    public func revenueDetail(for project: Project, previous: RevenueDetail?) async throws -> RevenueDetail? {
+        try? await Task.sleep(for: latency)
+        return world.revenueDetail(for: project)
     }
 
     public func overview(for project: Project) async throws -> SubscriptionOverview? {
