@@ -29,11 +29,16 @@ public struct PublicApp: Hashable, Sendable, Identifiable {
 
 /// The public App Store, read without any key: finding an app, its rating in a storefront, and the newest reviews
 /// written there. These are Apple's search and lookup API and its customer reviews feed: public and long-lived, but
-/// the feed is undocumented and both are rate-limited, so a refresh reads at most `AppStoreLink.maxCountries`.
+/// the feed is undocumented and both are rate-limited, so requests go out `width` at a time. A lookup is small and
+/// Apple lets it be cached for hours, so the same storefront asked twice in that time is not asked again.
 public struct PublicAppStoreClient: Sendable {
     public static let base = URL(string: "https://itunes.apple.com/")!
-    /// Large storefronts to look for an app's ratings in, after the phone's own.
-    static let largeStorefronts = ["us", "cn", "jp", "gb", "de", "fr", "kr", "ca", "au", "br", "it", "es"]
+    /// Lookups in flight at once. Store pages are larger and turned away sooner (`pageWidth`).
+    static let width = 6
+    /// apps.apple.com answers 429 after about 20 pages six at a time; one or two at a time it keeps answering.
+    static let pageWidth = 2
+    /// Storefronts whose newest reviews are read without a key: the ones with most ratings.
+    public static let reviewCountries = 10
 
     public var http: HTTPClient
 
@@ -111,38 +116,57 @@ public struct PublicAppStoreClient: Sendable {
         Self.average(Array(try await storefronts(appId: appId, countries: countries).values))
     }
 
-    /// The app as each of `countries` sells it, read together; one storefront that fails fails them all, so an
-    /// average is never taken over part of them. A storefront that does not sell it is left out.
+    /// The app as each of `countries` sells it; one storefront that fails fails them all, so an average is never
+    /// taken over part of them. A storefront that does not sell it is left out.
     public func storefronts(appId: String, countries: [String]) async throws -> [String: PublicApp] {
-        try await withThrowingTaskGroup(of: (String, PublicApp?).self) { group in
-            for country in countries { group.addTask { (country, try await lookup(appId: appId, country: country)) } }
-            var apps: [String: PublicApp] = [:]
-            for try await (country, app) in group { if let app { apps[country] = app } }
-            return apps
+        var apps: [String: PublicApp] = [:]
+        for (country, result) in await Self.each(countries, { try await lookup(appId: appId, country: $0) }) {
+            if let app = try result.get() { apps[country] = app }
         }
+        return apps
     }
 
-    /// The storefronts among `candidates` where the app has the most ratings, at most `AppStoreLink.maxCountries`,
-    /// read together once when an app is linked. An app nobody rated yet gets the first candidate that sells it; one
-    /// on no storefront yet (not released) gets none. A storefront that does not answer is left out.
-    public func storefronts(appId: String, candidates: [String]) async -> [String] {
-        let found = await withTaskGroup(of: (Int, PublicApp?).self) { group in
-            for (index, country) in candidates.enumerated() {
-                group.addTask { (index, try? await lookup(appId: appId, country: country)) }
+    /// The app in every storefront, about 180 lookups. Storefronts that fail are left out; nil when so many fail
+    /// (offline, or turned away) that what was found says little.
+    public func sweep(appId: String) async -> [String: PublicApp]? {
+        let results = await Self.each(Territory.storefronts) { try await lookup(appId: appId, country: $0) }
+        let failed = results.filter { if case .failure = $0.1 { true } else { false } }.count
+        guard failed * 4 < results.count else { return nil }
+        var apps: [String: PublicApp] = [:]
+        for case let (country, .success(app?)) in results { apps[country] = app }
+        return apps
+    }
+
+    /// Where to read a newly linked app (`AppStoreLink.countries`): every storefront with ratings, most first; with
+    /// none yet, the one storefront of `home`, the US or any other that sells it; none when no storefront does or
+    /// the look failed.
+    public func storefronts(appId: String, home: String) async -> [String] {
+        guard let apps = await sweep(appId: appId) else { return [] }
+        var listing = StoreListing()
+        listing.take(apps, at: Date())
+        if !listing.regions.isEmpty { return listing.regions.map(\.country) }
+        return [[home, "us"].first { apps[$0] != nil } ?? apps.keys.sorted().first].compactMap { $0 }
+    }
+
+    /// `body` for each of `items`, `width` at a time, in their order.
+    static func each<T: Sendable>(_ items: [String], width: Int = width, _ body: @escaping @Sendable (String) async throws -> T) async -> [(String, Result<T, Error>)] {
+        await withTaskGroup(of: (Int, Result<T, Error>).self) { group in
+            var results: [(Int, Result<T, Error>)] = []
+            for (index, item) in items.enumerated() {
+                if index >= width, let done = await group.next() { results.append(done) }
+                group.addTask {
+                    do { return (index, .success(try await body(item))) } catch { return (index, .failure(error)) }
+                }
             }
-            var found: [(index: Int, count: Int)] = []
-            for await (index, app) in group { if let app { found.append((index, app.ratingCount)) } }
-            return found
+            for await done in group { results.append(done) }
+            return results.sorted { $0.0 < $1.0 }.map { (items[$0.0], $0.1) }
         }
-        let rated = found.filter { $0.count > 0 }.sorted { ($0.count, -$0.index) > ($1.count, -$1.index) }
-        let picked = rated.isEmpty ? Array(found.sorted { $0.index < $1.index }.prefix(1)) : Array(rated.prefix(AppStoreLink.maxCountries))
-        return picked.map { candidates[$0.index] }
     }
 
-    /// The phone's storefront first, then the large ones.
-    public static func candidates(region: String?) -> [String] {
-        let own = region.map { $0.lowercased() }.flatMap { Territory.storefronts.contains($0) ? $0 : nil }
-        return unique([own].compactMap { $0 } + largeStorefronts)
+    /// The phone's storefront when the App Store has one, otherwise the US.
+    public static func home(region: String?) -> String {
+        let own = region?.lowercased()
+        return own.flatMap { Territory.storefronts.contains($0) ? $0 : nil } ?? "us"
     }
 
     /// Each storefront's results in turn, each app once (as the first storefront lists it), at most 25; the ones whose

@@ -6,10 +6,13 @@ public struct LiveProvider: DataProvider {
     public var tokens: TokenBroker
     public var http: HTTPClient
     public var now: @Sendable () -> Date
+    /// The phone's country (ISO alpha-2): where Google Play's rating is looked for first.
+    public var home: String?
 
-    public init(tokens: TokenBroker, http: HTTPClient = HTTPClient(), now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(tokens: TokenBroker, http: HTTPClient = HTTPClient(), home: String? = Locale.current.region?.identifier, now: @escaping @Sendable () -> Date = { Date() }) {
         self.tokens = tokens
         self.http = http
+        self.home = home?.lowercased()
         self.now = now
     }
 
@@ -164,7 +167,8 @@ public struct LiveProvider: DataProvider {
                             return [.reviews(.appStore, try await self.appStore(accountId).reviews(appId: link.appId, projectId: project.id))]
                         }
                         guard !link.countries.isEmpty else { return [] }
-                        return [.reviews(.appStore, try await PublicAppStoreClient(http: self.http).reviews(appId: link.appId, countries: link.countries, projectId: project.id))]
+                        let countries = Array(link.countries.prefix(PublicAppStoreClient.reviewCountries))
+                        return [.reviews(.appStore, try await PublicAppStoreClient(http: self.http).reviews(appId: link.appId, countries: countries, projectId: project.id))]
                     } catch {
                         return [.failure(Self.failure(.appStore, error))]
                     }
@@ -489,32 +493,34 @@ public struct LiveProvider: DataProvider {
         }()
         async let googlePlay: StoreListing? = {
             guard let link = project.googlePlay else { return nil }
-            return await googlePlayListing(link, previous: previous?.googlePlay, now: now)
+            return await googlePlayListing(link, appStore: project.appStore?.countries ?? [], previous: previous?.googlePlay, now: now)
         }()
         return StoreListings(appStore: await appStore, googlePlay: await googlePlay)
     }
 
-    /// Hourly: the storefronts' lookups (rating, count, version) and, with a key, the review state. Every six hours:
-    /// the product page of each storefront that has ratings, for how they split. An app on no storefront yet has none.
+    /// Hourly: the lookups of the storefronts with ratings (rating, count, version) and, with a key, the review
+    /// state; once a day every storefront instead, for ratings starting somewhere new. Every six hours: the product
+    /// page of each storefront whose count moved since its split was read (`pagesPerPass` at most, all of them the
+    /// first time).
     private func appStoreListing(_ link: AppStoreLink, previous: StoreListing?, now: Date) async -> StoreListing? {
-        guard !link.countries.isEmpty else { return previous }
         var listing = previous ?? StoreListing()
+        let client = PublicAppStoreClient(http: http)
         if listing.needsRead(at: now) {
             async let release: Result<AppRelease?, Error>? = {
                 guard let accountId = link.accountId else { return nil }
                 do { return .success(try await self.appStore(accountId).release(appId: link.appId)) } catch { return .failure(error) }
             }()
-            if let apps = try? await PublicAppStoreClient(http: http).storefronts(appId: link.appId, countries: link.countries) {
-                let kept = Dictionary(listing.regions.map { ($0.country, $0.stars) }, uniquingKeysWith: { a, _ in a })
-                listing.regions = link.countries.compactMap { country in
-                    apps[country].map { RegionRating(country: country, rating: $0.rating, count: $0.ratingCount, stars: kept[country] ?? nil) }
-                }.sorted { $0.count > $1.count }
-                listing.rating = PublicAppStoreClient.average(Array(apps.values))
-                listing.ratingCount = apps.values.map(\.ratingCount).reduce(0, +)
-                let current = link.countries.lazy.compactMap { apps[$0] }.first
-                listing.version = current?.version ?? listing.version
-                listing.updated = current?.released ?? listing.updated
-                listing.readAt = now
+            if listing.needsSweep(.appStore, at: now) {
+                if let apps = await client.sweep(appId: link.appId) {
+                    listing.take(apps, at: now)
+                    listing.sweptAt = now
+                }
+            } else {
+                // An app nobody rated yet is still read where it sells, for its version.
+                let countries = listing.regions.isEmpty ? Array(link.countries.prefix(1)) : listing.regions.map(\.country)
+                if !countries.isEmpty, let apps = try? await client.storefronts(appId: link.appId, countries: countries) {
+                    listing.take(apps, at: now)
+                }
             }
             // A key whose role cannot read versions shows no state rather than an old one; the network keeps it.
             switch await release {
@@ -524,41 +530,55 @@ public struct LiveProvider: DataProvider {
             }
         }
         if listing.readAt != nil, listing.needsPages(at: now) {
-            let rated = listing.regions.filter { $0.count > 0 }.map(\.country)
+            // The first time every split is read, so the bars show at once; after that only moved ones, a few at a time.
+            let due = listing.regions.filter(\.needsStars).prefix(listing.stars == nil ? AppStoreLink.maxCountries : Self.pagesPerPass).map(\.country)
             let pages = StorePageClient(http: http)
-            let splits = await withTaskGroup(of: (String, [Int]?).self) { group in
-                for country in rated { group.addTask { (country, try? await pages.appStoreStars(appId: link.appId, country: country)) } }
-                var splits: [String: [Int]] = [:]
-                for await (country, stars) in group { if let stars { splits[country] = stars } }
-                return splits
+            for (country, result) in await PublicAppStoreClient.each(due, width: PublicAppStoreClient.pageWidth, { try await pages.appStoreStars(appId: link.appId, country: $0) }) {
+                guard case .success(let stars?) = result, let index = listing.regions.firstIndex(where: { $0.country == country }) else { continue }
+                listing.regions[index].stars = stars
+                listing.regions[index].starsCount = listing.regions[index].count
             }
-            // Read whole or kept whole: a split added up over part of the storefronts would be wrong.
-            if splits.count == rated.count {
-                for index in listing.regions.indices {
-                    listing.regions[index].stars = splits[listing.regions[index].country] ?? [0, 0, 0, 0, 0]
-                }
-                listing.stars = StoreListing.summed(listing.regions.map(\.stars))
-                listing.pagesReadAt = now
-            }
+            listing.stars = StoreListing.summed(listing.regions.map(\.stars))
+            listing.pagesReadAt = now
         }
         return listing
     }
 
-    /// Every six hours: the public page (rating once Google shows one, installs, last update) and the vitals.
-    private func googlePlayListing(_ link: GooglePlayLink, previous: StoreListing?, now: Date) async -> StoreListing {
+    /// App Store product pages are about 70 KB: once the bars show, a storefront past these waits for the next pass.
+    static let pagesPerPass = 20
+
+    /// Every six hours: the public page in each country known to show a rating, every three days in each candidate
+    /// country (`GooglePlayRegions`), and the vitals. The total and installs are the same on every page.
+    private func googlePlayListing(_ link: GooglePlayLink, appStore: [String], previous: StoreListing?, now: Date) async -> StoreListing {
         var listing = previous ?? StoreListing()
         guard listing.needsPages(at: now) else { return listing }
         async let vitals = try? withGoogle(link.accountId) { try await $0.vitals(packageName: link.packageName, metrics: [.crashRate, .anrRate]) }
-        do {
-            let page = try await StorePageClient(http: http).googlePlay(packageName: link.packageName) ?? StoreListing()
-            listing.rating = page.rating
-            listing.ratingCount = page.ratingCount
-            listing.stars = page.stars
-            listing.installs = page.installs
-            listing.updated = page.updated
+        let sweep = listing.needsSweep(.googlePlay, at: now)
+        let known = listing.regions.map(\.country)
+        let countries = sweep || known.isEmpty ? GooglePlayRegions.candidates(home: home, appStore: appStore) : known
+        let client = StorePageClient(http: http)
+        // Only the first read needs every candidate: a country found later waits for the next sweep.
+        let read = await PublicAppStoreClient.each(sweep ? countries : known.isEmpty ? Array(countries.prefix(1)) : countries, width: PublicAppStoreClient.pageWidth) {
+            try await client.googlePlay(packageName: link.packageName, country: $0)
+        }
+        // A page Google does not have (nil) is read like any other; only pages that failed are not.
+        let pages: [(country: String, page: StoreListing?)] = read.compactMap { country, result in
+            guard case .success(let page) = result else { return nil }
+            return (country, page)
+        }
+        if !pages.isEmpty {
+            let found = pages.compactMap { country, page in page.flatMap { $0.rating == nil ? nil : (country: country, page: $0) } }
+            listing.regions = found.map { RegionRating(country: $0.country, rating: $0.page.rating, count: nil, stars: $0.page.stars) }
+            listing.rating = nil
+            listing.stars = nil
+            listing.ratingCount = found.compactMap(\.page.ratingCount).max()
+            let any = pages.lazy.compactMap(\.page).first
+            listing.installs = any?.installs
+            listing.updated = any?.updated
             listing.pagesReadAt = now
             listing.readAt = now
-        } catch {}
+            if sweep { listing.sweptAt = now }
+        }
         if let vitals = await vitals {
             listing.crashRate = vitals[.crashRate]
             listing.anrRate = vitals[.anrRate]

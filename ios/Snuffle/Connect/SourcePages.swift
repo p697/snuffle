@@ -661,7 +661,7 @@ struct AppStoreConnectPage: View {
         searching = true
         defer { searching = false }
         do {
-            let home = PublicAppStoreClient.candidates(region: Locale.current.region?.identifier)[0]
+            let home = PublicAppStoreClient.home(region: Locale.current.region?.identifier)
             let apps = try await PublicAppStoreClient().find(query, home: home)
             guard !Task.isCancelled else { return }
             found = apps

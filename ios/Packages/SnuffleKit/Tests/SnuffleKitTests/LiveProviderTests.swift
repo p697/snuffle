@@ -41,12 +41,13 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func startLoading() {
-        let key = (request.url?.host() ?? "") + (request.url?.path() ?? "")
+        // Routes may name the query too: "host/path?id=1&country=us".
+        let key = (request.url?.host() ?? "") + (request.url?.path() ?? "") + (request.url?.query().map { "?" + $0 } ?? "")
         let name = Self.queryName(request)
         let match = Self.lock.withLock { () -> (Int, String)? in
             Self.seen.append(request)
             // "host/path#name" answers only the query sent with that name; "host/path" answers the rest, the longest
-            // matching path first.
+            // matching route first.
             let named = Self.routes.first { route in
                 let parts = route.key.split(separator: "#", maxSplits: 1).map(String.init)
                 return parts.count == 2 && key.hasPrefix(parts[0]) && name == parts[1]
@@ -72,7 +73,7 @@ struct LiveProviderTests {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubProtocol.self]
         let http = HTTPClient(session: URLSession(configuration: configuration))
-        return LiveProvider(tokens: TokenBroker(store: store, http: http), http: http) { ISO8601.parse("2026-11-20T01:30:00Z")! }
+        return LiveProvider(tokens: TokenBroker(store: store, http: http), http: http, home: "ua") { ISO8601.parse("2026-11-20T01:30:00Z")! }
     }
 
     var project: Project {

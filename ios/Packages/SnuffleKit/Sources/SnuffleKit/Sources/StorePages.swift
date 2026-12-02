@@ -18,12 +18,13 @@ public struct StorePageClient: Sendable {
         return StorePageParsing.appStoreStars(String(decoding: data, as: UTF8.self), appId: appId)
     }
 
-    /// The app's Google Play page as the US store shows it, in English so its date reads one way; nil when Google
-    /// has no public page for it (not released yet, or testing only).
-    public func googlePlay(packageName: String) async throws -> StoreListing? {
+    /// The app's Google Play page as `country`'s store shows it, in English so its date reads one way; nil when
+    /// Google has no public page for it (not released yet, or testing only). The rating on it is that country's own.
+    public func googlePlay(packageName: String, country: String) async throws -> StoreListing? {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._"))
         guard !packageName.isEmpty, packageName.unicodeScalars.allSatisfy(allowed.contains),
-              let url = URL(string: "https://play.google.com/store/apps/details?id=\(packageName)&hl=en&gl=us") else { return nil }
+              country.count == 2, country.allSatisfy({ $0.isASCII && $0.isLetter }),
+              let url = URL(string: "https://play.google.com/store/apps/details?id=\(packageName)&hl=en&gl=\(country.lowercased())") else { return nil }
         do {
             return StorePageParsing.googlePlay(String(decoding: try await page(url, platform: .googlePlay), as: UTF8.self))
         } catch SourceError.http(.googlePlay, 404, _) {
@@ -40,6 +41,21 @@ public struct StorePageClient: Sendable {
             // Nothing to sign in to: a page turned away is too many requests.
             throw SourceError.rateLimited(platform)
         }
+    }
+}
+
+/// Where to look for an app's Google Play rating. Google shows each country only its own people's average, and
+/// only once enough of them rated, so a small app has a rating in a few countries and none in the rest. Its pages are
+/// large, so a few likely ones are looked at: the phone's country, where the app has App Store ratings (people tend
+/// to be in the same places on both), then Google Play's large markets.
+public enum GooglePlayRegions {
+    static let large = ["us", "in", "br", "id", "ru", "mx", "tr", "jp", "kr", "de", "gb", "fr", "cn"]
+    public static let most = 12
+
+    public static func candidates(home: String?, appStore: [String]) -> [String] {
+        var seen = Set<String>()
+        let all = [home?.lowercased()].compactMap { $0 } + appStore.prefix(6) + large
+        return Array(all.filter { $0.count == 2 && seen.insert($0).inserted }.prefix(most))
     }
 }
 

@@ -12,8 +12,10 @@ struct StoreView: View {
     @State private var filter = Filter.toAnswer
     /// Only reviews with this many stars, picked from a rating's bars.
     @State private var stars: Int?
+    /// The storefront picked for the project shown (lowercase alpha-2); nil is every region.
+    @State private var region: String?
     @State private var replying: Review?
-    @State private var regions: RegionsRequest?
+    @State private var pickingRegion = false
 
     enum Filter: Hashable { case toAnswer, all }
 
@@ -36,7 +38,7 @@ struct StoreView: View {
         let scoped = model.reviews(of: scope)
         let toAnswer = scope.reduce(0) { $0 + model.toAnswer($1.id) }
         let reviews = scoped.filter { review in
-            (filter == .all || !answers || review.needsReply) && (stars == nil || review.rating == stars)
+            (filter == .all || !answers || review.needsReply) && (stars == nil || review.rating == stars) && Self.isWritten(review, in: region)
         }
         NavigationStack {
             ScrollView {
@@ -47,7 +49,8 @@ struct StoreView: View {
                     } else {
                         if storeProjects.count > 1 { projectPicker(storeProjects, focused: focused) }
                         if let focused {
-                            ListingPair(project: focused, stars: $stars) { regions = RegionsRequest(project: focused) }
+                            if hasRegions(focused) { regionButton }
+                            ListingPair(project: focused, region: region, stars: $stars)
                             StoreTiles(project: focused)
                         } else {
                             StoreOverview(projects: storeProjects) { pick($0.id) }
@@ -83,8 +86,8 @@ struct StoreView: View {
             .sheet(item: $replying) { review in
                 ReplyView(review: review)
             }
-            .sheet(item: $regions) { request in
-                RegionsSheet(project: request.project)
+            .sheet(isPresented: $pickingRegion) {
+                if let focused { RegionsSheet(project: focused, region: $region) }
             }
         }
     }
@@ -92,6 +95,40 @@ struct StoreView: View {
     private func pick(_ id: UUID?) {
         picked = id
         stars = nil
+        region = nil
+    }
+
+    // MARK: Regions
+
+    private func hasRegions(_ project: Project) -> Bool {
+        let listings = model.listings(project.id)
+        return !RegionsSheet.regions(project.appStore == nil ? nil : listings?.appStore, project.googlePlay == nil ? nil : listings?.googlePlay).isEmpty
+    }
+
+    private var regionButton: some View {
+        Button { pickingRegion = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "globe").font(.system(size: 13, weight: .bold))
+                Text(verbatim: region.map { Format.place($0) ?? $0.uppercased() } ?? String(localized: "全部地区"))
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .heavy))
+            }
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(region == nil ? Palette.ink : Palette.onAccent)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(region == nil ? Palette.card : accent, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("storeRegion")
+    }
+
+    /// An App Store review is from the storefront it was written in; Google Play only says the language, so its
+    /// reviews stay whatever the region.
+    static func isWritten(_ review: Review, in region: String?) -> Bool {
+        guard let region, review.platform == .appStore else { return true }
+        return review.territory.flatMap { Territory.alpha2(fromAlpha3: $0) }?.lowercased() == region
     }
 
     // MARK: Projects
@@ -236,9 +273,4 @@ struct StoreView: View {
             .frame(maxWidth: .infinity)
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
-}
-
-struct RegionsRequest: Identifiable {
-    var project: Project
-    var id: UUID { project.id }
 }

@@ -69,6 +69,10 @@ struct StoreListingTests {
         #expect(!listing.needsPages(at: now.addingTimeInterval(1800)) && listing.needsPages(at: now.addingTimeInterval(3 * 3600)), "pages every six hours")
         #expect(StoreListing().needsRead(at: now) && StoreListing().needsPages(at: now))
         #expect(StoreListing(readAt: now.addingTimeInterval(600)).needsRead(at: now), "a clock set back reads again")
+        let swept = StoreListing(sweptAt: now.addingTimeInterval(-2 * 86400))
+        #expect(swept.needsSweep(.appStore, at: now) && !swept.needsSweep(.googlePlay, at: now), "every storefront daily, Google Play's pages every three days")
+        #expect(RegionRating(country: "us", rating: 4, count: 9, stars: [1, 0, 0, 1, 6], starsCount: 8).needsStars, "a page is read again once its count moved")
+        #expect(!RegionRating(country: "us", rating: 4, count: 8, stars: [1, 0, 0, 1, 6], starsCount: 8).needsStars)
     }
 
     @Test func addsStorefrontSplitsOnlyWhenEveryOneIsKnown() {

@@ -28,18 +28,27 @@ struct LiveSmokeTests {
         }
     }
 
-    /// The public store pages, no account needed: `SNUFFLE_LIVE_STORE_PAGES=<App Store id>,<storefront>,<package>`,
-    /// for example `6759597015,us,com.p697.clawket`.
+    /// Both stores' public listings as a refresh reads them, no account needed:
+    /// `SNUFFLE_LIVE_STORE_PAGES=<App Store id>,<package>`, for example `6759597015,com.p697.clawket`. Looks the app up
+    /// in every storefront and Google Play's candidate countries, so it takes about half a minute.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SNUFFLE_LIVE_STORE_PAGES"] != nil))
-    func storePages() async throws {
+    func storeListings() async throws {
         let parts = env["SNUFFLE_LIVE_STORE_PAGES"]!.split(separator: ",").map(String.init)
-        let pages = StorePageClient()
-        let stars = try await pages.appStoreStars(appId: parts[0], country: parts[1])
-        print("[live] App Store \(parts[1]) stars, one first: \(stars.map { "\($0)" } ?? "none")")
-        #expect(stars?.count == 5)
-        let play = try await pages.googlePlay(packageName: parts[2])
-        print("[live] Google Play: rating \(play?.rating.map { "\($0)" } ?? "none") from \(play?.ratingCount ?? 0), installs \(play?.installs ?? "none"), updated \(play?.updated.map { "\($0)" } ?? "none")")
-        #expect(play?.installs != nil && play?.updated != nil)
+        let countries = await PublicAppStoreClient().storefronts(appId: parts[0], home: "us")
+        let project = Project(
+            name: "Live", tint: .ink,
+            appStore: AppStoreLink(accountId: nil, appId: parts[0], appName: "Live", bundleId: "", countries: countries),
+            googlePlay: GooglePlayLink(accountId: UUID(), packageName: parts[1])
+        )
+        let listings = await LiveProvider(tokens: TokenBroker(store: MemoryCredentialStore([:]))).listings(for: project, previous: nil)
+        let appStore = try #require(listings.appStore)
+        print("[live] App Store: \(appStore.rating.map { "\($0)" } ?? "none") from \(appStore.ratingCount ?? 0), stars \(appStore.stars.map { "\($0)" } ?? "none")")
+        for region in appStore.regions { print("[live]   \(region.country) \(region.rating ?? 0) × \(region.count ?? 0) \(region.stars.map { "\($0)" } ?? "")") }
+        let play = try #require(listings.googlePlay)
+        print("[live] Google Play: \(play.ratingCount ?? 0) ratings, installs \(play.installs ?? "none"), updated \(play.updated.map { "\($0)" } ?? "none")")
+        for region in play.regions { print("[live]   \(region.country) \(region.rating ?? 0) \(region.stars.map { "\($0)" } ?? "")") }
+        #expect(!appStore.regions.isEmpty && appStore.stars != nil)
+        #expect(play.installs != nil && play.updated != nil)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SNUFFLE_LIVE_POSTHOG_KEY"] != nil))
