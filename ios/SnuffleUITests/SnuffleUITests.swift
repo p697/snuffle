@@ -397,11 +397,12 @@ final class SnuffleUITests: XCTestCase {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.76))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.44))
         for _ in 0..<12 {
-            if retention.exists, retention.isHittable { break }
+            if retention.exists, retention.isHittable, retention.frame.midY < app.frame.midY { break }
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         XCTAssertTrue(retention.isHittable)
         let y = retention.frame.midY
+        XCTAssertLessThan(y, app.frame.midY, "bring the retention grid on screen with its title")
         for _ in 0..<4 {
             try await Task.sleep(for: .milliseconds(150))
             XCTAssertTrue(retention.isHittable)
