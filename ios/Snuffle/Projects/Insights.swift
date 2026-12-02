@@ -36,6 +36,27 @@ struct InsightCard: View {
     var onBoard = true
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
+    @State private var pinning = false
+
+    /// The numbers this chart can put on the project's card.
+    private var choices: [ChartChoice] {
+        guard project.posthog != nil, let shape else { return [] }
+        return shape.choices(zone: project.zone, people: tile.countsPeople)
+    }
+
+    /// What a number from this chart is called at first: its name, and the series it is taken from when several are
+    /// side by side.
+    private var pinName: String {
+        let base = name ?? tile.name
+        guard case .chart(let chart)? = shape, let lead = chart.leadSeries else { return base }
+        return "\(base) · \(lead)"
+    }
+
+    /// The chart as the days of a surface row on the card, when it is a count by day and the card has such rows.
+    private var days: [Int]? {
+        guard !project.surfaceRows.isEmpty else { return nil }
+        return shape?.surfaceDays(zone: project.zone)
+    }
 
     var body: some View {
         if tile.kind == .text {
@@ -58,8 +79,12 @@ struct InsightCard: View {
                 }
                 Spacer()
                 let removable = onBoard && !model.settings.demoMode
-                if posthogURL != nil || removable {
+                let pinnable = !choices.isEmpty || days != nil
+                if posthogURL != nil || removable || pinnable {
                     Menu {
+                        if pinnable {
+                            Button("放到总览", systemImage: "rectangle.stack.badge.plus") { pinning = true }
+                        }
                         if let url = posthogURL {
                             Button("在 PostHog 打开", systemImage: "safari") { openURL(url) }
                         }
@@ -76,6 +101,7 @@ struct InsightCard: View {
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("更多")
+                    .accessibilityIdentifier("chartMenu-\(tile.id)")
                     .padding(.top, -10)
                     .padding(.trailing, -10)
                 }
@@ -85,6 +111,9 @@ struct InsightCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .sheet(isPresented: $pinning) {
+            PinSheet(project: project, tile: tile, name: pinName, choices: choices, days: days)
+        }
     }
 
     private var posthogURL: URL? {

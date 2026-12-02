@@ -596,6 +596,8 @@ final class AppModel {
     }
 
     func save(project: Project) {
+        var project = project
+        project.keepCardChartsInUse()
         let index = workspace.projects.firstIndex { $0.id == project.id }
         if let index {
             let before = workspace.projects[index]
@@ -642,6 +644,7 @@ final class AppModel {
             } else {
                 continue
             }
+            target.keepCardChartsInUse()
             workspace.projects[index] = target
             changed.append(target)
         }
@@ -662,6 +665,38 @@ final class AppModel {
             return self.layout(target).metrics.contains { snapshot?[$0] == nil }
         }
         if !unread.isEmpty { Task { await refresh(unread, trigger: .project) } }
+    }
+
+    /// Puts a number from a dashboard chart on `project`'s card (`CardLayout.pinning`) and keeps the chart, so every
+    /// refresh reads it again. What the chart shows now is the number until then. False when the card has no room.
+    @discardableResult
+    func pinNumber(_ number: ChartNumber, chart tile: InsightTile, reading: ChartReading, on project: Project) -> Bool {
+        guard var current = workspace.projects.first(where: { $0.id == project.id }), let card = layout(current).pinning(number) else { return false }
+        current.cardCharts.removeAll { $0.id == tile.id }
+        current.cardCharts.append(tile)
+        saveCard(card, for: current, everywhere: false, measured: [.chart(number): reading.value])
+        if let before = reading.before, cache.snapshots[project.id] != nil {
+            cache.snapshots[project.id]?.previous[.chart(number)] = before
+            saveCache()
+        }
+        return true
+    }
+
+    /// Has a surface's card row show a dashboard chart's days (`ProjectSurface.chart`), from what the chart shows now
+    /// until the next refresh reads it again. A chart has no split by system, so the row's goes.
+    func followChart(_ tile: InsightTile, days: [Int], surface id: String, on project: Project) {
+        guard var current = workspace.projects.first(where: { $0.id == project.id }), let index = current.metrics.surfaces?.firstIndex(where: { $0.id == id }) else { return }
+        current.metrics.surfaces?[index].chart = tile.id
+        current.metrics.surfaces?[index].splitBySystem = false
+        current.cardCharts.removeAll { $0.id == tile.id }
+        current.cardCharts.append(tile)
+        save(project: current)
+        if let row = cache.snapshots[project.id]?.surfaces.firstIndex(where: { $0.id == id && $0.system.isEmpty }) {
+            cache.snapshots[project.id]?.surfaces[row].board = days
+            saveCache()
+        } else {
+            Task { await refresh([current], trigger: .project) }
+        }
     }
 
     // MARK: Boards and dashboards
@@ -937,9 +972,10 @@ final class AppModel {
         if counting { current.metrics.dashboard = nil }
         save(project: current)
         Analytics.surfacesChanged(from: before.metrics.surfaces ?? [], to: surfaces, perSurface: perSurface)
-        // Rows only moved on the card keep their numbers; new rows, splits or another number per row are read.
-        func rows(_ project: Project) -> [String: Bool] {
-            Dictionary(project.surfaceRows.map { ($0.id, $0.splitBySystem) }, uniquingKeysWith: { first, _ in first })
+        // Rows only moved on the card keep their numbers; new rows, splits, charts or another number per row are read.
+        struct Row: Equatable { var split: Bool, chart: Int? }
+        func rows(_ project: Project) -> [String: Row] {
+            Dictionary(project.surfaceRows.map { ($0.id, Row(split: $0.splitBySystem, chart: $0.chart)) }, uniquingKeysWith: { first, _ in first })
         }
         let reread = rows(current) != rows(before) || (!current.surfaceRows.isEmpty && perSurface != before.card.perSurface)
         guard counting || reread else { return }

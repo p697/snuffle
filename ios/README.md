@@ -40,7 +40,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   every dashboard (`AllBoards.swift`). A dashboard opens from PostHog's cached results; a chart without a fresh one is
   run only once it scrolls into view, three at a time (`DashboardRun`), since the query allowance is the whole team's,
   and a pull computes the charts in view afresh. Dashboards over 20 charts open in 速览, one row per chart with its
-  latest number (`Glance`). Google Play only returns the last week's reviews, so
+  latest number (`Glance`). A chart's ⋯ 放到总览 (`PinSheet.swift`) puts it on the card, kept in
+  `Project.cardCharts` and run on every refresh: one of its numbers as a small number (`Metric.chart`, today's,
+  yesterday's or the span added up, never for people), or, for a count by day, the days of a surface row
+  (`ProjectSurface.chart`), which the surface's page switches back; totals across surfaces still count by the rules.
+  Google Play only returns the last week's reviews, so
   every refresh (app and widget) lands through `RefreshCache.land`, which keeps the ones read before (newest 500 per
   project), and older ones still waiting for a reply are looked up by id once a day, three per refresh, so a reply
   written in Play Console or a deleted review shows up (`Review.toLookUp`); its crash and ANR rates are Play

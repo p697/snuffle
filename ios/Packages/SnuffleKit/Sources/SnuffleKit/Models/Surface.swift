@@ -18,14 +18,19 @@ public struct ProjectSurface: Codable, Hashable, Sendable, Identifiable {
     public var counted: Bool
     /// An app on iOS and Android shows each system's people under its number.
     public var splitBySystem: Bool
+    /// The dashboard chart (`InsightTile.id`, kept in `Project.cardCharts`) whose days its card row shows instead of
+    /// Snuffle's own (`SurfaceNumbers.board`); nil for Snuffle's own. The people numbers and the counted total still
+    /// count the surface by its rule.
+    public var chart: Int?
 
-    public init(id: String, rule: SurfaceRule, name: String? = nil, icon: SurfaceIcon? = nil, counted: Bool = true, splitBySystem: Bool = false) {
+    public init(id: String, rule: SurfaceRule, name: String? = nil, icon: SurfaceIcon? = nil, counted: Bool = true, splitBySystem: Bool = false, chart: Int? = nil) {
         self.id = id
         self.rule = rule
         self.name = name
         self.icon = icon
         self.counted = counted
         self.splitBySystem = splitBySystem
+        self.chart = chart
     }
 
     public var title: String { name ?? rule.title }
@@ -35,7 +40,7 @@ public struct ProjectSurface: Codable, Hashable, Sendable, Identifiable {
     /// by system only change how it is shown, so changing them never reads the numbers again.
     var counting: ProjectSurface { ProjectSurface(id: id, rule: rule, counted: counted) }
 
-    enum CodingKeys: String, CodingKey { case id, rule, name, icon, counted, splitBySystem }
+    enum CodingKeys: String, CodingKey { case id, rule, name, icon, counted, splitBySystem, chart }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -45,6 +50,7 @@ public struct ProjectSurface: Codable, Hashable, Sendable, Identifiable {
         icon = try? container.decodeIfPresent(SurfaceIcon.self, forKey: .icon)
         counted = try container.decodeIfPresent(Bool.self, forKey: .counted) ?? true
         splitBySystem = try container.decodeIfPresent(Bool.self, forKey: .splitBySystem) ?? false
+        chart = try container.decodeIfPresent(Int.self, forKey: .chart)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -55,6 +61,7 @@ public struct ProjectSurface: Codable, Hashable, Sendable, Identifiable {
         try container.encodeIfPresent(icon, forKey: .icon)
         try container.encode(counted, forKey: .counted)
         if splitBySystem { try container.encode(true, forKey: .splitBySystem) }
+        try container.encodeIfPresent(chart, forKey: .chart)
     }
 }
 

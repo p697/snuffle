@@ -513,7 +513,7 @@ private struct SurfaceRow: View {
                 name.lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            DayBars(values: numbers?.daily ?? [], hot: rise != nil && !fading, spacing: 1)
+            DayBars(values: numbers?.days ?? [], hot: rise != nil && !fading, spacing: 1)
                 .frame(width: 52, height: 18)
             Odometer(text: text, size: NumberSize.fit(text, base: 24), color: Palette.ink)
                 .padding(.horizontal, 1)

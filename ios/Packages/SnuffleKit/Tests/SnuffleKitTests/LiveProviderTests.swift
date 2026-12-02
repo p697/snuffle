@@ -386,6 +386,40 @@ struct LiveProviderTests {
         #expect(try JSONDecoder().decode(JSONValue.self, from: body)["query"]?["kind"]?.string == "TrendsQuery")
     }
 
+    @Test func aChartOnTheCardRunsOnceForItsNumberAndItsSurfaceRow() async throws {
+        let days = (7...20).map { "\"2026-11-\($0)\"" }.joined(separator: ",")
+        let values = (1...14).map(String.init).joined(separator: ",")
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/query#snuffle_insight": (200, #"{"results":[{"label":"DAU","data":[\#(values)],"days":[\#(days)],"count":105}],"last_refresh":"2026-11-20T01:30:00Z"}"#),
+            "us.posthog.com/api/projects/42/query": (200, #"{"results":[]}"#)
+        ])
+        let tile = InsightTile(id: 5, name: "Mobile DAU", kind: .trends, display: "ActionsLineGraph", query: JSONValue.object(["kind": .string("TrendsQuery"), "interval": .string("day")]), dashboard: DashboardRef(id: 9, name: "Mobile"))
+        var charted = project
+        charted.revenueCat = nil
+        charted.metrics.surfaces = [
+            ProjectSurface(id: "web", rule: .web(hosts: [], visitors: false)),
+            ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"]), chart: 5),
+            ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"]))
+        ]
+        charted.cardCharts = [tile]
+        let number = ChartNumber(tile: 5, pick: .latest, name: "移动端活跃", format: .number, source: "Mobile › Mobile DAU")
+        let result = await provider(store: store).refresh(charted, metrics: [.chart(number)], previous: nil)
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName).filter { $0 == "snuffle_insight" }.count == 1)
+        #expect(result.snapshot[.chart(number)] == 14 && result.snapshot.previous[.chart(number)] == 13)
+        #expect(result.snapshot.surfaces.first { $0.id == "ios" }?.board == Array(1...14))
+        #expect(result.snapshot.surfaces.first { $0.id == "android" }?.board == nil)
+
+        // Surfaces whose days could not be read get no row of the chart's alone, so the last ones are kept.
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/query#snuffle_insight": (200, #"{"results":[{"label":"DAU","data":[\#(values)],"days":[\#(days)],"count":105}]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_people_days_by_surface": (500, "{}"),
+            "us.posthog.com/api/projects/42/query": (200, #"{"results":[]}"#)
+        ])
+        let failed = await provider(store: store).refresh(charted, metrics: [.chart(number)], previous: nil)
+        #expect(failed.snapshot[.chart(number)] == 14)
+        #expect(failed.snapshot.surfaces.isEmpty)
+    }
+
     @Test func aRefreshReadsThePostHogProjectsZoneAndCurrency() async {
         StubProtocol.reset([
             "us.posthog.com/api/projects/42/query": (200, #"{"results":[[18,5,1,3]]}"#),

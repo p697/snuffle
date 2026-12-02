@@ -34,6 +34,8 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     public var card: CardLayout
     /// Charts from the project's PostHog dashboards placed on its board, in order.
     public var pins: [InsightTile]
+    /// The PostHog dashboard charts the card's numbers are taken from (`Metric.chart`).
+    public var cardCharts: [InsightTile]
     /// The PostHog dashboards its page offers as chips, in order; nil until they were first picked
     /// (`DashboardShelf.starters`), after which the person's stars decide.
     public var boards: [DashboardRef]?
@@ -58,6 +60,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         metrics: MetricSettings = .standard,
         card: CardLayout? = nil,
         pins: [InsightTile] = [],
+        cardCharts: [InsightTile] = [],
         dashboardChecked: Bool = false,
         iconVersion: Int? = nil,
         storesLeftOut: Set<Platform> = []
@@ -74,6 +77,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         self.iconVersion = iconVersion
         self.storesLeftOut = storesLeftOut
         self.pins = pins
+        self.cardCharts = cardCharts
         self.dashboardChecked = dashboardChecked
         self.card = CardLayout(big: [])
         self.card = card ?? CardLayout.standard(for: self)
@@ -92,6 +96,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         metrics = try container.decode(MetricSettings.self, forKey: .metrics)
         iconVersion = try container.decodeIfPresent(Int.self, forKey: .iconVersion)
         pins = try container.decodeIfPresent([InsightTile].self, forKey: .pins) ?? []
+        cardCharts = try container.decodeIfPresent([InsightTile].self, forKey: .cardCharts) ?? []
         boards = try container.decodeIfPresent([DashboardRef].self, forKey: .boards)
         dashboardChecked = try container.decodeIfPresent(Bool.self, forKey: .dashboardChecked) ?? false
         storesLeftOut = try container.decodeIfPresent(Set<Platform>.self, forKey: .storesLeftOut) ?? []
@@ -168,6 +173,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         case .posthog:
             posthog = nil
             pins = []
+            cardCharts = []
             boards = nil
         case .revenueCat:
             revenueCat = nil
@@ -189,6 +195,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
             merged.metrics = other.metrics
             if revenue != .none { merged.metrics.revenue = revenue }
             merged.pins = other.pins
+            merged.cardCharts = other.cardCharts
             merged.boards = other.boards
             merged.dashboardChecked = other.dashboardChecked
         }

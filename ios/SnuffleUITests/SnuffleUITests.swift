@@ -431,6 +431,69 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(onboarding.isSelected, "and opens")
     }
 
+    /// A dashboard chart onto the card: one of its numbers, renamed, as a small number; then as the days of a surface
+    /// row, which the surface's page switches back to Snuffle's own.
+    func testPinAChartToTheCard() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let main = app.buttons["boardChip-101"]
+        XCTAssertTrue(main.waitForExistence(timeout: 10))
+        main.tap()
+        let chart = app.buttons["chartMenu-1011"]
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+
+        chart.tap()
+        app.buttons["放到总览"].tap()
+        let name = app.textFields["pinName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pick-latest"].isSelected)
+        XCTAssertTrue(app.buttons["pick-previous"].exists)
+        XCTAssertFalse(app.buttons["pick-total"].exists, "people on several days are not added up")
+        attach(app, name: "pin-number")
+        name.tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40) + "Daily active")
+        app.buttons["pinChart"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+
+        app.buttons["返回"].firstMatch.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "label CONTAINS 'Daily active'"), evaluatedWith: card)
+        waitForExpectations(timeout: 10)
+        attach(app, name: "pin-card")
+
+        card.tap()
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        chart.tap()
+        app.buttons["放到总览"].tap()
+        let place = app.buttons["pinPlace"]
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        place.tap()
+        let ios = app.buttons["iOS 这一端"]
+        XCTAssertTrue(ios.waitForExistence(timeout: 5))
+        ios.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5), "a surface keeps its own name")
+        attach(app, name: "pin-surface")
+        app.buttons["pinChart"].tap()
+        XCTAssertTrue(place.waitForNonExistence(timeout: 5))
+
+        app.buttons["projectMenu"].tap()
+        app.buttons["editSurfaces"].tap()
+        let row = app.buttons["surface-ios"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let board = app.buttons["surfaceBoard"]
+        XCTAssertTrue(board.waitForExistence(timeout: 5))
+        XCTAssertTrue(board.isSelected)
+        XCTAssertTrue(app.staticTexts["全端去重仍按自动规则算"].exists)
+        attach(app, name: "surface-board")
+        app.buttons["surfaceAuto"].tap()
+        XCTAssertTrue(app.buttons["surfaceAuto"].isSelected)
+        XCTAssertFalse(app.staticTexts["全端去重仍按自动规则算"].exists)
+    }
+
     /// A card's menu moves it up or down; the first has no 向上移动 and the last no 向下移动.
     func testHomeCardsMoveUpAndDown() {
         let app = makeApp(["-resetState", "-sampleWorkspace"])

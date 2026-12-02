@@ -126,6 +126,12 @@ extension Metric {
                 : String(localized: "App Store 平均分 · 每小时更新")
         case .crashRate: return String(localized: "Google Play · 近 28 天使用时遇到崩溃的人占比")
         case .anrRate: return String(localized: "Google Play · 近 28 天使用时遇到无响应的人占比")
+        case .chart(let number):
+            return switch number.pick {
+            case .latest: String(localized: "看板图「\(number.source)」最近一期")
+            case .previous: String(localized: "看板图「\(number.source)」上一期")
+            case .total: String(localized: "看板图「\(number.source)」整段加起来")
+            }
         }
     }
 }

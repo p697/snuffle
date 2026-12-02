@@ -32,6 +32,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// Google Play's Android vitals: the share of people who met a crash, or an ANR (the app not responding), while
     /// using the app, averaged over the last 28 days Google has posted, as Play Console shows them.
     case crashRate, anrRate
+    /// A number taken from one of the project's PostHog dashboard charts.
+    case chart(ChartNumber)
 
     /// PostHog's install event; shown as "安装" rather than by its name.
     public static let installs = Metric.event(MetricSettings.installEvent, people: false)
@@ -42,7 +44,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
 
     // MARK: Identity
 
-    /// Stable name for storage and analytics. Event metrics carry the event name after the colon.
+    /// Stable name for storage and analytics. Event metrics carry the event name after the colon, chart numbers what
+    /// they are as JSON.
     public var id: String {
         switch self {
         case .newUsers: "new_users"
@@ -68,10 +71,22 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .rating: "app_store_rating"
         case .crashRate: "crash_rate"
         case .anrRate: "anr_rate"
+        case .chart(let number): "chart:" + Self.chartJSON(number)
         }
     }
 
+    private static func chartJSON(_ number: ChartNumber) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(number)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
     public init?(id: String) {
+        if let json = id.dropPrefix("chart:") {
+            guard let number = try? JSONDecoder().decode(ChartNumber.self, from: Data(json.utf8)) else { return nil }
+            self = .chart(number)
+            return
+        }
         if let name = id.dropPrefix("event_people:") {
             self = .event(name, people: true)
             return
@@ -94,6 +109,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// What analytics may say about a choice: the kind, never an event name the person typed.
     public var analyticsName: String {
         if case .event = self { return self == .installs ? "installs" : "event" }
+        if case .chart = self { return "chart" }
         return id
     }
 
@@ -107,7 +123,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
 
     public var source: Source {
         switch self {
-        case .newUsers, .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews, .event: .posthog
+        case .newUsers, .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews, .event, .chart: .posthog
         case .revenue, .revenueWeek, .revenueMonth, .orders, .ordersWeek, .ordersMonth: .revenueSetting
         case .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days: .revenueCat
         case .reviewsToAnswer: .stores
@@ -135,7 +151,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
 
     /// Whether `project` has what this number is read from.
     public func isAvailable(in project: Project) -> Bool {
-        switch source {
+        if case .chart(let number) = self { return project.posthog != nil && project.cardCharts.contains { $0.id == number.tile } }
+        return switch source {
         case .posthog: project.posthog != nil
         case .revenueCat: project.revenueCat != nil
         case .stores: project.answersReviews
@@ -157,6 +174,12 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .activeMonth, .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days, .rating, .crashRate, .anrRate: true
         default: false
         }
+    }
+
+    /// A number taken from a dashboard chart (`chart`).
+    public var isChart: Bool {
+        if case .chart = self { return true }
+        return false
     }
 
     public var isMoney: Bool { Self.revenues.contains(self) || self == .mrr || self == .revenueLast28Days }
@@ -206,15 +229,18 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .newUsers, .activeToday: .sameTimeYesterday
         case .activeWeek, .newWeek, .revenueWeek, .revenueMonth: .previousPeriod
         case .crashRate, .anrRate: .threshold
+        case .chart(let number): number.pick == .total ? nil : .previousPeriod
         default: nil
         }
     }
 
-    /// The same everywhere, so a card layout can carry it to every project. An event is one project's own. The widgets
-    /// add their own list of these up across projects.
+    /// The same everywhere, so a card layout can carry it to every project. An event or a chart number is one
+    /// project's own. The widgets add their own list of these up across projects.
     public var isShared: Bool {
-        if case .event = self { return false }
-        return true
+        switch self {
+        case .event, .chart: false
+        default: true
+        }
     }
 
     /// What going up means: worth celebrating, worth a mark only (a new review to answer), or nothing (people online
@@ -269,11 +295,13 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .rating: String(localized: "App Store 评分", bundle: .module)
         case .crashRate: String(localized: "崩溃率", bundle: .module)
         case .anrRate: String(localized: "ANR 率", bundle: .module)
+        case .chart(let number): number.name
         }
     }
 
     /// The number as shown: dollars for money, "0.27%" for a rate, "4.7" for a rating, whole counts otherwise.
     public func format(_ value: Double) -> String {
+        if case .chart(let number) = self { return number.format.text(value) }
         if isMoney { return Format.money(value) }
         if isRate { return Format.rate(value) }
         if self == .rating { return Format.rating(value) }
