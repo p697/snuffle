@@ -50,7 +50,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `dashboard_starred` | A dashboard is starred or unstarred in the list of every dashboard, adding it to the project page's chips or taking it off | `starred`, `starred_count` (dashboards on the chips after it). Never the dashboard's name |
 | `chart_pinned` | "放到总览" on a dashboard chart puts it on its project's card | `place` (number: one of its numbers as a small number; surface: the days of one of the card's surface rows), `kind` (trends, funnel, retention, lifecycle, stickiness, table), and for a number `pick` (latest, previous, total) and `renamed`. Never the chart's or the number's name, nor the number |
 | `account_removed` | A platform account is removed | `platform` |
-| `refresh_completed` | A refresh finishes revealing every card | `trigger` (manual, open, project, connect, retry), `projects`, `failed_projects`, `went_up`, `sale`, `duration_ms` |
+| `refresh_completed` | A refresh finishes revealing every card | `trigger` (manual, open, connect, retry), `projects`, `failed_projects`, `went_up`, `sale`, `duration_ms` |
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |
 | `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, general |
 | `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
