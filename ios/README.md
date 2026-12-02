@@ -13,7 +13,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   revealed one by one on whichever page is open (`refreshLift`), with a project page's own project first; a pull
   there lets go once that project has landed. A tap is never lost: while the cards are read it joins that refresh;
   once they have landed, or while another refresh runs, the next starts right after it, cutting the cat's reaction
-  short. Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit.
+  short. Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit. Only
+  what the person starts gets the show (button, pull, 重试, a new connection, or coming back with "打开 App 时自动刷新"
+  on); a project read again because its counting, sources, card or followed dashboard changed lands quietly
+  (`AppModel.reread`): no cat, no lifted cards, not counted.
   `Design/` holds the odometer, the cat and the refresh button;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
   numbers follow its counting (`MetricSettings`): read from its own PostHog dashboard when it has one (automatically
