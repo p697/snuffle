@@ -329,8 +329,8 @@ final class SnuffleUITests: XCTestCase {
         let importButton = app.buttons["importDashboard"]
         XCTAssertTrue(importButton.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["followCounting"].waitForExistence(timeout: 5), "a dashboard with people charts brings its counting")
-        // Charts that draw are picked for the person; the funnel cannot be.
-        XCTAssertTrue(importButton.label.contains("4"), importButton.label)
+        // The first six charts that draw are picked for the person; text tiles are not charts.
+        XCTAssertTrue(importButton.label.contains("6"), importButton.label)
         attach(app, name: "dashboard-import")
         // Until the person ticks a chart, each dashboard suggests its own.
         func expectCharts(_ count: String) {
@@ -340,7 +340,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["dashboard-102"].tap()
         expectCharts("1")
         app.buttons["dashboard-101"].tap()
-        expectCharts("4")
+        expectCharts("6")
         importButton.tap()
         let chip = app.buttons["countingChip"]
         XCTAssertTrue(chip.waitForExistence(timeout: 10))
