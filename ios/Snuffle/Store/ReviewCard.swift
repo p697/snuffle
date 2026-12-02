@@ -10,6 +10,7 @@ struct ReviewCard: View {
     var showsProject = true
     var onReply: () -> Void
     @Environment(ReviewTranslator.self) private var translator
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         let shown = translator.shown(review)
@@ -17,6 +18,10 @@ struct ReviewCard: View {
             HStack(spacing: 8) {
                 if showsProject, let project { ProjectBadge(project: project, size: 22) }
                 Stars(rating: review.rating)
+                    // Read by the latest refresh: marked like a number that went up, and gone with those marks.
+                    .background(alignment: .bottomLeading) {
+                        Highlighter(on: model.newReviews.contains(review.id) && !model.marksFading, fading: model.marksFading, height: 9)
+                    }
                 Spacer()
                 Text(review.platform.displayName)
                     .font(.system(size: 12, weight: .semibold))

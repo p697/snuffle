@@ -133,6 +133,14 @@ extension LiveProviderTests {
         #expect(result.reviews[.appStore]?.map(\.storeId) == ["901"])
         #expect(result.reviews[.appStore]?.first?.territory == "USA")
         #expect(!StubProtocol.seen.contains { $0.url?.host() == "api.appstoreconnect.apple.com" })
+        #expect(result.snapshot.publicReviewsReadAt != nil)
+
+        // Within the hour the feed is not asked again, and the reviews kept stay.
+        StubProtocol.reset([:])
+        let soon = await provider(store: MemoryCredentialStore([:])).refresh(project, metrics: [.rating, .reviewsToAnswer], previous: result.snapshot)
+        #expect(!StubProtocol.seen.contains { $0.url?.path().contains("customerreviews") == true })
+        #expect(soon.reviews[.appStore] == nil)
+        #expect(soon.snapshot.fillingGaps(from: result.snapshot).publicReviewsReadAt == result.snapshot.publicReviewsReadAt)
 
         // A refused feed is Apple holding requests back: the source fails quietly, with nothing to sign in to.
         StubProtocol.reset(["itunes.apple.com/": (403, "Forbidden")])
