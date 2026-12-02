@@ -89,12 +89,12 @@ public struct PostHogClient: Sendable {
         let organizations: [Organization]?
     }
 
-    /// The project's time zone, first day of the week and home dashboard, read fresh in case they were changed in
-    /// PostHog.
-    public func settings(projectId: Int) async throws -> (timeZone: String?, weekStartsMonday: Bool, primaryDashboard: Int?) {
-        struct Row: Decodable { let timezone: String?; let week_start_day: Int?; let primary_dashboard: Int? }
+    /// The project's time zone, first day of the week, home dashboard and app URLs (the product's own sites, which
+    /// tell them from other sites sending to the project), read fresh in case they were changed in PostHog.
+    public func settings(projectId: Int) async throws -> (timeZone: String?, weekStartsMonday: Bool, primaryDashboard: Int?, appURLs: [String]) {
+        struct Row: Decodable { let timezone: String?; let week_start_day: Int?; let primary_dashboard: Int?; let app_urls: [String?]? }
         let row: Row = try await http.decode(Row.self, try await request("api/projects/\(projectId)/"), platform: .posthog)
-        return (row.timezone, row.week_start_day == 1, row.primary_dashboard)
+        return (row.timezone, row.week_start_day == 1, row.primary_dashboard, (row.app_urls ?? []).compactMap { $0 })
     }
 
     // MARK: Dashboards
