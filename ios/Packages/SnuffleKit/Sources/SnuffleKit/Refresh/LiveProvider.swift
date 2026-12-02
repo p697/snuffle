@@ -95,7 +95,7 @@ public struct LiveProvider: DataProvider {
 
     /// Whether `snapshot` has the month of each surface row the card shows, and of its systems where it is split.
     static func hasMonths(_ snapshot: ProjectSnapshot?, for project: Project) -> Bool {
-        project.surfaceRows.allSatisfy { surface in
+        project.surfaceRows(in: snapshot).allSatisfy { surface in
             let rows = snapshot?.surfaces.filter { $0.id == surface.id && $0.month != nil } ?? []
             let split = surface.splitBySystem && surface.rule.spansSystems
             return rows.contains { $0.system.isEmpty } && (!split || rows.contains { !$0.system.isEmpty })

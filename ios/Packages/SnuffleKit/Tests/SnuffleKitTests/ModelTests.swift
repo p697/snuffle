@@ -103,6 +103,28 @@ struct ModelTests {
         #expect(SnapshotChange(from: old, to: recounted, metrics: [.activeToday], perSurface: .activeToday) == .none, "counted another way")
     }
 
+    @Test func onlySurfacesSomebodyUsedGetARow() {
+        // A dashboard that counts an app event leaves the website and the catch-alls with nobody.
+        var project = Project(name: "Acme", tint: .ink, card: CardLayout(big: [.activeToday]))
+        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Acme", timeZone: "UTC")
+        project.metrics.surfaces = ["visitors", "sites", "android", "ios", "app", "other"].map { ProjectSurface(id: $0, rule: .other) }
+        #expect(project.surfaceRows.count == 6, "every counted surface is read")
+        let day = Date(timeIntervalSince1970: 1_000_000)
+        var snapshot = ProjectSnapshot(projectId: project.id, fetchedAt: day, dayStart: day)
+        snapshot.surfaces = [
+            SurfaceNumbers(id: "android", daily: [100, 114], week: 700),
+            SurfaceNumbers(id: "ios", daily: [50, 58], week: 300),
+            SurfaceNumbers(id: "ios", system: "iOS", daily: [50, 58], week: 300),
+            SurfaceNumbers(id: "app", daily: [0, 0], week: 0)
+        ]
+        #expect(project.surfaceRows(in: snapshot).isEmpty, "two used surfaces show as the split bar")
+        #expect(project.surfaceRows(in: nil).isEmpty)
+        snapshot.surfaces.append(SurfaceNumbers(id: "sites", daily: [], week: 0, board: [0, 3]))
+        #expect(project.surfaceRows(in: snapshot).map(\.id) == ["sites", "android", "ios"], "a row its chart counts people on")
+        project.card.split = false
+        #expect(project.surfaceRows(in: snapshot).isEmpty)
+    }
+
     @Test func failedSourceKeepsLastKnownValuesForTheSameDay() {
         let id = UUID()
         let day = Date(timeIntervalSince1970: 1_000_000)
