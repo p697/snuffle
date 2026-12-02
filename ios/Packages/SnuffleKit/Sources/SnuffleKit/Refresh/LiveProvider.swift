@@ -95,7 +95,7 @@ public struct LiveProvider: DataProvider {
 
     /// Whether `snapshot` has the month of each surface row the card shows, and of its systems where it is split.
     static func hasMonths(_ snapshot: ProjectSnapshot?, for project: Project) -> Bool {
-        project.surfaceRows.allSatisfy { surface in
+        project.surfaceRows(in: snapshot).allSatisfy { surface in
             let rows = snapshot?.surfaces.filter { $0.id == surface.id && $0.month != nil } ?? []
             let split = surface.splitBySystem && surface.rule.spansSystems
             return rows.contains { $0.system.isEmpty } && (!split || rows.contains { !$0.system.isEmpty })
@@ -564,7 +564,14 @@ public struct LiveProvider: DataProvider {
 
     public func dashboardCounting(for project: Project) async throws -> DashboardReading.Counting? {
         guard let link = project.posthog else { return nil }
-        return try await withPostHog(link.accountId) { try await $0.dashboardCounting(projectId: link.projectId) }
+        let date = now()
+        return try await withPostHog(link.accountId) { try await $0.dashboardCounting(projectId: link.projectId, now: date) }
+    }
+
+    public func reachesEverySurface(_ counting: DashboardReading.Counting, for project: Project) async throws -> Bool {
+        guard let link = project.posthog else { return true }
+        let date = now()
+        return try await withPostHog(link.accountId) { try await $0.reachesEverySurface(counting, projectId: link.projectId, now: date) }
     }
 
     public func run(_ tile: InsightTile, for project: Project, fresh: Bool) async throws -> InsightResult {

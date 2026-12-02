@@ -17,13 +17,15 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   `Design/` holds the odometer, the cat and the refresh button;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
   numbers follow its counting (`MetricSettings`): read from its own PostHog dashboard when it has one (automatically
-  when the project is added, `DashboardReading`), or Snuffle's own — any event, people, and the surfaces it counts
+  when the project is added, `DashboardReading`, but only a dashboard that counts people on every surface:
+  `SurfaceDetection.reaches`), or Snuffle's own — any event, people, and the surfaces it counts
   (`ProjectSurface`). The first refresh finds a project's surfaces in its last 30 days of events
   (`SurfaceDetection`: website by `$host` and the PostHog project's app URLs, signed in or not by `$is_identified`,
-  browser extensions, apps by `$lib` and `$os`, test hosts, servers); signed-out visitors, test hosts, other sites and
-  servers start left out while the product has signed-in or app users. Each event belongs to the first surface, by
+  browser extensions, apps by `$lib` and `$os`, test hosts, servers); test hosts and other sites start left out,
+  signed-out visitors where people sign in on the website, and servers beside a website or an app. Each event belongs to the first surface, by
   rank, that takes it (`PostHogQueries.surface`). The 分端 page (`Cards/Surfaces.swift`) renames, reorders, merges and
-  counts them, adds one by a HogQL condition, and with three or more counted the card shows a row per surface. Weeks and months are whole days counting today, as PostHog's charts
+  counts them, adds one by a HogQL condition, and when three or more counted ones had people in the last 14 days the card
+  shows a row for each of those. Weeks and months are whole days counting today, as PostHog's charts
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
   Adding a project (`Connect/AddProjectFlow.swift`) connects one source (PostHog follows the counting of its own
   dashboards when they show one, `PostHogLinker`), then shows the card with the four sources as tiles, the missing

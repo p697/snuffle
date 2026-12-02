@@ -731,13 +731,16 @@ final class AppModel {
 
     /// Bumped when `DashboardReading.counting` reads dashboards differently, so projects that follow one read it
     /// again. 2: only a platform-like breakdown names the platform (a version or source breakdown put everyone under
-    /// "unknown"), and conditions typed in SQL match the same ones picked in a chart's filters.
+    /// "unknown"), and conditions typed in SQL match the same ones picked in a chart's filters. 3: a dashboard that
+    /// counts only part of the product (`reachesEverySurface`: its mobile app alone) is no longer followed, so the
+    /// total and the card's rows cover the website and the extension too.
     /// Remove this and `rereadFollowedDashboards` after 2027-03-01, once every install has read its dashboards again.
-    private static let dashboardReader = 2
+    private static let dashboardReader = 3
     @ObservationIgnored private var rereadingDashboards = false
 
-    /// Reads the counting of every project that follows a dashboard once more with the current reader. Runs once per
-    /// install; when a dashboard cannot be read, the next refresh tries again.
+    /// Reads the counting of every project that follows a dashboard once more with the current reader, and goes back
+    /// to Snuffle's own counting where the dashboard counts only part of the product. Runs once per install; when a
+    /// dashboard cannot be read, the next refresh tries again.
     private func rereadFollowedDashboards() {
         let key = "dashboardReader"
         guard !settings.demoMode, !rereadingDashboards, UserDefaults.standard.integer(forKey: key) < Self.dashboardReader else { return }
@@ -752,11 +755,16 @@ final class AppModel {
                     unread = true
                     continue
                 }
+                guard let counting = DashboardReading.counting(detail) else { continue }
+                let whole: Bool
+                do { whole = try await provider.reachesEverySurface(counting, for: project) } catch {
+                    unread = true
+                    continue
+                }
                 // Only a counting still following that dashboard is replaced: the person may have changed it meanwhile.
-                guard let index = workspace.projects.firstIndex(where: { $0.id == project.id }), workspace.projects[index].metrics.dashboard == ref,
-                      let counting = DashboardReading.counting(detail) else { continue }
+                guard let index = workspace.projects.firstIndex(where: { $0.id == project.id }), workspace.projects[index].metrics.dashboard == ref else { continue }
                 var current = workspace.projects[index]
-                current.metrics = counting.applied(to: current.metrics, timeZone: current.zone)
+                current.metrics = whole ? counting.applied(to: current.metrics, timeZone: current.zone) : current.metrics.snuffleDefault
                 guard current.metrics != workspace.projects[index].metrics else { continue }
                 workspace.projects[index] = current
                 SharedContainer.workspace.save(workspace)

@@ -30,7 +30,7 @@ struct ProjectCard: View {
     private var unchanged: Bool { editing == nil && !isPreview && model.unchanged.contains(project.id) }
 
     /// The surfaces given a row each; none when the card shows the split bar instead.
-    private var surfaceRows: [ProjectSurface] { layout.split ? project.surfaceRows : [] }
+    private var surfaceRows: [ProjectSurface] { layout.split ? project.surfaceRows(in: snapshot) : [] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

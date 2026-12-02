@@ -303,7 +303,7 @@ private struct DashboardBanner: View {
                     Button(String(localized: "换一个看板")) { Task { await list() } }
                         .buttonStyle(BannerButtonStyle())
                     Button(String(localized: "改回 Snuffle 默认")) {
-                        project.metrics = MetricSettings(newUsers: project.metrics.newUsers, revenue: project.metrics.revenue)
+                        project.metrics = project.metrics.snuffleDefault
                         source = .standard
                     }
                     .buttonStyle(BannerButtonStyle())

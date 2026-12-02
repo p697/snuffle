@@ -214,20 +214,45 @@ struct PostHogTests {
         #expect(small.counted.map(\.id) == ["web", "lib:posthog-ios"])
         #expect(small[id: "lib:posthog-ios"]?.title == SurfaceRule.libraryTitle("posthog-ios"))
 
-        // An app with a website nobody signs in to: the apps count, its readers do not, and the few events without a
-        // system add no surface of their own.
-        let app = SurfaceDetection.detect([
-            SurfaceSighting(kind: .app, detail: "posthog-react-native", system: "Android", people: 900),
-            SurfaceSighting(kind: .app, detail: "posthog-react-native", system: "iOS", people: 300),
-            SurfaceSighting(kind: .app, detail: "posthog-react-native", people: 39),
-            SurfaceSighting(kind: .web, detail: "codex.example", signedIn: false, people: 600)
-        ])
-        #expect(app.counted.map(\.id) == ["android", "ios"])
-        #expect(app[id: "visitors"]?.counted == false && app[id: "app"]?.counted == false)
+        // An app with a website nobody signs in to: the apps and the site's readers count, and the few events without
+        // a system add no surface of their own.
+        let app = SurfaceDetection.detect(codex)
+        #expect(app.counted.map(\.id) == ["visitors", "android", "ios"])
+        #expect(app[id: "app"]?.counted == false)
 
-        // A website without sign-in keeps its readers; a lone server counts.
+        // A website without sign-in keeps its readers; a lone server counts, one beside a website does not.
         #expect(SurfaceDetection.detect([SurfaceSighting(kind: .web, signedIn: false, people: 50)]).counted.map(\.id) == ["visitors"])
         #expect(SurfaceDetection.detect([SurfaceSighting(kind: .server, people: 5)]).counted.map(\.id) == ["server"])
+        #expect(SurfaceDetection.detect([SurfaceSighting(kind: .web, signedIn: false, people: 50), SurfaceSighting(kind: .server, people: 5)]).counted.map(\.id) == ["visitors"])
+    }
+
+    /// An app with a reference website nobody signs in to.
+    let codex = [
+        SurfaceSighting(kind: .app, detail: "posthog-react-native", system: "Android", people: 900),
+        SurfaceSighting(kind: .app, detail: "posthog-react-native", system: "iOS", people: 300),
+        SurfaceSighting(kind: .app, detail: "posthog-react-native", people: 39),
+        SurfaceSighting(kind: .web, detail: "codex.example", signedIn: false, people: 600)
+    ]
+
+    @Test func aDashboardIsFollowedOnlyWhenItCountsTheWholeProduct() {
+        func keeping(_ rows: [SurfaceSighting], _ keep: (SurfaceSighting) -> Bool) -> [SurfaceSighting] {
+            rows.map { row in
+                var row = row
+                if !keep(row) { row.people = 0 }
+                return row
+            }
+        }
+        // A dashboard of the app alone leaves the website out.
+        #expect(!SurfaceDetection.reaches(codex, counted: keeping(codex) { $0.kind == .app }))
+        #expect(SurfaceDetection.reaches(codex, counted: codex))
+        // Leaving out what Snuffle leaves out anyway (test hosts, servers, other sites) still counts the product.
+        #expect(SurfaceDetection.reaches(big, counted: keeping(big) { ![.test, .server].contains($0.kind) && $0.detail != "partner.example.net" }, appHosts: ["example.com"]))
+        #expect(!SurfaceDetection.reaches(big, counted: keeping(big) { $0.kind != .browserExtension }, appHosts: ["example.com"]))
+
+        let clock = ProjectClock(now: Date(timeIntervalSince1970: 1_000_000), timeZoneIdentifier: "UTC")
+        #expect(PostHogQueries.sightings(clock: clock, reaching: "event = 'app_opened'").contains("uniq(person_id) AS people, uniqIf(person_id, event = 'app_opened') AS kept FROM events"))
+        let rows: [[JSONValue]] = [[.string("app"), .string("posthog-ios"), .string("iOS"), .string(""), .number(40), .number(30)]]
+        #expect(PostHogParsing.sightings(rows).map(\.people) == [40] && PostHogParsing.sightings(rows, kept: true).map(\.people) == [30])
     }
 
     @Test func earlierChoicesCarryIntoTheFoundSurfaces() {

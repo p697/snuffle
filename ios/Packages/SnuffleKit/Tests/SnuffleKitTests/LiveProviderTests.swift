@@ -368,6 +368,24 @@ struct LiveProviderTests {
         #expect(result.snapshot.failures.first { $0.platform == .posthog }?.message == SourceError.missingCredential(.posthog).localizedDescription)
     }
 
+    @Test func onlyADashboardCountingTheWholeProductIsFollowed() async throws {
+        let chart = #"{"tiles":[{"layouts":{"sm":{"x":0,"y":0}},"insight":{"id":5,"name":"Active installations","query":{"kind":"InsightVizNode","source":{"kind":"TrendsQuery","series":[{"kind":"EventsNode","math":"dau","event":"app_opened"}],"properties":[{"key":"properties.client_app = 'codex_mobile'","type":"hogql"}]}}}}]}"#
+        func routes(webKept: Int) -> [String: (Int, String)] {
+            [
+                "us.posthog.com/api/projects/42/": (200, #"{"timezone":"UTC","primary_dashboard":9,"app_urls":["https://codex.example"]}"#),
+                "us.posthog.com/api/projects/42/dashboards/?": (200, #"{"results":[{"id":9,"name":"Launch"},{"id":10,"name":"Web"}]}"#),
+                "us.posthog.com/api/projects/42/dashboards/9": (200, chart),
+                "us.posthog.com/api/projects/42/query#snuffle_counting_reach": (200, #"{"results":[["app","posthog-react-native","Android","",900,880],["app","posthog-react-native","iOS","",300,290],["web","codex.example","","false",600,\#(webKept)]]}"#)
+            ]
+        }
+        // The app's dashboard keeps nobody on the website: the total would leave it out.
+        StubProtocol.reset(routes(webKept: 0))
+        #expect(try await provider(store: store).dashboardCounting(for: project) == nil)
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_counting_reach"])
+        StubProtocol.reset(routes(webKept: 20))
+        #expect(try await provider(store: store).dashboardCounting(for: project)?.activityEvent == "app_opened")
+    }
+
     @Test func dashboardsAreReadFromCacheAndAChartRunsWhenAsked() async throws {
         StubProtocol.reset([
             "us.posthog.com/api/projects/42/dashboards/9": (200, #"{"tiles":[{"layouts":{"sm":{"x":0,"y":0}},"insight":{"id":5,"name":"Active","last_refresh":"2026-11-20T01:00:00Z","result":[{"label":"Active","data":[],"aggregated_value":12}],"query":{"kind":"InsightVizNode","source":{"kind":"TrendsQuery","series":[],"trendsFilter":{"display":"BoldNumber"}}}}}]}"#),

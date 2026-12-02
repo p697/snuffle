@@ -65,6 +65,8 @@ public protocol DataProvider: Sendable {
     func dashboard(_ ref: DashboardRef, for project: Project) async throws -> DashboardDetail
     /// The counting the project's own dashboards use (`PostHogClient.dashboardCounting`).
     func dashboardCounting(for project: Project) async throws -> DashboardReading.Counting?
+    /// Whether `counting` counts people on every surface of the project (`PostHogClient.reachesEverySurface`).
+    func reachesEverySurface(_ counting: DashboardReading.Counting, for project: Project) async throws -> Bool
     /// Runs one dashboard chart's own query; `fresh` computes it now even when PostHog holds a result it considers
     /// fresh, for a pull on a dashboard.
     func run(_ tile: InsightTile, for project: Project, fresh: Bool) async throws -> InsightResult
