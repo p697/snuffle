@@ -115,10 +115,10 @@ private struct TabBar: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            item(.today, String(localized: "总览"), "waveform.path.ecg")
+            item(.today, String(localized: "总览"), "house")
             item(.money, String(localized: "收入"), "dollarsign.circle")
-            Color.clear.frame(width: 104, height: 46)
-            item(.store, String(localized: "商店"), "storefront", dot: (model.total(.reviewsToAnswer) ?? 0) > 0 ? Palette.bad : nil)
+            Color.clear.frame(width: 104, height: 50)
+            item(.store, String(localized: "商店"), "star", dot: (model.total(.reviewsToAnswer) ?? 0) > 0 ? Palette.bad : nil)
             // Stays until the source is signed in to again, after the note about it is closed.
             item(.projects, String(localized: "项目"), "square.grid.2x2", dot: model.sourceProblem?.kind == .signIn ? Palette.warn : nil)
                 .accessibilityValue(model.sourceProblem?.kind == .signIn ? Text("要重新登录") : Text(verbatim: ""))
@@ -138,29 +138,41 @@ private struct TabBar: View {
         .padding(.top, 26)
     }
 
+    /// Outlined and grey at rest; the selected tab fills its symbol and sits in an ink capsule, the same ink as the
+    /// primary buttons. A filled symbol's cut-out (the $ of the coin) lets the capsule show through.
     private func item(_ value: Tab, _ title: String, _ symbol: String, dot: Color? = nil) -> some View {
-        Button {
+        let selected = tab == value
+        return Button {
             tab = value
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: 4) {
                 Image(systemName: symbol)
-                    .font(.system(size: 20, weight: tab == value ? .bold : .regular))
+                    .symbolVariant(selected ? .fill : .none)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(selected ? Palette.card : Palette.mute)
+                    .frame(width: 56, height: 32)
+                    .background(Palette.ink.opacity(selected ? 1 : 0), in: Capsule())
                     .overlay(alignment: .topTrailing) {
                         if let dot {
-                            Circle().fill(dot).frame(width: 7, height: 7).offset(x: 4, y: -1)
+                            // Ringed in the bar's colour so it reads on the capsule's edge too.
+                            Circle().fill(dot).frame(width: 7, height: 7)
+                                .padding(2)
+                                .background(Palette.card, in: Circle())
+                                .offset(x: -1, y: -3)
                         }
                     }
                 Text(title)
-                    .font(.system(size: 11, weight: tab == value ? .bold : .medium))
+                    .font(.system(size: 11, weight: selected ? .bold : .medium))
+                    .foregroundStyle(selected ? Palette.ink : Palette.mute)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .foregroundStyle(tab == value ? Palette.ink : Palette.ink2)
-            .frame(maxWidth: .infinity, minHeight: 46)
+            .frame(maxWidth: .infinity, minHeight: 50)
             .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.15), value: selected)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(tab == value ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("tab-\(String(describing: value))")
     }
 }

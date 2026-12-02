@@ -7,6 +7,8 @@ enum Palette {
     static let card = Color(light: 0xFFFFFF, dark: 0x1A1A17)
     static let ink = Color(light: 0x121210, dark: 0xF4F4F1)
     static let ink2 = Color(light: 0x55554F, dark: 0xB9B9B0)
+    /// Unselected tabs: lighter than `ink2` so the selected one stands out, still 4.5:1 on `card`.
+    static let mute = Color(light: 0x767670, dark: 0x8C8C84)
     static let line = Color(light: 0xE4E4DE, dark: 0x2E2E29)
     static let pill = Color(light: 0xF4F4F1, dark: 0x262622)
     static let faint = Color(light: 0xC9C9C1, dark: 0x4A4A44)
