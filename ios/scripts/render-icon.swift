@@ -2,6 +2,7 @@
 // across it), paws on the rim. The light icon shows the whole cat; dark and tinted lose it in the night, leaving only
 // its eyes and paws.
 // Usage: swift ios/scripts/render-icon.swift — rewrites the app icons, the site's icons and the store screenshots' logo.
+// The site's social cards show the icon too: re-render them with the card step of site/scripts/media.sh.
 import CoreGraphics
 import Foundation
 import ImageIO
