@@ -1,3 +1,4 @@
+import SnuffleKit
 import StoreKitTest
 import XCTest
 @testable import Snuffle
@@ -44,6 +45,16 @@ final class ProStoreTests: XCTestCase {
         XCTAssertFalse(store.isPro, "an expired subscription takes Pro away")
         XCTAssertFalse(store.trialEligible, "the trial is offered once per Apple account")
         XCTAssertNil(store.availableTrialDays)
+    }
+
+    func testStartsFromLastAnswerUntilStoreKitChecks() async throws {
+        let shared = try XCTUnwrap(UserDefaults(suiteName: SharedContainer.appGroup))
+        shared.set(true, forKey: ProStore.sharedFlag)
+        let store = ProStore()
+        XCTAssertTrue(store.isPro, "Pro last time: no locked projects while StoreKit is asked")
+        await store.checked()
+        XCTAssertFalse(store.isPro, "StoreKit finds no purchase")
+        XCTAssertFalse(shared.bool(forKey: ProStore.sharedFlag))
     }
 
     func testLifetimePurchaseIsPro() async throws {
