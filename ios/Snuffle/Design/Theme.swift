@@ -11,6 +11,9 @@ enum Palette {
     static let mute = Color(light: 0x767670, dark: 0x8C8C84)
     static let line = Color(light: 0xE4E4DE, dark: 0x2E2E29)
     static let pill = Color(light: 0xF4F4F1, dark: 0x262622)
+    /// The groove under a choice of options (`ChoiceBar`): it shows on the paper page and on a white card alike, so the
+    /// options read as something to tap.
+    static let track = Color(light: 0xEBEBE5, dark: 0x262622)
     static let faint = Color(light: 0xC9C9C1, dark: 0x4A4A44)
     /// The dark totals strip flips to light in dark mode.
     static let strip = Color(light: 0x121210, dark: 0xF4F4F1)

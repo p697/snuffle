@@ -1,33 +1,50 @@
 import SnuffleKit
 import SwiftUI
 
-/// 收入: the total over the chosen days (the last 30 by default, as a day often has no sale), how it splits across
-/// projects, the orders behind it and RevenueCat's subscription overview (read hourly with the refresh). A refresh is
-/// revealed here row by row, the total adding up as each project lands.
+/// 收入: the money of the chosen days (today, 7 or 30, or a day picked on the chart) across the projects that take
+/// revenue, the orders behind it, where it came from and RevenueCat's subscriptions. The totals come with the refresh;
+/// the rest (`RevenueDetail`) is read while the tab is in front. A refresh is revealed here too: the total rolls with
+/// its "+$", each project's row lifts as it lands, and the orders it brought are marked.
 struct MoneyView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage(RevenuePeriod.storageKey) private var period: RevenuePeriod = .month
     @Environment(\.pageShown) private var shown
-    @State private var orders: [Order] = []
-    @State private var ordersError: String?
-    /// The refresh and days the orders shown were read for.
-    @State private var ordersRead: OrdersRead?
+    @Environment(\.accent) private var accent
+    @AppStorage(RevenuePeriod.storageKey) private var period: RevenuePeriod = .month
+    /// A day picked on the chart (0 is today): it stands in for the period until cleared.
+    @State private var day: Int?
+    /// The project picked above the card; nil is every project.
+    @State private var picked: UUID?
+    @State private var split: RevenueDetail.Split = .country
+    @State private var allOrders = false
 
-    private var revenueProjects: [Project] {
-        model.projects.filter { $0.metrics.revenue != .none }
-    }
+    /// Orders listed before "再看 N 笔".
+    private static let ordersShown = 8
 
     var body: some View {
+        let page = MoneyPage(model: model, period: period, day: day, picked: picked)
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    ScreenTitle(title: String(localized: "收入"), subtitle: period.subtitle + " · " + String(localized: "全部项目 · 美元"))
-                    ChoiceBar(options: RevenuePeriod.allCases.map { ($0, $0.label) }, selection: $period)
-                        .accessibilityIdentifier("revenuePeriod")
-                    hero
-                    if !revenueProjects.isEmpty { split }
-                    ordersSection
-                    overviewSection
+                    ScreenTitle(title: String(localized: "收入"))
+                    if page.earning.count > 1 {
+                        ProjectPicker(projects: page.earning, picked: page.scope, identifier: "moneyScope") { id in
+                            picked = id
+                            allOrders = false
+                        }
+                    }
+                    if page.earning.isEmpty {
+                        Text("还没有项目连接收入来源，可以在项目设置里选择 PostHog 付费事件或 RevenueCat。")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Palette.ink2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(18)
+                            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    } else {
+                        hero(page)
+                        orders(page)
+                        breakdown(page)
+                    }
+                    subscriptions(page)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -37,183 +54,450 @@ struct MoneyView: View {
             .clearsTabBar()
             .background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
-            // Orders cost a query per project: read only while the tab is in front, once per refresh and range.
-            .task(id: shown ? OrdersRead(refresh: model.lastRefresh, days: period.days) : nil) {
-                let key = OrdersRead(refresh: model.lastRefresh, days: period.days)
-                guard shown, key != ordersRead else { return }
-                await loadOrders()
-                if !Task.isCancelled { ordersRead = key }
+            // The detail costs several reads per project: only while the tab is in front, and again after a refresh.
+            .task(id: shown ? model.lastRefresh ?? .distantPast : nil) {
+                guard shown else { return }
+                await model.readRevenueDetails()
             }
             .refreshable { await model.refreshAll() }
         }
     }
 
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // A month's total runs long: the number gets smaller before the "+$" beside it is squeezed.
-            ViewThatFits(in: .horizontal) {
-                total(size: 64)
-                total(size: 50)
-                total(size: 38)
+    // MARK: The card
+
+    private func hero(_ page: MoneyPage) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ChoiceBar(options: RevenuePeriod.allCases.map { (Optional($0), $0.label) }, selection: Binding {
+                day == nil ? period : nil
+            } set: { choice in
+                guard let choice else { return }
+                period = choice
+                day = nil
+                allOrders = false
+            })
+            .accessibilityIdentifier("revenuePeriod")
+            if let day { dayChip(day) }
+            VStack(alignment: .leading, spacing: 6) {
+                // A month's total runs long: the number gets smaller before the "+$" beside it is squeezed.
+                ViewThatFits(in: .horizontal) {
+                    total(page, size: 64)
+                    total(page, size: 50)
+                    total(page, size: 38)
+                }
+                summary(page)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            summary
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.ink2)
+            RevenueBars(
+                days: page.bars,
+                range: page.range,
+                picked: day,
+                hot: page.rise != nil && page.range.contains(0),
+                pick: { picked in
+                    day = picked == day ? nil : picked
+                    allOrders = false
+                }
+            )
+            if page.shown.count > 1 {
+                RowDivider()
+                projectRows(page)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
+        .padding(EdgeInsets(top: 12, leading: 16, bottom: 16, trailing: 16))
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    private func total(size: CGFloat) -> some View {
-        let rise = model.marksFading ? nil : model.refreshMark?[period.revenue]
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Odometer(text: period.revenue.text(model.total(period.revenue)), size: size)
-            DeltaChip(text: rise.map(period.revenue.delta), visible: rise != nil, size: 15).fixedSize()
+    private func dayChip(_ day: Int) -> some View {
+        Button {
+            self.day = nil
+        } label: {
+            HStack(spacing: 6) {
+                Text(verbatim: MoneyText.day(day))
+                Image(systemName: "xmark").font(.system(size: 11, weight: .heavy))
+            }
+            .font(.system(size: 13, weight: .heavy))
+            .foregroundStyle(Palette.onAccent)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .background(accent, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text("取消选中这一天"))
+    }
+
+    private func total(_ page: MoneyPage, size: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Odometer(text: period.revenue.text(page.total), size: size)
+            DeltaChip(text: page.rise.map(period.revenue.delta), visible: page.rise != nil, size: 15).fixedSize()
         }
     }
 
-    /// "13 笔订单 · 比前 30 天 ▼ 17% · 2 个项目有收入来源": each part only when it is known.
-    private var summary: Text {
-        guard !revenueProjects.isEmpty else {
-            return Text("还没有项目连接收入来源，可以在项目设置里选择 PostHog 付费事件或 RevenueCat。")
-        }
+    /// "6 笔 · 退款 1 笔 · 到手 $62.66 · 前 7 天 $6.27 ▲": each part only when it is known.
+    private func summary(_ page: MoneyPage) -> Text {
         var parts: [Text] = []
-        let counts = revenueProjects.compactMap { model.snapshot($0.id)?[period.orders] }
-        if !counts.isEmpty { parts.append(Text("\(Int(counts.reduce(0, +))) 笔订单")) }
-        if let comparison = period.comparison, let change {
-            parts.append(Text(comparison) + Text(verbatim: " ") + Text(change.text).fontWeight(.semibold).foregroundStyle(change.tone.color))
+        let count = page.orders, refunds = page.sum.refunds
+        if let count, count > 0 { parts.append(Text("\(count) 笔", comment: "Number of sales, after the revenue amount.")) }
+        if refunds > 0 { parts.append(Text("退款 \(refunds) 笔")) }
+        if count == 0, refunds == 0 { parts.append(Text("没有订单")) }
+        if page.complete, let proceeds = page.sum.proceeds, (count ?? 0) > 0 || refunds > 0 {
+            parts.append(Text("到手 \(Format.money(proceeds))"))
         }
-        parts.append(Text("\(revenueProjects.count) 个项目有收入来源"))
-        return parts.dropFirst().reduce(parts[0]) { $0 + Text(verbatim: " · ") + $1 }
+        if let before = page.before {
+            let label = period.before(Format.money(before.amount))
+            if let up = before.up {
+                parts.append(label + Text(verbatim: up ? " ▲" : " ▼").fontWeight(.heavy).foregroundStyle(up ? Palette.up : Palette.bad))
+            } else {
+                parts.append(label)
+            }
+        }
+        guard let first = parts.first else { return Text(verbatim: "") }
+        return parts.dropFirst().reduce(first) { $0 + Text(verbatim: " · ") + $1 }
     }
 
-    /// The change on the same number of days before, across the projects that know both.
-    private var change: Metric.ReferenceText? {
-        let pairs = revenueProjects.compactMap { project -> (now: Double, before: Double)? in
-            guard let snapshot = model.snapshot(project.id), let now = snapshot[period.revenue], let before = snapshot.previous[period.revenue] else { return nil }
-            return (now, before)
-        }
-        guard !pairs.isEmpty else { return nil }
-        return Metric.change(pairs.reduce(0) { $0 + $1.now }, from: pairs.reduce(0) { $0 + $1.before })
-    }
-
-    private var split: some View {
-        let values = revenueProjects.map { ($0, model.snapshot($0.id)?[period.revenue] ?? 0) }
-        let peak = max(1, values.map(\.1).max() ?? 1)
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(String(localized: "按项目"))
-            CardGroup {
-                ForEach(values, id: \.0.id) { project, revenue in
-                    let rise = model.marksFading ? nil : model.marks[project.id]?[period.revenue]
+    /// Each project's share of the days, lifting as its refresh lands; a tap narrows the page to it.
+    private func projectRows(_ page: MoneyPage) -> some View {
+        let values = page.shown.map { ($0, page.revenue(of: $0)) }
+        let peak = max(0.01, values.map { $0.1 ?? 0 }.max() ?? 0)
+        return VStack(spacing: 4) {
+            ForEach(values, id: \.0.id) { project, revenue in
+                let rise = day == nil && !model.marksFading ? model.marks[project.id]?[period.revenue] : nil
+                Button {
+                    picked = project.id
+                    allOrders = false
+                } label: {
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack {
+                        HStack(spacing: 8) {
                             ProjectBadge(project: project, size: 22)
-                            Text(project.name).font(.system(size: 15, weight: .semibold))
-                            Spacer()
+                            Text(verbatim: project.name).font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
+                            source(of: project, page: page).font(.system(size: 12)).lineLimit(1)
+                            Spacer(minLength: 4)
                             DeltaChip(text: rise.map(period.revenue.delta), visible: rise != nil, size: 13).fixedSize()
-                            Odometer(text: Format.money(revenue), size: 22)
+                            Odometer(text: period.revenue.text(revenue), size: 20)
                         }
                         GeometryReader { proxy in
                             Capsule().fill(Palette.pill)
                                 .overlay(alignment: .leading) {
                                     // A refund can leave the days below nothing.
-                                    Capsule().fill(Palette.ink).frame(width: max(6, proxy.size.width * max(0, revenue) / peak))
+                                    Capsule().fill(project.tint.color).frame(width: max(6, proxy.size.width * max(0, revenue ?? 0) / peak))
                                 }
                         }
-                        .frame(height: 8)
-                        source(of: project)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.ink2)
+                        .frame(height: 6)
                     }
-                    .padding(.vertical, 10)
-                    .refreshLift(model.stage(project.id), cornerRadius: 16, bleed: 10)
-                    if project.id != values.last?.0.id { Divider().overlay(Palette.line) }
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .refreshLift(model.stage(project.id), cornerRadius: 14, bleed: 8)
             }
         }
     }
 
-    /// "来自 RevenueCat · 3 笔", or which other project reads the same source, so the total counts it twice.
-    private func source(of project: Project) -> Text {
-        let from = project.metrics.revenue == .revenueCat ? Text("来自 RevenueCat") : Text("来自 PostHog 付费事件")
+    /// "3 笔", or which other project reads the same source, so the total counts it twice.
+    private func source(of project: Project, page: MoneyPage) -> Text {
         let platform: Platform = project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
         if let other = model.workspace.project(sharing: platform, with: project) {
-            return from + Text(verbatim: " · ") + Text("\(other.name) 也连着它").fontWeight(.semibold).foregroundStyle(Palette.warn)
+            return Text("\(other.name) 也连着它").fontWeight(.semibold).foregroundStyle(Palette.warn)
         }
-        guard let count = model.snapshot(project.id)?[period.orders] else { return from }
-        return from + Text(verbatim: " · ") + Text("\(Int(count)) 笔", comment: "Number of sales, after the revenue amount.")
+        guard let count = page.orders(of: project) else { return Text(verbatim: "") }
+        return Text("\(count) 笔", comment: "Number of sales, after the revenue amount.").foregroundStyle(Palette.mute)
     }
+
+    // MARK: Orders
+
+    private func orders(_ page: MoneyPage) -> some View {
+        let groups = page.orderGroups
+        let listed = groups.reduce(0) { $0 + $1.orders.count }
+        return VStack(alignment: .leading, spacing: 10) {
+            MoneyHeading(title: String(localized: "订单")) {
+                if let count = page.orders, count > 0 {
+                    Text("\(count) 笔", comment: "Number of sales, after the revenue amount.")
+                }
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                if listed == 0 {
+                    ordersPlaceholder(page)
+                }
+                ForEach(MoneyPage.prefix(groups, allOrders ? listed : Self.ordersShown), id: \.day) { group in
+                    HStack {
+                        Text(verbatim: MoneyText.day(group.day))
+                        Spacer()
+                        Text(verbatim: Format.money(group.total))
+                    }
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Palette.mute)
+                    .padding(.top, 12)
+                    .padding(.bottom, 2)
+                    .accessibilityElement(children: .combine)
+                    ForEach(group.orders) { row in
+                        MoneyOrderRow(
+                            order: row.order,
+                            project: page.shown.count > 1 ? row.project : nil,
+                            fresh: model.newOrders.contains(row.order.id) && !model.marksFading
+                        )
+                    }
+                }
+                if listed > Self.ordersShown {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) { allOrders.toggle() }
+                    } label: {
+                        Group {
+                            if allOrders { Text("收起") } else { Text("再看 \(listed - Self.ordersShown) 笔") }
+                        }
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("moreOrders")
+                }
+            }
+            .padding(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+    }
+
+    /// What stands in for the list: why it could not be read, a spinner while it is, or that there were none.
+    private func ordersPlaceholder(_ page: MoneyPage) -> some View {
+        Group {
+            if let failure = page.failure {
+                Text(verbatim: failure).foregroundStyle(Palette.bad)
+            } else if !page.complete {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if day != nil {
+                Text("这一天没有订单").foregroundStyle(Palette.ink2)
+            } else {
+                Text("没有订单").foregroundStyle(Palette.ink2)
+            }
+        }
+        .font(.system(size: 14))
+        .padding(.vertical, 16)
+    }
+
+    // MARK: Where the money came from
 
     @ViewBuilder
-    private var ordersSection: some View {
-        let error = ordersError
-        if !orders.isEmpty || error != nil {
+    private func breakdown(_ page: MoneyPage) -> some View {
+        let ways = page.splits
+        if page.complete, (page.orders ?? 0) >= 2, !ways.isEmpty {
+            let way = ways.contains(split) ? split : ways[0]
             VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(period.ordersTitle)
-                CardGroup {
-                    if let error {
-                        Text(error).font(.system(size: 14)).foregroundStyle(Palette.bad).padding(.vertical, 12)
-                    }
-                    ForEach(orders.prefix(30)) { order in
-                        OrderRow(order: order, project: model.projects.first { $0.id == order.projectId })
-                        if order.id != orders.prefix(30).last?.id { Divider().overlay(Palette.line) }
-                    }
-                }
-                if model.projects.contains(where: { $0.metrics.revenue == .revenueCat }) {
-                    Text("RevenueCat 只提供每天的总额，没有逐笔订单，所以这里只列出 PostHog 付费事件。")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink2)
-                        .padding(.horizontal, 6)
-                }
+                MoneyHeading(title: String(localized: "钱从哪来")) { EmptyView() }
+                Breakdown(ways: ways, way: Binding { way } set: { split = $0 }, parts: page.parts(by: way))
             }
         }
     }
+
+    // MARK: Subscriptions
 
     @ViewBuilder
-    private var overviewSection: some View {
-        let entries = model.refreshable.compactMap { project in
-            model.snapshot(project.id).flatMap { snapshot in
-                project.revenueCat != nil && MetricsInUse.subscriptions.contains { snapshot[$0] != nil } ? (project, snapshot) : nil
-            }
-        }
-        if !entries.isEmpty {
+    private func subscriptions(_ page: MoneyPage) -> some View {
+        let subscribed = page.subscribed
+        if !subscribed.isEmpty {
+            // Named by project only when the page shows more than one.
+            let named = page.scope == nil && model.moneyProjects.count > 1
             VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(String(localized: "订阅概况 · RevenueCat"))
-                ForEach(entries, id: \.0.id) { project, snapshot in
-                    CardGroup {
-                        HStack {
-                            ProjectBadge(project: project, size: 22)
-                            Text(project.name).font(.system(size: 15, weight: .semibold))
-                        }
-                        .padding(.vertical, 10)
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
-                            Stat(label: String(localized: "月经常性收入"), value: snapshot[.mrr].map(Format.money) ?? "–")
-                            Stat(label: String(localized: "在订人数"), value: snapshot[.activeSubscriptions].map { Format.number(Int($0)) } ?? "–")
-                            Stat(label: String(localized: "试用中"), value: snapshot[.activeTrials].map { Format.number(Int($0)) } ?? "–")
-                            Stat(label: String(localized: "近 28 天收入"), value: snapshot[.revenueLast28Days].map(Format.money) ?? "–")
-                        }
-                        .padding(.bottom, 12)
-                    }
+                MoneyHeading(title: String(localized: "订阅")) {
+                    Text(verbatim: "RevenueCat")
+                }
+                ForEach(subscribed, id: \.0.id) { project, subscriptions in
+                    SubscriptionCard(
+                        project: named ? project : nil,
+                        subscriptions: subscriptions,
+                        range: page.range,
+                        rangeLabel: day.map { MoneyText.day($0) } ?? period.rangeLabel
+                    )
                 }
             }
         }
     }
+}
 
-    private func loadOrders() async {
-        ordersError = nil
-        var collected: [Order] = []
-        for project in model.refreshable where project.metrics.revenue != .none {
-            do {
-                collected += try await model.provider.orders(for: project, days: period.days)
-            } catch {
-                // Left for another tab or range: nothing went wrong.
-                if Task.isCancelled { return }
-                ordersError = describe(error)
+/// The page's numbers for the projects and days chosen, worked out once per update.
+@MainActor
+struct MoneyPage {
+    /// Projects that take revenue; `shown` is them all, or the one picked (`scope`).
+    let earning: [Project]
+    let scope: UUID?
+    let shown: [Project]
+    /// Days on the chart (0 is today) the page adds up.
+    let range: Range<Int>
+    let period: RevenuePeriod
+    let day: Int?
+    let details: [UUID: RevenueDetail]
+    /// Every project shown has its detail.
+    let complete: Bool
+    /// The detail's days in `range`, every project shown added up.
+    let sum: RevenueDetail.Day
+    private let model: AppModel
+
+    init(model: AppModel, period: RevenuePeriod, day: Int?, picked: UUID?) {
+        self.model = model
+        self.period = period
+        self.day = day
+        earning = model.moneyProjects.filter { $0.metrics.revenue != .none }
+        let scope = earning.contains { $0.id == picked } ? picked : nil
+        self.scope = scope
+        shown = earning.filter { scope == nil || $0.id == scope }
+        range = day.map { $0..<($0 + 1) } ?? 0..<period.days
+        details = model.revenueDetails
+        complete = shown.allSatisfy { model.revenueDetails[$0.id] != nil }
+        var sum = RevenueDetail.Day(proceeds: 0)
+        for project in shown {
+            if let detail = model.revenueDetails[project.id] { sum.add(detail.total(range)) }
+        }
+        self.sum = sum
+    }
+
+    /// The days' money: the refresh's own total for a period, the detail's for a picked day.
+    var total: Double? {
+        if day != nil { return complete ? sum.revenue : nil }
+        let values = shown.compactMap { model.snapshot($0.id)?[period.revenue] }
+        return values.isEmpty ? nil : values.reduce(0, +)
+    }
+
+    func revenue(of project: Project) -> Double? {
+        day == nil ? model.snapshot(project.id)?[period.revenue] : details[project.id]?.total(range).revenue
+    }
+
+    /// What this refresh added to the period's money, while the marks are up.
+    var rise: Double? {
+        guard day == nil, !model.marksFading else { return nil }
+        if let scope { return model.marks[scope]?[period.revenue] }
+        return model.refreshMark?[period.revenue]
+    }
+
+    /// Orders in the days: the refresh's count for a period, the detail's for a picked day.
+    var orders: Int? {
+        if day == nil {
+            let counts = shown.compactMap { model.snapshot($0.id)?[period.orders] }
+            if !counts.isEmpty, counts.count == shown.count { return Int(counts.reduce(0, +)) }
+        }
+        return complete ? sum.orders : nil
+    }
+
+    func orders(of project: Project) -> Int? {
+        day == nil ? model.snapshot(project.id)?[period.orders].map { Int($0) } : details[project.id]?.total(range).orders
+    }
+
+    /// The days before, and whether these went up from them (nil: no change, or today set against yesterday).
+    var before: (amount: Double, up: Bool?)? {
+        guard day == nil, let total else { return nil }
+        switch period {
+        case .today:
+            guard complete else { return nil }
+            return (shown.reduce(0) { $0 + (details[$1.id]?.total(1..<2).revenue ?? 0) }, nil)
+        case .week, .month:
+            let values = shown.compactMap { model.snapshot($0.id)?.previous[period.revenue] }
+            guard !values.isEmpty, values.count == shown.count else { return nil }
+            let amount = values.reduce(0, +)
+            return (amount, abs(total - amount) < 0.005 ? nil : total > amount)
+        }
+    }
+
+    /// Why a project's detail could not be read.
+    var failure: String? { shown.lazy.compactMap { model.revenueDetailFailures[$0.id] }.first }
+
+    /// The chart's days, today first: each project's money with its colour (ink when only one is shown).
+    var bars: [[RevenueBars.Part]] {
+        (0..<RevenueDetail.span).map { index in
+            shown.compactMap { project in
+                guard let days = details[project.id]?.days, days.indices.contains(index) else { return nil }
+                return RevenueBars.Part(color: shown.count > 1 ? project.tint.color : Palette.ink, value: days[index].revenue)
             }
         }
-        guard !Task.isCancelled else { return }
-        orders = collected.sorted { $0.date > $1.date }
+    }
+
+    /// The days' orders, newest day first: timed ones newest first, then those known only by their day, largest first.
+    var orderGroups: [OrderGroup] {
+        range.compactMap { index -> OrderGroup? in
+            var rows: [OrderGroup.Row] = []
+            var total = 0.0
+            for project in shown {
+                guard let days = details[project.id]?.days, days.indices.contains(index) else { continue }
+                rows += days[index].sales.map { OrderGroup.Row(project: project, order: $0) }
+                total += days[index].revenue
+            }
+            guard !rows.isEmpty else { return nil }
+            rows.sort { a, b in
+                switch (a.order.dayOnly == true, b.order.dayOnly == true) {
+                case (false, false): a.order.date > b.order.date
+                case (false, true): true
+                case (true, false): false
+                case (true, true): a.order.amount > b.order.amount
+                }
+            }
+            return OrderGroup(day: index, total: total, orders: rows)
+        }
+    }
+
+    struct OrderGroup {
+        struct Row: Identifiable {
+            var project: Project
+            var order: Order
+            /// Two projects on one RevenueCat project can list the same order.
+            var id: String { "\(project.id):\(order.id)" }
+        }
+
+        var day: Int
+        var total: Double
+        var orders: [Row]
+    }
+
+    /// The groups cut to their first `limit` orders.
+    static func prefix(_ groups: [OrderGroup], _ limit: Int) -> [OrderGroup] {
+        var left = limit
+        return groups.compactMap { group in
+            guard left > 0 else { return nil }
+            var cut = group
+            cut.orders = Array(group.orders.prefix(left))
+            left -= cut.orders.count
+            return cut
+        }
+    }
+
+    /// The ways the days' money can be split: those every project with money in the days knows, so a split never
+    /// covers part of the total (PostHog knows no store or kind of sale).
+    var splits: [RevenueDetail.Split] {
+        let totals = shown.compactMap { details[$0.id]?.total(range) }.filter { $0.orders > 0 || abs($0.revenue) > 0.004 }
+        return RevenueDetail.Split.allCases.filter { way in
+            !totals.isEmpty && totals.allSatisfy { !($0.split[way] ?? [:]).isEmpty }
+        }
+    }
+
+    /// The days' money split `way`, largest first; past six parts, all but the first five as one. Kinds fold into new
+    /// money and renewals.
+    func parts(by way: RevenueDetail.Split) -> [Breakdown.Part] {
+        var slices = sum.split[way] ?? [:]
+        if way == .kind {
+            slices = slices.reduce(into: [:]) { folded, part in
+                let key = part.key == Order.Kind.renewal.rawValue ? Order.Kind.renewal.rawValue : Order.Kind.new.rawValue
+                let slice = folded[key] ?? RevenueDetail.Slice(revenue: 0, orders: 0)
+                folded[key] = RevenueDetail.Slice(revenue: slice.revenue + part.value.revenue, orders: slice.orders + part.value.orders)
+            }
+        }
+        let sorted = slices.sorted { $0.value.revenue > $1.value.revenue || ($0.value.revenue == $1.value.revenue && $0.key < $1.key) }
+        func part(_ key: String, _ slice: RevenueDetail.Slice) -> Breakdown.Part {
+            Breakdown.Part(id: key, icon: way == .country ? MoneyText.flag(key) : nil, label: MoneyText.part(key, of: way), orders: slice.orders, revenue: slice.revenue)
+        }
+        guard sorted.count > 6 else { return sorted.map { part($0.key, $0.value) } }
+        let rest = sorted.dropFirst(5)
+        return sorted.prefix(5).map { part($0.key, $0.value) } + [Breakdown.Part(
+            id: Breakdown.rest, icon: nil, label: MoneyText.rest(rest.count, of: way),
+            orders: rest.reduce(0) { $0 + $1.value.orders }, revenue: rest.reduce(0) { $0 + $1.value.revenue }
+        )]
+    }
+
+    /// RevenueCat's subscriptions of the projects in scope that have them.
+    var subscribed: [(Project, RevenueDetail.Subscriptions)] {
+        model.moneyProjects.compactMap { project in
+            guard scope == nil || project.id == scope, let subscriptions = details[project.id]?.subscriptions else { return nil }
+            return (project, subscriptions)
+        }
     }
 }
 
@@ -243,7 +527,8 @@ enum RevenuePeriod: String, CaseIterable {
         }
     }
 
-    var subtitle: String {
+    /// "近 7 天": the days, in a sentence.
+    var rangeLabel: String {
         switch self {
         case .today: String(localized: "今天")
         case .week: String(localized: "近 7 天")
@@ -251,65 +536,12 @@ enum RevenuePeriod: String, CaseIterable {
         }
     }
 
-    /// What the change is against; today is set against nothing.
-    var comparison: LocalizedStringKey? {
+    /// "前 7 天 $6.27": the same number of days before, or yesterday against today.
+    func before(_ money: String) -> Text {
         switch self {
-        case .today: nil
-        case .week: "比前 7 天"
-        case .month: "比前 30 天"
+        case .today: Text("昨天 \(money)")
+        case .week: Text("前 7 天 \(money)")
+        case .month: Text("前 30 天 \(money)")
         }
-    }
-
-    var ordersTitle: String {
-        switch self {
-        case .today: String(localized: "今天的订单")
-        case .week: String(localized: "近 7 天的订单")
-        case .month: String(localized: "近 30 天的订单")
-        }
-    }
-}
-
-/// What the orders list was read for: it is read again after a refresh or when the days change.
-private struct OrdersRead: Equatable {
-    var refresh: Date?
-    var days: Int
-}
-
-private struct OrderRow: View {
-    var order: Order
-    var project: Project?
-
-    var body: some View {
-        HStack(spacing: 12) {
-            // The time today, with the day in front on an earlier day.
-            Text(Format.moment(order.date))
-                .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Palette.ink2)
-                .fixedSize()
-                .frame(minWidth: 44, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(order.product ?? String(localized: "订单")).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                Text([project?.name, Format.place(order.country)].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink2)
-            }
-            Spacer()
-            Text(Format.money(order.amount)).font(Typeface.number(22))
-        }
-        .padding(.vertical, 10)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct Stat: View {
-    var label: String
-    var value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.system(size: 12)).foregroundStyle(Palette.ink2)
-            Text(value).font(Typeface.number(26)).foregroundStyle(Palette.ink)
-        }
-        .accessibilityElement(children: .combine)
     }
 }

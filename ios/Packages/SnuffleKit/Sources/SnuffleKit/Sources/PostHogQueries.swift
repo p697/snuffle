@@ -418,13 +418,24 @@ public enum PostHogQueries {
     }
 
     /// Orders since `since`, newest first. Product names come from whichever common property the event carries.
-    public static func orders(event: String, valueProperty: String, since: Date, limit: Int = 50) -> String {
-        let fields = ["product_name", "product", "plan", "plan_tier", "billing_interval", "product_id", "sku"]
-            .map { "toString(\(property($0)))" }
-            .joined(separator: ", ")
-        return "SELECT toString(uuid), toString(timestamp), toFloat(\(property(valueProperty))), toString(properties.$geoip_country_code), \(fields) "
-            + "FROM events WHERE event = \(literal(event)) AND timestamp >= fromUnixTimestamp(\(seconds(since))) "
-            + "ORDER BY timestamp DESC LIMIT \(limit)"
+    /// The properties a product is named from (`productName`), as columns.
+    static let productFields = ["product_name", "product", "plan", "plan_tier", "billing_interval", "product_id", "sku"]
+        .map { "toString(\(property($0)))" }
+        .joined(separator: ", ")
+
+    /// The orders of the last `days` days by the project's clock, newest first, at most `perDay` of each day:
+    /// `PostHogParsing.orders` reads them.
+    public static func orders(event: String, valueProperty: String, clock: ProjectClock, days: Int, perDay: Int = 20) -> String {
+        "SELECT toString(uuid), toString(timestamp), toFloat(\(property(valueProperty))), toString(properties.$geoip_country_code), \(productFields) "
+            + "FROM events WHERE event = \(literal(event)) AND timestamp >= \(at(clock.historyStart(days: days))) "
+            + "ORDER BY timestamp DESC LIMIT \(perDay) BY \(day("timestamp", clock: clock))"
+    }
+
+    /// Each day's orders and money of the last `days` days by country and product (`productFields`), for the 收入
+    /// tab's days: `PostHogParsing.salesDays` reads them.
+    public static func salesDays(event: String, valueProperty: String, clock: ProjectClock, days: Int) -> String {
+        "SELECT \(day("timestamp", clock: clock)) AS day, toString(properties.$geoip_country_code), \(productFields), count(), sum(toFloat(\(property(valueProperty)))) "
+            + "FROM events WHERE event = \(literal(event)) AND timestamp >= \(at(clock.historyStart(days: days))) GROUP BY day, 2, 3, 4, 5, 6, 7, 8, 9"
     }
 
     /// "Pro 月付" / "Pro 年付" in the person's language.
@@ -618,19 +629,59 @@ public enum PostHogParsing {
     public static func orders(_ rows: [[JSONValue]], projectId: UUID) -> [Order] {
         rows.compactMap { row in
             guard row.count >= 4, let id = row[0].string, let dateText = row[1].string, let date = ISO8601.parse(dateText) else { return nil }
-            let props = row.dropFirst(4).map { value -> String? in
-                guard let text = value.string, text != "null" else { return nil }
-                return text
-            }
-            let country = row[3].string.flatMap { $0 == "null" || $0.isEmpty ? nil : $0 }
             return Order(
                 id: id,
                 projectId: projectId,
                 date: date,
                 amount: row[2].double ?? 0,
-                product: PostHogQueries.productName(Array(props) + Array(repeating: nil, count: max(0, 7 - props.count))),
-                country: country
+                product: product(row.dropFirst(4)),
+                country: country(row[3])
             )
         }
+    }
+
+    /// A product's name from its `PostHogQueries.productFields` columns.
+    static func product(_ columns: ArraySlice<JSONValue>) -> String? {
+        let props = columns.prefix(7).map { value -> String? in
+            guard let text = value.string, text != "null" else { return nil }
+            return text
+        }
+        return PostHogQueries.productName(Array(props) + Array(repeating: nil, count: max(0, 7 - props.count)))
+    }
+
+    static func country(_ value: JSONValue) -> String? {
+        value.string.flatMap { $0 == "null" || $0.isEmpty ? nil : $0 }
+    }
+
+    /// The 收入 tab's days, today first, from `PostHogQueries.salesDays` rows, with the `orders` listed for each; a day
+    /// with more orders than listed ends in one row for the rest.
+    public static func salesDays(_ rows: [[JSONValue]], orders: [Order], projectId: UUID, clock: ProjectClock, days: Int) -> [RevenueDetail.Day] {
+        let starts = Array(clock.dayStarts(days: days).reversed())
+        let index = Dictionary(uniqueKeysWithValues: starts.enumerated().map { (clock.dayKey($0.element), $0.offset) })
+        var result = starts.map { _ in RevenueDetail.Day() }
+        for row in rows where row.count >= 11 {
+            guard let key = row[0].string, let offset = index[String(key.prefix(10))] else { continue }
+            let count = row[9].int ?? 0, amount = row[10].double ?? 0
+            let slice = RevenueDetail.Slice(revenue: amount, orders: count)
+            result[offset].add(RevenueDetail.Day(revenue: amount, orders: count, split: [
+                .country: [country(row[1]) ?? "unknown": slice],
+                .plan: [product(row[2..<9]) ?? "unknown": slice]
+            ]))
+        }
+        for order in orders {
+            guard let offset = index[clock.dayKey(order.date)] else { continue }
+            result[offset].sales.append(order)
+        }
+        for offset in result.indices {
+            let day = result[offset]
+            let listed = day.sales.reduce(0) { $0 + $1.orders }
+            guard day.orders > listed else { continue }
+            let unlisted = day.revenue - day.sales.reduce(0) { $0 + $1.amount }
+            result[offset].sales.append(Order(
+                id: "ph:\(clock.dayKey(starts[offset])):rest", projectId: projectId, date: starts[offset],
+                amount: (unlisted * 100).rounded() / 100, product: nil, country: nil, count: day.orders - listed, dayOnly: true
+            ))
+        }
+        return result
     }
 }

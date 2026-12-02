@@ -61,6 +61,8 @@ final class AppModel {
     private(set) var ratingMarks: [UUID: [Platform: Int]] = [:]
     /// Reviews this refresh read for the first time (`Review.id`), marked on the 商店 tab with the marks.
     private(set) var newReviews: Set<String> = []
+    /// Orders the 收入 tab read for the first time while a refresh's marks were up (`Order.id`), marked with them.
+    private(set) var newOrders: Set<String> = []
     /// The note above the tab bar when a source failed (`SourceProblem`), or a retry under way or done.
     private(set) var notice: RefreshNotice?
     private(set) var cat = CatState()
@@ -76,6 +78,14 @@ final class AppModel {
     /// Counts the marks shown and cleared, so store ratings read after a refresh's marks are gone get none.
     @ObservationIgnored private var markRound = 0
     @ObservationIgnored private var listingsRead: Task<Void, Never>?
+    /// The 收入 tab's detail being read (`readRevenueDetails`).
+    @ObservationIgnored private var revenueDetailTask: Task<Void, Never>?
+    /// What each project's detail was last read for, and when.
+    @ObservationIgnored private var revenueDetailRead: [UUID: (key: RevenueDetailKey, at: Date)] = [:]
+    /// Details that failed in the reads since the tab last asked: not tried again until it asks again.
+    @ObservationIgnored private var revenueDetailTried: [UUID: RevenueDetailKey] = [:]
+    /// Counts mode switches, so a detail read for the other mode is dropped.
+    @ObservationIgnored private var revenueDetailRound = 0
     /// The full refresh `refreshAll` started or queued; calls while it waits or reads its cards join it.
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     /// Tells `refreshTask`s apart, so one that ends after the next was queued leaves that one alone.
@@ -268,13 +278,7 @@ final class AppModel {
 
         if let demo { await demo.advance() }
         // Every project is fetched at once; only the reveal is sequential.
-        let provider = self.provider
-        let fetches = projects.map { project in
-            let metrics = metricsInUse(project)
-            let previous = cache.snapshots[project.id]
-            let kept = cache.reviews[project.id] ?? []
-            return (project, Task { await provider.refresh(project, metrics: metrics, previous: previous, kept: kept) })
-        }
+        let fetches = read(projects)
         try? await Task.sleep(for: .milliseconds(380))
 
         var total = SnapshotChange.none
@@ -288,11 +292,9 @@ final class AppModel {
             let lifted = ContinuousClock.now - started
             if lifted < Self.liftFloor { try? await Task.sleep(for: Self.liftFloor - lifted) }
 
-            adoptPostHogSettings(zone: result.posthogTimeZone, currency: result.posthogCurrency, for: project.id)
-            adoptSurfaces(result.surfaces, for: project.id)
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
-            let snapshot = cache.land(result, for: project)
+            let snapshot = land(result, for: project)
             // A project read for the first time has nothing new: all of it is.
             if previous != nil { newReviews.formUnion((cache.reviews[project.id] ?? []).map(\.id).filter { !known.contains($0) }) }
             let layout = self.layout(project)
@@ -367,6 +369,49 @@ final class AppModel {
         } else {
             show(problem.map(RefreshNotice.problem))
         }
+    }
+
+    /// Reads `projects` again after their counting, sources or card changed, without a refresh's show: no cat, no
+    /// lifted cards, not counted as a refresh. The show is only for what the person starts (the button, a pull, 重试,
+    /// a new connection, or coming back with "打开 App 时自动刷新" on), never for reads Snuffle decides on itself.
+    /// Reads after the refresh running, if any, and lands only if no refresh started meanwhile: that one read the
+    /// projects as they are now too, and later.
+    func reread(_ projects: [Project]) async {
+        guard !projects.isEmpty else { return }
+        await untilIdle()
+        let lastRefresh = cache.lastRefresh
+        var results: [(Project, RefreshResult)] = []
+        for (project, read) in read(projects) { results.append((project, await read.value)) }
+        await untilIdle()
+        guard cache.lastRefresh == lastRefresh else { return }
+        for (project, result) in results { land(result, for: project) }
+        saveCache()
+        WidgetCenter.shared.reloadAllTimelines()
+        readListings(projects, marked: false)
+        // A note about these projects' sources says what is wrong now: a source signed in to again takes it away.
+        if case .problem(let shown) = notice, projects.contains(where: { shown.projects.contains($0.id) }) {
+            let noted = refreshable.filter { shown.projects.contains($0.id) }
+            show(SourceProblem(projects: noted, snapshot: snapshot(_:), muted: settings.mutedSources).map(RefreshNotice.problem))
+        }
+    }
+
+    /// Starts reading every one of `projects` at once.
+    private func read(_ projects: [Project]) -> [(Project, Task<RefreshResult, Never>)] {
+        let provider = self.provider
+        return projects.map { project in
+            let metrics = metricsInUse(project)
+            let previous = cache.snapshots[project.id]
+            let kept = cache.reviews[project.id] ?? []
+            return (project, Task { await provider.refresh(project, metrics: metrics, previous: previous, kept: kept) })
+        }
+    }
+
+    /// Keeps what a read of `project` found, and the settings it learned on the way.
+    @discardableResult
+    private func land(_ result: RefreshResult, for project: Project) -> ProjectSnapshot {
+        adoptPostHogSettings(zone: result.posthogTimeZone, currency: result.posthogCurrency, for: project.id)
+        adoptSurfaces(result.surfaces, for: project.id)
+        return cache.land(result, for: project)
     }
 
     /// A pause at the end of a refresh, skipped once a tap has queued the next refresh.
@@ -471,6 +516,7 @@ final class AppModel {
         refreshMark = nil
         ratingMarks = [:]
         newReviews = []
+        newOrders = []
         marksFading = false
     }
 
@@ -488,8 +534,77 @@ final class AppModel {
             refreshMark = nil
             ratingMarks = [:]
             newReviews = []
+            newOrders = []
             marksFading = false
         }
+    }
+
+    // MARK: 收入 detail
+
+    /// The 收入 tab's detail of each project (`RevenueDetail`), read while the tab is in front; kept for this launch.
+    private(set) var revenueDetails: [UUID: RevenueDetail] = [:]
+    /// Why a project's detail could not be read, until it can.
+    private(set) var revenueDetailFailures: [UUID: String] = [:]
+
+    /// The projects the 收入 tab shows: those that take revenue, and those linked to RevenueCat for its subscriptions.
+    var moneyProjects: [Project] { refreshable.filter { $0.metrics.revenue != .none || $0.revenueCat != nil } }
+
+    /// Reads the detail of each project whose sales changed since its last read, one project at a time (RevenueCat
+    /// allows 25 chart reads a minute), and a RevenueCat project's again once an hour has passed for its
+    /// subscriptions. A call during a read waits for it; the read picks up what changed meanwhile.
+    func readRevenueDetails() async {
+        revenueDetailTried = [:]
+        if revenueDetailTask == nil {
+            let round = revenueDetailRound
+            revenueDetailTask = Task {
+                while round == revenueDetailRound, let (project, key) = nextRevenueDetail(now: Date()) {
+                    await readRevenueDetail(project, key: key, round: round)
+                }
+                if round == revenueDetailRound { revenueDetailTask = nil }
+            }
+        }
+        await revenueDetailTask?.value
+    }
+
+    private func nextRevenueDetail(now: Date) -> (Project, RevenueDetailKey)? {
+        for project in moneyProjects {
+            let key = RevenueDetailKey(project: project, snapshot: snapshot(project.id), now: now)
+            guard revenueDetailTried[project.id] != key else { continue }
+            guard let read = revenueDetailRead[project.id] else { return (project, key) }
+            if read.key != key || (project.revenueCat != nil && now.timeIntervalSince(read.at) >= RevenueDetail.subscriptionsStay) {
+                return (project, key)
+            }
+        }
+        return nil
+    }
+
+    private func readRevenueDetail(_ project: Project, key: RevenueDetailKey, round: Int) async {
+        let previous = revenueDetails[project.id]
+        do {
+            let detail = try await provider.revenueDetail(for: project, previous: previous)
+            guard round == revenueDetailRound else { return }
+            revenueDetails[project.id] = detail
+            revenueDetailRead[project.id] = (key, Date())
+            revenueDetailFailures[project.id] = nil
+            // Orders a refresh brought are marked while its marks are up; a first read has nothing new.
+            if let previous, let detail, refreshMark != nil, !marksFading {
+                let known = Set(previous.days.flatMap(\.sales).map(\.id))
+                newOrders.formUnion(detail.days.flatMap(\.sales).map(\.id).filter { !known.contains($0) })
+            }
+        } catch {
+            guard round == revenueDetailRound else { return }
+            revenueDetailTried[project.id] = key
+            revenueDetailFailures[project.id] = describe(error)
+        }
+    }
+
+    private func forgetRevenueDetails() {
+        revenueDetailRound += 1
+        revenueDetailTask = nil
+        revenueDetailRead = [:]
+        revenueDetailTried = [:]
+        revenueDetails = [:]
+        revenueDetailFailures = [:]
     }
 
     // MARK: Failed sources
@@ -662,7 +777,7 @@ final class AppModel {
             let snapshot = cache.snapshots[target.id]
             return self.layout(target).metrics.contains { snapshot?[$0] == nil }
         }
-        if !unread.isEmpty { Task { await refresh(unread, trigger: .project) } }
+        if !unread.isEmpty { Task { await reread(unread) } }
     }
 
     /// Puts a number from a dashboard chart on `project`'s card (`CardLayout.pinning`) and keeps the chart, so every
@@ -693,7 +808,7 @@ final class AppModel {
             cache.snapshots[project.id]?.surfaces[row].board = days
             saveCache()
         } else {
-            Task { await refresh([current], trigger: .project) }
+            Task { await reread([current]) }
         }
     }
 
@@ -774,11 +889,10 @@ final class AppModel {
         }
     }
 
-    /// Reads a project again after its counting or surface rows changed, once no other refresh is running.
+    /// Reads a project again, quietly, after its counting or surface rows changed.
     private func refreshRecounted(_ project: Project) async {
         boards[project.id] = nil
-        await untilIdle()
-        await refresh([project], trigger: .project)
+        await reread([project])
     }
 
     /// Boards read while the app is open, by project and range, so going back to a project shows it at once.
@@ -887,7 +1001,7 @@ final class AppModel {
         save(project: current)
         boards[project.id] = nil
         Analytics.countingChanged(source, settings: settings)
-        Task { await refresh([current], trigger: .project) }
+        Task { await reread([current]) }
     }
 
     /// The surfaces page's 完成: keeps the surfaces and what each row shows, and reads the project again unless only
@@ -991,6 +1105,7 @@ final class AppModel {
 
     private func switchMode() {
         clearMarks()
+        forgetRevenueDetails()
         // Listings still being read belong to the other mode's cache.
         listingsRead?.cancel()
         listingsRead = nil
@@ -1071,5 +1186,19 @@ final class AppModel {
            let scenario = DemoWorld.Scenario(rawValue: arguments[index + 1]) {
             Task { await demo?.setScenario(scenario) }
         }
+    }
+}
+
+/// What a project's 收入 detail was read for: its sales as the latest refresh counted them, the day (RevenueCat's
+/// UTC one and the project's own), and how it takes revenue. The detail is read again when any of them changes.
+private struct RevenueDetailKey: Equatable {
+    var sales: [Double?]
+    var days: [String]
+    var revenue: MetricSettings.Revenue
+
+    init(project: Project, snapshot: ProjectSnapshot?, now: Date) {
+        sales = Metric.sales.map { snapshot?[$0] }
+        days = [RevenueCatClient.utcDate(now), ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone ?? "UTC").dayKey(now)]
+        revenue = project.metrics.revenue
     }
 }

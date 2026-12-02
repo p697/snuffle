@@ -13,7 +13,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   revealed one by one on whichever page is open (`refreshLift`), with a project page's own project first; a pull
   there lets go once that project has landed. A tap is never lost: while the cards are read it joins that refresh;
   once they have landed, or while another refresh runs, the next starts right after it, cutting the cat's reaction
-  short. Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit.
+  short. Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit. Only
+  what the person starts gets the show (button, pull, 重试, a new connection, or coming back with "打开 App 时自动刷新"
+  on); a project read again because its counting, sources, card or followed dashboard changed lands quietly
+  (`AppModel.reread`): no cat, no lifted cards, not counted.
   `Design/` holds the odometer, the cat and the refresh button;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
   numbers follow its counting (`MetricSettings`): read from its own PostHog dashboard when it has one (automatically
@@ -70,6 +73,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   when the pause ends, when the app comes back to the screen, or when any request gets through. Tapping 翻译 asks
   Google once more and falls back to the system's translation sheet (straight away after three failed pauses).
   A reply can go out translated into the reviewer's language the same way.
+  The 收入 tab (`Money/`) adds up today, 7 or 30 days, or a day picked on its 30-day chart, from the refresh's totals.
+  The rest of the page (`RevenueDetail`) is read only while the tab is in front, again when the totals change and
+  hourly for subscriptions: each day's money split by country, plan, kind of sale and store, its orders, and
+  RevenueCat's subscriptions (MRR, set to renew or not, new and churned). RevenueCat gives a secret key no list of
+  transactions, so `OrderMatching` works out a day's orders from its splits and keeps them only when exactly one set
+  fits; otherwise the day stays one row. PostHog's orders are its payment events, 20 a day at most.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.

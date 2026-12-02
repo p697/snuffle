@@ -260,24 +260,45 @@ struct ProjectCard: View {
 
     // MARK: Small numbers
 
+    @ViewBuilder
     private var stats: some View {
-        VStack(alignment: .leading, spacing: editing == nil ? 14 : 10) {
-            ForEach(Array(layout.rows.enumerated()), id: \.offset) { row, metrics in
-                HStack(alignment: .top, spacing: 8) {
-                    ForEach(Array(metrics.enumerated()), id: \.offset) { index, metric in
-                        slot(.small(row: row, index: index), metric: metric) { stat(metric) }
+        if let editing {
+            VStack(spacing: 10) {
+                Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 10) {
+                    ForEach(Array(layout.rows.enumerated()), id: \.offset) { row, metrics in
+                        GridRow {
+                            statSlots(row, metrics: metrics)
+                            if metrics.count < CardLayout.perRow {
+                                Opening(slot: .add(row: row), editing: editing, wide: false)
+                            }
+                            ForEach(0..<max(0, CardLayout.perRow - metrics.count - 1), id: \.self) { _ in
+                                Color.clear.frame(maxWidth: .infinity).gridCellUnsizedAxes(.vertical)
+                            }
+                        }
                     }
-                    if let editing, metrics.count < CardLayout.perRow {
-                        Opening(slot: .add(row: row), editing: editing, wide: false)
-                    }
-                    // Fewer than three keep their width, so numbers line up from row to row and card to card.
-                    let open = CardLayout.perRow - metrics.count - (editing == nil ? 0 : 1)
-                    ForEach(0..<max(0, open), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                }
+                if layout.rows.count < CardLayout.maxRows {
+                    Opening(slot: .add(row: layout.rows.count), editing: editing, wide: true)
                 }
             }
-            if let editing, layout.rows.count < CardLayout.maxRows {
-                Opening(slot: .add(row: layout.rows.count), editing: editing, wide: true)
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(layout.rows.enumerated()), id: \.offset) { row, metrics in
+                    HStack(alignment: .top, spacing: 8) {
+                        statSlots(row, metrics: metrics)
+                        // Keep three equal columns even when a row is only partly filled.
+                        ForEach(0..<(CardLayout.perRow - metrics.count), id: \.self) { _ in
+                            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    private func statSlots(_ row: Int, metrics: [Metric]) -> some View {
+        ForEach(Array(metrics.enumerated()), id: \.offset) { index, metric in
+            slot(.small(row: row, index: index), metric: metric) { stat(metric) }
         }
     }
 
@@ -333,6 +354,7 @@ struct ProjectCard: View {
                     .id(metric)
                     .transition(.asymmetric(insertion: .scale(scale: 0.88).combined(with: .opacity), removal: .opacity))
                     .padding(EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6))
+                    .frame(maxHeight: slot.isBig ? nil : .infinity, alignment: .topLeading)
                     .contentShape(shape)
                     .onTapGesture { editing.pick(slot) }
                     .background(look.fill(accent), in: shape)
@@ -448,7 +470,7 @@ private struct Opening: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .padding(.horizontal, 6)
-                .frame(maxWidth: .infinity, minHeight: wide ? 44 : 60)
+                .frame(maxWidth: .infinity, minHeight: 44, maxHeight: wide ? nil : .infinity)
                 .background(hot ? accent.opacity(0.4) : .clear, in: shape)
                 .overlay {
                     shape.strokeBorder(Palette.ink.opacity(editing.dragging && !takes ? 0.25 : 1), style: StrokeStyle(lineWidth: hot ? 2 : 1.5, dash: hot ? [] : [5, 4]))

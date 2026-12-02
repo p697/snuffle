@@ -145,7 +145,7 @@ struct ReconnectSheet: View {
             .onDisappear {
                 guard finished else { return }
                 model.save(project: draft)
-                Task { await model.refresh([draft], trigger: .project) }
+                Task { await model.reread([draft]) }
             }
     }
 }
