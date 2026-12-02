@@ -323,25 +323,34 @@ struct AskConsentCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            HStack(spacing: 10) {
-                Button(ask.waiting == nil ? String(localized: "好，开始问") : String(localized: "好，问吧")) { ask.consent() }
-                    .font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(Palette.onAccent)
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 44)
-                    .background(accent, in: Capsule())
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("askConsent")
-                Link("隐私政策", destination: URL(string: "https://snuffle.ai/privacy")!)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Palette.ink)
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, 6)
+            // Side by side when both fit; longer languages put the policy under the button.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { agree; policy }
+                VStack(alignment: .leading, spacing: 0) { agree; policy }
             }
         }
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.line))
+    }
+
+    private var agree: some View {
+        Button(ask.waiting == nil ? String(localized: "好，开始问") : String(localized: "好，问吧")) { ask.consent() }
+            .font(.system(size: 15, weight: .heavy))
+            .foregroundStyle(Palette.onAccent)
+            .padding(.horizontal, 18)
+            .frame(minHeight: 44)
+            .background(accent, in: Capsule())
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("askConsent")
+    }
+
+    private var policy: some View {
+        Link("隐私政策", destination: URL(string: "https://snuffle.ai/privacy")!)
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(Palette.ink)
+            .frame(minHeight: 44)
+            .padding(.horizontal, 6)
     }
 }
 
