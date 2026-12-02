@@ -40,10 +40,9 @@ public enum DashboardReading {
         switch kind {
         case .table:
             let settings = query?["chartSettings"]
-            let yColumns: [String] = if case .array(let axes)? = settings?["yAxis"] { axes.compactMap { $0["column"]?.string } } else { [] }
             return InsightTile(
-                id: id, name: name, detail: detail, kind: .table, display: query?["display"]?.string,
-                xColumn: settings?["xAxis"]?["column"]?.string, yColumns: yColumns, chartSettings: settings, query: source, dashboard: dashboard
+                id: id, name: name, detail: detail, kind: .table, display: query?["display"]?.string, chartSettings: settings, query: source,
+                dashboard: dashboard
             )
         case .trends, .stickiness:
             let filter = source?[kind == .trends ? "trendsFilter" : "stickinessFilter"]

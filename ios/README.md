@@ -25,19 +25,18 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   rank, that takes it (`PostHogQueries.surface`). The 分端 page (`Cards/Surfaces.swift`) renames, reorders, merges and
   counts them, adds one by a HogQL condition, and with three or more counted the card shows a row per surface. Weeks and months are whole days counting today, as PostHog's charts
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
-  Adding a project (`Connect/AddProjectFlow.swift`) connects one source, then offers the PostHog project's
-  dashboards (`Projects/DashboardImport.swift`: follow its counting and bring its charts over), then shows the card
-  with the four sources as tiles, the missing ones a tap away (`SourceSlots`); a project that goes by the name of a
-  saved one missing those sources is offered to go into it (`Workspace.sameProduct`). The screens explain little in
+  Adding a project (`Connect/AddProjectFlow.swift`) connects one source (PostHog follows the counting of its own
+  dashboards when they show one, `PostHogLinker`), then shows the card with the four sources as tiles, the missing
+  ones a tap away (`SourceSlots`); a project that goes by the name of a saved one missing those sources is offered to
+  go into it (`Workspace.sameProduct`). The screens explain little in
   words: the tiles, logos and defaults carry it. Store names drop their tagline and the App Store icon
-  becomes the project's picture. `Projects/` holds the board (how it counts or the offer to import its dashboards,
-  charts brought over from PostHog dashboards and run with their own queries, drawn natively by `InsightCharts.swift`
-  from what `InsightShape.swift` reads of each result (trends and SQL charts, funnels, retention, lifecycle,
-  stickiness, paths), charts by platform, each number's
+  becomes the project's picture. `Projects/` holds the board (the people numbers, charts by platform, each number's
   definition, its sources), with everything to change in one menu; one folder per tab. Under a project's name, chips
   switch between that board and its PostHog dashboards (`DashboardBoard.swift`): the starred ones, or until any are
   starred the home dashboard, the ones Snuffle follows and recently opened pinned ones (`DashboardShelf.starters`), plus
-  every dashboard (`AllBoards.swift`). A dashboard opens from PostHog's cached results; a chart without a fresh one is
+  every dashboard (`AllBoards.swift`). Its charts are drawn natively by `InsightCharts.swift` from what
+  `InsightShape.swift` reads of each result (trends and SQL charts, funnels, retention, lifecycle, stickiness, paths).
+  A dashboard opens from PostHog's cached results; a chart without a fresh one is
   run only once it scrolls into view, three at a time (`DashboardRun`), since the query allowance is the whole team's,
   and a pull computes the charts in view afresh. Dashboards over 20 charts open in 速览, one row per chart with its
   latest number (`Glance`). A chart's ⋯ 放到总览 (`PinSheet.swift`) puts it on the card, kept in

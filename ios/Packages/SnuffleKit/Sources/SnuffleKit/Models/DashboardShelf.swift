@@ -6,7 +6,7 @@ public enum DashboardShelf {
     public static let starterCount = 5
 
     /// The dashboards to start with when the person has not chosen any: the project's home dashboard, the ones Snuffle
-    /// already follows (the counting's, the charts brought over), then pinned ones the person opened most recently.
+    /// already follows (the counting's, the card's charts'), then pinned ones the person opened most recently.
     public static func starters(_ list: [DashboardSummary], following: [DashboardRef]) -> [DashboardRef] {
         let followed = Set(following.map(\.id))
         let pinned = list.filter { $0.pinned && !$0.generated }.sorted { ($0.lastSeen ?? .distantPast) > ($1.lastSeen ?? .distantPast) }

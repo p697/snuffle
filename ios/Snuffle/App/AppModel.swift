@@ -616,8 +616,6 @@ final class AppModel {
             workspace.projects.append(project)
         }
         SharedContainer.workspace.save(workspace)
-        // Its sources or counting may have changed: look at its dashboards again next time its page opens.
-        dashboardOffers[project.id] = nil
         syncAnalytics()
         Analytics.projectSaved(project, isNew: index == nil, projectCount: workspace.projects.count)
         SharedContainer.removeProjectIcons(project.id, keeping: project.iconVersion)
@@ -777,40 +775,12 @@ final class AppModel {
 
     /// Boards read while the app is open, by project and range, so going back to a project shows it at once.
     private(set) var boards: [UUID: [Int: ProjectBoard]] = [:]
-    /// The last result of each chart placed on a board, by chart id, with what it draws (worked out once, as it lands).
-    private(set) var insightResults: [Int: (result: InsightResult, shape: InsightResult.Shape)] = [:]
 
     /// Reads a project's board for the last `days` days; today's total by platform gives the daily totals.
     func loadBoard(_ project: Project, days: Int) async throws {
         let total = cache.snapshots[project.id].map { Dictionary($0.platforms.map { ($0.name, $0.count) }, uniquingKeysWith: +) }
         let board = try await provider.board(for: project, days: days, total: total?.isEmpty == false ? total : nil)
         boards[project.id, default: [:]][days] = board
-    }
-
-    /// Runs every chart placed on a project's board, each on its own; one that fails keeps its last result.
-    func runPins(_ project: Project) async -> [Int: Error] {
-        let provider = self.provider
-        let currency = project.posthog?.baseCurrency
-        return await withTaskGroup(of: (Int, Result<(result: InsightResult, shape: InsightResult.Shape), Error>).self) { group in
-            for tile in project.pins where tile.canDraw {
-                group.addTask {
-                    do {
-                        let result = try await provider.run(tile, for: project)
-                        return (tile.id, .success((result, result.shape(for: tile, currency: currency))))
-                    } catch {
-                        return (tile.id, .failure(error))
-                    }
-                }
-            }
-            var failures: [Int: Error] = [:]
-            for await (id, result) in group {
-                switch result {
-                case .success(let value): insightResults[id] = value
-                case .failure(let error): failures[id] = error
-                }
-            }
-            return failures
-        }
     }
 
     /// The single numbers on a project's counting dashboard, read at most every five minutes, to set Snuffle's numbers
@@ -839,53 +809,7 @@ final class AppModel {
         return numbers
     }
 
-    /// Places charts on a project's board, in the order given.
-    func pin(_ tiles: [InsightTile], on project: Project) {
-        guard var current = workspace.projects.first(where: { $0.id == project.id }) else { return }
-        current.pins = tiles
-        save(project: current)
-    }
-
-    /// What a dashboard import chose for a saved project, in one save: its charts, and its counting when that
-    /// changed, which reads the project again.
-    func importDashboard(_ choice: DashboardChoice, into project: Project, entry: Analytics.DashboardImportEntry) {
-        guard var current = workspace.projects.first(where: { $0.id == project.id }) else { return }
-        let before = current.metrics
-        choice.apply(to: &current)
-        save(project: current)
-        Analytics.dashboardImportResolved(entry, imported: true, charts: current.pins.count, followsCounting: current.metrics.dashboard != nil)
-        guard current.metrics != before else { return }
-        boards[project.id] = nil
-        dashboardOffers[project.id] = nil
-        Analytics.countingChanged(current.metrics.dashboard != nil ? .dashboard : .standard, settings: current.metrics)
-        Task { await refresh([current], trigger: .project) }
-    }
-
-    /// Whether a project's page offers its PostHog dashboards, looked up once per project while the app is open.
-    @ObservationIgnored private var dashboardOffers: [UUID: DashboardOffer] = [:]
-
-    /// Offered to projects still on Snuffle's own counting with nothing imported: counting set up by hand is the
-    /// person's choice already.
-    func dashboardOffer(for project: Project) async -> DashboardOffer {
-        guard project.posthog != nil, project.metrics.dashboard == nil, project.metrics.isStandardPeople, project.pins.isEmpty,
-              !dismissedDashboardOffers.contains(project.id) else { return .none }
-        if let known = dashboardOffers[project.id] { return known }
-        do {
-            let list = try await provider.dashboards(for: project)
-            let offer: DashboardOffer = list.isEmpty ? .none : .dashboards
-            dashboardOffers[project.id] = offer
-            return offer
-        } catch {
-            let kind = FailureKind(error)
-            // Accounts connected before Snuffle read dashboards have to sign in again to allow it. Anything else (the
-            // network) is asked again next time the page opens.
-            guard kind == .forbidden || kind == .unauthorized else { return .none }
-            dashboardOffers[project.id] = .needsAccess
-            return .needsAccess
-        }
-    }
-
-    /// Projects whose dashboard offer the person closed, kept on this phone.
+    /// Projects whose offer to sign in to PostHog again for its dashboards the person closed, kept on this phone.
     private(set) var dismissedDashboardOffers = Set((UserDefaults.standard.stringArray(forKey: "dismissedDashboardOffers") ?? []).compactMap(UUID.init(uuidString:)))
 
     func dismissDashboardOffer(for project: Project) {
@@ -926,7 +850,7 @@ final class AppModel {
     func shelf(for project: Project) -> [DashboardRef]? {
         let list = dashboardLists[project.id]
         guard let saved = settings.demoMode ? demoShelves[project.id] : project.boards else {
-            let following = [project.metrics.dashboard].compactMap { $0 } + project.pins.map(\.dashboard)
+            let following = [project.metrics.dashboard].compactMap { $0 } + project.cardCharts.map(\.dashboard)
             return list.map { DashboardShelf.starters($0, following: following) }
         }
         guard let list else { return saved }

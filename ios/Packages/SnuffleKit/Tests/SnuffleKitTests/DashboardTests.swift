@@ -31,7 +31,7 @@ struct DashboardTests {
         #expect(detail.tiles.map(\.id) == [1, 3, 2, 4, 5])
         #expect(detail.tiles.map(\.kind) == [.table, .trends, .table, .table, .funnel])
         #expect(detail.tiles[0].display == "BoldNumber")
-        #expect(detail.tiles[2].xColumn == "day" && detail.tiles[2].yColumns == ["ios", "android"])
+        #expect(detail.tiles[2].chartSettings?["xAxis"]?["column"]?.string == "day")
         #expect(detail.tiles[4].display == "steps")
         #expect(detail.tiles.allSatisfy { $0.canDraw })
         #expect(detail.tiles.allSatisfy { $0.dashboard == ref })

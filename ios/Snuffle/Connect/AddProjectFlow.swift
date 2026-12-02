@@ -5,13 +5,11 @@ import SwiftUI
 enum ConnectRoute: Hashable {
     case connect(Platform)
     case pickPostHog
-    case importBoard
     case done(Platform)
     case connected
 }
 
-/// Adding a project: connect one source first (PostHog suggested), bring its PostHog dashboard over, then see the
-/// project with today's numbers and its other sources one tap away. Name, picture, colour and counting are filled in
+/// Adding a project: connect one source first (PostHog suggested), then see the project with today's numbers and its other sources one tap away. Name, picture, colour and counting are filled in
 /// from what was connected; the name and picture can be changed on the last page, the rest in project settings.
 struct AddProjectFlow: View {
     @Environment(AppModel.self) private var model
@@ -50,8 +48,7 @@ struct AddProjectFlow: View {
         case .connect(.revenueCat): RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .connect(.appStore): AppStoreConnectPage { path.append(.done(.appStore)) }
         case .connect(.googlePlay): GooglePlayConnectPage { path.append(.done(.googlePlay)) }
-        case .pickPostHog: PostHogPickPage(chosen: postHogLinked)
-        case .importBoard: ImportBoardPage(next: showConnected)
+        case .pickPostHog: PostHogPickPage(chosen: showConnected)
         case .done(.revenueCat): RevenueCatDonePage(next: showConnected)
         case .done(let platform): StoreDonePage(platform: platform, next: showConnected)
         case .connected:
@@ -63,18 +60,9 @@ struct AddProjectFlow: View {
     private func postHogSignedIn() async {
         if let only = session.onlyFreePostHogProject(in: model.workspace), let account = session.postHogAccount {
             await PostHogLinker.link(only, account: account, session: session, model: model)
-            postHogLinked()
+            showConnected()
         } else {
             path.append(.pickPostHog)
-        }
-    }
-
-    /// A PostHog project with dashboards offers them next; otherwise straight to the summary.
-    private func postHogLinked() {
-        if session.postHogDashboards?.isEmpty == false {
-            path.append(.importBoard)
-        } else {
-            showConnected()
         }
     }
 
@@ -316,21 +304,18 @@ private struct MergeCard: View {
 
 // MARK: Connecting one more source to a saved project
 
-/// Connects one platform to an existing project; writes the result back when done. PostHog with dashboards offers
-/// them next, unless this is the sign-in the dashboard sheet itself asked for.
+/// Connects one platform to an existing project; writes the result back when done.
 struct ConnectSourceSheet: View {
     var platform: Platform
     @Binding var project: Project
-    var offersDashboards = true
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var session: ConnectSession
     @State private var path: [ConnectRoute] = []
 
-    init(platform: Platform, project: Binding<Project>, offersDashboards: Bool = true) {
+    init(platform: Platform, project: Binding<Project>) {
         self.platform = platform
         _project = project
-        self.offersDashboards = offersDashboards
         _session = State(initialValue: ConnectSession(project: project.wrappedValue, isNewProject: false))
     }
 
@@ -339,8 +324,7 @@ struct ConnectSourceSheet: View {
             root
                 .navigationDestination(for: ConnectRoute.self) { route in
                     switch route {
-                    case .pickPostHog: PostHogPickPage(chosen: postHogLinked)
-                    case .importBoard: ImportBoardPage(next: done)
+                    case .pickPostHog: PostHogPickPage(chosen: done)
                     case .done(.revenueCat): RevenueCatDonePage(next: done)
                     case .done(let platform): StoreDonePage(platform: platform, next: done)
                     default: EmptyView()
@@ -359,7 +343,7 @@ struct ConnectSourceSheet: View {
             PostHogConnectPage {
                 if let only = session.onlyFreePostHogProject(in: model.workspace), let account = session.postHogAccount {
                     await PostHogLinker.link(only, account: account, session: session, model: model)
-                    postHogLinked()
+                    done()
                 } else {
                     path.append(.pickPostHog)
                 }
@@ -367,16 +351,6 @@ struct ConnectSourceSheet: View {
         case .revenueCat: RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .appStore: AppStoreConnectPage { path.append(.done(.appStore)) }
         case .googlePlay: GooglePlayConnectPage { path.append(.done(.googlePlay)) }
-        }
-    }
-
-    /// A newly linked PostHog project offers its dashboards; signing in again to the same one changes nothing else.
-    private func postHogLinked() {
-        let sameProject = session.original?.posthog?.projectId == session.project.posthog?.projectId
-        if offersDashboards, !sameProject, session.postHogDashboards?.isEmpty == false {
-            path.append(.importBoard)
-        } else {
-            done()
         }
     }
 
