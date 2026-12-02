@@ -119,6 +119,7 @@ Before the first deploy, once:
    without the secret).
 2. Set both secrets with `npx wrangler secret put`.
 
-Plan on the Workers Paid plan: App Attest and StoreKit signature checks plus the streaming relay are likely to pass
-the free plan's 10 ms of CPU per request (not measured yet). The `enable_request_signal` compatibility flag lets a
-question stop, uncharged, when the app hangs up.
+The account is on the Workers Paid plan, which the Worker needs: measured on Cloudflare (2026-12-03), account and
+pack requests take 1–3 ms of CPU, a tool step 11–25 ms and an answer step 57–144 ms (about 0.23 ms per answer token,
+mostly parsing and re-sending the model's stream), far past the free plan's 10 ms and far under Paid's 30 s. The
+`enable_request_signal` compatibility flag lets a question stop, uncharged, when the app hangs up.

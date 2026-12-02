@@ -186,7 +186,8 @@ struct AskQuotaSheet: View {
             HStack {
                 Text(planTitle(account)).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
                 Spacer()
-                if account.onTrial {
+                // The trial's count stays when packs were added on top of it.
+                if account.plan == .free {
                     Text("还剩 \(account.trialLeft) 次").font(.system(size: 15)).foregroundStyle(Palette.ink2)
                 } else if account.allowance != nil {
                     Text(Format.percent(account.level)).font(.system(size: 15)).foregroundStyle(Palette.ink2)
