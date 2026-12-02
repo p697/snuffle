@@ -365,11 +365,8 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["dashboard-101"].tap()
         expectCharts("4")
         importButton.tap()
-        let chip = app.buttons["countingChip"]
-        XCTAssertTrue(chip.waitForExistence(timeout: 10))
-        XCTAssertTrue(chip.label.contains("Product health"), chip.label)
+        XCTAssertTrue(app.staticTexts["来自你的看板"].waitForExistence(timeout: 10))
         XCTAssertFalse(offer.exists, "the offer is gone once a dashboard is followed")
-        XCTAssertTrue(app.staticTexts["来自你的看板"].waitForExistence(timeout: 5))
         attach(app, name: "dashboard-imported")
         // "管理" opens the same sheet with the charts placed.
         app.buttons["pickCharts"].tap()
@@ -386,7 +383,6 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 10))
         close.tap()
         XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(chip.exists, "Snuffle's own counting needs no line")
     }
 
     /// The project page lists the PostHog dashboards as chips: the main one, then those pinned there. A large one opens

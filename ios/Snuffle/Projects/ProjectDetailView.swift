@@ -2,11 +2,11 @@ import Charts
 import SnuffleKit
 import SwiftUI
 
-/// One project's board, the phone version of its PostHog dashboard: how it counts (or the offer to count like its own
-/// dashboard), the four people numbers (tap one for how it is counted), the charts brought over from its dashboard, the
-/// platform split, a chart per number by platform, everything else it reads, and its sources with the missing ones a
-/// tap away. Everything to change sits in one menu. Under the name, chips switch between this overview and the
-/// project's PostHog dashboards, each read as it is (`DashboardBoard`).
+/// One project's board, the phone version of its PostHog dashboard: the offer to import its dashboards, the four people
+/// numbers (tap one for how it is counted), the charts brought over from its dashboards, the platform split, a chart
+/// per number by platform, everything else it reads, and its sources with the missing ones a tap away. Everything to
+/// change sits in one menu. Under the name, chips switch between this overview (核心数据) and the project's PostHog
+/// dashboards, each read as it is (`DashboardBoard`).
 struct ProjectDetailView: View {
     var project: Project
     @Environment(AppModel.self) private var model
@@ -43,8 +43,6 @@ struct ProjectDetailView: View {
     /// One source or none: what is missing matters more than the charts, so the sources come right after the numbers.
     private var thin: Bool { current.platforms.count <= 1 }
     private var demo: Bool { model.settings.demoMode }
-    /// Something was brought over from a PostHog dashboard: its counting or its charts.
-    private var imported: Bool { current.metrics.dashboard != nil || !current.pins.isEmpty }
     /// The dashboard shown instead of the overview.
     private var openBoard: DashboardRef? { current.posthog == nil ? nil : model.openBoards[project.id] }
 
@@ -116,7 +114,7 @@ struct ProjectDetailView: View {
     /// The overview: the project's numbers, charts and sources.
     @ViewBuilder
     private var overview: some View {
-        if current.posthog != nil { counting }
+        if current.posthog != nil { dashboardOffer }
         heroes
         if thin { sources }
         if let platforms = snapshot?.platforms, !platforms.isEmpty {
@@ -135,13 +133,13 @@ struct ProjectDetailView: View {
 
     // MARK: Dashboards
 
-    /// 概览, the starred dashboards (and one opened from the list of all), and every dashboard.
+    /// 核心数据, the starred dashboards (and one opened from the list of all), and every dashboard.
     private var boardChips: some View {
         let shelf = model.shelf(for: current) ?? []
         let chips = shelf + (openBoard.map { open in shelf.contains { $0.id == open.id } ? [] : [open] } ?? [])
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                BoardChip(title: String(localized: "概览"), selected: openBoard == nil) { model.openBoards[project.id] = nil }
+                BoardChip(title: String(localized: "核心数据"), selected: openBoard == nil) { model.openBoards[project.id] = nil }
                     .accessibilityIdentifier("boardChip-overview")
                 ForEach(chips, id: \.id) { ref in
                     BoardChip(title: DashboardShelf.name(ref.name, in: current.name), selected: openBoard?.id == ref.id) { open(ref, from: .chip) }
@@ -183,19 +181,20 @@ struct ProjectDetailView: View {
     private struct PinsKey: Equatable { var refreshed: Date?; var pins: [Int] }
     private struct OfferKey: Equatable { var link: PostHogLink?; var counting: DashboardRef?; var pins: Int; var dismissed: Bool }
 
-    /// The one place to change the project: its card, its counting, its dashboard, its settings.
+    /// The one place to change the project: its card on 总览, its counting, its platforms, the dashboard charts on 核心数据,
+    /// its settings.
     private var menu: some View {
         Menu {
-            Button("调整总览里的卡片", systemImage: "slider.horizontal.3") { editingCard = true }
+            Button("调整总览里的卡片", systemImage: "house") { editingCard = true }
                 .accessibilityIdentifier("editCard")
             if current.posthog != nil {
-                Button("数字怎么算", systemImage: "chart.bar.xaxis") { editingCounting = true }
+                Button("数字怎么算", systemImage: "function") { editingCounting = true }
                     .accessibilityIdentifier("editCounting")
                 if current.metrics.surfaces != nil {
-                    Button("分端", systemImage: "square.split.2x2") { editingSurfaces = true }
+                    Button("分端", systemImage: "laptopcomputer.and.iphone") { editingSurfaces = true }
                         .accessibilityIdentifier("editSurfaces")
                 }
-                Button(imported ? "管理看板" : "从看板导入", systemImage: "square.grid.2x2") { importing = .menu }
+                Button("从看板挑图表", systemImage: "pin") { importing = .menu }
                     .accessibilityIdentifier("menuImportDashboard")
             }
             Divider()
@@ -231,35 +230,18 @@ struct ProjectDetailView: View {
         return parts.joined(separator: " · ")
     }
 
-    /// Under the name: the dashboard the numbers follow, or a one-line offer to import the project's dashboards.
-    /// Snuffle's own counting needs no line; "数字怎么算" in the menu says it.
+    /// Above the numbers: a one-line offer to import the project's dashboards, until one is imported or the offer
+    /// closed (`AppModel.dashboardOffer`). Which dashboard the numbers follow is in "数字怎么算".
     @ViewBuilder
-    private var counting: some View {
-        if let dashboard = current.metrics.dashboard {
-            Button { importing = .counting } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.grid.2x2").font(.system(size: 11, weight: .bold))
-                    Text(verbatim: dashboard.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Image(systemName: "chevron.forward").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.ink2)
-                }
-                .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
-                .background(Palette.card, in: Capsule())
-                .overlay(Capsule().strokeBorder(Palette.line))
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(demo)
-            .accessibilityLabel(Text("按看板「\(dashboard.name)」算"))
-            .accessibilityIdentifier("countingChip")
-        } else if !demo, offer == .dashboards {
+    private var dashboardOffer: some View {
+        switch offer {
+        case .none: EmptyView()
+        case .dashboards:
             OfferRow(title: String(localized: "导入 PostHog 看板"), action: String(localized: "导入"), run: { importing = .offer }, close: {
                 model.dismissDashboardOffer(for: current)
                 Analytics.dashboardImportResolved(.offer, imported: false, charts: 0, followsCounting: false)
             })
-        } else if !demo, offer == .needsAccess {
+        case .needsAccess:
             OfferRow(title: String(localized: "重连 PostHog，导入看板"), action: String(localized: "重连"), run: { connecting = .posthog }, close: {
                 model.dismissDashboardOffer(for: current)
             })
