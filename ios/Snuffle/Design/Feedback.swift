@@ -43,8 +43,9 @@ final class Feedback {
         }
     }
 
+    /// Wakes what a refresh plays right after the press: the release, a quiet card's beat and the digit ticks.
     func prepare() {
-        medium.prepare()
+        light.prepare()
         rigid.prepare()
     }
 }
