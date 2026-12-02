@@ -30,6 +30,8 @@
   .shot.ink { background: var(--ink); color: var(--paper); --cat: #5A5A52; }
   /* Japanese wraps between phrases, not inside words. */
   .strip:lang(ja) { word-break: auto-phrase; }
+  /* Korean wraps between words, as it is written. */
+  .strip:lang(ko) { word-break: keep-all; }
 
   /* Headline: its lines shrunk together until the longest one fits. */
   .head { position: absolute; left: 96px; right: 96px; top: 150px; }
@@ -229,7 +231,8 @@ function render(lang, only) {
   const copy = COPY[lang];
   const html = shots.map((shot, index) => (only && only !== index + 1 ? "" : shot(copy, lang))).join("");
   const attributes = `lang="${lang}" data-script="${copy.font ? "native" : "latin"}"${copy.lineHeight ? " data-tall" : ""}${copy.rtl ? ' dir="rtl"' : ""}`;
-  const style = `--native:'${copy.font || "Noto Sans SC"}'; --leading:${copy.lineHeight || 1.14}`;
+  // Latin words in a native script (Google, App Store) fall back to SF Pro, not the browser's serif.
+  const style = `--native:'${copy.font || "Noto Sans SC"}', "SF Pro", sans-serif; --leading:${copy.lineHeight || 1.14}`;
   return `<div class="strip" ${attributes} style="${style}">${html}</div>`;
 }
 
@@ -266,10 +269,17 @@ Promise.all(loaded).then(() => document.fonts.ready).then(() => {
     let size = 50;
     while (label.scrollWidth > label.parentElement.clientWidth - 16 && size > 30) { size -= 2; label.style.fontSize = size + "px"; }
   }
-  for (const way of document.querySelectorAll(".way")) {
-    const label = way.querySelector("span");
+  // A chip is capped at its tile's width; shrink its text until the text itself fits inside the padding.
+  const textOverflows = (label) => {
+    const style = getComputedStyle(label), scale = label.getBoundingClientRect().width / label.offsetWidth;
+    const room = (label.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) * scale;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    return range.getBoundingClientRect().width > room + 0.5;
+  };
+  for (const label of document.querySelectorAll(".way span")) {
     let size = 44;
-    while (label.scrollWidth > way.clientWidth - 84 && size > 28) { size -= 2; label.style.fontSize = size + "px"; }
+    while (textOverflows(label) && size > 26) { size -= 2; label.style.fontSize = size + "px"; }
   }
   for (const shot of document.querySelectorAll(".shot")) {
     const head = shot.querySelector(".head");
