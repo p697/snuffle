@@ -32,8 +32,6 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     public var metrics: MetricSettings
     /// The numbers on the project's card.
     public var card: CardLayout
-    /// Charts from the project's PostHog dashboards placed on its board, in order.
-    public var pins: [InsightTile]
     /// The PostHog dashboard charts the card's numbers are taken from (`Metric.chart`).
     public var cardCharts: [InsightTile]
     /// The PostHog dashboards its page offers as chips, in order; nil until they were first picked
@@ -59,7 +57,6 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         googlePlay: GooglePlayLink? = nil,
         metrics: MetricSettings = .standard,
         card: CardLayout? = nil,
-        pins: [InsightTile] = [],
         cardCharts: [InsightTile] = [],
         dashboardChecked: Bool = false,
         iconVersion: Int? = nil,
@@ -76,7 +73,6 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         self.metrics = metrics
         self.iconVersion = iconVersion
         self.storesLeftOut = storesLeftOut
-        self.pins = pins
         self.cardCharts = cardCharts
         self.dashboardChecked = dashboardChecked
         self.card = CardLayout(big: [])
@@ -95,7 +91,6 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         googlePlay = try container.decodeIfPresent(GooglePlayLink.self, forKey: .googlePlay)
         metrics = try container.decode(MetricSettings.self, forKey: .metrics)
         iconVersion = try container.decodeIfPresent(Int.self, forKey: .iconVersion)
-        pins = try container.decodeIfPresent([InsightTile].self, forKey: .pins) ?? []
         cardCharts = try container.decodeIfPresent([InsightTile].self, forKey: .cardCharts) ?? []
         boards = try container.decodeIfPresent([DashboardRef].self, forKey: .boards)
         dashboardChecked = try container.decodeIfPresent(Bool.self, forKey: .dashboardChecked) ?? false
@@ -172,7 +167,6 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         switch platform {
         case .posthog:
             posthog = nil
-            pins = []
             cardCharts = []
             boards = nil
         case .revenueCat:
@@ -184,7 +178,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// This project with the sources of another one it does not read yet: a second project started for the same
-    /// product, put together. PostHog brings how people are counted and its dashboard charts; RevenueCat counts
+    /// product, put together. PostHog brings how people are counted, its card's dashboard charts and its dashboards; RevenueCat counts
     /// revenue unless revenue was already counted. Name, colour and picture stay this project's, and its card follows
     /// the new sources unless the person changed it.
     public func merging(_ other: Project) -> Project {
@@ -194,7 +188,6 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
             let revenue = merged.metrics.revenue
             merged.metrics = other.metrics
             if revenue != .none { merged.metrics.revenue = revenue }
-            merged.pins = other.pins
             merged.cardCharts = other.cardCharts
             merged.boards = other.boards
             merged.dashboardChecked = other.dashboardChecked

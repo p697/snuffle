@@ -200,28 +200,6 @@ enum Analytics {
         ])
     }
 
-    enum DashboardImportEntry: String {
-        /// The step after choosing a PostHog project, adding a project or connecting PostHog to one.
-        case connect
-        /// The note on a project's page offering its dashboards.
-        case offer
-        /// The project page's menu.
-        case menu
-        /// "管理" above the charts already placed.
-        case charts
-    }
-
-    /// The dashboard step or sheet ends: imported (charts placed and/or counting followed) or skipped. Counts only,
-    /// never the dashboard or chart names.
-    static func dashboardImportResolved(_ entry: DashboardImportEntry, imported: Bool, charts: Int, followsCounting: Bool) {
-        capture("dashboard_import_resolved", [
-            "entry": entry.rawValue,
-            "outcome": imported ? "imported" : "skipped",
-            "charts": charts,
-            "follows_counting": followsCounting,
-        ])
-    }
-
     enum DashboardEntry: String {
         /// A chip on the project's page.
         case chip

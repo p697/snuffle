@@ -648,19 +648,16 @@ extension InsightResult {
 
     /// The columns a HogQL chart plots, with their labels and number formats.
     private func yAxes(_ tile: InsightTile, currency: String?) -> [(column: Int, label: String, format: ValueFormat)] {
-        if case .array(let axes)? = tile.chartSettings?["yAxis"] {
-            return axes.compactMap { axis in
-                guard let name = axis["column"]?.string, let column = columns.firstIndex(of: name) else { return nil }
-                return (column, axis["settings"]?["display"]?["label"]?.string ?? name, ValueFormat(column: axis["settings"], currency: currency))
-            }
+        guard case .array(let axes)? = tile.chartSettings?["yAxis"] else { return [] }
+        return axes.compactMap { axis in
+            guard let name = axis["column"]?.string, let column = columns.firstIndex(of: name) else { return nil }
+            return (column, axis["settings"]?["display"]?["label"]?.string ?? name, ValueFormat(column: axis["settings"], currency: currency))
         }
-        // A chart pinned before `chartSettings` was saved (see `InsightTile.yColumns`).
-        return tile.yColumns.compactMap { name in columns.firstIndex(of: name).map { ($0, name, ValueFormat.number) } }
     }
 
     private func hogQLChart(_ tile: InsightTile, numeric: [Int], axes: [(column: Int, label: String, format: ValueFormat)]) -> Shape? {
         let settings = tile.chartSettings
-        let x = (settings?["xAxis"]?["column"]?.string ?? tile.xColumn).flatMap(columns.firstIndex(of:)) ?? columns.indices.first { !numeric.contains($0) } ?? 0
+        let x = settings?["xAxis"]?["column"]?.string.flatMap(columns.firstIndex(of:)) ?? columns.indices.first { !numeric.contains($0) } ?? 0
         let split = settings?["seriesBreakdownColumn"]?.string.flatMap(columns.firstIndex(of:)).flatMap { $0 == x ? nil : $0 }
         let chosen = axes.filter { $0.column != x && $0.column != split }
         let plotted = chosen.isEmpty ? numeric.filter { $0 != x && $0 != split }.map { (column: $0, label: columns[$0], format: ValueFormat.number) } : chosen
