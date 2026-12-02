@@ -4,12 +4,17 @@ import Foundation
 /// Google Play, installs and Android vitals. A refresh reads the cheap parts at most hourly and the store pages at most
 /// every `pageInterval` (`LiveProvider.listings`); a part that fails keeps what was read before.
 public struct StoreListing: Codable, Sendable, Equatable {
-    /// Average stars; nil before the first rating, and on Google Play until enough people rated for Google to show it.
+    /// Average stars across every storefront, weighted by their counts; nil before the first rating. Always nil on
+    /// Google Play, which shows each country its own average and never one for the whole store.
     public var rating: Double?
+    /// Everyone who rated, in every storefront; on Google Play once Google shows a rating anywhere.
     public var ratingCount: Int?
-    /// How many ratings gave one to five stars, one star first; nil until a store page was read.
+    /// How many ratings gave one to five stars, one star first, added up across storefronts; nil until every
+    /// storefront's page was read, and on Google Play.
     public var stars: [Int]?
-    /// App Store ratings are kept per storefront: each one read (`AppStoreLink.countries`), most ratings first.
+    /// The rating per storefront. On the App Store, each one with ratings, most first. On Google Play, each country
+    /// whose page shows a rating (enough of its own people rated), in the order they were looked for: the phone's
+    /// country first, so the first one is the rating its owner sees in the store.
     public var regions: [RegionRating]
     public var version: String?
     /// When the current version came out (App Store) or the listing last changed (Google Play).
@@ -24,11 +29,13 @@ public struct StoreListing: Codable, Sendable, Equatable {
     /// When the cheap parts were last read, and the store pages.
     public var readAt: Date?
     public var pagesReadAt: Date?
+    /// When every storefront was last looked at for ratings (`sweepInterval`), not only the ones known to have some.
+    public var sweptAt: Date?
 
     public init(
         rating: Double? = nil, ratingCount: Int? = nil, stars: [Int]? = nil, regions: [RegionRating] = [],
         version: String? = nil, updated: Date? = nil, installs: String? = nil, release: AppRelease? = nil,
-        crashRate: Double? = nil, anrRate: Double? = nil, readAt: Date? = nil, pagesReadAt: Date? = nil
+        crashRate: Double? = nil, anrRate: Double? = nil, readAt: Date? = nil, pagesReadAt: Date? = nil, sweptAt: Date? = nil
     ) {
         self.rating = rating
         self.ratingCount = ratingCount
@@ -42,6 +49,7 @@ public struct StoreListing: Codable, Sendable, Equatable {
         self.anrRate = anrRate
         self.readAt = readAt
         self.pagesReadAt = pagesReadAt
+        self.sweptAt = sweptAt
     }
 
     /// The App Store's lookups and the review state are small: read at most hourly, like the other hourly numbers.
@@ -57,6 +65,43 @@ public struct StoreListing: Codable, Sendable, Equatable {
         pagesReadAt.map { now.timeIntervalSince($0) >= Self.pageInterval || $0 > now } ?? true
     }
 
+    /// Ratings start in new places slowly: the App Store's 180 storefronts (small lookups) are all looked at daily,
+    /// Google Play's candidate countries (large pages, `GooglePlayRegions`) every three days.
+    public static func sweepInterval(_ platform: Platform) -> TimeInterval {
+        platform == .googlePlay ? 3 * 86400 : 86400
+    }
+
+    public func needsSweep(_ platform: Platform, at now: Date) -> Bool {
+        sweptAt.map { now.timeIntervalSince($0) >= Self.sweepInterval(platform) || $0 > now } ?? true
+    }
+
+    /// The storefront's rating, if it has one.
+    public func region(_ country: String) -> RegionRating? {
+        regions.first { $0.country == country }
+    }
+
+    /// The App Store's lookups of `apps` (storefront: app) taken in: the storefronts with ratings, keeping the stars
+    /// read before while their count holds, the total, and the version as the storefront with most ratings sells it.
+    mutating func take(_ apps: [String: PublicApp], at now: Date) {
+        let kept = Dictionary(regions.map { ($0.country, $0) }, uniquingKeysWith: { a, _ in a })
+        regions = apps.filter { $0.value.ratingCount > 0 }
+            .map { country, app in
+                var region = RegionRating(country: country, rating: app.rating, count: app.ratingCount)
+                if let old = kept[country] { (region.stars, region.starsCount) = (old.stars, old.starsCount) }
+                return region
+            }
+            .sorted { ($0.count ?? 0) != ($1.count ?? 0) ? ($0.count ?? 0) > ($1.count ?? 0) : $0.country < $1.country }
+            .prefix(AppStoreLink.maxCountries)
+            .map { $0 }
+        rating = PublicAppStoreClient.average(regions.compactMap { apps[$0.country] })
+        ratingCount = regions.compactMap(\.count).reduce(0, +)
+        stars = Self.summed(regions.map(\.stars))
+        let current = regions.first.flatMap { apps[$0.country] } ?? apps["us"] ?? apps.sorted { $0.key < $1.key }.first?.value
+        version = current?.version ?? version
+        updated = current?.released ?? updated
+        readAt = now
+    }
+
     /// Ratings with each count of stars added up across storefronts; nil when any storefront's split is unknown.
     static func summed(_ splits: [[Int]?]) -> [Int]? {
         var total = [0, 0, 0, 0, 0]
@@ -68,23 +113,31 @@ public struct StoreListing: Codable, Sendable, Equatable {
     }
 }
 
-/// One App Store storefront's rating.
+/// One storefront's rating.
 public struct RegionRating: Codable, Sendable, Equatable, Identifiable {
     /// The storefront, an ISO alpha-2 code in lower case.
     public var country: String
     public var rating: Double?
-    public var count: Int
-    /// One star first, like `StoreListing.stars`.
+    /// How many rated there; nil on Google Play, whose pages only give the store's total.
+    public var count: Int?
+    /// One star first, like `StoreListing.stars`. On Google Play, the country's shares scaled to the store's total, as
+    /// its page gives them: only the proportions mean something.
     public var stars: [Int]?
+    /// The App Store's `count` when `stars` was read: the page is read again only once it changed.
+    public var starsCount: Int?
 
     public var id: String { country }
 
-    public init(country: String, rating: Double?, count: Int, stars: [Int]? = nil) {
+    public init(country: String, rating: Double?, count: Int?, stars: [Int]? = nil, starsCount: Int? = nil) {
         self.country = country
         self.rating = rating
         self.count = count
         self.stars = stars
+        self.starsCount = starsCount
     }
+
+    /// Whether the App Store page should be read for a newer split.
+    var needsStars: Bool { stars == nil || starsCount != count }
 }
 
 /// The newest App Store version and where it is in Apple's review.

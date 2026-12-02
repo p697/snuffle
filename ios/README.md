@@ -29,10 +29,15 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   written in Play Console or a deleted review shows up (`Review.toLookUp`); its crash and ANR rates are Play
   Console's 28-day user-perceived ones, read at most hourly.
   The 商店 tab (`Store/`) puts each project's App Store and Google Play side by side, never merged into one rating:
-  `StoreListing` holds what a store shows besides reviews (rating, how the stars split, storefronts, version, Play
-  installs and vitals, the App Store review state with a key). A refresh reads its lookups at most hourly and the
-  public store pages, which no API replaces, at most every six hours (`LiveProvider.listings`); a store a project
-  lacks is a slot to connect it, which a long press hides for a product not on that platform.
+  `StoreListing` holds what a store shows besides reviews (rating, how the stars split, the rating per region,
+  version, Play installs and vitals, the App Store review state with a key). Both stores rate per region and the
+  tab can show one region (`RegionsSheet`). The App Store is looked up in all of its ~180 storefronts once a day and in
+  the ones with ratings hourly, which also become `AppStoreLink.countries`; a storefront's product page (its star
+  split) is read again only once its count moved. Google Play's public page gives each country only its own
+  average, and only once enough of its people rated, plus the whole store's count: a few likely countries
+  (`GooglePlayRegions`) are read every three days and the ones with a rating every six hours. No Play API gives
+  ratings; Play Console's Cloud Storage reports would need a sensitive OAuth scope and the developer account id. A
+  store a project lacks is a slot to connect it, which a long press hides for a product not on that platform.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.

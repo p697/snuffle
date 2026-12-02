@@ -236,12 +236,14 @@ public struct AppStoreLink: Codable, Hashable, Sendable {
     public var appId: String
     public var appName: String
     public var bundleId: String
-    /// Storefronts (lowercase ISO 3166 alpha-2) the rating is read in, and without a key the reviews; at most
-    /// `maxCountries`. Empty while the app is not on the public App Store, or for links from before ratings.
+    /// Storefronts (lowercase ISO 3166 alpha-2) the app has ratings in, most first, at most `maxCountries`: the rating
+    /// is read in them and, without a key, the reviews in the first `PublicAppStoreClient.reviewCountries`. Found by
+    /// looking the app up in every storefront when it is linked and once a day after (`StoreListing.sweptAt`); the one
+    /// storefront that sells it while nobody rated it yet; empty while it is on none.
     public var countries: [String]
 
-    /// Each country costs a request per refresh.
-    public static let maxCountries = 5
+    /// Past the storefronts with the most ratings, the rest add too little to move the average to be read each hour.
+    public static let maxCountries = 50
 
     public init(accountId: UUID?, appId: String, appName: String, bundleId: String, countries: [String] = []) {
         self.accountId = accountId
