@@ -384,6 +384,43 @@ struct ModelTests {
         #expect(kept.map(\.storeId).contains("g699") && !kept.map(\.storeId).contains("g199"))
     }
 
+    @Test func storeDotOnlyTellsAboutReviewsNotSeenYet() throws {
+        let project = Project(name: "Atlas", tint: .ink, googlePlay: GooglePlayLink(accountId: UUID(), packageName: "com.example.atlas"))
+        let day = Date(timeIntervalSince1970: 1_000_000)
+        func review(_ id: String, replied: Bool = false) -> Review {
+            Review(storeId: id, platform: .googlePlay, projectId: project.id, rating: 3, body: id, createdAt: day,
+                   reply: replied ? ReviewReply(text: "Thanks", date: day, pending: false) : nil)
+        }
+        var cache = RefreshCache()
+        func land(_ reviews: [Review]) {
+            cache.land(RefreshResult(snapshot: ProjectSnapshot(projectId: project.id, fetchedAt: day, dayStart: day), reviews: [.googlePlay: reviews]), for: project)
+        }
+        #expect(!cache.hasUnseenReviews)
+        land([review("g1"), review("g2", replied: true)])
+        #expect(cache.hasUnseenReviews)
+
+        // Seen and left unanswered, it no longer lights the dot.
+        let took = cache.markReviewsSeen()
+        #expect(took)
+        #expect(!cache.hasUnseenReviews)
+        let tookAgain = cache.markReviewsSeen()
+        #expect(!tookAgain, "nothing new to take")
+
+        // A new answered review does not light it; a new unanswered one does.
+        land([review("g3", replied: true)])
+        #expect(!cache.hasUnseenReviews)
+        land([review("g4")])
+        #expect(cache.hasUnseenReviews)
+
+        // Kept across saves; caches from before have nothing seen.
+        cache.markReviewsSeen()
+        let decoded = try JSONDecoder().decode(RefreshCache.self, from: JSONEncoder().encode(cache))
+        #expect(decoded.seenReviews == Set(cache.reviews[project.id]!.map(\.id)))
+        #expect(!decoded.hasUnseenReviews)
+        let old = #"{"snapshots":[],"reviews":[],"refreshCountToday":0}"#
+        #expect(try JSONDecoder().decode(RefreshCache.self, from: Data(old.utf8)).seenReviews.isEmpty)
+    }
+
     @Test func refreshCountStartsOverEachDay() {
         var cache = RefreshCache()
         var calendar = Calendar(identifier: .gregorian)
