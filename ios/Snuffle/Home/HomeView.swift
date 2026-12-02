@@ -195,12 +195,10 @@ struct HomeView: View {
     }
 }
 
-/// 总览, which rolls over to this refresh's count while it runs, the number rolling on from the one before, and back
-/// when the refresh is done.
+/// 总览, which fades to this refresh's count while it runs and back when the refresh is done. Only the number rolls,
+/// on from the one before; the swap itself is a plain fade so it never reads as a roll of its own.
 private struct HomeTitle: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = 1
 
     static var rest: some View {
         Text("总览")
@@ -212,26 +210,33 @@ private struct HomeTitle: View {
     var body: some View {
         ZStack(alignment: .leading) {
             if model.isRefreshing {
-                RefreshCount(count: shown).transition(slide)
+                // Read when the count comes in, before this refresh is counted.
+                RisingCount(to: model.refreshCountToday + 1).transition(.opacity)
             } else {
-                Self.rest.transition(slide)
-            }
-        }
-        // A slot: the outgoing title leaves through the top as the incoming one comes up from below.
-        .clipped()
-        .onChange(of: model.isRefreshing) { _, refreshing in
-            guard refreshing else { return }
-            let next = model.refreshCountToday + 1
-            shown = max(1, next - 1)
-            guard shown != next else { return }
-            Task {
-                try? await Task.sleep(for: .milliseconds(450))
-                shown = next
+                Self.rest.transition(.opacity)
             }
         }
     }
+}
 
-    private var slide: AnyTransition { reduceMotion ? .opacity : .push(from: .bottom) }
+/// Comes in showing the count before this refresh, then rolls on to this one. Made anew for each refresh, so it
+/// starts from the right number instead of whatever the last refresh left.
+private struct RisingCount: View {
+    @State private var shown: Int
+    @State private var target: Int
+
+    init(to target: Int) {
+        _shown = State(initialValue: max(1, target - 1))
+        _target = State(initialValue: target)
+    }
+
+    var body: some View {
+        RefreshCount(count: shown).task {
+            guard shown != target else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            shown = target
+        }
+    }
 }
 
 /// "第 12 次" in the title's type, the number on odometer columns like the cards' numbers.
