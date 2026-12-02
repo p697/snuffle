@@ -260,7 +260,9 @@ async function* serverSentEvents(
   signal: AbortSignal,
 ): AsyncGenerator<any> {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
-  const cancel = () => reader.cancel(signal.reason).catch(() => {});
+  const cancel = () => {
+    reader.cancel(signal.reason).catch(() => {});
+  };
   signal.addEventListener("abort", cancel);
   let buffer = "";
   try {
