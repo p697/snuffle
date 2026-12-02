@@ -2,14 +2,16 @@ import SnuffleKit
 import SwiftUI
 
 /// 收入: the total over the chosen days (the last 30 by default, as a day often has no sale), how it splits across
-/// projects, the orders behind it and RevenueCat's subscription overview.
+/// projects, the orders behind it and RevenueCat's subscription overview (read hourly with the refresh). A refresh is
+/// revealed here row by row, the total adding up as each project lands.
 struct MoneyView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(RevenuePeriod.storageKey) private var period: RevenuePeriod = .month
+    @Environment(\.pageShown) private var shown
     @State private var orders: [Order] = []
-    @State private var overviews: [UUID: SubscriptionOverview] = [:]
     @State private var ordersError: String?
-    @State private var overviewError: String?
+    /// The refresh and days the orders shown were read for.
+    @State private var ordersRead: OrdersRead?
 
     private var revenueProjects: [Project] {
         model.projects.filter { $0.metrics.revenue != .none }
@@ -35,8 +37,13 @@ struct MoneyView: View {
             .clearsTabBar()
             .background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
-            .task(id: OrdersRead(refresh: model.lastRefresh, days: period.days)) { await loadOrders() }
-            .task(id: model.lastRefresh) { await loadOverviews() }
+            // Orders cost a query per project: read only while the tab is in front, once per refresh and range.
+            .task(id: shown ? OrdersRead(refresh: model.lastRefresh, days: period.days) : nil) {
+                let key = OrdersRead(refresh: model.lastRefresh, days: period.days)
+                guard shown, key != ordersRead else { return }
+                await loadOrders()
+                if !Task.isCancelled { ordersRead = key }
+            }
             .refreshable { await model.refreshAll() }
         }
     }
@@ -98,12 +105,14 @@ struct MoneyView: View {
             SectionLabel(String(localized: "按项目"))
             CardGroup {
                 ForEach(values, id: \.0.id) { project, revenue in
+                    let rise = model.marksFading ? nil : model.marks[project.id]?[period.revenue]
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             ProjectBadge(project: project, size: 22)
                             Text(project.name).font(.system(size: 15, weight: .semibold))
                             Spacer()
-                            Text(Format.money(revenue)).font(Typeface.number(22))
+                            DeltaChip(text: rise.map(period.revenue.delta), visible: rise != nil, size: 13).fixedSize()
+                            Odometer(text: Format.money(revenue), size: 22)
                         }
                         GeometryReader { proxy in
                             Capsule().fill(Palette.pill)
@@ -118,6 +127,7 @@ struct MoneyView: View {
                             .foregroundStyle(Palette.ink2)
                     }
                     .padding(.vertical, 10)
+                    .refreshLift(model.stage(project.id), cornerRadius: 16, bleed: 10)
                     if project.id != values.last?.0.id { Divider().overlay(Palette.line) }
                 }
             }
@@ -137,7 +147,7 @@ struct MoneyView: View {
 
     @ViewBuilder
     private var ordersSection: some View {
-        let error = ordersError ?? overviewError
+        let error = ordersError
         if !orders.isEmpty || error != nil {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(period.ordersTitle)
@@ -162,11 +172,15 @@ struct MoneyView: View {
 
     @ViewBuilder
     private var overviewSection: some View {
-        let entries = model.projects.compactMap { project in overviews[project.id].map { (project, $0) } }
+        let entries = model.refreshable.compactMap { project in
+            model.snapshot(project.id).flatMap { snapshot in
+                project.revenueCat != nil && MetricsInUse.subscriptions.contains { snapshot[$0] != nil } ? (project, snapshot) : nil
+            }
+        }
         if !entries.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(String(localized: "订阅概况 · RevenueCat"))
-                ForEach(entries, id: \.0.id) { project, overview in
+                ForEach(entries, id: \.0.id) { project, snapshot in
                     CardGroup {
                         HStack {
                             ProjectBadge(project: project, size: 22)
@@ -174,10 +188,10 @@ struct MoneyView: View {
                         }
                         .padding(.vertical, 10)
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
-                            Stat(label: String(localized: "月经常性收入"), value: overview.mrr.map(Format.money) ?? "–")
-                            Stat(label: String(localized: "在订人数"), value: overview.activeSubscriptions.map(Format.number) ?? "–")
-                            Stat(label: String(localized: "试用中"), value: overview.activeTrials.map(Format.number) ?? "–")
-                            Stat(label: String(localized: "近 28 天收入"), value: overview.revenueLast28Days.map(Format.money) ?? "–")
+                            Stat(label: String(localized: "月经常性收入"), value: snapshot[.mrr].map(Format.money) ?? "–")
+                            Stat(label: String(localized: "在订人数"), value: snapshot[.activeSubscriptions].map { Format.number(Int($0)) } ?? "–")
+                            Stat(label: String(localized: "试用中"), value: snapshot[.activeTrials].map { Format.number(Int($0)) } ?? "–")
+                            Stat(label: String(localized: "近 28 天收入"), value: snapshot[.revenueLast28Days].map(Format.money) ?? "–")
                         }
                         .padding(.bottom, 12)
                     }
@@ -193,23 +207,13 @@ struct MoneyView: View {
             do {
                 collected += try await model.provider.orders(for: project, days: period.days)
             } catch {
+                // Left for another tab or range: nothing went wrong.
+                if Task.isCancelled { return }
                 ordersError = describe(error)
             }
         }
+        guard !Task.isCancelled else { return }
         orders = collected.sorted { $0.date > $1.date }
-    }
-
-    private func loadOverviews() async {
-        overviewError = nil
-        var collected: [UUID: SubscriptionOverview] = [:]
-        for project in model.refreshable where project.metrics.revenue != .none {
-            do {
-                if let overview = try await model.provider.overview(for: project) { collected[project.id] = overview }
-            } catch {
-                overviewError = describe(error)
-            }
-        }
-        overviews = collected
     }
 }
 

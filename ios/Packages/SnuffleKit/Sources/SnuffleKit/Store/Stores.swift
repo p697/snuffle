@@ -115,9 +115,11 @@ public struct AppSettings: Codable, Sendable, Equatable {
 public enum MetricsInUse {
     /// The board's four people numbers, read with the card so opening a project needs no wait.
     public static let board: [Metric] = [.totalUsers, .activeToday, .activeWeek, .newWeek]
+    /// RevenueCat's subscription overview on the 收入 tab: one hourly request with the other hourly numbers.
+    public static let subscriptions: [Metric] = [.mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days]
 
     public static func forProject(_ project: Project, widgets: Set<Metric>) -> Set<Metric> {
-        Set(project.card.metrics + board + widgets).filter { $0.isAvailable(in: project) }
+        Set(project.card.metrics + board + subscriptions + widgets).filter { $0.isAvailable(in: project) }
     }
 }
 

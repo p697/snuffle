@@ -29,6 +29,8 @@ public struct ProjectSnapshot: Hashable, Sendable {
     public var countedAs: MetricSettings?
     /// Everyone counted up to the start of a day, so the total adds the days since instead of rescanning all history.
     public var userTally: UserTally?
+    /// When App Store reviews were last read without a key (Apple's public feed), which happens once an hour.
+    public var publicReviewsReadAt: Date?
 
     public init(
         projectId: UUID,
@@ -44,7 +46,8 @@ public struct ProjectSnapshot: Hashable, Sendable {
         failures: [SourceFailure] = [],
         readAt: [Platform: Date] = [:],
         countedAs: MetricSettings? = nil,
-        userTally: UserTally? = nil
+        userTally: UserTally? = nil,
+        publicReviewsReadAt: Date? = nil
     ) {
         self.projectId = projectId
         self.fetchedAt = fetchedAt
@@ -60,6 +63,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
         self.readAt = readAt
         self.countedAs = countedAs
         self.userTally = userTally
+        self.publicReviewsReadAt = publicReviewsReadAt
     }
 
     public subscript(metric: Metric) -> Double? {
@@ -100,6 +104,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
             merged.hourlyRead = previous.hourlyRead
         }
         if userTally == nil && sameCounting { merged.userTally = previous.userTally }
+        if publicReviewsReadAt == nil { merged.publicReviewsReadAt = previous.publicReviewsReadAt }
         if sameDayFailure && sameCounting {
             merged.previous = self.previous.merging(previous.previous) { mine, _ in mine }
             if dailyActive.isEmpty { merged.dailyActive = previous.dailyActive }
@@ -116,11 +121,18 @@ public struct ProjectSnapshot: Hashable, Sendable {
         guard let read = hourlyReadAt, now.timeIntervalSince(read) < Metric.hourlyInterval else { return true }
         return !hourly.isSubset(of: hourlyRead)
     }
+
+    /// Whether a refresh at `now` should read the App Store's reviews without a key again: once an hour, as they
+    /// cost a request per storefront and Apple's feed often answers nothing.
+    public func needsPublicReviewsRead(at now: Date) -> Bool {
+        guard let read = publicReviewsReadAt else { return true }
+        return now.timeIntervalSince(read) >= Metric.hourlyInterval
+    }
 }
 
 extension ProjectSnapshot: Codable {
     enum CodingKeys: String, CodingKey {
-        case projectId, fetchedAt, dayStart, values, previous, dailyActive, platforms, revenueSource, hourlyReadAt, hourlyRead, failures, readAt, countedAs, userTally
+        case projectId, fetchedAt, dayStart, values, previous, dailyActive, platforms, revenueSource, hourlyReadAt, hourlyRead, failures, readAt, countedAs, userTally, publicReviewsReadAt
     }
 
     /// Values are stored by metric id. A cache from before metrics had ids reads as empty: the next refresh fills it.
@@ -142,6 +154,7 @@ extension ProjectSnapshot: Codable {
         readAt = Dictionary((try container.decodeIfPresent([String: Date].self, forKey: .readAt) ?? [:]).compactMap { key, date in Platform(rawValue: key).map { ($0, date) } }, uniquingKeysWith: max)
         countedAs = try container.decodeIfPresent(MetricSettings.self, forKey: .countedAs)
         userTally = (try? container.decodeIfPresent(UserTally.self, forKey: .userTally)) ?? nil
+        publicReviewsReadAt = try container.decodeIfPresent(Date.self, forKey: .publicReviewsReadAt)
     }
 
     private static func decodeMetrics(_ stored: [String: Double]?) -> [Metric: Double] {
@@ -164,6 +177,7 @@ extension ProjectSnapshot: Codable {
         try container.encode(Dictionary(uniqueKeysWithValues: readAt.map { ($0.key.rawValue, $0.value) }), forKey: .readAt)
         try container.encodeIfPresent(countedAs, forKey: .countedAs)
         try container.encodeIfPresent(userTally, forKey: .userTally)
+        try container.encodeIfPresent(publicReviewsReadAt, forKey: .publicReviewsReadAt)
     }
 }
 

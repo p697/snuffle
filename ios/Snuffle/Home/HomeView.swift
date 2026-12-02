@@ -37,6 +37,7 @@ struct HomeView: View {
             .scrollIndicators(.hidden)
             .clearsTabBar()
             .background(Palette.paper)
+            .refreshable { await model.refreshAll() }
             .navigationDestination(for: UUID.self) { id in
                 if let project = model.projects.first(where: { $0.id == id }) {
                     ProjectDetailView(project: project)

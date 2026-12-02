@@ -103,6 +103,8 @@ struct RootView: View {
 
     private func page(_ value: Tab, @ViewBuilder content: () -> some View) -> some View {
         content()
+            .environment(\.pageTab, value)
+            .environment(\.pageShown, tab == value)
             .opacity(tab == value ? 1 : 0)
             .allowsHitTesting(tab == value)
             .accessibilityHidden(tab != value)
@@ -131,11 +133,15 @@ private struct TabBar: View {
                 .ignoresSafeArea(edges: .bottom)
         }
         .overlay(alignment: .top) {
-            RefreshButton()
+            RefreshButton(tab: tab)
                 .offset(y: -34)
         }
         // Room above the bar for the cat's head when it peeks out, so it never covers a card.
         .padding(.top, 26)
+        // A crisp tap when the tab changes (not when the open one is tapped again), like the counters' digit ticks.
+        .sensoryFeedback(trigger: tab) { _, _ in
+            model.settings.haptics ? .impact(flexibility: .rigid, intensity: 0.7) : nil
+        }
     }
 
     /// Outlined and grey at rest; the selected tab fills its symbol and sits in an ink capsule, the same ink as the
@@ -216,6 +222,9 @@ enum PaywallReason: String, Identifiable {
 extension EnvironmentValues {
     /// Height of the floating tab bar, including the room above it for the cat. Zero outside the tabs.
     @Entry var tabBarClearance: CGFloat = 0
+    /// The tab a page is on, and whether that tab is in front (hidden tabs stay alive).
+    @Entry var pageTab: Tab?
+    @Entry var pageShown = true
 }
 
 extension View {

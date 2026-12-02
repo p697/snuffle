@@ -267,6 +267,7 @@ struct StoreOverview: View {
                     }
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
+                    .refreshLift(model.stage(project.id), cornerRadius: 14, bleed: 8)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("storeRow-\(project.name)")

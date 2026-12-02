@@ -59,6 +59,8 @@ final class AppModel {
     private(set) var refreshMark: SnapshotChange?
     /// New store ratings this refresh found, per project and store; shown as "+N" on the 商店 tab with the marks.
     private(set) var ratingMarks: [UUID: [Platform: Int]] = [:]
+    /// Reviews this refresh read for the first time (`Review.id`), marked on the 商店 tab with the marks.
+    private(set) var newReviews: Set<String> = []
     /// The note above the tab bar when a source failed (`SourceProblem`), or a retry under way or done.
     private(set) var notice: RefreshNotice?
     private(set) var cat = CatState()
@@ -70,6 +72,12 @@ final class AppModel {
     /// Counts the marks shown and cleared, so store ratings read after a refresh's marks are gone get none.
     @ObservationIgnored private var markRound = 0
     @ObservationIgnored private var listingsRead: Task<Void, Never>?
+    /// The refresh `refreshAll` started; later calls join it.
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    /// Pulls waiting for one project to land (`refreshAll(until:)`).
+    @ObservationIgnored private var landingWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
+    /// The project page open on each tab (总览 and 项目 both push them): a refresh started there reads it first.
+    @ObservationIgnored var openProjects: [Tab: UUID] = [:]
 
     // MARK: Connecting
 
@@ -189,11 +197,27 @@ final class AppModel {
         cat.ducking = false
     }
 
-    /// Refreshes every included project, revealing them one after another.
-    func refreshAll(trigger: Analytics.RefreshTrigger = .manual) async {
-        // Without Pro only two projects are read, so which ones waits for StoreKit's word.
-        await pro.checked()
-        await refresh(refreshable, trigger: trigger)
+    /// Refreshes every included project, revealing them one after another with `first` first, on whichever page is
+    /// open. A refresh already running is joined, not started again. Returns once `until` has landed, so pulling on
+    /// a project's page lets go when that page is done, or else when every project has.
+    func refreshAll(first: UUID? = nil, until: UUID? = nil, trigger: Analytics.RefreshTrigger = .manual) async {
+        if refreshTask == nil {
+            refreshTask = Task {
+                // Without Pro only two projects are read, so which ones waits for StoreKit's word.
+                await pro.checked()
+                let list = refreshable
+                await refresh(list.filter { $0.id == first } + list.filter { $0.id != first }, trigger: trigger)
+                refreshTask = nil
+                // Projects this refresh did not read (left out, or locked) have nothing more to wait for.
+                landingWaiters.values.joined().forEach { $0.resume() }
+                landingWaiters = [:]
+            }
+        }
+        if let until, refreshTask != nil {
+            await withCheckedContinuation { landingWaiters[until, default: []].append($0) }
+        } else {
+            await refreshTask?.value
+        }
     }
 
     func refresh(_ projects: [Project], trigger: Analytics.RefreshTrigger) async {
@@ -235,7 +259,10 @@ final class AppModel {
             adoptTimeZone(result.posthogTimeZone, for: project.id)
             adoptSurfaces(result.excludedSurfaces, for: project.id)
             let previous = cache.snapshots[project.id]
+            let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = cache.land(result, for: project)
+            // A project read for the first time has nothing new: all of it is.
+            if previous != nil { newReviews.formUnion((cache.reviews[project.id] ?? []).map(\.id).filter { !known.contains($0) }) }
             let layout = self.layout(project)
             // A sale is always celebrated and shown on the 收入 tab, wherever revenue is placed (or not).
             let read = layout.metrics + MetricsInUse.board + Metric.sales
@@ -271,6 +298,7 @@ final class AppModel {
             }
             refreshProgress = Double(index + 1) / Double(fetches.count)
             stages[project.id] = .rest
+            landingWaiters.removeValue(forKey: project.id)?.forEach { $0.resume() }
         }
         // The last card's rise is seen before the cat's own reaction takes over.
         try? await Task.sleep(for: .milliseconds(300))
@@ -382,6 +410,7 @@ final class AppModel {
         unchanged = []
         refreshMark = nil
         ratingMarks = [:]
+        newReviews = []
         marksFading = false
     }
 
@@ -398,6 +427,7 @@ final class AppModel {
             unchanged = []
             refreshMark = nil
             ratingMarks = [:]
+            newReviews = []
             marksFading = false
         }
     }
