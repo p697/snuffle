@@ -59,6 +59,25 @@ struct AskAnswerTests {
         #expect(withLinks.verified(outputs: [:], context: "{}").cards.map(\.source) == ["web"])
     }
 
+    @Test func aCardWithoutItsCallIsFoundInTheCallHoldingItsNumbers() {
+        let outputs = [
+            "call_a": #"{"total":{"current":58,"previous":94}}"#,
+            "call_b": #"{"rows":[["android",12,41],["ios",46,53],["web",58,60]]}"#
+        ]
+        let answer = AskAnswer(
+            answer: "Android 12[1]，Web 58[2]，没有的 7[3]。",
+            cards: [
+                AskCard(label: "Android", value: 12, previous: 41, source: "posthog"),
+                AskCard(label: "Web", value: 58, previous: 60, source: "posthog", callId: "call_x"),
+                AskCard(label: "没有的", value: 7, source: "posthog")
+            ],
+            links: []
+        )
+        let verified = answer.verified(outputs: outputs, context: "{}")
+        #expect(verified.cards.map(\.callId) == ["call_b", "call_b"], "58 is in both calls; only call_b also holds 60")
+        #expect(verified.answer == "Android 12[1]，Web 58[2]，没有的 7。")
+    }
+
     @Test func anAnswerMissingPartsStillDecodes() throws {
         let answer = try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"好","cards":[{"label":"x"}]}"#.utf8))
         #expect(answer.answer == "好")

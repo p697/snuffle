@@ -24,20 +24,28 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         links = (try? container.decodeIfPresent([AskLink].self, forKey: .links)) ?? []
     }
 
-    /// The answer with only the cards whose numbers are where they say they came from: `outputs` by tool call id,
-    /// and the context sent with the question. Markers of dropped cards go, the rest are renumbered.
+    /// The answer with only the cards whose numbers are where they came from: `outputs` by tool call id, and the context
+    /// sent with the question. Markers of dropped cards go, the rest are renumbered.
     public func verified(outputs: [String: String], context: String) -> AskAnswer {
         var kept: [AskCard] = []
         var renumber: [Int: Int] = [:]
-        for (index, card) in cards.enumerated() {
-            let text: String? = switch card.source {
-            case "context": context
-            case "web": nil
-            default: card.callId.flatMap { outputs[$0] }
+        for (index, var card) in cards.enumerated() {
+            let percent = card.format == "percent"
+            func holds(_ value: Double?, _ text: String) -> Bool {
+                value.map { AskNumbers.mentions($0, in: text, percent: percent) } ?? true
             }
+            switch card.source {
             // A web card comes from a page, which the app cannot check: kept only with a link to read it on.
-            let found = card.source == "web" ? !links.isEmpty : text.map { AskNumbers.mentions(card.value, in: $0, percent: card.format == "percent") } ?? false
-            guard found else { continue }
+            case "web": guard !links.isEmpty else { continue }
+            case "context": guard holds(card.value, context) else { continue }
+            default:
+                // The call the card names, else one of the question's calls holding its number (and the one it is set
+                // against): the model often leaves the id out. The card then shows that call's step as its source.
+                if let id = card.callId, let text = outputs[id], holds(card.value, text) { break }
+                let calls = outputs.keys.sorted().filter { holds(card.value, outputs[$0]!) }
+                guard let id = calls.first(where: { holds(card.previous, outputs[$0]!) }) ?? calls.first else { continue }
+                card.callId = id
+            }
             kept.append(card)
             renumber[index + 1] = kept.count
         }

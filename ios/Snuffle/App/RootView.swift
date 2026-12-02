@@ -15,6 +15,8 @@ struct RootView: View {
     @State private var tab = Self.launchTab
     @State private var sheets = RootSheets(paywall: Self.launchPaywall)
     @State private var barHeight: CGFloat = 0
+    /// The keyboard is up (`tabs`).
+    @State private var typing = false
     /// A connect flow opened by a key file from Files or AirDrop.
     @State private var keyFlow = false
 
@@ -101,20 +103,21 @@ struct RootView: View {
                 page(.ask) { AskView() }
             }
             .environment(\.tabBarClearance, barHeight)
-            // A conversation has the whole screen: its own way back and its own input where the bar was.
-            if !chatOpen {
+            // A conversation has the whole screen: its own way back and its own input where the bar was. The bar
+            // stays down while the keyboard is up, so the field being typed in sits right above the keys.
+            if !chatOpen, !typing {
                 TabBar(tab: $tab)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
-                    .ignoresSafeArea(.keyboard)
                     .transition(.move(edge: .bottom))
                 // Clear of the cat's ears at rest; it only comes out further while a refresh runs.
                 RefreshNoticeBar()
                     .padding(.horizontal, 12)
                     .padding(.bottom, barHeight + 16)
-                    .ignoresSafeArea(.keyboard)
             }
         }
         .animation(.snappy(duration: 0.25), value: chatOpen)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
     }
 
     private var chatOpen: Bool { tab == .ask && ask.openId != nil }

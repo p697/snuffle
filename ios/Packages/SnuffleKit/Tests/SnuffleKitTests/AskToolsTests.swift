@@ -431,6 +431,15 @@ struct AskToolsTests {
         let week = try Self.object(await Self.demo("metric_window", #"{"metric":"active_users"}"#, project: lumen).output)
         let total = try #require(week["total"] as? [String: Any])
         #expect(total["current"] as? Double == snapshot.values[.activeWeek] && total["previous"] as? Double == snapshot.previous[.activeWeek])
+        // Split by platform or country, the window still adds up to the card; one platform is its share of it.
+        for (json, metric) in [(#"{"metric":"active_users","breakdown":"platform"}"#, Metric.activeWeek), (#"{"metric":"new_users","window":"today","breakdown":"country"}"#, .newUsers)] {
+            let split = try Self.object(await Self.demo("metric_window", json, project: lumen).output)
+            let splitTotal = try #require(split["total"] as? [String: Any])
+            #expect(splitTotal["current"] as? Double == snapshot.values[metric] && splitTotal["previous"] as? Double == snapshot.previous[metric], "\(json)")
+        }
+        let ios = try Self.object(await Self.demo("metric_window", #"{"metric":"active_users","platform":"ios"}"#, project: lumen).output)
+        let iosNow = try #require((ios["total"] as? [String: Any])?["current"] as? Double)
+        #expect(iosNow > 0 && iosNow < snapshot.values[.activeWeek]!)
 
         // A day's platforms add up to its total, and the daily rows end today, partial.
         let daily = try Self.object(await Self.demo("metric_daily", #"{"metric":"new_users","breakdown":"platform"}"#, project: lumen).output)

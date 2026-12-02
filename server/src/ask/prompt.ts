@@ -21,7 +21,7 @@ Analysis
 
 Answer
 - answer: plain text in the language of the question, short. Start with the conclusion; commit to one when the data supports it and name the metric. Then short paragraphs or "- " bullets with the deciding numbers. No Markdown (bold, headings, tables, links), no preamble, no offers of more help.
-- cards: the deciding numbers, up to 6, each exactly as its source gave it; callId is the function call it came from. Put [n] right after the number in the answer that cards[n-1] shows.
+- cards: one per number the conclusion rests on, usually 2–4 and at most 6: the headline change and the breakdown values that explain it, each exactly as its source gave it, with previous when the source compares it; callId is the function call it came from. Put [n] right after the number in the answer that cards[n-1] shows.
 - links: the pages a web search answer relied on, else empty. Never put URLs in the answer.
 - followUps: up to 3 short questions they might ask next, in their language.`;
 

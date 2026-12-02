@@ -149,7 +149,7 @@ struct AskDemo: Sendable {
         let board = board(project, reaching: pair.previous.first, zone: zone)
         /// A span's count and its values: days added up, or people over several days counted once (fewer than the
         /// days' sum). Yesterday, set against today so far, only up to the same time.
-        func count(_ span: AskSpan, upTo share: Double = 1) -> (total: Double, values: [String: Double]) {
+        func count(_ span: AskSpan, upTo share: Double = 1, platform: String? = platform) -> (total: Double, values: [String: Double]) {
             var total: [Double] = [], values: [String: [Double]] = [:]
             for day in span.dayList(in: zone) {
                 let parts = parts(measure, day: board[day], project: project, platform: platform).mapValues { $0 * share }
@@ -161,14 +161,23 @@ struct AskDemo: Sendable {
             }
             return (combine(total), values.mapValues(combine))
         }
+        let sameTime = pair.sameTime ? fraction(clock) : 1
         let current = count(pair.current)
-        let previous = count(pair.previous, upTo: pair.sameTime ? fraction(clock) : 1)
-        var read = AskOutput.Window(current: current.total, previous: previous.total)
-        if breakdown == .none, platform == nil, let card = card(measure, window: window, project: project) {
-            (read.current, read.previous) = card
+        let previous = count(pair.previous, upTo: sameTime)
+        // A window the card shows takes the card's own numbers, and a platform or the parts of a breakdown their share
+        // of them, so every answer adds up to what the card says.
+        var scale = (current: 1.0, previous: 1.0)
+        if let card = card(measure, window: window, project: project) {
+            let whole = platform == nil ? (current.total, previous.total) : (count(pair.current, platform: nil).total, count(pair.previous, upTo: sameTime, platform: nil).total)
+            scale = (card.0 / max(1, whole.0), card.1 / max(1, whole.1))
         }
+        // People stay whole; money and other numbers no card shows keep their own.
+        func scaled(_ value: Double, _ by: Double) -> Double { by == 1 ? value : (value * by).rounded() }
+        var read = AskOutput.Window(current: scaled(current.total, scale.current), previous: scaled(previous.total, scale.previous))
         let ranked = current.values.keys.sorted { (current.values[$0]!, $1) > (current.values[$1]!, $0) }
-        read.rows = ranked.prefix(AskQueries.windowTop).map { ($0, current.values[$0]!, previous.values[$0] ?? 0) }
+        read.rows = ranked.prefix(AskQueries.windowTop).map {
+            ($0, scaled(current.values[$0]!, scale.current), scaled(previous.values[$0] ?? 0, scale.previous))
+        }
         read.more = ranked.count > AskQueries.windowTop
         let scan = AskQueries.scan(measure, settings: project.metrics)
         let query = scan.map { AskQueries.window($0, settings: project.metrics, pair: pair, breakdown: breakdown, platform: platform) }
