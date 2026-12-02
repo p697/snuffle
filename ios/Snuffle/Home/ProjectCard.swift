@@ -24,6 +24,9 @@ struct ProjectCard: View {
     /// The editor's layout is already the project's visible one; its slots must stay as they are while dragging.
     private var layout: CardLayout { editing?.shown ?? project.card.visible(in: project) }
     private var mark: SnapshotChange? { editing == nil && !model.marksFading ? model.marks[project.id] : nil }
+    /// The latest refresh read nothing new here (`AppModel.unchanged`); held through the marks' fade so they keep their
+    /// grey while leaving.
+    private var unchanged: Bool { editing == nil && !isPreview && model.unchanged.contains(project.id) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -93,14 +96,6 @@ struct ProjectCard: View {
             Text("正在刷新…")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Palette.ink)
-        } else if !isPreview, model.unchanged.contains(project.id) {
-            // Answers a refresh where nothing rolled; leaves with the marks.
-            Label("没变化", systemImage: "equal.circle")
-                .labelStyle(.titleAndIcon)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Palette.ink2)
-                .opacity(model.marksFading ? 0 : 1)
-                .transition(.opacity.combined(with: .offset(y: 4)))
         } else if let online = snapshot?.online {
             HStack(spacing: 6) {
                 Circle().fill(online > 0 ? Palette.up : Palette.faint).frame(width: 7, height: 7)
@@ -143,17 +138,21 @@ struct ProjectCard: View {
     private func hero(_ metric: Metric, base: CGFloat) -> some View {
         let text = metric.text(snapshot?[metric])
         let rise = mark?[metric]
+        // Nothing new on the card: the same marks as a rise where the eye already is, in grey and ink, "+0".
+        let zero = unchanged && !model.marksFading
         let stale = staleMark(metric)
         return VStack(alignment: .leading, spacing: 4) {
             caption(metric)
                 .font(.system(size: 12))
                 .frame(height: 16, alignment: .leading)
             HStack(alignment: .center, spacing: 8) {
-                Odometer(text: text, size: NumberSize.fit(text, base: base), color: numberColor(rise: rise != nil, stale: stale != nil))
+                Odometer(text: text, size: NumberSize.fit(text, base: base), color: numberColor(rise: rise != nil, stale: stale != nil), nudge: zero)
                     .padding(.horizontal, 2)
-                    .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: model.marksFading, height: base * 0.36) }
+                    .background(alignment: .bottomLeading) {
+                        Highlighter(on: rise != nil || zero, fading: model.marksFading, height: base * 0.36, flat: unchanged)
+                    }
                     .layoutPriority(1)
-                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 14)
+                DeltaChip(text: rise.map(metric.delta) ?? (zero ? metric.delta(0) : nil), visible: rise != nil || zero, size: 14, flat: unchanged)
             }
             .frame(height: base, alignment: .leading)
         }
@@ -572,16 +571,20 @@ struct Highlighter: View {
     var on: Bool
     var fading: Bool
     var height: CGFloat = 20
+    /// Grey, for a number that read the same; it keeps the colour it was drawn in while it leaves.
+    var flat = false
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
+    @State private var drawnFlat = false
 
     var body: some View {
         Rectangle()
-            .fill(colorScheme == .dark ? .clear : accent)
+            .fill((on ? flat : drawnFlat) ? Palette.line : colorScheme == .dark ? .clear : accent)
             .frame(height: height)
             .scaleEffect(x: on ? 1 : 0, anchor: fading ? .trailing : .leading)
             .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: on ? 0.28 : 0.4), value: on)
             .padding(.bottom, height * 0.15)
+            .onChange(of: on, initial: true) { _, now in if now { drawnFlat = flat } }
     }
 }
 
@@ -622,21 +625,28 @@ struct DeltaChip: View {
     var text: String?
     var visible: Bool
     var size: CGFloat
+    /// Ink instead of the accent: "+0", nothing new. It keeps the colour it was shown in while it leaves.
+    var flat = false
     @Environment(\.accent) private var accent
     @State private var lastText = ""
+    @State private var shownFlat = false
 
     var body: some View {
+        let shown = visible && text != nil
+        let ink = shown ? flat : shownFlat
         Text(text ?? lastText)
             .font(.system(size: size, weight: .bold))
-            .foregroundStyle(Palette.onAccent)
+            .foregroundStyle(ink ? Palette.paper : Palette.onAccent)
             .padding(.horizontal, size * 0.55)
             .padding(.vertical, 2)
-            .background(accent, in: Capsule())
-            .scaleEffect(visible && text != nil ? 1 : 0.6)
-            .opacity(visible && text != nil ? 1 : 0)
+            .background(ink ? Palette.ink : accent, in: Capsule())
+            .scaleEffect(shown ? 1 : 0.6)
+            .opacity(shown ? 1 : 0)
             .animation(visible ? .spring(response: 0.22, dampingFraction: 0.5) : .easeIn(duration: 0.4), value: visible)
             .onChange(of: text) { _, new in if let new { lastText = new } }
-            .accessibilityHidden(!(visible && text != nil))
+            .onChange(of: shown, initial: true) { _, now in if now { shownFlat = flat } }
+            .accessibilityLabel(ink ? Text("没变化") : Text(verbatim: text ?? lastText))
+            .accessibilityHidden(!shown)
     }
 }
 

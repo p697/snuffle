@@ -8,6 +8,8 @@ struct Odometer: View {
     var text: String
     var size: CGFloat
     var color: Color = Palette.ink
+    /// Turned on when a refresh read the same number: the last digit starts to roll on and drops back.
+    var nudge = false
 
     var body: some View {
         let characters = Array(text)
@@ -16,7 +18,7 @@ struct Odometer: View {
             ForEach(Array(characters.enumerated()), id: \.offset) { index, character in
                 if let digit = character.wholeNumberValue {
                     let column = characters[..<index].filter(\.isNumber).count
-                    DigitColumn(digit: digit, fromRight: digitCount - 1 - column, size: size)
+                    DigitColumn(digit: digit, fromRight: digitCount - 1 - column, size: size, nudge: nudge && column == digitCount - 1)
                 } else {
                     // Separators keep their width; otherwise a busy layout squeezes the comma out. They share the
                     // digits' row height, so "2,882" sits exactly where "9" does.
@@ -47,9 +49,11 @@ private struct DigitColumn: View {
     /// Position from the right: higher columns roll a little slower, as on a real counter.
     var fromRight: Int
     var size: CGFloat
+    var nudge = false
 
     /// Rows from the top of the strip; the strip holds 0–9 twice, so a roll past 9 keeps going up.
     @State private var position: Double = 0
+    @State private var nudges = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -59,12 +63,22 @@ private struct DigitColumn: View {
             }
         }
         .offset(y: -position * size)
+        // A third of the next digit shows, then the column settles back where it was.
+        .keyframeAnimator(initialValue: 0.0, trigger: nudges) { content, lift in
+            content.offset(y: -lift * size)
+        } keyframes: { _ in
+            KeyframeTrack {
+                CubicKeyframe(0.32, duration: 0.16)
+                SpringKeyframe(0, duration: 0.4, spring: .bouncy(duration: 0.4, extraBounce: 0.15))
+            }
+        }
         .frame(height: size, alignment: .top)
         .clipped()
         .fixedSize(horizontal: true, vertical: false)
         .frame(height: size)
         .onAppear { position = Double(digit) }
         .onChange(of: digit) { old, new in roll(from: old, to: new) }
+        .onChange(of: nudge) { _, on in if on, !reduceMotion { nudges += 1 } }
     }
 
     /// Rolls forward to a new digit, wrapping past 9 when the new digit is smaller, then settles on the same digit in
