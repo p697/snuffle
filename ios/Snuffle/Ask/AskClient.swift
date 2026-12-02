@@ -233,7 +233,11 @@ final class AskClient {
         return data
     }
 
-    static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0" }
+    /// The build number as the server compares it: a preview build's "273.40" (`scripts/ios-build.sh`) is main's 273.
+    static var build: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+        return version.split(separator: ".").first.map(String.init) ?? "0"
+    }
 
     static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()

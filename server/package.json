@@ -9,7 +9,8 @@
     "typecheck": "wrangler types --strict-vars=false --check && tsc --noEmit",
     "test": "node ../site/build.mjs && vitest run",
     "check": "node ../site/build.mjs && wrangler deploy --dry-run --outdir .wrangler/bundle",
-    "deploy": "node ../site/build.mjs && wrangler d1 migrations apply snuffle --remote && wrangler deploy"
+    "deploy": "node ../site/build.mjs && wrangler d1 migrations apply snuffle --remote && wrangler deploy",
+    "deploy:preview": "node ../site/build.mjs && wrangler d1 migrations apply snuffle-preview --remote --env preview && wrangler deploy --env preview"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.6.0",

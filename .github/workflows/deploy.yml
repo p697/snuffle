@@ -1,8 +1,9 @@
 name: Deploy
 
 # snuffle.ai: one Worker (server/) serves the site built from site/ and runs the ask API under /api, so both ship
-# together: build the site, apply D1 migrations, deploy the Worker. Only main deploys; a manual run on any other
-# branch checks that the token reaches the D1 database and that the Worker bundles, and changes nothing.
+# together: build the site, apply D1 migrations, deploy the Worker. Only main reaches snuffle.ai; a manual run on any
+# other branch deploys it as `snuffle-preview` at preview.snuffle.ai, with its own D1, for trying the branch before it
+# is merged (server/README.md, Preview).
 on:
   push:
     branches: [main]
@@ -33,17 +34,19 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      # The repository is public: the D1 id lives in a secret and replaces the placeholder only here.
+      # The repository is public: the D1 ids live in secrets and replace the placeholders only here.
       - name: Point the Worker at its D1 database
         if: steps.configured.outputs.ready == 'true'
         env:
-          D1_ID: ${{ secrets.SNUFFLE_D1_DATABASE_ID }}
+          D1_ID: ${{ github.ref == 'refs/heads/main' && secrets.SNUFFLE_D1_DATABASE_ID || secrets.SNUFFLE_PREVIEW_D1_DATABASE_ID }}
+          SECRET: ${{ github.ref == 'refs/heads/main' && 'SNUFFLE_D1_DATABASE_ID' || 'SNUFFLE_PREVIEW_D1_DATABASE_ID' }}
+          PLACEHOLDER: ${{ github.ref == 'refs/heads/main' && '00000000-0000-0000-0000-000000000000' || '00000000-0000-0000-0000-000000000001' }}
         run: |
           if [ -z "$D1_ID" ]; then
-            echo "::error::Set the SNUFFLE_D1_DATABASE_ID secret to the id 'npx wrangler d1 create snuffle' printed (server/README.md, Deploy)."
+            echo "::error::Set the $SECRET secret to the D1 database's id (server/README.md, Deploy)."
             exit 1
           fi
-          sed -i "s/00000000-0000-0000-0000-000000000000/$D1_ID/" wrangler.jsonc
+          sed -i "s/$PLACEHOLDER/$D1_ID/" wrangler.jsonc
       - uses: pnpm/action-setup@v4
         if: steps.configured.outputs.ready == 'true'
         with:
@@ -56,11 +59,9 @@ jobs:
           cache-dependency-path: server/pnpm-lock.yaml
       - if: steps.configured.outputs.ready == 'true'
         run: pnpm install --frozen-lockfile
-      - name: Check the D1 database and the bundle
+      - name: Build the site, migrate the preview D1, deploy to preview.snuffle.ai
         if: steps.configured.outputs.ready == 'true' && github.ref != 'refs/heads/main'
-        run: |
-          pnpm exec wrangler d1 migrations list snuffle --remote
-          pnpm run check
+        run: pnpm run deploy:preview
       - name: Build the site, migrate D1, deploy the Worker
         if: steps.configured.outputs.ready == 'true' && github.ref == 'refs/heads/main'
         run: pnpm run deploy

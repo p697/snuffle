@@ -119,6 +119,15 @@ Before the first deploy, once:
    without the secret).
 2. Set both secrets with `npx wrangler secret put`.
 
+### Preview
+
+`preview.snuffle.ai` is the same Worker deployed as `snuffle-preview`, with its own D1 `snuffle-preview` and its own
+secrets, for trying a branch on a phone before it is merged. Running the Deploy workflow by hand on a branch other
+than main deploys that branch there (`pnpm run deploy:preview`); `scripts/ios-build.sh preview` then uploads the
+branch's app to TestFlight pointed at it. Nothing reaches snuffle.ai or its D1. Its one-time setup mirrors the
+above: the D1 id is the GitHub secret `SNUFFLE_PREVIEW_D1_DATABASE_ID`, and both secrets are set with
+`npx wrangler secret put <NAME> --env preview`. Its usage, packs and test packs are its own; test packs stay on.
+
 The account is on the Workers Paid plan, which the Worker needs: measured on Cloudflare (2026-12-03), account and
 pack requests take 1–3 ms of CPU, a tool step 11–25 ms and an answer step 57–144 ms (about 0.23 ms per answer token,
 mostly parsing and re-sending the model's stream), far past the free plan's 10 ms and far under Paid's 30 s. The

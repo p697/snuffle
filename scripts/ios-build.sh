@@ -2,15 +2,47 @@
 # Build Snuffle from the primary checkout at the latest main, so every build maps to one merged commit.
 #   scripts/ios-build.sh device       Release build, installed and launched on the iPhone connected by cable
 #   scripts/ios-build.sh testflight   archive and upload to App Store Connect; build number = commits on main
+#   scripts/ios-build.sh preview      only when the owner asks to try a branch: run from its worktree, uploads that
+#                                     pushed branch to TestFlight asking preview.snuffle.ai (server/README.md,
+#                                     Preview); build number = commits on main "." commits only on the branch, above
+#                                     every main build so far and below the next
 # Signing uses the Apple ID signed into Xcode. Unmerged work is tested in its worktree, not packaged.
 set -euo pipefail
 
 mode=${1:-device}
-case "$mode" in device | testflight) ;; *) echo "usage: scripts/ios-build.sh [device|testflight]" >&2; exit 2 ;; esac
+case "$mode" in device | testflight | preview) ;; *) echo "usage: scripts/ios-build.sh [device|testflight|preview]" >&2; exit 2 ;; esac
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-bash "$here/sync-primary-checkout.sh"
 primary=$(git -C "$here" worktree list --porcelain | awk 'NR == 1 { print $2 }')
+
+if [ "$mode" = preview ]; then
+  root=$(git -C "$here" rev-parse --show-toplevel)
+  [ "$root" != "$primary" ] || { echo "preview builds a branch from its worktree; main goes through testflight." >&2; exit 2; }
+  cd "$root"
+  [ -z "$(git status --porcelain)" ] || { echo "Commit first: a preview build maps to one pushed commit." >&2; exit 1; }
+  git fetch -q origin
+  branch=$(git rev-parse --abbrev-ref HEAD)
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse -q --verify "origin/$branch" || true)" ] \
+    || { echo "Push $branch first: a preview build maps to one pushed commit." >&2; exit 1; }
+  build="$(git rev-list --count origin/main).$(git rev-list --count origin/main..HEAD)"
+  curl -fsS -o /dev/null -X POST -H "X-Snuffle-Install: $(uuidgen | tr 'A-Z' 'a-z')" -H "X-Snuffle-Build: ${build%%.*}" \
+    -H "Content-Type: application/json" -d '{}' https://preview.snuffle.ai/api/v1/attest/challenge \
+    || { echo "preview.snuffle.ai does not answer: run the Deploy workflow on $branch first." >&2; exit 1; }
+  commit=$(git rev-parse --short HEAD)
+  out="$root/ios/build/preview/$build"
+  cd ios
+  xcodegen generate --quiet
+  xcodebuild archive -quiet -project Snuffle.xcodeproj -scheme Snuffle -configuration Release \
+    -destination 'generic/platform=iOS' -archivePath "$out/Snuffle.xcarchive" -derivedDataPath "$out/DerivedData" \
+    -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$build" SNUFFLE_API_URL=https://preview.snuffle.ai
+  xcodebuild -exportArchive -quiet -archivePath "$out/Snuffle.xcarchive" -exportOptionsPlist ExportOptions.plist \
+    -exportPath "$out/export" -allowProvisioningUpdates
+  rm -rf "$out/DerivedData"
+  echo "Uploaded preview build $build from $branch $commit (asks preview.snuffle.ai)"
+  exit 0
+fi
+
+bash "$here/sync-primary-checkout.sh"
 cd "$primary/ios"
 commit=$(git rev-parse --short HEAD)
 xcodegen generate --quiet

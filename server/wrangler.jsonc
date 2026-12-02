@@ -38,5 +38,31 @@
   // Set with `wrangler secret put` (locally in .dev.vars). ASK_STATE_KEY is base64 of 32 random bytes; it keys the
   // encrypted question state and the App Attest challenges. A deploy fails while either is missing.
   "secrets": { "required": ["SNUFFLE_OPENAI_API_KEY", "ASK_STATE_KEY"] },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "env": {
+    // The same Worker as `snuffle-preview` at preview.snuffle.ai, with its own D1 and secrets, for a branch tried
+    // before it is merged: a manual deploy run on the branch puts it there, and `scripts/ios-build.sh preview` builds
+    // the app to ask it (README, Preview). Routes are inherited, so this must name its own; vars, D1 and secrets are
+    // not, so they are repeated.
+    "preview": {
+      "routes": [{ "pattern": "preview.snuffle.ai", "custom_domain": true }],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "snuffle-preview",
+          // Placeholder: the deploy workflow puts in the id from the SNUFFLE_PREVIEW_D1_DATABASE_ID secret.
+          "database_id": "00000000-0000-0000-0000-000000000001",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "vars": {
+        "APPLE_APP_ID": "C8TM82D73W.ai.snuffle.app",
+        "ASK_REQUIRE_ATTEST": "true",
+        "ASK_MODEL": "gpt-6.1-terra",
+        "ASK_EFFORT": "low",
+        "SNUFFLE_ALLOW_XCODE_TRANSACTIONS": "false"
+      },
+      "secrets": { "required": ["SNUFFLE_OPENAI_API_KEY", "ASK_STATE_KEY"] }
+    }
+  }
 }

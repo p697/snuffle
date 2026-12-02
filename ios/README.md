@@ -174,7 +174,12 @@ App Store Connect with the same ids as `Products.storekit`. Build from the lates
 ```
 scripts/ios-build.sh device       # Release build on the iPhone connected by cable
 scripts/ios-build.sh testflight   # archive and upload; the build number is the commit count of main
+scripts/ios-build.sh preview      # from a branch's worktree: upload it asking preview.snuffle.ai, build "273.40"
 ```
+
+A preview build's number is main's commit count, a dot, and the branch's own commits, so it sorts above every main
+build so far and below the next one; it asks `preview.snuffle.ai`, which the Deploy workflow run on the branch serves
+(`server/README.md`, Preview).
 
 Signing uses the Apple ID signed into Xcode. Bump `MARKETING_VERSION` in `project.yml` for a new version.
 `ExportOptions.plist` uses `method` `app-store-connect` and `destination` `upload`. `PrivacyInfo.xcprivacy` in each

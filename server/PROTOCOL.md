@@ -11,7 +11,7 @@ JSON over HTTPS. Every request carries:
 | Header | Value |
 | --- | --- |
 | `X-Snuffle-Install` | Install id: a random UUID the app keeps in its Keychain (survives reinstalls). |
-| `X-Snuffle-Build` | The app's build number (`CFBundleVersion`), an integer. Below `min_build` → 426 `upgrade`. |
+| `X-Snuffle-Build` | The app's build number (`CFBundleVersion`), an integer; a preview build's "273.40" sends 273. Below `min_build` → 426 `upgrade`. |
 | `X-Snuffle-Key-Id`, `X-Snuffle-Assertion` | App Attest key id and an assertion (both base64) whose client data is the exact request body bytes. Required when the server runs with `ASK_REQUIRE_ATTEST=true`; ignored otherwise. |
 
 Bodies may carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the newest verified Pro transaction
