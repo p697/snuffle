@@ -57,9 +57,9 @@ public actor DemoProvider: DataProvider {
         return world.snapshot(for: project)?.values.filter { metrics.contains($0.key) && $0.key.isAvailable(in: project) } ?? [:]
     }
 
-    public func surfaces(for project: Project) async throws -> [SurfaceStat] {
+    public func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading {
         try? await Task.sleep(for: latency)
-        return world.surfaceStats(for: project.id)
+        return world.surfaceReading(for: project)
     }
 
     public func events(for project: Project) async throws -> [EventStat] {

@@ -23,9 +23,7 @@ extension Project {
     /// How the people numbers are counted, in a line: "按看板「Launch」算" or Snuffle's own.
     var countingSummary: String {
         if let dashboard = metrics.dashboard { return String(localized: "按看板「\(dashboard.name)」算") }
-        if metrics.isStandardPeople {
-            return metrics.surfacesLeftOut.isEmpty ? String(localized: "Snuffle 默认：任何事件，按人算") : String(localized: "Snuffle 默认：任何事件，按人算，不含网站访客")
-        }
+        if metrics.isStandardPeople { return String(localized: "Snuffle 默认：任何事件，按人算") }
         return String(localized: "自定义口径")
     }
 }
@@ -83,6 +81,7 @@ struct CountingOptions: View {
     @State private var choosingEvent = false
     @State private var addingCondition = false
     @State private var choosingPlatform = false
+    @State private var editingSurfaces = false
     @State private var reading = false
 
     var body: some View {
@@ -112,6 +111,14 @@ struct CountingOptions: View {
         }
         .sheet(isPresented: $choosingPlatform) {
             PlatformPropertySheet(current: project.metrics.platformProperty) { property in change { $0.platformProperty = property } }
+        }
+        .sheet(isPresented: $editingSurfaces) {
+            SurfacesSheet(project: project, perSurface: nil) { surfaces, _ in
+                change {
+                    $0.surfaces = surfaces
+                    $0.excludedSurfaces = nil
+                }
+            }
         }
     }
 
@@ -185,17 +192,17 @@ struct CountingOptions: View {
                 .accessibilityIdentifier("addCondition")
             }
             if project.metrics.dashboard == nil {
-                DisclosureGroup {
-                    ScopeOptions(project: Binding(get: { project }, set: { next in change { $0.excludedSurfaces = next.metrics.excludedSurfaces } }))
-                        .padding(.top, 8)
-                } label: {
-                    Text(verbatim: project.scopeLine)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Palette.ink2)
-                        .multilineTextAlignment(.leading)
+                CardGroup {
+                    Button { editingSurfaces = true } label: {
+                        row(
+                            title: String(localized: "分端"),
+                            detail: project.metrics.surfaces.map { $0.counted.map(\.title).formatted(.list(type: .and)) } ?? String(localized: "自动认出网页、App 和浏览器插件"),
+                            mono: false
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("editSurfaces")
                 }
-                .tint(Palette.ink)
-                .padding(.horizontal, 6)
             }
         }
     }
@@ -223,7 +230,7 @@ struct CountingOptions: View {
                 Button { choosingPlatform = true } label: {
                     row(
                         title: project.metrics.platformProperty ?? String(localized: "PostHog 自带"),
-                        detail: project.metrics.platformProperty == nil ? String(localized: "按 SDK 分出 iOS、Android、网页") : String(localized: "按这个事件属性的值分平台"),
+                        detail: project.metrics.platformProperty == nil ? String(localized: "和分端一样") : String(localized: "按这个事件属性的值分平台"),
                         mono: project.metrics.platformProperty != nil
                     )
                 }
@@ -446,8 +453,9 @@ private struct DashboardList: View {
 }
 
 /// "加一个条件": a HogQL condition, checked against the last day's events before it is used.
-private struct ConditionSheet: View {
+struct ConditionSheet: View {
     var project: Project
+    var subtitle = String(localized: "写一条 HogQL 条件，只有符合的事件才算。")
     var add: (String) -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -463,7 +471,7 @@ private struct ConditionSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .top) {
-                        PageTitle(title: String(localized: "加一个条件"), subtitle: String(localized: "写一条 HogQL 条件，只有符合的事件才算。"))
+                        PageTitle(title: String(localized: "加一个条件"), subtitle: subtitle)
                         RoundIconButton(systemName: "xmark", label: String(localized: "关闭")) { dismiss() }
                     }
                     TextField(text: $text, prompt: Text(verbatim: "properties.app_environment = 'release'"), axis: .vertical) {

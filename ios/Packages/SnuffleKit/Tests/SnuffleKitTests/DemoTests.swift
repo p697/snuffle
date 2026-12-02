@@ -26,7 +26,10 @@ struct DemoTests {
         #expect(lumen.dailyActive.count == PostHogQueries.recentDays)
         #expect(lumen.dailyActive.last == lumen[.activeToday].map(Int.init))
         #expect(lumen.platforms.map(\.count).reduce(0, +) - Int(lumen[.totalUsers]!) <= lumen.platforms.count)
-        #expect(lumen.platforms.first?.name == Surface.web.rawValue)
+        #expect(lumen.platforms.first?.name == "web")
+        // Four counted surfaces: the card gives each a row of its own.
+        #expect(lumen.surfaces.map(\.id) == ["web", "extension", "ios", "android"])
+        #expect(lumen.surfaces.allSatisfy { $0.daily.count == PostHogQueries.recentDays && $0.month != nil })
         #expect(lumen.revenueSource == .posthog)
         #expect(lumen.reviewsToAnswer == 5)
         let ferry = world.snapshot(for: self.ferry)!
