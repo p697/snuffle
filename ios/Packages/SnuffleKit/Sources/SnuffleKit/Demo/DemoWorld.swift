@@ -152,16 +152,18 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             let pace = paces[project.id]!
             let today = Int(pace.yesterdayTotal * pace.growth * fraction)
             let sales = Int((pace.salesPerMinute * 1440 * fraction).rounded())
-            let orders = (0..<sales).map { index in
-                demoOrder(project.id, at: clock.addingTimeInterval(-Double(index + 1) * 1500 * .random(in: 0.6...1.4, using: &random)), random: &random)
-            }
+            // Pocket Ferry starts every demo day with one renewal.
+            let orders = project.id == ferryId ? [ferryOrder(id: "demo:ferry:first", at: dayStart, plan: "P1M", kind: .renewal, amount: 3.28, country: "FI", store: "app_store")]
+                : (0..<sales).map { index in
+                    demoOrder(project.id, at: clock.addingTimeInterval(-Double(index + 1) * 1500 * .random(in: 0.6...1.4, using: &random)), random: &random)
+                }
             return Book(
                 projectId: project.id,
                 pace: pace,
                 newUsers: today,
                 newUsersYesterday: Int(pace.yesterdayTotal * fraction),
-                revenue: project.id == ferryId ? 3.28 : orders.reduce(0) { $0 + $1.amount },
-                sales: project.id == ferryId ? 1 : sales,
+                revenue: orders.reduce(0) { $0 + $1.amount },
+                sales: orders.count,
                 events: Dictionary(uniqueKeysWithValues: (events[project.id] ?? []).map { ($0.name, Int($0.perDay * fraction)) }),
                 active: Int(pace.activePerDay * min(1, fraction * 1.6)),
                 online: pace.onlineAround,
@@ -277,13 +279,13 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             return SurfaceNumbers(id: surface.id, daily: snapshot.dailyActive.map { part(Double($0)) }, week: part(values[.activeWeek]), month: part(values[.activeMonth]))
         }
         if project.metrics.revenue != .none {
-            // The made-up history before today, with today's own sales: orders worked back from the typical order.
-            let history = board(for: project.id, days: SalesWindows.lookbackDays, total: nil).days.dropLast().reversed().map(\.revenue)
-            let days = [(book.revenue, Double(book.sales))] + history.map { revenue -> (Double, Double) in
-                let amount = revenue ?? 0
-                return (amount, book.pace.averageOrder > 0 ? (amount / book.pace.averageOrder).rounded() : 0)
+            // Today's own sales, then the made-up days before it that the 收入 tab lists (`history`).
+            let days = (0..<SalesWindows.lookbackDays).map { offset -> (revenue: Double, orders: Double?) in
+                guard offset > 0 else { return (book.revenue, Double(book.sales)) }
+                let orders = DemoWorld.history(project.id, day: Calendar.current.date(byAdding: .day, value: -offset, to: dayStart)!, pace: pace)
+                return (orders.reduce(0) { $0 + $1.amount }, Double(orders.filter { !$0.isRefund }.count))
             }
-            let windows = SalesWindows(newestFirst: days.map { (revenue: $0.0, orders: Optional($0.1)) })
+            let windows = SalesWindows(newestFirst: days)
             snapshot.values.merge(windows.values) { $1 }
             snapshot.previous.merge(windows.previous) { $1 }
             snapshot.revenueSource = project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
@@ -423,7 +425,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             let trend = 0.78 + 0.22 * Double(offset) / Double(max(1, days - 1))
             let noise = Double.random(in: 0.9...1.1, using: &generator)
             let users = Int(book.pace.yesterdayTotal * trend * weekend * noise)
-            let revenue = hasRevenue ? ((book.pace.salesPerMinute * 1440 * book.pace.averageOrder * trend * noise) * 100).rounded() / 100 : nil
+            let revenue = hasRevenue ? DemoWorld.history(projectId, day: day, pace: book.pace, calendar: calendar).reduce(0) { $0 + $1.amount } : nil
             return ProjectBoard.Day(day: day, active: split(Int(book.pace.activePerDay * trend * weekend * noise)), new: split(users), revenue: revenue)
         }
         if let total {
@@ -463,7 +465,81 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         return k - 1
     }
 
-    static func demoOrder(_ projectId: UUID, at date: Date, random: inout some RandomNumberGenerator) -> Order {
+    // MARK: The 收入 tab
+
+    /// The 收入 tab's detail of a demo project: today's orders as they came in, the made-up days before (`history`)
+    /// that the snapshot's windows add up too, and Pocket Ferry's subscriptions.
+    public func revenueDetail(for project: Project, calendar: Calendar = .current) -> RevenueDetail? {
+        guard let book = books.first(where: { $0.projectId == project.id }) else { return nil }
+        let takesRevenue = project.metrics.revenue != .none
+        guard takesRevenue || project.revenueCat != nil else { return nil }
+        let days = takesRevenue ? (0..<RevenueDetail.span).map { offset in
+            DemoWorld.day(offset == 0 ? book.orders : DemoWorld.history(project.id, day: calendar.date(byAdding: .day, value: -offset, to: dayStart)!, pace: book.pace, calendar: calendar))
+        } : []
+        return RevenueDetail(projectId: project.id, days: days, subscriptions: project.revenueCat == nil ? nil : DemoWorld.subscriptions(at: simulatedNow))
+    }
+
+    /// A day of the 收入 tab from its orders.
+    static func day(_ orders: [Order]) -> RevenueDetail.Day {
+        var day = RevenueDetail.Day(proceeds: orders.contains { $0.proceeds == nil } ? nil : 0)
+        for order in orders {
+            var split: [RevenueDetail.Split: [String: RevenueDetail.Slice]] = [:]
+            let slice = RevenueDetail.Slice(revenue: order.amount, orders: order.isRefund ? 0 : 1)
+            split[.country] = [order.country ?? "unknown": slice]
+            split[.plan] = [order.plan ?? order.product ?? "unknown": slice]
+            if let kind = order.kind { split[.kind] = [kind.rawValue: slice] }
+            if let store = order.store { split[.store] = [store: slice] }
+            day.add(RevenueDetail.Day(revenue: order.amount, orders: slice.orders, proceeds: order.proceeds, split: split, sales: [order]))
+        }
+        return day
+    }
+
+    /// The made-up orders of an earlier day, the same whenever they are asked for: about the project's usual day of
+    /// sales at its usual order size, a few less at weekends. Pocket Ferry's month has one refund.
+    static func history(_ projectId: UUID, day: Date, pace: Pace, calendar: Calendar = .current) -> [Order] {
+        guard pace.salesPerMinute > 0 else { return [] }
+        let number = Int((day.timeIntervalSince1970 / 86_400).rounded())
+        var random = SplitMix64(seed: UInt64(projectId.uuid.15) << 40 ^ UInt64(projectId.uuid.14) << 32 ^ UInt64(number))
+        let weekday = calendar.component(.weekday, from: day)
+        let perDay = pace.salesPerMinute * 1440 * pace.averageOrder / (projectId == ferryId ? 7.04 : 114.4) * (weekday == 1 || weekday == 7 ? 0.8 : 1)
+        var orders = (0..<poisson(perDay, random: &random)).map { index in
+            demoOrder(projectId, at: day.addingTimeInterval(Double.random(in: 7 * 3600...23 * 3600, using: &random)), random: &random, id: "demo:\(number):\(index)")
+        }
+        if projectId == ferryId, number % 30 == 7 {
+            orders.append(ferryOrder(id: "demo:\(number):refund", at: day, plan: "P1Y", kind: .new, amount: -24.99, country: "ES", store: "app_store"))
+        }
+        return orders.sorted { $0.date > $1.date }
+    }
+
+    /// Pocket Ferry's subscriptions: monthly revenue drifting up to the 87 its card shows, with a few new and lost
+    /// subscriptions a week.
+    static func subscriptions(at now: Date) -> RevenueDetail.Subscriptions {
+        var random = SplitMix64(seed: 0xFE77)
+        let mrr = (0...RevenueDetail.span).map { offset in offset == 0 ? 87 : ((87 - Double(offset) * 0.21 + Double.random(in: -2.5...2.5, using: &random)) * 100).rounded() / 100 }
+        let started = (0..<RevenueDetail.span).map { _ in poisson(0.35, random: &random) }
+        let churned = (0..<RevenueDetail.span).map { _ in poisson(0.25, random: &random) }
+        return RevenueDetail.Subscriptions(active: 47, renewing: 31, cancelling: 15, billingIssue: 1, mrr: mrr, started: started, churned: churned, readAt: now)
+    }
+
+    /// One of Pocket Ferry's sales as RevenueCat shows them: known by its day, with the store's cut taken off.
+    static func ferryOrder(id: String, at date: Date, plan: String, kind: Order.Kind, amount: Double, country: String, store: String) -> Order {
+        let kept = store == "play_store" ? 0.85 : 0.7
+        return Order(
+            id: id, projectId: ferryId, date: Calendar.current.startOfDay(for: date), amount: amount, product: nil, country: country, kind: kind,
+            plan: plan, store: store, proceeds: ((amount * kept) * 100).rounded() / 100, dayOnly: true
+        )
+    }
+
+    static func demoOrder(_ projectId: UUID, at date: Date, random: inout some RandomNumberGenerator, id: String? = nil) -> Order {
+        if projectId == ferryId {
+            let plans: [(plan: String, amount: Double, kind: Order.Kind?)] = [("P1M", 2.99, nil), ("P1M", 2.99, nil), ("P1M", 2.99, nil), ("P1Y", 24.99, .new), ("lifetime", 39.99, .purchase)]
+            let item = plans.randomElement(using: &random)!
+            let countries = ["US", "US", "DE", "JP", "GB", "FR", "BR", "IN", "ES", "KR"]
+            return ferryOrder(
+                id: id ?? UUID().uuidString, at: date, plan: item.plan, kind: item.kind ?? (Bool.random(using: &random) ? .renewal : .new),
+                amount: item.amount, country: countries.randomElement(using: &random)!, store: Double.random(in: 0...1, using: &random) < 0.7 ? "app_store" : "play_store"
+            )
+        }
         let catalog: [(String, Double)] = [
             (PostHogQueries.planName("Pro", yearly: false), 20), (PostHogQueries.planName("Pro", yearly: false), 20),
             (PostHogQueries.planName("Plus", yearly: false), 40), (PostHogQueries.planName("Pro", yearly: true), 192),
@@ -472,7 +548,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         let countries = ["US", "JP", "HK", "SG", "DE", "GB", "KR", "TW", "FR", "CA"]
         let item = catalog.randomElement(using: &random)!
         return Order(
-            id: UUID().uuidString,
+            id: id ?? UUID().uuidString,
             projectId: projectId,
             date: date,
             amount: item.1,

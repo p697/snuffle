@@ -54,8 +54,10 @@ public protocol DataProvider: Sendable {
     /// The project's surfaces with any seen since they were found (`SurfaceDetection.updating`), or when not
     /// `detecting` its surfaces as they are, and today's people on each, for choosing which to count.
     func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading
-    /// Orders over the last `days` days counting today, newest first: PostHog revenue events only.
-    func orders(for project: Project, days: Int) async throws -> [Order]
+    /// The 收入 tab's detail of the project (`RevenueDetail`): its days, read in full, and its RevenueCat
+    /// subscriptions, read again only once `previous` has them over an hour old. Nil for a project with neither
+    /// revenue nor RevenueCat.
+    func revenueDetail(for project: Project, previous: RevenueDetail?) async throws -> RevenueDetail?
     func overview(for project: Project) async throws -> SubscriptionOverview?
     /// The project's board for the last `days` days. `total` is today's total by platform, from which the daily
     /// totals are worked back; nil leaves them out.
