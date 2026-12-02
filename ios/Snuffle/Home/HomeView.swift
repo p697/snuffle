@@ -47,6 +47,8 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
+                // Leave a gap above the floating refresh button at the end of the overview.
+                .padding(.bottom, 24)
             }
             .scrollIndicators(.hidden)
             .clearsTabBar()

@@ -2,8 +2,13 @@ name: CI
 
 # Required on main, together with "branch must be up to date": a PR merges only after its checks
 # pass against the current main. Only the parts a PR touches run; the `ci` job reports the result.
+# A weekly run on main builds the app once to make its build caches: GitHub shares only caches made
+# on main with pull requests, and drops one nobody used for a week.
 on:
   pull_request:
+  schedule:
+    - cron: "17 19 * * 0"
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -18,17 +23,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
-      site: ${{ steps.filter.outputs.site }}
-      server: ${{ steps.filter.outputs.server }}
-      ios: ${{ steps.filter.outputs.ios }}
+      site: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.site == 'true' || steps.filter.outputs.workflow == 'true' }}
+      server: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.server == 'true' || steps.filter.outputs.workflow == 'true' }}
+      ios: ${{ github.event_name != 'pull_request' || steps.filter.outputs.ios == 'true' || steps.filter.outputs.workflow == 'true' }}
+      kit: ${{ github.event_name != 'pull_request' || steps.filter.outputs.kit == 'true' || steps.filter.outputs.workflow == 'true' }}
     steps:
       - uses: dorny/paths-filter@v3
+        if: github.event_name == 'pull_request'
         id: filter
         with:
+          # Docs never build. The app builds SnuffleKit too, so its tests run only when it changes.
+          predicate-quantifier: every
           filters: |
-            site: ["site/**", ".github/workflows/ci.yml"]
-            server: ["server/**", ".github/workflows/ci.yml"]
-            ios: ["ios/**", ".github/workflows/ci.yml"]
+            site: ["site/**", "!site/**/*.md"]
+            server: ["server/**", "!server/**/*.md"]
+            ios: ["ios/**", "!ios/**/*.md"]
+            kit: ["ios/Packages/SnuffleKit/**", "!ios/**/*.md"]
+            workflow: [".github/workflows/ci.yml"]
 
   site:
     needs: changes
@@ -79,37 +90,41 @@ jobs:
       - name: Bundle the Worker and the site
         run: pnpm run check
 
-  # Same toolchain as development: Xcode 26.6's compiler crashes on this code (Swift frontend fatal error).
-  kit:
+  # One Mac for SnuffleKit's tests and the app: the Xcode 27 runners are few, and waiting for a second one
+  # took longer than the tests. Same toolchain as development: Xcode 26.6's compiler crashes on this code.
+  ios:
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     runs-on: xcode-27
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "27.2"
+      # Builds kept between runs: the package's for its tests, and the app's Swift packages (PostHog's
+      # SDK), their builds and the SDK's prebuilt modules. Sources are newer than any cache after a
+      # checkout, so they always build afresh.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ios/Packages/SnuffleKit/.build
+            ios/build/dd
+          key: ios-xcode-27.2-${{ hashFiles('ios/project.yml', 'ios/Packages/SnuffleKit/Package.swift') }}
       - name: SnuffleKit tests
+        if: needs.changes.outputs.kit == 'true'
         working-directory: ios/Packages/SnuffleKit
         run: swift test
-
-  app:
-    needs: changes
-    if: needs.changes.outputs.ios == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: "27.2"
+      - name: XcodeGen
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Build the app and widgets
         working-directory: ios
         # One simulator architecture (the runner's arm64) instead of a universal build; no index store.
         run: |
           set -o pipefail
-          brew install xcodegen
           xcodegen generate
           xcodebuild build -project Snuffle.xcodeproj -scheme Snuffle \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
@@ -121,7 +136,7 @@ jobs:
         run: python3 scripts/localization.py check --derived-data build/dd
 
   ci:
-    needs: [changes, site, server, kit, app]
+    needs: [changes, site, server, ios]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 1
