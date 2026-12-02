@@ -266,7 +266,8 @@ struct OutLink: View {
     var body: some View {
         Link(destination: url) {
             HStack(spacing: 6) {
-                Text(title)
+                // A page's title can run long: one line in the pill.
+                Text(title).lineLimit(1)
                 Image(systemName: "arrow.up.forward").font(.system(size: 12, weight: .heavy))
             }
             .font(.system(size: 14, weight: .bold))
