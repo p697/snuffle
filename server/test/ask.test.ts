@@ -313,6 +313,30 @@ describe("failures", () => {
   });
 });
 
+describe("test packs", () => {
+  it("credits a free pack that the next question uses, within the monthly limit", async () => {
+    const test = harness(() => sse(answerEvents(answer)));
+    const take = () => route(post("/api/v1/ask/test-pack", { entitlement: null }), test.deps);
+    const first = await take();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ plan: "free", packs: { left: 100 }, testPacks: { left: 2 } });
+    await take();
+    await take();
+    const over = await take();
+    expect([over.status, (await over.json<any>()).code]).toEqual([429, "busy"]);
+    const account = await route(post("/api/v1/ask/account", { entitlement: null, packs: [] }), test.deps);
+    expect(await account.json()).toMatchObject({ packs: { left: 300 }, testPacks: { left: 0 } });
+    expect(test.logs.filter((log) => log.event === "test_pack").map((log) => log.result))
+      .toEqual(["granted", "granted", "granted", "limit"]);
+
+    await setConfig("test_packs_per_month", 0);
+    const off = await take();
+    expect([off.status, (await off.json<any>()).code]).toEqual([404, "not_found"]);
+    const offAccount = await route(post("/api/v1/ask/account", { entitlement: null, packs: [] }), test.deps);
+    expect(await offAccount.json()).toMatchObject({ packs: { left: 300 }, testPacks: null });
+  });
+});
+
 describe("refusals before the stream", () => {
   const status = async (request: Request, deps = harness().deps) => {
     const response = await route(request, deps);
@@ -427,6 +451,8 @@ describe("App Attest", () => {
     const unattested = await route(post("/api/v1/ask/account", { entitlement: null }), test.deps);
     expect(unattested.status).toBe(403);
     expect(await unattested.json()).toMatchObject({ code: "attest" });
+    // A free pack needs an attested app as much as a question does.
+    expect((await route(post("/api/v1/ask/test-pack", { entitlement: null }), test.deps)).status).toBe(403);
 
     const { challenge } = await (await route(post("/api/v1/attest/challenge", {}), test.deps)).json<{ challenge: string }>();
     const { attestation, keyId, credential } = await attest(chain, { challenge });

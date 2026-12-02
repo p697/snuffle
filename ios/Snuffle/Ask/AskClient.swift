@@ -15,6 +15,8 @@ nonisolated struct AskAccount: Codable, Hashable, Sendable {
     var trial: Trial
     var allowance: Allowance?
     var packs: Packs
+    /// Free test packs left this month while packs are not on sale; nil while they are off.
+    var testPacks: Packs?
     var state: State
     var level: Double
     var redeemed: [String]?
@@ -86,6 +88,14 @@ final class AskClient {
     func stop(questionId: String, entitlement: String?) async throws -> AskAccount {
         struct Body: Encodable { var questionId: String; var entitlement: String? }
         let data = try await send("api/v1/ask/stop", Body(questionId: questionId, entitlement: entitlement))
+        return try Self.decoder.decode(AskAccount.self, from: data)
+    }
+
+    /// Takes a free test pack (`PROTOCOL.md`, "Test packs"): only while the server offers them and only from a build
+    /// that is not from the App Store.
+    func testPack(entitlement: String?) async throws -> AskAccount {
+        struct Body: Encodable { var entitlement: String? }
+        let data = try await send("api/v1/ask/test-pack", Body(entitlement: entitlement))
         return try Self.decoder.decode(AskAccount.self, from: data)
     }
 

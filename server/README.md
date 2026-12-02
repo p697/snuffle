@@ -26,6 +26,7 @@ eval/                 offline model and prompt evaluation (see eval/README.md)
 | `POST /api/v1/ask/account` | Plan, questions left, redeems question packs. |
 | `POST /api/v1/ask` | Starts or continues a question; answers with a server-sent event stream. |
 | `POST /api/v1/ask/stop` | Stops a question between its steps, giving its unit back. |
+| `POST /api/v1/ask/test-pack` | A free pack for test builds while packs are not on sale (Test packs below). |
 
 With `ASK_REQUIRE_ATTEST` `"true"` (production), both ask endpoints need a fresh App Attest assertion over the exact
 body. A question that needs data runs as several requests, one model call each: the stream ends with `tools` and an
@@ -56,7 +57,21 @@ npx wrangler d1 execute snuffle --remote --command "SELECT * FROM usage_by_day L
 
 Views: `usage_by_day`, `usage_by_source`, `usage_by_install_today`, `errors_by_day`. Keys: `daily_usd_ceiling`,
 `trial_questions`, `monthly_questions`, `lifetime_grant`, `pack_questions`, `max_installs_per_purchase`,
-`install_daily_questions`, `min_build`.
+`install_daily_questions`, `min_build`, `test_packs_per_month`.
+
+### Test packs
+
+Until `ai.snuffle.ask.pack` is on sale in App Store Connect, TestFlight, development and simulator builds "buy" a
+pack for free: the app calls `/api/v1/ask/test-pack` instead of StoreKit, and the server credits a pack row with
+environment `test`. App Store builds never offer it. Each install may take `test_packs_per_month` (3) per UTC
+month, every request needs App Attest, and the questions still count against `daily_usd_ceiling`.
+
+Before the App Store release, or once packs are on sale, turn them off; the app then sells packs through StoreKit:
+
+```bash
+npx wrangler d1 execute snuffle --remote --command "UPDATE app_config SET value = 0 WHERE key = 'test_packs_per_month'"
+npx wrangler d1 execute snuffle --remote --command "SELECT install_id, count(*) FROM packs WHERE environment = 'test' GROUP BY 1"
+```
 
 `ASK_MODEL` and `ASK_EFFORT` in `wrangler.jsonc` pick the model; a model without a price in `pricing.ts` turns the
 ask endpoints off (503) rather than running unmetered.

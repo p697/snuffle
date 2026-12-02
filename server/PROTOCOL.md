@@ -41,6 +41,7 @@ must carry a counter above the stored one.
   "trial": { "used": 2, "limit": 5 },
   "allowance": { "used": 12, "limit": 50, "resetsAt": "2026-12-28T03:12:00Z" },
   "packs": { "left": 0 },
+  "testPacks": { "left": 3 },
   "state": "ok",
   "level": 0.76,
   "redeemed": ["2000000123456789"]
@@ -55,12 +56,21 @@ must carry a counter above the stored one.
 - `packs`: questions bought as packs (consumable `ai.snuffle.ask.pack`) and not yet used. `packs` in the request are
   JWS of pack transactions; each is credited once per transaction id, to the install that sends it first, and listed
   in `redeemed` so the app can finish it.
+- `testPacks`: while packs are not on sale, how many free test packs the install can still take this UTC month;
+  null when they are off. See Test packs.
 - `level`: `min(1, (plan left + packs left) / plan limit)`, rounded to 2 decimals, for the bar the app shows
   instead of counts.
 - `state`: `out` when nothing is left to ask with, `low` when `level` is under 0.2, else `ok`.
 
 Questions are taken from: the subscription allowance, then the lifetime grant, then the trial (free plan only),
 then packs.
+
+### Test packs
+
+`POST /api/v1/ask/test-pack` `{ "entitlement" }` → the account, with one more pack of `pack_questions` questions.
+Attested like every ask endpoint. The app offers it in place of buying a pack only when `testPacks` is not null and
+the build is not from the App Store (TestFlight, development and simulator builds). `429 busy` when this month's
+`testPacks` are used up, `404 not_found` while they are off (`test_packs_per_month` is 0).
 
 ## Asking
 

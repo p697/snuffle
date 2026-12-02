@@ -124,17 +124,7 @@ struct AskQuotaSheet: View {
                 ProgressView().frame(maxWidth: .infinity)
             }
             Button {
-                Task {
-                    buying = true
-                    let outcome = await ask.buyPack()
-                    buying = false
-                    message = switch outcome {
-                    case .purchased: String(localized: "已加上")
-                    case .pending: String(localized: "等待批准，批准后自动加上")
-                    case .cancelled: nil
-                    case .failed: String(localized: "没买成，稍后再试")
-                    }
-                }
+                Task { await buy() }
             } label: {
                 HStack {
                     if buying { ProgressView().tint(Palette.ink) }
@@ -142,10 +132,10 @@ struct AskQuotaSheet: View {
                 }
             }
             .buttonStyle(PrimaryButtonStyle(filled: ask.account?.plan != .free))
-            .disabled(buying || model.pro.product(ProStore.askPack) == nil)
+            .disabled(buying || !canBuy)
             .accessibilityIdentifier("askBuyPack")
-            if let message {
-                Text(message).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).frame(maxWidth: .infinity)
+            if let note = message ?? testPacksGone {
+                Text(note).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).frame(maxWidth: .infinity)
             }
             Text("停下、出错或没答完的问题不扣次数。")
                 .font(.system(size: 12))
@@ -160,7 +150,32 @@ struct AskQuotaSheet: View {
         .sheet(isPresented: $paywall) { PaywallView(reason: .ask) }
     }
 
+    /// While packs are not on sale, a test build takes a free one instead (`AskStore.offersTestPacks`).
+    private func buy() async {
+        buying = true
+        defer { buying = false }
+        if ask.offersTestPacks {
+            message = await ask.takeTestPack() ? String(localized: "已加上") : String(localized: "没买成，稍后再试")
+            return
+        }
+        message = switch await ask.buyPack() {
+        case .purchased: String(localized: "已加上")
+        case .pending: String(localized: "等待批准，批准后自动加上")
+        case .cancelled: nil
+        case .failed: String(localized: "没买成，稍后再试")
+        }
+    }
+
+    private var canBuy: Bool {
+        ask.offersTestPacks ? (ask.account?.testPacks?.left ?? 0) > 0 : model.pro.product(ProStore.askPack) != nil
+    }
+
+    private var testPacksGone: String? {
+        ask.offersTestPacks && ask.account?.testPacks?.left == 0 ? String(localized: "这个月的测试加油包领完了") : nil
+    }
+
     private var packTitle: String {
+        if ask.offersTestPacks { return String(localized: "买加油包 · \(AskStore.packQuestions) 次 · 测试免费") }
         let price = model.pro.product(ProStore.askPack)?.displayPrice
         return price.map { String(localized: "买加油包 · \(AskStore.packQuestions) 次 · \($0)") } ?? String(localized: "买加油包 · \(AskStore.packQuestions) 次")
     }

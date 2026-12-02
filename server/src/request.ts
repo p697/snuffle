@@ -115,13 +115,21 @@ export function parseAccount(body: Record<string, unknown>): AccountRequest {
   };
 }
 
-export interface StopRequest {
-  questionId: string;
+/** A request that carries only the Pro entitlement, for the account it answers with. */
+export interface EntitlementRequest {
   entitlement: string | null;
 }
 
+export function parseEntitlement(body: Record<string, unknown>): EntitlementRequest {
+  return { entitlement: jws(body.entitlement, "entitlement") };
+}
+
+export interface StopRequest extends EntitlementRequest {
+  questionId: string;
+}
+
 export function parseStop(body: Record<string, unknown>): StopRequest {
-  return { questionId: uuid(body.questionId, "questionId"), entitlement: jws(body.entitlement, "entitlement") };
+  return { questionId: uuid(body.questionId, "questionId"), ...parseEntitlement(body) };
 }
 
 export interface AttestRequest {

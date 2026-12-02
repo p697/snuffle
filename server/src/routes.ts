@@ -1,11 +1,11 @@
 // The API under /api: every endpoint is a POST carrying the install and build headers; the ask endpoints also
 // carry an App Attest assertion when ASK_REQUIRE_ATTEST is on.
-import { handleAccount } from "./account.ts";
+import { handleAccount, handleTestPack } from "./account.ts";
 import { handleAsk, handleStop } from "./ask/handler.ts";
 import { checkAssertion, handleAttest, handleChallenge } from "./attest/handler.ts";
 import type { Deps } from "./deps.ts";
 import { ApiError, fail, json } from "./http.ts";
-import { type Caller, parseAccount, parseJson, parseStop, readBody, readCaller } from "./request.ts";
+import { type Caller, parseAccount, parseEntitlement, parseJson, parseStop, readBody, readCaller } from "./request.ts";
 import type { Config } from "./store.ts";
 
 type Handler = (caller: Caller, body: Uint8Array, config: Config, deps: Deps) => Promise<Response>;
@@ -24,6 +24,10 @@ const ROUTES: Record<string, Handler> = {
   "/api/v1/ask/stop": async (caller, body, config, deps) => {
     await attested(caller, body, deps);
     return json(200, await handleStop(caller.installId, parseStop(parseJson(body)), config, deps));
+  },
+  "/api/v1/ask/test-pack": async (caller, body, config, deps) => {
+    await attested(caller, body, deps);
+    return json(200, await handleTestPack(caller.installId, parseEntitlement(parseJson(body)), config, deps));
   },
 };
 

@@ -1,7 +1,8 @@
 // Which plan a request is on, and the account the app shows: questions left from the trial, the subscription
 // month or lifetime grant, and packs.
 import type { Deps } from "./deps.ts";
-import type { AccountRequest } from "./request.ts";
+import { ApiError } from "./http.ts";
+import type { AccountRequest, EntitlementRequest } from "./request.ts";
 import type { Config, Plan, Usage } from "./store.ts";
 import { grantsPro, InvalidTransaction, PACK_PRODUCT, type SignedTransaction, verifySignedTransaction } from "./storekit.ts";
 
@@ -10,6 +11,8 @@ export interface Account {
   trial: { used: number; limit: number };
   allowance: { used: number; limit: number; resetsAt: string | null } | null;
   packs: { left: number };
+  /** Free test packs the install can still take this month; null while they are off. */
+  testPacks: { left: number } | null;
   state: "ok" | "low" | "out";
   level: number;
   redeemed: string[];
@@ -101,6 +104,9 @@ export function accountOf(plan: Plan, usage: Usage, config: Config, redeemed: st
     trial,
     allowance,
     packs: { left: packsLeft },
+    testPacks: config.test_packs_per_month > 0
+      ? { left: Math.max(0, config.test_packs_per_month - usage.testPacks) }
+      : null,
     state: left <= 0 ? "out" : level < 0.2 ? "low" : "ok",
     level: Math.round(level * 100) / 100,
     redeemed,
@@ -113,4 +119,18 @@ export async function handleAccount(installId: string, request: AccountRequest, 
   const now = deps.now();
   const redeemed = await deps.store.redeemPacks(installId, await verifyPacks(request.packs, deps), now);
   return accountOf(plan, await deps.store.usage(installId, plan, now), config, redeemed);
+}
+
+/**
+ * POST /api/v1/ask/test-pack: until packs are on sale, a test build takes one for free, within the monthly limit.
+ * The app offers it only outside App Store builds; the limit and the daily spend ceiling bound what it can cost.
+ */
+export async function handleTestPack(installId: string, request: EntitlementRequest, config: Config, deps: Deps) {
+  if (!(config.test_packs_per_month > 0)) throw new ApiError("not_found", "test packs are off");
+  const plan = await resolvePlan(request.entitlement, installId, deps);
+  const now = deps.now();
+  const granted = await deps.store.grantTestPack(installId, now);
+  deps.log({ event: "test_pack", result: granted ? "granted" : "limit" });
+  if (!granted) throw new ApiError("busy", "no test packs left this month");
+  return accountOf(plan, await deps.store.usage(installId, plan, now), config);
 }

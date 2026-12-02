@@ -5,7 +5,7 @@ import type { Config } from "../src/store.ts";
 
 const config: Config = {
   daily_usd_ceiling: 10, trial_questions: 5, monthly_questions: 50, lifetime_grant: 100, pack_questions: 100,
-  max_installs_per_purchase: 3, install_daily_questions: 60, min_build: 1,
+  max_installs_per_purchase: 3, install_daily_questions: 60, min_build: 1, test_packs_per_month: 3,
 };
 const at = (iso: string) => new Date(iso);
 const month = (purchase: string, now: string) => {
@@ -40,11 +40,12 @@ describe("subscription months", () => {
 });
 
 describe("account", () => {
-  const usage = { trialUsed: 0, allowanceUsed: 0, grantUsed: 0, packsLeft: 0 };
+  const usage = { trialUsed: 0, allowanceUsed: 0, grantUsed: 0, packsLeft: 0, testPacks: 0 };
 
   it("reports the free trial", () => {
     expect(accountOf({ kind: "free" }, { ...usage, trialUsed: 2 }, config)).toEqual({
-      plan: "free", trial: { used: 2, limit: 5 }, allowance: null, packs: { left: 0 }, state: "ok", level: 0.6, redeemed: [],
+      plan: "free", trial: { used: 2, limit: 5 }, allowance: null, packs: { left: 0 }, testPacks: { left: 3 }, state: "ok",
+      level: 0.6, redeemed: [],
     });
     expect(accountOf({ kind: "free" }, { ...usage, trialUsed: 5 }, config)).toMatchObject({ state: "out", level: 0 });
     // Packs carry on once the trial is used up.
@@ -61,6 +62,7 @@ describe("account", () => {
       trial: { used: 0, limit: 5 },
       allowance: { used: 12, limit: 50, resetsAt: "2026-12-28T03:12:00Z" },
       packs: { left: 0 },
+      testPacks: { left: 3 },
       state: "ok",
       level: 0.76,
       redeemed: ["2000000123456789"],
@@ -68,5 +70,11 @@ describe("account", () => {
     expect(accountOf(subscription, { ...usage, allowanceUsed: 41 }, config)).toMatchObject({ state: "low", level: 0.18 });
     expect(accountOf({ kind: "lifetime", purchaseId: "2" }, { ...usage, grantUsed: 100, packsLeft: -3 }, config))
       .toMatchObject({ allowance: { used: 100, limit: 100, resetsAt: null }, packs: { left: 0 }, state: "out" });
+  });
+
+  it("reports the test packs left this month, or none while they are off", () => {
+    expect(accountOf({ kind: "free" }, { ...usage, testPacks: 2 }, config).testPacks).toEqual({ left: 1 });
+    expect(accountOf({ kind: "free" }, { ...usage, testPacks: 4 }, config).testPacks).toEqual({ left: 0 });
+    expect(accountOf({ kind: "free" }, usage, { ...config, test_packs_per_month: 0 }).testPacks).toBeNull();
   });
 });

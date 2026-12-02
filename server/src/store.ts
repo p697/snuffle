@@ -11,6 +11,8 @@ export interface Config {
   max_installs_per_purchase: number;
   install_daily_questions: number;
   min_build: number;
+  /** Free test packs per install and UTC month while packs are not on sale; 0 turns them off. */
+  test_packs_per_month: number;
 }
 
 export type Plan =
@@ -25,6 +27,8 @@ export interface Usage {
   allowanceUsed: number;
   grantUsed: number;
   packsLeft: number;
+  /** Test packs taken this UTC month. */
+  testPacks: number;
 }
 
 /** A running question gives its unit back after this long without a model call (PROTOCOL: 10 minutes). */
@@ -61,6 +65,9 @@ const ALLOWANCE_USED = `(SELECT count(*) FROM questions WHERE purchase_id = ?3 A
 const GRANT_USED = `(SELECT count(*) FROM questions WHERE purchase_id = ?3 AND source = 'grant' AND ${HOLDS})`;
 const PACKS_LEFT = `((SELECT coalesce(sum(questions), 0) FROM packs WHERE install_id = ?1 AND revoked_at IS NULL)
   - (SELECT count(*) FROM questions WHERE install_id = ?1 AND source = 'pack' AND ${HOLDS}))`;
+/** Test packs the install (?1) took since `month`, the parameter holding the start of the UTC month. */
+const testPacks = (month: string) =>
+  `(SELECT count(*) FROM packs WHERE install_id = ?1 AND environment = 'test' AND redeemed_at >= ${month})`;
 const config = (key: keyof Config) => `(SELECT value FROM app_config WHERE key = '${key}')`;
 // The order of PROTOCOL.md: subscription allowance, lifetime grant, trial (free plan only), then packs.
 const PICK_SOURCE = `CASE
@@ -161,19 +168,34 @@ export class Store {
     return [...new Set(packs.map((pack) => pack.transactionId))];
   }
 
+  /**
+   * Credits a free test pack, unless the install already took this month's (or test packs are off: a missing or
+   * zero limit grants nothing). Returns whether it did.
+   */
+  async grantTestPack(installId: string, now: Date): Promise<boolean> {
+    const row = await this.db.prepare(
+      `INSERT INTO packs (transaction_id, install_id, environment, questions, redeemed_at)
+       SELECT ?2, ?1, 'test', ${config("pack_questions")}, ?3
+        WHERE ${testPacks("?4")} < ${config("test_packs_per_month")}
+       RETURNING transaction_id`,
+    ).bind(installId, `test-${crypto.randomUUID()}`, now.toISOString(), utcMonth(now)).first();
+    return row !== null;
+  }
+
   // ------------------------------------------------------------------------------------------------------------
   // Questions
 
   async usage(installId: string, plan: Plan, now: Date): Promise<Usage> {
     const row = await this.db.prepare(
       `SELECT ${TRIAL_USED} AS trial_used, ${ALLOWANCE_USED} AS allowance_used, ${GRANT_USED} AS grant_used,
-              ${PACKS_LEFT} AS packs_left`,
-    ).bind(...planParams(installId, plan, now)).first<Record<string, number>>();
+              ${PACKS_LEFT} AS packs_left, ${testPacks("?7")} AS test_packs`,
+    ).bind(...planParams(installId, plan, now), utcMonth(now)).first<Record<string, number>>();
     return {
       trialUsed: row?.trial_used ?? 0,
       allowanceUsed: row?.allowance_used ?? 0,
       grantUsed: row?.grant_used ?? 0,
       packsLeft: row?.packs_left ?? 0,
+      testPacks: row?.test_packs ?? 0,
     };
   }
 
@@ -355,3 +377,6 @@ function planParams(installId: string, plan: Plan, now: Date): unknown[] {
 }
 
 export const utcDay = (date: Date) => date.toISOString().slice(0, 10);
+
+/** The start of the UTC month, as stored timestamps are written. */
+export const utcMonth = (date: Date) => `${date.toISOString().slice(0, 7)}-01T00:00:00.000Z`;

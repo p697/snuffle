@@ -85,6 +85,10 @@ final class AskStore {
     private(set) var all: [AskConversation]
     private(set) var account: AskAccount?
     private(set) var accountFailure: AskFailure?
+    /// Whether this build may take free test packs (`ProStore.isTestBuild`); read once the server offers them.
+    private(set) var testBuild = false
+    /// A free test pack stands in for buying one: the server offers them and this build is not from the App Store.
+    var offersTestPacks: Bool { testBuild && account?.testPacks != nil }
     var consented: Bool {
         didSet { UserDefaults.standard.set(consented, forKey: Self.consentKey) }
     }
@@ -515,6 +519,7 @@ final class AskStore {
             let account = try await client.account(entitlement: model.pro.entitlement, packs: packs.map(\.jws))
             accountFailure = nil
             remember(account)
+            if account.testPacks != nil, !testBuild { testBuild = await ProStore.isTestBuild() }
             let redeemed = Set(account.redeemed ?? [])
             for pack in packs where redeemed.contains(String(pack.transaction.id)) {
                 await pack.transaction.finish()
@@ -530,6 +535,19 @@ final class AskStore {
         Analytics.purchaseResolved(productId: ProStore.askPack, reason: .ask, trial: false, outcome: outcome)
         if outcome == .purchased { await refreshAccount(force: true) }
         return outcome
+    }
+
+    /// Takes a free test pack in place of buying one. On failure (this month's are gone, or offline) the account is
+    /// read again so the sheet shows what is left.
+    func takeTestPack() async -> Bool {
+        do {
+            remember(try await client.testPack(entitlement: model.pro.entitlement))
+            accountRead = .now
+            return true
+        } catch {
+            await refreshAccount(force: true)
+            return false
+        }
     }
 
     private func remember(_ account: AskAccount) {

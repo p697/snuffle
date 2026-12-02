@@ -139,6 +139,19 @@ final class ProStore {
         }
     }
 
+    /// Whether this build is not from the App Store: TestFlight, Xcode or the simulator. Only those take 问问's free
+    /// test packs. A build whose origin cannot be read counts as one from the App Store.
+    nonisolated static func isTestBuild() async -> Bool {
+        #if DEBUG || targetEnvironment(simulator)
+        return true
+        #else
+        // Development builds carry their provisioning profile; App Store and TestFlight builds do not.
+        if Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") != nil { return true }
+        guard case .verified(let transaction)? = try? await AppTransaction.shared else { return false }
+        return transaction.environment != .production
+        #endif
+    }
+
     func restore() async {
         try? await AppStore.sync()
         await refreshEntitlements()

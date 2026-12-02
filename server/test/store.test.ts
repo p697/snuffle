@@ -73,7 +73,7 @@ describe("admission", () => {
     await setConfig("pack_questions", 1); // a pack keeps the size it had when it was redeemed
     expect(await answered()).toBe("pack");
     expect(await answered()).toBe("pack");
-    expect(await store.usage(installA, free, t0)).toEqual({ trialUsed: 2, allowanceUsed: 0, grantUsed: 0, packsLeft: 98 });
+    expect(await store.usage(installA, free, t0)).toEqual({ trialUsed: 2, allowanceUsed: 0, grantUsed: 0, packsLeft: 98, testPacks: 0 });
   });
 
   it("takes the subscription month first, shared by the purchase's installs, then packs", async () => {
@@ -213,6 +213,23 @@ describe("purchases and packs", () => {
     expect((await store.usage(installA, free, t0)).packsLeft).toBe(0);
     await store.redeemPacks(installA, [packOf("p1")], t0); // a refund is not undone by an older copy
     expect((await store.usage(installA, free, t0)).packsLeft).toBe(0);
+  });
+
+  it("grants test packs up to the monthly limit per install, and none while they are off", async () => {
+    await setConfig("test_packs_per_month", 2);
+    const results = await Promise.all([1, 2, 3].map(() => store.grantTestPack(installA, t0)));
+    expect(results.filter(Boolean)).toHaveLength(2);
+    expect(await store.usage(installA, free, t0)).toMatchObject({ packsLeft: 200, testPacks: 2 });
+    expect(await store.grantTestPack(installB, t0)).toBe(true);
+    // A new UTC month starts over; earlier test packs still count as packs.
+    const nextMonth = new Date("2026-12-01T00:00:00Z");
+    expect(await store.usage(installA, free, nextMonth)).toMatchObject({ packsLeft: 200, testPacks: 0 });
+    expect(await store.grantTestPack(installA, nextMonth)).toBe(true);
+    await setConfig("test_packs_per_month", 0);
+    expect(await store.grantTestPack(installB, t0)).toBe(false);
+    await env.DB.prepare("DELETE FROM app_config WHERE key = 'test_packs_per_month'").run();
+    expect(await store.grantTestPack(installB, t0)).toBe(false);
+    await env.DB.prepare("INSERT INTO app_config (key, value) VALUES ('test_packs_per_month', 3)").run();
   });
 });
 

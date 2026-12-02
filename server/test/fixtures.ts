@@ -384,7 +384,7 @@ export async function resetDb() {
       `UPDATE app_config SET value = CASE key
          WHEN 'daily_usd_ceiling' THEN 10 WHEN 'trial_questions' THEN 5 WHEN 'monthly_questions' THEN 50
          WHEN 'lifetime_grant' THEN 100 WHEN 'pack_questions' THEN 100 WHEN 'max_installs_per_purchase' THEN 3
-         WHEN 'install_daily_questions' THEN 60 WHEN 'min_build' THEN 1 END`,
+         WHEN 'install_daily_questions' THEN 60 WHEN 'min_build' THEN 1 WHEN 'test_packs_per_month' THEN 3 END`,
     ),
   ]);
 }
