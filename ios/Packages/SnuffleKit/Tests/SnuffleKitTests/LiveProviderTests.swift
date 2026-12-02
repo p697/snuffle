@@ -82,8 +82,23 @@ struct LiveProviderTests {
             tint: .coral,
             posthog: PostHogLink(accountId: posthogAccount, projectId: 42, projectName: "Ferry", timeZone: "UTC"),
             revenueCat: RevenueCatLink(accountId: revenueCatAccount, projectId: "proj1", projectName: "Ferry"),
-            metrics: MetricSettings(newUsers: .event("user_signed_up"), revenue: .revenueCat)
+            metrics: MetricSettings(newUsers: .event("user_signed_up"), revenue: .revenueCat, surfaces: Self.surfaces)
         )
+    }
+
+    /// An app on iOS and Android whose website visitors are left out, as detection finds it.
+    static let surfaces = [
+        ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])),
+        ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])),
+        ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false),
+        ProjectSurface(id: "other", rule: .other, counted: false)
+    ]
+
+    /// `settings` in effect with every surface counted.
+    func everySurface(_ settings: MetricSettings) -> MetricSettings {
+        var settings = settings
+        settings.countEverySurface()
+        return settings.inEffect
     }
 
     var store: MemoryCredentialStore {
@@ -252,8 +267,7 @@ struct LiveProviderTests {
 
     @Test func hourlyNumbersReadUnderOtherScopeAreReadAgain() async {
         StubProtocol.reset(["us.posthog.com/api/projects/42/query": (200, #"{"results":[[3,40,120,800]]}"#)])
-        var scoped = project
-        scoped.metrics.excludedSurfaces = [.visitors]
+        let scoped = project
         let now = ISO8601.parse("2026-11-20T01:30:00Z")!
         let queries = { StubProtocol.seen.filter { $0.url?.path().contains("/query") == true }.count }
         func previous(_ countedAs: MetricSettings?) -> ProjectSnapshot {
@@ -267,7 +281,7 @@ struct LiveProviderTests {
         #expect(kept.snapshot.fillingGaps(from: previous(scoped.metrics.inEffect))[.activeMonth] == 1233)
 
         // Read under other scope, or before scopes were recorded: read again now, and never carried over.
-        for other in [nil, scoped.metrics.leaving(out: [])] {
+        for other in [nil, everySurface(scoped.metrics)] {
             StubProtocol.reset(["us.posthog.com/api/projects/42/query": (200, #"{"results":[[3,40,120,800]]}"#)])
             let reread = await provider(store: store).refresh(scoped, metrics: [.activeMonth], previous: previous(other))
             #expect(queries() == 4, "and the month")
@@ -276,8 +290,7 @@ struct LiveProviderTests {
     }
 
     @Test func totalUsersReadsHistoryOnceThenAddsTheNewDays() async throws {
-        var scoped = project
-        scoped.metrics.excludedSurfaces = [.visitors]
+        let scoped = project
         let now = ISO8601.parse("2026-11-20T01:30:00Z")!
         let today = ProjectClock(now: now, timeZoneIdentifier: "UTC").todayStart
         let names = { StubProtocol.seen.compactMap(StubProtocol.queryName) }
@@ -318,7 +331,7 @@ struct LiveProviderTests {
 
         // A tally kept under another scope is not used: the history is read again.
         var other = earlier
-        other.countedAs = scoped.metrics.leaving(out: [])
+        other.countedAs = everySurface(scoped.metrics)
         StubProtocol.reset(["us.posthog.com/api/projects/42/query": (200, #"{"results":[[]]}"#)])
         _ = await provider(store: store).refresh(scoped, metrics: [.totalUsers], previous: other)
         #expect(names().contains("snuffle_tally"))
@@ -326,7 +339,7 @@ struct LiveProviderTests {
 
     @Test func firstSeenProjectsCountNewUsersFromFirstUse() async throws {
         var seen = project
-        seen.metrics = MetricSettings(newUsers: .firstSeen, revenue: .none, excludedSurfaces: [])
+        seen.metrics = MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: Self.surfaces)
         StubProtocol.reset([
             "us.posthog.com/api/projects/42/query#snuffle_first_seen": (200, #"{"results":[["ios",5,3,40,30],["android",2,1,20,10]]}"#),
             "us.posthog.com/api/projects/42/query": (200, #"{"results":[[]]}"#)

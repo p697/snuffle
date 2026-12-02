@@ -155,15 +155,40 @@ extension Project {
     }
 }
 
-/// Platform names and colours, the same on every chart: iOS blue, Android orange, the web green, the rest grey.
-enum PlatformStyle {
+/// The names and colours of a project's surfaces (or its platform property's values), the same on every chart: the
+/// web green, iOS blue, Android orange, a browser extension violet, any other surface the next free colour, and
+/// visitors, tests, servers and the rest grey.
+struct PlatformStyle {
+    private(set) var names: [String: String] = [:]
+    private(set) var colors: [String: Color] = [:]
+    /// The key of the part a split folds its smallest platforms into.
+    static let rest = "+rest"
+
+    init(_ project: Project) {
+        let surfaces = project.metrics.surfaces ?? []
+        names = Dictionary(surfaces.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        var free = Hue.allCases
+        // The counted surfaces are charted, so they pick first.
+        for surface in surfaces.filter(\.counted) + surfaces.filter({ !$0.counted }) {
+            guard let wanted = Hue.preferred(surface.rule) else { continue }
+            let hue = free.contains(wanted) ? wanted : free.first
+            if let hue {
+                colors[surface.id] = hue.color
+                free.removeAll { $0 == hue }
+            }
+        }
+    }
+
+    func name(_ key: String) -> String { names[key] ?? Self.name(key) }
+    func color(_ key: String) -> Color { colors[key] ?? Self.color(key) }
+
+    /// A value of PostHog's own properties (`$os`, a platform property) or a breakdown.
     static func name(_ key: String) -> String {
         switch key.lowercased() {
         case "ios", "ipados": "iOS"
         case "android": "Android"
         case "web": String(localized: "网页")
-        case Surface.visitors.rawValue: String(localized: "网站访客")
-        case Surface.other.rawValue: String(localized: "其他")
+        case rest: String(localized: "其他")
         case "", "null": String(localized: "未知")
         default: key
         }
@@ -171,10 +196,41 @@ enum PlatformStyle {
 
     static func color(_ key: String) -> Color {
         switch key.lowercased() {
-        case "ios", "ipados": Color(light: 0x2F6FDB, dark: 0x4F84E8)
-        case "android": Color(light: 0xD2691E, dark: 0xD06E22)
-        case "web": Color(light: 0x1E8C6E, dark: 0x22A07B)
-        default: Color(light: 0x8A8A80, dark: 0x6E6E66)
+        case "ios", "ipados": Hue.blue.color
+        case "android": Hue.orange.color
+        case "web": Hue.green.color
+        default: grey
+        }
+    }
+
+    private static let grey = Color(light: 0x8A8A80, dark: 0x6E6E66)
+
+    private enum Hue: CaseIterable {
+        case green, blue, orange, violet, teal, pink, gold
+
+        var color: Color {
+            switch self {
+            case .green: Color(light: 0x1E8C6E, dark: 0x22A07B)
+            case .blue: Color(light: 0x2F6FDB, dark: 0x4F84E8)
+            case .orange: Color(light: 0xD2691E, dark: 0xD06E22)
+            case .violet: Color(light: 0x7A4FD6, dark: 0x9673E6)
+            case .teal: Color(light: 0x14879C, dark: 0x2AA3B8)
+            case .pink: Color(light: 0xC2417A, dark: 0xDB5F95)
+            case .gold: Color(light: 0xA77C00, dark: 0xC99A1E)
+            }
+        }
+
+        /// The colour a surface asks for; nil for the grey ones.
+        static func preferred(_ rule: SurfaceRule) -> Hue? {
+            switch rule {
+            case .web(_, true?), .testHosts, .server, .other: nil
+            case .web: .green
+            case .browserExtension: .violet
+            case .app(let library, let systems):
+                systems == ["Android"] || library == "posthog-android" ? .orange : .blue
+            case .condition: .teal
+            case .merged(let rules): rules.first.flatMap(preferred) ?? .teal
+            }
         }
     }
 }
