@@ -136,6 +136,10 @@ private struct TabBar: View {
         }
         // Room above the bar for the cat's head when it peeks out, so it never covers a card.
         .padding(.top, 26)
+        // A crisp tap when the tab changes (not when the open one is tapped again), like the counters' digit ticks.
+        .sensoryFeedback(trigger: tab) { _, _ in
+            model.settings.haptics ? .impact(flexibility: .rigid, intensity: 0.7) : nil
+        }
     }
 
     /// Outlined and grey at rest; the selected tab fills its symbol and sits in an ink capsule, the same ink as the
