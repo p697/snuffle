@@ -38,6 +38,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   (`GooglePlayRegions`) are read every three days and the ones with a rating every six hours. No Play API gives
   ratings; Play Console's Cloud Storage reports would need a sensitive OAuth scope and the developer account id. A
   store a project lacks is a slot to connect it, which a long press hides for a product not on that platform.
+  Reviews in another language than the app's read translated (`ReviewTranslator`): Apple's Translation framework,
+  on the phone, nothing sent anywhere. `ReviewLanguage` (SnuffleKit) tells the language from the words, or from what
+  Google Play says when they are too few; a language already downloaded is translated as its reviews come on screen,
+  one still to download waits for the person's tap (the system asks first), and one iOS cannot translate stays as
+  written. A reply can go out translated into the reviewer's language. Translation does not run in the simulator.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.
@@ -121,6 +126,8 @@ SNUFFLE_POSTHOG_TOKEN =
   included, so the project pages, editors and dashboard import can be tried without signing in.
 - `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|projects` opens on that tab (`reviews` is 商店); `-refreshAfterLaunch`
   presses the refresh button two seconds in. `marketing/app-store/capture.sh` uses them for the App Store screenshots.
+- `-fakeTranslation` (debug) stands in for the Translation framework, which the simulator lacks: App Store reviews
+  read as "[译] …" at once, Google Play ones wait for 翻译.
 - `-noAnalytics` keeps the PostHog SDK off (UI tests pass it; unit tests never start it).
 
 ## Release
