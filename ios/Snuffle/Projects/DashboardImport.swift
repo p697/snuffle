@@ -47,8 +47,9 @@ extension MetricSettings {
 @MainActor
 @Observable
 final class DashboardPicker {
-    /// Charts suggested from a dashboard before the person picks any.
-    static let suggested = 6
+    /// Charts suggested from a dashboard before the person picks any. Placed charts run on every refresh, and some
+    /// (funnels, retention, paths) are heavy queries, so few.
+    static let suggested = 4
 
     private(set) var dashboards: [DashboardSummary]?
     private(set) var selected: DashboardSummary?

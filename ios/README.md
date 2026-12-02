@@ -24,9 +24,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   saved one missing those sources is offered to go into it (`Workspace.sameProduct`). The screens explain little in
   words: the tiles, logos and defaults carry it. Store names drop their tagline and the App Store icon
   becomes the project's picture. `Projects/` holds the board (how it counts or the offer to import its dashboards,
-  charts brought over from PostHog dashboards and run with their own queries, drawn natively in dashboard order by
-  `InsightCharts.swift` from the shapes `InsightShape.swift` reads (trends and SQL charts, funnels, retention,
-  lifecycle, stickiness, paths; text tiles become headings), charts by platform, each number's
+  charts brought over from PostHog dashboards and run with their own queries, drawn natively by `InsightCharts.swift`
+  from what `InsightShape.swift` reads of each result (trends and SQL charts, funnels, retention, lifecycle,
+  stickiness, paths), charts by platform, each number's
   definition, its sources), with everything to change in one menu; one folder per tab. Google Play only returns the last week's reviews, so
   every refresh (app and widget) lands through `RefreshCache.land`, which keeps the ones read before (newest 500 per
   project), and older ones still waiting for a reply are looked up by id once a day, three per refresh, so a reply
