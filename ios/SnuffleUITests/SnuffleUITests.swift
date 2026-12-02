@@ -366,6 +366,48 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(chip.exists, "Snuffle's own counting needs no line")
     }
 
+    /// The project page lists the PostHog dashboards as chips: the main one, then those pinned there. A large one opens
+    /// in 速览 with its text cards as headings; 全部 lists every dashboard, and a star adds one to the chips.
+    func testDashboardChipsAndAllBoards() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let web = app.buttons["boardChip-103"]
+        XCTAssertTrue(web.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["boardChip-101"].exists, "the main dashboard comes first")
+        XCTAssertEqual(web.label, "Web", "the project's name is left off")
+        XCTAssertFalse(app.buttons["boardChip-104"].exists, "a dashboard neither main nor pinned waits in 全部")
+
+        web.tap()
+        let views = app.segmentedControls["boardView"]
+        XCTAssertTrue(views.waitForExistence(timeout: 10))
+        XCTAssertTrue(views.buttons["速览"].isSelected, "a dashboard of 22 charts opens in 速览")
+        XCTAssertTrue(app.staticTexts["Pages"].waitForExistence(timeout: 5), "a text card is a heading")
+        XCTAssertTrue(app.staticTexts["Signups today"].exists, "the names' shared start is left off")
+        attach(app, name: "dashboard-skim")
+        views.buttons["图表"].tap()
+        XCTAssertTrue(app.staticTexts["Pages"].waitForExistence(timeout: 5), "a text card is a heading among the charts too")
+        attach(app, name: "dashboard-charts")
+
+        web.swipeLeft()
+        let all = app.buttons["boardChip-all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        all.tap()
+        let star = app.buttons["star-104"]
+        XCTAssertTrue(star.waitForExistence(timeout: 10))
+        XCTAssertEqual(star.label, "加入常看")
+        XCTAssertFalse(app.buttons["board-106"].exists, "dashboards PostHog made itself are folded away")
+        attach(app, name: "dashboard-all")
+        star.tap()
+        XCTAssertEqual(star.label, "移出常看")
+        app.buttons["board-104"].tap()
+        let onboarding = app.buttons["boardChip-104"]
+        XCTAssertTrue(onboarding.waitForExistence(timeout: 10), "a starred dashboard joins the chips")
+        XCTAssertTrue(onboarding.isSelected, "and opens")
+    }
+
     /// A card's menu moves it up or down; the first has no 向上移动 and the last no 向下移动.
     func testHomeCardsMoveUpAndDown() {
         let app = makeApp(["-resetState", "-sampleWorkspace"])

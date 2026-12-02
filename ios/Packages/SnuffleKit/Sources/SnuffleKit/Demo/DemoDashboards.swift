@@ -198,17 +198,18 @@ enum DemoDashboards {
         _ tile: InsightTile, board: ProjectBoard, snapshot: ProjectSnapshot?, days: [ProjectBoard.Day], labels: [String], weekly: Double, now: Date
     ) -> InsightResult {
         let new = days.map { Double($0.new.values.reduce(0, +)) }
+        let scale = scale(tile)
         switch tile.display {
         case "ActionsBar":
             let series = board.platforms.map { platform in
-                InsightResult.Series(label: platform, labels: labels, values: days.map { Double($0.active[platform] ?? 0) })
+                InsightResult.Series(label: platform, labels: labels, values: days.map { (Double($0.active[platform] ?? 0) * scale).rounded() })
             }
             return InsightResult(series: series, fetchedAt: now)
         case "BoldNumber":
             let today = new.last ?? 0
             return InsightResult(series: [
-                InsightResult.Series(label: tile.name, total: today),
-                InsightResult.Series(label: tile.name, total: new.dropLast().last ?? today, isPrevious: true)
+                InsightResult.Series(label: tile.name, total: (today * scale).rounded()),
+                InsightResult.Series(label: tile.name, total: ((new.dropLast().last ?? today) * scale).rounded(), isPrevious: true)
             ], fetchedAt: now)
         case "ActionsPie":
             let parts = snapshot?.platforms ?? []
@@ -219,12 +220,24 @@ enum DemoDashboards {
                 : [("3.2.0", 0.58), ("3.1.4", 0.24), ("3.1.0", 0.09), ("2.9.1", 0.05), ("2.8.0", 0.02)]
             return InsightResult(series: shares.map { InsightResult.Series(label: $0.0, total: ($0.1 * weekly).rounded()) }, fetchedAt: now)
         default:
-            let values = tile.name == "Signups" ? new : days.map { (Double($0.active.values.reduce(0, +)) * 3.1).rounded() }
+            let values = tile.name == "Signups" ? new : days.map { (Double($0.active.values.reduce(0, +)) * 3.1 * scale).rounded() }
             let before = values.enumerated().map { index, value in (value * (0.86 + 0.05 * sin(Double(index)))).rounded() }
             return InsightResult(series: [
                 InsightResult.Series(label: tile.name, labels: labels, values: values),
                 InsightResult.Series(label: tile.name, labels: labels, values: before, isPrevious: true)
             ], fetchedAt: now)
+        }
+    }
+
+    /// The web dashboard's charts each count their own page or event, so each gets its own size; every other chart
+    /// keeps the board's numbers.
+    private static func scale(_ tile: InsightTile) -> Double {
+        let pages = [1, 0.42, 0.31, 0.22, 0.08, 0.27, 0.19, 0.12, 0.04, 0.15, 0.03, 0.36, 0.09, 0.05]
+        switch tile.id {
+        case 10302: return 6.2
+        case 10303: return 0.18
+        case 10310..<10310 + pages.count: return pages[tile.id - 10310]
+        default: return 1
         }
     }
 

@@ -31,7 +31,13 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   charts brought over from PostHog dashboards and run with their own queries, drawn natively by `InsightCharts.swift`
   from what `InsightShape.swift` reads of each result (trends and SQL charts, funnels, retention, lifecycle,
   stickiness, paths), charts by platform, each number's
-  definition, its sources), with everything to change in one menu; one folder per tab. Google Play only returns the last week's reviews, so
+  definition, its sources), with everything to change in one menu; one folder per tab. Under a project's name, chips
+  switch between that board and its PostHog dashboards (`DashboardBoard.swift`): the starred ones, or until any are
+  starred the home dashboard, the ones Snuffle follows and recently opened pinned ones (`DashboardShelf.starters`), plus
+  every dashboard (`AllBoards.swift`). A dashboard opens from PostHog's cached results; a chart without a fresh one is
+  run only once it scrolls into view, three at a time (`DashboardRun`), since the query allowance is the whole team's,
+  and a pull computes the charts in view afresh. Dashboards over 20 charts open in 速览, one row per chart with its
+  latest number (`Glance`). Google Play only returns the last week's reviews, so
   every refresh (app and widget) lands through `RefreshCache.land`, which keeps the ones read before (newest 500 per
   project), and older ones still waiting for a reply are looked up by id once a day, three per refresh, so a reply
   written in Play Console or a deleted review shows up (`Review.toLookUp`); its crash and ANR rates are Play

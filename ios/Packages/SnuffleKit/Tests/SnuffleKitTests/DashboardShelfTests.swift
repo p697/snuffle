@@ -7,6 +7,11 @@ import Testing
 struct DashboardShelfTests {
     let ref = DashboardRef(id: 1, name: "Launch")
 
+    /// The words in the language the tests run in.
+    func local(_ text: String.LocalizationValue) -> String {
+        String(localized: text, bundle: .module)
+    }
+
     func json(_ text: String) -> JSONValue {
         try! JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
@@ -77,7 +82,7 @@ struct DashboardShelfTests {
         let chart = InsightResult.Chart(style: .lines, axis: .dates(interval: "day"), labels: Array(labels), series: [.init(name: "Active", values: values)])
         let glance = InsightResult.Shape.chart(chart).glance(zone: utc, now: now)
         #expect(glance.value == Format.decimal(14))
-        #expect(glance.note == "今天 · 昨天 \(Format.decimal(13))")
+        #expect(glance.note == local("今天") + " · " + local("昨天") + " " + Format.decimal(13))
         #expect(glance.spark == values)
         #expect(glance.parts.isEmpty)
     }
@@ -100,26 +105,26 @@ struct DashboardShelfTests {
         let shanghai = TimeZone(identifier: "Asia/Shanghai")!
         let utc = TimeZone(identifier: "UTC")!
         // 02:00 UTC is already the 2nd in Shanghai and in UTC.
-        #expect(InsightResult.Shape.period("2026-12-02", interval: "day", zone: shanghai, now: now) == "今天")
+        #expect(InsightResult.Shape.period("2026-12-02", interval: "day", zone: shanghai, now: now) == local("今天"))
         let pacific = TimeZone(identifier: "America/Los_Angeles")!
         // But still the 1st in Los Angeles.
-        #expect(InsightResult.Shape.period("2026-12-01", interval: "day", zone: pacific, now: now) == "今天")
+        #expect(InsightResult.Shape.period("2026-12-01", interval: "day", zone: pacific, now: now) == local("今天"))
         #expect(InsightResult.Shape.period("2026-11-30", interval: "day", zone: utc, now: now) == Format.period(day("2026-11-30"), interval: "day"))
-        #expect(InsightResult.Shape.period("2026-11-30", interval: "week", zone: utc, now: now) == "这周")
-        #expect(InsightResult.Shape.period("2026-11-01", interval: "month", zone: utc, now: now) == "上个月")
+        #expect(InsightResult.Shape.period("2026-11-30", interval: "week", zone: utc, now: now) == local("这周"))
+        #expect(InsightResult.Shape.period("2026-11-01", interval: "month", zone: utc, now: now) == local("上个月"))
         #expect(InsightResult.Shape.period("Chrome", interval: "day", zone: utc, now: now) == "Chrome")
     }
 
     @Test func otherShapesGlanceAtTheirMainNumber() {
         let utc = TimeZone(identifier: "UTC")!
         let numbers = InsightResult.Shape.numbers([.init(name: "Signups", value: 42, previous: 40)], .number).glance(zone: utc)
-        #expect(numbers.value == Format.decimal(42) && numbers.note == "之前 \(Format.decimal(40))")
+        #expect(numbers.value == Format.decimal(42) && numbers.note == local("之前 \(Format.decimal(40))"))
         let funnel = InsightResult.Shape.funnel(.init(steps: [.init(name: "A", count: 200), .init(name: "B", count: 50)])).glance(zone: utc)
         #expect(funnel.value == Format.percent(0.25))
         let retention = InsightResult.Shape.retention(.init(period: "Day", rows: [], mean: [1, 0.125])).glance(zone: utc)
-        #expect(retention.value == Format.percent(0.125) && retention.note == "次日")
+        #expect(retention.value == Format.percent(0.125) && retention.note == local("次日"))
         let table = InsightResult.Shape.table(columns: ["a", "b"], rows: [["1", "2"], ["3", "4"]]).glance(zone: utc)
-        #expect(table.value == nil && table.note == "2 行")
+        #expect(table.value == nil && table.note == local("\(2) 行"))
         #expect(InsightResult.Shape.empty.glance(zone: utc) == Glance())
     }
 }

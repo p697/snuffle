@@ -73,15 +73,17 @@ struct DashboardBoard: View {
 
     // MARK: 图表
 
-    /// The tiles with runs of single numbers grouped three to a row.
+    /// The tiles with runs of single numbers grouped three to a row and text cards as headings.
     private enum Item: Identifiable {
         case tile(InsightTile)
         case numbers([InsightTile])
+        case heading(Int, String)
 
         var id: Int {
             switch self {
             case .tile(let tile): tile.id
             case .numbers(let tiles): tiles[0].id
+            case .heading(let id, _): id
             }
         }
     }
@@ -96,9 +98,13 @@ struct DashboardBoard: View {
         for tile in run.tiles {
             if tile.display == "BoldNumber", tile.canDraw {
                 numbers.append(tile)
-            } else {
-                flush()
+                continue
+            }
+            flush()
+            if tile.kind != .text {
                 items.append(.tile(tile))
+            } else if let heading = Self.heading(tile.text) {
+                items.append(.heading(tile.id, heading))
             }
         }
         flush()
@@ -109,6 +115,8 @@ struct DashboardBoard: View {
         LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(items) { item in
                 switch item {
+                case .heading(_, let text):
+                    BoardHeading(text: text).padding(.leading, 4)
                 case .numbers(let tiles):
                     HStack(alignment: .top, spacing: 8) {
                         ForEach(tiles) { tile in
@@ -144,12 +152,7 @@ struct DashboardBoard: View {
             ForEach(run.tiles) { tile in
                 if tile.kind == .text {
                     if let heading = DashboardBoard.heading(tile.text) {
-                        Text(verbatim: heading)
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Palette.ink2)
-                            .padding(.top, 14)
-                            .padding(.bottom, 4)
-                            .accessibilityAddTraits(.isHeader)
+                        BoardHeading(text: heading).padding(.bottom, 4)
                     }
                 } else {
                     Button { opened = tile } label: {
@@ -170,6 +173,19 @@ struct DashboardBoard: View {
         guard let line = text?.split(whereSeparator: \.isNewline).first else { return nil }
         let plain = line.trimmingCharacters(in: CharacterSet(charactersIn: "#*_> ").union(.whitespaces))
         return plain.isEmpty ? nil : plain
+    }
+}
+
+/// A text card's first line between the charts.
+private struct BoardHeading: View {
+    var text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(Palette.ink2)
+            .padding(.top, 14)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -261,9 +277,11 @@ private struct PartsBar: View {
         let total = max(shown.reduce(0) { $0 + $1.value }, 1)
         VStack(alignment: .leading, spacing: 7) {
             GeometryReader { proxy in
+                let room = proxy.size.width - CGFloat(shown.count - 1) * 2
                 HStack(spacing: 2) {
-                    ForEach(shown, id: \.name) { part in
-                        Rectangle().fill(colors[part.name] ?? Palette.ink).frame(width: max(3, (proxy.size.width - CGFloat(shown.count - 1) * 2) * part.value / total))
+                    ForEach(shown.indices, id: \.self) { index in
+                        let width: CGFloat = room * CGFloat(shown[index].value / total)
+                        Rectangle().fill(colors[index]).frame(width: max(3, width))
                     }
                 }
             }
@@ -271,11 +289,11 @@ private struct PartsBar: View {
             .clipShape(Capsule())
             .accessibilityHidden(true)
             FlowLayout(spacing: 12, lineSpacing: 4) {
-                ForEach(shown, id: \.name) { part in
+                ForEach(shown.indices, id: \.self) { index in
                     HStack(spacing: 4) {
-                        Circle().fill(colors[part.name] ?? Palette.ink).frame(width: 7, height: 7)
-                        Text(verbatim: part.name).foregroundStyle(Palette.ink2)
-                        Text(verbatim: format.text(part.value)).fontWeight(.semibold).foregroundStyle(Palette.ink)
+                        Circle().fill(colors[index]).frame(width: 7, height: 7)
+                        Text(verbatim: shown[index].name).foregroundStyle(Palette.ink2)
+                        Text(verbatim: format.text(shown[index].value)).fontWeight(.semibold).foregroundStyle(Palette.ink)
                     }
                     .font(.system(size: 12))
                 }
