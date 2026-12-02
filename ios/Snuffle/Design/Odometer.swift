@@ -51,10 +51,19 @@ private struct DigitColumn: View {
     var size: CGFloat
     var nudge = false
 
-    /// Rows from the top of the strip; the strip holds 0–9 twice, so a roll past 9 keeps going up.
-    @State private var position: Double = 0
+    /// Rows from the top of the strip; the strip holds 0–9 twice, so a roll past 9 keeps going up. Starts on the
+    /// digit, so a number that comes into view, even inside an animation, shows at once instead of rolling up from 0.
+    @State private var position: Double
     @State private var nudges = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(digit: Int, fromRight: Int, size: CGFloat, nudge: Bool = false) {
+        self.digit = digit
+        self.fromRight = fromRight
+        self.size = size
+        self.nudge = nudge
+        _position = State(initialValue: Double(digit))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -76,7 +85,6 @@ private struct DigitColumn: View {
         .clipped()
         .fixedSize(horizontal: true, vertical: false)
         .frame(height: size)
-        .onAppear { position = Double(digit) }
         .onChange(of: digit) { old, new in roll(from: old, to: new) }
         .onChange(of: nudge) { _, on in if on, !reduceMotion { nudges += 1 } }
     }
