@@ -34,6 +34,9 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     public var card: CardLayout
     /// Charts from the project's PostHog dashboards placed on its board, in order.
     public var pins: [InsightTile]
+    /// The PostHog dashboards its page offers as chips, in order; nil until they were first picked
+    /// (`DashboardShelf.starters`), after which the person's stars decide.
+    public var boards: [DashboardRef]?
     /// Whether its PostHog dashboards were looked at for a counting to follow, once (when it was added, or the first
     /// refresh after an update, as soon as the dashboards could be read).
     public var dashboardChecked: Bool
@@ -89,6 +92,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         metrics = try container.decode(MetricSettings.self, forKey: .metrics)
         iconVersion = try container.decodeIfPresent(Int.self, forKey: .iconVersion)
         pins = try container.decodeIfPresent([InsightTile].self, forKey: .pins) ?? []
+        boards = try container.decodeIfPresent([DashboardRef].self, forKey: .boards)
         dashboardChecked = try container.decodeIfPresent(Bool.self, forKey: .dashboardChecked) ?? false
         storesLeftOut = try container.decodeIfPresent(Set<Platform>.self, forKey: .storesLeftOut) ?? []
         card = CardLayout(big: [])
@@ -164,6 +168,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         case .posthog:
             posthog = nil
             pins = []
+            boards = nil
         case .revenueCat:
             revenueCat = nil
             if metrics.revenue == .revenueCat { metrics.revenue = .none }
@@ -184,6 +189,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
             merged.metrics = other.metrics
             if revenue != .none { merged.metrics.revenue = revenue }
             merged.pins = other.pins
+            merged.boards = other.boards
             merged.dashboardChecked = other.dashboardChecked
         }
         if merged.revenueCat == nil, let link = other.revenueCat {
@@ -208,12 +214,15 @@ public struct PostHogLink: Codable, Hashable, Sendable {
     public var projectName: String
     /// IANA identifier from the PostHog project; "today" starts at midnight here.
     public var timeZone: String
+    /// The PostHog project's base currency ("USD"), which its revenue charts count in; read with each refresh.
+    public var baseCurrency: String?
 
-    public init(accountId: UUID, projectId: Int, projectName: String, timeZone: String) {
+    public init(accountId: UUID, projectId: Int, projectName: String, timeZone: String, baseCurrency: String? = nil) {
         self.accountId = accountId
         self.projectId = projectId
         self.projectName = projectName
         self.timeZone = timeZone
+        self.baseCurrency = baseCurrency
     }
 }
 

@@ -88,13 +88,18 @@ public actor DemoProvider: DataProvider {
 
     public func dashboard(_ ref: DashboardRef, for project: Project) async throws -> DashboardDetail {
         try? await Task.sleep(for: latency)
-        return DemoDashboards.detail(ref)
+        // PostHog keeps what it last computed; the demo's was computed a little while ago, worked out when asked.
+        let detail = DemoDashboards.detail(ref)
+        let cache = DashboardDetail.Cache.demo(
+            board: world.board(for: project.id, days: 7, total: nil), snapshot: world.snapshot(for: project), at: Date().addingTimeInterval(-25 * 60)
+        )
+        return DashboardDetail(ref: detail.ref, tiles: detail.tiles, cache: cache)
     }
 
     /// Never followed on its own, so the demo shows what importing a dashboard changes.
     public func dashboardCounting(for project: Project) async throws -> DashboardReading.Counting? { nil }
 
-    public func run(_ tile: InsightTile, for project: Project) async throws -> InsightResult {
+    public func run(_ tile: InsightTile, for project: Project, fresh: Bool) async throws -> InsightResult {
         try? await Task.sleep(for: latency)
         return DemoDashboards.result(tile, board: world.board(for: project.id, days: 7, total: nil), snapshot: world.snapshot(for: project), now: Date())
     }
