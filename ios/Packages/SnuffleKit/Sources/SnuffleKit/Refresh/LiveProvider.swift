@@ -64,6 +64,7 @@ public struct LiveProvider: DataProvider {
         case surfaceMonth([String: Int])
         case revenueSource(Platform)
         case timeZone(String)
+        case currency(String)
         case userTally(UserTally)
         case reviews(Platform, [Review])
         case deletedReviews(Set<String>)
@@ -329,7 +330,9 @@ public struct LiveProvider: DataProvider {
                 } else if let tally {
                     parts.append(.userTally(tally))
                 }
-                if let zone = await settingsRead?.timeZone { parts.append(.timeZone(zone)) }
+                let read = await settingsRead
+                if let zone = read?.timeZone { parts.append(.timeZone(zone)) }
+                if let currency = read?.baseCurrency { parts.append(.currency(currency)) }
                 return parts
             }
         } catch {
@@ -360,6 +363,7 @@ public struct LiveProvider: DataProvider {
         var deletedReviews: Set<String> = []
         var hourlyFailed = false
         var zone: String?
+        var currency: String?
         var firstSeen: PostHogParsing.FirstSeen?
         var months: [String: Int]?
         for part in parts {
@@ -372,6 +376,7 @@ public struct LiveProvider: DataProvider {
             case .surfaceMonth(let read): months = read
             case .revenueSource(let platform): snapshot.revenueSource = platform
             case .timeZone(let identifier): zone = identifier
+            case .currency(let code): currency = code
             case .userTally(let tally): snapshot.userTally = tally
             case .reviews(let platform, let list): reviews[platform] = list
             case .deletedReviews(let ids): deletedReviews.formUnion(ids)
@@ -407,7 +412,7 @@ public struct LiveProvider: DataProvider {
         if !reviews.isEmpty { snapshot.values[.reviewsToAnswer] = Double(reviews.values.joined().filter(\.needsReply).count) }
         snapshot.failures.sort { $0.platform.rawValue < $1.platform.rawValue }
         snapshot.countedAs = project.metrics.inEffect
-        return RefreshResult(snapshot: snapshot, reviews: reviews, deletedReviews: deletedReviews, posthogTimeZone: zone)
+        return RefreshResult(snapshot: snapshot, reviews: reviews, deletedReviews: deletedReviews, posthogTimeZone: zone, posthogCurrency: currency)
     }
 
     static func failure(_ platform: Platform, _ error: Error) -> SourceFailure {
@@ -521,10 +526,10 @@ public struct LiveProvider: DataProvider {
         return try await withPostHog(link.accountId) { try await $0.dashboardCounting(projectId: link.projectId) }
     }
 
-    public func run(_ tile: InsightTile, for project: Project) async throws -> InsightResult {
+    public func run(_ tile: InsightTile, for project: Project, fresh: Bool) async throws -> InsightResult {
         guard let link = project.posthog, let query = tile.query else { return InsightResult(fetchedAt: now()) }
         let date = now()
-        return try await withPostHog(link.accountId) { try await $0.run(projectId: link.projectId, query: query, now: date) }
+        return try await withPostHog(link.accountId) { try await $0.run(projectId: link.projectId, query: query, fresh: fresh, now: date) }
     }
 
     public func check(condition: String, for project: Project) async throws -> (kept: Int, total: Int) {

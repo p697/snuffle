@@ -5,7 +5,8 @@ import SwiftUI
 /// One project's board, the phone version of its PostHog dashboard: how it counts (or the offer to count like its own
 /// dashboard), the four people numbers (tap one for how it is counted), the charts brought over from its dashboard, the
 /// platform split, a chart per number by platform, everything else it reads, and its sources with the missing ones a
-/// tap away. Everything to change sits in one menu.
+/// tap away. Everything to change sits in one menu. Under the name, chips switch between this overview and the
+/// project's PostHog dashboards, each read as it is (`DashboardBoard`).
 struct ProjectDetailView: View {
     var project: Project
     @Environment(AppModel.self) private var model
@@ -26,6 +27,10 @@ struct ProjectDetailView: View {
     @State private var connecting: Platform?
     @State private var sheetMetric: Metric?
     @State private var offer = DashboardOffer.none
+    /// 速览 or 图表 per dashboard, once switched; until then large dashboards open in 速览.
+    @State private var skims: [Int: Bool] = [:]
+    @State private var showingAll = false
+    @State private var openedFrom = Analytics.DashboardEntry.chip
 
     /// The saved project, which the editors change after this page opened.
     private var current: Project { model.projects.first { $0.id == project.id } ?? project }
@@ -40,24 +45,20 @@ struct ProjectDetailView: View {
     private var demo: Bool { model.settings.demoMode }
     /// Something was brought over from a PostHog dashboard: its counting or its charts.
     private var imported: Bool { current.metrics.dashboard != nil || !current.pins.isEmpty }
+    /// The dashboard shown instead of the overview.
+    private var openBoard: DashboardRef? { current.posthog == nil ? nil : model.openBoards[project.id] }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
-                if current.posthog != nil { counting }
-                heroes
-                if thin { sources }
-                if let platforms = snapshot?.platforms, !platforms.isEmpty {
-                    PlatformCard(platforms: platforms, style: PlatformStyle(current), edit: current.metrics.surfaces == nil || demo ? nil : { editingSurfaces = true })
+                if current.posthog != nil { boardChips }
+                if let openBoard {
+                    let run = model.dashboardRun(for: current, openBoard)
+                    DashboardBoard(project: current, run: run, skim: skimBinding(run))
+                } else {
+                    overview
                 }
-                if current.posthog != nil, !current.pins.isEmpty { pins }
-                if current.posthog != nil {
-                    rangePicker
-                    charts
-                }
-                others
-                if !thin { sources }
             }
             .padding(16)
         }
@@ -67,9 +68,14 @@ struct ProjectDetailView: View {
         .toolbar {
             if !demo { menu }
         }
-        // Every project, like the button, with this one first; the pull lets go once it has landed.
+        // Every project, like the button, with this one first; the pull lets go once it has landed. On a dashboard, the
+        // pull computes its charts afresh instead.
         .refreshable {
-            await model.refreshAll(first: project.id, until: project.id)
+            if let openBoard {
+                await model.dashboardRun(for: current, openBoard).reload(current, provider: model.provider)
+            } else {
+                await model.refreshAll(first: project.id, until: project.id)
+            }
         }
         .onAppear { if let pageTab { model.openProjects[pageTab] = project.id } }
         .onDisappear { if let pageTab, model.openProjects[pageTab] == project.id { model.openProjects[pageTab] = nil } }
@@ -94,9 +100,86 @@ struct ProjectDetailView: View {
         .task(id: OfferKey(link: current.posthog, counting: current.metrics.dashboard, pins: current.pins.count, dismissed: model.dismissedDashboardOffers.contains(project.id))) {
             offer = demo ? .none : await model.dashboardOffer(for: current)
         }
+        .task(id: current.posthog) {
+            guard current.posthog != nil else { return }
+            try? await model.listDashboards(current)
+        }
+        .task(id: openBoard) { await loadOpenBoard() }
+        .navigationDestination(isPresented: $showingAll) {
+            AllBoardsView(project: current) { ref in
+                open(ref, from: .all)
+                showingAll = false
+            }
+        }
+    }
+
+    /// The overview: the project's numbers, charts and sources.
+    @ViewBuilder
+    private var overview: some View {
+        if current.posthog != nil { counting }
+        heroes
+        if thin { sources }
+        if let platforms = snapshot?.platforms, !platforms.isEmpty {
+            PlatformCard(platforms: platforms, style: PlatformStyle(current), edit: current.metrics.surfaces == nil || demo ? nil : { editingSurfaces = true })
+        }
+        if current.posthog != nil, !current.pins.isEmpty { pins }
+        if current.posthog != nil {
+            rangePicker
+            charts
+        }
+        others
+        if !thin { sources }
     }
 
     private struct BoardKey: Equatable { var days: Int; var refreshed: Date?; var counting: MetricSettings }
+
+    // MARK: Dashboards
+
+    /// 概览, the starred dashboards (and one opened from the list of all), and every dashboard.
+    private var boardChips: some View {
+        let shelf = model.shelf(for: current) ?? []
+        let chips = shelf + (openBoard.map { open in shelf.contains { $0.id == open.id } ? [] : [open] } ?? [])
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                BoardChip(title: String(localized: "概览"), selected: openBoard == nil) { model.openBoards[project.id] = nil }
+                    .accessibilityIdentifier("boardChip-overview")
+                ForEach(chips, id: \.id) { ref in
+                    BoardChip(title: DashboardShelf.name(ref.name, in: current.name), selected: openBoard?.id == ref.id) { open(ref, from: .chip) }
+                        .accessibilityIdentifier("boardChip-\(ref.id)")
+                }
+                BoardChip(
+                    title: model.dashboardLists[project.id].map { String(localized: "全部 \($0.count)") } ?? String(localized: "全部"),
+                    selected: false, all: true
+                ) { showingAll = true }
+                    .accessibilityIdentifier("boardChip-all")
+            }
+            .padding(.horizontal, 16)
+        }
+        .scrollClipDisabled()
+        .padding(.horizontal, -16)
+    }
+
+    private func open(_ ref: DashboardRef, from entry: Analytics.DashboardEntry) {
+        openedFrom = entry
+        model.openBoards[project.id] = ref
+    }
+
+    private func skimBinding(_ run: DashboardRun) -> Binding<Bool> {
+        Binding(
+            get: { skims[run.ref.id] ?? (run.charts.count > DashboardBoard.skimFrom) },
+            set: { skims[run.ref.id] = $0 }
+        )
+    }
+
+    /// Reads the dashboard shown the first time it opens while the app is open; afterwards it shows what it has.
+    private func loadOpenBoard() async {
+        guard let openBoard else { return }
+        let run = model.dashboardRun(for: current, openBoard)
+        if run.detail == nil { await run.load(current, provider: model.provider) }
+        guard run.detail != nil, !Task.isCancelled else { return }
+        Analytics.dashboardOpened(openedFrom, charts: run.charts.count, skim: skims[openBoard.id] ?? (run.charts.count > DashboardBoard.skimFrom))
+        openedFrom = .chip
+    }
     private struct PinsKey: Equatable { var refreshed: Date?; var pins: [Int] }
     private struct OfferKey: Equatable { var link: PostHogLink?; var counting: DashboardRef?; var pins: Int; var dismissed: Bool }
 
@@ -325,7 +408,7 @@ struct ProjectDetailView: View {
             .padding(.top, 8)
             .padding(.horizontal, 4)
             ForEach(current.pins) { tile in
-                InsightCard(project: current, tile: tile, result: model.insightResults[tile.id], failure: pinFailures[tile.id])
+                InsightCard(project: current, tile: tile, shape: model.insightResults[tile.id]?.shape, failure: pinFailures[tile.id])
             }
         }
     }
@@ -379,6 +462,35 @@ struct ProjectDetailView: View {
 
 extension Analytics.DashboardImportEntry: Identifiable {
     var id: String { rawValue }
+}
+
+/// A chip under the project's name: the overview, a dashboard, or every dashboard (dashed, with a grid).
+private struct BoardChip: View {
+    var title: String
+    var selected: Bool
+    var all = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if all { Image(systemName: "square.grid.2x2.fill").font(.system(size: 12, weight: .bold)) }
+                Text(verbatim: title).lineLimit(1)
+            }
+            .font(.system(size: 15, weight: selected ? .bold : .semibold))
+            .foregroundStyle(selected ? Palette.card : Palette.ink)
+            .padding(.horizontal, 15)
+            .frame(height: 40)
+            .background(selected ? Palette.ink : all ? Color.clear : Palette.card, in: Capsule())
+            .overlay {
+                if all { Capsule().strokeBorder(Palette.faint, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
 
 /// One dark line at the top of a project's page offering one step, with its button and a way to close it for good.

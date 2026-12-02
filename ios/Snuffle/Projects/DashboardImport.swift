@@ -47,8 +47,9 @@ extension MetricSettings {
 @MainActor
 @Observable
 final class DashboardPicker {
-    /// Charts suggested from a dashboard before the person picks any.
-    static let suggested = 6
+    /// Charts suggested from a dashboard before the person picks any. Placed charts run on every refresh, and some
+    /// (funnels, retention, paths) are heavy queries, so few.
+    static let suggested = 4
 
     private(set) var dashboards: [DashboardSummary]?
     private(set) var selected: DashboardSummary?
@@ -232,8 +233,17 @@ private struct DashboardForm: View {
     }
 
     private func symbol(_ tile: InsightTile) -> String {
-        switch tile.display {
-        case "BoldNumber": "number"
+        switch tile.kind {
+        case .funnel: return "line.3.horizontal.decrease"
+        case .retention: return "square.grid.3x3"
+        case .lifecycle: return "chart.bar.xaxis"
+        case .stickiness: return "chart.bar"
+        case .paths: return "arrow.triangle.branch"
+        default: break
+        }
+        return switch tile.display {
+        case "BoldNumber", "Metric": "number"
+        case "WorldMap": "globe"
         case "ActionsPie", "ActionsBarValue": "chart.pie"
         case "ActionsTable", nil: tile.kind == .table ? "tablecells" : "chart.xyaxis.line"
         case "ActionsLineGraph", "ActionsAreaGraph": "chart.xyaxis.line"
