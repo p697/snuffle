@@ -2,11 +2,11 @@
 
 export type ErrorCode =
   | "invalid"
-  | "trial_over"
   | "quota"
-  | "pro"
+  | "plan"
   | "attest"
   | "account"
+  | "blocked"
   | "not_found"
   | "method"
   | "state"
@@ -15,15 +15,16 @@ export type ErrorCode =
   | "busy"
   | "region"
   | "model"
+  | "paused"
   | "unavailable";
 
 const STATUS: Record<ErrorCode, number> = {
   invalid: 400,
-  trial_over: 402,
   quota: 402,
-  pro: 402,
+  plan: 402,
   attest: 403,
   account: 403,
+  blocked: 403,
   not_found: 404,
   method: 405,
   state: 409,
@@ -32,12 +33,13 @@ const STATUS: Record<ErrorCode, number> = {
   busy: 429,
   region: 451,
   model: 502,
+  paused: 503,
   unavailable: 503,
 };
 
-/** An error answered as JSON `{ code, message }` before any event stream starts. */
+/** An error answered as JSON `{ code, message, ...extra }` before any event stream starts. */
 export class ApiError extends Error {
-  constructor(readonly code: ErrorCode, message: string) {
+  constructor(readonly code: ErrorCode, message: string, readonly extra: Record<string, unknown> = {}) {
     super(message);
   }
 
@@ -53,6 +55,6 @@ export function json(status: number, body: unknown): Response {
   });
 }
 
-export function fail(code: ErrorCode, message: string): Response {
-  return json(STATUS[code], { code, message });
+export function fail(code: ErrorCode, message: string, extra: Record<string, unknown> = {}): Response {
+  return json(STATUS[code], { ...extra, code, message });
 }

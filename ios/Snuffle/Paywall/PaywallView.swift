@@ -2,11 +2,13 @@ import SnuffleKit
 import StoreKit
 import SwiftUI
 
-/// Snuffle Pro. Refreshing stays free; Pro adds 问问 every month, unlimited projects, 30-day history and widgets. A
+/// Snuffle Pro. Refreshing stays free; Pro adds a week of 问问 several times the free one, unlimited projects, 30-day
+/// history and widgets. A
 /// poster of the four in giant figures, the one that brought the person here first and inverted, over a panel with the plans.
 /// A subscriber sees their plan marked as current, can switch to lifetime and manages the subscription from here.
 struct PaywallView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
@@ -103,9 +105,10 @@ struct PaywallView: View {
 
     private func row(_ perk: ProPerk, size: CGFloat) -> some View {
         let focused = perk == focus
+        let multiple = ask.proMultiple
         return HStack(alignment: .bottom, spacing: 12) {
             Group {
-                if let figure = perk.figure {
+                if let figure = perk.figure(multiple: multiple) {
                     Text(figure).font(Typeface.number(size))
                 } else {
                     Image(systemName: "infinity").font(.system(size: size * 0.74, weight: .black))
@@ -118,7 +121,7 @@ struct PaywallView: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(perk.label)
                     .font(.system(size: min(19, max(15, size * 0.2)), weight: .heavy))
-                Text(perk.note)
+                Text(perk.note(multiple: multiple))
                     .font(.system(size: 13, weight: .semibold))
             }
             .lineLimit(1)
@@ -133,7 +136,7 @@ struct PaywallView: View {
         .padding(.horizontal, focused ? -12 : 0)
         .overlay(alignment: .top) { Rectangle().fill(colors.ink).frame(height: 2) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "\(perk.spoken)，\(perk.note)", comment: "VoiceOver label of a Pro perk: what Pro gives, then what the free version gives."))
+        .accessibilityLabel(String(localized: "\(perk.spoken)，\(perk.note(multiple: multiple))", comment: "VoiceOver label of a Pro perk: what Pro gives, then what the free version gives."))
         .accessibilityIdentifier("perk-\(perk.rawValue)")
         .accessibilityAddTraits(focused ? .isSelected : [])
     }
@@ -347,10 +350,11 @@ enum ProPerk: String, CaseIterable {
         return [first] + allCases.filter { $0 != first }
     }
 
-    /// The giant figure; unlimited projects draw the infinity symbol instead.
-    var figure: String? {
+    /// The giant figure; unlimited projects draw the infinity symbol instead. `multiple` is 问问's: a Pro week against
+    /// a free one (`AskStore.proMultiple`).
+    func figure(multiple: Double) -> String? {
         switch self {
-        case .ask: "\(AskStore.monthlyQuestions)"
+        case .ask: "×" + AskQuota.multiple(multiple)
         case .projects: nil
         case .history: "30"
         // The widget families in SnuffleWidgets.swift: two on the home screen, two on the lock screen.
@@ -360,7 +364,7 @@ enum ProPerk: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .ask: String(localized: "次问问每月", comment: "Paywall row after a big 50: 50 questions to the AI each month.")
+        case .ask: String(localized: "每周问问额度", comment: "Paywall row after a big ×10: ten times the free week of questions to the AI.")
         case .projects: String(localized: "个项目", comment: "Paywall row after an infinity sign: unlimited projects.")
         case .history: String(localized: "天走势", comment: "Paywall row after a big 30: 30 days of history charts.")
         case .widgets: String(localized: "款小组件", comment: "Paywall row after a big 4: four widgets.")
@@ -368,9 +372,9 @@ enum ProPerk: String, CaseIterable {
     }
 
     /// What the free version gives instead.
-    var note: String {
+    func note(multiple: Double) -> String {
         switch self {
-        case .ask: String(localized: "免费版试问 \(AskStore.trialQuestions) 次", comment: "Questions to the AI in the free version.")
+        case .ask: String(localized: "是免费版的 \(AskQuota.multiple(multiple)) 倍", comment: "Pro's weekly quota of questions to the AI against the free version's.")
         case .projects: String(localized: "免费版最多 \(AppModel.freeProjectLimit) 个", comment: "Projects in the free version.")
         case .history: String(localized: "免费版看 7 天")
         case .widgets: String(localized: "桌面、锁屏各 2 款，免费版没有")
@@ -379,7 +383,7 @@ enum ProPerk: String, CaseIterable {
 
     var spoken: String {
         switch self {
-        case .ask: String(localized: "每月问问 \(AskStore.monthlyQuestions) 次")
+        case .ask: label
         case .projects: String(localized: "项目不限")
         case .history: String(localized: "30 天走势")
         case .widgets: String(localized: "4 款小组件")

@@ -1,9 +1,12 @@
-// Who is asking (the Apple Account behind the AppTransaction), which plan they are on, and the account the app
-// shows: questions left from the trial, the Pro month and packs.
+// Who is asking (the Apple Account behind the AppTransaction), which plan they are on, and the account the app shows:
+// how much of the week is left, how much went today, when the week comes back, and what the plan can do. The app
+// shows shares of the week, never points (PROTOCOL.md, "Account").
 import type { Deps } from "./deps.ts";
 import { ApiError } from "./http.ts";
-import type { AccountRequest, Caller, Signed, StopRequest } from "./request.ts";
-import type { Config, Plan, Usage } from "./store.ts";
+import { type PlanName, type Policy, routeFor } from "./policy.ts";
+import { PROTOCOL_OF } from "./relay/providers.ts";
+import type { AccountRequest, Caller, Protocol, RateRequest, RunRequest, Signed } from "./request.ts";
+import type { Config, WalletState } from "./store.ts";
 import {
   grantsPro,
   InvalidTransaction,
@@ -14,22 +17,33 @@ import {
 } from "./storekit.ts";
 
 export interface Account {
-  plan: "free" | "subscription" | "lifetime";
-  trial: { used: number; limit: number };
-  allowance: { used: number; limit: number; resetsAt: string } | null;
-  packs: { left: number };
+  plan: PlanName;
+  week: {
+    /** Share of the week's points left, 0–1. */
+    left: number;
+    /** Points used since the person's midnight, as a share of the week (can pass 1). */
+    today: number;
+    resetsAt: string;
+  };
+  /** Points from packs and grants, in weeks of the current plan. */
+  bonus: { weeks: number };
+  /** What one pack adds, in weeks of the current plan. */
+  pack: { weeks: number };
+  state: "ok" | "low" | "out";
+  /** What the paywall promises: Pro's week is this many free weeks. */
+  proMultiple: number;
+  /** The features the plan has, and how each talks to the model (null: it runs without one). */
+  features: Record<string, { protocol: Protocol | null; arm: string; searches: number }>;
+  tasks: number;
+  byok: boolean;
   /** Free test packs the account can still take this month; null while they are off. */
   testPacks: { left: number } | null;
-  state: "ok" | "low" | "out";
-  level: number;
   redeemed: string[];
-  /** How official questions talk to the model now; null while no official model is configured. */
-  official: { protocol: "responses" | "messages" } | null;
 }
 
 export interface Asker {
   accountId: string;
-  plan: Plan;
+  plan: PlanName;
   /** The verified Pro transaction behind the plan. */
   transaction: SignedTransaction | null;
 }
@@ -56,8 +70,8 @@ async function accountOfRequest(jws: string | null, caller: Caller, deps: Deps):
  * The plan the entitlement proves. A missing, invalid or expired purchase is the free plan rather than an error,
  * so the app always gets an account to show.
  */
-async function resolvePlan(jws: string | null, deps: Deps): Promise<{ plan: Plan; transaction: SignedTransaction | null }> {
-  const free = { plan: { kind: "free" } as Plan, transaction: null };
+async function resolvePlan(jws: string | null, deps: Deps): Promise<{ plan: PlanName; transaction: SignedTransaction | null }> {
+  const free = { plan: "free" as const, transaction: null };
   if (!jws) return free;
   const now = deps.now();
   let transaction: SignedTransaction;
@@ -68,16 +82,8 @@ async function resolvePlan(jws: string | null, deps: Deps): Promise<{ plan: Plan
     return free;
   }
   if (!grantsPro(transaction, now)) return free;
-  const { start, end } = purchaseMonth(transaction.purchaseDate, now);
-  return {
-    plan: {
-      kind: transaction.productId === "ai.snuffle.pro.lifetime" ? "lifetime" : "subscription",
-      purchaseId: transaction.originalTransactionId,
-      windowStart: start,
-      windowEnd: end,
-    },
-    transaction,
-  };
+  const plan = transaction.productId === "ai.snuffle.pro.lifetime" ? "lifetime" : transaction.trial ? "trial" : "pro";
+  return { plan, transaction };
 }
 
 const reason = (error: unknown) => error instanceof InvalidTransaction ? error.message : "error";
@@ -97,92 +103,131 @@ async function verifyPacks(packs: string[], deps: Deps): Promise<SignedTransacti
   return verified;
 }
 
-/**
- * The month of a purchase that `now` falls in. Months count from the transaction's purchase date and keep its day
- * of the month and time, so a subscription's follow its billing day; a day the month lacks (the 31st) falls on its
- * last day.
- */
-export function purchaseMonth(purchase: Date, now: Date): { start: Date; end: Date } {
-  let months = (now.getUTCFullYear() - purchase.getUTCFullYear()) * 12 + now.getUTCMonth() - purchase.getUTCMonth();
-  if (addMonths(purchase, months).getTime() > now.getTime()) months -= 1;
-  months = Math.max(0, months);
-  return { start: addMonths(purchase, months), end: addMonths(purchase, months + 1) };
+/** The account's wallet and week, the rules the week keeps, and the limit its plan gives now. */
+export interface Wallet {
+  state: WalletState;
+  policy: Policy;
+  limit: number;
+  /** The stored week has another plan or limit (an upgrade, an expiry, the admin's override, newer rules). */
+  changed: boolean;
 }
 
-export function addMonths(date: Date, months: number): Date {
-  const year = date.getUTCFullYear();
-  const month = date.getUTCMonth() + months;
-  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(
-    year,
-    month,
-    Math.min(date.getUTCDate(), lastDay),
-    date.getUTCHours(),
-    date.getUTCMinutes(),
-    date.getUTCSeconds(),
-    date.getUTCMilliseconds(),
-  ));
+export async function openWallet(asker: Asker, signed: Signed, config: Config, deps: Deps, runId?: string): Promise<Wallet> {
+  const now = deps.now();
+  const state = await deps.store.open({
+    accountId: asker.accountId,
+    plan: asker.plan,
+    now,
+    dayStart: dayStartOf(signed, now),
+    version: config.version,
+    limit: config.policy.plans[asker.plan].weekly,
+    runId,
+  });
+  const policy = state.version === config.version ? config.policy : await deps.store.policy(state.version);
+  const limit = state.weeklyOverride ?? policy.plans[asker.plan].weekly;
+  return { state, policy, limit, changed: limit !== state.limit || state.plan !== asker.plan };
 }
 
-const iso = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, "Z");
+/** Stores the week's plan and limit when they changed, so every later check counts against them. */
+export async function settle(wallet: Wallet, asker: Asker, deps: Deps): Promise<void> {
+  if (!wallet.changed) return;
+  await deps.store.saveLimit(wallet.state.periodId, asker.plan, wallet.limit);
+  wallet.state.limit = wallet.limit;
+  wallet.state.plan = asker.plan;
+  wallet.changed = false;
+}
 
-export function accountOf(plan: Plan, usage: Usage, config: Config, redeemed: string[] = []): Account {
-  const trial = { used: Math.min(usage.trialUsed, config.trial_questions), limit: config.trial_questions };
-  const allowance = plan.kind === "free"
-    ? null
-    : { used: Math.min(usage.allowanceUsed, config.monthly_questions), limit: config.monthly_questions, resetsAt: iso(plan.windowEnd) };
-  const ofPlan = allowance ?? trial;
-  const packsLeft = Math.max(0, usage.packsLeft);
-  const left = ofPlan.limit - ofPlan.used + packsLeft;
-  // The bar measures against the plan's questions; packs on top keep it full until the plan's share is all that is
-  // left, and carry it on their own once the plan is used up.
-  const level = ofPlan.limit > 0 ? Math.min(1, left / ofPlan.limit) : left > 0 ? 1 : 0;
+/** The person's midnight as the app sent it, if it is within the last 36 hours; otherwise UTC midnight. */
+function dayStartOf(signed: Signed, now: Date): Date {
+  const sent = signed.dayStart?.getTime();
+  if (sent !== undefined && sent <= now.getTime() + 300_000 && sent > now.getTime() - 36 * 3_600_000) return signed.dayStart!;
+  return new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
+}
+
+const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+const share = (value: number) => Math.round(value * 1000) / 1000;
+
+export function accountOf(asker: Asker, wallet: Wallet, config: Config, redeemed: string[] = []): Account {
+  const { state, policy, limit } = wallet;
+  const plan = policy.plans[asker.plan];
+  const weekLeft = limit - state.used;
+  const left = limit > 0 ? Math.min(1, Math.max(0, weekLeft / limit)) : 0;
+  const bonusWeeks = limit > 0 ? Math.max(0, state.bonus) / limit : 0;
+  const features: Account["features"] = {};
+  for (const feature of plan.features) {
+    const route = routeFor(policy, asker.plan, feature, state.walletId);
+    if (!route) continue;
+    const model = route.arm.model ? config.models.get(route.arm.model) : undefined;
+    features[feature] = { protocol: model ? PROTOCOL_OF[model.provider] : null, arm: route.arm.name, searches: route.arm.searches };
+  }
   return {
-    plan: plan.kind,
-    trial,
-    allowance,
-    packs: { left: packsLeft },
-    testPacks: config.test_packs_per_month > 0
-      ? { left: Math.max(0, config.test_packs_per_month - usage.testPacks) }
-      : null,
-    state: left <= 0 ? "out" : level < 0.2 ? "low" : "ok",
-    level: Math.round(level * 100) / 100,
+    plan: asker.plan,
+    week: { left: share(left), today: share(limit > 0 ? state.today / limit : 0), resetsAt: iso(state.endMs) },
+    bonus: { weeks: share(bonusWeeks) },
+    pack: { weeks: share(limit > 0 ? policy.prices.pack / limit : 0) },
+    state: weekLeft <= 0 && state.bonus <= 0 ? "out" : left + bonusWeeks < 0.2 ? "low" : "ok",
+    proMultiple: config.promised_multiple,
+    features,
+    tasks: plan.tasks,
+    byok: plan.byok,
+    testPacks: config.test_packs_per_month > 0 ? { left: Math.max(0, config.test_packs_per_month - state.testPacks) } : null,
     redeemed,
-    official: config.model ? { protocol: config.model.provider === "anthropic" ? "messages" : "responses" } : null,
   };
 }
 
-export async function currentAccount(asker: Asker, config: Config, deps: Deps, redeemed: string[] = []): Promise<Account> {
-  return accountOf(asker.plan, await deps.store.usage(asker.accountId, asker.plan, deps.now()), config, redeemed);
+/** The account as it stands now (read again after something changed it). */
+export async function currentAccount(asker: Asker, signed: Signed, config: Config, deps: Deps, redeemed: string[] = []): Promise<Account> {
+  const wallet = await openWallet(asker, signed, config, deps);
+  await settle(wallet, asker, deps);
+  return accountOf(asker, wallet, config, redeemed);
 }
 
 /** POST /api/v1/ask/account: note the Pro purchase, redeem the packs the app sent, then the account as it stands. */
 export async function handleAccount(caller: Caller, request: AccountRequest, config: Config, deps: Deps) {
   const asker = await identify(request, caller, deps);
   if (asker.transaction) await deps.store.savePurchase(asker.transaction, asker.accountId);
-  const redeemed = await deps.store.redeemPacks(asker.accountId, await verifyPacks(request.packs, deps), deps.now());
-  return currentAccount(asker, config, deps, redeemed);
+  const wallet = await openWallet(asker, request, config, deps);
+  await settle(wallet, asker, deps);
+  const packs = await verifyPacks(request.packs, deps);
+  if (packs.length === 0) return accountOf(asker, wallet, config);
+  const redeemed = await deps.store.redeemPacks(asker.accountId, wallet.state.walletId, packs, config.policy.prices.pack, deps.now());
+  return currentAccount(asker, request, config, deps, redeemed);
 }
 
 /**
  * POST /api/v1/ask/test-pack: until packs are on sale, a test build takes one for free, within the monthly limit.
- * The app offers it only outside App Store builds; the limit and the daily spend ceiling bound what it can cost.
+ * The app offers it only outside App Store builds; the limit and the pools bound what it can cost.
  */
 export async function handleTestPack(caller: Caller, request: Signed, config: Config, deps: Deps) {
   if (!(config.test_packs_per_month > 0)) throw new ApiError("not_found", "test packs are off");
   const asker = await identify(request, caller, deps);
-  const granted = await deps.store.grantTestPack(asker.accountId, deps.now());
+  const wallet = await openWallet(asker, request, config, deps);
+  const granted = await deps.store.grantTestPack(
+    asker.accountId,
+    wallet.state.walletId,
+    config.policy.prices.pack,
+    config.test_packs_per_month,
+    deps.now(),
+  );
   deps.log({ event: "test_pack", result: granted ? "granted" : "limit" });
   if (!granted) throw new ApiError("busy", "no test packs left this month");
-  return currentAccount(asker, config, deps);
+  return currentAccount(asker, request, config, deps);
 }
 
 /**
- * POST /api/v1/ask/stop: the person stopped a question. Between model calls (the phone running tools) no stream is
- * open for the server to see close, so the app says so, and the unit comes back now rather than after 10 minutes.
+ * POST /api/v1/ask/stop: the person stopped a run. Between model calls (the phone running tools) no stream is open
+ * for the server to see close, so the app says so.
  */
-export async function handleStop(caller: Caller, request: StopRequest, config: Config, deps: Deps) {
+export async function handleStop(caller: Caller, request: RunRequest, config: Config, deps: Deps) {
   const asker = await identify(request, caller, deps);
-  await deps.store.stop(request.questionId, asker.accountId, deps.now());
-  return currentAccount(asker, config, deps);
+  await deps.store.stop(request.runId, asker.accountId, deps.now());
+  return currentAccount(asker, request, config, deps);
+}
+
+/** POST /api/v1/ask/rate: 👍 or 👎 on a run of this account, or taking it back. */
+export async function handleRate(caller: Caller, request: RateRequest, deps: Deps): Promise<Response> {
+  const asker = await identify(request, caller, deps);
+  if (!(await deps.store.rate(request.runId, asker.accountId, request.rating))) throw new ApiError("not_found", "no such run");
+  deps.log({ event: "rate", rating: request.rating });
+  return new Response(null, { status: 204 });
 }

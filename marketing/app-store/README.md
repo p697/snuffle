@@ -32,8 +32,8 @@ copy, never "apps", since Snuffle follows websites and services too.
 1. Build the app for the simulator (debug) and install it on an iPhone 17 Pro Max simulator.
 2. Once, by hand: add the medium "今日" widget at the top of that simulator's Home Screen.
 3. Run the server locally with real model keys (`server/README.md` › Local): the simulator cannot App Attest, so it
-   cannot ask snuffle.ai. Each language clears the local D1's questions first, so the install's free trial never runs
-   out (more trial questions would draw more dots and widen the page).
+   cannot ask snuffle.ai. Each language clears the local D1's week first, so the install's free week never runs out
+   and the gauge reads the same in every language.
 4. `SIM=<udid> ASK_SERVER=http://localhost:8787 ./capture.sh` (all languages, about three minutes each; pass language
    codes to do a few). Each language asks the model one question, in that language.
 5. Demo orders differ on every capture: set each language's `revenue.sticker` in `copy.js` to an order its

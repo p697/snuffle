@@ -4,32 +4,49 @@ import Foundation
 import SnuffleKit
 import StoreKit
 
-/// What the person may still ask (`server/PROTOCOL.md`, "Account").
+/// What the person may still use this week (`server/PROTOCOL.md`, "Account"): shares of a week, never points.
 nonisolated struct AskAccount: Codable, Hashable, Sendable {
-    enum Plan: String, Codable { case free, subscription, lifetime }
+    enum Plan: String, Codable { case free, trial, pro, lifetime }
     enum State: String, Codable { case ok, low, out }
-    struct Trial: Codable, Hashable, Sendable { var used: Int; var limit: Int }
-    struct Allowance: Codable, Hashable, Sendable { var used: Int; var limit: Int; var resetsAt: Date? }
+    struct Week: Codable, Hashable, Sendable {
+        /// The share of the week left, 0–1.
+        var left: Double
+        /// Used since this morning, as a share of the week (bonus included, so it can pass 1).
+        var today: Double
+        var resetsAt: Date
+    }
+    /// An amount in weeks of the current plan.
+    struct Weeks: Codable, Hashable, Sendable { var weeks: Double }
+    struct Feature: Codable, Hashable, Sendable {
+        /// The API its official model speaks; nil when it runs without one.
+        var `protocol`: String?
+        var arm: String
+        var searches: Int
+    }
     struct Packs: Codable, Hashable, Sendable { var left: Int }
-    struct Official: Codable, Hashable, Sendable { var `protocol`: String }
 
     var plan: Plan
-    var trial: Trial
-    var allowance: Allowance?
-    var packs: Packs
+    var week: Week
+    /// Packs and grants not used yet.
+    var bonus: Weeks
+    /// What one pack adds.
+    var pack: Weeks
+    var state: State
+    /// What the paywall promises: a paid week is at least this many free weeks.
+    var proMultiple: Double
+    var features: [String: Feature]
+    var tasks: Int
+    var byok: Bool
     /// Free test packs left this month while packs are not on sale; nil while they are off.
     var testPacks: Packs?
-    var state: State
-    var level: Double
     var redeemed: [String]?
-    /// How official questions talk to the model now; nil while none is configured.
-    var official: Official?
 
-    var trialLeft: Int { max(0, trial.limit - trial.used) }
-    /// Free and still trying: the dots instead of the bar.
-    var onTrial: Bool { plan == .free && packs.left == 0 }
+    /// What the paywall promises before an account was read: the server's `promised_multiple`.
+    static let defaultProMultiple = 10.0
+
+    var isFree: Bool { plan == .free }
     /// The API official questions use; nil when the server names one this build does not speak.
-    var officialAPI: AskAPI? { official.flatMap { AskAPI(rawValue: $0.protocol) } }
+    var officialAPI: AskAPI? { features["ask"]?.protocol.flatMap(AskAPI.init(rawValue:)) }
 }
 
 /// Why a question stopped without an answer. Server codes (`PROTOCOL.md`), the app's own `offline` and
@@ -38,6 +55,8 @@ nonisolated struct AskAccount: Codable, Hashable, Sendable {
 nonisolated struct AskFailure: Error, Codable, Hashable, Sendable {
     var code: String
     var message: String?
+    /// For `quota`: when the next week starts.
+    var resetsAt: Date?
 
     static let offline = AskFailure(code: "offline")
     static let interrupted = AskFailure(code: "interrupted")
@@ -80,44 +99,57 @@ final class AskClient {
     // MARK: Account
 
     func account(entitlement: String?, packs: [String]) async throws -> AskAccount {
-        struct Body: Encodable { var appTransaction: String?; var entitlement: String?; var packs: [String] }
-        let data = try await send("api/v1/ask/account", Body(appTransaction: await account(), entitlement: entitlement, packs: packs))
+        struct Body: Encodable { var appTransaction: String?; var entitlement: String?; var dayStart: Date; var packs: [String] }
+        let data = try await send("api/v1/ask/account", Body(appTransaction: await account(), entitlement: entitlement, dayStart: Self.dayStart, packs: packs))
         return try Self.decoder.decode(AskAccount.self, from: data)
     }
 
-    /// Stops a question on the server, which gives its unit back now. Between calls, while the phone runs tools, no
-    /// stream is open for the server to see close.
-    func stop(questionId: String, entitlement: String?) async throws -> AskAccount {
-        struct Body: Encodable { var questionId: String; var appTransaction: String?; var entitlement: String? }
-        let data = try await send("api/v1/ask/stop", Body(questionId: questionId, appTransaction: await account(), entitlement: entitlement))
+    /// Stops a run on the server, so it takes no more searches; it keeps what it used. Between calls, while the phone
+    /// runs tools, no stream is open for the server to see close.
+    func stop(runId: String, entitlement: String?) async throws -> AskAccount {
+        struct Body: Encodable { var runId: String; var appTransaction: String?; var entitlement: String?; var dayStart: Date }
+        let data = try await send("api/v1/ask/stop", Body(runId: runId, appTransaction: await account(), entitlement: entitlement, dayStart: Self.dayStart))
         return try Self.decoder.decode(AskAccount.self, from: data)
     }
 
     /// Takes a free test pack (`PROTOCOL.md`, "Test packs"): only while the server offers them and only from a build
     /// that is not from the App Store.
     func testPack(entitlement: String?) async throws -> AskAccount {
-        struct Body: Encodable { var appTransaction: String?; var entitlement: String? }
-        let data = try await send("api/v1/ask/test-pack", Body(appTransaction: await account(), entitlement: entitlement))
+        struct Body: Encodable { var appTransaction: String?; var entitlement: String?; var dayStart: Date }
+        let data = try await send("api/v1/ask/test-pack", Body(appTransaction: await account(), entitlement: entitlement, dayStart: Self.dayStart))
         return try Self.decoder.decode(AskAccount.self, from: data)
+    }
+
+    /// 👍 (1), 👎 (-1) or neither (0) on an official answer, which the admin compares routes by.
+    func rate(runId: String, entitlement: String?, rating: Int) async throws {
+        struct Body: Encodable { var runId: String; var appTransaction: String?; var entitlement: String?; var rating: Int }
+        _ = try await send("api/v1/ask/rate", Body(runId: runId, appTransaction: await account(), entitlement: entitlement, rating: rating))
     }
 
     // MARK: Asking
 
     /// One official model call through the relay: the provider's events as they come. The relay's own last event
-    /// reports the account (`onAccount`) or the failure, which ends the stream with that `AskFailure`.
+    /// reports the account (`onAccount`) or the failure, which ends the stream with that `AskFailure`. Every call of
+    /// one run (a question) sends its `runId`; follow-ups share their `conversationId`.
     func model(
-        questionId: String, entitlement: String?, api: AskAPI, request: JSONValue,
+        runId: String, conversationId: String, entitlement: String?, api: AskAPI, request: JSONValue,
         onAccount: @escaping (AskAccount) -> Void
     ) -> AsyncThrowingStream<AskEvent, Error> {
         struct Body: Encodable {
-            var questionId: String
+            var runId: String
+            var feature = "ask"
+            var conversationId: String
             var appTransaction: String?
             var entitlement: String?
+            var dayStart: Date
             var `protocol`: String
             var request: JSONValue
         }
         return Self.events {
-            try await self.open("api/v1/ask/model", Body(questionId: questionId, appTransaction: await self.account(), entitlement: entitlement, protocol: api.rawValue, request: request))
+            try await self.open("api/v1/ask/model", Body(
+                runId: runId, conversationId: conversationId, appTransaction: await self.account(), entitlement: entitlement,
+                dayStart: Self.dayStart, protocol: api.rawValue, request: request
+            ))
         } keep: { event in
             switch event.name {
             case "snuffle.error":
@@ -157,30 +189,30 @@ final class AskClient {
         }
     }
 
-    /// A web search through snuffle.ai, which holds the search keys: for the official model under the question's
-    /// limit, for an own key (Pro) under a daily one.
-    func search(questionId: String, entitlement: String?, query: String, ownKey: Bool) async throws -> [AskWebPage] {
+    /// A web search through snuffle.ai, which holds the search keys: for the official model under the run's limit,
+    /// for an own key (Pro) under a daily one.
+    func search(runId: String, entitlement: String?, query: String, ownKey: Bool) async throws -> [AskWebPage] {
         struct Body: Encodable {
-            var questionId: String
+            var runId: String
             var appTransaction: String?
             var entitlement: String?
             var query: String
             var byok: Bool
         }
         struct Found: Decodable { var results: [AskWebPage] }
-        let data = try await send("api/v1/ask/search", Body(questionId: questionId, appTransaction: await account(), entitlement: entitlement, query: query, byok: ownKey))
+        let data = try await send("api/v1/ask/search", Body(runId: runId, appTransaction: await account(), entitlement: entitlement, query: query, byok: ownKey))
         return try Self.decoder.decode(Found.self, from: data).results
     }
 
     /// Sends one answer the person chose to report, with what the phone had for it (`PROTOCOL.md`, "Feedback").
-    func feedback(questionId: String, note: String?, transcript: JSONValue) async throws {
+    func feedback(runId: String, note: String?, transcript: JSONValue) async throws {
         struct Body: Encodable {
             var appTransaction: String?
-            var questionId: String
+            var runId: String
             var note: String?
             var transcript: JSONValue
         }
-        _ = try await send("api/v1/ask/feedback", Body(appTransaction: await account(), questionId: questionId, note: note, transcript: transcript))
+        _ = try await send("api/v1/ask/feedback", Body(appTransaction: await account(), runId: runId, note: note, transcript: transcript))
     }
 
     // MARK: Transport
@@ -254,10 +286,15 @@ final class AskClient {
     /// The build number the server compares with `min_build`: commits on main (`scripts/ios-build.sh`).
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0" }
 
-    /// Sorted keys: a conversation sent again is the same bytes, which the providers' prompt caches key on.
+    /// The start of the person's day, which the account's `today` counts from.
+    static var dayStart: Date { Calendar.current.startOfDay(for: .now) }
+
+    /// Sorted keys: a conversation sent again is the same bytes, which the providers' prompt caches key on. Dates
+    /// as ISO 8601, which `decoder` reads back.
     nonisolated static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
         return encoder
     }()
 

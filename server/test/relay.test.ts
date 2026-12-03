@@ -1,4 +1,4 @@
-// POST /api/v1/ask/model end to end against scripted providers: what is relayed, what is charged and booked.
+// POST /api/v1/ask/model end to end against scripted providers: what is relayed, and what is charged and booked.
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { refusalReason } from "../src/relay/handler.ts";
@@ -10,10 +10,14 @@ import {
   type Harness,
   harness,
   messagesEvents,
+  pack,
+  proLifetime,
   proYearly,
+  publishRules,
+  trialYearly,
   readEvents,
   resetDb,
-  setConfig,
+  setValve,
   sse,
   sseText,
   toolCallEvents,
@@ -53,23 +57,34 @@ const messagesRequest = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-async function ask(h: Harness, questionId: string, request: Record<string, unknown>, extra: Record<string, unknown> = {}) {
-  return post(h, "/api/v1/ask/model", { questionId, appTransaction: null, entitlement: null, protocol: "responses", request, ...extra });
+async function ask(h: Harness, runId: string, request: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  return post(h, "/api/v1/ask/model", { runId, appTransaction: null, entitlement: null, protocol: "responses", request, ...extra });
 }
 
-const question = (questionId: string) =>
-  env.DB.prepare("SELECT * FROM questions WHERE question_id = ?").bind(questionId).first<any>();
-const calls = (questionId: string) =>
-  env.DB.prepare("SELECT * FROM model_calls WHERE question_id = ? ORDER BY call").bind(questionId).all<any>().then((result) => result.results);
+/** Asks and reads the whole stream; returns the last event. */
+async function asked(h: Harness, runId: string, request: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  const received = await readEvents(await ask(h, runId, request, extra));
+  await h.settle();
+  return received.at(-1)!;
+}
+
+const run = (runId: string) => env.DB.prepare("SELECT * FROM runs WHERE id = ?").bind(runId).first<any>();
+const calls = (runId: string) =>
+  env.DB.prepare("SELECT * FROM calls WHERE run_id = ? AND kind = 'model' ORDER BY n").bind(runId).all<any>().then((result) => result.results);
+const week = () => env.DB.prepare("SELECT * FROM periods").first<any>();
+const spend = () => env.DB.prepare("SELECT pool, cost_usd FROM spend").all<any>().then((result) => result.results);
+/** 1000 × $1 + 1000 × $0.05 + 300 × $5 per million tokens (the scripted usage) is $0.00255: 25.5 points. */
+const ANSWER_POINTS = 25.5;
 
 beforeEach(resetDb);
 
 describe("Responses", () => {
-  it("relays the provider's stream unchanged, sets the server's fields, and charges the answer", async () => {
+  it("relays the provider's stream unchanged, sets the server's fields, and charges what the answer cost", async () => {
     const events = answerEvents('{"answer":"58 人[1]","cards":[]}');
     const h = harness(() => sse(events));
-    const questionId = nextId();
-    const response = await ask(h, questionId, responsesRequest({ model: "gpt-9", reasoning: { effort: "xhigh" }, max_output_tokens: 99_999, store: true, metadata: { x: 1 } }));
+    const runId = nextId();
+    const conversationId = nextId();
+    const response = await ask(h, runId, responsesRequest({ model: "gpt-9", reasoning: { effort: "xhigh" }, max_output_tokens: 99_999, store: true, metadata: { x: 1 } }), { conversationId });
     expect(response.headers.get("content-type")).toContain("text/event-stream");
     const text = await response.text();
     await h.settle();
@@ -78,7 +93,10 @@ describe("Responses", () => {
     const done = text.slice(sseText(events).length);
     const [[name, data]] = await readEvents(new Response(done));
     expect(name).toBe("snuffle.done");
-    expect(data).toMatchObject({ outcome: "answered", account: { plan: "free", trial: { used: 1, limit: 5 }, official: { protocol: "responses" } } });
+    expect(data).toMatchObject({
+      outcome: "answered",
+      account: { plan: "free", week: { left: 0.83, today: 0.17 }, bonus: { weeks: 0 }, state: "ok", features: { ask: { protocol: "responses", searches: 2 } } },
+    });
 
     const [sent] = h.sent;
     expect(sent.url).toBe("https://api.openai.com/v1/responses");
@@ -93,52 +111,69 @@ describe("Responses", () => {
       stream: true,
     });
 
-    expect(await question(questionId)).toMatchObject({
-      account_id: `install:${INSTALL}`, source: "trial", status: "answered", calls: 1, input_tokens: 1000, cached_tokens: 1000,
-      output_tokens: 300, reasoning_tokens: 200, build: 300, model: "gpt-6.1-terra", effort: "low",
+    expect(await run(runId)).toMatchObject({
+      account_id: `install:${INSTALL}`, feature: "ask", route: "*/ask", arm: "default", plan: "free", pool: "free",
+      status: "answered", calls: 1, input_tokens: 1000, cached_tokens: 1000, output_tokens: 300, reasoning_tokens: 200,
+      build: 300, model: "gpt-6.1-terra", effort: "low", conversation_id: conversationId, points: ANSWER_POINTS,
+      weekly: ANSWER_POINTS, bonus: 0, policy_version: 1,
     });
-    // 1000 × $1 + 1000 × $0.05 + 300 × $5, per million tokens.
-    expect((await question(questionId)).cost_usd).toBeCloseTo(0.00255, 8);
-    expect(await calls(questionId)).toMatchObject([{ call: 1, outcome: "answered", estimated: 0, error: null }]);
-    expect(h.logs.find((log) => log.event === "model_call")).toMatchObject({ outcome: "answered", call: 1 });
+    expect((await run(runId)).cost_usd).toBeCloseTo(0.00255, 8);
+    expect(await calls(runId)).toMatchObject([{ n: 1, outcome: "answered", estimated: 0, error: null, points: ANSWER_POINTS }]);
+    expect(await week()).toMatchObject({ plan: "free", limit_points: 150, used_points: ANSWER_POINTS, policy_version: 1 });
+    expect(await spend()).toEqual([{ pool: "free", cost_usd: expect.closeTo(0.00255, 8) }]);
+    expect(h.logs.find((log) => log.event === "model_call")).toMatchObject({ outcome: "answered", call: 1, points: ANSWER_POINTS });
     expect(JSON.stringify(h.logs)).not.toContain("58 人");
   });
 
-  it("holds the unit through tool calls, and forces the last call to answer", async () => {
+  it("charges every call of a run, and forces the last call to answer", async () => {
     const h = harness((sent) =>
       sse(sent.body.tool_choice === "none" ? answerEvents('{"answer":"done"}') : toolCallEvents([{ id: "c1", name: "metric_window", arguments: {} }]))
     );
-    const questionId = nextId();
+    const runId = nextId();
     for (let call = 1; call <= 5; call++) {
-      const events = await readEvents(await ask(h, questionId, responsesRequest()));
-      await h.settle();
-      expect(events.at(-1)).toEqual(["snuffle.done", expect.objectContaining({ outcome: "tools" })]);
-      expect(events.at(-1)![1].account.trial.used).toBe(1);
+      expect(await asked(h, runId, responsesRequest())).toEqual(["snuffle.done", expect.objectContaining({ outcome: "tools" })]);
     }
-    const last = await readEvents(await ask(h, questionId, responsesRequest()));
-    await h.settle();
+    // Past the free week's 150 points by now: a run under way finishes.
+    const last = await asked(h, runId, responsesRequest());
     expect(h.sent.map((sent) => sent.body.tool_choice)).toEqual(["auto", "auto", "auto", "auto", "auto", "none"]);
-    expect(last.at(-1)![1].outcome).toBe("answered");
-    expect(await question(questionId)).toMatchObject({ status: "answered", calls: 6, tool_calls: 5, tools: "metric_window,metric_window,metric_window,metric_window,metric_window" });
+    expect(last[1].outcome).toBe("answered");
+    expect(await run(runId)).toMatchObject({
+      status: "answered", calls: 6, tool_calls: 5, tools: "metric_window,metric_window,metric_window,metric_window,metric_window",
+      points: ANSWER_POINTS * 6,
+    });
 
-    const seventh = await ask(h, questionId, responsesRequest());
+    const seventh = await ask(h, runId, responsesRequest());
     expect(seventh.status).toBe(409);
     expect(await seventh.json()).toMatchObject({ code: "state" });
   });
 
+  it("forces an answer once a run reaches the rules' most points", async () => {
+    await publishRules((rules) => {
+      rules.prices.runMax = 40;
+    });
+    const h = harness((sent) =>
+      sse(sent.body.tool_choice === "none" ? answerEvents('{"answer":"done"}') : toolCallEvents([{ id: "c1", name: "metric_window", arguments: {} }]))
+    );
+    const runId = nextId();
+    expect((await asked(h, runId, responsesRequest()))[1].outcome).toBe("tools");
+    expect((await asked(h, runId, responsesRequest()))[1].outcome).toBe("tools");
+    expect((await asked(h, runId, responsesRequest()))[1].outcome).toBe("answered");
+    expect(h.sent.map((sent) => sent.body.tool_choice)).toEqual(["auto", "auto", "none"]);
+  });
+
   it("refuses hosted tools and requests for another protocol before claiming anything", async () => {
     const h = harness();
-    const questionId = nextId();
-    const hosted = await ask(h, questionId, responsesRequest({ tools: [{ type: "web_search" }] }));
+    const runId = nextId();
+    const hosted = await ask(h, runId, responsesRequest({ tools: [{ type: "web_search" }] }));
     expect(hosted.status).toBe(400);
-    const other = await ask(h, questionId, messagesRequest(), { protocol: "messages" });
+    const other = await ask(h, runId, messagesRequest(), { protocol: "messages" });
     expect(other.status).toBe(409);
     expect(await other.json()).toMatchObject({ code: "model_changed" });
-    expect(await question(questionId)).toBeNull();
+    expect(await run(runId)).toBeNull();
     expect(h.sent).toHaveLength(0);
   });
 
-  it("retries a busy provider once, then answers 502 and gives the unit back", async () => {
+  it("retries a busy provider once, then answers 502 and charges nothing", async () => {
     let fail = 1;
     const h = harness((_sent, attempt) => attempt <= fail ? new Response("{}", { status: 500 }) : sse(answerEvents('{"answer":"ok"}')));
     const recovered = nextId();
@@ -151,60 +186,71 @@ describe("Responses", () => {
     const response = await ask(h, failed, responsesRequest());
     expect(response.status).toBe(502);
     expect(await response.json()).toMatchObject({ code: "model" });
-    expect(await question(failed)).toMatchObject({ status: "failed", error: "openai_500", cost_usd: 0 });
+    expect(await run(failed)).toMatchObject({ status: "failed", error: "openai_500", cost_usd: 0, points: 0 });
     expect(await calls(failed)).toMatchObject([{ outcome: "failed", error: "openai_500" }]);
   });
 
   it("passes on why the provider refused a request the app built, without retrying", async () => {
     const h = harness(() => Response.json({ error: { message: "Invalid value for 'input[1].call_id'." } }, { status: 400 }));
-    const questionId = nextId();
-    const response = await ask(h, questionId, responsesRequest());
+    const runId = nextId();
+    const response = await ask(h, runId, responsesRequest());
     expect(response.status).toBe(400);
     expect((await response.json<{ message: string }>()).message).toContain("input[1].call_id");
     expect(h.sent).toHaveLength(1);
-    expect((await question(questionId)).status).toBe("failed");
+    expect((await run(runId)).status).toBe("failed");
   });
 
   it("tells the app when the provider does not serve the asker's region, without charging", async () => {
     const body = { error: { code: "unsupported_country_region_territory", type: "request_forbidden", message: "Country, region, or territory not supported" } };
     const h = harness(() => Response.json(body, { status: 403 }));
-    const questionId = nextId();
-    const response = await ask(h, questionId, responsesRequest());
+    const runId = nextId();
+    const response = await ask(h, runId, responsesRequest());
     expect(response.status).toBe(451);
     expect(await response.json()).toMatchObject({ code: "region" });
     expect(h.sent).toHaveLength(1);
-    expect(await question(questionId)).toMatchObject({ status: "failed" });
-    expect(await calls(questionId)).toMatchObject([{ outcome: "failed", error: "openai_region" }]);
+    expect(await run(runId)).toMatchObject({ status: "failed", points: 0 });
+    expect(await calls(runId)).toMatchObject([{ outcome: "failed", error: "openai_region" }]);
   });
 
-  it("ends a broken stream with snuffle.error, books an estimate and gives the unit back", async () => {
-    const events = answerEvents('{"answer":"half"}').slice(0, 4);
-    const h = harness(() => sse(events));
-    const questionId = nextId();
-    const received = await readEvents(await ask(h, questionId, responsesRequest()));
-    await h.settle();
-    expect(received.at(-1)).toEqual(["snuffle.error", { code: "model", message: expect.any(String) }]);
-    expect(await question(questionId)).toMatchObject({ status: "failed", error: "stream" });
-    const [call] = await calls(questionId);
+  it("ends a broken stream with snuffle.error and gives the whole run back, keeping the cost on the books", async () => {
+    let broken = false;
+    const h = harness(() => sse(broken ? answerEvents('{"answer":"half"}').slice(0, 4) : toolCallEvents([{ id: "c1", name: "events", arguments: {} }])));
+    const runId = nextId();
+    await asked(h, runId, responsesRequest());
+    broken = true;
+    expect(await asked(h, runId, responsesRequest())).toEqual(["snuffle.error", { code: "model", message: expect.any(String) }]);
+    expect(await run(runId)).toMatchObject({ status: "failed", error: "stream", points: 0, weekly: 0, bonus: 0 });
+    const [, call] = await calls(runId);
     expect(call).toMatchObject({ outcome: "failed", estimated: 1 });
     expect(call.output_tokens).toBeGreaterThan(1000);
     expect(call.cost_usd).toBeGreaterThan(0);
+    expect(await week()).toMatchObject({ used_points: 0 });
+    expect((await spend())[0].cost_usd).toBeGreaterThan(0.00255);
+    const refund = await env.DB.prepare("SELECT * FROM adjust WHERE run_id = ?").bind(runId).first<any>();
+    expect(refund).toMatchObject({ kind: "refund" });
+    expect(refund.weekly).toBeLessThan(-ANSWER_POINTS);
+
+    // The app may try the run again: it goes on, and pays for what comes after.
+    broken = false;
+    await asked(h, runId, responsesRequest());
+    expect(await run(runId)).toMatchObject({ status: "running", calls: 3, points: ANSWER_POINTS });
   });
 
-  it("stops the question when the app closes the stream", async () => {
+  it("stops the run when the app closes the stream, charging what it used", async () => {
     const h = harness(() => new Response(new ReadableStream({
       start(controller) {
         controller.enqueue(new TextEncoder().encode(sseText(answerEvents('{"answer":"x"}').slice(0, 3))));
       },
     })));
-    const questionId = nextId();
-    const response = await ask(h, questionId, responsesRequest());
+    const runId = nextId();
+    const response = await ask(h, runId, responsesRequest());
     const reader = response.body!.getReader();
     await reader.read();
     await reader.cancel();
     await h.settle();
-    expect(await question(questionId)).toMatchObject({ status: "stopped", error: "stopped" });
-    expect((await calls(questionId))[0]).toMatchObject({ outcome: "stopped", estimated: 1 });
+    expect(await run(runId)).toMatchObject({ status: "stopped", error: "stopped" });
+    expect((await calls(runId))[0]).toMatchObject({ outcome: "stopped", estimated: 1 });
+    expect((await run(runId)).points).toBeGreaterThan(0);
   });
 
   it("keeps a quiet stream alive with comments between events", async () => {
@@ -226,15 +272,18 @@ describe("Responses", () => {
 });
 
 describe("Messages", () => {
-  beforeEach(() => setConfig("official_model", "claude-sonnet-5-5"));
+  beforeEach(() =>
+    publishRules((rules) => {
+      rules.routes["*/ask"][0].model = "claude-sonnet-5-5";
+    })
+  );
 
   it("sends Anthropic's fields, meters cache reads and writes, and charges the answer", async () => {
     const h = harness(() => sse(messagesEvents({ text: '{"answer":"ok"}' })));
-    const questionId = nextId();
-    const received = await readEvents(await ask(h, questionId, messagesRequest({ temperature: 1, thinking: { type: "enabled", budget_tokens: 9000 } }), { protocol: "messages" }));
-    await h.settle();
-    expect(received.at(-1)).toEqual(["snuffle.done", expect.objectContaining({ outcome: "answered" })]);
-    expect(received.at(-1)![1].account.official).toEqual({ protocol: "messages" });
+    const runId = nextId();
+    const done = await asked(h, runId, messagesRequest({ temperature: 1, thinking: { type: "enabled", budget_tokens: 9000 } }), { protocol: "messages" });
+    expect(done).toEqual(["snuffle.done", expect.objectContaining({ outcome: "answered" })]);
+    expect(done[1].account.features.ask).toMatchObject({ protocol: "messages" });
 
     const [sent] = h.sent;
     expect(sent.url).toBe("https://api.anthropic.com/v1/messages");
@@ -248,9 +297,10 @@ describe("Messages", () => {
       cache_control,
       output_config: { ...output_config, effort: "low" },
     });
-    expect(await question(questionId)).toMatchObject({ status: "answered", input_tokens: 500, cached_tokens: 1500, written_tokens: 200, output_tokens: 420 });
+    expect(await run(runId)).toMatchObject({ status: "answered", input_tokens: 500, cached_tokens: 1500, written_tokens: 200, output_tokens: 420 });
     // 500 × $2 + 1500 × $0.1 + 200 × $2.5 + 420 × $10, per million tokens.
-    expect((await question(questionId)).cost_usd).toBeCloseTo(0.00585, 8);
+    expect((await run(runId)).cost_usd).toBeCloseTo(0.00585, 8);
+    expect((await run(runId)).points).toBeCloseTo(58.5, 8);
   });
 
   it("goes on after tool use, forces the last call to answer, and fails what was cut short", async () => {
@@ -259,17 +309,13 @@ describe("Messages", () => {
         ? messagesEvents({ text: "partial", stop: "max_tokens" })
         : messagesEvents({ tools: [{ id: "t1", name: "metric_window", input: {} }, { id: "t2", name: "revenue", input: {} }] }))
     );
-    const questionId = nextId();
-    for (let call = 1; call <= 5; call++) {
-      const received = await readEvents(await ask(h, questionId, messagesRequest(), { protocol: "messages" }));
-      await h.settle();
-      expect(received.at(-1)![1].outcome).toBe("tools");
-    }
-    const last = await readEvents(await ask(h, questionId, messagesRequest(), { protocol: "messages" }));
-    await h.settle();
+    const runId = nextId();
+    const messages = { protocol: "messages" };
+    for (let call = 1; call <= 5; call++) expect((await asked(h, runId, messagesRequest(), messages))[1].outcome).toBe("tools");
+    const last = await asked(h, runId, messagesRequest(), messages);
     expect(h.sent.at(-1)!.body.tool_choice).toEqual({ type: "none" });
-    expect(last.at(-1)![0]).toBe("snuffle.error");
-    expect(await question(questionId)).toMatchObject({ status: "failed", error: "max_tokens", tool_calls: 10 });
+    expect(last[0]).toBe("snuffle.error");
+    expect(await run(runId)).toMatchObject({ status: "failed", error: "max_tokens", tool_calls: 10, points: 0 });
   });
 
   it("refuses server tools", async () => {
@@ -278,18 +324,22 @@ describe("Messages", () => {
   });
 });
 
-describe("accounts", () => {
-  it("follow the AppTransaction across installs; without one production refuses", async () => {
-    await setConfig("trial_questions", 1);
+describe("the week", () => {
+  it("follows the AppTransaction across installs; without one production refuses", async () => {
+    await publishRules((rules) => {
+      rules.plans.free.weekly = 20;
+    });
     const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
     const account = await appTransaction("705000000000009");
-    await (await ask(h, nextId(), responsesRequest(), { appTransaction: account })).text();
-    await h.settle();
+    await asked(h, nextId(), responsesRequest(), { appTransaction: account });
     const other = await post(h, "/api/v1/ask/model", {
-      questionId: nextId(), appTransaction: account, entitlement: null, protocol: "responses", request: responsesRequest(),
+      runId: nextId(), appTransaction: account, entitlement: null, protocol: "responses", request: responsesRequest(),
     }, "0f1e2d3c-4b5a-4968-8776-000000000002");
     expect(other.status).toBe(402);
-    expect(await other.json()).toMatchObject({ code: "trial_over" });
+    const body = await other.json<any>();
+    expect(body).toMatchObject({ code: "quota" });
+    expect(Date.parse(body.resetsAt) - Date.parse((await env.DB.prepare("SELECT created_at FROM wallets").first<any>()).created_at))
+      .toBeCloseTo(7 * 86_400_000, -4);
 
     const strict = harness(undefined, { installAccounts: false });
     const refused = await ask(strict, nextId(), responsesRequest());
@@ -297,14 +347,120 @@ describe("accounts", () => {
     expect(await refused.json()).toMatchObject({ code: "account" });
   });
 
-  it("take Pro questions from the purchase's month", async () => {
-    const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
-    const received = await readEvents(await ask(h, nextId(), responsesRequest(), { entitlement: await proYearly() }));
-    await h.settle();
-    expect(received.at(-1)![1].account).toMatchObject({ plan: "subscription", allowance: { used: 1, limit: 50 } });
+  it("lets a run under way finish past the limit, then starts nothing new", async () => {
+    await publishRules((rules) => {
+      rules.plans.free.weekly = 30;
+    });
+    const h = harness((sent) =>
+      sse(sent.body.tool_choice === "none" ? answerEvents('{"answer":"done"}') : toolCallEvents([{ id: "c1", name: "events", arguments: {} }]))
+    );
+    const runId = nextId();
+    await asked(h, runId, responsesRequest());
+    const second = await asked(h, runId, responsesRequest());
+    expect(second[1].account).toMatchObject({ week: { left: 0 }, state: "out" });
+    expect(await week()).toMatchObject({ used_points: ANSWER_POINTS * 2 });
+    const refused = await ask(h, nextId(), responsesRequest());
+    expect(await refused.json()).toMatchObject({ code: "quota" });
   });
 
-  it("are unavailable without a key for the official model's provider", async () => {
+  it("takes points past the week from packs, and gives Pro the bigger week at once", async () => {
+    await publishRules((rules) => {
+      rules.plans.free.weekly = 10;
+    });
+    const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
+    await post(h, "/api/v1/ask/account", { appTransaction: null, entitlement: null, packs: [await pack("4000000000000001")] });
+    const runId = nextId();
+    const done = await asked(h, runId, responsesRequest());
+    expect(await run(runId)).toMatchObject({ points: ANSWER_POINTS, weekly: 10, bonus: ANSWER_POINTS - 10 });
+    expect(done[1].account).toMatchObject({ week: { left: 0 }, bonus: { weeks: 78.45 }, state: "ok" });
+
+    const pro = await asked(h, nextId(), responsesRequest(), { entitlement: await proYearly() });
+    expect(pro[1].account).toMatchObject({ plan: "pro", week: { left: expect.closeTo((1500 - 10 - ANSWER_POINTS) / 1500, 3) } });
+    expect(await week()).toMatchObject({ plan: "pro", limit_points: 1500 });
+    const lifetime = await asked(h, nextId(), responsesRequest(), { entitlement: await proLifetime() });
+    expect(lifetime[1].account.plan).toBe("lifetime");
+  });
+
+  it("counts a free trial as its own plan", async () => {
+    const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
+    const done = await asked(h, nextId(), responsesRequest(), { entitlement: await trialYearly() });
+    expect(done[1].account).toMatchObject({ plan: "trial", tasks: 10, byok: true });
+  });
+
+  it("starts at most the plan's runs a UTC day, one at a time under parallel requests", async () => {
+    await publishRules((rules) => {
+      rules.plans.free.dailyRuns = 2;
+    });
+    const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
+    const responses = await Promise.all([1, 2, 3].map(() => ask(h, nextId(), responsesRequest())));
+    await Promise.all(responses.map((response) => response.text()));
+    await h.settle();
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 200, 429]);
+  });
+});
+
+describe("routes and valves", () => {
+  it("prices a feature with its multiplier, and keeps features to the plans that have them", async () => {
+    const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
+    const free = await ask(h, nextId(), responsesRequest(), { feature: "task_ask" });
+    expect(free.status).toBe(402);
+    expect(await free.json()).toMatchObject({ code: "plan" });
+    expect((await ask(h, nextId(), responsesRequest(), { feature: "nope" })).status).toBe(400);
+
+    const runId = nextId();
+    await asked(h, runId, responsesRequest(), { feature: "task_ask", entitlement: await proYearly() });
+    expect(await run(runId)).toMatchObject({ feature: "task_ask", route: "*/task_ask", points: ANSWER_POINTS * 1.5 });
+  });
+
+  it("splits a route's arms by wallet, the same arm every time", async () => {
+    await publishRules((rules) => {
+      rules.routes["free/ask"] = [
+        { name: "terra", weight: 1, model: "gpt-6.1-terra", effort: "low", searches: 2 },
+        { name: "luna", weight: 1, model: "gpt-6-luna", effort: "medium", searches: 1 },
+      ];
+    });
+    const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
+    const arms = new Set<string>();
+    for (let index = 0; index < 12; index++) {
+      const account = await appTransaction(`70500000000${String(index).padStart(4, "0")}`);
+      const runId = nextId();
+      await asked(h, runId, responsesRequest(), { appTransaction: account });
+      await asked(h, nextId(), responsesRequest(), { appTransaction: account });
+      const row = await run(runId);
+      expect(row.route).toBe("free/ask");
+      expect(h.sent.at(-1)!.body.model).toBe(row.model);
+      expect(h.sent.at(-2)!.body.model).toBe(row.model);
+      arms.add(row.arm);
+    }
+    expect(arms).toEqual(new Set(["terra", "luna"]));
+  });
+
+  it("pauses features, blocked accounts and full pools for new runs only", async () => {
+    const h = harness((sent) => sse(sent.body.tool_choice === "none" ? answerEvents("{}") : toolCallEvents([{ id: "c1", name: "events", arguments: {} }])));
+    const runId = nextId();
+    await asked(h, runId, responsesRequest());
+
+    await setValve("paused", "brief, ask");
+    const paused = await ask(h, nextId(), responsesRequest());
+    expect(paused.status).toBe(503);
+    expect(await paused.json()).toMatchObject({ code: "paused" });
+    expect((await asked(h, runId, responsesRequest()))[0]).toBe("snuffle.done");
+    await setValve("paused", "");
+
+    await env.DB.prepare("UPDATE accounts SET blocked_at = '2026-12-03T00:00:00Z'").run();
+    const blocked = await ask(h, nextId(), responsesRequest());
+    expect(blocked.status).toBe(403);
+    expect(await blocked.json()).toMatchObject({ code: "blocked" });
+    await env.DB.prepare("UPDATE accounts SET blocked_at = NULL").run();
+
+    await setValve("pool_free_usd", 0.001);
+    const full = await ask(h, nextId(), responsesRequest());
+    expect(full.status).toBe(503);
+    expect(await full.json()).toMatchObject({ code: "paused" });
+    expect((await asked(h, nextId(), responsesRequest(), { entitlement: await proYearly() }))[0]).toBe("snuffle.done");
+  });
+
+  it("is unavailable without a key for the route's provider", async () => {
     const h = harness(undefined, { providerKeys: { openai: undefined } });
     const response = await ask(h, nextId(), responsesRequest());
     expect(response.status).toBe(503);
@@ -315,10 +471,10 @@ describe("the stream parser", () => {
   it("meters events split anywhere, CRLF included", async () => {
     const text = sseText(answerEvents('{"answer":"ok"}')).replaceAll("\n", "\r\n");
     const h = harness(() => new Response(chunked(text, 3)));
-    const questionId = nextId();
-    await (await ask(h, questionId, responsesRequest())).text();
+    const runId = nextId();
+    await (await ask(h, runId, responsesRequest())).text();
     await h.settle();
-    expect((await question(questionId)).status).toBe("answered");
+    expect((await run(runId)).status).toBe("answered");
   });
 });
 

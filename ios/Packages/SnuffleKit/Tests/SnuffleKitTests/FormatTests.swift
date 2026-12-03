@@ -40,6 +40,21 @@ struct FormatTests {
         #expect(Format.moment(yesterday, now: now).count > Format.clock(yesterday).count)
     }
 
+    @Test func aWeekdayIsNamedOnlyWhenItIsNotToday() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = Date(timeIntervalSince1970: 1_796_256_000) // Thursday 2026-12-03 00:00 UTC
+        let monday = now.addingTimeInterval(4 * 86_400 + 9 * 3_600)
+        let english = Format.weekday(monday, now: now, calendar: calendar, locale: Locale(identifier: "en_US"))
+        #expect(english.contains("Mon") && english.contains("9:00"))
+        #expect(Format.weekday(monday, now: now, calendar: calendar, locale: Locale(identifier: "zh_CN")).contains("周一"))
+        let later = now.addingTimeInterval(20 * 3_600)
+        #expect(!Format.weekday(later, now: now, calendar: calendar, locale: Locale(identifier: "en_US")).contains("Thu"))
+        // A week out the weekday would be today's: the date instead.
+        let nextWeek = now.addingTimeInterval(7 * 86_400 + 9 * 3_600)
+        #expect(Format.weekday(nextWeek, now: now, calendar: calendar, locale: Locale(identifier: "en_US")).contains("Dec 10"))
+    }
+
     @Test func agoCountsTheLastMinuteOnlyWhenAskedTo() {
         let now = Date()
         let justNow = Format.ago(now.addingTimeInterval(-12), now: now)

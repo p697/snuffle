@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build Snuffle from the primary checkout at the latest main, so every build maps to one merged commit.
 #   scripts/ios-build.sh device       Release build, installed and launched on the iPhone connected by cable
-#   scripts/ios-build.sh testflight   archive and upload to App Store Connect; build number = commits on main
+#   scripts/ios-build.sh testflight   archive and upload to App Store Connect
+# The build number is the count of commits on main: the server tells builds older than its min_build to update.
 # Signing uses the Apple ID signed into Xcode. Unmerged work is tested in its worktree, not packaged.
 set -euo pipefail
 
@@ -13,6 +14,7 @@ bash "$here/sync-primary-checkout.sh"
 primary=$(git -C "$here" worktree list --porcelain | awk 'NR == 1 { print $2 }')
 cd "$primary/ios"
 commit=$(git rev-parse --short HEAD)
+build=$(git rev-list --count HEAD)
 xcodegen generate --quiet
 
 if [ "$mode" = device ]; then
@@ -28,14 +30,14 @@ for d in json.load(open(sys.argv[1]))["result"]["devices"]:
 ' "$list")
   [ -n "$udid" ] || { echo "No iPhone connected by cable." >&2; exit 1; }
   xcodebuild build -quiet -project Snuffle.xcodeproj -scheme Snuffle -configuration Release \
-    -destination "id=$udid" -derivedDataPath "$primary/ios/build/device" -allowProvisioningUpdates
+    -destination "id=$udid" -derivedDataPath "$primary/ios/build/device" -allowProvisioningUpdates \
+    CURRENT_PROJECT_VERSION="$build"
   xcrun devicectl device install app -q --device "$udid" "$primary/ios/build/device/Build/Products/Release-iphoneos/Snuffle.app"
-  echo "Installed main $commit on $udid"
+  echo "Installed build $build (main $commit) on $udid"
   # A locked phone refuses the launch; the install has already succeeded.
   xcrun devicectl device process launch -q --device "$udid" ai.snuffle.app >/dev/null 2>&1 \
     || echo "The phone is locked: unlock it and open Snuffle."
 else
-  build=$(git rev-list --count HEAD)
   out="$primary/ios/build/release/$build"
   xcodebuild archive -quiet -project Snuffle.xcodeproj -scheme Snuffle -configuration Release \
     -destination 'generic/platform=iOS' -archivePath "$out/Snuffle.xcarchive" -allowProvisioningUpdates \

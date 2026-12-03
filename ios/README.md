@@ -186,12 +186,14 @@ App Store Connect with the same ids as `Products.storekit`. Build from the lates
 
 ```
 scripts/ios-build.sh device       # Release build on the iPhone connected by cable
-scripts/ios-build.sh testflight   # archive and upload; the build number is the commit count of main
+scripts/ios-build.sh testflight   # archive and upload
 ```
 
-Signing uses the Apple ID signed into Xcode. Bump `MARKETING_VERSION` in `project.yml` for a new version.
+Both stamp the build number with the commit count of main; 问问's server tells builds below its `min_build` to
+update, and debug builds (build 1) only work against a local server. Signing uses the Apple ID signed into Xcode. Bump `MARKETING_VERSION` in `project.yml` for a new version.
 `ExportOptions.plist` uses `method` `app-store-connect` and `destination` `upload`. `PrivacyInfo.xcprivacy` in each
 target declares the App Group defaults; the app's also declares the anonymous analytics (product interaction, other
 diagnostic data, a random install id and coarse location) and what 问问's server keeps (the Apple Account's
-AppTransaction id, purchases, and reported answers as other user content); none linked or tracking. Keep it in step
+AppTransaction id, purchases, each run's usage and 👍👎 under product interaction, and reported answers as other user
+content); none linked or tracking. Keep it in step
 with the App Store privacy answers.

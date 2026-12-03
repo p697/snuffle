@@ -1,11 +1,14 @@
-// admin.snuffle.ai: the owner's view of 问问 on the same D1 as the ask Worker. Signed-in pages for usage, questions, feedback and settings; a cron for retention and alert emails.
+// admin.snuffle.ai: the owner's view of 问问 on the same D1 as the ask Worker. Signed-in pages for usage, the rules,
+// runs, accounts, feedback and settings; a cron for retention and alert emails.
+import { ACTION_DONE, accountAction, accountPage, accountsPage } from "./accounts.ts";
 import { canSignIn, createLink, endSession, sameOrigin, signedIn, startSession, useLink } from "./auth.ts";
-import { configPage, deleteModel, saveModel, saveSetting } from "./config.ts";
+import { configPage, deleteModel, saveModel, saveValve } from "./config.ts";
 import { maintain, sendMail } from "./cron.ts";
 import { deleteFeedback, feedbackDetail, feedbackList } from "./feedback.ts";
 import { html, page, redirect } from "./html.ts";
 import { overview } from "./overview.ts";
-import { account, question, questions } from "./questions.ts";
+import { discardDraft, publish, rulesPage, saveDraft } from "./rules.ts";
+import { runPage, runsPage } from "./runs.ts";
 
 export interface AdminEnv {
   DB: D1Database;
@@ -33,7 +36,8 @@ export async function handle(request: Request, env: AdminEnv, now: Date): Promis
   const post = request.method === "POST";
   if (!post && request.method !== "GET") return text(405, "Method not allowed");
   if (post && !sameOrigin(request)) return text(403, "Forbidden");
-  if (post && Number(request.headers.get("content-length") ?? 0) > 16_384) return text(413, "Too large");
+  // The rules draft is the one large form.
+  if (post && Number(request.headers.get("content-length") ?? 0) > (path === "/rules/draft" ? 65_536 : 16_384)) return text(413, "Too large");
 
   try {
     if (path === "/login") return post ? await sendLink(env, url, now) : loginPage(url);
@@ -52,14 +56,17 @@ async function signedInRoute(request: Request, env: AdminEnv, url: URL, now: Dat
   const db = env.DB;
   const path = url.pathname;
   const [, section, id, action] = path.split("/");
+  const key = id ? decodeURIComponent(id) : "";
   if (request.method === "GET") {
     if (path === "/") return overview(db, now);
-    if (path === "/questions") return questions(db, url);
-    if (section === "questions" && id && !action) return question(db, decodeURIComponent(id));
-    if (section === "accounts" && id && !action) return account(db, decodeURIComponent(id), now);
+    if (path === "/rules") return rulesPage(db, url, now);
+    if (path === "/runs") return runsPage(db, url, now);
+    if (section === "runs" && id && !action) return runPage(db, key);
+    if (path === "/accounts") return accountsPage(db, url, now);
+    if (section === "accounts" && id && !action) return accountPage(db, key, url, now);
     if (path === "/feedback") return feedbackList(db);
     if (section === "feedback" && /^\d+$/.test(id ?? "") && !action) return feedbackDetail(db, Number(id));
-    if (path === "/config") return configPage(db, url);
+    if (path === "/config") return configPage(db, url, now);
     return null;
   }
   if (section === "feedback" && /^\d+$/.test(id ?? "") && action === "delete") {
@@ -67,14 +74,23 @@ async function signedInRoute(request: Request, env: AdminEnv, url: URL, now: Dat
     return redirect("/feedback");
   }
   const form = await request.formData();
-  const after = (error: string | null, saved = "") =>
-    redirect(error ? `/config?${new URLSearchParams({ error })}` : `/config${saved ? `?${new URLSearchParams({ saved })}` : ""}`);
-  if (path === "/config") return after(await saveSetting(db, form), String(form.get("key") ?? ""));
-  if (path === "/models") return after(await saveModel(db, form), String(form.get("id") ?? ""));
-  if (path === "/models/delete") return after(await deleteModel(db, form));
+  const back = (to: string, error: string | null, saved = "") =>
+    redirect(error ? `${to}?${new URLSearchParams({ error })}` : saved ? `${to}?${new URLSearchParams({ saved })}` : to);
+  if (path === "/config") return back("/config", await saveValve(db, form, now), String(form.get("key") ?? ""));
+  if (path === "/models") return back("/config", await saveModel(db, form, now), String(form.get("id") ?? ""));
+  if (path === "/models/delete") return back("/config", await deleteModel(db, form, now));
   if (path === "/alerts/test") {
     const sent = await sendMail(env, { subject: "问问：测试邮件", text: `后台的告警邮件能收到。\n\n${env.ADMIN_ORIGIN}/config` });
-    return after(sent ? null : "邮件没发出去，看 Worker 日志", "测试邮件");
+    return back("/config", sent ? null : "邮件没发出去，看 Worker 日志", "测试邮件");
+  }
+  if (path === "/rules/draft") return back("/rules", await saveDraft(db, form, now), "草稿已保存");
+  if (path === "/rules/discard") {
+    await discardDraft(db);
+    return redirect("/rules");
+  }
+  if (path === "/rules/publish") return back("/rules", await publish(db, form, now), "已发布");
+  if (section === "accounts" && id && action && action in ACTION_DONE) {
+    return back(`/accounts/${encodeURIComponent(key)}`, await accountAction(db, key, action, form, now), ACTION_DONE[action]);
   }
   return null;
 }

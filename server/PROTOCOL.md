@@ -1,19 +1,20 @@
 # Ask protocol
 
-问问 answers questions about the person's own products. The app runs the whole question on the phone: it builds the
-model's input, reads the person's sources when the model calls a tool, and checks the answer. Platform credentials
-never leave the phone.
+问问 answers questions about the person's own products and runs the scheduled tasks they set up. The app runs every
+run on the phone: it builds the model's input, reads the person's sources when the model calls a tool, and checks the
+answer. Platform credentials never leave the phone.
 
 The model is called one of two ways:
 
-- **Official** (counts against the person's questions): through snuffle.ai, which checks the request, puts in the key,
-  model and reasoning effort it is configured with, and relays the provider's event stream back as it arrives.
-- **Own key** (Pro only, never counts): straight from the phone to the provider the person configured, with their key
-  from the Keychain. snuffle.ai never sees these calls.
+- **Official** (charged in points against the person's week): through snuffle.ai, which checks the request, puts in
+  the key, model and reasoning effort the rules route it to, and relays the provider's event stream back as it
+  arrives.
+- **Own key** (never charged): straight from the phone to the provider the person configured, with their key from the
+  Keychain. snuffle.ai never sees these calls.
 
 Web search is a tool like the others; the phone runs it through snuffle.ai either way, so search keys stay on the
-server. snuffle.ai stores metadata only (counts, tokens, cost, timing, error codes), never question, context, tool
-output, search or answer text, except a transcript the person chooses to send with feedback (kept 30 days).
+server. snuffle.ai stores metadata only (counts, tokens, cost, points, timing, error codes), never question, context,
+tool output, search or answer text, except a transcript the person chooses to send with feedback (kept 30 days).
 
 ## Requests
 
@@ -29,27 +30,30 @@ Every `/api/v1/ask/*` body carries `appTransaction`: the JWS of StoreKit's `AppT
 `appTransactionId` is the **account**: one per Apple Account, the same on every device. Without one the server answers
 403 `account`, unless it runs with `ASK_INSTALL_ACCOUNTS=true` (local runs, tests), where the install is the account.
 
-Bodies that need the plan also carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the verified Pro
-transaction in effect (`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`; lifetime when it was bought, even over a
-subscription that still renews), or null. One the server cannot use (invalid or
-expired) counts as the free plan, not an error.
+Bodies also carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the verified Pro transaction in effect
+(`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`; lifetime when it was bought, even over a subscription that still
+renews), or null. One the server cannot use (invalid or expired) counts as the free plan, not an error. And
+`dayStart`: the start of the person's day (local midnight) as an ISO 8601 time, which the account's `today` counts
+from; optional, and one more than 36 hours old or in the future counts as UTC midnight.
 
 Errors are JSON `{ "code", "message" }` with an HTTP status:
 
 | Code | Status | |
 | --- | --- | --- |
 | `invalid` | 400 | The body breaks this protocol. |
-| `trial_over`, `quota` | 402 | No questions left (free plan, Pro). |
-| `pro` | 402 | Own-key search without Pro. |
+| `quota` | 402 | No points left this week. Carries `resetsAt`, when the next week starts. |
+| `plan` | 402 | The plan does not have this: a feature, or web search for own-key questions. |
 | `attest`, `account` | 403 | Attest again and retry once; no usable `appTransaction`. |
-| `not_found` | 404 | No such endpoint, or test packs are off. |
-| `state` | 409 | The question cannot take another model call (answered, out of calls, or another account's). |
-| `model_changed` | 409 | The request is for another protocol than the official model now uses. |
+| `blocked` | 403 | The account may not start runs or searches. |
+| `not_found` | 404 | No such endpoint or run, or test packs are off. |
+| `state` | 409 | The run cannot take another model call (answered, out of calls, another account's, or built without a model). |
+| `model_changed` | 409 | The request is for another protocol than the run's model speaks. |
 | `upgrade` | 426 | This build is too old. |
-| `busy` | 429 | A daily or per-question limit. |
-| `region` | 451 | The official model's provider does not serve the asker's country: its edge sees where the request to snuffle.ai came from (OpenAI's `unsupported_country_region_territory`). Not charged. |
+| `busy` | 429 | A daily or per-run limit. |
+| `region` | 451 | The model's provider does not serve the asker's country: its edge sees where the request to snuffle.ai came from (OpenAI's `unsupported_country_region_territory`). Not charged. |
 | `model` | 502 | The provider failed; the same call may be sent again. |
-| `unavailable` | 503 | The day's spending ceiling, the model or search is not configured, or both search providers failed. |
+| `paused` | 503 | The feature is paused, or the plan's pool reached its daily spending ceiling. Nothing is charged; try later. |
+| `unavailable` | 503 | The model or search is not configured, or both search providers failed. |
 
 ### App Attest
 
@@ -63,48 +67,83 @@ Errors are JSON `{ "code", "message" }` with an HTTP status:
 
 Assertions must carry a counter above the stored one.
 
+## Quota
+
+What the person may use is a week of **points**. The app never shows points: it shows the share of the week left,
+what went today, and when the week comes back.
+
+- Weeks run in 7-day steps from the account's first use, not calendar weeks.
+- A model call takes `cost × 10,000 × model multiplier × feature multiplier` points, to 0.01, where `cost` is its
+  token usage at the model's prices in USD; at multipliers of 1 a point is $0.0001. An official web search takes
+  `prices.search` points, and a scheduled task's run a run fee (`prices.runFee`, booked when its alarm sends it).
+- Points come from the week first, then from the bonus (packs and the owner's grants). A run already under way
+  finishes even past the week's limit; a new run needs points left.
+- A run that fails on our side (the provider failed or its stream broke) gets everything it was charged back. A run
+  the person stops, or leaves without a model call for 10 minutes, keeps what it used.
+
+The rules (plans, routes and prices) are one versioned document the owner publishes in the admin. Each week keeps the
+version it started with: a version that takes nothing away moves every open week at once, a tighter one reaches each
+account at its next week (or at once as an emergency, with a reason recorded). A run is priced by the version it
+started with.
+
+- Plans: `free`, `trial` (a subscription in its free introductory offer), `pro` (monthly or yearly) and `lifetime`.
+  Each has its weekly points, runs per UTC day, how many scheduled tasks it may keep, whether own-key questions may
+  search the web, and its features.
+- Features: `ask` (a question), `task_ask` (a scheduled question), `brief` (the morning brief), `weekly` (the weekly
+  review), `watch` (a watch). Each has a multiplier at least `ask`'s, so a run labelled as another feature never costs
+  less.
+- Routes: a plan's feature goes to a model and effort, or to one of several arms by weight, fixed per account, for
+  experiments. An arm without a model is built by rules on the phone and calls none.
+
+Outside the rules, the owner can pause a feature, and each pool (`free`, and `paid` for the other plans) has a daily
+spending ceiling past which its new runs are refused (503 `paused`).
+
 ## Account
 
-`POST /api/v1/ask/account` `{ "appTransaction", "entitlement", "packs": ["<JWS>", …] }` →
+`POST /api/v1/ask/account` `{ "appTransaction", "entitlement", "dayStart", "packs": ["<JWS>", …] }` →
 
 ```json
 {
-  "plan": "subscription",
-  "trial": { "used": 5, "limit": 5 },
-  "allowance": { "used": 12, "limit": 50, "resetsAt": "2026-12-28T03:12:00Z" },
-  "packs": { "left": 20 },
-  "testPacks": { "left": 3 },
+  "plan": "pro",
+  "week": { "left": 0.62, "today": 0.08, "resetsAt": "2026-12-08T03:12:00Z" },
+  "bonus": { "weeks": 0.53 },
+  "pack": { "weeks": 0.53 },
   "state": "ok",
-  "level": 0.76,
-  "redeemed": ["2000000123456789"],
-  "official": { "protocol": "responses" }
+  "proMultiple": 10,
+  "features": {
+    "ask": { "protocol": "responses", "arm": "default", "searches": 2 },
+    "brief": { "protocol": null, "arm": "rules", "searches": 0 }
+  },
+  "tasks": 10,
+  "byok": true,
+  "testPacks": { "left": 3 },
+  "redeemed": ["2000000123456789"]
 }
 ```
 
-- `plan`: `free`, `subscription` (monthly or yearly Pro) or `lifetime`.
-- `trial`: the account's free questions, once per Apple Account; only the free plan asks with them.
-- `allowance`: Pro's questions for the current month of the purchase: months count from its purchase date, so a
-  subscription's follow its billing day and lifetime's go on forever. Counted per purchase, whichever accounts share
-  it. Null on the free plan.
-- `packs`: questions bought as packs (consumable `ai.snuffle.ask.pack`, `pack_questions` each) and not yet used.
-  `packs` in the request are JWS of pack transactions; each is credited once per transaction id, to the account that
-  sends it first, and listed in `redeemed` so the app can finish it.
+- `week.left`: the share of the week's points left, 0–1. `week.today`: points used since `dayStart`, as a share of
+  the week (bonus points included, so it can pass 1). `week.resetsAt`: when the next week starts.
+- `bonus.weeks`: points from packs and grants not yet used, in weeks of the current plan (0.53: about half a week).
+  `pack.weeks`: what one pack adds, in the same weeks.
+- `state`: `out` when the week is used up and there is no bonus, `low` when `week.left + bonus.weeks` is under 0.2,
+  else `ok`.
+- `proMultiple`: what the paywall may promise: a paid week is at least this many free weeks.
+- `features`: the plan's features, each with the protocol its official model speaks (`responses` for OpenAI
+  Responses, `messages` for Anthropic Messages, null when it is built without a model), its arm, and the official
+  web searches one run may make.
+- `tasks`: the scheduled tasks the plan may keep. `byok`: whether own-key questions may search the web.
+- `packs`: JWS of pack transactions (consumable `ai.snuffle.ask.pack`). Each adds `prices.pack` points once per
+  transaction id, to the account that sends it first, and is listed in `redeemed` so the app can finish it. A refunded
+  pack takes its points back.
 - `testPacks`: while packs are not on sale, how many free test packs the account can still take this UTC month; null
   when they are off. See Test packs.
-- `level`: `min(1, (plan left + packs left) / plan limit)`, rounded to 2 decimals, for the bar the app shows
-  instead of counts.
-- `state`: `out` when nothing is left to ask with, `low` when `level` is under 0.2, else `ok`.
-- `official.protocol`: how official questions talk to the model now: `responses` (OpenAI Responses) or `messages`
-  (Anthropic Messages).
-
-Questions are taken from the Pro allowance, then the trial (free plan only), then packs.
 
 ### Test packs
 
-`POST /api/v1/ask/test-pack` `{ "appTransaction", "entitlement" }` → the account, with one more pack. The app offers
-it in place of buying a pack only when `testPacks` is not null and the build is not from the App Store (TestFlight,
-development and simulator builds). 429 `busy` when this month's are used up, 404 `not_found` while they are off
-(`test_packs_per_month` is 0).
+`POST /api/v1/ask/test-pack` `{ "appTransaction", "entitlement", "dayStart" }` → the account, with one more pack's
+points. The app offers it in place of buying a pack only when `testPacks` is not null and the build is not from the
+App Store (TestFlight, development and simulator builds). 429 `busy` when this month's are used up, 404 `not_found`
+while they are off (`test_packs_per_month` is 0).
 
 ## Official model calls
 
@@ -112,13 +151,20 @@ development and simulator builds). 429 `busy` when this month's are used up, 404
 
 ```json
 {
-  "questionId": "uuid",
+  "runId": "uuid",
+  "feature": "ask",
+  "conversationId": "uuid",
   "appTransaction": "<JWS>",
   "entitlement": null,
+  "dayStart": "2026-12-03T00:00:00+08:00",
   "protocol": "responses",
   "request": { "instructions": "…", "input": […], "tools": […], "tool_choice": "auto", "text": { "format": {…} } }
 }
 ```
+
+- `runId`: the app's UUID for the run (one question, or one run of a task); every model call of the run sends it.
+- `feature`: `ask` when left out. One the plan does not have is 402 `plan`.
+- `conversationId`: the conversation the question belongs to, so follow-ups share it; or null.
 
 `request` is the provider's own request body for one model call. The server keeps only these fields of it, and sets
 the rest:
@@ -128,50 +174,54 @@ the rest:
 | `responses` | `instructions`, `input`, `tools` (`function` tools only), `tool_choice` (`auto` or `none`), `text`, `parallel_tool_calls`, `prompt_cache_key` | `model`, `reasoning.effort`, `max_output_tokens` 8,000, `store: false`, `include: ["reasoning.encrypted_content"]`, `stream: true` |
 | `messages` | `system`, `messages`, `tools` (custom tools only), `tool_choice` (`auto` or `none`), `output_config.format`, `cache_control` | `model`, `output_config.effort`, `max_tokens` 16,000, `stream: true` |
 
-A question's last allowed call has `tool_choice` set to `none`. A `protocol` other than `official.protocol` is 409
-`model_changed`: the app starts the question's conversation again in the new protocol, under the same question id.
+The model and effort are the route's when the run starts and stay the run's. A run's last allowed call (its
+`prices.callsMax`th, 6, or the first after it has taken `prices.runMax` points) has `tool_choice` set to `none`. A
+`protocol` other than the run's model speaks is 409 `model_changed`: the app reads the account again and starts the
+run's conversation again in the new protocol, under the same run id.
 
 Once admitted, the answer is `text/event-stream`: the provider's events exactly as it sends them, then one of the
 server's own:
 
 | Event | Data | |
 | --- | --- | --- |
-| `snuffle.done` | `{ "outcome": "tools" \| "answered", "account": {…} }` | The call finished. `answered` (it called no tools) charged the question. |
-| `snuffle.error` | `{ "code", "message" }` | The provider failed or the stream broke; the question is not charged. `model` may be retried. |
+| `snuffle.done` | `{ "outcome": "tools" \| "answered", "account": {…} }` | The call finished and was charged; `answered` (it called no tools) ended the run. |
+| `snuffle.error` | `{ "code", "message" }` | The provider failed or the stream broke; the run gets back what it was charged. `model` may be retried under the same run id. |
 
-### Charging and limits
+### Limits
 
-- One question costs one unit. Its first model call reserves it; the call that ends without calling a tool answers
-  the question and charges it. A failed call, the app closing the stream, `POST /api/v1/ask/stop`, or 10 minutes
-  without a model call give it back; a later call takes a unit again.
-- 6 model calls per question; `question_searches` (2) official web searches per question.
-- An account starts at most `account_daily_questions` questions a UTC day, whatever became of them (429 `busy`);
-  past the day's spending ceiling (`daily_usd_ceiling`, model and search spend together) no model call starts (503
-  `unavailable`).
+- A new run needs points left (402 `quota`), fewer than the plan's `dailyRuns` runs started this UTC day, whatever
+  became of them (429 `busy`), its feature not paused and its pool under the day's ceiling (503 `paused`), and an
+  account that is not blocked (403 `blocked`).
+- `prices.callsMax` model calls per run; the route's `searches` official web searches per run.
 - Body ≤ 2 MiB.
 
-`POST /api/v1/ask/stop` `{ "questionId", "appTransaction", "entitlement" }` → the account. Between calls, while the
-phone runs tools, no stream is open for the server to see close; without this call the unit would come back only
-after 10 minutes. Only a running question of this account stops.
+`POST /api/v1/ask/stop` `{ "runId", "appTransaction", "entitlement" }` → the account. Between calls, while the phone
+runs tools, no stream is open for the server to see close; this marks a running run of this account stopped, so it
+takes no more searches. It keeps what it used.
+
+`POST /api/v1/ask/rate` `{ "runId", "appTransaction", "entitlement", "rating" }` → 204. `rating` is 1 (👍), -1 (👎) or
+0 (taken back), on an official run of this account (404 `not_found` otherwise). The admin compares routes and arms by
+it.
 
 ## Web search
 
-`POST /api/v1/ask/search` `{ "questionId", "appTransaction", "entitlement", "query", "byok" }` →
+`POST /api/v1/ask/search` `{ "runId", "appTransaction", "entitlement", "query", "byok" }` →
 
 ```json
 { "results": [{ "title": "…", "url": "https://…", "text": "…" }] }
 ```
 
 - `query`: 2–300 characters. Up to 3 results with at most 4,000 characters of text each, public http(s) pages only.
-- Official (`byok: false`): the question must be running for this account, and has at most `question_searches`
-  (429 `busy` past them). Its cost joins the question's.
-- Own key (`byok: true`): Pro only (402 `pro`), at most `byok_daily_searches` per account and UTC day (429 `busy`).
-- The provider is `search_provider` (Parallel or Brave); a failed Parallel search is tried once on Brave. Neither
-  answering is 503 `unavailable`.
+- Official (`byok: false`): the run must be running for this account, and has at most its route's `searches` (429
+  `busy` past them). Each takes `prices.search` points on the run.
+- Own key (`byok: true`, `runId` may be null): the plan must allow it (402 `plan`), at most `byok_daily_searches` per
+  account and UTC day (429 `busy`). Each takes `prices.search` points from the week (402 `quota` when none are left).
+- A failed search takes no points. The provider is `search_provider` (Parallel or Brave); a failed Parallel search is
+  tried once on Brave. Neither answering is 503 `unavailable`.
 
 ## Feedback
 
-`POST /api/v1/ask/feedback` `{ "appTransaction", "questionId", "note", "transcript" }` → 204.
+`POST /api/v1/ask/feedback` `{ "appTransaction", "runId", "note", "transcript" }` → 204.
 
 The person chose to send one answer: `transcript` is `{ "question", "context", "model", "steps": [{ "name",
 "arguments", "output" }], "answer" }` as the phone had it (`model`: `official` or `<provider>:<model id>` for an own
@@ -186,7 +236,8 @@ blocks or Chat Completions messages) and appends every model output and tool res
 Own-key calls use the provider's adapter for its protocol: OpenAI Responses, Anthropic Messages, or OpenAI-compatible
 Chat Completions for Gemini, DeepSeek, OpenRouter and custom endpoints.
 
-- At most 6 model calls; the last, or any call once the conversation passes 200,000 characters, may not call tools.
+- At most `prices.callsMax` (6) model calls; the last, or any call once the conversation passes 200,000 characters,
+  may not call tools.
 - At most 8 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
   output without running anything.
 - History: up to 4 earlier turns of the conversation, each answer cut to 2,000 characters. Question ≤ 800

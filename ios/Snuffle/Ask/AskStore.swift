@@ -23,7 +23,7 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var id = UUID()
     var question: String
     var askedAt = Date.now
-    /// The id the server knows the question by; a new one when it is asked again from the start.
+    /// The run id the server knows the question by; a new one when it is asked again from the start.
     var questionId = UUID()
     var status = Status.running
     var steps: [AskStep] = []
@@ -36,6 +36,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var ownKey: Bool?
     /// The person sent this answer as feedback.
     var reported: Bool?
+    /// 👍 (1) or 👎 (-1) on an official answer.
+    var rating: Int?
 
     var isRunning: Bool { status == .running }
     var searches: Int { steps.count(where: \.searching) }
@@ -58,7 +60,7 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
     var isRunning: Bool { turns.contains(where: \.isRunning) }
 }
 
-/// 问问: the conversations on this phone, the questions left, and the questions running. Each runs on the phone
+/// 问问: the conversations on this phone, what is left of the week, and the questions running. Each runs on the phone
 /// (`AskEngine`): the model through snuffle.ai's relay or straight to the person's own provider, the tools against
 /// their sources, until an answer comes back.
 @MainActor
@@ -66,13 +68,12 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
 final class AskStore {
     private static let consentKey = "askConsent"
     private static let accountKey = "askAccount"
+    /// The week whose low notice the person closed, and the last week and state reported to analytics.
+    private static let lowClosedKey = "askLowClosed"
+    private static let quotaReportedKey = "askQuotaReported"
     /// Conversations kept on the phone; the oldest go first.
     static let keep = 60
     static let maxQuestion = 800
-    /// What the server gives (`server/PROTOCOL.md`), for the paywall before an account was read.
-    static let monthlyQuestions = 50
-    static let trialQuestions = 5
-    static let packQuestions = 20
 
     let model: AppModel
     private(set) var all: [AskConversation]
@@ -164,6 +165,22 @@ final class AskStore {
     /// Nothing left to ask with, as of the last account read, and no own key to ask with instead.
     var isOut: Bool { account?.state == .out && ownModel == nil }
 
+    /// Under a fifth of a week left, and the person has not closed the notice this week.
+    var showsLow: Bool {
+        guard let account, account.state == .low, ownModel == nil else { return false }
+        return lowClosed != account.week.resetsAt
+    }
+
+    private var lowClosed = UserDefaults.standard.object(forKey: AskStore.lowClosedKey) as? Date
+
+    func closeLow() {
+        lowClosed = account?.week.resetsAt
+        UserDefaults.standard.set(lowClosed, forKey: Self.lowClosedKey)
+    }
+
+    /// What the paywall may promise: Pro's week against the free one.
+    var proMultiple: Double { account?.proMultiple ?? AskAccount.defaultProMultiple }
+
     /// The own model questions go to now; nil for the official one.
     var ownModel: (model: AskOwnModel, key: String)? { own.active(isPro: model.pro.isPro) }
 
@@ -232,11 +249,11 @@ final class AskStore {
         Analytics.askResolved(.stopped, steps: all[c].turns[t].steps.count, searches: all[c].turns[t].searches, ownKey: all[c].turns[t].ownKey == true)
     }
 
-    /// Tells the server a question stopped or was given up, so its unit is back at once and the dots show it.
+    /// Tells the server a question stopped or was given up, so it takes no more searches; it keeps what it used.
     private func release(_ questionId: UUID) {
         let entitlement = model.pro.entitlement
         Task {
-            guard let account = try? await client.stop(questionId: questionId.uuidString.lowercased(), entitlement: entitlement) else { return }
+            guard let account = try? await client.stop(runId: questionId.uuidString.lowercased(), entitlement: entitlement) else { return }
             remember(account)
         }
     }
@@ -250,7 +267,7 @@ final class AskStore {
         let model = ownModel?.model.transcriptName ?? "official"
         update(turnId) { turn in
             if kept == nil || kept?.model != model || turn.failure?.code == "state" {
-                // A stopped question was released already; any other may still hold a unit on the server.
+                // A stopped question was released already; any other may still be running on the server.
                 if turn.status != .stopped { abandoned = turn.questionId }
                 thread(turnId).remove()
                 turn.questionId = UUID()
@@ -278,7 +295,7 @@ final class AskStore {
 
     func delete(_ conversationId: UUID) {
         guard let conversation = conversation(conversationId) else { return }
-        // Running, or cut off in the background and waiting to go on: either still holds a question on the server.
+        // Running, or cut off in the background and waiting to go on: either is still running on the server.
         for turn in conversation.turns {
             if turn.isRunning || turn.failure == .interrupted {
                 runs[turn.id]?.cancel()
@@ -328,7 +345,7 @@ final class AskStore {
         beginBackground(turnId)
         defer { endBackground(turnId) }
 
-        let engine = engine(questionId: turn.questionId.uuidString.lowercased(), own: own, projects: projects)
+        let engine = engine(runId: turn.questionId.uuidString.lowercased(), conversationId: conversationId.uuidString.lowercased(), own: own, projects: projects)
         let progress: (AskEngine.Progress) -> Void = { [weak self] event in
             self?.show(event, turnId: turnId, projects: projects)
         }
@@ -369,7 +386,7 @@ final class AskStore {
                 turn.status = .failed
                 turn.failure = failure
             }
-            if ["quota", "trial_over"].contains(failure.code) { await refreshAccount(force: true) }
+            if ["quota", "plan", "blocked"].contains(failure.code) { await refreshAccount(force: true) }
             if failure != .interrupted, let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }) {
                 Analytics.askResolved(.failed(failure.code), steps: turn.steps.count, searches: turn.searches, ownKey: own != nil)
             }
@@ -378,7 +395,7 @@ final class AskStore {
 
     /// The engine for one question: model calls through the relay or to the own provider, tools on the phone, web
     /// searches through snuffle.ai.
-    private func engine(questionId: String, own: (model: AskOwnModel, key: String)?, projects: [Project]) -> AskEngine {
+    private func engine(runId: String, conversationId: String, own: (model: AskOwnModel, key: String)?, projects: [Project]) -> AskEngine {
         let client = client
         let entitlement = model.pro.entitlement
         let provider = model.provider
@@ -388,14 +405,14 @@ final class AskStore {
             send: { [weak self] api, request in
                 guard let self else { throw CancellationError() }
                 if let own { return self.own.send(own.model, key: own.key, request: request) }
-                return client.model(questionId: questionId, entitlement: entitlement, api: api, request: request) { [weak self] account in
+                return client.model(runId: runId, conversationId: conversationId, entitlement: entitlement, api: api, request: request) { [weak self] account in
                     self?.remember(account)
                 }
             },
             run: { call in await provider.ask(call, projects: projects, cache: cache) },
             search: { query in
                 do {
-                    return try await client.search(questionId: questionId, entitlement: entitlement, query: query, ownKey: ownKey)
+                    return try await client.search(runId: runId, entitlement: entitlement, query: query, ownKey: ownKey)
                 } catch let failure as AskFailure where failure.code == "busy" {
                     throw AskSearchLimit(ownKey ? "No more web searches today." : "No more web searches for this question.")
                 }
@@ -514,7 +531,7 @@ final class AskStore {
         }
     }
 
-    /// Buys a pack of questions; it is credited on the next account read.
+    /// Buys a pack; it is credited on the next account read.
     func buyPack() async -> Analytics.PurchaseOutcome {
         let outcome = (try? await model.pro.purchasePack()) ?? .failed
         Analytics.purchaseResolved(productId: ProStore.askPack, reason: .ask, trial: false, outcome: outcome)
@@ -552,7 +569,7 @@ final class AskStore {
         ]
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            try await client.feedback(questionId: turn.questionId.uuidString.lowercased(), note: trimmed.isEmpty ? nil : String(trimmed.prefix(1_000)), transcript: transcript)
+            try await client.feedback(runId: turn.questionId.uuidString.lowercased(), note: trimmed.isEmpty ? nil : String(trimmed.prefix(1_000)), transcript: transcript)
         } catch {
             return false
         }
@@ -562,9 +579,29 @@ final class AskStore {
         return true
     }
 
+    /// 👍 or 👎 on an official answer; the same one again takes it back.
+    func rate(_ turnId: UUID, _ rating: Int) {
+        guard let (c, t) = locate(turnId) else { return }
+        let turn = all[c].turns[t]
+        guard turn.status == .done, turn.ownKey != true else { return }
+        let value = turn.rating == rating ? 0 : rating
+        update(turnId) { $0.rating = value == 0 ? nil : value }
+        save()
+        Analytics.askRated(value)
+        let entitlement = model.pro.entitlement
+        let runId = turn.questionId.uuidString.lowercased()
+        Task { try? await client.rate(runId: runId, entitlement: entitlement, rating: value) }
+    }
+
     private func remember(_ account: AskAccount) {
         self.account = account
         UserDefaults.standard.set(try? AskClient.encoder.encode(account), forKey: Self.accountKey)
+        // A week running low or out, once per week and state.
+        guard account.state != .ok, ownModel == nil else { return }
+        let key = "\(account.state.rawValue) \(Int(account.week.resetsAt.timeIntervalSince1970))"
+        guard UserDefaults.standard.string(forKey: Self.quotaReportedKey) != key else { return }
+        UserDefaults.standard.set(key, forKey: Self.quotaReportedKey)
+        Analytics.askQuotaReached(account.state, plan: account.plan)
     }
 
     // MARK: Storage

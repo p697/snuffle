@@ -165,6 +165,22 @@ public enum Format {
         return date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).year(.omitted).locale(latin()))
     }
 
+    /// When something comes back: "09:00" later today, "周一 09:00" within the week, "12月10日 09:00" a week or more
+    /// away (where the weekday would read as today's).
+    public static func weekday(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        weekday(date, now: now, calendar: calendar, locale: .current)
+    }
+
+    static func weekday(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
+        let style = Date.FormatStyle(date: .omitted, time: .shortened, locale: latin(locale), calendar: calendar, timeZone: calendar.timeZone)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+        switch days {
+        case 0: return date.formatted(style)
+        case 1..<7: return date.formatted(style.weekday(.abbreviated))
+        default: return date.formatted(style.month(.abbreviated).day())
+        }
+    }
+
     /// A country or territory name from an ISO alpha-2 or alpha-3 code.
     public static func place(_ code: String?) -> String? {
         guard let code, !code.isEmpty else { return nil }

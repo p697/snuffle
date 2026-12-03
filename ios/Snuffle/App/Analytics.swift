@@ -355,6 +355,16 @@ enum Analytics {
         capture("ask_reported", ["note": note])
     }
 
+    /// 👍 (1), 👎 (-1) or taken back (0) on an official answer.
+    static func askRated(_ rating: Int) {
+        capture("ask_rated", ["rating": rating > 0 ? "up" : rating < 0 ? "down" : "cleared"])
+    }
+
+    /// 问问's week ran low (under a fifth left) or out, once per week and state. Never the shares.
+    static func askQuotaReached(_ state: AskAccount.State, plan: AskAccount.Plan) {
+        capture("ask_quota_reached", ["state": state.rawValue, "plan": plan.rawValue])
+    }
+
     static func reviewReplyResolved(_ platform: Platform, translated: Bool, error: Error?) {
         var properties: [String: Any] = [
             "platform": platform.analyticsName, "translated": translated, "outcome": error == nil ? "succeeded" : "failed"

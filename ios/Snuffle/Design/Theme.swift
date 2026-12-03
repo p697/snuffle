@@ -26,6 +26,7 @@ enum Palette {
     static let badLine = Color(light: 0xE3A99E, dark: 0x7A3A2E)
     /// A source that did not answer: worth a look, not an alarm.
     static let warn = Color(light: 0x9A5B00, dark: 0xF0B95C)
+    static let warnSoft = Color(light: 0xF7EBD3, dark: 0x33270F)
     static let cat = Color(light: 0x121210, dark: 0x5A5A52)
     static let onAccent = Color(hex: 0x121210)
     static let shadow = Color(light: 0x121210, dark: 0x000000)

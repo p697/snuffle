@@ -1,8 +1,10 @@
-// Bookkeeping in D1. D1 runs one statement at a time per database and each batch as a transaction, so every
-// decision below is a single conditional write: parallel requests cannot both slip under a limit.
+// Bookkeeping in D1. D1 runs one statement at a time per database and each batch as a transaction, so every decision
+// below is a single conditional write: parallel requests cannot both slip under a limit. Points and dollars are booked
+// by triggers (migrations/0002_quota.sql) from the rows written here.
+import { parsePolicy, type PlanName, type Policy } from "./policy.ts";
 import type { SignedTransaction } from "./storekit.ts";
 
-/** A row of `models`: an official model and what it costs, USD per million tokens. */
+/** A row of `models`: a model official runs may use and what it costs, USD per million tokens. */
 export interface ModelRow {
   id: string;
   provider: "openai" | "anthropic";
@@ -13,55 +15,33 @@ export interface ModelRow {
   efforts: string;
 }
 
-/** `app_config` (see migrations/0001_ask.sql), with the official model's row. */
-export interface Config {
-  official_model: string;
-  official_effort: string;
+/** `valves` (see migrations/0002_quota.sql). */
+export interface Valves {
+  paused: string;
+  pool_free_usd: number;
+  pool_paid_usd: number;
+  promised_multiple: number;
   search_provider: "parallel" | "brave";
-  daily_usd_ceiling: number;
-  trial_questions: number;
-  monthly_questions: number;
-  pack_questions: number;
-  test_packs_per_month: number;
-  account_daily_questions: number;
-  question_searches: number;
-  byok_daily_searches: number;
-  feedback_daily: number;
   search_usd_parallel: number;
   search_usd_brave: number;
+  byok_daily_searches: number;
+  feedback_daily: number;
+  test_packs_per_month: number;
   min_build: number;
-  /** Null when `official_model` names no row of `models`. */
-  model: ModelRow | null;
 }
 
-/** Pro (subscription or lifetime) counts its questions per purchase and month of the purchase. */
-export type Plan =
-  | { kind: "free" }
-  | { kind: "subscription" | "lifetime"; purchaseId: string; windowStart: Date; windowEnd: Date };
-
-export type Source = "allowance" | "trial" | "pack";
-
-export interface Usage {
-  trialUsed: number;
-  allowanceUsed: number;
-  packsLeft: number;
-  /** Test packs taken this UTC month. */
-  testPacks: number;
+/** What every request reads: the valves, the current rules and the model catalogue. */
+export interface Config extends Valves {
+  version: number;
+  policy: Policy;
+  models: Map<string, ModelRow>;
 }
 
-/** A running question gives its unit back after this long without a model call (PROTOCOL: 10 minutes). */
+export type Pool = "free" | "paid";
+export const poolOf = (plan: PlanName): Pool => plan === "free" ? "free" : "paid";
+
+/** A running run that has had no model call for this long counts as stopped (PROTOCOL: 10 minutes). */
 export const IDLE_MS = 10 * 60_000;
-
-/** Model calls per question (PROTOCOL: 6); the last may not call tools. */
-export const MAX_CALLS = 6;
-
-export interface Claim {
-  source: Source;
-  /** This call's number in the question, from 1. */
-  call: number;
-}
-
-export type ClaimRefusal = "state" | "busy" | "ceiling" | "out";
 
 export interface Tokens {
   /** Uncached input. */
@@ -73,6 +53,52 @@ export interface Tokens {
   output: number;
   reasoning: number;
 }
+
+/** A wallet's current week as an account sees it. */
+export interface WalletState {
+  walletId: string;
+  periodId: number;
+  endMs: number;
+  /** The rules version the week keeps. */
+  version: number;
+  /** As stored for the week; the caller updates them when the plan or rules give another limit. */
+  plan: string;
+  limit: number;
+  used: number;
+  bonus: number;
+  /** Points used since the start of the person's day. */
+  today: number;
+  weeklyOverride: number | null;
+  blocked: boolean;
+  /** Test packs the account took this UTC month. */
+  testPacks: number;
+  /** The run the request names, if it exists. */
+  run: RunRow | null;
+}
+
+export interface RunRow {
+  id: string;
+  account_id: string;
+  wallet_id: string;
+  period_id: number;
+  policy_version: number;
+  pool: Pool;
+  feature: string;
+  model: string | null;
+  effort: string | null;
+  searches_max: number;
+  status: "running" | "answered" | "failed" | "stopped";
+  calls: number;
+  points: number;
+}
+
+export interface Claim {
+  run: RunRow;
+  /** This call's number in the run, from 1. */
+  call: number;
+}
+
+export type ClaimRefusal = "state" | "busy" | "quota" | "pool";
 
 export type Finish = "answered" | "failed" | "stopped";
 
@@ -86,6 +112,7 @@ export interface CallRecord {
   tokens: Tokens;
   estimated: boolean;
   costUsd: number;
+  points: number;
   error: string | null;
 }
 
@@ -96,43 +123,62 @@ export interface SearchRecord {
   results: number;
   ms: number;
   costUsd: number;
+  points: number;
   /** The providers that failed, e.g. `parallel_402,brave_timeout`. */
   error: string | null;
 }
 
-// Every plan-dependent statement binds the same first six parameters (see planParams):
-// ?1 account id, ?2 plan kind, ?3 purchase id, ?4/?5 the purchase's current month, ?6 idle cutoff.
-const HOLDS = `(status = 'answered' OR (status = 'running' AND active_at > ?6))`;
-const TRIAL_USED = `(SELECT count(*) FROM questions WHERE account_id = ?1 AND source = 'trial' AND ${HOLDS})`;
-const ALLOWANCE_USED = `(SELECT count(*) FROM questions WHERE purchase_id = ?3 AND source = 'allowance'
-  AND created_at >= ?4 AND created_at < ?5 AND ${HOLDS})`;
-const PACKS_LEFT = `((SELECT coalesce(sum(questions), 0) FROM packs WHERE account_id = ?1 AND revoked_at IS NULL)
-  - (SELECT count(*) FROM questions WHERE account_id = ?1 AND source = 'pack' AND ${HOLDS}))`;
-/** Test packs the account (?1) took since `month`, the parameter holding the start of the UTC month. */
-const testPacks = (month: string) =>
-  `(SELECT count(*) FROM packs WHERE account_id = ?1 AND environment = 'test' AND redeemed_at >= ${month})`;
-const config = (key: keyof Config) => `(SELECT value FROM app_config WHERE key = '${key}')`;
-// The order of PROTOCOL.md: Pro allowance, the trial (free plan only), then packs.
-const PICK_SOURCE = `CASE
-  WHEN ?2 <> 'free' AND ${ALLOWANCE_USED} < ${config("monthly_questions")} THEN 'allowance'
-  WHEN ?2 = 'free' AND ${TRIAL_USED} < ${config("trial_questions")} THEN 'trial'
-  WHEN ${PACKS_LEFT} > 0 THEN 'pack'
-END`;
-/** The spend of the day in parameter `day` is under the ceiling. */
-const underCeiling = (day: string) =>
-  `coalesce((SELECT cost_usd FROM daily_spend WHERE day = ${day}), 0) < ${config("daily_usd_ceiling")}`;
-const CLAIMED = "RETURNING source, calls";
+export interface SearchClaim {
+  id: number;
+  walletId: string;
+  periodId: number;
+  /** The rules version its points come from: its run's, or the week's. */
+  version: number;
+}
+
+const RUN_COLUMNS = `id, account_id, wallet_id, period_id, policy_version, pool, feature, model, effort, searches_max, status,
+  calls, points`;
+
+/**
+ * Of `?pts` points, how many come from the bonus: what the week (period ?pid) no longer covers, as far as the bonus
+ * (wallet ?wid) reaches. The rest is taken from the week, even past its limit (a run already under way finishes).
+ */
+const fromBonus = (pts: string, pid: string, wid: string) => `(SELECT min(max(${pts} - max(p.limit_points - p.used_points, 0), 0),
+  max(w.bonus, 0)) FROM periods p, wallets w WHERE p.id = ${pid} AND w.id = ${wid})`;
+/** The wallet ?wid with week ?pid has points left. */
+const hasPoints = (pid: string, wid: string) => `((SELECT limit_points - used_points FROM periods WHERE id = ${pid}) > 0
+  OR (SELECT bonus FROM wallets WHERE id = ${wid}) > 0)`;
+
+/** Published versions never change, so each isolate parses one once. */
+const policies = new Map<number, Policy>();
 
 export class Store {
   constructor(private readonly db: D1Database) {}
 
   async config(): Promise<Config> {
-    const [values, model] = await this.db.batch([
-      this.db.prepare("SELECT key, value FROM app_config"),
-      this.db.prepare(`SELECT * FROM models WHERE id = ${config("official_model")}`),
+    const [values, current, models] = await this.db.batch([
+      this.db.prepare("SELECT key, value FROM valves"),
+      this.db.prepare("SELECT version FROM policies ORDER BY version DESC LIMIT 1"),
+      this.db.prepare("SELECT id, provider, input_usd, cached_usd, written_usd, output_usd, efforts FROM models"),
     ]);
-    const settings = Object.fromEntries((values.results as { key: string; value: unknown }[]).map((row) => [row.key, row.value]));
-    return { ...settings, model: (model.results[0] as ModelRow | undefined) ?? null } as Config;
+    const valves = Object.fromEntries((values.results as { key: string; value: unknown }[]).map((row) => [row.key, row.value]));
+    const version = (current.results[0] as { version: number }).version;
+    return {
+      ...(valves as unknown as Valves),
+      version,
+      policy: await this.policy(version),
+      models: new Map((models.results as unknown as ModelRow[]).map((row) => [row.id, row])),
+    };
+  }
+
+  async policy(version: number): Promise<Policy> {
+    const cached = policies.get(version);
+    if (cached) return cached;
+    const row = await this.db.prepare("SELECT body FROM policies WHERE version = ?1").bind(version).first<{ body: string }>();
+    if (!row) throw new Error(`no policy version ${version}`);
+    const policy = parsePolicy(JSON.parse(row.body));
+    policies.set(version, policy);
+    return policy;
   }
 
   // ------------------------------------------------------------------------------------------------------------
@@ -164,6 +210,372 @@ export class Store {
   }
 
   // ------------------------------------------------------------------------------------------------------------
+  // Accounts, wallets and weeks
+
+  /**
+   * The account's wallet and current week, created on first use: the account (noting its plan), its wallet (whose
+   * first use anchors its weeks) and the week `now` falls in, which keeps the current rules `version` and opens with
+   * `limit` points. Also the points used since `dayStart`, and the run `runId` if it exists.
+   */
+  async open(input: {
+    accountId: string;
+    plan: PlanName;
+    now: Date;
+    dayStart: Date;
+    version: number;
+    limit: number;
+    runId?: string;
+  }): Promise<WalletState> {
+    const { accountId, plan, now } = input;
+    const nowMs = now.getTime();
+    const iso = now.toISOString();
+    // ?1 account, ?2 plan, ?3 now (ms), ?4 now, ?5 seen before this is stale, ?6 version, ?7 limit
+    const params = [accountId, plan, nowMs, iso, new Date(nowMs - 3_600_000).toISOString(), input.version, input.limit];
+    const [, , , state, run] = await this.db.batch([
+      this.db.prepare(
+        `INSERT INTO wallets (id, anchor_ms, created_at) SELECT ?1, ?3, ?4
+          WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE id = ?1)
+         ON CONFLICT DO NOTHING`,
+      ).bind(...params.slice(0, 4)),
+      this.db.prepare(
+        `INSERT INTO accounts (id, wallet_id, plan, created_at, seen_at) VALUES (?1, ?1, ?2, ?4, ?4)
+         ON CONFLICT (id) DO UPDATE SET plan = excluded.plan, seen_at = excluded.seen_at
+          WHERE accounts.plan <> excluded.plan OR accounts.seen_at < ?5`,
+      ).bind(...params.slice(0, 5)),
+      // Integer arithmetic on milliseconds (604,800,000 a week), so every request computes the same start for a week.
+      this.db.prepare(
+        `INSERT INTO periods (wallet_id, start_ms, end_ms, policy_version, plan, limit_points)
+         SELECT id, start, start + 604800000, ?6, ?2, ?7
+           FROM (SELECT w.id, w.anchor_ms + ((max(CAST(?3 AS INTEGER), w.anchor_ms) - w.anchor_ms) / 604800000) * 604800000 AS start
+                   FROM accounts a JOIN wallets w ON w.id = a.wallet_id WHERE a.id = ?1)
+          WHERE true
+         ON CONFLICT (wallet_id, start_ms) DO NOTHING`,
+      ).bind(...params),
+      this.db.prepare(
+        `SELECT a.wallet_id, a.weekly_override, a.blocked_at, w.bonus, p.id AS period_id, p.end_ms, p.policy_version,
+                p.plan, p.limit_points, p.used_points,
+                coalesce((SELECT sum(points) FROM calls WHERE wallet_id = a.wallet_id AND started_at >= ?3), 0)
+                  + coalesce((SELECT sum(weekly + bonus) FROM adjust
+                               WHERE wallet_id = a.wallet_id AND at >= ?3 AND kind IN ('run_fee', 'refund')), 0) AS today,
+                (SELECT count(*) FROM packs WHERE account_id = ?1 AND environment = 'test' AND redeemed_at >= ?4) AS test_packs
+           FROM accounts a JOIN wallets w ON w.id = a.wallet_id
+           JOIN periods p ON p.wallet_id = w.id AND p.start_ms <= ?2 AND p.end_ms > ?2
+          WHERE a.id = ?1`,
+      ).bind(accountId, nowMs, input.dayStart.toISOString(), utcMonth(now)),
+      this.db.prepare(`SELECT ${RUN_COLUMNS} FROM runs WHERE id = ?1`).bind(input.runId ?? null),
+    ]);
+    const row = state.results[0] as {
+      wallet_id: string;
+      weekly_override: number | null;
+      blocked_at: string | null;
+      bonus: number;
+      period_id: number;
+      end_ms: number;
+      policy_version: number;
+      plan: string;
+      limit_points: number;
+      used_points: number;
+      today: number;
+      test_packs: number;
+    };
+    return {
+      walletId: row.wallet_id,
+      periodId: row.period_id,
+      endMs: row.end_ms,
+      version: row.policy_version,
+      plan: row.plan,
+      limit: row.limit_points,
+      used: row.used_points,
+      bonus: row.bonus,
+      today: Math.max(0, row.today),
+      weeklyOverride: row.weekly_override,
+      blocked: row.blocked_at !== null,
+      testPacks: row.test_packs,
+      run: (run.results[0] as RunRow | undefined) ?? null,
+    };
+  }
+
+  /** Brings a week's plan and limit up to date (an upgrade, an expiry, the admin's override, newer rules). */
+  setLimit(periodId: number, plan: PlanName, limit: number) {
+    return this.db.prepare("UPDATE periods SET plan = ?2, limit_points = ?3 WHERE id = ?1").bind(periodId, plan, limit);
+  }
+
+  async saveLimit(periodId: number, plan: PlanName, limit: number): Promise<void> {
+    await this.setLimit(periodId, plan, limit).run();
+  }
+
+  // ------------------------------------------------------------------------------------------------------------
+  // Runs
+
+  /**
+   * Claims a model call, or says why not. A run that exists goes on (unless it answered, is another account's or
+   * used its calls), whatever is left: a run under way finishes. A new run needs points left, the account's runs of
+   * the day and its pool's spend of the day under their limits.
+   */
+  async claimCall(input: {
+    runId: string;
+    accountId: string;
+    installId: string;
+    wallet: WalletState;
+    /** Set when the week's plan or limit changed. */
+    limit: { plan: PlanName; points: number } | null;
+    plan: PlanName;
+    feature: string;
+    route: { key: string; arm: string; model: string; effort: string; searches: number };
+    conversationId: string | null;
+    build: number;
+    now: Date;
+    callsMax: number;
+    dailyRuns: number;
+    poolUsd: number;
+  }): Promise<Claim | ClaimRefusal> {
+    const { wallet, now } = input;
+    const day = utcDay(now);
+    const pool = poolOf(input.plan);
+    const statements: D1PreparedStatement[] = [];
+    if (input.limit) statements.push(this.setLimit(wallet.periodId, input.limit.plan, input.limit.points));
+    statements.push(
+      this.db.prepare(
+        `UPDATE runs SET calls = calls + 1, status = 'running', active_at = ?3, error = NULL, finished_at = NULL
+          WHERE id = ?1 AND account_id = ?2 AND status <> 'answered' AND calls < ?4
+         RETURNING ${RUN_COLUMNS}`,
+      ).bind(input.runId, input.accountId, now.toISOString(), input.callsMax),
+      this.db.prepare(
+        `INSERT INTO runs (id, wallet_id, account_id, install_id, period_id, policy_version, plan, pool, feature, route,
+                           arm, model, effort, searches_max, conversation_id, day, build, calls, created_at, active_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 1, ?18, ?18
+          WHERE NOT EXISTS (SELECT 1 FROM runs WHERE id = ?1)
+            AND ${hasPoints("?5", "?2")}
+            AND (SELECT count(*) FROM runs WHERE account_id = ?3 AND day = ?16) < ?19
+            AND coalesce((SELECT cost_usd FROM spend WHERE day = ?16 AND pool = ?8), 0) < ?20
+         RETURNING ${RUN_COLUMNS}`,
+      ).bind(
+        input.runId,
+        wallet.walletId,
+        input.accountId,
+        input.installId,
+        wallet.periodId,
+        wallet.version,
+        input.plan,
+        pool,
+        input.feature,
+        input.route.key,
+        input.route.arm,
+        input.route.model,
+        input.route.effort,
+        input.route.searches,
+        input.conversationId,
+        day,
+        input.build,
+        now.toISOString(),
+        input.dailyRuns,
+        input.poolUsd,
+      ),
+      // Read in the same transaction as the refused writes, so a refusal is explained by the state that caused it.
+      this.db.prepare(
+        `SELECT r.account_id AS owner, ${hasPoints("?3", "?4")} AS has_points,
+                (SELECT count(*) FROM runs WHERE account_id = ?2 AND day = ?5) >= ?6 AS busy
+           FROM (SELECT 1) LEFT JOIN runs r ON r.id = ?1`,
+      ).bind(input.runId, input.accountId, wallet.periodId, wallet.walletId, day, input.dailyRuns),
+    );
+    const results = await this.db.batch(statements);
+    const [went, started, why] = results.slice(-3);
+    const run = (went.results[0] ?? started.results[0]) as RunRow | undefined;
+    if (run) return { run, call: run.calls };
+    const state = why.results[0] as { owner: string | null; has_points: number; busy: number };
+    if (state.owner !== null) return "state";
+    if (!state.has_points) return "quota";
+    return state.busy ? "busy" : "pool";
+  }
+
+  /**
+   * Books one model call: its row (the trigger charges its points to the week, then the bonus, and its cost to the
+   * pool), and its tokens and tools on the run. `finish` ends the run in the same transaction; a run that failed on
+   * our side gets everything it was charged back.
+   */
+  async recordCall(run: RunRow, record: CallRecord, now: Date, finish?: { status: Finish; error?: string | null }) {
+    const { tokens } = record;
+    const tools = record.tools.length > 0 ? record.tools.join(",") : null;
+    const statements = [
+      this.db.prepare(
+        `INSERT INTO calls (kind, run_id, n, wallet_id, account_id, period_id, pool, day, started_at, model, effort,
+                            outcome, tools, input_tokens, cached_tokens, written_tokens, output_tokens, reasoning_tokens,
+                            estimated, ms, first_byte_ms, cost_usd, points, weekly, bonus, error)
+         SELECT 'model', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+                ?22, ?22 - b, b, ?23
+           FROM (SELECT ${fromBonus("?22", "?5", "?3")} AS b)
+          WHERE true
+         ON CONFLICT DO NOTHING`,
+      ).bind(
+        run.id,
+        record.call,
+        run.wallet_id,
+        run.account_id,
+        run.period_id,
+        run.pool,
+        utcDay(record.startedAt),
+        record.startedAt.toISOString(),
+        run.model,
+        run.effort,
+        record.outcome,
+        tools,
+        tokens.input,
+        tokens.cached,
+        tokens.written,
+        tokens.output,
+        tokens.reasoning,
+        record.estimated ? 1 : 0,
+        record.ms,
+        record.firstByteMs,
+        record.costUsd,
+        record.points,
+        record.error,
+      ),
+      this.db.prepare(
+        `UPDATE runs
+            SET tool_calls = tool_calls + ?2,
+                tools = CASE WHEN ?3 IS NULL THEN tools WHEN tools IS NULL THEN ?3 ELSE tools || ',' || ?3 END,
+                input_tokens = input_tokens + ?4, cached_tokens = cached_tokens + ?5,
+                written_tokens = written_tokens + ?6, output_tokens = output_tokens + ?7,
+                reasoning_tokens = reasoning_tokens + ?8, first_byte_ms = coalesce(first_byte_ms, ?9),
+                active_at = CASE WHEN status = 'running' THEN ?10 ELSE active_at END
+          WHERE id = ?1`,
+      ).bind(
+        run.id,
+        record.tools.length,
+        tools,
+        tokens.input,
+        tokens.cached,
+        tokens.written,
+        tokens.output,
+        tokens.reasoning,
+        record.firstByteMs,
+        now.toISOString(),
+      ),
+    ];
+    if (finish) {
+      statements.push(
+        this.db.prepare(
+          `UPDATE runs
+              SET status = ?2, error = ?3, finished_at = ?4,
+                  latency_ms = CASE WHEN ?2 = 'answered'
+                    THEN CAST(round((julianday(?4) - julianday(created_at)) * 86400000) AS INTEGER) END
+            WHERE id = ?1 AND status = 'running'`,
+        ).bind(run.id, finish.status, finish.error ?? null, now.toISOString()),
+      );
+      if (finish.status === "failed") statements.push(this.refund(run.id, now));
+    }
+    await this.db.batch(statements);
+  }
+
+  /** Gives a failed run back everything it was charged, to the week and the bonus it came from. */
+  private refund(runId: string, now: Date) {
+    return this.db.prepare(
+      `INSERT INTO adjust (wallet_id, period_id, run_id, kind, weekly, bonus, at)
+       SELECT wallet_id, period_id, id, 'refund', -weekly, -bonus, ?2 FROM runs
+        WHERE id = ?1 AND status = 'failed' AND (weekly <> 0 OR bonus <> 0)`,
+    ).bind(runId, now.toISOString());
+  }
+
+  /** This account stopped one of its runs: it keeps what it used and takes no more calls until it goes on. */
+  async stop(runId: string, accountId: string, now: Date): Promise<void> {
+    await this.db.prepare(
+      `UPDATE runs SET status = 'stopped', error = 'stopped', finished_at = ?3
+        WHERE id = ?1 AND account_id = ?2 AND status = 'running'`,
+    ).bind(runId, accountId, now.toISOString()).run();
+  }
+
+  /** 👍 (1), 👎 (-1) or neither (0) on a run of this account. Returns whether the run exists. */
+  async rate(runId: string, accountId: string, rating: -1 | 0 | 1): Promise<boolean> {
+    const row = await this.db.prepare("UPDATE runs SET rating = ?3 WHERE id = ?1 AND account_id = ?2 RETURNING id")
+      .bind(runId, accountId, rating === 0 ? null : rating).first();
+    return row !== null;
+  }
+
+  // ------------------------------------------------------------------------------------------------------------
+  // Web search
+
+  /** Claims an official search for a running run of this account, within the searches its route allows. */
+  async claimSearch(runId: string, accountId: string, now: Date): Promise<SearchClaim | "state" | "busy"> {
+    const params = [runId, accountId, now.toISOString(), utcDay(now), new Date(now.getTime() - IDLE_MS).toISOString()];
+    const running = `EXISTS (SELECT 1 FROM runs WHERE id = ?1 AND account_id = ?2 AND status = 'running' AND active_at > ?5)`;
+    const usedUp = `((SELECT count(*) FROM calls WHERE run_id = ?1 AND kind = 'search' AND outcome <> 'failed')
+      >= (SELECT searches_max FROM runs WHERE id = ?1))`;
+    const [inserted, why] = await this.db.batch([
+      this.db.prepare(
+        `INSERT INTO calls (kind, run_id, wallet_id, account_id, period_id, pool, day, started_at, outcome)
+         SELECT 'search', id, wallet_id, account_id, period_id, pool, ?4, ?3, 'running' FROM runs
+          WHERE id = ?1 AND ${running} AND NOT ${usedUp}
+         RETURNING id, wallet_id, period_id`,
+      ).bind(...params),
+      this.db.prepare(`SELECT ${running} AS running, (SELECT policy_version FROM runs WHERE id = ?1) AS version`).bind(...params),
+    ]);
+    const row = inserted.results[0] as { id: number; wallet_id: string; period_id: number } | undefined;
+    const state = why.results[0] as { running: number; version: number | null };
+    if (row) return { id: row.id, walletId: row.wallet_id, periodId: row.period_id, version: state.version! };
+    return state.running ? "busy" : "state";
+  }
+
+  /** Claims a search for a question asked with the person's own key: within the day's searches, points and pool. */
+  async claimByokSearch(input: {
+    accountId: string;
+    wallet: WalletState;
+    pool: Pool;
+    now: Date;
+    daily: number;
+    poolUsd: number;
+  }): Promise<SearchClaim | "busy" | "quota" | "pool"> {
+    const { wallet, now } = input;
+    const day = utcDay(now);
+    // ?1 account, ?2 wallet, ?3 week, ?4 pool, ?5 day, ?6 now, ?7 daily searches, ?8 pool ceiling
+    const params = [input.accountId, wallet.walletId, wallet.periodId, input.pool, day, now.toISOString(), input.daily, input.poolUsd];
+    const usedUp = `((SELECT count(*) FROM calls WHERE account_id = ?1 AND day = ?5 AND kind = 'search' AND run_id IS NULL) >= ?7)`;
+    const overPool = `(coalesce((SELECT cost_usd FROM spend WHERE day = ?5 AND pool = ?4), 0) >= ?8)`;
+    const [inserted, why] = await this.db.batch([
+      this.db.prepare(
+        `INSERT INTO calls (kind, wallet_id, account_id, period_id, pool, day, started_at, outcome)
+         SELECT 'search', ?2, ?1, ?3, ?4, ?5, ?6, 'running'
+          WHERE NOT ${usedUp} AND ${hasPoints("?3", "?2")} AND NOT ${overPool}
+         RETURNING id`,
+      ).bind(...params),
+      this.db.prepare(`SELECT ${usedUp} AS used_up, ${hasPoints("?3", "?2")} AS has_points`).bind(...params.slice(0, 7)),
+    ]);
+    const id = (inserted.results[0] as { id: number } | undefined)?.id;
+    if (id !== undefined) return { id, walletId: wallet.walletId, periodId: wallet.periodId, version: wallet.version };
+    const state = why.results[0] as { used_up: number; has_points: number };
+    return state.used_up ? "busy" : !state.has_points ? "quota" : "pool";
+  }
+
+  /** Books a search's outcome, cost and points (a failed one takes none); an official one counts on its run. */
+  async finishSearch(claim: SearchClaim, runId: string | null, record: SearchRecord): Promise<void> {
+    const points = record.outcome === "failed" ? 0 : record.points;
+    const statements = [
+      this.db.prepare(
+        `UPDATE calls SET model = ?2, fallback = ?3, outcome = ?4, results = ?5, ms = ?6, cost_usd = ?7, error = ?8,
+                          points = ?9, weekly = ?9 - b, bonus = b
+           FROM (SELECT ${fromBonus("?9", "?10", "?11")} AS b)
+          WHERE calls.id = ?1`,
+      ).bind(
+        claim.id,
+        record.provider,
+        record.fallback ? 1 : 0,
+        record.outcome,
+        record.results,
+        record.ms,
+        record.costUsd,
+        record.error,
+        points,
+        claim.periodId,
+        claim.walletId,
+      ),
+    ];
+    if (runId && record.outcome !== "failed") {
+      statements.push(this.db.prepare("UPDATE runs SET web_searches = web_searches + 1 WHERE id = ?1").bind(runId));
+    }
+    await this.db.batch(statements);
+  }
+
+  // ------------------------------------------------------------------------------------------------------------
   // Purchases and packs
 
   /** Records a verified Pro purchase for the admin's view, with the account that presented it last. */
@@ -188,307 +600,69 @@ export class Store {
   }
 
   /**
-   * Credits pack transactions once each, to the account that sends them first; a refunded one stops counting.
-   * Returns the transaction ids now on record, so the app can finish them.
+   * Credits pack transactions once each, `points` apiece, to the wallet of the account that sends them first; a
+   * refunded one takes its points back. Returns the transaction ids now on record, so the app can finish them.
    */
-  async redeemPacks(accountId: string, packs: SignedTransaction[], now: Date): Promise<string[]> {
+  async redeemPacks(accountId: string, walletId: string, packs: SignedTransaction[], points: number, now: Date): Promise<string[]> {
     if (packs.length === 0) return [];
     await this.db.batch(packs.map((pack) =>
       this.db.prepare(
-        `INSERT INTO packs (transaction_id, account_id, environment, questions, revoked_at, redeemed_at)
-         VALUES (?1, ?2, ?3, ${config("pack_questions")}, ?4, ?5)
+        `INSERT INTO packs (transaction_id, wallet_id, account_id, environment, points, revoked_at, redeemed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (transaction_id) DO UPDATE SET revoked_at = coalesce(packs.revoked_at, excluded.revoked_at)`,
-      ).bind(pack.transactionId, accountId, pack.environment, pack.revocationDate?.toISOString() ?? null, now.toISOString())
+      ).bind(
+        pack.transactionId,
+        walletId,
+        accountId,
+        pack.environment,
+        points,
+        pack.revocationDate?.toISOString() ?? null,
+        now.toISOString(),
+      )
     ));
     return [...new Set(packs.map((pack) => pack.transactionId))];
   }
 
-  /** Credits a free test pack unless the account took this month's (or they are off). Returns whether it did. */
-  async grantTestPack(accountId: string, now: Date): Promise<boolean> {
+  /** Credits a free test pack unless the account took this month's. Returns whether it did. */
+  async grantTestPack(accountId: string, walletId: string, points: number, perMonth: number, now: Date): Promise<boolean> {
     const row = await this.db.prepare(
-      `INSERT INTO packs (transaction_id, account_id, environment, questions, redeemed_at)
-       SELECT ?2, ?1, 'test', ${config("pack_questions")}, ?3
-        WHERE ${testPacks("?4")} < ${config("test_packs_per_month")}
+      `INSERT INTO packs (transaction_id, wallet_id, account_id, environment, points, redeemed_at)
+       SELECT ?3, ?2, ?1, 'test', ?4, ?5
+        WHERE (SELECT count(*) FROM packs WHERE account_id = ?1 AND environment = 'test' AND redeemed_at >= ?6) < ?7
        RETURNING transaction_id`,
-    ).bind(accountId, `test-${crypto.randomUUID()}`, now.toISOString(), utcMonth(now)).first();
+    ).bind(accountId, walletId, `test-${crypto.randomUUID()}`, points, now.toISOString(), utcMonth(now), perMonth).first();
     return row !== null;
-  }
-
-  // ------------------------------------------------------------------------------------------------------------
-  // Questions
-
-  async usage(accountId: string, plan: Plan, now: Date): Promise<Usage> {
-    const row = await this.db.prepare(
-      `SELECT ${TRIAL_USED} AS trial_used, ${ALLOWANCE_USED} AS allowance_used, ${PACKS_LEFT} AS packs_left,
-              ${testPacks("?7")} AS test_packs`,
-    ).bind(...planParams(accountId, plan, now), utcMonth(now)).first<Record<string, number>>();
-    return {
-      trialUsed: row?.trial_used ?? 0,
-      allowanceUsed: row?.allowance_used ?? 0,
-      packsLeft: row?.packs_left ?? 0,
-      testPacks: row?.test_packs ?? 0,
-    };
-  }
-
-  /**
-   * Claims a model call for a question, or says why not. The first call of a new question id takes a unit (Pro
-   * allowance, trial, then packs); a running question's next call takes nothing; a question that failed, stopped
-   * or idled out takes a unit again, as a new one would.
-   */
-  async claimCall(input: {
-    questionId: string;
-    accountId: string;
-    installId: string;
-    plan: Plan;
-    now: Date;
-    build: number;
-    model: string;
-    effort: string;
-  }): Promise<Claim | ClaimRefusal> {
-    const { questionId, accountId, plan, now } = input;
-    const day = utcDay(now);
-    // ?7 question id, ?8 now, ?9 day, ?10 calls per question
-    const shared = [...planParams(accountId, plan, now), questionId, now.toISOString(), day, MAX_CALLS];
-    // In this order at most one of the three writes matches: a running question goes on, a failed or stopped one
-    // resumes, a new one starts.
-    const [, running, resumed, inserted, why] = await this.db.batch([
-      sweepIdle(this.db, now),
-      this.db.prepare(
-        `UPDATE questions SET calls = calls + 1, active_at = ?8
-          WHERE question_id = ?7 AND account_id = ?1 AND status = 'running' AND active_at > ?6 AND calls < ?10
-            AND ${underCeiling("?9")}
-         ${CLAIMED}`,
-      ).bind(...shared),
-      this.db.prepare(
-        `UPDATE questions
-            SET source = pick_source, purchase_id = CASE WHEN pick_source = 'allowance' THEN ?3 END,
-                status = 'running', calls = calls + 1, active_at = ?8, error = NULL, finished_at = NULL
-           FROM (SELECT ${PICK_SOURCE} AS pick_source)
-          WHERE question_id = ?7 AND account_id = ?1 AND status IN ('failed', 'stopped') AND calls < ?10
-            AND pick_source IS NOT NULL AND ${underCeiling("?9")}
-         ${CLAIMED}`,
-      ).bind(...shared),
-      this.db.prepare(
-        `INSERT INTO questions (question_id, account_id, install_id, purchase_id, source, day, build, model, effort,
-                                calls, created_at, active_at)
-         SELECT ?7, ?1, ?11, CASE WHEN pick_source = 'allowance' THEN ?3 END, pick_source, ?9, ?12, ?13, ?14, 1, ?8, ?8
-           FROM (SELECT ${PICK_SOURCE} AS pick_source)
-          WHERE pick_source IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM questions WHERE question_id = ?7)
-            AND (SELECT count(*) FROM questions WHERE account_id = ?1 AND day = ?9) < ${config("account_daily_questions")}
-            AND ${underCeiling("?9")}
-         ${CLAIMED}`,
-      ).bind(...shared, input.installId, input.build, input.model, input.effort),
-      // Read in the same transaction as the refused writes, so a refusal is explained by the state that caused it.
-      this.db.prepare(
-        `SELECT q.account_id AS owner, q.status, q.calls,
-                (SELECT count(*) FROM questions WHERE account_id = ?1 AND day = ?3) AS today,
-                ${config("account_daily_questions")} AS daily_limit,
-                NOT (${underCeiling("?3")}) AS over_ceiling
-           FROM (SELECT 1) LEFT JOIN questions q ON q.question_id = ?2`,
-      ).bind(accountId, questionId, day),
-    ]);
-    const row = (running.results[0] ?? resumed.results[0] ?? inserted.results[0]) as
-      | { source: Source; calls: number }
-      | undefined;
-    if (row) return { source: row.source, call: row.calls };
-    const state = why.results[0] as Explanation;
-    if (state.owner !== null) {
-      if (state.owner !== accountId || state.status === "answered" || state.calls >= MAX_CALLS) return "state";
-    } else if (state.today >= state.daily_limit) {
-      return "busy";
-    }
-    return state.over_ceiling ? "ceiling" : "out";
-  }
-
-  /**
-   * Books one model call: its row, and its tokens, tools and cost on the question (a trigger adds the cost to the
-   * day's spend). `finish` ends the question in the same transaction: answered keeps its unit (the charge), failed
-   * and stopped give it back.
-   */
-  async recordCall(questionId: string, record: CallRecord, now: Date, finish?: { status: Finish; error?: string | null }) {
-    const { tokens } = record;
-    const tools = record.tools.length > 0 ? record.tools.join(",") : null;
-    const statements = [
-      this.db.prepare(
-        `INSERT INTO model_calls (question_id, call, started_at, ms, first_byte_ms, outcome, tools, input_tokens,
-                                  cached_tokens, written_tokens, output_tokens, reasoning_tokens, estimated, cost_usd,
-                                  error)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
-         ON CONFLICT DO NOTHING`,
-      ).bind(
-        questionId,
-        record.call,
-        record.startedAt.toISOString(),
-        record.ms,
-        record.firstByteMs,
-        record.outcome,
-        tools,
-        tokens.input,
-        tokens.cached,
-        tokens.written,
-        tokens.output,
-        tokens.reasoning,
-        record.estimated ? 1 : 0,
-        record.costUsd,
-        record.error,
-      ),
-      this.db.prepare(
-        `UPDATE questions
-            SET tool_calls = tool_calls + ?2,
-                tools = CASE WHEN ?3 IS NULL THEN tools WHEN tools IS NULL THEN ?3 ELSE tools || ',' || ?3 END,
-                input_tokens = input_tokens + ?4, cached_tokens = cached_tokens + ?5,
-                written_tokens = written_tokens + ?6, output_tokens = output_tokens + ?7,
-                reasoning_tokens = reasoning_tokens + ?8, cost_usd = cost_usd + ?9,
-                active_at = CASE WHEN status = 'running' THEN ?10 ELSE active_at END
-          WHERE question_id = ?1`,
-      ).bind(
-        questionId,
-        record.tools.length,
-        tools,
-        tokens.input,
-        tokens.cached,
-        tokens.written,
-        tokens.output,
-        tokens.reasoning,
-        record.costUsd,
-        now.toISOString(),
-      ),
-    ];
-    if (finish) {
-      statements.push(this.db.prepare(
-        `UPDATE questions
-            SET status = ?2, error = ?3, finished_at = ?4,
-                latency_ms = CASE WHEN ?2 = 'answered'
-                  THEN CAST(round((julianday(?4) - julianday(created_at)) * 86400000) AS INTEGER) END
-          WHERE question_id = ?1 AND status = 'running'`,
-      ).bind(questionId, finish.status, finish.error ?? null, now.toISOString()));
-    }
-    await this.db.batch(statements);
-  }
-
-  /** This account stopped one of its questions: if still running, it gives its unit back now. */
-  async stop(questionId: string, accountId: string, now: Date): Promise<void> {
-    await this.db.prepare(
-      `UPDATE questions SET status = 'stopped', error = 'stopped', finished_at = ?3
-        WHERE question_id = ?1 AND account_id = ?2 AND status = 'running'`,
-    ).bind(questionId, accountId, now.toISOString()).run();
-  }
-
-
-  // ------------------------------------------------------------------------------------------------------------
-  // Web search
-
-  /**
-   * Claims an official search for a running question of this account, within its searches and the day's ceiling;
-   * returns the search's id or why not.
-   */
-  async claimSearch(questionId: string, accountId: string, now: Date): Promise<number | "state" | "busy" | "ceiling"> {
-    const params = [questionId, accountId, now.toISOString(), utcDay(now), new Date(now.getTime() - IDLE_MS).toISOString()];
-    const running = `EXISTS (SELECT 1 FROM questions WHERE question_id = ?1 AND account_id = ?2 AND status = 'running'
-      AND active_at > ?5)`;
-    const usedUp = `((SELECT count(*) FROM searches WHERE question_id = ?1 AND outcome <> 'failed')
-      >= ${config("question_searches")})`;
-    const [inserted, why] = await this.db.batch([
-      this.db.prepare(
-        `INSERT INTO searches (day, account_id, question_id, byok, created_at)
-         SELECT ?4, ?2, ?1, 0, ?3 WHERE ${running} AND NOT ${usedUp} AND ${underCeiling("?4")}
-         RETURNING id`,
-      ).bind(...params),
-      this.db.prepare(`SELECT ${running} AS running, ${usedUp} AS used_up`).bind(...params),
-    ]);
-    const id = (inserted.results[0] as { id: number } | undefined)?.id;
-    if (id !== undefined) return id;
-    const state = why.results[0] as { running: number; used_up: number };
-    return !state.running ? "state" : state.used_up ? "busy" : "ceiling";
-  }
-
-  /** Claims an own-key search within the account's daily searches and the day's ceiling. */
-  async claimByokSearch(accountId: string, now: Date): Promise<number | "busy" | "ceiling"> {
-    const params = [accountId, now.toISOString(), utcDay(now)];
-    const usedUp = `((SELECT count(*) FROM searches WHERE account_id = ?1 AND day = ?3 AND byok = 1)
-      >= ${config("byok_daily_searches")})`;
-    const [inserted, why] = await this.db.batch([
-      this.db.prepare(
-        `INSERT INTO searches (day, account_id, byok, created_at)
-         SELECT ?3, ?1, 1, ?2 WHERE NOT ${usedUp} AND ${underCeiling("?3")}
-         RETURNING id`,
-      ).bind(...params),
-      this.db.prepare(`SELECT ${usedUp} AS used_up`).bind(...params),
-    ]);
-    const id = (inserted.results[0] as { id: number } | undefined)?.id;
-    if (id !== undefined) return id;
-    return (why.results[0] as { used_up: number }).used_up ? "busy" : "ceiling";
-  }
-
-  /** Books a search's outcome and cost: an official one on its question, an own-key one on the day (triggers). */
-  async finishSearch(id: number, questionId: string | null, record: SearchRecord): Promise<void> {
-    const statements = [
-      this.db.prepare(
-        `UPDATE searches SET provider = ?2, fallback = ?3, outcome = ?4, results = ?5, ms = ?6, cost_usd = ?7, error = ?8
-          WHERE id = ?1`,
-      ).bind(id, record.provider, record.fallback ? 1 : 0, record.outcome, record.results, record.ms, record.costUsd, record.error),
-    ];
-    if (questionId && record.outcome !== "failed") {
-      statements.push(
-        this.db.prepare("UPDATE questions SET web_searches = web_searches + 1, cost_usd = cost_usd + ?2 WHERE question_id = ?1")
-          .bind(questionId, record.costUsd),
-      );
-    }
-    await this.db.batch(statements);
   }
 
   // ------------------------------------------------------------------------------------------------------------
   // Feedback
 
   /** Keeps a transcript the person chose to send, within the account's daily limit. Returns whether it did. */
-  async addFeedback(input: { accountId: string; questionId: string; note: string | null; transcript: string; now: Date }) {
+  async addFeedback(input: { accountId: string; runId: string; note: string | null; transcript: string; now: Date; daily: number }) {
     const row = await this.db.prepare(
-      `INSERT INTO feedback (account_id, question_id, note, transcript, created_at)
+      `INSERT INTO feedback (account_id, run_id, note, transcript, created_at)
        SELECT ?1, ?2, ?3, ?4, ?5
-        WHERE (SELECT count(*) FROM feedback WHERE account_id = ?1 AND created_at >= ?6) < ${config("feedback_daily")}
+        WHERE (SELECT count(*) FROM feedback WHERE account_id = ?1 AND created_at >= ?6) < ?7
        RETURNING id`,
     ).bind(
       input.accountId,
-      input.questionId,
+      input.runId,
       input.note,
       input.transcript,
       input.now.toISOString(),
       `${utcDay(input.now)}T00:00:00.000Z`,
+      input.daily,
     ).first();
     return row !== null;
   }
 }
 
-/**
- * Marks questions nobody continued as stopped: lazily before each claim, and by the admin Worker's cron so its numbers
- * are current. The partial index keeps this to the running rows.
- */
+/** Marks runs nobody continued as stopped, for the admin's numbers (the admin Worker's cron). */
 export function sweepIdle(db: D1Database, now: Date) {
   return db.prepare(
-    `UPDATE questions SET status = 'stopped', error = coalesce(error, 'idle'), finished_at = ?2
+    `UPDATE runs SET status = 'stopped', error = coalesce(error, 'idle'), finished_at = ?2
       WHERE status = 'running' AND active_at <= ?1`,
   ).bind(new Date(now.getTime() - IDLE_MS).toISOString(), now.toISOString());
-}
-
-interface Explanation {
-  owner: string | null;
-  status: string | null;
-  calls: number;
-  today: number;
-  daily_limit: number;
-  over_ceiling: number;
-}
-
-function planParams(accountId: string, plan: Plan, now: Date): unknown[] {
-  return [
-    accountId,
-    plan.kind,
-    plan.kind === "free" ? null : plan.purchaseId,
-    plan.kind === "free" ? null : plan.windowStart.toISOString(),
-    plan.kind === "free" ? null : plan.windowEnd.toISOString(),
-    new Date(now.getTime() - IDLE_MS).toISOString(),
-  ];
 }
 
 export const utcDay = (date: Date) => date.toISOString().slice(0, 10);
