@@ -14,6 +14,21 @@ public struct AskVisual: Codable, Hashable, Sendable {
         /// Weekly cohorts and the share that came back each later week (`retention`), drawn as a dashboard's
         /// retention is.
         case retention
+        /// Each store's rating (`ratings`), drawn as the 商店 tab draws it.
+        case ratings
+    }
+
+    /// A store's rating under an answer.
+    public struct Rating: Codable, Hashable, Sendable, Identifiable {
+        public var platform: Platform
+        public var shown: ShownRating
+
+        public var id: Platform { platform }
+
+        public init(platform: Platform, shown: ShownRating) {
+            self.platform = platform
+            self.shown = shown
+        }
     }
 
     public struct Point: Codable, Hashable, Sendable {
@@ -37,12 +52,13 @@ public struct AskVisual: Codable, Hashable, Sendable {
     public var partialLast = false
     /// The `RevenueDetail.Split` bars of revenue are parts of, which names their labels; nil for other bars.
     public var split: String?
-    /// A funnel's or retention's own shape; their points are empty.
+    /// A funnel's, retention's or ratings' own shape; their points are empty.
     public var funnel: InsightResult.Funnel?
     public var retention: InsightResult.Retention?
+    public var ratings: [Rating]?
 
     public init(kind: Kind, points: [Point], money: Bool = false, partialLast: Bool = false, split: String? = nil,
-                funnel: InsightResult.Funnel? = nil, retention: InsightResult.Retention? = nil) {
+                funnel: InsightResult.Funnel? = nil, retention: InsightResult.Retention? = nil, ratings: [Rating]? = nil) {
         self.kind = kind
         self.points = points
         self.money = money
@@ -50,6 +66,7 @@ public struct AskVisual: Codable, Hashable, Sendable {
         self.split = split
         self.funnel = funnel
         self.retention = retention
+        self.ratings = ratings
     }
 
     /// The most a chart shows: bars past the eighth are too thin to read, and a trend is never longer than a function
@@ -93,6 +110,12 @@ public struct AskVisual: Codable, Hashable, Sendable {
     static func retention(_ retention: InsightResult.Retention) -> AskVisual? {
         guard retention.rows.contains(where: { $0.size > 0 && $0.rates.dropFirst().contains { $0 != nil } }) else { return nil }
         return AskVisual(kind: .retention, points: [], retention: retention)
+    }
+
+    /// Ratings worth drawing: a store that has one.
+    static func ratings(_ ratings: [Rating]) -> AskVisual? {
+        guard ratings.contains(where: { $0.shown.rating != nil }) else { return nil }
+        return AskVisual(kind: .ratings, points: [], ratings: ratings)
     }
 
     /// Cents and whole counts, as the model reads them: the same chart every time, whatever order the values were

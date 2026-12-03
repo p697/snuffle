@@ -380,11 +380,22 @@ struct AskToolsTests {
         let ratings = try #require(object["ratings"] as? [[String: Any]])
         #expect(ratings.count == 2 && ratings[0]["rating"] as? Double == 4.31 && ratings[1]["read"] as? Bool == false)
         #expect(outcome.detail == Self.local("\(1) 条评论"))
+        #expect(outcome.visual == AskVisual(kind: .ratings, points: [], ratings: [
+            .init(platform: .appStore, shown: ShownRating(rating: 4.31, count: 241, stars: [14, 7, 15, 52, 153]))
+        ]), "the stores' ratings to draw: only the ones read")
 
         let all = AskReviews.run(project: ferry, store: .googlePlay, stars: [], days: 365, limit: 20, cache: cache, now: Self.now)
         let kept = try #require(try Self.object(all.json.text)["reviews"] as? [[String: Any]])
         #expect((kept[0]["text"] as? String)?.count == AskReviews.textLimit + 1, "cut to 600 characters and an ellipsis")
         #expect(kept[0]["answered"] as? Bool == true && all.source == .googlePlay)
+        #expect(all.visual == nil, "Google Play not read yet: nothing to draw")
+
+        // Google Play's rating is the first country's, with the store's count.
+        let played = RefreshCache(listings: [ferry.id: StoreListings(googlePlay: StoreListing(ratingCount: 900, regions: [
+            RegionRating(country: "us", rating: 4.4, count: nil, stars: [1, 1, 2, 10, 30]), RegionRating(country: "jp", rating: 4.1, count: nil)
+        ]))])
+        let play = AskReviews.run(project: ferry, store: .googlePlay, stars: [], days: 30, limit: 20, cache: played, now: Self.now)
+        #expect(play.visual?.ratings == [.init(platform: .googlePlay, shown: ShownRating(rating: 4.4, count: 900, stars: [1, 1, 2, 10, 30], country: "us"))])
     }
 
     // MARK: Demo
@@ -426,7 +437,8 @@ struct AskToolsTests {
         #expect(name == "reviews" || first.query != nil, "the query live would run")
     }
 
-    /// What the app may draw of a result: a trend of the days it read, or a split largest first, never a single number.
+    /// What the app may draw of a result: a trend of the days it read, a split largest first, or the stores' ratings,
+    /// never a single number.
     @Test func drawsTrendsAndSplitsFromWhatWasRead() async throws {
         let lumen = DemoWorld.projects[0]
         let daily = await Self.demo("metric_daily", #"{"metric":"active_users"}"#, project: lumen)
@@ -443,7 +455,8 @@ struct AskToolsTests {
         #expect(bars.points.map(\.value) == bars.points.map(\.value).sorted(by: >))
 
         #expect(await Self.demo("metric_window", #"{"metric":"active_users"}"#, project: lumen).visual == nil, "one number is a card")
-        #expect(await Self.demo("reviews", "{}", project: lumen).visual == nil)
+        let ratings = try #require(await Self.demo("reviews", "{}", project: lumen).visual)
+        #expect(ratings.kind == .ratings && ratings.ratings?.map(\.platform) == [.appStore, .googlePlay])
     }
 
     @Test func demoMatchesTheCardAndItsOwnNumbers() async throws {

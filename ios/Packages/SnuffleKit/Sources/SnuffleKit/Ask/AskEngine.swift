@@ -182,9 +182,9 @@ public struct AskEngine {
             for (call, result) in zip(reply.calls, results) {
                 // A result the app can draw, or whose reviews it can show, carries the name an answer points at it by.
                 let name = AskThread.resultName(thread.steps.count)
-                let output = result.visual != nil ? AskVisual.named(result.output, name, key: "chart")
-                    : result.reviews?.isEmpty == false ? AskVisual.named(result.output, name, key: "ref")
-                    : result.output
+                var output = result.output
+                if result.reviews?.isEmpty == false { output = AskVisual.named(output, name, key: "ref") }
+                if result.visual != nil { output = AskVisual.named(output, name, key: "chart") }
                 thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: output, visual: result.visual, reviews: result.reviews))
                 outputs.append((call.id, output))
                 if call.name == AskPrompt.webSearch, let pages = Self.pages(in: result.output) {

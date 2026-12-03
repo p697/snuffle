@@ -146,6 +146,38 @@ public struct RegionRating: Codable, Sendable, Equatable, Identifiable {
     var needsStars: Bool { stars == nil || starsCount != count }
 }
 
+/// What a store's rating card shows, for every region or for one: the 商店 tab's cards and an answer's ratings chart.
+public struct ShownRating: Codable, Sendable, Hashable {
+    public var rating: Double?
+    /// How many rated; on Google Play always the whole store's.
+    public var count: Int?
+    public var stars: [Int]?
+    /// Google Play's rating is one country's even for every region: which one (lowercase alpha-2).
+    public var country: String?
+
+    public init(rating: Double? = nil, count: Int? = nil, stars: [Int]? = nil, country: String? = nil) {
+        self.rating = rating
+        self.count = count
+        self.stars = stars
+        self.country = country
+    }
+
+    /// The listing's rating in `region` (lowercase alpha-2), or in every region when nil.
+    public init(_ listing: StoreListing?, platform: Platform, region: String?) {
+        guard let listing else { return }
+        if platform == .googlePlay {
+            let shown = region.map { listing.region($0) } ?? listing.regions.first
+            (rating, stars, count) = (shown?.rating, shown?.stars, listing.ratingCount)
+            country = region == nil ? shown?.country : nil
+        } else if let region {
+            let shown = listing.region(region)
+            (rating, count, stars) = (shown?.rating, shown?.count, shown?.stars)
+        } else {
+            (rating, count, stars) = (listing.rating, listing.ratingCount, listing.stars)
+        }
+    }
+}
+
 /// The newest App Store version and where it is in Apple's review.
 public struct AppRelease: Codable, Sendable, Equatable {
     public enum State: String, Codable, Sendable {

@@ -106,7 +106,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in); the transcript
   follows the answer until the person scrolls up. Under the text it draws up to two of the results the answer points
   at (`AskChartView`: days as bars, a split ranked against the window before, a funnel or weekly cohorts drawn as the
-  dashboards draw them), straight from what the phone read, so
+  dashboards draw them, each store's rating as the 商店 tab draws it), straight from what the phone read, so
   no number in a chart passes through the model (`AskVisual`, `server/PROTOCOL.md` "Answer"). An answer about why revenue moved breaks it down by country, plan, kind of
   sale and store against the days before, sums only, never a single order (`AskSales`, read from the 收入 tab's 30
   days). An answer about what
