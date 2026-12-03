@@ -488,6 +488,7 @@ private struct AskFailureView: View {
         case "interrupted": return String(localized: "App 去了后台，回来后会接着问")
         case "busy": return String(localized: "今天问得太多了，明天再来")
         case "unavailable": return String(localized: "问问暂时不可用，稍后再试")
+        case "region": return String(localized: "问问暂不支持你所在的地区")
         case "upgrade": return String(localized: "更新 Snuffle 后才能接着问")
         case "quota", "trial_over": return String(localized: "问问次数用完了")
         case "attest": return String(localized: "这台设备没通过校验")
