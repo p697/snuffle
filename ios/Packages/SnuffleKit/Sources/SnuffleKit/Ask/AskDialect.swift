@@ -1,0 +1,322 @@
+import Foundation
+
+/// The three ways the app talks to a model (`server/PROTOCOL.md`, "The question on the phone").
+public enum AskAPI: String, Codable, Hashable, Sendable {
+    /// OpenAI Responses: official OpenAI models and an own OpenAI key.
+    case responses
+    /// Anthropic Messages: official Anthropic models and an own Anthropic key.
+    case messages
+    /// OpenAI-compatible Chat Completions: Gemini, DeepSeek, OpenRouter and custom endpoints.
+    case chat
+}
+
+/// The model failed in a way its stream says: an error event, a cut-off or refused message, or a stream that ended
+/// before the model finished.
+public struct AskModelError: Error, Equatable, Sendable {
+    public var message: String
+    public init(_ message: String) { self.message = message }
+}
+
+/// What one model call produced: the items to keep in the conversation unchanged (reasoning included), the tool
+/// calls it made and the text of its final message.
+public struct AskReply: Sendable {
+    public var items: [JSONValue]
+    public var calls: [AskToolCall]
+    public var message: String
+}
+
+/// Reads one call's stream: `read` returns the final message's text as it arrives, `reply` what the call produced
+/// once the stream is over (throwing when it did not finish).
+protocol AskReader {
+    mutating func read(_ event: AskEvent) throws(AskModelError) -> String
+    func reply() throws(AskModelError) -> AskReply
+}
+
+/// Builds requests and reads replies in each API's own format.
+enum AskDialect {
+    /// Responses and Anthropic carry it on the request; it keys their prompt cache on the shared prefix.
+    static let cacheKey = "snuffle-ask"
+
+    /// The conversation's opening: earlier turns as plain text, then the context and the question.
+    static func start(_ api: AskAPI, history: [AskHistoryTurn], opening: [String]) -> [JSONValue] {
+        let earlier: [JSONValue] = history.flatMap { turn -> [JSONValue] in
+            [["role": "user", "content": .string(turn.question)], ["role": "assistant", "content": .string(turn.answer)]]
+        }
+        let first: JSONValue = switch api {
+        case .responses: ["role": "user", "content": .array(opening.map { ["type": "input_text", "text": .string($0)] })]
+        case .messages: ["role": "user", "content": .array(opening.map { ["type": "text", "text": .string($0)] })]
+        // Plain text: not every compatible endpoint takes content parts.
+        case .chat: ["role": "user", "content": .string(opening.joined(separator: "\n\n"))]
+        }
+        return earlier + [first]
+    }
+
+    /// The request body for the next call, without what the relay or the own-key transport sets (model, stream,
+    /// limits). A `final` call may not call tools.
+    static func request(_ api: AskAPI, items: [JSONValue], final: Bool) -> JSONValue {
+        switch api {
+        case .responses:
+            return [
+                "instructions": .string(AskPrompt.instructions),
+                "input": .array(items),
+                "tools": .array(AskPrompt.tools.map { tool in
+                    ["type": "function", "name": .string(tool.name), "description": .string(tool.description), "strict": true, "parameters": AskPrompt.schema(tool, strict: true)]
+                }),
+                "tool_choice": final ? "none" : "auto",
+                "text": ["format": ["type": "json_schema", "name": "answer", "strict": true, "schema": AskPrompt.answerSchema]],
+                "prompt_cache_key": .string(cacheKey)
+            ]
+        case .messages:
+            return [
+                "system": .string(AskPrompt.instructions),
+                "messages": .array(items),
+                "tools": .array(AskPrompt.tools.map { tool in
+                    ["name": .string(tool.name), "description": .string(tool.description), "input_schema": AskPrompt.schema(tool, strict: false)]
+                }),
+                "tool_choice": ["type": final ? "none" : "auto"],
+                "output_config": ["format": ["type": "json_schema", "schema": AskPrompt.answerSchema]],
+                "cache_control": ["type": "ephemeral"]
+            ]
+        case .chat:
+            let system: JSONValue = ["role": "system", "content": .string(AskPrompt.instructions + "\n\n" + AskPrompt.answerShape)]
+            return [
+                "messages": .array([system] + items),
+                "tools": .array(AskPrompt.tools.map { tool in
+                    ["type": "function", "function": ["name": .string(tool.name), "description": .string(tool.description), "parameters": AskPrompt.schema(tool, strict: false)]]
+                }),
+                "tool_choice": final ? "none" : "auto"
+            ]
+        }
+    }
+
+    /// What an own-key call adds to `request`: the model and streaming, and for OpenAI the reasoning that carries
+    /// from call to call without storing anything there.
+    static func direct(_ api: AskAPI, _ request: JSONValue, model: String) -> JSONValue {
+        var body = request
+        body.set("model", .string(model))
+        body.set("stream", true)
+        switch api {
+        case .responses:
+            body.set("store", false)
+            body.set("include", ["reasoning.encrypted_content"])
+        case .messages:
+            body.set("max_tokens", 16_000)
+        case .chat:
+            break
+        }
+        return body
+    }
+
+    /// The tool results of one call, in the order the model made the calls.
+    static func outputs(_ api: AskAPI, _ results: [(id: String, output: String)]) -> [JSONValue] {
+        switch api {
+        case .responses:
+            return results.map { ["type": "function_call_output", "call_id": .string($0.id), "output": .string($0.output)] }
+        case .messages:
+            guard !results.isEmpty else { return [] }
+            return [["role": "user", "content": .array(results.map { ["type": "tool_result", "tool_use_id": .string($0.id), "content": .string($0.output)] })]]
+        case .chat:
+            return results.map { ["role": "tool", "tool_call_id": .string($0.id), "content": .string($0.output)] }
+        }
+    }
+
+    static func reader(_ api: AskAPI) -> any AskReader {
+        switch api {
+        case .responses: ResponsesReader()
+        case .messages: MessagesReader()
+        case .chat: ChatReader()
+        }
+    }
+
+    /// A tool call's arguments as the phone reads them: an object without the nulls a strict schema makes the model
+    /// send for "absent"; `.null` when they are not a JSON object, which the tool answers as invalid.
+    static func arguments(_ text: String) -> JSONValue {
+        guard let fields = JSONValue.parse(text.isEmpty ? "{}" : text)?.fields else { return .null }
+        return .object(fields.filter { $0.value != .null })
+    }
+}
+
+/// OpenAI Responses: text arrives as `response.output_text.delta`; `response.completed` holds every output item.
+struct ResponsesReader: AskReader {
+    private var completed: JSONValue?
+
+    mutating func read(_ event: AskEvent) throws(AskModelError) -> String {
+        guard let data = JSONValue.parse(event.data) else { return "" }
+        switch data["type"]?.text ?? event.name {
+        case "response.output_text.delta":
+            return data["delta"]?.text ?? ""
+        case "response.completed":
+            completed = data["response"]
+        case "response.incomplete":
+            throw AskModelError("incomplete: \(data["response"]?["incomplete_details"]?["reason"]?.text ?? "unknown")")
+        case "response.failed":
+            throw AskModelError(data["response"]?["error"]?["message"]?.text ?? "failed")
+        case "error":
+            throw AskModelError(data["message"]?.text ?? data["error"]?["message"]?.text ?? "error")
+        default:
+            break
+        }
+        return ""
+    }
+
+    func reply() throws(AskModelError) -> AskReply {
+        guard let output = completed?["output"]?.items else { throw AskModelError("the stream ended early") }
+        var calls: [AskToolCall] = []
+        var message = ""
+        for item in output {
+            switch item["type"]?.text {
+            case "function_call":
+                calls.append(AskToolCall(
+                    id: item["call_id"]?.text ?? "",
+                    name: item["name"]?.text ?? "",
+                    arguments: AskDialect.arguments(item["arguments"]?.text ?? "")
+                ))
+            case "message":
+                for part in item["content"]?.items ?? [] where part["type"]?.text == "output_text" {
+                    message += part["text"]?.text ?? ""
+                }
+            default:
+                break
+            }
+        }
+        return AskReply(items: output, calls: calls, message: message)
+    }
+}
+
+/// Anthropic Messages: content blocks are rebuilt from their deltas (thinking with its signature, text, tool use) so
+/// the assistant turn goes back exactly as it came.
+struct MessagesReader: AskReader {
+    private var blocks: [Int: JSONValue] = [:]
+    private var json: [Int: String] = [:]
+    private var stopReason: String?
+    private var stopped = false
+
+    mutating func read(_ event: AskEvent) throws(AskModelError) -> String {
+        guard let data = JSONValue.parse(event.data) else { return "" }
+        switch data["type"]?.text ?? event.name {
+        case "content_block_start":
+            guard let index = data["index"]?.int, let block = data["content_block"] else { return "" }
+            blocks[index] = block
+            return block["type"]?.text == "text" ? block["text"]?.text ?? "" : ""
+        case "content_block_delta":
+            guard let index = data["index"]?.int, var block = blocks[index], let delta = data["delta"] else { return "" }
+            var text = ""
+            switch delta["type"]?.text {
+            case "text_delta":
+                text = delta["text"]?.text ?? ""
+                block.set("text", .string((block["text"]?.text ?? "") + text))
+            case "thinking_delta":
+                block.set("thinking", .string((block["thinking"]?.text ?? "") + (delta["thinking"]?.text ?? "")))
+            case "signature_delta":
+                block.set("signature", .string((block["signature"]?.text ?? "") + (delta["signature"]?.text ?? "")))
+            case "input_json_delta":
+                json[index, default: ""] += delta["partial_json"]?.text ?? ""
+            default:
+                break
+            }
+            blocks[index] = block
+            return text
+        case "content_block_stop":
+            guard let index = data["index"]?.int, var block = blocks[index], block["type"]?.text == "tool_use" else { return "" }
+            if let partial = json[index] {
+                block.set("input", JSONValue.parse(partial.isEmpty ? "{}" : partial) ?? [:])
+            }
+            blocks[index] = block
+        case "message_delta":
+            if let reason = data["delta"]?["stop_reason"]?.text { stopReason = reason }
+        case "message_stop":
+            stopped = true
+        case "error":
+            throw AskModelError(data["error"]?["message"]?.text ?? "error")
+        default:
+            break
+        }
+        return ""
+    }
+
+    func reply() throws(AskModelError) -> AskReply {
+        guard stopped else { throw AskModelError("the stream ended early") }
+        let content = blocks.keys.sorted().compactMap { blocks[$0] }
+        switch stopReason {
+        case "tool_use", "end_turn", "stop_sequence", "pause_turn", nil:
+            break
+        default:
+            throw AskModelError("stopped: \(stopReason ?? "")")
+        }
+        let calls = content.filter { $0["type"]?.text == "tool_use" }.map { block in
+            AskToolCall(
+                id: block["id"]?.text ?? "",
+                name: block["name"]?.text ?? "",
+                arguments: block["input"]?.fields.map { .object($0.filter { $0.value != .null }) } ?? .null
+            )
+        }
+        let message = content.filter { $0["type"]?.text == "text" }.compactMap { $0["text"]?.text }.joined()
+        return AskReply(items: [["role": "assistant", "content": .array(content)]], calls: calls, message: message)
+    }
+}
+
+/// OpenAI-compatible Chat Completions: deltas of text, reasoning and tool calls (assembled by index) until
+/// `[DONE]`. Reasoning goes back under the field the provider sent it in (DeepSeek's `reasoning_content`,
+/// OpenRouter's `reasoning`), which it needs between tool calls.
+struct ChatReader: AskReader {
+    private struct Call {
+        var id = ""
+        var name = ""
+        var arguments = ""
+    }
+
+    private var text = ""
+    private var reasoning: [String: String] = [:]
+    private var calls: [Int: Call] = [:]
+    private var finishReason: String?
+    private var done = false
+
+    mutating func read(_ event: AskEvent) throws(AskModelError) -> String {
+        if event.data.trimmingCharacters(in: .whitespaces) == "[DONE]" {
+            done = true
+            return ""
+        }
+        guard let data = JSONValue.parse(event.data) else { return "" }
+        if let error = data["error"] {
+            throw AskModelError(error["message"]?.text ?? error.text ?? "error")
+        }
+        guard let choice = data["choices"]?.items?.first else { return "" }
+        if let reason = choice["finish_reason"]?.text { finishReason = reason }
+        guard let delta = choice["delta"] else { return "" }
+        for field in ["reasoning_content", "reasoning"] {
+            if let piece = delta[field]?.text, !piece.isEmpty { reasoning[field, default: ""] += piece }
+        }
+        for (position, call) in (delta["tool_calls"]?.items ?? []).enumerated() {
+            let index = call["index"]?.int ?? position
+            var current = calls[index] ?? Call()
+            if let id = call["id"]?.text, !id.isEmpty { current.id = id }
+            if let name = call["function"]?["name"]?.text, !name.isEmpty { current.name = name }
+            current.arguments += call["function"]?["arguments"]?.text ?? ""
+            calls[index] = current
+        }
+        let piece = delta["content"]?.text ?? ""
+        text += piece
+        return piece
+    }
+
+    func reply() throws(AskModelError) -> AskReply {
+        guard done || finishReason != nil else { throw AskModelError("the stream ended early") }
+        if let finishReason, finishReason == "length" || finishReason == "content_filter" {
+            throw AskModelError("stopped: \(finishReason)")
+        }
+        let ordered = calls.keys.sorted().compactMap { index in
+            calls[index].map { call in (index, call) }
+        }
+        let toolCalls = ordered.map { index, call in
+            AskToolCall(id: call.id.isEmpty ? "call_\(index)" : call.id, name: call.name, arguments: AskDialect.arguments(call.arguments))
+        }
+        var message: JSONValue = ["role": "assistant", "content": text.isEmpty ? .null : .string(text)]
+        if !toolCalls.isEmpty {
+            message.set("tool_calls", .array(zip(ordered, toolCalls).map { entry, call in
+                ["id": .string(call.id), "type": "function", "function": ["name": .string(entry.1.name), "arguments": .string(entry.1.arguments.isEmpty ? "{}" : entry.1.arguments)]]
+            }))
+        }
+        for (field, value) in reasoning { message.set(field, .string(value)) }
+        return AskReply(items: [message], calls: toolCalls, message: text)
+    }
+}

@@ -24,6 +24,80 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         links = (try? container.decodeIfPresent([AskLink].self, forKey: .links)) ?? []
     }
 
+    /// The model's final message read as `server/PROTOCOL.md` ("Answer") describes it: unusable cards and those past
+    /// six dropped (and their markers with them), at most three follow-ups, and only links to `pages` a web search
+    /// returned. A message that is not that JSON is a plain answer without cards; nil when there is no answer at all.
+    public static func read(_ message: String, pages: [String: String]) -> AskAnswer? {
+        var body = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if body.hasPrefix("```") {
+            body = String(body.drop { $0 != "\n" }).trimmingCharacters(in: .whitespacesAndNewlines)
+            if body.hasSuffix("```") { body = String(body.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        guard let raw = JSONValue.parse(body), raw.fields != nil else {
+            // Cut-off JSON is not an answer; plain text from a model that ignored the shape is.
+            guard !body.hasPrefix("{") else { return nil }
+            let text = plain(body)
+            return text.isEmpty ? nil : AskAnswer(answer: text)
+        }
+        let answer = plain(raw["answer"]?.text ?? "")
+        guard !answer.isEmpty else { return nil }
+
+        var cards: [AskCard] = []
+        var renumber: [Int: Int] = [:]
+        for (index, item) in (raw["cards"]?.items ?? []).enumerated() where cards.count < 6 {
+            guard let label = item["label"]?.string?.trimmingCharacters(in: .whitespaces), !label.isEmpty,
+                  case .number(let value) = item["value"], value.isFinite,
+                  let format = item["format"]?.text, formats.contains(format),
+                  let source = item["source"]?.text, sources.contains(source) else { continue }
+            let currency = item["currency"]?.string?.trimmingCharacters(in: .whitespaces)
+            let previous: Double? = if case .number(let previous) = item["previous"], previous.isFinite { previous } else { nil }
+            renumber[index + 1] = cards.count + 1
+            cards.append(AskCard(
+                label: label,
+                value: value,
+                // A number with a currency is money, whatever format the model gave it.
+                format: currency != nil && (format == "count" || format == "number") ? "money" : format,
+                currency: currency,
+                previous: previous,
+                previousLabel: item["previousLabel"]?.string,
+                note: item["note"]?.string,
+                source: source,
+                callId: source == "context" || source == "web" ? nil : item["callId"]?.string
+            ))
+        }
+        let followUps = (raw["followUps"]?.items ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        var links: [AskLink] = []
+        for item in raw["links"]?.items ?? [] {
+            guard let url = item["url"]?.string.flatMap(webURL), let found = pages[url], !links.contains(where: { $0.url == url }) else { continue }
+            let title = item["title"]?.string ?? (found.isEmpty ? URL(string: url)?.host() ?? url : found)
+            links.append(AskLink(title: title, url: url))
+        }
+        return AskAnswer(answer: AskText.renumber(answer, renumber), cards: cards, followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)))
+    }
+
+    static let formats: Set = ["count", "money", "percent", "rating", "number"]
+    static let sources: Set = ["posthog", "revenuecat", "app_store", "google_play", "web", "context"]
+
+    /// An http(s) URL without tracking parameters, or nil.
+    public static func webURL(_ text: String) -> String? {
+        guard var components = URLComponents(string: text.trimmingCharacters(in: .whitespaces)),
+              let scheme = components.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              components.host?.isEmpty == false else { return nil }
+        if let items = components.queryItems {
+            let kept = items.filter { !$0.name.lowercased().hasPrefix("utm_") }
+            components.queryItems = kept.isEmpty ? nil : kept
+        }
+        return components.string
+    }
+
+    /// Models that search tend to cite in Markdown; the app shows plain text and lists the pages under links.
+    static func plain(_ text: String) -> String {
+        text.replacing(/\s*\(\[[^\]]*\]\(https?:\/\/[^)\s]+\)\)/, with: "")
+            .replacing(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/) { String($0.output.1) }
+            .replacing(/\*\*([^*\n]+)\*\*/) { String($0.output.1) }
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The answer with only the cards whose numbers are where they came from: `outputs` by tool call id, and the context
     /// sent with the question. Markers of dropped cards go, the rest are renumbered.
     public func verified(outputs: [String: String], context: String) -> AskAnswer {
