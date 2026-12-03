@@ -17,7 +17,7 @@ public enum AskPrompt {
     - Never add a currency or unit the data does not state.
 
     Analysis
-    - For "why" questions: compare with the period before, check related metrics (new users, signups, conversions, revenue, MRR, ratings), then break the change down by platform, app version, country or traffic source until it sits in one place; revenue breaks down with revenue_breakdown, down to the orders that made the difference. Say what the data shows and what it only suggests, and name one concrete next check.
+    - For "why" questions: compare with the period before, check related metrics (new users, signups, conversions, revenue, MRR, ratings), then break the change down by platform, app version, country or traffic source until it sits in one place; revenue breaks down with revenue_breakdown into the plan, kind of sale, country or store that moved. Say what the data shows and what it only suggests, and name one concrete next check.
     - Product and growth questions are welcome; ground every suggestion in their numbers.
     - Call web_search only for outside facts (benchmarks, competitors, platform or store news), never for the person's own numbers, and at most twice. Give a benchmark's number and name its source.
 
@@ -179,7 +179,7 @@ public enum AskPrompt {
         ),
         Tool(
             name: "revenue_breakdown",
-            description: "Where the money came from: the last days through today against as many days just before, from the 30 days the phone reads (RevenueCat, or the PostHog revenue event): revenue and orders by country, plan (RevenueCat's plan length: P1M, P1Y, lifetime; PostHog: the product), kind of sale (new, renewal, comeback, change, purchase) and store, and the largest orders of both periods. The way to explain a change in revenue.",
+            description: "Where the money came from: the last days through today against as many days just before, from the 30 days the phone reads (RevenueCat, or the PostHog revenue event): revenue and orders by country, plan (RevenueCat's plan length: P1M, P1Y, lifetime; PostHog: the product), kind of sale (new, renewal, comeback, change, purchase) and store. The way to explain a change in revenue.",
             parameters: [
                 project,
                 Parameter(name: "days", schema: integer("1–15, default 7: the days through today, set against as many before.")),

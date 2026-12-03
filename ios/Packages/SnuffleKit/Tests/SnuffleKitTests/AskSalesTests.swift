@@ -43,9 +43,8 @@ struct AskSalesTests {
         #expect((json["byCountry"] as? [[String: Any]])?.count == 3)
         #expect(json["byStore"] != nil && json["byKind"] != nil)
 
-        let orders = try #require(json["orders"] as? [[String: Any]])
-        #expect(orders.map { $0["period"] as? String } == ["range", "range", "before", "before", "before"])
-        #expect(orders[2]["amount"] as? Double == 39.99 && orders[2]["plan"] as? String == "lifetime" && orders[2]["date"] as? String == "2026-11-12")
+        #expect(json["orders"] == nil && json["sales"] == nil, "sums only: a single order is one person's purchase")
+        #expect(!outcome.json.text.contains("2026-11-12"), "no order's date")
 
         // Charted where one part moved most: lifetime fell by 79.98, more than any country.
         let visual = try #require(outcome.visual)

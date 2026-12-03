@@ -1,13 +1,13 @@
 import Foundation
 
 /// `revenue_breakdown`: where the money of the last days came from, against as many days before, read from the 30
-/// days the 收入 tab shows (`RevenueDetail`): revenue and orders by country, plan, kind of sale and store, and the
-/// largest orders of both periods. RevenueCat counts UTC dates; a PostHog revenue event, the project's days.
+/// days the 收入 tab shows (`RevenueDetail`): revenue and orders by country, plan, kind of sale and store. Only sums
+/// leave the phone, never a single order (one person's purchase). RevenueCat counts UTC dates; a PostHog revenue
+/// event, the project's days.
 enum AskSales {
     /// The longest range: the days before it must fit in the 30 the 收入 tab reads.
     static let maxDays = RevenueDetail.span / 2
     static let maxParts = 8
-    static let maxOrders = 8
 
     /// `days` newest first, today first, as `DataProvider.revenueDetail` gives them; `zone` is the one they count in.
     static func run(_ days: [RevenueDetail.Day], project: Project, range: Int, split: RevenueDetail.Split?, zone: TimeZone, now: Date) -> AskOutcome {
@@ -30,7 +30,7 @@ enum AskSales {
         var fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
             AskJSON.Field(key: "definition", value: .string(
-                "\(source). The range is the last \(range) days through today, which is not over; before is the \(range) days just ahead of it. A refund is a negative amount. Orders are worked out from the splits: one with count stands for several that could not be told apart."
+                "\(source). The range is the last \(range) days through today, which is not over; before is the \(range) days just ahead of it. A refund is a negative amount."
             )),
             AskJSON.Field(key: "range", value: period(0, range - 1)),
             AskJSON.Field(key: "before", value: period(range, 2 * range - 1)),
@@ -58,8 +58,6 @@ enum AskSales {
             }
             fields.append(AskJSON.Field(key: key(way, revenueCat: revenueCat), value: .array(rows)))
         }
-        let orders = largest(current.sales, in: "range", zone: zone) + largest(before.sales, in: "before", zone: zone)
-        if !orders.isEmpty { fields.append(AskJSON.Field(key: "orders", value: .array(orders))) }
 
         // The split asked for, else the one where a single part moved the most: the likeliest explanation.
         let charted = split.flatMap { ways.contains($0) ? $0 : nil } ?? ways.max { swing($0, current, before) < swing($1, current, before) }
@@ -92,21 +90,6 @@ enum AskSales {
         case .plan: revenueCat ? "byPlan" : "byProduct"
         case .kind: "byKind"
         case .store: "byStore"
-        }
-    }
-
-    private static func largest(_ orders: [Order], in period: String, zone: TimeZone) -> [AskJSON] {
-        orders.sorted { abs($0.amount) > abs($1.amount) }.prefix(maxOrders).map { order in
-            .obj([
-                "period": .string(period),
-                "date": .string(AskDay(order.date, in: zone).description),
-                "amount": .amount(order.amount),
-                "count": order.count.map { .int($0) },
-                "country": order.country.map { .string($0) },
-                "plan": (order.plan ?? order.product).map { .string($0) },
-                "kind": order.kind.map { .string($0.rawValue) },
-                "store": order.store.map { .string($0) }
-            ])
         }
     }
 }

@@ -105,8 +105,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   follows the answer until the person scrolls up. Under the text it draws up to two of the results the answer points
   at (`AskChartView`: days as bars, a split ranked against the window before), straight from what the phone read, so
   no number in a chart passes through the model (`AskVisual`, `server/PROTOCOL.md` "Answer"). An answer about why revenue moved breaks it down by country, plan, kind of
-  sale and store against the days before, down to the orders that made the difference (`AskSales`, read from the
-  收入 tab's 30 days). An answer about what
+  sale and store against the days before, sums only, never a single order (`AskSales`, read from the 收入 tab's 30
+  days). An answer about what
   reviewers say shows up to three of them as the store's cards, each unanswered one with a reply 问问 drafted in the
   reviewer's language that opens the reply editor filled in; nothing is published until the person sends it. An answer that lands
   while another tab is in front says 回答好了 above the tab bar. Holding a card on 总览 offers 问问这个数: the number

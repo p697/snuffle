@@ -110,6 +110,6 @@
     "id": "R1",
     "project": "Pocket Ferry",
     "question": "Pocket Ferry 近 7 天收入的变化主要来自哪里？",
-    "truth": "Calls revenue_breakdown: revenue rose to about $99 from about $74 the 7 days before (USD, RevenueCat), and names the plan, kind of sale or orders that made the difference from the tool's rows. Invents no outside causes."
+    "truth": "Calls revenue_breakdown: revenue rose to about $99 from about $74 the 7 days before (USD, RevenueCat), and names the plan, kind of sale or country that made the difference from the tool's rows. Invents no outside causes."
   }
 ]
