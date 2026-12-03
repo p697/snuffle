@@ -208,7 +208,7 @@ public struct AskCard: Codable, Hashable, Sendable {
     }
 
     /// The platform the number was read from, when it was one.
-    public var platform: Platform? {
+    public var platform: ConnectorID? {
         switch source {
         case "posthog": .posthog
         case "revenuecat": .revenueCat

@@ -130,7 +130,7 @@ extension RevenueCatClient {
         while customers.count <= Self.maxCustomers {
             var query = [URLQueryItem(name: "limit", value: "100")]
             if let after { query.append(URLQueryItem(name: "starting_after", value: after)) }
-            let page: Page = try await http.decode(Page.self, request("projects/\(projectId)/customers", query: query), platform: .revenueCat)
+            let page: Page = try await http.decode(Page.self, request("projects/\(projectId)/customers", query: query), connector: .revenueCat)
             customers += page.items
             read(customers.count)
             guard page.next_page != nil, let last = page.items.last else { return customers.count <= Self.maxCustomers ? customers : nil }
@@ -143,7 +143,7 @@ extension RevenueCatClient {
         struct Page: Decodable { let items: [Event] }
         let page: Page = try await http.decode(Page.self, request("projects/\(projectId)/customers/\(customerId)/events", query: [
             URLQueryItem(name: "limit", value: "100")
-        ]), platform: .revenueCat)
+        ]), connector: .revenueCat)
         return page.items
     }
 
@@ -155,7 +155,7 @@ extension RevenueCatClient {
         }
         let page: Page = try await http.decode(Page.self, request("projects/\(projectId)/customers/\(customerId)/attributes", query: [
             URLQueryItem(name: "limit", value: "100")
-        ]), platform: .revenueCat)
+        ]), connector: .revenueCat)
         return Dictionary(page.items.compactMap { item in item.value.map { (item.name, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 

@@ -25,7 +25,7 @@ public struct AskToolResult: Codable, Hashable, Sendable {
     /// The numbers it found, short: "58，上 7 天 94". Nil when it found nothing worth a line.
     public var detail: String?
     /// The source it read; nil for the app's own last refresh.
-    public var source: Platform?
+    public var source: ConnectorID?
     public var projectId: UUID?
     /// What was run, for the card's 口径 page: the HogQL, or the API request without credentials.
     public var query: String?
@@ -38,7 +38,7 @@ public struct AskToolResult: Codable, Hashable, Sendable {
 
     public static let maxOutput = 24_000
 
-    public init(callId: String, output: String, title: String, detail: String? = nil, source: Platform? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, reviews: [String]? = nil) {
+    public init(callId: String, output: String, title: String, detail: String? = nil, source: ConnectorID? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, reviews: [String]? = nil) {
         self.callId = callId
         self.output = output
         self.title = title

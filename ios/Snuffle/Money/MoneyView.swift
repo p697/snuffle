@@ -198,7 +198,7 @@ struct MoneyView: View {
 
     /// "3 笔", or which other project reads the same source, so the total counts it twice.
     private func source(of project: Project, page: MoneyPage) -> Text {
-        let platform: Platform = project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
+        let platform: ConnectorID = project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
         if let other = model.workspace.project(sharing: platform, with: project) {
             return Text("\(other.name) 也连着它").fontWeight(.semibold).foregroundStyle(Palette.warn)
         }

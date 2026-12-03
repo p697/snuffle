@@ -173,9 +173,9 @@ struct AskAnswerTests {
     @Test func suggestionsLeadWithTheBiggestDropAndRise() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var one = Project(name: "One", tint: .ink)
-        one.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "One", timeZone: "UTC")
+        one.posthog = PostHogLink(connectionId: UUID(), projectId: 1, projectName: "One", timeZone: "UTC")
         var two = Project(name: "Two", tint: .coral)
-        two.posthog = PostHogLink(accountId: UUID(), projectId: 2, projectName: "Two", timeZone: "UTC")
+        two.posthog = PostHogLink(connectionId: UUID(), projectId: 2, projectName: "Two", timeZone: "UTC")
         let cache = RefreshCache(
             snapshots: [
                 one.id: ProjectSnapshot(projectId: one.id, fetchedAt: now, dayStart: now, values: [.newWeek: 50, .activeWeek: 300], previous: [.newWeek: 100, .activeWeek: 200]),
@@ -200,7 +200,7 @@ struct AskAnswerTests {
 
     @Test func aQuietProjectGetsGeneralQuestions() {
         var project = Project(name: "Quiet", tint: .ink)
-        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Quiet", timeZone: "UTC")
+        project.posthog = PostHogLink(connectionId: UUID(), projectId: 1, projectName: "Quiet", timeZone: "UTC")
         let list = AskSuggestions.make(projects: [project], cache: RefreshCache(), now: .now, limit: 3)
         #expect(list.count == 2)
         #expect(list.allSatisfy { $0.kind == .general && $0.projectId == project.id })
@@ -211,10 +211,10 @@ struct AskAnswerTests {
     @Test func theContextCarriesWhatTheLastRefreshRead() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var project = Project(name: "Acme", tint: .ink)
-        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Acme", timeZone: "Asia/Shanghai", baseCurrency: "CNY")
-        project.appStore = AppStoreLink(accountId: nil, appId: "1", appName: "Acme", bundleId: "a.b")
+        project.posthog = PostHogLink(connectionId: UUID(), projectId: 1, projectName: "Acme", timeZone: "Asia/Shanghai", baseCurrency: "CNY")
+        project.appStore = AppStoreLink(connectionId: nil, appId: "1", appName: "Acme", bundleId: "a.b")
         let cache = RefreshCache(
-            snapshots: [project.id: ProjectSnapshot(projectId: project.id, fetchedAt: now, dayStart: now, values: [.newWeek: 58, .online: 3], previous: [.newWeek: 94], dailyActive: [1, 2, 3], failures: [SourceFailure(platform: .appStore, message: "x", kind: .unauthorized)])],
+            snapshots: [project.id: ProjectSnapshot(projectId: project.id, fetchedAt: now, dayStart: now, values: [.newWeek: 58, .online: 3], previous: [.newWeek: 94], dailyActive: [1, 2, 3], failures: [SourceFailure(connector: .appStore, message: "x", kind: .unauthorized)])],
             reviews: [project.id: [Review(storeId: "1", platform: .appStore, projectId: project.id, rating: 2, body: "meh", createdAt: now.addingTimeInterval(-60))]]
         )
         let json = AskContext.make(projects: [project], cache: cache, now: now)
@@ -242,7 +242,7 @@ struct AskAnswerTests {
     @Test func aSurfacesNumberCarriesTheCardsNameAndItsSurfaceCanBeAskedAbout() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var project = Project(name: "Acme", tint: .ink)
-        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Acme", timeZone: "UTC")
+        project.posthog = PostHogLink(connectionId: UUID(), projectId: 1, projectName: "Acme", timeZone: "UTC")
         project.metrics.surfaces = [
             ProjectSurface(id: "ios", rule: .app(library: "posthog-ios", systems: ["iOS"])),
             ProjectSurface(id: "site", rule: .web(hosts: ["acme.com"], visitors: true), role: .alone)

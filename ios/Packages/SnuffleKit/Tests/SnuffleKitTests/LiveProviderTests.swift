@@ -80,8 +80,8 @@ struct LiveProviderTests {
         Project(
             name: "Pocket Ferry",
             tint: .coral,
-            posthog: PostHogLink(accountId: posthogAccount, projectId: 42, projectName: "Ferry", timeZone: "UTC"),
-            revenueCat: RevenueCatLink(accountId: revenueCatAccount, projectId: "proj1", projectName: "Ferry"),
+            posthog: PostHogLink(connectionId: posthogAccount, projectId: 42, projectName: "Ferry", timeZone: "UTC"),
+            revenueCat: RevenueCatLink(connectionId: revenueCatAccount, projectId: "proj1", projectName: "Ferry"),
             metrics: MetricSettings(newUsers: .event("user_signed_up"), revenue: .revenueCat, surfaces: Self.surfaces)
         )
     }
@@ -103,8 +103,8 @@ struct LiveProviderTests {
 
     var store: MemoryCredentialStore {
         MemoryCredentialStore([
-            posthogAccount: .posthogPersonalKey(host: "https://us.posthog.com", key: "phx_test"),
-            revenueCatAccount: .revenueCat(secretKey: "sk_test")
+            posthogAccount: .token(APIToken(host: "https://us.posthog.com", value: "phx_test")),
+            revenueCatAccount: .token(APIToken(value: "sk_test"))
         ])
     }
 
@@ -167,8 +167,8 @@ struct LiveProviderTests {
 
     @Test func readsPlayVitalsOnceAnHourWithoutTouchingReviews() async throws {
         let google = UUID()
-        let store = MemoryCredentialStore([google: .googleOAuth(GoogleOAuthToken(clientId: "c", accessToken: "ya29", refreshToken: "r", expiresAt: .distantFuture))])
-        let atlas = Project(name: "Atlas", tint: .ink, googlePlay: GooglePlayLink(accountId: google, packageName: "com.example.atlas"))
+        let store = MemoryCredentialStore([google: .oauth(OAuthToken(clientId: "c", accessToken: "ya29", refreshToken: "r", expiresAt: .distantFuture))])
+        let atlas = Project(name: "Atlas", tint: .ink, googlePlay: GooglePlayLink(connectionId: google, packageName: "com.example.atlas"))
         let reporting = "playdeveloperreporting.googleapis.com/v1beta1/apps/com.example.atlas/"
         let reviews = "androidpublisher.googleapis.com/androidpublisher/v3/applications/com.example.atlas/reviews"
         let review = #"{"reviews":[{"reviewId":"g1","comments":[{"userComment":{"text":"Crashes on start","lastModified":{"seconds":"1795100000"},"starRating":1}}]}]}"#
@@ -203,14 +203,14 @@ struct LiveProviderTests {
         let failed = await provider(store: store).refresh(atlas, metrics: metrics, previous: nil)
         #expect(failed.reviews[.googlePlay]?.count == 1)
         #expect(failed.snapshot.reviewsToAnswer == 1)
-        #expect(failed.snapshot.failures.map(\.platform) == [.googlePlay])
+        #expect(failed.snapshot.failures.map(\.connector) == [.googlePlay])
         #expect(failed.snapshot.hourlyReadAt != nil)
     }
 
     @Test func olderPlayReviewsAreLookedUpSoRepliesAndDeletionsShow() async throws {
         let google = UUID()
-        let store = MemoryCredentialStore([google: .googleOAuth(GoogleOAuthToken(clientId: "c", accessToken: "ya29", refreshToken: "r", expiresAt: .distantFuture))])
-        let atlas = Project(name: "Atlas", tint: .ink, googlePlay: GooglePlayLink(accountId: google, packageName: "com.example.atlas"))
+        let store = MemoryCredentialStore([google: .oauth(OAuthToken(clientId: "c", accessToken: "ya29", refreshToken: "r", expiresAt: .distantFuture))])
+        let atlas = Project(name: "Atlas", tint: .ink, googlePlay: GooglePlayLink(connectionId: google, packageName: "com.example.atlas"))
         let now = ISO8601.parse("2026-11-20T01:30:00Z")!
         func old(_ id: String, checkedHoursAgo: Double? = nil) -> Review {
             Review(storeId: id, platform: .googlePlay, projectId: atlas.id, rating: 2, body: id, createdAt: now.addingTimeInterval(-20 * 86_400),
@@ -361,14 +361,14 @@ struct LiveProviderTests {
         let result = await provider(store: store).refresh(project, metrics: [.newUsers, .revenue], previous: nil)
         #expect(result.snapshot.newUsers == 18)
         #expect(result.snapshot.revenue == nil)
-        #expect(result.snapshot.failures == [SourceFailure(platform: .revenueCat, message: SourceError.forbidden(.revenueCat, "Missing permission charts_metrics:overview:read").localizedDescription, kind: .forbidden)])
+        #expect(result.snapshot.failures == [SourceFailure(connector: .revenueCat, message: SourceError.forbidden(.revenueCat, "Missing permission charts_metrics:overview:read").localizedDescription, kind: .forbidden)])
     }
 
     @Test func missingCredentialIsReportedPerSource() async {
         StubProtocol.reset([:])
         let result = await provider(store: MemoryCredentialStore()).refresh(project, metrics: [.newUsers, .revenue], previous: nil)
-        #expect(Set(result.snapshot.failures.map(\.platform)) == [.posthog, .revenueCat])
-        #expect(result.snapshot.failures.first { $0.platform == .posthog }?.message == SourceError.missingCredential(.posthog).localizedDescription)
+        #expect(Set(result.snapshot.failures.map(\.connector)) == [.posthog, .revenueCat])
+        #expect(result.snapshot.failures.first { $0.connector == .posthog }?.message == SourceError.missingCredential(.posthog).localizedDescription)
     }
 
     @Test func onlyADashboardCountingTheWholeProductIsFollowed() async throws {

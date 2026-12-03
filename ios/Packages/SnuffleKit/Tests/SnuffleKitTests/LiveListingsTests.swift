@@ -9,7 +9,7 @@ extension LiveProviderTests {
     }
 
     @Test func readsEveryAppStoreStorefrontDailyAndTheRatedOnesHourly() async throws {
-        let project = Project(name: "Clawket", tint: .coral, appStore: AppStoreLink(accountId: nil, appId: "6759597015", appName: "Clawket", bundleId: "com.p697.clawket", countries: ["us"]))
+        let project = Project(name: "Clawket", tint: .coral, appStore: AppStoreLink(connectionId: nil, appId: "6759597015", appName: "Clawket", bundleId: "com.p697.clawket", countries: ["us"]))
         let lookup = "itunes.apple.com/lookup?id=6759597015&country="
         let routes: [String: (Int, String)] = [
             "itunes.apple.com/lookup": (200, #"{"resultCount":0,"results":[]}"#),
@@ -49,8 +49,8 @@ extension LiveProviderTests {
 
     @Test func readsGooglePlayInEachCountryThatShowsARating() async throws {
         let google = UUID()
-        let store = MemoryCredentialStore([google: .googleOAuth(GoogleOAuthToken(clientId: "c", accessToken: "ya29", refreshToken: "r", expiresAt: .distantFuture))])
-        let project = Project(name: "Atlas", tint: .ink, googlePlay: GooglePlayLink(accountId: google, packageName: "com.example.atlas"))
+        let store = MemoryCredentialStore([google: .oauth(OAuthToken(clientId: "c", accessToken: "ya29", refreshToken: "r", expiresAt: .distantFuture))])
+        let project = Project(name: "Atlas", tint: .ink, googlePlay: GooglePlayLink(connectionId: google, packageName: "com.example.atlas"))
         let reporting = "playdeveloperreporting.googleapis.com/v1beta1/apps/com.example.atlas/"
         let routes: [String: (Int, String)] = [
             "play.google.com/store/apps/details": (200, StoreListingTests.playPage(rating: false)),

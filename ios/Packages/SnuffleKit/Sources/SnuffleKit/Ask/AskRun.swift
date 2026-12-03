@@ -4,7 +4,7 @@ import Foundation
 struct AskOutcome: Sendable {
     var json: AskJSON
     var detail: String?
-    var source: Platform?
+    var source: ConnectorID?
     var query: String?
     var failure: SourceFailure?
     /// What the app may draw of it under the answer.
@@ -64,7 +64,7 @@ enum AskRun {
     }
 
     /// The source a tool needs is not connected to the project.
-    static func notAvailable(_ platform: Platform, _ detail: String) -> AskOutcome {
+    static func notAvailable(_ platform: ConnectorID, _ detail: String) -> AskOutcome {
         AskOutcome(
             json: .obj(["error": "not_available", "source": .string(sourceName(platform)), "detail": .string(detail)]),
             detail: String(localized: "没有连接 \(platform.displayName)", bundle: .module),
@@ -93,7 +93,7 @@ enum AskRun {
     }
 
     /// The source answered with an error: signing in again helps, or it may work later.
-    static func failed(_ platform: Platform, _ error: Error, query: String? = nil) -> AskOutcome {
+    static func failed(_ platform: ConnectorID, _ error: Error, query: String? = nil) -> AskOutcome {
         let failure = LiveProvider.failure(platform, error)
         let signIn = failure.kind?.needsSignIn == true
         return AskOutcome(
@@ -108,13 +108,8 @@ enum AskRun {
     }
 
     /// A source as the protocol names it.
-    static func sourceName(_ platform: Platform) -> String {
-        switch platform {
-        case .posthog: "posthog"
-        case .revenueCat: "revenuecat"
-        case .appStore: "app_store"
-        case .googlePlay: "google_play"
-        }
+    static func sourceName(_ connector: ConnectorID) -> String {
+        connector.connector?.wireName ?? connector.rawValue
     }
 
     /// Why a metric has nothing to read in this project, or nil when it has.
@@ -147,7 +142,7 @@ extension AskToolCall {
     }
 
     /// The source the step reads, for its line under the title.
-    public func source(in projects: [Project]) -> Platform? {
+    public func source(in projects: [Project]) -> ConnectorID? {
         guard let request = try? AskRequest(self) else { return nil }
         switch request.kind {
         case .events, .daily, .window, .retention, .funnel, .traffic: return .posthog
@@ -164,7 +159,7 @@ extension AskToolCall {
             case .googlePlay: return .googlePlay
             case .all:
                 let project = AskRun.project(request.project, in: projects)
-                let stores = [project?.appStore != nil ? Platform.appStore : nil, project?.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
+                let stores = [project?.appStore != nil ? ConnectorID.appStore : nil, project?.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
                 return stores.count == 1 ? stores[0] : nil
             }
         }

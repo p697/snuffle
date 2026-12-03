@@ -67,11 +67,11 @@ public struct StoreListing: Codable, Sendable, Equatable {
 
     /// Ratings start in new places slowly: the App Store's 180 storefronts (small lookups) are all looked at daily,
     /// Google Play's candidate countries (large pages, `GooglePlayRegions`) every three days.
-    public static func sweepInterval(_ platform: Platform) -> TimeInterval {
+    public static func sweepInterval(_ platform: ConnectorID) -> TimeInterval {
         platform == .googlePlay ? 3 * 86400 : 86400
     }
 
-    public func needsSweep(_ platform: Platform, at now: Date) -> Bool {
+    public func needsSweep(_ platform: ConnectorID, at now: Date) -> Bool {
         sweptAt.map { now.timeIntervalSince($0) >= Self.sweepInterval(platform) || $0 > now } ?? true
     }
 
@@ -163,7 +163,7 @@ public struct ShownRating: Codable, Sendable, Hashable {
     }
 
     /// The listing's rating in `region` (lowercase alpha-2), or in every region when nil.
-    public init(_ listing: StoreListing?, platform: Platform, region: String?) {
+    public init(_ listing: StoreListing?, platform: ConnectorID, region: String?) {
         guard let listing else { return }
         if platform == .googlePlay {
             let shown = region.map { listing.region($0) } ?? listing.regions.first
@@ -218,7 +218,7 @@ public struct StoreListings: Codable, Sendable, Equatable {
         self.googlePlay = googlePlay
     }
 
-    public subscript(platform: Platform) -> StoreListing? {
+    public subscript(platform: ConnectorID) -> StoreListing? {
         get {
             switch platform {
             case .appStore: appStore
@@ -243,9 +243,9 @@ public struct StoreListings: Codable, Sendable, Equatable {
     }
 
     /// New ratings since `before`, per store: what a refresh marks "+N".
-    public func newRatings(since before: StoreListings?) -> [Platform: Int] {
-        var found: [Platform: Int] = [:]
-        for platform in [Platform.appStore, .googlePlay] {
+    public func newRatings(since before: StoreListings?) -> [ConnectorID: Int] {
+        var found: [ConnectorID: Int] = [:]
+        for platform in [ConnectorID.appStore, .googlePlay] {
             guard let now = self[platform]?.ratingCount, let then = before?[platform]?.ratingCount, now > then else { continue }
             found[platform] = now - then
         }

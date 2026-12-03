@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 /// Logo, title and what the platform brings, at the top of a connect page.
 struct SourceHeader: View {
-    var platform: Platform
+    var platform: ConnectorID
     var title: String
     var subtitle: String
 
@@ -68,7 +68,7 @@ struct ChoiceRow: View {
 
 extension ConnectSession {
     /// The name of another saved project that already reads this source, to mark it in a list.
-    func addedAs(_ platform: Platform, id: String, in workspace: Workspace) -> String? {
+    func addedAs(_ platform: ConnectorID, id: String, in workspace: Workspace) -> String? {
         workspace.project(reading: platform, id: id).flatMap { $0.id == project.id ? nil : $0.name }
     }
 }
@@ -76,12 +76,12 @@ extension ConnectSession {
 /// Accounts already signed in on a platform, so a second project does not ask to log in again.
 private struct SavedAccounts: View {
     @Environment(AppModel.self) private var model
-    var platform: Platform
+    var platform: ConnectorID
     var busyId: UUID?
-    var use: (Account) -> Void
+    var use: (Connection) -> Void
 
     var body: some View {
-        let accounts = model.workspace.accounts.filter { $0.platform == platform }
+        let accounts = model.workspace.connections.filter { $0.connector == platform }
         if !accounts.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(String(localized: "用已登录的账号"))
@@ -213,12 +213,12 @@ struct PostHogSignIn: View {
                 // PostHog's consent page has no account switcher and rejects prompt=login, so a shared session
                 // always lands on whoever is signed in to Safari. Once an account is saved (it has its own
                 // continue button), signing in means adding another one: start without Safari's cookies.
-                preferredBrowserSession: model.workspace.accounts.contains { $0.platform == .posthog } ? .ephemeral : .shared,
+                preferredBrowserSession: model.workspace.connections.contains { $0.connector == .posthog } ? .ephemeral : .shared,
                 additionalHeaderFields: [:]
             )
             let code = try PostHogOAuth.code(from: callback, pkce: pkce)
             let token = try await PostHogOAuth.exchange(code: code, pkce: pkce, region: region)
-            try await finish(credential: .posthogOAuth(token), bearer: token.accessToken, method: .oauth)
+            try await finish(credential: .oauth(token), bearer: token.accessToken ?? "", method: .oauth)
         } catch let authError as ASWebAuthenticationSessionError where authError.code == .canceledLogin {
             session.track(.posthog, .oauth, .cancelled)
         } catch {
@@ -233,7 +233,7 @@ struct PostHogSignIn: View {
         defer { busy = false }
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            try await finish(credential: .posthogPersonalKey(host: region.host.absoluteString, key: trimmed), bearer: trimmed, method: .key)
+            try await finish(credential: .token(APIToken(host: region.host.absoluteString, value: trimmed)), bearer: trimmed, method: .key)
         } catch {
             session.track(.posthog, .key, .failed(error))
             self.error = describe(error)
@@ -243,23 +243,23 @@ struct PostHogSignIn: View {
     private func finish(credential: Credential, bearer: String, method: Analytics.ConnectMethod) async throws {
         let result = try await PostHogClient(host: region.host) { bearer }.account()
         let saved = try model.add(
-            account: Account(platform: .posthog, title: result.email ?? String(localized: "PostHog 个人密钥"), subtitle: region.label),
+            connection: Connection(connector: .posthog, title: result.email ?? String(localized: "PostHog 个人密钥"), subtitle: region.label),
             credential: credential
         )
-        session.postHogAccount = saved
+        session.postHogConnection = saved
         session.postHogProjects = result.projects
         session.track(.posthog, method, .succeeded)
         await signedIn()
     }
 
-    private func reuse(_ account: Account) async {
+    private func reuse(_ account: Connection) async {
         busyAccount = account.id
         error = nil
         defer { busyAccount = nil }
         do {
             let (host, token) = try await TokenBroker(store: model.credentials).posthogToken(account.id)
             session.postHogProjects = try await PostHogClient(host: host) { token }.account().projects
-            session.postHogAccount = account
+            session.postHogConnection = account
             session.track(.posthog, .saved, .succeeded)
             await signedIn()
         } catch {
@@ -272,12 +272,12 @@ struct PostHogSignIn: View {
 /// Signed-in accounts as quiet "用 … 继续" buttons, for inside a card.
 private struct SavedAccountsInline: View {
     @Environment(AppModel.self) private var model
-    var platform: Platform
+    var platform: ConnectorID
     var busyId: UUID?
-    var use: (Account) -> Void
+    var use: (Connection) -> Void
 
     var body: some View {
-        ForEach(model.workspace.accounts.filter { $0.platform == platform }) { account in
+        ForEach(model.workspace.connections.filter { $0.connector == platform }) { account in
             Button {
                 use(account)
             } label: {
@@ -304,7 +304,7 @@ struct PostHogConnectPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 BackButton()
-                SourceHeader(platform: .posthog, title: String(localized: "连接 PostHog"), subtitle: Platform.posthog.purpose)
+                SourceHeader(platform: .posthog, title: String(localized: "连接 PostHog"), subtitle: PostHogConnector().purpose)
                 PostHogSignIn(signedIn: signedIn)
                     .padding(18)
                     .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -331,7 +331,7 @@ struct PostHogPickPage: View {
                     Spacer()
                     SuccessBadge(text: String(localized: "PostHog 已登录"))
                 }
-                PageTitle(title: String(localized: "选择 PostHog 项目"), subtitle: session.postHogAccount?.title)
+                PageTitle(title: String(localized: "选择 PostHog 项目"), subtitle: session.postHogConnection?.title)
                 if session.postHogProjects.isEmpty {
                     Text("这个账号下还没有项目。先在 PostHog 里建一个，或换一个账号登录。")
                         .font(.system(size: 15))
@@ -363,7 +363,7 @@ struct PostHogPickPage: View {
     }
 
     private func choose(_ item: PostHogProject) async {
-        guard let account = session.postHogAccount else { return }
+        guard let account = session.postHogConnection else { return }
         busyId = item.id
         defer { busyId = nil }
         await PostHogLinker.link(item, account: account, session: session, model: model)
@@ -374,7 +374,7 @@ struct PostHogPickPage: View {
 /// Links a PostHog project and picks counting defaults: the events it really sends, and the counting of its own
 /// dashboards when they have one.
 enum PostHogLinker {
-    static func link(_ item: PostHogProject, account: Account, session: ConnectSession, model: AppModel) async {
+    static func link(_ item: PostHogProject, account: Connection, session: ConnectSession, model: AppModel) async {
         let zone = item.timezone ?? TimeZone.current.identifier
         // Another PostHog project than the one picked before: its dashboard counting is not this one's.
         if let previous = session.project.posthog, previous.projectId != item.id {
@@ -383,7 +383,7 @@ enum PostHogLinker {
             }
             session.project.dashboardChecked = false
         }
-        session.project.posthog = PostHogLink(accountId: account.id, projectId: item.id, projectName: item.displayName, timeZone: zone)
+        session.project.posthog = PostHogLink(connectionId: account.id, projectId: item.id, projectName: item.displayName, timeZone: zone)
         if session.project.name.isEmpty { session.project.name = item.displayName }
         // Signing in again to the project it already reads keeps how it counts.
         guard session.original?.posthog?.projectId != item.id else { return }
@@ -413,7 +413,7 @@ struct RevenueCatConnectPage: View {
     @Environment(AppModel.self) private var model
     var linked: () -> Void
     @State private var key = ""
-    @State private var account: Account?
+    @State private var account: Connection?
     @State private var busy = false
     @State private var busyAccount: UUID?
     @State private var error: String?
@@ -489,8 +489,8 @@ struct RevenueCatConnectPage: View {
         do {
             let found = try await RevenueCatClient(secretKey: secret).projects()
             let saved = try model.add(
-                account: Account(platform: .revenueCat, title: found.map(\.name).formatted(.list(type: .and)).ifEmpty("RevenueCat"), subtitle: String(localized: "密钥 ••••\(String(secret.suffix(4)))")),
-                credential: .revenueCat(secretKey: secret)
+                connection: Connection(connector: .revenueCat, title: found.map(\.name).formatted(.list(type: .and)).ifEmpty("RevenueCat"), subtitle: String(localized: "密钥 ••••\(String(secret.suffix(4)))")),
+                credential: .token(APIToken(value: secret))
             )
             session.track(.revenueCat, .key, .succeeded)
             use(saved, projects: found)
@@ -500,12 +500,13 @@ struct RevenueCatConnectPage: View {
         }
     }
 
-    private func reuse(_ saved: Account) async {
+    private func reuse(_ saved: Connection) async {
         busyAccount = saved.id
         error = nil
         defer { busyAccount = nil }
         do {
-            guard case .revenueCat(let secret) = try model.credentials.credential(for: saved.id) else { return }
+            guard case .token(let key) = try model.credentials.credential(for: saved.id) else { return }
+            let secret = key.value
             let projects = try await RevenueCatClient(secretKey: secret).projects()
             session.track(.revenueCat, .saved, .succeeded)
             use(saved, projects: projects)
@@ -515,7 +516,7 @@ struct RevenueCatConnectPage: View {
         }
     }
 
-    private func use(_ saved: Account, projects: [RevenueCatProject]) {
+    private func use(_ saved: Connection, projects: [RevenueCatProject]) {
         account = saved
         session.revenueCatProjects = projects
         if let only = session.obvious(session.free(projects, .revenueCat, id: \.id, in: model.workspace), names: { [$0.name] }) { link(only) }
@@ -523,7 +524,7 @@ struct RevenueCatConnectPage: View {
 
     private func link(_ item: RevenueCatProject) {
         guard let account else { return }
-        session.project.revenueCat = RevenueCatLink(accountId: account.id, projectId: item.id, projectName: item.name)
+        session.project.revenueCat = RevenueCatLink(connectionId: account.id, projectId: item.id, projectName: item.name)
         if session.project.metrics.revenue == .none || session.project.posthog == nil { session.project.metrics.revenue = .revenueCat }
         if session.project.name.isEmpty { session.project.name = item.name }
         linked()
@@ -544,7 +545,7 @@ struct AppStoreConnectPage: View {
     /// or a key already on this phone. Decided once, so coming back from the next page keeps the search.
     @State private var useKey = false
     @State private var decided = false
-    @State private var account: Account?
+    @State private var account: Connection?
     @State private var teamKey = false
     @State private var issuerId = ""
     @State private var keyId = ""
@@ -585,7 +586,7 @@ struct AppStoreConnectPage: View {
         .onAppear {
             if !decided {
                 decided = true
-                useKey = session.project.appStore != nil || model.openedKeyFile != nil || model.workspace.accounts.contains { $0.platform == .appStore }
+                useKey = session.project.appStore != nil || model.openedKeyFile != nil || model.workspace.connections.contains { $0.connector == .appStore }
                 if !useKey, let name = session.knownNames.first { term = name }
             }
             takeOpenedFile()
@@ -669,7 +670,7 @@ struct AppStoreConnectPage: View {
 
     /// The storefronts it is read in are chosen on the next page, which shows them.
     private func link(_ app: PublicApp) {
-        session.project.appStore = AppStoreLink(accountId: nil, appId: app.id, appName: app.name, bundleId: app.bundleId)
+        session.project.appStore = AppStoreLink(connectionId: nil, appId: app.id, appName: app.name, bundleId: app.bundleId)
         session.name(fromStore: app.name)
         session.adoptIcon(app.icon, appId: app.id)
         session.track(.appStore, .search, .succeeded)
@@ -824,8 +825,8 @@ struct AppStoreConnectPage: View {
             let token = try AppStoreConnectToken(issuerId: teamKey ? issuerId.trimmingCharacters(in: .whitespaces) : "", keyId: keyId.trimmingCharacters(in: .whitespaces), privateKeyPEM: pem)
             let found = try await AppStoreConnectClient(token: token).apps()
             let saved = try model.add(
-                account: Account(platform: .appStore, title: found.first.map { String(localized: "\($0.name) 等 \(found.count) 个 App") } ?? "App Store Connect", subtitle: token.isIndividual ? String(localized: "个人密钥 \(token.keyId)") : String(localized: "团队密钥 \(token.keyId)")),
-                credential: .appStoreConnect(issuerId: token.issuerId, keyId: token.keyId, privateKeyPEM: pem)
+                connection: Connection(connector: .appStore, title: found.first.map { String(localized: "\($0.name) 等 \(found.count) 个 App") } ?? "App Store Connect", subtitle: token.isIndividual ? String(localized: "个人密钥 \(token.keyId)") : String(localized: "团队密钥 \(token.keyId)")),
+                credential: .signingKey(SigningKey(issuerId: token.issuerId, keyId: token.keyId, privateKeyPEM: pem))
             )
             session.track(.appStore, .key, .succeeded)
             use(saved, apps: found)
@@ -835,13 +836,13 @@ struct AppStoreConnectPage: View {
         }
     }
 
-    private func reuse(_ saved: Account) async {
+    private func reuse(_ saved: Connection) async {
         busyAccount = saved.id
         error = nil
         defer { busyAccount = nil }
         do {
-            guard case .appStoreConnect(let issuer, let key, let pem) = try model.credentials.credential(for: saved.id) else { return }
-            let apps = try await AppStoreConnectClient(token: AppStoreConnectToken(issuerId: issuer, keyId: key, privateKeyPEM: pem)).apps()
+            guard case .signingKey(let key) = try model.credentials.credential(for: saved.id) else { return }
+            let apps = try await AppStoreConnectClient(token: AppStoreConnectToken(issuerId: key.issuerId, keyId: key.keyId, privateKeyPEM: key.privateKeyPEM)).apps()
             session.track(.appStore, .saved, .succeeded)
             use(saved, apps: apps)
         } catch {
@@ -851,7 +852,7 @@ struct AppStoreConnectPage: View {
     }
 
     /// The app the project already reads without a key, or the one that is obviously it, is picked straight away.
-    private func use(_ saved: Account, apps: [AppStoreApp]) {
+    private func use(_ saved: Connection, apps: [AppStoreApp]) {
         account = saved
         session.appStoreApps = apps
         let current = apps.first { $0.id == session.project.appStore?.appId }
@@ -862,7 +863,7 @@ struct AppStoreConnectPage: View {
     private func link(_ app: AppStoreApp) {
         guard let account else { return }
         let countries = session.project.appStore?.appId == app.id ? session.project.appStore?.countries ?? [] : []
-        session.project.appStore = AppStoreLink(accountId: account.id, appId: app.id, appName: app.name, bundleId: app.bundleId, countries: countries)
+        session.project.appStore = AppStoreLink(connectionId: account.id, appId: app.id, appName: app.name, bundleId: app.bundleId, countries: countries)
         session.name(fromStore: app.name)
         session.adoptIcon(nil, appId: app.id)
         linked()
@@ -945,7 +946,7 @@ struct GooglePlayConnectPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.webAuthenticationSession) private var webAuth
     var linked: () -> Void
-    @State private var account: Account?
+    @State private var account: Connection?
     @State private var appsUnavailable = false
     @State private var loadingApps = false
     @State private var manualEntry = false
@@ -1081,7 +1082,7 @@ struct GooglePlayConnectPage: View {
             )
             let code = try GoogleOAuth.code(from: callback, pkce: pkce)
             let (token, email) = try await GoogleOAuth.exchange(code: code, pkce: pkce, clientId: clientId)
-            account = try model.add(account: Account(platform: .googlePlay, title: email ?? String(localized: "Google 账号"), subtitle: "Google Play"), credential: .googleOAuth(token))
+            account = try model.add(connection: Connection(connector: .googlePlay, title: email ?? String(localized: "Google 账号"), subtitle: "Google Play"), credential: .oauth(token))
             session.track(.googlePlay, .oauth, .succeeded)
             await loadApps()
         } catch let authError as ASWebAuthenticationSessionError where authError.code == .canceledLogin {
@@ -1102,7 +1103,7 @@ struct GooglePlayConnectPage: View {
         do {
             let token = try await TokenBroker(store: model.credentials).googleToken(account.id)
             _ = try await GooglePlayClient { token }.reviews(packageName: name, projectId: session.project.id)
-            session.project.googlePlay = GooglePlayLink(accountId: account.id, packageName: name)
+            session.project.googlePlay = GooglePlayLink(connectionId: account.id, packageName: name)
             session.name(fromStore: session.googleApps.first { $0.packageName == name }?.displayName ?? name)
             linked()
         } catch {

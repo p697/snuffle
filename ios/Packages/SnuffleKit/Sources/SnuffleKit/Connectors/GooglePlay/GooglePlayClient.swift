@@ -36,7 +36,7 @@ public struct GooglePlayClient: Sendable {
             var request = URLRequest(url: Self.base.appending(path: "\(packageName)/reviews").appendingQuery(query))
             request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
             request.timeoutInterval = 30
-            let data = try await http.send(request, platform: .googlePlay)
+            let data = try await http.send(request, connector: .googlePlay)
             let page = try GooglePlayParsing.reviews(data, projectId: projectId)
             all += page.reviews
             pageToken = page.nextPageToken
@@ -60,7 +60,7 @@ public struct GooglePlayClient: Sendable {
             var request = URLRequest(url: URL(string: Self.reporting + "apps:search")!.appendingQuery(query))
             request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
             request.timeoutInterval = 30
-            let page = try await http.decode(Page.self, request, platform: .googlePlay)
+            let page = try await http.decode(Page.self, request, connector: .googlePlay)
             all += (page.apps ?? []).map { GooglePlayApp(packageName: $0.packageName, displayName: $0.displayName ?? $0.packageName) }
             pageToken = page.nextPageToken
         } while pageToken != nil && all.count < 5_000
@@ -87,7 +87,7 @@ public struct GooglePlayClient: Sendable {
         var request = URLRequest(url: URL(string: set)!)
         request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 30
-        guard let end = try GooglePlayParsing.latestDay(try await http.send(request, platform: .googlePlay)) else { return nil }
+        guard let end = try GooglePlayParsing.latestDay(try await http.send(request, connector: .googlePlay)) else { return nil }
 
         request = URLRequest(url: URL(string: set + ":query")!)
         request.httpMethod = "POST"
@@ -98,7 +98,7 @@ public struct GooglePlayClient: Sendable {
             "timelineSpec": ["aggregationPeriod": "DAILY", "startTime": end.dayBefore.json, "endTime": end.json],
             "metrics": [vital.metric]
         ])
-        return try GooglePlayParsing.rate(try await http.send(request, platform: .googlePlay), metric: vital.metric)
+        return try GooglePlayParsing.rate(try await http.send(request, connector: .googlePlay), metric: vital.metric)
     }
 
     /// One review by its id, at any age: Google lists only the last week's, but still answers for older ones by id.
@@ -108,7 +108,7 @@ public struct GooglePlayClient: Sendable {
         request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 30
         do {
-            return try GooglePlayParsing.review(try await http.send(request, platform: .googlePlay), projectId: projectId)
+            return try GooglePlayParsing.review(try await http.send(request, connector: .googlePlay), projectId: projectId)
         } catch SourceError.http(_, 404, _) {
             return nil
         }
@@ -120,7 +120,7 @@ public struct GooglePlayClient: Sendable {
         request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["replyText": text])
-        _ = try await http.send(request, platform: .googlePlay)
+        _ = try await http.send(request, connector: .googlePlay)
     }
 }
 

@@ -5,7 +5,7 @@ public struct RefreshResult: Sendable {
     public var snapshot: ProjectSnapshot
     /// Each store's reviews as read this time; a store that is not connected, or could not be read, is absent.
     /// `RefreshCache.land` keeps them.
-    public var reviews: [Platform: [Review]]
+    public var reviews: [ConnectorID: [Review]]
     /// Store ids of kept Google Play reviews that Google no longer has: their writers deleted them.
     public var deletedReviews: Set<String>
     /// The PostHog project's current time zone, so a zone changed in PostHog after connecting is picked up.
@@ -17,7 +17,7 @@ public struct RefreshResult: Sendable {
     public var surfaces: [ProjectSurface]?
 
     public init(
-        snapshot: ProjectSnapshot, reviews: [Platform: [Review]] = [:], deletedReviews: Set<String> = [], posthogTimeZone: String? = nil,
+        snapshot: ProjectSnapshot, reviews: [ConnectorID: [Review]] = [:], deletedReviews: Set<String> = [], posthogTimeZone: String? = nil,
         posthogCurrency: String? = nil, surfaces: [ProjectSurface]? = nil
     ) {
         self.snapshot = snapshot

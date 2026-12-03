@@ -40,7 +40,7 @@ extension LiveProvider {
     /// Runs one HogQL query for a tool; a failure becomes the tool's failure, with the query that failed.
     private func query(_ link: PostHogLink, _ sql: String, name: String) async -> Result<[[JSONValue]], AskFailure> {
         do {
-            return .success(try await withPostHog(link.accountId) { try await $0.query(projectId: link.projectId, sql, name: name) })
+            return .success(try await withPostHog(link.connectionId) { try await $0.query(projectId: link.projectId, sql, name: name) })
         } catch {
             return .failure(AskFailure(outcome: AskRun.failed(.posthog, error, query: sql)))
         }
@@ -48,7 +48,7 @@ extension LiveProvider {
 
     /// The project's first day of the week, read with the query it is for; Sunday when it cannot be read.
     private func weekStartsMonday(_ link: PostHogLink) async -> Bool {
-        (try? await withPostHog(link.accountId) { try await $0.settings(projectId: link.projectId) })?.weekStartsMonday ?? false
+        (try? await withPostHog(link.connectionId) { try await $0.settings(projectId: link.projectId) })?.weekStartsMonday ?? false
     }
 
     private func askEvents(_ days: Int, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
@@ -204,7 +204,7 @@ extension LiveProvider {
 
     /// The 收入 tab's 30 days, read afresh: five RevenueCat charts, or two PostHog queries.
     private func askSales(_ range: Int, split: RevenueDetail.Split?, project: Project, now: Date) async -> AskOutcome {
-        let source: Platform
+        let source: ConnectorID
         let zone: TimeZone
         switch project.metrics.revenue {
         case .none: return AskRun.noRevenue()
@@ -227,7 +227,7 @@ extension LiveProvider {
         let query = AskRun.revenueQuery(projectId: link.projectId, span: span)
         let client: RevenueCatClient
         do {
-            client = try await revenueCat(link.accountId)
+            client = try await revenueCat(link.connectionId)
         } catch {
             return AskRun.failed(.revenueCat, error, query: query)
         }

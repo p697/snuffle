@@ -2,16 +2,16 @@ import Foundation
 
 /// Why a source could not be read, worded for the person looking at the card.
 public enum SourceError: Error, Equatable, Sendable, LocalizedError {
-    case missingCredential(Platform)
-    case unauthorized(Platform)
-    case forbidden(Platform, String)
-    case rateLimited(Platform)
-    case http(Platform, Int, String)
-    case network(Platform, String)
-    case invalidResponse(Platform, String)
+    case missingCredential(ConnectorID)
+    case unauthorized(ConnectorID)
+    case forbidden(ConnectorID, String)
+    case rateLimited(ConnectorID)
+    case http(ConnectorID, Int, String)
+    case network(ConnectorID, String)
+    case invalidResponse(ConnectorID, String)
     case invalidKey(String)
 
-    public var platform: Platform? {
+    public var connector: ConnectorID? {
         switch self {
         case .missingCredential(let p), .unauthorized(let p), .forbidden(let p, _), .rateLimited(let p),
              .http(let p, _, _), .network(let p, _), .invalidResponse(let p, _):
@@ -83,7 +83,7 @@ public struct HTTPClient: Sendable {
         self.session = session
     }
 
-    public func send(_ request: URLRequest, platform: Platform) async throws -> Data {
+    public func send(_ request: URLRequest, connector: ConnectorID) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
@@ -91,31 +91,31 @@ public struct HTTPClient: Sendable {
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch {
-            throw SourceError.network(platform, error.localizedDescription)
+            throw SourceError.network(connector, error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else {
-            throw SourceError.invalidResponse(platform, "no HTTP response")
+            throw SourceError.invalidResponse(connector, "no HTTP response")
         }
         switch http.statusCode {
         case 200..<300:
             return data
         case 401:
-            throw SourceError.unauthorized(platform)
+            throw SourceError.unauthorized(connector)
         case 403:
-            throw SourceError.forbidden(platform, Self.detail(from: data))
+            throw SourceError.forbidden(connector, Self.detail(from: data))
         case 429:
-            throw SourceError.rateLimited(platform)
+            throw SourceError.rateLimited(connector)
         default:
-            throw SourceError.http(platform, http.statusCode, Self.detail(from: data))
+            throw SourceError.http(connector, http.statusCode, Self.detail(from: data))
         }
     }
 
-    public func decode<T: Decodable>(_ type: T.Type, _ request: URLRequest, platform: Platform) async throws -> T {
-        let data = try await send(request, platform: platform)
+    public func decode<T: Decodable>(_ type: T.Type, _ request: URLRequest, connector: ConnectorID) async throws -> T {
+        let data = try await send(request, connector: connector)
         do {
             return try JSONDecoder.snuffle.decode(T.self, from: data)
         } catch {
-            throw SourceError.invalidResponse(platform, String(describing: error).prefix(160).description)
+            throw SourceError.invalidResponse(connector, String(describing: error).prefix(160).description)
         }
     }
 

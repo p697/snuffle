@@ -49,24 +49,24 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     public static let projects: [Project] = [
         Project(
             id: lumenId, name: "Lumen Notes", tint: .ink,
-            posthog: PostHogLink(accountId: demoAccount, projectId: 1, projectName: "Lumen Notes", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
-            appStore: AppStoreLink(accountId: demoAccount, appId: "1", appName: "Lumen Notes", bundleId: "com.example.lumen"),
-            googlePlay: GooglePlayLink(accountId: demoAccount, packageName: "com.example.lumen"),
+            posthog: PostHogLink(connectionId: demoAccount, projectId: 1, projectName: "Lumen Notes", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
+            appStore: AppStoreLink(connectionId: demoAccount, appId: "1", appName: "Lumen Notes", bundleId: "com.example.lumen"),
+            googlePlay: GooglePlayLink(connectionId: demoAccount, packageName: "com.example.lumen"),
             metrics: MetricSettings(newUsers: .event(MetricSettings.signupEvent), revenue: .posthogEvent(event: "purchase", valueProperty: "value"), surfaces: surfaces(lumenId)),
             card: CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .revenue]])
         ),
         Project(
             id: ferryId, name: "Pocket Ferry", tint: .coral,
-            posthog: PostHogLink(accountId: demoAccount, projectId: 2, projectName: "Pocket Ferry", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
-            revenueCat: RevenueCatLink(accountId: demoAccount, projectId: "demo", projectName: "Pocket Ferry"),
-            appStore: AppStoreLink(accountId: demoAccount, appId: "2", appName: "Pocket Ferry", bundleId: "com.example.ferry"),
+            posthog: PostHogLink(connectionId: demoAccount, projectId: 2, projectName: "Pocket Ferry", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
+            revenueCat: RevenueCatLink(connectionId: demoAccount, projectId: "demo", projectName: "Pocket Ferry"),
+            appStore: AppStoreLink(connectionId: demoAccount, appId: "2", appName: "Pocket Ferry", bundleId: "com.example.ferry"),
             metrics: MetricSettings(newUsers: .event(MetricSettings.signupEvent), revenue: .revenueCat, surfaces: surfaces(ferryId)),
             card: CardLayout(big: [.totalUsers], rows: [[.newUsers, .mrr, .reviewsToAnswer]])
         ),
         Project(
             id: atlasId, name: "Quiet Atlas", tint: .cocoa,
-            posthog: PostHogLink(accountId: demoAccount, projectId: 3, projectName: "Quiet Atlas", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
-            googlePlay: GooglePlayLink(accountId: demoAccount, packageName: "com.example.atlas"),
+            posthog: PostHogLink(connectionId: demoAccount, projectId: 3, projectName: "Quiet Atlas", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
+            googlePlay: GooglePlayLink(connectionId: demoAccount, packageName: "com.example.atlas"),
             metrics: MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: surfaces(atlasId)),
             card: CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .newWeek]])
         )
@@ -342,15 +342,15 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     public func failing(_ snapshot: ProjectSnapshot, for project: Project) -> ProjectSnapshot {
         guard scenario == .failure, project.id == DemoWorld.ferryId else { return snapshot }
         var failed = snapshot
-        failed.failures = [SourceFailure(platform: .revenueCat, message: SourceError.http(.revenueCat, 503, String(localized: "服务暂时不可用", bundle: .module)).localizedDescription, kind: .serverError)]
-        failed.values = failed.values.filter { !$0.key.platforms(in: project).contains(.revenueCat) }
+        failed.failures = [SourceFailure(connector: .revenueCat, message: SourceError.http(.revenueCat, 503, String(localized: "服务暂时不可用", bundle: .module)).localizedDescription, kind: .serverError)]
+        failed.values = failed.values.filter { !$0.key.connectors(in: project).contains(.revenueCat) }
         return failed
     }
 
     /// The project's reviews in each store it connects, as a refresh reads them.
-    public func reviews(of project: Project) -> [Platform: [Review]] {
+    public func reviews(of project: Project) -> [ConnectorID: [Review]] {
         let own = reviews.filter { $0.projectId == project.id }
-        var byStore: [Platform: [Review]] = [:]
+        var byStore: [ConnectorID: [Review]] = [:]
         if project.appStore != nil { byStore[.appStore] = own.filter { $0.platform == .appStore } }
         if project.googlePlay != nil { byStore[.googlePlay] = own.filter { $0.platform == .googlePlay } }
         return byStore

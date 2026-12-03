@@ -142,7 +142,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     }
 
     /// The sources this number is read from in `project`: one, or each store that tells the reviews to answer.
-    public func platforms(in project: Project) -> [Platform] {
+    public func connectors(in project: Project) -> [ConnectorID] {
         switch source {
         case .posthog: [.posthog]
         case .revenueCat: [.revenueCat]

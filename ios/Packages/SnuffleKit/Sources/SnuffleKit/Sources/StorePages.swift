@@ -14,7 +14,7 @@ public struct StorePageClient: Sendable {
     public func appStoreStars(appId: String, country: String) async throws -> [Int]? {
         guard appId.allSatisfy({ $0.isASCII && $0.isNumber }), country.count == 2,
               let url = URL(string: "https://apps.apple.com/\(country.lowercased())/app/id\(appId)") else { return nil }
-        let data = try await page(url, platform: .appStore)
+        let data = try await page(url, connector: .appStore)
         return StorePageParsing.appStoreStars(String(decoding: data, as: UTF8.self), appId: appId)
     }
 
@@ -26,20 +26,20 @@ public struct StorePageClient: Sendable {
               country.count == 2, country.allSatisfy({ $0.isASCII && $0.isLetter }),
               let url = URL(string: "https://play.google.com/store/apps/details?id=\(packageName)&hl=en&gl=\(country.lowercased())") else { return nil }
         do {
-            return StorePageParsing.googlePlay(String(decoding: try await page(url, platform: .googlePlay), as: UTF8.self))
+            return StorePageParsing.googlePlay(String(decoding: try await page(url, connector: .googlePlay), as: UTF8.self))
         } catch SourceError.http(.googlePlay, 404, _) {
             return nil
         }
     }
 
-    private func page(_ url: URL, platform: Platform) async throws -> Data {
+    private func page(_ url: URL, connector: ConnectorID) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
         do {
-            return try await http.send(request, platform: platform)
-        } catch SourceError.forbidden(let platform, _), SourceError.unauthorized(let platform) {
+            return try await http.send(request, connector: connector)
+        } catch SourceError.forbidden(let connector, _), SourceError.unauthorized(let connector) {
             // Nothing to sign in to: a page turned away is too many requests.
-            throw SourceError.rateLimited(platform)
+            throw SourceError.rateLimited(connector)
         }
     }
 }

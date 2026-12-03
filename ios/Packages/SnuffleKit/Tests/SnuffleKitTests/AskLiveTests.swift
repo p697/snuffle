@@ -111,7 +111,7 @@ extension LiveProviderTests {
     @Test func readsReviewsWithoutTheNetwork() async throws {
         StubProtocol.reset([:])
         var withStore = project
-        withStore.appStore = AppStoreLink(accountId: nil, appId: "1", appName: "Ferry", bundleId: "com.example.ferry")
+        withStore.appStore = AppStoreLink(connectionId: nil, appId: "1", appName: "Ferry", bundleId: "com.example.ferry")
         let review = Review(storeId: "1", platform: .appStore, projectId: withStore.id, rating: 1, body: "Crashes", author: "Jane", createdAt: ISO8601.parse("2026-11-19T00:00:00Z")!)
         let result = await provider(store: store).ask(AskToolsTests.call("reviews"), projects: [withStore], cache: RefreshCache(reviews: [withStore.id: [review]]))
         #expect(StubProtocol.seen.isEmpty)

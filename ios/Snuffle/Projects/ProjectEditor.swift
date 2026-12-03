@@ -8,7 +8,7 @@ struct ProjectEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Project
     @State private var confirmDelete = false
-    @State private var connecting: Platform?
+    @State private var connecting: ConnectorID?
 
     init(project: Project) {
         _draft = State(initialValue: project)

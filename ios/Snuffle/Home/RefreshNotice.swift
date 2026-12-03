@@ -15,40 +15,40 @@ struct SourceProblem: Equatable {
     }
 
     var kind: Kind
-    /// The sources it is about, in `Platform` order; empty when offline.
-    var platforms: [Platform]
+    /// The sources it is about, in registry order (`Connectors.all`); empty when offline.
+    var connectors: [ConnectorID]
     /// The projects with those failures, in screen order.
     var projects: [UUID]
     /// When the numbers it holds back were last read: the earliest of them, or when offline the latest read of any.
     var stoppedAt: Date?
 
     /// Nil when nothing failed, or only muted sources did. A sign-in is named before passing failures.
-    init?(projects: [Project], snapshot: (UUID) -> ProjectSnapshot?, muted: Set<Platform>) {
+    init?(projects: [Project], snapshot: (UUID) -> ProjectSnapshot?, muted: Set<ConnectorID>) {
         let read = projects.compactMap { project in snapshot(project.id).map { (project: project, snapshot: $0) } }
         let failures = read.flatMap { item in item.snapshot.failures.map { (project: item.project, snapshot: item.snapshot, failure: $0) } }
         guard !failures.isEmpty else { return nil }
         // Nothing answered and nothing could be reached: one sentence instead of every source by name.
-        let nothingAnswered = read.allSatisfy { Set($0.snapshot.failures.map(\.platform)).isSuperset(of: $0.project.platforms) }
+        let nothingAnswered = read.allSatisfy { Set($0.snapshot.failures.map(\.connector)).isSuperset(of: $0.project.connectors) }
         if nothingAnswered, failures.allSatisfy({ $0.failure.kind == .network }) {
             kind = .offline
-            platforms = []
+            connectors = []
             self.projects = read.map(\.project.id)
             stoppedAt = read.compactMap { $0.snapshot.readAt.values.max() }.max()
             return
         }
-        let told = failures.filter { !muted.contains($0.failure.platform) }
+        let told = failures.filter { !muted.contains($0.failure.connector) }
         let signIn = told.filter { $0.failure.kind?.needsSignIn == true }
         let named = signIn.isEmpty ? told : signIn
         guard !named.isEmpty else { return nil }
         kind = signIn.isEmpty ? .failed : .signIn
-        platforms = Platform.allCases.filter { platform in named.contains { $0.failure.platform == platform } }
+        connectors = Connectors.ordered(named.map(\.failure.connector))
         var seen = Set<UUID>()
         self.projects = named.map(\.project.id).filter { seen.insert($0).inserted }
-        stoppedAt = named.compactMap { $0.snapshot.readAt[$0.failure.platform] }.min()
+        stoppedAt = named.compactMap { $0.snapshot.readAt[$0.failure.connector] }.min()
     }
 
     /// "Google Play 和 RevenueCat".
-    var names: String { ListFormatter.localizedString(byJoining: platforms.map(\.displayName)) }
+    var names: String { ListFormatter.localizedString(byJoining: connectors.map(\.displayName)) }
 
     /// For the status line: "Google Play 没连上".
     var summary: String {
@@ -134,7 +134,7 @@ struct RefreshNoticeBar: View {
                     .foregroundStyle(Palette.up)
                     .frame(width: 24)
                     .accessibilityHidden(true)
-                lines(Self.fixedText(problem), problem.platforms.isEmpty ? nil : String(localized: "数字已经更新"))
+                lines(Self.fixedText(problem), problem.connectors.isEmpty ? nil : String(localized: "数字已经更新"))
             }
         }
     }
@@ -183,11 +183,11 @@ struct RefreshNoticeBar: View {
         .accessibilityIdentifier("noticeClose")
     }
 
-    private func signInTarget(_ problem: SourceProblem) -> (project: Project, platform: Platform)? {
+    private func signInTarget(_ problem: SourceProblem) -> (project: Project, platform: ConnectorID)? {
         for id in problem.projects {
             guard let project = model.projects.first(where: { $0.id == id }), let snapshot = model.snapshot(id) else { continue }
-            if let failure = snapshot.failures.first(where: { problem.platforms.contains($0.platform) && $0.kind?.needsSignIn == true }) {
-                return (project, failure.platform)
+            if let failure = snapshot.failures.first(where: { problem.connectors.contains($0.connector) && $0.kind?.needsSignIn == true }) {
+                return (project, failure.connector)
             }
         }
         return nil
@@ -219,11 +219,11 @@ struct RefreshNoticeBar: View {
     }
 
     private static func retryingText(_ problem: SourceProblem) -> String {
-        problem.platforms.isEmpty ? String(localized: "正在刷新…") : String(localized: "正在重试 \(problem.names)…")
+        problem.connectors.isEmpty ? String(localized: "正在刷新…") : String(localized: "正在重试 \(problem.names)…")
     }
 
     private static func fixedText(_ problem: SourceProblem) -> String {
-        problem.platforms.isEmpty ? String(localized: "数字已经更新") : String(localized: "\(problem.names) 连上了")
+        problem.connectors.isEmpty ? String(localized: "数字已经更新") : String(localized: "\(problem.names) 连上了")
     }
 
     private static func announcement(_ notice: RefreshNotice) -> String {
@@ -260,7 +260,7 @@ extension ProjectSnapshot {
     func staleNote(for metric: Metric, in project: Project) -> String? {
         guard let failure = failure(of: metric, in: project) else { return nil }
         if failure.kind?.needsSignIn == true { return String(localized: "要重新登录") }
-        guard self[metric] != nil, let read = readAt[failure.platform] else { return String(localized: "没读到") }
+        guard self[metric] != nil, let read = readAt[failure.connector] else { return String(localized: "没读到") }
         return String(localized: "停在 \(Format.moment(read))")
     }
 }
