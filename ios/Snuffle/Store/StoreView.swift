@@ -44,13 +44,14 @@ struct StoreView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    ScreenTitle(title: String(localized: "商店"), subtitle: answers ? String(localized: "\(toAnswer) 条待回复") : nil)
+                    ScreenTitle(title: String(localized: "商店"), subtitle: answers ? String(localized: "\(toAnswer) 条待回复") : nil) {
+                        if let focused, hasRegions(focused) { regionButton }
+                    }
                     if storeProjects.isEmpty {
                         noStore
                     } else {
                         if storeProjects.count > 1 { projectPicker(storeProjects, focused: focused) }
                         if let focused {
-                            if hasRegions(focused) { regionButton }
                             ListingPair(project: focused, region: region, stars: $stars)
                             StoreTiles(project: focused)
                             lowReviews(focused)
@@ -124,22 +125,24 @@ struct StoreView: View {
         return !RegionsSheet.regions(project.appStore == nil ? nil : listings?.appStore, project.googlePlay == nil ? nil : listings?.googlePlay).isEmpty
     }
 
+    /// Sits on the right of the title line, so picking a region costs no height of its own.
     private var regionButton: some View {
         Button { pickingRegion = true } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "globe").font(.system(size: 13, weight: .bold))
+            HStack(spacing: 5) {
+                Image(systemName: "globe").font(.system(size: 12, weight: .bold))
                 Text(verbatim: region.map { Format.place($0) ?? $0.uppercased() } ?? String(localized: "全部地区"))
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .heavy))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .heavy))
             }
-            .font(.system(size: 14, weight: .bold))
+            .font(.system(size: 13, weight: .bold))
             .foregroundStyle(region == nil ? Palette.ink : Palette.onAccent)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
+            .padding(.horizontal, 12)
+            .frame(height: 34)
             .background(region == nil ? Palette.card : accent, in: Capsule())
-            .contentShape(Capsule())
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("storeRegion")
     }
 
