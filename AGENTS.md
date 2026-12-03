@@ -35,8 +35,8 @@ folder's README. Product and architecture follow the code; fix docs you find sta
   unless the owner asks to preview it: then run the Deploy workflow on the branch (it deploys to preview.snuffle.ai,
   never snuffle.ai) and `scripts/ios-build.sh device --preview` (or `testflight --preview`) from its worktree.
 - TestFlight uploads, App Store submissions and anything public need the owner's explicit go-ahead each time.
-- snuffle.ai deploys only through `.github/workflows/deploy.yml` on merge to main. Do not run
-  `wrangler deploy` locally.
+- snuffle.ai and admin.snuffle.ai (the owner's view of 问问, `server/admin/`) deploy only through
+  `.github/workflows/deploy.yml` on merge to main. Do not run `wrangler deploy` locally.
 
 ## Rules
 
@@ -55,7 +55,7 @@ folder's README. Product and architecture follow the code; fix docs you find sta
   Never send names, ids, keys, numbers read from a source or review text.
 - Credentials never leave the phone: the app talks to each platform straight from it. snuffle.ai serves static files
   and 问问's relay (`server/`), which sees a question, the aggregates the phone's tools return and the answer, and
-  stores only metadata (`server/PROTOCOL.md`). Sending credentials, single users' rows or anything else to a server of
+  stores only metadata, plus the transcripts people choose to report for 30 days (`server/PROTOCOL.md`). Sending credentials, single users' rows or anything else to a server of
   ours, or keeping questions or answers there, is a product decision for the owner first; it changes the promise in
   the README, the App Store listing and the privacy page.
 - Test what the change touches:

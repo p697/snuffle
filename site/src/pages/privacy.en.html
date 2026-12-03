@@ -2,7 +2,7 @@
 <p class="updated">Updated December 3, 2026</p>
 
 <h2>In short</h2>
-<p>The accounts and keys you connect stay on your iPhone. They are only used between your phone and the platforms you connect, and are never sent to Snuffle. When you use Ask, your question and the aggregate numbers needed to answer it pass through Snuffle's server to OpenAI; we don't keep them. To improve the app, we collect anonymous usage statistics, which contain none of your accounts, keys or business data.</p>
+<p>The accounts and keys you connect stay on your iPhone. They are only used between your phone and the platforms you connect, and are never sent to Snuffle. When you use Ask, your question and the aggregate numbers needed to answer it pass through Snuffle's server to OpenAI or Anthropic, or go straight from your phone to the provider you set up if you use your own model. Unless you choose to report an answer, we don't keep them. To improve the app, we collect anonymous usage statistics, which contain none of your accounts, keys or business data.</p>
 
 <h2>What stays on your phone</h2>
 <ul>
@@ -20,9 +20,12 @@
 <h2>Ask</h2>
 <ul>
   <li>Before your first question, the app tells you what will be sent, and sends nothing until you agree.</li>
-  <li>When you ask, the app looks up data on your phone with the accounts you connected, and sends only the question, the aggregate numbers it found (such as new users or revenue over a period, review text and stars) and the numbers from your last refresh to OpenAI through snuffle.ai. It never sends accounts, keys or any single user's records.</li>
-  <li>snuffle.ai only relays them and doesn't store questions, numbers or answers. OpenAI may keep them for up to 30 days to prevent abuse, and doesn't use them to train its models.</li>
-  <li>To work out how many questions you have left, snuffle.ai keeps a randomly generated install ID, the Apple transactions for Pro and question packs, and how many questions you asked with their usage and cost.</li>
+  <li>When you ask, the app looks up data on your phone with the accounts you connected, and sends only the question, the aggregate numbers it found (such as new users or revenue over a period, review text and stars) and the numbers from your last refresh to a model to answer it. It never sends accounts, keys or any single user's records.</li>
+  <li>With the built-in model, these go through snuffle.ai to OpenAI or Anthropic. snuffle.ai only relays them and doesn't store questions, numbers or answers.</li>
+  <li>With Pro you can use your own model instead (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter or an address you enter): your key stays in this iPhone's Keychain, and the question and numbers go straight from your phone to that provider, never through snuffle.ai, under that provider's privacy policy.</li>
+  <li>When an answer needs facts from the web (such as industry benchmarks), the search terms go through snuffle.ai to a search service (Parallel or Brave). snuffle.ai doesn't store search terms or results.</li>
+  <li>You can choose to report an answer. Only then are its question, the numbers and results of each step, the answer and your note sent to snuffle.ai, where they are kept for 30 days to improve answers and then deleted.</li>
+  <li>To work out how many questions you have left, snuffle.ai keeps an anonymous identifier Apple creates for your Apple Account in this app (not your Apple ID or email), a randomly generated install ID, the Apple transactions for Pro and question packs, and how many questions you asked with their usage and cost.</li>
   <li>Your conversations are stored only on your iPhone; deleting a conversation or the app deletes them.</li>
 </ul>
 
@@ -40,7 +43,7 @@
 <p>Snuffle has no accounts, and doesn't need your name, email address or phone number.</p>
 
 <h2>Purchases</h2>
-<p>Subscriptions, lifetime purchases and question packs go through Apple, and the app verifies your purchase status with Apple from your phone. We never receive your payment information. To count questions for Pro and packs, snuffle.ai keeps the Apple transactions for these purchases, linked only to the install ID above.</p>
+<p>Subscriptions, lifetime purchases and question packs go through Apple, and the app verifies your purchase status with Apple from your phone. We never receive your payment information. To count questions for Pro and packs, snuffle.ai keeps the Apple transactions for these purchases, linked only to the anonymous identifier described under Ask.</p>
 
 <h2>What we don't do</h2>
 <ul>

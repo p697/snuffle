@@ -10,9 +10,10 @@
 	     Anonymous usage analytics go to PostHog (ios/ANALYTICS.md): which features are used, how connects,
 	     refreshes and purchases end, error categories, a random install id and the country from the IP address.
 	     问问 (server/PROTOCOL.md): a question, the aggregate numbers its tools return on the phone and the answer pass
-	     through snuffle.ai to OpenAI and are not stored by Snuffle; OpenAI may keep them up to 30 days for abuse
-	     monitoring. snuffle.ai keeps the random install id, the App Store transactions behind Pro and question packs,
-	     and counts (questions, tokens, cost) to know what is left to ask with. -->
+	     through snuffle.ai to OpenAI or Anthropic in real time and are not stored (an own-key model is called straight
+	     from the phone). Collected by snuffle.ai: the AppTransaction id of the Apple Account (user id), a random
+	     install id, the App Store transactions behind Pro and question packs, counts (questions, tokens, cost), and the
+	     transcript of an answer the person chooses to report, kept 30 days (other user content). -->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<dict>
@@ -62,6 +63,18 @@
 			<key>NSPrivacyCollectedDataTypePurposes</key>
 			<array>
 				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeUserID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
 		<dict>

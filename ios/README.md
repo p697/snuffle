@@ -195,5 +195,6 @@ build so far and below the next one; it asks `preview.snuffle.ai`, which the Dep
 Signing uses the Apple ID signed into Xcode. Bump `MARKETING_VERSION` in `project.yml` for a new version.
 `ExportOptions.plist` uses `method` `app-store-connect` and `destination` `upload`. `PrivacyInfo.xcprivacy` in each
 target declares the App Group defaults; the app's also declares the anonymous analytics (product interaction, other
-diagnostic data, a random install id and coarse location; not linked, not tracking). Keep it in step with the App
-Store privacy answers.
+diagnostic data, a random install id and coarse location) and what 问问's server keeps (the Apple Account's
+AppTransaction id, purchases, and reported answers as other user content); none linked or tracking. Keep it in step
+with the App Store privacy answers.
