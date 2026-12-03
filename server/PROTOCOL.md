@@ -275,6 +275,14 @@ calls it (the person may have renamed it); a surface's own number names its `sur
 surfaces whose people are the users; `counting.watchedAlone` are shown with their own numbers but never counted as
 users, and a tool kept to one of them (`platform`) counts that surface alone.
 
+After it, when the person has asked 问问 to keep things in mind, comes `<memory>`: their notes, oldest first, at most
+40 of at most 200 characters, kept only on the phone. A note about one project is sent only with questions that can
+read that project.
+
+```json
+[{ "id": "48b59b", "note": "Lumen Notes 12 月 1 日在 Product Hunt 上线", "project": "6b5d1a01", "saved": "2026-12-01" }]
+```
+
 ## Tools
 
 Function tools the model may call, run by the phone. Arguments are JSON; outputs are compact JSON text of at most
@@ -298,6 +306,15 @@ email or any single user's row. Optional arguments a provider sends as null coun
 | `revenue` | `project`, `from`, `to` (default the last 28 UTC days) | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. |
 | `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key). Never the author. |
 | `web_search` | `query` | Web search results (Web search above): title, URL and text of up to 3 pages, for outside facts only. |
+
+The phone's own tools change what is kept on it rather than read a source; a scheduled task's own question may call
+none of those that change anything (`{ "error": "not_allowed" }`):
+
+| Tool | Arguments | Does |
+| --- | --- | --- |
+| `task_create`, `task_update`, `task_delete`, `task_list` | `kind`, `repeat`, `time`, `date`, `weekday`, `day`, `text`, `project`, `sections`, `paused`; `id` to change or delete one | Makes, changes, deletes or lists scheduled tasks (`TaskTools`); the plan limits how many and which kinds. |
+| `memory_save` | `text` (one sentence in the person's words), `project` | Keeps a note for every later question (`MemoryTools`); the same note twice is kept once, and a full memory says `"limit"`. |
+| `memory_forget` | `id` (from `<memory>`) | Drops a note. |
 
 `metric` is one of `active_users`, `new_users`, `pageviews`, `event` (needs `event`; `count` is `people` or
 `times`, default `people`), `revenue` and `orders` (a PostHog event that carries revenue; for revenue counted by

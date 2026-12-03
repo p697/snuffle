@@ -11,6 +11,8 @@ struct Question: Codable, Sendable {
     var project: String?
     var history: [AskHistoryTurn]?
     var locale: String?
+    /// Notes the person asked 问问 to keep, all projects', sent as `<memory>`.
+    var memory: [String]?
     /// What a good answer says, for grading. Not shown to the model.
     var truth: String
 }
@@ -60,8 +62,12 @@ struct Eval: Sendable {
 
     func ask(_ question: Question, _ config: Config) async -> Result {
         let projects = projects(question)
+        let now = world.simulatedNow
+        let notes = (question.memory ?? []).map { MemoryNote(text: $0, created: now.addingTimeInterval(-86_400), fromChat: true) }
+        let memory = Memory(book: MemoryBook(notes: notes), now: now)
         var thread = AskThread(
             api: config.api, model: config.id, question: question.question, context: context(question),
+            memory: MemoryTools.context(notes, projects: projects),
             history: question.history ?? [], locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
         )
         let meter = Meter()
@@ -71,7 +77,10 @@ struct Eval: Sendable {
                 let (url, headers) = try config.endpoint(environment)
                 return events(config, url: url, headers: headers, body: config.body(request).wireData, meter: meter)
             },
-            run: { call in await demo.ask(call, projects: projects, cache: cache) },
+            run: { call in
+                guard MemoryTools.handles(call.name) else { return await demo.ask(call, projects: projects, cache: cache) }
+                return await memory.run(call, projects: projects)
+            },
             search: { query in try await parallelSearch(query, key: environment["PARALLEL_API_KEY"]) }
         )
         let started = Date()
@@ -94,6 +103,21 @@ struct Eval: Sendable {
             id: question.id, config: config.id, question: question.question, answer: answer, error: failure, steps: thread.steps,
             calls: thread.calls, usage: usage, costUsd: config.cost(usage), seconds: (Date().timeIntervalSince(started) * 10).rounded() / 10
         )
+    }
+}
+
+/// The question's memory, as its tools change it.
+actor Memory {
+    var book: MemoryBook
+    let now: Date
+
+    init(book: MemoryBook, now: Date) {
+        self.book = book
+        self.now = now
+    }
+
+    func run(_ call: AskToolCall, projects: [Project]) -> AskToolResult {
+        book.run(call, projects: projects, scope: nil, fromTask: false, now: now).result
     }
 }
 

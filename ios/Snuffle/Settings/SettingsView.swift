@@ -2,9 +2,9 @@ import SnuffleKit
 import SwiftUI
 
 /// Pages pushed inside 设置.
-enum SettingsRoute: Hashable { case projects, project(UUID), accounts, askModel }
+enum SettingsRoute: Hashable { case projects, project(UUID), accounts, askModel, askMemory }
 
-/// 设置: Pro, the projects, the accounts signed in to and 问问's model, how the app looks and refreshes, and demo
+/// 设置: Pro, the projects, the accounts signed in to, 问问's model and memory, how the app looks and refreshes, and demo
 /// mode.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
@@ -35,6 +35,8 @@ struct SettingsView: View {
                         AccountsView()
                     case .askModel:
                         AskModelView()
+                    case .askMemory:
+                        MemoryView(pushed: true)
                     }
                 }
         }
@@ -166,13 +168,13 @@ struct SettingsView: View {
     private var places: some View {
         CardGroup {
             NavigationLink(value: SettingsRoute.projects) {
-                placeRow(String(localized: "项目"), symbol: "square.grid.2x2", value: String(localized: "\(model.projects.count) 个", comment: "How many projects or signed-in accounts, on a Settings row."))
+                placeRow(String(localized: "项目"), symbol: "square.grid.2x2", value: String(localized: "\(model.projects.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
             }
             .accessibilityIdentifier("settingsProjects")
             if !model.settings.demoMode, !model.workspace.accounts.isEmpty {
                 RowDivider()
                 NavigationLink(value: SettingsRoute.accounts) {
-                    placeRow(String(localized: "已登录的账号"), symbol: "key", value: String(localized: "\(model.workspace.accounts.count) 个", comment: "How many projects or signed-in accounts, on a Settings row."), warning: signInWarning)
+                    placeRow(String(localized: "已登录的账号"), symbol: "key", value: String(localized: "\(model.workspace.accounts.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."), warning: signInWarning)
                 }
                 .accessibilityIdentifier("accounts")
             }
@@ -181,6 +183,11 @@ struct SettingsView: View {
                 placeRow(String(localized: "问问的模型"), symbol: "sparkles", value: ask.ownModel?.model.provider.name ?? String(localized: "官方"))
             }
             .accessibilityIdentifier("settingsAskModel")
+            RowDivider()
+            NavigationLink(value: SettingsRoute.askMemory) {
+                placeRow(String(localized: "问问记得的事"), symbol: "brain", value: String(localized: "\(ask.memory.notes.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
+            }
+            .accessibilityIdentifier("settingsAskMemory")
         }
         .buttonStyle(.plain)
     }

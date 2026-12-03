@@ -131,6 +131,8 @@ extension AskToolCall {
     /// The step as the person reads it while it runs: "7 日新增，对比上 7 天". With several projects in scope, the
     /// project's name comes first.
     public func title(in projects: [Project]) -> String {
+        if TaskTools.handles(name) { return TaskBook.title(name) }
+        if MemoryTools.handles(name) { return MemoryTools.title(name) }
         guard let request = try? AskRequest(self) else { return name }
         let project = AskRun.project(request.project, in: projects)
         let title = request.title(project: project)

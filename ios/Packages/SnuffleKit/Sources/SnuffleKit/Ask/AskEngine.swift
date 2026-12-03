@@ -42,6 +42,8 @@ public struct AskThread: Codable, Sendable {
     public var model: String
     public var question: String
     public var context: String
+    /// The person's notes (`MemoryTools.context`), sent after the context.
+    public var memory: String?
     public var history: [AskHistoryTurn]
     public var locale: String?
     public var timeZone: String?
@@ -52,21 +54,22 @@ public struct AskThread: Codable, Sendable {
     /// Pages web searches returned, by URL without tracking parameters: the only links an answer may give.
     public var pages: [String: String] = [:]
 
-    public init(api: AskAPI, model: String, question: String, context: String, history: [AskHistoryTurn], locale: String?, timeZone: String?) {
+    public init(api: AskAPI, model: String, question: String, context: String, memory: String? = nil, history: [AskHistoryTurn], locale: String?, timeZone: String?) {
         self.api = api
         self.model = model
         self.question = question
         self.context = context
+        self.memory = memory
         self.history = history
         self.locale = locale
         self.timeZone = timeZone
-        items = AskDialect.start(api, history: history, opening: AskPrompt.opening(context: context, question: question, locale: locale, timeZone: timeZone))
+        items = AskDialect.start(api, history: history, opening: AskPrompt.opening(context: context, memory: memory, question: question, locale: locale, timeZone: timeZone))
     }
 
     /// The same question begun again in another API (the official model changed while it ran). Earlier steps are
     /// dropped with the conversation they were part of; the calls made still count.
     public func restarted(in api: AskAPI) -> AskThread {
-        var thread = AskThread(api: api, model: model, question: question, context: context, history: history, locale: locale, timeZone: timeZone)
+        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, history: history, locale: locale, timeZone: timeZone)
         thread.calls = calls
         return thread
     }

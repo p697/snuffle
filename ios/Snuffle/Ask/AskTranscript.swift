@@ -377,7 +377,7 @@ private struct AskTrace: View {
     }
 
     private var summary: String {
-        let looked = turn.steps.count
+        let looked = turn.steps.count(where: { $0.own != true })
         guard turn.status != .running, let seconds = turn.seconds.map({ Int($0.rounded()) }) else {
             if looked == 0 { return String(localized: "正在回答…") }
             return String(localized: "查了 \(looked) 处", comment: "How many sources an answer looked at, while it is still being written.")
@@ -439,8 +439,8 @@ struct AskTimeline: View {
     }
 }
 
-/// An answer: its text with cited numbers linked to their cards, the tasks it made, the results it drew, the cards, the
-/// pages a web search relied on, and what can be done with it.
+/// An answer: its text with cited numbers linked to their cards, the notes it kept and tasks it made, the results it
+/// drew, the cards, the pages a web search relied on, and what can be done with it.
 private struct AskAnswerView: View {
     var turn: AskTurn
     var answer: AskAnswer
@@ -461,6 +461,7 @@ private struct AskAnswerView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(AskText.plain(answer.answer))
                 .accessibilityIdentifier("askAnswer")
+            ForEach(turn.memory ?? [], id: \.self) { change in MemoryChangeRow(change: change) }
             ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
             ForEach(charts) { step in
                 if let visual = step.visual { AskChartView(visual: visual, title: step.title, source: step.source) }

@@ -1,0 +1,108 @@
+import SnuffleKit
+import SwiftUI
+
+/// What 问问 keeps in mind (`MemoryNote`), on this phone only (demo mode keeps its own): sent with every question,
+/// kept by 问问 when the person tells it something lasting, and seen, added and deleted in the list.
+@MainActor
+@Observable
+final class MemoryStore {
+    let model: AppModel
+    /// Oldest first, as the model reads them.
+    private(set) var notes: [MemoryNote] = []
+    /// The list of notes is open.
+    var listShown = false
+
+    @ObservationIgnored private var demo: Bool
+    @ObservationIgnored private var store: FileStore<[MemoryNote]>
+
+    init(model: AppModel) {
+        self.model = model
+        demo = model.settings.demoMode
+        store = Self.store(demo: demo)
+        notes = store.load() ?? []
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-resetState") {
+            for demo in [false, true] { Self.store(demo: demo).remove() }
+            notes = []
+        }
+        #endif
+    }
+
+    private static func store(demo: Bool) -> FileStore<[MemoryNote]> {
+        FileStore(directory: URL.applicationSupportDirectory.appending(path: "Ask"), name: demo ? "memory-demo.json" : "memory.json")
+    }
+
+    /// Demo mode went on or off: the other mode's notes come in.
+    func followMode() {
+        guard model.settings.demoMode != demo else { return }
+        demo = model.settings.demoMode
+        store = Self.store(demo: demo)
+        notes = store.load() ?? []
+    }
+
+    func note(_ id: UUID) -> MemoryNote? { notes.first { $0.id == id } }
+
+    var isFull: Bool { notes.count >= MemoryNote.limit }
+
+    /// The notes a question about `projects` reads, as the model gets them: those for every project and those about
+    /// one of these. A note about a project the question cannot read stays out.
+    func context(for projects: [Project]) -> String? {
+        let ids = Set(projects.map(\.id))
+        return MemoryTools.context(notes.filter { $0.projectId.map(ids.contains) ?? true }, projects: projects)
+    }
+
+    // MARK: Changing
+
+    /// A memory tool 问问 called.
+    func run(_ call: AskToolCall, projects: [Project], scope: UUID?, fromTask: Bool) -> MemoryBook.Outcome {
+        var book = MemoryBook(notes: notes)
+        let outcome = book.run(call, projects: projects, scope: scope, fromTask: fromTask)
+        if outcome.saved != nil || outcome.forgotten != nil {
+            notes = book.notes
+            changed(outcome.saved != nil ? .saved : .forgotten)
+        }
+        return outcome
+    }
+
+    /// Typed into the list. False when there is nothing to keep or no room.
+    @discardableResult
+    func add(_ text: String, projectId: UUID? = nil) -> Bool {
+        let text = MemoryNote.clean(text)
+        guard !text.isEmpty, !isFull else { return false }
+        guard !notes.contains(where: { $0.text.caseInsensitiveCompare(text) == .orderedSame && $0.projectId == projectId }) else { return true }
+        notes.append(MemoryNote(text: text, projectId: projectId, fromChat: false))
+        changed(.added)
+        return true
+    }
+
+    func delete(_ id: UUID, undo: Bool = false) {
+        guard notes.contains(where: { $0.id == id }) else { return }
+        notes.removeAll { $0.id == id }
+        changed(undo ? .undone : .deleted)
+    }
+
+    /// A note 问问 dropped, back in its place.
+    func restore(_ note: MemoryNote) {
+        guard self.note(note.id) == nil, !isFull else { return }
+        notes.insert(note, at: notes.firstIndex { $0.created > note.created } ?? notes.endIndex)
+        changed(.undone)
+    }
+
+    func clear() {
+        guard !notes.isEmpty else { return }
+        notes = []
+        changed(.cleared)
+    }
+
+    private func changed(_ action: Analytics.MemoryAction) {
+        store.save(notes)
+        Analytics.askMemory(action, notes: notes.count)
+    }
+}
+
+/// A note 问问 kept or dropped while answering, shown under the answer with an undo.
+nonisolated struct MemoryChange: Codable, Hashable {
+    var note: MemoryNote
+    /// Kept rather than dropped.
+    var saved: Bool
+}

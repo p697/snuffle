@@ -106,7 +106,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   at (`AskChartView`: days as bars, a split ranked against the window before), straight from what the phone read, so
   no number in a chart passes through the model (`AskVisual`, `server/PROTOCOL.md` "Answer"). An answer that lands
   while another tab is in front says 回答好了 above the tab bar. Holding a card on 总览 offers 问问这个数: the number
-  rides along with the next question.
+  rides along with the next question. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
+  only, demo mode apart): every question carries the notes (`<memory>`), 问问 saves and drops them with its memory
+  tools (`MemoryTools`, shown under the answer with an undo), and 问问记得的事 on its home and in 设置 lists them.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.
