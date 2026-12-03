@@ -173,6 +173,8 @@ SNUFFLE_POSTHOG_TOKEN =
   included, so the project pages, editors and dashboard import can be tried without signing in.
 - `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|projects` opens on that tab (`reviews` is 商店); `-refreshAfterLaunch`
   presses the refresh button two seconds in. `marketing/app-store/capture.sh` uses them for the App Store screenshots.
+- `-askConsented` skips 问问's first-use notice; `-askSuggestion rise` (or `drop`, `reviews`, `compare`) asks the first
+  question worth asking of that kind once 问问 shows, for the App Store screenshots.
 - `-fakeTranslation` (debug) stands in for Google and iOS in UI tests: reviews read as "[译] …", and the Spanish and
   Ukrainian demo reviews act as if Google were out of reach.
 - `-noAnalytics` keeps the PostHog SDK off (UI tests pass it; unit tests never start it).

@@ -3,18 +3,21 @@
 #   home-rest.png    the home screen at rest                                   (poster 1)
 #   card.png         its second project card, cut out                           (poster 2)
 #   home.png         home right after a refresh that found something, cat out   (poster 3)
-#   money-today.png  the revenue tab on 今天                                    (poster 4)
-#   store.png        the 商店 tab                                               (poster 5)
-#   widget.png       the Home Screen with the medium Snuffle widget             (poster 7)
+#   money-today.png  the revenue tab on 今天                                    (poster 5)
+#   ask.png          问问 answering why a project's new users rose              (poster 4)
+#   store.png        the 商店 tab                                               (poster 6)
+#   widget.png       the Home Screen with the medium Snuffle widget             (poster 8)
 #
 # Needs: a booted iPhone 17 Pro Max simulator (1320 × 2868) with a debug build of the app installed and the medium
-# "今日" widget already placed at the top of its Home Screen (add it once by hand), plus python3 with Pillow.
+# "今日" widget already placed at the top of its Home Screen (add it once by hand), plus python3 with Pillow, and the
+# server running locally with model keys (ASK_SERVER; README.md › Making them).
 # Each language reboots the simulator in that language, so the app, the widget and the Home Screen all switch.
 #
-# Usage: SIM=<udid> ./capture.sh [lang ...]   (default: every language in copy.js)
+# Usage: SIM=<udid> ASK_SERVER=http://localhost:8787 ./capture.sh [lang ...]   (default: every language in copy.js)
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${SIM:?set SIM to the simulator UDID}"
+: "${ASK_SERVER:?set ASK_SERVER to the local server, e.g. http://localhost:8787}"
 app=ai.snuffle.app
 base=(-noAnalytics -demo -forcePro -storeShots)
 
@@ -66,6 +69,11 @@ for lang in "${langs[@]}"; do
   sleep 4; shot "$out/money-today.png"
   launch -tab reviews
   sleep 4; shot "$out/store.png"
+  # 问问 asks the first question worth asking about a rise; the model takes three calls or so to answer. The local
+  # D1 forgets the questions first, so the install's five free ones never run out.
+  (cd ../../server && npx wrangler d1 execute snuffle --local --command "DELETE FROM model_calls; DELETE FROM searches; DELETE FROM questions;" >/dev/null 2>&1)
+  launch -tab ask -askConsented -askServer "$ASK_SERVER" -askSuggestion rise
+  sleep 50; shot "$out/ask.png"
 
   # Refresh with a sale coming in and keep shooting; pick the frame below.
   launch -scenario sale -refreshAfterLaunch
