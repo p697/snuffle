@@ -23,15 +23,16 @@ public enum AskSuggestions {
 
     public enum Kind: String, Sendable { case drop, rise, reviews, compare, general }
 
-    /// How far a number must move against what it is set against to ask why: by 30% and by at least 10 (people or
-    /// money).
-    public static let anomalyShare = 0.3
+    /// How far a number must move against what it is set against to ask why: by at least 10 (people or money), and by
+    /// 20% down or 30% up. A fall is caught sooner: it may mean something broke, and it is what people want explained.
+    public static let dropShare = 0.2
+    public static let riseShare = 0.3
     public static let anomalyAmount = 10.0
 
     /// Whether `value` moved far enough from `previous` to offer "为什么？".
     public static func isAnomaly(_ value: Double, previous: Double) -> Bool {
-        guard previous > 0 else { return false }
-        return abs(value - previous) >= anomalyAmount && abs(value - previous) / previous >= anomalyShare
+        guard previous > 0, abs(value - previous) >= anomalyAmount else { return false }
+        return abs(value - previous) / previous >= (value < previous ? dropShare : riseShare)
     }
 
     /// The question "为什么？" asks about a number on a project's card, which calls it `title`.
@@ -43,13 +44,23 @@ public enum AskSuggestions {
         return Suggestion(projectId: nil, text: text, highlight: share, kind: value < previous ? .drop : .rise)
     }
 
-    /// "为什么？" for `metric` on a card that calls it `title`, when it moved far enough against a comparable window.
-    public static func why(_ metric: Metric, named title: String, in snapshot: ProjectSnapshot?) -> Suggestion? {
-        guard compared.contains(metric.reference), let value = snapshot?.values[metric], let previous = snapshot?.previous[metric],
-              isAnomaly(value, previous: previous) else { return nil }
-        var suggestion = why(title, value: value, previous: previous)
-        suggestion.projectId = snapshot?.projectId
-        return suggestion
+    /// The one "为什么？" a card shows among `metrics`, which it calls by `title`: beside the number that fell furthest
+    /// against a comparable window, or, with none falling far enough, the one that rose furthest. A fall comes first
+    /// whatever its size, as the red mark is where the eye goes and what people want explained.
+    public static func why(among metrics: [Metric], in snapshot: ProjectSnapshot?, title: (Metric) -> String) -> (metric: Metric, suggestion: Suggestion)? {
+        guard let snapshot else { return nil }
+        let moves = metrics.compactMap { metric -> (metric: Metric, value: Double, previous: Double)? in
+            guard compared.contains(metric.reference), let value = snapshot.values[metric], let previous = snapshot.previous[metric],
+                  isAnomaly(value, previous: previous) else { return nil }
+            return (metric, value, previous)
+        }
+        func rank(_ move: (metric: Metric, value: Double, previous: Double)) -> (Int, Double) {
+            (move.value < move.previous ? 1 : 0, abs(move.value - move.previous) / move.previous)
+        }
+        guard let top = moves.max(by: { rank($0) < rank($1) }) else { return nil }
+        var suggestion = why(title(top.metric), value: top.value, previous: top.previous)
+        suggestion.projectId = snapshot.projectId
+        return (top.metric, suggestion)
     }
 
     /// Up to `limit` suggestions for `projects` (one project when the scope is one), most telling first. `name` is what
