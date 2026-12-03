@@ -27,6 +27,8 @@ export interface Account {
   };
   /** Points from packs and grants, in weeks of the current plan. */
   bonus: { weeks: number };
+  /** What one pack adds, in weeks of the current plan. */
+  pack: { weeks: number };
   state: "ok" | "low" | "out";
   /** What the paywall promises: Pro's week is this many free weeks. */
   proMultiple: number;
@@ -162,6 +164,7 @@ export function accountOf(asker: Asker, wallet: Wallet, config: Config, redeemed
     plan: asker.plan,
     week: { left: share(left), today: share(limit > 0 ? state.today / limit : 0), resetsAt: iso(state.endMs) },
     bonus: { weeks: share(bonusWeeks) },
+    pack: { weeks: share(limit > 0 ? policy.prices.pack / limit : 0) },
     state: weekLeft <= 0 && state.bonus <= 0 ? "out" : left + bonusWeeks < 0.2 ? "low" : "ok",
     proMultiple: config.promised_multiple,
     features,

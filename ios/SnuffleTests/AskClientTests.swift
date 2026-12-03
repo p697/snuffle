@@ -5,28 +5,43 @@ import XCTest
 /// Reading the server's account and the providers' refusals (`server/PROTOCOL.md`).
 @MainActor
 final class AskClientTests: XCTestCase {
-    func testTheAccountReadsBothDateFormsAndTheOfficialAPI() throws {
-        let subscription = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"subscription","trial":{"used":5,"limit":5},"allowance":{"used":12,"limit":50,"resetsAt":"2026-12-28T03:12:00.123Z"},"packs":{"left":20},"state":"ok","level":0.76,"redeemed":["2000000123456789"],"official":{"protocol":"messages"}}"#.utf8))
-        XCTAssertEqual(subscription.plan, .subscription)
-        XCTAssertEqual(subscription.allowance?.limit, 50)
-        XCTAssertNotNil(subscription.allowance?.resetsAt)
-        XCTAssertFalse(subscription.onTrial)
-        XCTAssertEqual(subscription.redeemed, ["2000000123456789"])
-        XCTAssertEqual(subscription.officialAPI, .messages)
+    func testTheAccountReadsTheWeekTheFeaturesAndBothDateForms() throws {
+        let pro = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"pro","week":{"left":0.62,"today":0.08,"resetsAt":"2026-12-08T03:12:00.123Z"},"bonus":{"weeks":0.53},"pack":{"weeks":0.53},"state":"ok","proMultiple":10,"features":{"ask":{"protocol":"messages","arm":"default","searches":2},"brief":{"protocol":null,"arm":"rules","searches":0}},"tasks":10,"byok":true,"testPacks":null,"redeemed":["2000000123456789"]}"#.utf8))
+        XCTAssertEqual(pro.plan, .pro)
+        XCTAssertEqual(pro.week.left, 0.62)
+        XCTAssertEqual(pro.week.resetsAt.timeIntervalSince1970, 1_796_699_520.123, accuracy: 0.001)
+        XCTAssertEqual(pro.officialAPI, .messages)
+        XCTAssertNil(pro.features["brief"]?.protocol)
+        XCTAssertEqual(pro.redeemed, ["2000000123456789"])
+        XCTAssertFalse(pro.isFree)
 
-        let lifetime = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"lifetime","trial":{"used":0,"limit":5},"allowance":{"used":3,"limit":50,"resetsAt":"2027-01-02T00:00:00Z"},"packs":{"left":0},"state":"ok","level":0.94,"official":{"protocol":"realtime"}}"#.utf8))
-        XCTAssertNotNil(lifetime.allowance?.resetsAt)
-        // An API this build does not speak for official questions.
+        // An API this build does not speak for official questions; no ask feature at all.
+        let lifetime = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"lifetime","week":{"left":1,"today":0,"resetsAt":"2027-01-02T00:00:00Z"},"bonus":{"weeks":0},"pack":{"weeks":0.53},"state":"ok","proMultiple":10,"features":{"ask":{"protocol":"realtime","arm":"default","searches":2}},"tasks":10,"byok":true,"testPacks":null,"redeemed":[]}"#.utf8))
         XCTAssertNil(lifetime.officialAPI)
-        let free = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"free","trial":{"used":2,"limit":5},"allowance":null,"packs":{"left":0},"testPacks":null,"state":"ok","level":0.6,"redeemed":[],"official":null}"#.utf8))
-        XCTAssertTrue(free.onTrial)
-        XCTAssertEqual(free.trialLeft, 3)
-        XCTAssertNil(free.testPacks)
+        let free = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"free","week":{"left":0,"today":0.4,"resetsAt":"2027-01-02T00:00:00Z"},"bonus":{"weeks":5.333},"pack":{"weeks":5.333},"state":"ok","proMultiple":10,"features":{},"tasks":1,"byok":false,"testPacks":{"left":2},"redeemed":[]}"#.utf8))
         XCTAssertNil(free.officialAPI)
-        let testing = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"free","trial":{"used":5,"limit":5},"allowance":null,"packs":{"left":20},"testPacks":{"left":2},"state":"ok","level":1}"#.utf8))
-        XCTAssertEqual(testing.testPacks?.left, 2)
-        XCTAssertFalse(testing.onTrial)
-        XCTAssertEqual(testing.trialLeft, 0)
+        XCTAssertEqual(free.testPacks?.left, 2)
+        // The week is used up and the packs go on: the gauge shows them.
+        XCTAssertTrue(free.onBonus)
+        XCTAssertEqual(free.gauge, 1)
+
+        // Kept between launches with the client's own encoder.
+        let kept = try AskClient.decoder.decode(AskAccount.self, from: AskClient.encoder.encode(pro))
+        XCTAssertEqual(kept.week.resetsAt.timeIntervalSince1970, pro.week.resetsAt.timeIntervalSince1970, accuracy: 1)
+    }
+
+    func testAQuotaRefusalSaysWhenTheWeekComesBack() throws {
+        let failure = try AskClient.decoder.decode(AskFailure.self, from: Data(#"{"code":"quota","message":"no points left this week","resetsAt":"2026-12-08T03:12:00Z"}"#.utf8))
+        XCTAssertEqual(failure.code, "quota")
+        XCTAssertNotNil(failure.resetsAt)
+        XCTAssertNil(try AskClient.decoder.decode(AskFailure.self, from: Data(#"{"code":"busy"}"#.utf8)).resetsAt)
+    }
+
+    func testSharesOfTheWeekReadAsWholePercents() {
+        XCTAssertEqual(AskQuota.share(0.624), Format.percent(0.62))
+        XCTAssertEqual(AskQuota.share(0), Format.percent(0))
+        XCTAssertNotEqual(AskQuota.share(0.003), Format.percent(0))
+        XCTAssertEqual(AskQuota.weeks(0.53), "+" + Format.percent(0.53))
     }
 
     func testAProvidersRefusalSaysWhatToFix() {

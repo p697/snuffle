@@ -31,7 +31,7 @@ INSERT INTO valves (key, value) VALUES
   ('byok_daily_searches', 30),     -- web searches per account and UTC day for questions asked with the person's own key
   ('feedback_daily', 20),          -- feedback transcripts per account and UTC day
   ('test_packs_per_month', 3),     -- free test packs per account and UTC month; 0 before the App Store release
-  ('min_build', 362);              -- older app builds are told to update (426): they speak the counted protocol
+  ('min_build', 364);              -- older app builds are told to update (426): they speak the counted protocol
 
 -- What the owner changed in the admin Worker: valves, models, rules and accounts.
 CREATE TABLE admin_changes (

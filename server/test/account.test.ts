@@ -30,6 +30,7 @@ describe("account", () => {
     expect(accountOf(free, wallet({ used: 37.5, today: 15 }), config)).toMatchObject({
       week: { left: 0.75, today: 0.1, resetsAt: "2026-12-07T01:30:00Z" },
       bonus: { weeks: 0 },
+      pack: { weeks: 5.333 },
       state: "ok",
       testPacks: null,
     });

@@ -51,8 +51,8 @@ struct AskHomeView: View {
         .background(Palette.paper)
         .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
-                if ask.isOut, ask.consented { AskOutCard(account: ask.account) }
-                AskInput(text: $text, placeholder: String(localized: "问问你的数据…"), running: false, disabled: ask.isOut && ask.consented, focused: $focused) {
+                if ask.consented { AskQuotaNotice() }
+                AskInput(text: $text, placeholder: ask.isOut && ask.consented ? String(localized: "额度恢复后再问") : String(localized: "问问你的数据…"), running: false, disabled: ask.isOut && ask.consented, focused: $focused) {
                     ask.ask(text, about: scope, from: .typed)
                     text = ""
                     focused = false
@@ -372,134 +372,6 @@ struct AskConsentCard: View {
             .foregroundStyle(Palette.ink)
             .frame(minHeight: 44)
             .padding(.horizontal, 6)
-    }
-}
-
-/// What is left: dots while trying (one per question), otherwise a short bar.
-/// What questions count against, at the top of 问问: the questions left (opening them), or the person's own model,
-/// which counts nothing.
-struct AskQuotaButton: View {
-    @Environment(AskStore.self) private var ask
-    @Binding var quota: Bool
-
-    var body: some View {
-        if let own = ask.ownModel {
-            Label(own.model.provider.name, systemImage: "key.fill")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
-                .background(Palette.card, in: Capsule())
-                .overlay(Capsule().strokeBorder(Palette.line))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("用自己的模型：\(own.model.provider.name)"))
-        } else if ask.consented, let account = ask.account {
-            Button { quota = true } label: { AskQuotaBadge(account: account) }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("askQuota")
-        }
-    }
-}
-
-struct AskQuotaBadge: View {
-    var account: AskAccount
-
-    var body: some View {
-        Group {
-            if account.onTrial {
-                HStack(spacing: 4) {
-                    ForEach(0..<account.trial.limit, id: \.self) { index in
-                        Circle()
-                            .fill(index < account.trialLeft ? Palette.ink : Palette.faint.opacity(0.5))
-                            .frame(width: 7, height: 7)
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("还能试问 \(account.trialLeft) 次"))
-            } else {
-                AskLevelBar(account: account)
-                    .frame(width: 48)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text("问问次数还剩 \(Format.percent(account.level))"))
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 32)
-        .background(Palette.card, in: Capsule())
-        .overlay(Capsule().strokeBorder(Palette.line))
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-    }
-}
-
-struct AskLevelBar: View {
-    var account: AskAccount
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.line)
-                Capsule().fill(color).frame(width: max(account.level > 0 ? 6 : 0, geometry.size.width * account.level))
-            }
-        }
-        .frame(height: 6)
-    }
-
-    private var color: Color {
-        switch account.state {
-        case .ok: Palette.ink
-        case .low: Palette.warn
-        case .out: Palette.bad
-        }
-    }
-}
-
-/// Nothing left to ask with: what brings questions back.
-struct AskOutCard: View {
-    var account: AskAccount?
-    @Environment(RootSheets.self) private var sheets
-    @State private var quota = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 14, weight: .heavy)).foregroundStyle(Palette.ink)
-                if let note { Text(note).font(.system(size: 12)).foregroundStyle(Palette.ink2) }
-            }
-            Spacer(minLength: 8)
-            Button(account?.plan == .free ? String(localized: "看看 Pro") : String(localized: "加油包")) {
-                if account?.plan == .free { sheets.openPaywall(.ask) } else { quota = true }
-            }
-            .font(.system(size: 14, weight: .heavy))
-            .foregroundStyle(Palette.paper)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 36)
-            .background(Palette.ink, in: Capsule())
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("askOutAction")
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line))
-        .sheet(isPresented: $quota) { AskQuotaSheet() }
-    }
-
-    private var title: String {
-        switch account?.plan {
-        case .subscription: String(localized: "这个月的问问用完了")
-        case .lifetime: String(localized: "问问次数用完了")
-        default: String(localized: "试问用完了")
-        }
-    }
-
-    private var note: String? {
-        if account?.plan == .subscription, let date = account?.allowance?.resetsAt {
-            return String(localized: "\(date.formatted(.dateTime.month().day())) 恢复", comment: "When a subscriber's monthly questions come back.")
-        }
-        if account?.plan == .free { return String(localized: "Pro 每月 \(AskStore.monthlyQuestions) 次") }
-        return nil
     }
 }
 

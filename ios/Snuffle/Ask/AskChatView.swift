@@ -85,8 +85,8 @@ struct AskChatView: View {
 
     private var bottom: some View {
         VStack(spacing: 8) {
-            if ask.isOut, running == nil { AskOutCard(account: ask.account) }
-            AskInput(text: $text, placeholder: String(localized: "接着问…"), running: running != nil, disabled: ask.isOut, focused: $focused) {
+            if running == nil { AskQuotaNotice() }
+            AskInput(text: $text, placeholder: ask.isOut ? String(localized: "额度恢复后再问") : String(localized: "接着问…"), running: running != nil, disabled: ask.isOut, focused: $focused) {
                 ask.stop(running?.id ?? UUID())
             } send: {
                 ask.ask(text, about: conversation?.projectId, in: conversationId, from: .followUp)
@@ -144,7 +144,7 @@ private struct AskTurnView: View {
         }
     }
 
-    /// "查了 3 处 · 18 秒", opening the steps; and reporting the answer.
+    /// "查了 3 处 · 18 秒", opening the steps; 👍👎 on an official answer; and reporting it.
     private var footer: some View {
         HStack {
             Button {
@@ -162,6 +162,10 @@ private struct AskTurnView: View {
             .buttonStyle(.plain)
             .disabled(turn.steps.isEmpty)
             Spacer(minLength: 8)
+            if turn.ownKey != true {
+                rate(1, systemImage: "hand.thumbsup", label: String(localized: "有用"))
+                rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))
+            }
             Button { reporting = true } label: {
                 Image(systemName: turn.reported == true ? "flag.fill" : "flag")
                     .font(.system(size: 13, weight: .semibold))
@@ -174,6 +178,21 @@ private struct AskTurnView: View {
             .accessibilityIdentifier("askReport")
         }
         .sheet(isPresented: $reporting) { AskReportSheet(turnId: turn.id) }
+    }
+
+    private func rate(_ rating: Int, systemImage: String, label: String) -> some View {
+        let chosen = turn.rating == rating
+        return Button { ask.rate(turn.id, rating) } label: {
+            Image(systemName: chosen ? systemImage + ".fill" : systemImage)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(chosen ? Palette.ink : Palette.ink2)
+                .symbolEffect(.bounce, value: chosen)
+                .frame(width: 40, height: 32)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityIdentifier(rating > 0 ? "askRateUp" : "askRateDown")
     }
 
     private var summary: String {
@@ -424,7 +443,7 @@ private struct AskCardTile: View {
     }
 }
 
-/// A question that stopped or failed, what to do about it, and that it was not counted.
+/// A question that stopped or failed, what to do about it, and whether it was charged.
 private struct AskFailureView: View {
     var turn: AskTurn
     var projectId: UUID?
@@ -440,12 +459,8 @@ private struct AskFailureView: View {
                     .foregroundStyle(turn.status == .stopped ? Palette.ink2 : Palette.warn)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
-                    if turn.ownKey == true {
-                        if let message = turn.failure?.message {
-                            Text(verbatim: message).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(3)
-                        }
-                    } else {
-                        Text("没扣次数").font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                    if let note {
+                        Text(verbatim: note).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(3)
                     }
                 }
             }
@@ -457,6 +472,10 @@ private struct AskFailureView: View {
                         }
                     }
                     .buttonStyle(FailureButtonStyle(filled: true))
+                }
+                if code == "plan" {
+                    Button(String(localized: "看看 Pro")) { sheets.openPaywall(.ask) }
+                        .buttonStyle(FailureButtonStyle(filled: true))
                 }
                 if canRetry {
                     Button(turn.status == .stopped ? String(localized: "重新问") : String(localized: "再试一次")) { ask.retry(turn.id) }
@@ -472,7 +491,17 @@ private struct AskFailureView: View {
 
     private var code: String { turn.failure?.code ?? "" }
 
-    private var canRetry: Bool { !["upgrade", "quota", "trial_over", "attest"].contains(code) }
+    private var canRetry: Bool { !["upgrade", "quota", "plan", "blocked", "attest"].contains(code) }
+
+    /// Under the title: an own provider's own words; when the week comes back; or that nothing was charged. A run that
+    /// failed on our side gets its points back, one refused never took any (`PROTOCOL.md`, "Quota"); one cut off
+    /// keeps what it used.
+    private var note: String? {
+        if turn.ownKey == true { return turn.failure?.message }
+        if code == "quota" { return turn.failure?.resetsAt.map(AskQuota.reset) }
+        guard turn.status == .failed, !["offline", "interrupted", "state"].contains(code) else { return nil }
+        return String(localized: "没扣额度")
+    }
 
     /// A source the answer needed asked to be signed in to again.
     private var signIn: (platform: Platform, projectId: UUID)? {
@@ -487,10 +516,12 @@ private struct AskFailureView: View {
         case "offline": return String(localized: "连不上 snuffle.ai，检查网络后再试")
         case "interrupted": return String(localized: "App 去了后台，回来后会接着问")
         case "busy": return String(localized: "今天问得太多了，明天再来")
-        case "unavailable": return String(localized: "问问暂时不可用，稍后再试")
+        case "unavailable", "paused": return String(localized: "问问暂时不可用，稍后再试")
         case "region": return String(localized: "问问暂不支持你所在的地区")
         case "upgrade": return String(localized: "更新 Snuffle 后才能接着问")
-        case "quota", "trial_over": return String(localized: "问问次数用完了")
+        case "quota": return String(localized: "本周额度用完了")
+        case "plan": return String(localized: "开通 Pro 后才能用")
+        case "blocked": return String(localized: "这个账户暂时不能用问问")
         case "attest": return String(localized: "这台设备没通过校验")
         case "invalid": return String(localized: "这个问题发不出去，换个说法试试")
         case "key": return String(localized: "模型服务商不认这个 Key")

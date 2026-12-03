@@ -107,6 +107,7 @@ spending ceiling past which its new runs are refused (503 `paused`).
   "plan": "pro",
   "week": { "left": 0.62, "today": 0.08, "resetsAt": "2026-12-08T03:12:00Z" },
   "bonus": { "weeks": 0.53 },
+  "pack": { "weeks": 0.53 },
   "state": "ok",
   "proMultiple": 10,
   "features": {
@@ -123,6 +124,7 @@ spending ceiling past which its new runs are refused (503 `paused`).
 - `week.left`: the share of the week's points left, 0–1. `week.today`: points used since `dayStart`, as a share of
   the week (bonus points included, so it can pass 1). `week.resetsAt`: when the next week starts.
 - `bonus.weeks`: points from packs and grants not yet used, in weeks of the current plan (0.53: about half a week).
+  `pack.weeks`: what one pack adds, in the same weeks.
 - `state`: `out` when the week is used up and there is no bonus, `low` when `week.left + bonus.weeks` is under 0.2,
   else `ok`.
 - `proMultiple`: what the paywall may promise: a paid week is at least this many free weeks.

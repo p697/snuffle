@@ -70,8 +70,8 @@ for lang in "${langs[@]}"; do
   launch -tab reviews
   sleep 4; shot "$out/store.png"
   # 问问 asks the first question worth asking about a rise; the model takes three calls or so to answer. The local
-  # D1 forgets the questions first, so the install's five free ones never run out.
-  (cd ../../server && npx wrangler d1 execute snuffle --local --command "DELETE FROM model_calls; DELETE FROM searches; DELETE FROM questions;" >/dev/null 2>&1)
+  # D1 forgets the week first, so the gauge stays full and the free week never runs out.
+  (cd ../../server && npx wrangler d1 execute snuffle --local --command "DELETE FROM calls; DELETE FROM adjust; DELETE FROM runs; DELETE FROM periods;" >/dev/null 2>&1)
   launch -tab ask -askConsented -askServer "$ASK_SERVER" -askSuggestion rise
   sleep 50; shot "$out/ask.png"
 

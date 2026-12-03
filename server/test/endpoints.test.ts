@@ -83,6 +83,7 @@ describe("account", () => {
       plan: "lifetime",
       week: { left: 1, today: 0, resetsAt: "2026-11-27T12:00:00Z" },
       bonus: { weeks: 0.533 },
+      pack: { weeks: 0.533 },
       state: "ok",
       proMultiple: 10,
       features: {
