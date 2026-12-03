@@ -305,6 +305,21 @@ enum Analytics {
         if let error { properties["error_kind"] = FailureKind(error).rawValue }
         capture("review_reply_resolved", properties)
     }
+
+    /// What opening an order came to: who paid it found, or why not.
+    enum PayerOutcome: String {
+        case found
+        case notAllowed = "not_allowed"
+        case tooMany = "too_many"
+        case notFound = "not_found"
+        case failed
+        /// An order whose source cannot tell (PostHog), or a row of orders that could not be told apart.
+        case none
+    }
+
+    static func orderOpened(_ platform: Platform, payer: PayerOutcome) {
+        capture("order_opened", ["platform": platform.analyticsName, "payer": payer.rawValue])
+    }
 }
 
 extension Platform {
