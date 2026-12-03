@@ -52,6 +52,13 @@ struct AskView: View {
         .onChange(of: ask.quote) { _, quote in
             if quote != nil { focused = true }
         }
+        // Opened by a shortcut to type: the keyboard comes up once the tab has settled.
+        .task(id: ask.wantsTyping) {
+            guard ask.wantsTyping else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            focused = true
+            ask.wantsTyping = false
+        }
         // Nothing goes to snuffle.ai before the person agreed to ask.
         .task(id: shown && ask.consented) {
             if shown, ask.consented { await ask.refreshAccount() }

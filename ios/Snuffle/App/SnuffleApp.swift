@@ -1,3 +1,4 @@
+import AppIntents
 import SnuffleKit
 import SwiftUI
 import UserNotifications
@@ -23,6 +24,8 @@ struct SnuffleApp: App {
         let tasks = TaskStore(model: model, ask: ask)
         ask.tasks = tasks
         _ask = State(initialValue: ask)
+        // `AskIntent` hands its question to the same store.
+        AppDependencyManager.shared.add(dependency: ask)
         _tasks = State(initialValue: tasks)
         let notifications = TaskNotificationDelegate()
         notifications.tasks = tasks

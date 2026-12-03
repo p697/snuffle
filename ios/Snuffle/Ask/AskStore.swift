@@ -121,6 +121,8 @@ final class AskStore {
     var quote: AskQuote?
     /// Bumped to bring 问问 to the front.
     private(set) var showToken = 0
+    /// The input takes the cursor once 问问 is on screen: a shortcut opened it to type.
+    var wantsTyping = false
     /// A question asked before the person agreed to send questions out: asked once they do.
     private(set) var waiting: Waiting?
     /// Whether 问问 is the tab in front and the app is active, so an answer that lands is seen.
@@ -295,6 +297,17 @@ final class AskStore {
         self.scope = scope
         openId = nil
         showToken += 1
+    }
+
+    /// From a shortcut (`AskIntent`): asks `question` about every project, or opens 问问's home with the keyboard up.
+    func ask(fromShortcut question: String?) {
+        let text = question?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if text.isEmpty {
+            openHome(scope: nil)
+            wantsTyping = true
+        } else {
+            ask(text, about: nil, from: .shortcut)
+        }
     }
 
     func stop(_ turnId: UUID) {
