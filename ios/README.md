@@ -209,6 +209,7 @@ App Store Connect with the same ids as `Products.storekit`. Build from the lates
 
 ```
 scripts/ios-build.sh device       # Release build on the iPhone connected by cable
+SNUFFLE_DEVICE=<udid or name> scripts/ios-build.sh device   # on that iPhone, over the local network too
 scripts/ios-build.sh testflight   # archive and upload
 ```
 
