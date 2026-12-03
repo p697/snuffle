@@ -35,6 +35,9 @@ export interface Account {
   /** The features the plan has, and how each talks to the model (null: it runs without one). */
   features: Record<string, { protocol: Protocol | null; arm: string; searches: number }>;
   tasks: number;
+  /** The scheduled tasks the free plan and Pro keep, for the paywall. */
+  freeTasks: number;
+  proTasks: number;
   byok: boolean;
   /** Free test packs the account can still take this month; null while they are off. */
   testPacks: { left: number } | null;
@@ -169,6 +172,8 @@ export function accountOf(asker: Asker, wallet: Wallet, config: Config, redeemed
     proMultiple: config.promised_multiple,
     features,
     tasks: plan.tasks,
+    freeTasks: policy.plans.free.tasks,
+    proTasks: policy.plans.pro.tasks,
     byok: plan.byok,
     testPacks: config.test_packs_per_month > 0 ? { left: Math.max(0, config.test_packs_per_month - state.testPacks) } : null,
     redeemed,

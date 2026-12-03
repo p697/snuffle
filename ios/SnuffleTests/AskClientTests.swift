@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class AskClientTests: XCTestCase {
     func testTheAccountReadsTheWeekTheFeaturesAndBothDateForms() throws {
-        let pro = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"pro","week":{"left":0.62,"today":0.08,"resetsAt":"2026-12-08T03:12:00.123Z"},"bonus":{"weeks":0.53},"pack":{"weeks":0.53},"state":"ok","proMultiple":10,"features":{"ask":{"protocol":"messages","arm":"default","searches":2},"brief":{"protocol":null,"arm":"rules","searches":0}},"tasks":10,"byok":true,"testPacks":null,"redeemed":["2000000123456789"]}"#.utf8))
+        let pro = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"pro","week":{"left":0.62,"today":0.08,"resetsAt":"2026-12-08T03:12:00.123Z"},"bonus":{"weeks":0.53},"pack":{"weeks":0.53},"state":"ok","proMultiple":10,"features":{"ask":{"protocol":"messages","arm":"default","searches":2},"brief":{"protocol":null,"arm":"rules","searches":0}},"tasks":10,"freeTasks":2,"proTasks":12,"byok":true,"testPacks":null,"redeemed":["2000000123456789"]}"#.utf8))
         XCTAssertEqual(pro.plan, .pro)
         XCTAssertEqual(pro.week.left, 0.62)
         XCTAssertEqual(pro.week.resetsAt.timeIntervalSince1970, 1_796_699_520.123, accuracy: 0.001)
@@ -14,10 +14,13 @@ final class AskClientTests: XCTestCase {
         XCTAssertNil(pro.features["brief"]?.protocol)
         XCTAssertEqual(pro.redeemed, ["2000000123456789"])
         XCTAssertFalse(pro.isFree)
+        XCTAssertEqual(pro.freeTasks, 2)
+        XCTAssertEqual(pro.proTasks, 12)
 
         // An API this build does not speak for official questions; no ask feature at all.
         let lifetime = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"lifetime","week":{"left":1,"today":0,"resetsAt":"2027-01-02T00:00:00Z"},"bonus":{"weeks":0},"pack":{"weeks":0.53},"state":"ok","proMultiple":10,"features":{"ask":{"protocol":"realtime","arm":"default","searches":2}},"tasks":10,"byok":true,"testPacks":null,"redeemed":[]}"#.utf8))
         XCTAssertNil(lifetime.officialAPI)
+        XCTAssertNil(lifetime.proTasks, "a server from before the paywall's tasks")
         let free = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"free","week":{"left":0,"today":0.4,"resetsAt":"2027-01-02T00:00:00Z"},"bonus":{"weeks":5.333},"pack":{"weeks":5.333},"state":"ok","proMultiple":10,"features":{},"tasks":1,"byok":false,"testPacks":{"left":2},"redeemed":[]}"#.utf8))
         XCTAssertNil(free.officialAPI)
         XCTAssertEqual(free.testPacks?.left, 2)

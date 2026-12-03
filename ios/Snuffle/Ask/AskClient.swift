@@ -36,6 +36,9 @@ nonisolated struct AskAccount: Codable, Hashable, Sendable {
     var proMultiple: Double
     var features: [String: Feature]
     var tasks: Int
+    /// What the free plan and Pro keep, for the paywall; nil from a server before them.
+    var freeTasks: Int?
+    var proTasks: Int?
     var byok: Bool
     /// Free test packs left this month while packs are not on sale; nil while they are off.
     var testPacks: Packs?

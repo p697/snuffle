@@ -42,7 +42,7 @@ struct TasksView: View {
                 TaskEditView(id: id).toolbar(.hidden, for: .navigationBar)
             }
         }
-        .sheet(isPresented: $paywall) { PaywallView(reason: .ask) }
+        .sheet(isPresented: $paywall) { PaywallView(reason: .tasks) }
         // Again when back from Settings.
         .task(id: scenePhase) { muted = await TaskNotifications.denied() }
     }
@@ -549,7 +549,7 @@ struct ProOfferRow: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("看看 Pro") { sheets.openPaywall(.ask) }
+            Button("看看 Pro") { sheets.openPaywall(.tasks) }
                 .font(.system(size: 13, weight: .semibold))
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.ink)

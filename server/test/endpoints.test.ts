@@ -94,6 +94,8 @@ describe("account", () => {
         task_ask: { protocol: "responses", arm: "default", searches: 2 },
       },
       tasks: 10,
+      freeTasks: 1,
+      proTasks: 10,
       byok: true,
       testPacks: { left: 3 },
       redeemed: ["4000000001"],
@@ -102,10 +104,10 @@ describe("account", () => {
     expect(purchase).toEqual({ account_id: "705000000000003", product_id: "ai.snuffle.pro.lifetime" });
   });
 
-  it("gives the free plan its features only, and the paywall's multiple", async () => {
+  it("gives the free plan its features only, and what the paywall promises", async () => {
     await setValve("promised_multiple", 12);
     const account = await (await post(harness(), "/api/v1/ask/account", signed)).json<any>();
-    expect(account).toMatchObject({ plan: "free", proMultiple: 12, tasks: 1, byok: false, state: "ok" });
+    expect(account).toMatchObject({ plan: "free", proMultiple: 12, tasks: 1, freeTasks: 1, proTasks: 10, byok: false, state: "ok" });
     expect(Object.keys(account.features).sort()).toEqual(["ask", "brief"]);
   });
 
