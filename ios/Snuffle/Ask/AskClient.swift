@@ -192,9 +192,15 @@ final class AskClient {
         return data
     }
 
-    /// Posts `body` and returns the response once it succeeds. App Attest is set up on first use and again when the
-    /// server asks for it; other refusals throw their `AskFailure`.
-    private func open(_ path: String, _ body: some Encodable, attested: Bool = false) async throws -> URLSession.AsyncBytes {
+    /// How far a request has come after the server refused its assertion.
+    private enum AttestRetry { case none, freshAssertion, newKey }
+
+    /// Posts `body` and returns the response once it succeeds. App Attest is set up on first use; other refusals throw
+    /// their `AskFailure`. When the server refuses the assertion, the request is sent once more with a fresh one: two
+    /// requests at once (a stop and the next model call) can arrive in the other order than their counters were made
+    /// in, and the server takes the older counter for a replay. Only when that fails too is a new key attested, since
+    /// Apple limits how often a device may attest.
+    private func open(_ path: String, _ body: some Encodable, retry: AttestRetry = .none) async throws -> URLSession.AsyncBytes {
         let data = try Self.encoder.encode(body)
         var request = URLRequest(url: base.appending(path: path))
         request.httpMethod = "POST"
@@ -217,8 +223,15 @@ final class AskClient {
         var refusal = Data()
         for try await byte in bytes { refusal.append(byte) }
         let failure = (try? Self.decoder.decode(AskFailure.self, from: refusal)) ?? AskFailure(code: "unavailable")
-        if failure.code == "attest", !attested, await identity.attest(client: self) {
-            return try await open(path, body, attested: true)
+        if failure.code == "attest" {
+            switch retry {
+            case .none:
+                return try await open(path, body, retry: .freshAssertion)
+            case .freshAssertion:
+                if await identity.attest(client: self) { return try await open(path, body, retry: .newKey) }
+            case .newKey:
+                break
+            }
         }
         throw failure
     }

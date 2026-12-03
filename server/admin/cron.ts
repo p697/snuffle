@@ -80,14 +80,16 @@ export async function alert(env: AdminEnv, origin: string, now: Date) {
     }));
   }
 
-  // The official model failing.
+  // The official model failing. A provider refusing the asker's region (`openai_region`) is not a failure to fix.
   const calls = await db.prepare(
-    "SELECT count(*) AS calls, coalesce(sum(outcome = 'failed'), 0) AS failed FROM model_calls WHERE started_at >= ?1",
+    `SELECT count(*) AS calls, coalesce(sum(outcome = 'failed'), 0) AS failed FROM model_calls
+      WHERE started_at >= ?1 AND coalesce(error, '') NOT LIKE '%_region'`,
   ).bind(since).first<{ calls: number; failed: number }>();
   if (calls && calls.failed >= 3 && calls.failed >= calls.calls * 0.3) {
     await once(env, `model:${hour}`, now, async () => {
       const { results } = await db.prepare(
-        `SELECT error AS code, count(*) AS n FROM model_calls WHERE started_at >= ?1 AND outcome = 'failed'
+        `SELECT error AS code, count(*) AS n FROM model_calls
+          WHERE started_at >= ?1 AND outcome = 'failed' AND coalesce(error, '') NOT LIKE '%_region'
           GROUP BY error ORDER BY n DESC LIMIT 5`,
       ).bind(since).all<{ code: string | null; n: number }>();
       return {

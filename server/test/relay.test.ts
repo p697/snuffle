@@ -165,6 +165,18 @@ describe("Responses", () => {
     expect((await question(questionId)).status).toBe("failed");
   });
 
+  it("tells the app when the provider does not serve the asker's region, without charging", async () => {
+    const body = { error: { code: "unsupported_country_region_territory", type: "request_forbidden", message: "Country, region, or territory not supported" } };
+    const h = harness(() => Response.json(body, { status: 403 }));
+    const questionId = nextId();
+    const response = await ask(h, questionId, responsesRequest());
+    expect(response.status).toBe(451);
+    expect(await response.json()).toMatchObject({ code: "region" });
+    expect(h.sent).toHaveLength(1);
+    expect(await question(questionId)).toMatchObject({ status: "failed" });
+    expect(await calls(questionId)).toMatchObject([{ outcome: "failed", error: "openai_region" }]);
+  });
+
   it("ends a broken stream with snuffle.error, books an estimate and gives the unit back", async () => {
     const events = answerEvents('{"answer":"half"}').slice(0, 4);
     const h = harness(() => sse(events));
