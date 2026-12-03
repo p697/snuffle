@@ -95,12 +95,17 @@ struct ScheduledTaskTests {
 
     @Test func refusesWhatThePlanOrTheArgumentsDoNotAllow() throws {
         var free = Self.book(limit: 1, kinds: [.brief, .reminder])
-        #expect(try Self.run(&free, TaskTools.create, #"{"kind":"ask","repeat":"daily","time":"09:00","text":"Who paid most?"}"#).json["error"] as? String == "plan")
+        let asking = free.run(Self.call(TaskTools.create, #"{"kind":"ask","repeat":"daily","time":"09:00","text":"Who paid most?"}"#), projects: [Self.ferry], scope: nil, fromTask: false, now: Self.now, calendar: Self.calendar)
+        #expect(asking.refusal == .plan)
+        let plan = try AskToolsTests.object(asking.result.output)
+        #expect(plan["error"] as? String == "plan")
+        #expect((plan["detail"] as? String)?.contains("brief, reminder") == true, "says what the plan can do instead")
         #expect(try Self.run(&free, TaskTools.create, #"{"kind":"reminder","repeat":"daily","time":"09:00"}"#).json["error"] as? String == "invalid", "a reminder needs its text")
         #expect(try Self.run(&free, TaskTools.create, #"{"kind":"brief","repeat":"daily","time":"25:00"}"#).json["error"] as? String == "invalid")
         _ = try Self.run(&free, TaskTools.create, #"{"kind":"brief","repeat":"daily","time":"08:00"}"#)
         let full = try Self.run(&free, TaskTools.create, #"{"kind":"reminder","repeat":"once","date":"2026-12-04","time":"10:00","text":"Check the review"}"#)
         #expect(full.json["error"] as? String == "limit")
+        #expect(free.run(Self.call(TaskTools.create, #"{"kind":"brief","repeat":"daily","time":"09:00"}"#), projects: [Self.ferry], scope: nil, fromTask: false, now: Self.now, calendar: Self.calendar).refusal == .limit)
         #expect(full.json["leastUsed"] != nil, "offers one to replace")
         #expect(free.tasks.count == 1)
     }

@@ -46,6 +46,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var rating: Int?
     /// Scheduled tasks this question created, shown under the answer with an undo.
     var tasks: [UUID]?
+    /// A task the person asked for that the plan refused, shown under the answer with the way to Pro.
+    var needsPro: TaskBook.Refusal?
     /// Notes 问问 kept or dropped while answering, shown under the answer with an undo.
     var memory: [MemoryChange]?
     /// Asked by a scheduled task, not the person: it may not make tasks, and is charged as a task's question.
@@ -601,6 +603,10 @@ final class AskStore {
         let outcome = tasks.run(call, projects: projects, scope: scope, fromTask: fromTask)
         if call.name == TaskTools.create, let id = outcome.changed {
             update(turnId) { $0.tasks = ($0.tasks ?? []) + [id] }
+        }
+        // Pro allows asking on a schedule and more tasks; on Pro, a full list is only a full list.
+        if let refusal = outcome.refusal, refusal == .plan || !model.pro.isPro {
+            update(turnId) { $0.needsPro = refusal }
         }
         return outcome.result
     }

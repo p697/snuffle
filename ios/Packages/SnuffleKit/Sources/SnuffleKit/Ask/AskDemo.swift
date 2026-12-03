@@ -25,6 +25,8 @@ struct AskDemo: Sendable {
                 return AskReviews.run(project: project, store: store, stars: stars, days: days, limit: limit, cache: held(project, cache: cache), now: now)
             case .revenue(let range):
                 return try revenue(range, project: project)
+            case .sales(let days, let split):
+                return AskSales.run(world.revenueDetail(for: project)?.days ?? [], project: project, range: days, split: split, zone: .current, now: now)
             case .events(let days):
                 return try events(days, project: project)
             case .daily(let measure, let range, let breakdown, let platform):

@@ -30,12 +30,15 @@ public struct AskVisual: Codable, Hashable, Sendable {
     public var money = false
     /// A trend's last day is today, not over.
     public var partialLast = false
+    /// The `RevenueDetail.Split` bars of revenue are parts of, which names their labels; nil for other bars.
+    public var split: String?
 
-    public init(kind: Kind, points: [Point], money: Bool = false, partialLast: Bool = false) {
+    public init(kind: Kind, points: [Point], money: Bool = false, partialLast: Bool = false, split: String? = nil) {
         self.kind = kind
         self.points = points
         self.money = money
         self.partialLast = partialLast
+        self.split = split
     }
 
     /// The most a chart shows: bars past the eighth are too thin to read, and a trend is never longer than a function
@@ -62,10 +65,10 @@ public struct AskVisual: Codable, Hashable, Sendable {
     }
 
     /// Bars worth drawing: at least two values, not all zero.
-    static func bars(_ points: [Point], money: Bool) -> AskVisual? {
+    static func bars(_ points: [Point], money: Bool, split: String? = nil) -> AskVisual? {
         let shown = rounded(points, money: money).filter { $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
         guard shown.count >= 2 else { return nil }
-        return AskVisual(kind: .bars, points: Array(shown), money: money)
+        return AskVisual(kind: .bars, points: Array(shown), money: money, split: split)
     }
 
     /// Cents and whole counts, as the model reads them: the same chart every time, whatever order the values were
