@@ -61,6 +61,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `ask_model_set` | The person picks the model 问问 asks (设置 › 问问的模型) | `provider` (official, openai, anthropic, gemini, deepseek, openrouter, custom). Never the key or the model id |
 | `ask_reported` | The person sends an answer as feedback | `note` (whether they wrote one). Never the note or the transcript |
 | `ask_rated` | 👍 or 👎 on an official answer, or taken back | `rating` (up, down, cleared). Never the question or the answer |
+| `ask_memory` | What 问问 keeps in mind changes | `action` (saved, forgotten: 问问 kept or dropped a note from what the person said; undone: taken back under that answer; added, deleted: in 问问记得的事; cleared: 全部忘掉), `notes` (how many it holds now). Never a note's text |
 | `ask_quota_reached` | 问问's week runs low (under a fifth left, packs included) or out, once per week and state | `state` (low, out), `plan` (free, trial, pro, lifetime). Never the shares |
 | `task_created` | A scheduled task is made | `kind` (brief: yesterday's numbers each morning, ask: a question asked again, reminder), `via` (chat: 问问 made it from what the person asked, template: a template on 问问 or in 定时). Never its text, times or projects |
 | `task_ran` | A scheduled task's brief or question runs (reminders are only a notification) | `kind`, `outcome` (on_time: within half an hour of its time, late: caught up when the app was next opened, manual: 现在试一次, failed). Never its text or what it found |
@@ -90,6 +91,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | Who paid | `order_opened` with `platform = revenuecat` by `payer`: how often the customer is found, and how many keys still lack the customer permission. |
 | Paywall conversion | Installs with `purchase_resolved` purchased / installs with `paywall_viewed`, by `reason` and `plan`. |
 | 问问 | Installs with `ask_consented` / installs with `tab_viewed` ask; `ask_started` per asking install per week, by `entry`; `ask_resolved` answered / all, and failures by `error_code`; median `duration_s`; `cards` = 0 shares (answers without checked numbers); `ask_rated` up / (up + down); `ask_quota_reached` by `state` and `plan` against asking installs, and `paywall_viewed` with `reason` ask after it. Cost, points and the share of weeks used are on the server (admin.snuffle.ai). |
+| 记忆 | Installs with `ask_memory` saved / asking installs: whether people tell 问问 lasting facts; `undone` against `saved` shows how often it kept something unwanted; the spread of `notes` shows how close people come to the 40-note limit. |
 | 定时 | Installs with `task_created` / installs with `ask_consented` or `tab_viewed` ask, by `kind` and `via`; `task_ran` per task-holding install per week by `outcome` (on_time against late shows how often the notification brings the person in); `task_deleted` within a week of `task_created`. |
 | Retention | D1 / D7 / D30 return with `app_opened` after the first `app_opened`; hide periods not yet complete. |
 

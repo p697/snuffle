@@ -15,6 +15,8 @@ nonisolated struct AskStep: Codable, Hashable, Identifiable {
     var failure: SourceFailure?
     /// What the result can be drawn as, should the answer point at it (`AskVisual`).
     var visual: AskVisual?
+    /// A task or memory tool: it changed what 问问 keeps on the phone rather than looked anything up.
+    var own: Bool?
     var searching = false
     var done = false
 }
@@ -44,6 +46,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var rating: Int?
     /// Scheduled tasks this question created, shown under the answer with an undo.
     var tasks: [UUID]?
+    /// Notes 问问 kept or dropped while answering, shown under the answer with an undo.
+    var memory: [MemoryChange]?
     /// Asked by a scheduled task, not the person: it may not make tasks, and is charged as a task's question.
     var fromTask: Bool?
     /// A brief written on the phone by rules, not by a model: there is nothing to rate or report.
@@ -139,6 +143,8 @@ final class AskStore {
 
     /// The own-key setup (Pro).
     let own = AskOwnModels()
+    /// What 问问 keeps in mind, sent with every question.
+    let memory: MemoryStore
     @ObservationIgnored private let client = AskClient()
     @ObservationIgnored private let store = FileStore<[AskConversation]>(directory: AskStore.directory, name: "conversations.json")
     @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
@@ -149,6 +155,7 @@ final class AskStore {
 
     init(model: AppModel) {
         self.model = model
+        memory = MemoryStore(model: model)
         consented = UserDefaults.standard.bool(forKey: Self.consentKey)
         account = UserDefaults.standard.data(forKey: Self.accountKey).flatMap { try? AskClient.decoder.decode(AskAccount.self, from: $0) }
         var loaded = store.load() ?? []
@@ -387,6 +394,7 @@ final class AskStore {
             model: own?.model.transcriptName ?? "official",
             question: turn.asked,
             context: AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) },
+            memory: memory.context(for: projects),
             history: history(before: turnId, in: conversation),
             locale: Bundle.main.preferredLocalizations.first,
             timeZone: TimeZone.current.identifier
@@ -467,8 +475,8 @@ final class AskStore {
                 }
             },
             run: { [weak self] call in
-                guard TaskTools.handles(call.name) else { return await provider.ask(call, projects: projects, cache: cache) }
-                return await self?.taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
+                guard TaskTools.handles(call.name) || MemoryTools.handles(call.name) else { return await provider.ask(call, projects: projects, cache: cache) }
+                return await self?.ownTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
                     ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
             },
             search: { query in
@@ -493,9 +501,10 @@ final class AskStore {
             update(turnId) { turn in
                 for index in turn.steps.indices { turn.steps[index].done = true }
                 for call in calls where !turn.steps.contains(where: { $0.id == call.id }) {
+                    let own = TaskTools.handles(call.name) || MemoryTools.handles(call.name)
                     turn.steps.append(call.name == AskPrompt.webSearch
                         ? AskStep(id: call.id, title: String(localized: "上网搜"), detail: call.arguments["query"]?.string, searching: true)
-                        : AskStep(id: call.id, title: call.title(in: projects), source: call.source(in: projects)))
+                        : AskStep(id: call.id, title: call.title(in: projects), source: call.source(in: projects), own: own ? true : nil))
                 }
             }
         case .result(let result):
@@ -572,6 +581,13 @@ final class AskStore {
         endBackground(turnId)
     }
 
+    /// A tool that changes 问问's own things (tasks, memory) rather than reading a source.
+    private func ownTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) -> AskToolResult {
+        MemoryTools.handles(call.name)
+            ? memoryTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
+            : taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
+    }
+
     // MARK: Scheduled tasks
 
     /// A task tool the model called, run against the person's tasks; a task it created shows under the answer.
@@ -582,6 +598,26 @@ final class AskStore {
             update(turnId) { $0.tasks = ($0.tasks ?? []) + [id] }
         }
         return outcome.result
+    }
+
+    // MARK: Memory
+
+    /// A memory tool the model called; the note it kept or dropped shows under the answer.
+    private func memoryTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) -> AskToolResult {
+        let outcome = memory.run(call, projects: projects, scope: scope, fromTask: fromTask)
+        if let note = outcome.saved ?? outcome.forgotten {
+            update(turnId) { $0.memory = ($0.memory ?? []) + [MemoryChange(note: note, saved: outcome.saved != nil)] }
+        }
+        return outcome.result
+    }
+
+    /// Takes back what 问问 did to a note while answering.
+    func undo(_ change: MemoryChange) {
+        if change.saved {
+            memory.delete(change.note.id, undo: true)
+        } else {
+            memory.restore(change.note)
+        }
     }
 
     /// A brief as a finished turn of its task's conversation. Returns where it went.

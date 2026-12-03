@@ -69,6 +69,9 @@ struct RootView: View {
             tasks.listShown = shown
             if !shown { tasks.editing = nil }
         })) { TasksView() }
+        .sheet(isPresented: Binding(get: { ask.memory.listShown }, set: { ask.memory.listShown = $0 })) {
+            MemoryView().presentationDetents([.medium, .large])
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task { await model.refreshOnOpenIfNeeded() }
@@ -77,8 +80,11 @@ struct RootView: View {
             // Back on screen, maybe on another network: reviews Google missed try again.
             translator.resume()
         }
-        // Demo mode keeps its own tasks.
-        .onChange(of: model.settings.demoMode) { tasks.followMode() }
+        // Demo mode keeps its own tasks and memory.
+        .onChange(of: model.settings.demoMode) {
+            tasks.followMode()
+            ask.memory.followMode()
+        }
         // Asked from another tab: 问问 comes to the front on the conversation.
         .onChange(of: ask.showToken) { tab = .ask }
         .onChange(of: tab == .ask && scenePhase == .active, initial: true) { _, visible in ask.isVisible = visible }

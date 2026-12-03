@@ -154,6 +154,13 @@ public enum Format {
         return formatter.localizedString(for: min(date, now.addingTimeInterval(-1)), relativeTo: now)
     }
 
+    /// A day in words: "12月4日", "Dec 4"; with the year when it is not this year's.
+    public static func date(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        var style = Date.FormatStyle(locale: latin(), calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
+        if !calendar.isDate(date, equalTo: now, toGranularity: .year) { style = style.year() }
+        return date.formatted(style)
+    }
+
     /// "20:05" or "8:05 PM", as the person's clock shows it.
     public static func clock(_ date: Date) -> String {
         date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(latin()))

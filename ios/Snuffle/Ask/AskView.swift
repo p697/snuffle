@@ -236,8 +236,8 @@ struct AskView: View {
     }
 }
 
-/// 问问 with no conversation open: before the first question what leaves the phone, then the brief on offer and the
-/// questions worth asking from the last refresh, low on the screen where the thumb is.
+/// 问问 with no conversation open: before the first question what leaves the phone, then the brief on offer, what
+/// 问问 keeps in mind and the questions worth asking from the last refresh, low on the screen where the thumb is.
 private struct AskStart: View {
     var scope: UUID?
     var bottomInset: CGFloat
@@ -255,6 +255,7 @@ private struct AskStart: View {
                     AskConsentCard()
                 }
                 briefOffer
+                memoryRow
                 suggestions
             }
             .padding(.horizontal, 16)
@@ -312,6 +313,35 @@ private struct AskStart: View {
                 Button("不再显示", systemImage: "eye.slash") { briefOfferHidden = true }
             }
             .accessibilityIdentifier("askBriefOffer")
+        }
+    }
+
+    /// What 问问 keeps in mind, once it keeps something: the way to see and change it.
+    @ViewBuilder
+    private var memoryRow: some View {
+        let count = ask.memory.notes.count
+        if count > 0 {
+            Button { ask.memory.listShown = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "brain")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .frame(width: 28, height: 28)
+                        .background(Palette.pill, in: Circle())
+                    Text("问问记得的事")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(Format.number(count)).font(.system(size: 15)).foregroundStyle(Palette.ink2)
+                    Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 52)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("askMemory")
         }
     }
 

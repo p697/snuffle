@@ -383,6 +383,20 @@ enum Analytics {
         capture("task_deleted", ["kind": kind.rawValue])
     }
 
+    enum MemoryAction: String {
+        /// 问问 kept or dropped a note from what the person said.
+        case saved, forgotten
+        /// Taken back under the answer that changed it.
+        case undone
+        /// Typed into or deleted from the list, or all of it forgotten.
+        case added, deleted, cleared
+    }
+
+    /// What 问问 keeps in mind changed, and how many notes it holds now. Never a note's text.
+    static func askMemory(_ action: MemoryAction, notes: Int) {
+        capture("ask_memory", ["action": action.rawValue, "notes": notes])
+    }
+
     /// 问问's week ran low (under a fifth left) or out, once per week and state. Never the shares.
     static func askQuotaReached(_ state: AskAccount.State, plan: AskAccount.Plan) {
         capture("ask_quota_reached", ["state": state.rawValue, "plan": plan.rawValue])
