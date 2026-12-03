@@ -15,8 +15,8 @@ public struct ProjectSnapshot: Hashable, Sendable {
     public var dailyActive: [Int]
     /// Everyone counted in the total, by platform, largest first.
     public var platforms: [PlatformCount]
-    /// Each counted surface's active people, and each system's of a surface split by system, when the card may show a
-    /// row per surface (`Project.surfaceRows`). A surface nobody used has none.
+    /// Each shown surface's active people, and each system's of a surface split by system, when the card may show a
+    /// row per surface (`Project.surfaceRows`) or a number of one (`Metric.surface`). A surface nobody used has none.
     public var surfaces: [SurfaceNumbers]
     public var revenueSource: Platform?
     /// When the hourly metrics (`Metric.isHourly`) were last read without a failure, and which ones were read then,
@@ -198,7 +198,7 @@ extension ProjectSnapshot: Codable {
     }
 }
 
-/// One counted surface's active people (`ProjectSnapshot.surfaces`), or one system's of a surface split by system.
+/// One shown surface's active people (`ProjectSnapshot.surfaces`), or one system's of a surface split by system.
 public struct SurfaceNumbers: Codable, Hashable, Sendable {
     /// The surface's id (`ProjectSurface.id`).
     public var id: String
@@ -208,17 +208,20 @@ public struct SurfaceNumbers: Codable, Hashable, Sendable {
     public var daily: [Int]
     /// People active over the last 7 days counting today.
     public var week: Int
+    /// People active over the 7 days before those; nil in caches from before it was kept.
+    public var weekBefore: Int?
     /// People active over the last 30 days counting today, read hourly; nil when not read.
     public var month: Int?
     /// The days as the surface's dashboard chart has them (`ProjectSurface.chart`), oldest first and today last; nil
     /// for a surface counted by Snuffle alone.
     public var board: [Int]?
 
-    public init(id: String, system: String = "", daily: [Int], week: Int, month: Int? = nil, board: [Int]? = nil) {
+    public init(id: String, system: String = "", daily: [Int], week: Int, weekBefore: Int? = nil, month: Int? = nil, board: [Int]? = nil) {
         self.id = id
         self.system = system
         self.daily = daily
         self.week = week
+        self.weekBefore = weekBefore
         self.month = month
         self.board = board
     }

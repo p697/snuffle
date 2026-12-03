@@ -214,11 +214,12 @@ struct PostHogTests {
         #expect(small.counted.map(\.id) == ["web", "lib:posthog-ios"])
         #expect(small[id: "lib:posthog-ios"]?.title == SurfaceRule.libraryTitle("posthog-ios"))
 
-        // An app with a website nobody signs in to: the apps and the site's readers count, and the few events without
-        // a system add no surface of their own.
+        // An app with a website nobody signs in to: the apps count, the site's readers are watched alone, and the few
+        // events without a system add no surface of their own.
         let app = SurfaceDetection.detect(codex)
-        #expect(app.counted.map(\.id) == ["visitors", "android", "ios"])
-        #expect(app[id: "app"]?.counted == false)
+        #expect(app.counted.map(\.id) == ["android", "ios"])
+        #expect(app.shown.map(\.id) == ["android", "ios", "visitors"])
+        #expect(app[id: "app"]?.role == .hidden)
 
         // A website without sign-in keeps its readers; a lone server counts, one beside a website does not.
         #expect(SurfaceDetection.detect([SurfaceSighting(kind: .web, signedIn: false, people: 50)]).counted.map(\.id) == ["visitors"])
@@ -242,8 +243,10 @@ struct PostHogTests {
                 return row
             }
         }
-        // A dashboard of the app alone leaves the website out.
-        #expect(!SurfaceDetection.reaches(codex, counted: keeping(codex) { $0.kind == .app }))
+        // A dashboard of the apps counts the product: its website's readers are only watched alone. One of a single
+        // system leaves the other out.
+        #expect(SurfaceDetection.reaches(codex, counted: keeping(codex) { $0.kind == .app }))
+        #expect(!SurfaceDetection.reaches(codex, counted: keeping(codex) { $0.kind == .app && $0.system == "Android" }))
         #expect(SurfaceDetection.reaches(codex, counted: codex))
         // Leaving out what Snuffle leaves out anyway (test hosts, servers, other sites) still counts the product.
         #expect(SurfaceDetection.reaches(big, counted: keeping(big) { ![.test, .server].contains($0.kind) && $0.detail != "partner.example.net" }, appHosts: ["example.com"]))
@@ -352,7 +355,7 @@ struct PostHogTests {
         #expect(expression.contains("ifNull(toString(properties.$is_identified), '') != 'false'"), "a visit the SDK says nothing about is not a visitor's")
 
         #expect(PostHogQueries.scope(surfaces) == "\(expression) IN ('web', 'extension', 'lib:posthog-react-native', 'lib:posthog-ios', 'c:desktop')")
-        #expect(PostHogQueries.scope(surfaces.map { var all = $0; all.counted = true; return all }) == nil, "every event counts")
+        #expect(PostHogQueries.scope(surfaces.map { var all = $0; all.role = .user; return all }) == nil, "every event counts")
         // Without "其他来源", events no surface takes count nowhere.
         #expect(PostHogQueries.surface([ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"]))]).hasSuffix(", '-')"))
     }
@@ -381,30 +384,36 @@ struct PostHogTests {
         #expect(scope.split == ["app"], "only an app on every system splits")
         let days = try #require(PostHogQueries.peopleDaysBySurface(scope, clock: clock))
         #expect(days.hasPrefix("SELECT \(scope.surface!) AS s, if(s IN ('app'), multiIf("))
+        #expect(days.contains(", 'u', 'a') AS g, "), "users' surfaces add up apart from those watched alone")
         #expect(days.contains("uniqExactIf(person_id, timestamp >= fromUnixTimestamp(\(Int(clock.dayStarts(days: 14)[7].timeIntervalSince1970)))) AS week"))
-        #expect(days.hasSuffix("AND \(scope.filter!) GROUP BY ROLLUP(s, o)"))
-        #expect(PostHogQueries.monthBySurface(PeopleScope(apps), clock: clock)!.hasSuffix("GROUP BY ROLLUP(s)"))
+        #expect(days.hasSuffix("AND \(scope.shown!) GROUP BY ROLLUP(g, s, o)"))
+        #expect(scope.users == ["ios", "android", "app"])
+        #expect(scope.shown!.hasSuffix("IN ('ios', 'android', 'app', 'visitors')") && scope.filter!.hasSuffix("IN ('ios', 'android', 'app')"), "visitors are read for their row, not counted")
+        #expect(PostHogQueries.monthBySurface(PeopleScope(apps), clock: clock)!.hasSuffix("GROUP BY ROLLUP(g, s)"))
         #expect(PostHogQueries.peopleDaysBySurface(PeopleScope(isaac), clock: clock) == nil, "before surfaces are found")
 
-        func row(_ id: JSONValue, _ system: JSONValue, _ values: [Double]) -> [JSONValue] { [id, system] + values.map { .number($0) } }
+        func row(_ id: JSONValue, _ system: JSONValue, _ group: String, _ values: [Double]) -> [JSONValue] { [id, system, .string(group)] + values.map { .number($0) } }
         let fortnight = (0..<14).map(Double.init)
         let split = PostHogParsing.bySurface([
-            row(.string("ios"), .string(""), [70, 60] + fortnight),
-            row(.string("app"), .string("iOS"), [5, 4] + fortnight),
-            row(.string("app"), .string("-"), [1, 1] + fortnight),
-            row(.string("app"), .null, [9, 8] + fortnight),
-            row(.null, .null, [80, 70] + fortnight)
+            row(.string("ios"), .string(""), "u", [70, 60] + fortnight),
+            row(.string("app"), .string("iOS"), "u", [5, 4] + fortnight),
+            row(.string("app"), .string("-"), "u", [1, 1] + fortnight),
+            row(.string("app"), .null, "u", [9, 8] + fortnight),
+            row(.string("visitors"), .null, "a", [30, 20] + fortnight),
+            row(.null, .null, "u", [80, 70] + fortnight),
+            row(.null, .null, "a", [30, 20] + fortnight),
+            row(.null, .null, "", [100, 85] + fortnight)
         ])
-        #expect(split.total.first?.int == 80)
+        #expect(split.total.first?.int == 80, "the users' total, without the people watched alone")
         let numbers = PostHogParsing.surfaceDays(split.rows)
-        #expect(numbers.map { "\($0.id)/\($0.system)" } == ["ios/", "app/iOS", "app/"])
-        #expect(numbers[0].week == 70 && numbers[0].daily == (0..<14).map { $0 } && numbers[0].value(.activeToday) == 13)
+        #expect(numbers.map { "\($0.id)/\($0.system)" } == ["ios/", "app/iOS", "app/", "visitors/"])
+        #expect(numbers[0].week == 70 && numbers[0].weekBefore == 60 && numbers[0].daily == (0..<14).map { $0 } && numbers[0].value(.activeToday) == 13)
 
         let today = PostHogQueries.surfaceToday(apps, surfaces: LiveProviderTests.surfaces, clock: clock)
-        #expect(today.contains("uniqExactIf(person_id, s IN ('ios', 'android')) AS counted"))
-        #expect(!today.contains(" IN ('ios', 'android') AND"), "every surface is read, counted or not")
-        let read = PostHogParsing.surfaceToday([[.string("ios"), .number(40), .number(40)], [.string("visitors"), .number(9), .number(0)], [.string(""), .number(48), .number(39)]])
-        #expect(read.bySurface == ["ios": 40, "visitors": 9] && read.counted == 39)
+        #expect(today.contains("uniqExact(person_id) AS people") && today.hasSuffix("GROUP BY s"))
+        #expect(!today.contains(" IN ('ios', 'android') AND"), "every surface is read, whatever its role")
+        let read = PostHogParsing.surfaceToday([[.string("ios"), .number(40)], [.string("visitors"), .number(9)]])
+        #expect(read == ["ios": 40, "visitors": 9])
 
         let sightings = PostHogParsing.sightings([[.string("web"), .string("example.com"), .string(""), .string("false"), .number(9)], [.string("app"), .string("posthog-ios"), .string("iOS"), .string(""), .number(3)], [.string("tv"), .string(""), .string(""), .string(""), .number(1)]])
         #expect(sightings == [SurfaceSighting(kind: .web, detail: "example.com", signedIn: false, people: 9), SurfaceSighting(kind: .app, detail: "posthog-ios", system: "iOS", people: 3)])

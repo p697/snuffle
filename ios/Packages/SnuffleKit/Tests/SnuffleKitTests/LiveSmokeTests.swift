@@ -123,6 +123,35 @@ struct LiveSmokeTests {
         #expect((output["rows"] as? [[Any]])?.count == 28)
     }
 
+    /// The customers behind the last 30 days' orders, with a key that may read customers
+    /// (`SNUFFLE_LIVE_RC_CUSTOMERS_KEY`). Prints only what each lookup came to and how long it took.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SNUFFLE_LIVE_RC_CUSTOMERS_KEY"] != nil))
+    func revenueCatPayers() async throws {
+        let client = RevenueCatClient(secretKey: env["SNUFFLE_LIVE_RC_CUSTOMERS_KEY"]!)
+        let projectId = try await client.projects().first!.id
+        let listed = Date()
+        let customers = try await client.customerList(projectId: projectId) ?? []
+        print("[live] RevenueCat customers: \(customers.count), \(Set(customers.map(\.id)).count) different, \(String(format: "%.1f", Date().timeIntervalSince(listed)))s")
+        #expect(Set(customers.map(\.id)).count == customers.count)
+        let orders = try await client.salesDays(projectId: projectId, for: UUID(), today: Date()).flatMap(\.sales).filter { $0.country != nil }
+        var found = 0
+        for order in orders {
+            let started = Date()
+            let lookup = try await client.payers(of: order, projectId: projectId)
+            let seconds = Date().timeIntervalSince(started)
+            switch lookup {
+            case .found(let payers):
+                found += 1
+                #expect(payers.count == order.orders)
+                #expect(payers.allSatisfy { RevenueCatClient.fits($0.order, order) && $0.payments.contains($0.order) })
+                print("[live]   \(order.kind?.rawValue ?? "?") \(order.plan ?? "?"): found \(payers.count), \(payers[0].payments.count) payments, \(String(format: "%.1f", seconds))s")
+            default:
+                print("[live]   \(order.kind?.rawValue ?? "?") \(order.plan ?? "?"): \(lookup), \(String(format: "%.1f", seconds))s")
+            }
+        }
+        print("[live] RevenueCat payers: \(found) of \(orders.count) orders")
+    }
+
     /// A Google access token with the androidpublisher and playdeveloperreporting scopes, e.g. from
     /// `gcloud auth application-default print-access-token`; such a token also needs `SNUFFLE_LIVE_GOOGLE_QUOTA_PROJECT`,
     /// a Cloud project with both APIs on.

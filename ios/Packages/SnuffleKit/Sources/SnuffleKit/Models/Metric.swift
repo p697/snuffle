@@ -34,6 +34,9 @@ public enum Metric: Hashable, Sendable, Identifiable {
     case crashRate, anrRate
     /// A number taken from one of the project's PostHog dashboard charts.
     case chart(ChartNumber)
+    /// One surface's people (`ProjectSurface.id`): read with the rows the card shows per surface, so it costs no
+    /// query of its own.
+    case surface(String, SurfaceNumber)
 
     /// PostHog's install event; shown as "安装" rather than by its name.
     public static let installs = Metric.event(MetricSettings.installEvent, people: false)
@@ -72,6 +75,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .crashRate: "crash_rate"
         case .anrRate: "anr_rate"
         case .chart(let number): "chart:" + Self.chartJSON(number)
+        case .surface(let id, let number): "surface:\(number.rawValue):\(id)"
         }
     }
 
@@ -95,6 +99,10 @@ public enum Metric: Hashable, Sendable, Identifiable {
             self = .event(name, people: false)
             return
         }
+        if let rest = id.dropPrefix("surface:"), let colon = rest.firstIndex(of: ":"), let number = SurfaceNumber(rawValue: String(rest[..<colon])) {
+            self = .surface(String(rest[rest.index(after: colon)...]), number)
+            return
+        }
         guard let found = Metric.fixed.first(where: { $0.id == id }) else { return nil }
         self = found
     }
@@ -110,6 +118,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     public var analyticsName: String {
         if case .event = self { return self == .installs ? "installs" : "event" }
         if case .chart = self { return "chart" }
+        if case .surface(_, let number) = self { return "surface_\(number.rawValue)" }
         return id
     }
 
@@ -123,7 +132,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
 
     public var source: Source {
         switch self {
-        case .newUsers, .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews, .event, .chart: .posthog
+        case .newUsers, .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews, .event, .chart, .surface: .posthog
         case .revenue, .revenueWeek, .revenueMonth, .orders, .ordersWeek, .ordersMonth: .revenueSetting
         case .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days: .revenueCat
         case .reviewsToAnswer: .stores
@@ -152,6 +161,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// Whether `project` has what this number is read from.
     public func isAvailable(in project: Project) -> Bool {
         if case .chart(let number) = self { return project.posthog != nil && project.cardCharts.contains { $0.id == number.tile } }
+        if case .surface(let id, let number) = self { return project.posthog != nil && project.scopes(number.metric).contains { $0.id == id } }
         return switch source {
         case .posthog: project.posthog != nil
         case .revenueCat: project.revenueCat != nil
@@ -171,7 +181,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// recalculates now and then (Google posts vitals once a day). Everything else is read on every refresh.
     public var isHourly: Bool {
         switch self {
-        case .activeMonth, .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days, .rating, .crashRate, .anrRate: true
+        case .activeMonth, .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days, .rating, .crashRate, .anrRate, .surface(_, .month): true
         default: false
         }
     }
@@ -196,8 +206,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Counted only on the surfaces the project counts (`ProjectSurface.counted`). Event metrics, sign-up and revenue
-    /// events are what they name, wherever they were sent from.
+    /// Counted only on the users' surfaces (`ProjectSurface.counted`). Event metrics, sign-up and revenue events are
+    /// what they name, wherever they were sent from.
     public var isScoped: Bool {
         switch self {
         case .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews: true
@@ -207,7 +217,20 @@ public enum Metric: Hashable, Sendable, Identifiable {
 
     /// Changes meaning when the project's counting or scope (`MetricSettings`) changes.
     public var followsCounting: Bool {
-        isScoped || self == .newUsers || source == .revenueSetting
+        if case .surface = self { return true }
+        return isScoped || self == .newUsers || source == .revenueSetting
+    }
+
+    /// The project-wide number this one counts on a single surface, or itself.
+    public var base: Metric {
+        if case .surface(_, let number) = self { return number.metric }
+        return self
+    }
+
+    /// Whether this is some surface's `number`.
+    public func isSurface(_ number: SurfaceNumber) -> Bool {
+        if case .surface(_, number) = self { return true }
+        return false
     }
 
     /// What a number is set against, so it never stands alone.
@@ -225,9 +248,9 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// The reference `ProjectSnapshot.previous` holds for this metric, if any.
     public var reference: Reference? {
         switch self {
-        case .totalUsers: .today
+        case .totalUsers, .surface(_, .total): .today
         case .newUsers, .activeToday: .sameTimeYesterday
-        case .activeWeek, .newWeek, .revenueWeek, .revenueMonth: .previousPeriod
+        case .activeWeek, .newWeek, .revenueWeek, .revenueMonth, .surface(_, .week): .previousPeriod
         case .crashRate, .anrRate: .threshold
         case .chart(let number): number.pick == .total ? nil : .previousPeriod
         default: nil
@@ -238,7 +261,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// project's own. The widgets add their own list of these up across projects.
     public var isShared: Bool {
         switch self {
-        case .event, .chart: false
+        case .event, .chart, .surface: false
         default: true
         }
     }
@@ -296,6 +319,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .crashRate: String(localized: "崩溃率", bundle: .module)
         case .anrRate: String(localized: "ANR 率", bundle: .module)
         case .chart(let number): number.name
+        case .surface(_, let number): number.metric.title
         }
     }
 
@@ -306,6 +330,27 @@ public enum Metric: Hashable, Sendable, Identifiable {
         if isRate { return Format.rate(value) }
         if self == .rating { return Format.rating(value) }
         return Format.number(Int(value.rounded()))
+    }
+}
+
+/// What a per-surface number counts (`Metric.surface`): everyone first seen there (a users' surface only), or the
+/// people active today, over 7 or over 30 days.
+public enum SurfaceNumber: String, Hashable, Sendable, CaseIterable {
+    case total, today, week, month
+
+    /// The project-wide number it counts on one surface.
+    public var metric: Metric {
+        switch self {
+        case .total: .totalUsers
+        case .today: .activeToday
+        case .week: .activeWeek
+        case .month: .activeMonth
+        }
+    }
+
+    public init?(_ metric: Metric) {
+        guard let number = Self.allCases.first(where: { $0.metric == metric }) else { return nil }
+        self = number
     }
 }
 
@@ -325,11 +370,12 @@ public struct CardLayout: Codable, Hashable, Sendable {
     public var rows: [[Metric]]
     /// Bars of the last 14 days' active people beside the big number.
     public var trend: Bool
-    /// How people split: a row per surface when three or more counted ones were used (`Project.surfaceRows(in:)`),
-    /// else the share of each platform among everyone counted.
+    /// A row per surface when two or more were used (`Project.surfaceRows(in:)`).
     public var split: Bool
     /// What each surface's row shows: people active today, over 7 days or over 30 days.
     public var perSurface: Metric
+    /// The person's names for the numbers on the card, by metric id; a number without one shows its standard name.
+    public var names: [String: String]
 
     public static let maxBig = 2
     public static let maxRows = 2
@@ -338,7 +384,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
     static let version = 2
 
     /// A metric appears once: repeats are dropped, as are numbers past a row's room and rows past the last.
-    public init(big: [Metric], rows: [[Metric]] = [], trend: Bool = true, split: Bool = true, perSurface: Metric = .activeToday) {
+    public init(big: [Metric], rows: [[Metric]] = [], trend: Bool = true, split: Bool = true, perSurface: Metric = .activeToday, names: [String: String] = [:]) {
         var seen = Set<Metric>()
         func take(_ metrics: [Metric], upTo limit: Int) -> [Metric] {
             var kept: [Metric] = []
@@ -350,6 +396,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
         self.trend = trend
         self.split = split
         self.perSurface = Self.perSurfaceChoices.contains(perSurface) ? perSurface : .activeToday
+        self.names = names
     }
 
     public static let perSurfaceChoices: [Metric] = [.activeToday, .activeWeek, .activeMonth]
@@ -420,7 +467,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
             return nil
         }
         if row == rows.count { rows.append([metric]) } else { rows[row].append(metric) }
-        return CardLayout(big: big, rows: rows, trend: trend, split: split, perSurface: perSurface)
+        return CardLayout(big: big, rows: rows, trend: trend, split: split, perSurface: perSurface, names: names)
     }
 
     /// Without the number in `slot`. The only big number stays.
@@ -435,7 +482,15 @@ public struct CardLayout: Codable, Hashable, Sendable {
         default:
             return self
         }
-        return CardLayout(big: big, rows: rows, trend: trend, split: split, perSurface: perSurface)
+        return CardLayout(big: big, rows: rows, trend: trend, split: split, perSurface: perSurface, names: names)
+    }
+
+    /// With `metric` named `name`; an empty name, or its `standard` one, goes back to that.
+    public func naming(_ metric: Metric, _ name: String, standard: String) -> CardLayout {
+        var copy = self
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        copy.names[metric.id] = name.isEmpty || name == standard ? nil : name
+        return copy
     }
 
     private mutating func put(_ metric: Metric, at slot: CardSlot) {
@@ -454,7 +509,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
         if big.isEmpty, !rows.isEmpty { big = [rows[0].removeFirst()] }
         if big.isEmpty { big = CardLayout.standard(for: project).big }
         let people = project.posthog != nil
-        return CardLayout(big: big, rows: rows, trend: trend && people, split: split && people, perSurface: perSurface)
+        return CardLayout(big: big, rows: rows, trend: trend && people, split: split && people, perSurface: perSurface, names: names)
     }
 
     /// The card a project starts with. With PostHog: everyone counted, with today's, the week's and the week's new
@@ -470,7 +525,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
 
     // Stored as metric ids so a renamed case never breaks saved layouts; unknown ids are dropped. Layouts saved
     // before rows keep their one row under `small`.
-    enum CodingKeys: String, CodingKey { case big, rows, small, trend, split, perSurface, v }
+    enum CodingKeys: String, CodingKey { case big, rows, small, trend, split, perSurface, names, v }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -481,7 +536,8 @@ public struct CardLayout: Codable, Hashable, Sendable {
             rows: rows.map { $0.compactMap(Metric.init(id:)) },
             trend: try container.decodeIfPresent(Bool.self, forKey: .trend) ?? true,
             split: try container.decodeIfPresent(Bool.self, forKey: .split) ?? true,
-            perSurface: try container.decodeIfPresent(String.self, forKey: .perSurface).flatMap(Metric.init(id:)) ?? .activeToday
+            perSurface: try container.decodeIfPresent(String.self, forKey: .perSurface).flatMap(Metric.init(id:)) ?? .activeToday,
+            names: try container.decodeIfPresent([String: String].self, forKey: .names) ?? [:]
         )
     }
 
@@ -492,6 +548,9 @@ public struct CardLayout: Codable, Hashable, Sendable {
         try container.encode(trend, forKey: .trend)
         try container.encode(split, forKey: .split)
         if perSurface != .activeToday { try container.encode(perSurface.id, forKey: .perSurface) }
+        // Names of numbers taken off the card go with them.
+        let named = names.filter { name in metrics.contains { $0.id == name.key } }
+        if !named.isEmpty { try container.encode(named, forKey: .names) }
         try container.encode(Self.version, forKey: .v)
     }
 

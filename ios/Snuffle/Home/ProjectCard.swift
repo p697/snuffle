@@ -2,8 +2,8 @@ import SnuffleKit
 import SwiftUI
 
 /// One project on the home screen: a big number with what it is set against and the last 14 days beside it, a row per
-/// surface when three or more are counted, up to two rows of smaller numbers, and otherwise the platform split. Every row has a fixed height and every number stays on screen
-/// while refreshing: a short stroke runs round the card's outline, then the digits that changed roll up and the rise
+/// surface when two or more were used (the users' surfaces, then those watched alone under "单独看"), and up to two
+/// rows of smaller numbers. Every row has a fixed height and every number stays on screen while refreshing: a short stroke runs round the card's outline, then the digits that changed roll up and the rise
 /// is marked. A number whose source did not answer stays where it was, greyed, with when it stopped under it.
 struct ProjectCard: View {
     @Environment(AppModel.self) private var model
@@ -16,7 +16,8 @@ struct ProjectCard: View {
     /// Numbers for a project that is not saved yet (the connect flow's "连上了" page); nil on the home screen.
     var preview: ProjectSnapshot?
     var previewLoading = false
-    /// Set by the card editor: every number becomes a button that picks another and can be dragged onto another.
+    /// Set by the card editor: every number and surface row becomes a button that opens its sheet, and a number can be
+    /// dragged onto another.
     var editing: CardEditing?
 
     private var isPreview: Bool { preview != nil || previewLoading || editing != nil }
@@ -29,8 +30,14 @@ struct ProjectCard: View {
     /// grey while leaving.
     private var unchanged: Bool { editing == nil && !isPreview && model.unchanged.contains(project.id) }
 
-    /// The surfaces given a row each; none when the card shows the split bar instead.
-    private var surfaceRows: [ProjectSurface] { layout.split ? project.surfaceRows(in: snapshot) : [] }
+    /// The surfaces given a row each. The editor also shows the rows changed in it, before their numbers are read.
+    private var surfaceRows: [ProjectSurface] {
+        guard layout.split else { return [] }
+        guard let editing, !editing.touched.isEmpty else { return project.surfaceRows(in: snapshot) }
+        let used = Set(project.surfaceRows(in: snapshot).map(\.id))
+        let rows = project.surfaceRows.filter { used.contains($0.id) || editing.touched.contains($0.id) }
+        return rows.count >= 2 ? rows : []
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -40,12 +47,21 @@ struct ProjectCard: View {
                 Rectangle().fill(Palette.line).frame(height: 1)
                 surfaces
             }
+            if let editing, let hidden = hiddenLine {
+                Button { editing.counting = true } label: {
+                    Text(verbatim: hidden)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink2)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hiddenSurfaces")
+            }
             if !layout.small.isEmpty || editing != nil {
                 Rectangle().fill(Palette.line).frame(height: 1)
                 stats
-            }
-            if layout.split && surfaceRows.isEmpty {
-                SplitBar(platforms: snapshot?.platforms ?? [], style: PlatformStyle(project))
             }
         }
         .padding(.horizontal, 16)
@@ -191,10 +207,7 @@ struct ProjectCard: View {
     private func caption(_ metric: Metric) -> some View {
         let reference = referenceText(metric)
         let stale = staleMark(metric)
-        // Beside rows that add up to more: each person once, whichever surfaces they used.
-        let title = !surfaceRows.isEmpty && metric.isScoped && metric != .pageviews
-            ? String(localized: "\(metric.title(in: project)) · 全端去重", comment: "A people number counted once per person across web, apps and extension.")
-            : metric.title(in: project)
+        let title = metric.title(in: project)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
                 Text(verbatim: title).foregroundStyle(Palette.ink2)
@@ -240,22 +253,55 @@ struct ProjectCard: View {
 
     // MARK: Surfaces
 
+    /// The users' surfaces, then those watched alone under their label.
     private var surfaces: some View {
-        let metric = layout.perSurface
-        let numbers = snapshot?.surfaces ?? []
+        let users = surfaceRows.filter(\.counted)
+        let alone = surfaceRows.filter { !$0.counted }
         return VStack(spacing: 0) {
-            ForEach(surfaceRows) { surface in
-                let own = numbers.filter { $0.id == surface.id }
-                SurfaceRow(
-                    surface: surface,
-                    numbers: own.first { $0.system.isEmpty },
-                    systems: surface.splitBySystem ? own.filter { !$0.system.isEmpty } : [],
-                    metric: metric,
-                    rise: mark?.surfaces[surface.id],
-                    fading: model.marksFading
-                )
+            ForEach(users) { surfaceRow($0) }
+            if !alone.isEmpty {
+                HStack(spacing: 8) {
+                    Text("单独看")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.ink2)
+                    Line().stroke(Palette.faint, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1)
+                }
+                .frame(height: 22)
+                .accessibilityHidden(true)
+                ForEach(alone) { surfaceRow($0) }
             }
         }
+    }
+
+    @ViewBuilder
+    private func surfaceRow(_ surface: ProjectSurface) -> some View {
+        let own = (snapshot?.surfaces ?? []).filter { $0.id == surface.id }
+        let row = SurfaceRow(
+            surface: surface,
+            numbers: own.first { $0.system.isEmpty },
+            systems: surface.splitBySystem ? own.filter { !$0.system.isEmpty } : [],
+            metric: layout.perSurface,
+            rise: mark?.surfaces[surface.id],
+            fading: model.marksFading
+        )
+        if let editing {
+            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+            Button { editing.surface = surface.id } label: {
+                row.padding(.horizontal, 6).contentShape(shape)
+            }
+            .buttonStyle(.plain)
+            .background(editing.surface == surface.id ? accent.opacity(0.3) : .clear, in: shape)
+            .padding(.horizontal, -6)
+            .accessibilityIdentifier("row-\(surface.id)")
+        } else {
+            row
+        }
+    }
+
+    /// "不看：其他 App、其他来源", in the editor: the surfaces left off the card, a tap from the counting page.
+    private var hiddenLine: String? {
+        guard project.posthog != nil, let hidden = project.metrics.surfaces?.filter({ !$0.shown }), !hidden.isEmpty else { return nil }
+        return String(localized: "不看：\(hidden.map(\.title).formatted(.list(type: .and)))")
     }
 
     // MARK: Small numbers
@@ -356,7 +402,7 @@ struct ProjectCard: View {
                     .padding(EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6))
                     .frame(maxHeight: slot.isBig ? nil : .infinity, alignment: .topLeading)
                     .contentShape(shape)
-                    .onTapGesture { editing.pick(slot) }
+                    .onTapGesture { editing.open(slot) }
                     .background(look.fill(accent), in: shape)
                     .overlay { shape.strokeBorder(look.stroke, style: look.strokeStyle) }
                     .opacity(look == .lifted ? 0.4 : 1)
@@ -371,9 +417,9 @@ struct ProjectCard: View {
                     .onDrop(of: cardDragTypes, delegate: SlotDrop(slot: slot, editing: editing))
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { editing.pick(slot) }
+                    .accessibilityAction { editing.open(slot) }
                     .accessibilityIdentifier(slot.identifier)
-                    .accessibilityHint("换成别的数；按住拖到别的数上，两个数换位置")
+                    .accessibilityHint("改名、换成别的数；按住拖到别的数上，两个数换位置")
                     .accessibilityAction(named: "和前一个数换位置") { editing.shift(slot, by: -1) }
                     .accessibilityAction(named: "和后一个数换位置") { editing.shift(slot, by: 1) }
                 if !slot.isBig {
@@ -540,6 +586,16 @@ struct DayBars: View {
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
         .animation(.timingCurve(0.2, 0.9, 0.25, 1, duration: 0.7), value: shown)
+    }
+}
+
+/// A horizontal line through the middle of its frame.
+nonisolated private struct Line: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: 0, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
     }
 }
 

@@ -162,6 +162,8 @@ enum Analytics {
             "dragged": dragged,
             "trend": layout.trend,
             "split": layout.split,
+            "per_surface": layout.perSurface.analyticsName,
+            "named": layout.names.keys.filter { id in layout.metrics.contains { $0.id == id } }.count,
             "everywhere": everywhere,
         ])
     }
@@ -184,19 +186,19 @@ enum Analytics {
         ])
     }
 
-    /// The surfaces page's 完成 with something changed. Counts and the kind of number each row shows only, never a
-    /// surface's name, rule or host.
-    static func surfacesChanged(from old: [ProjectSurface], to new: [ProjectSurface], perSurface: Metric) {
+    /// A project's surfaces changed in the card editor or on the counting page. Counts only, never a surface's name,
+    /// rule or host.
+    static func surfacesChanged(from old: [ProjectSurface], to new: [ProjectSurface]) {
         let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         capture("surfaces_changed", [
             "surfaces": new.count,
             "counted": new.counted.count,
+            "alone": new.filter { $0.role == .alone }.count,
             "conditions": new.filter { if case .condition = $0.rule { true } else { false } }.count,
             "merged": new.filter { if case .merged = $0.rule { true } else { false } }.count,
             "renamed": new.filter { $0.name != nil && $0.name != before[$0.id]?.name }.count,
             "split": new.filter(\.splitBySystem).count,
             "charted": new.filter { $0.chart != nil }.count,
-            "per_surface": perSurface.analyticsName,
         ])
     }
 
@@ -348,6 +350,21 @@ enum Analytics {
         ]
         if let error { properties["error_kind"] = FailureKind(error).rawValue }
         capture("review_reply_resolved", properties)
+    }
+
+    /// What opening an order came to: who paid it found, or why not.
+    enum PayerOutcome: String {
+        case found
+        case notAllowed = "not_allowed"
+        case tooMany = "too_many"
+        case notFound = "not_found"
+        case failed
+        /// An order whose source cannot tell (PostHog), or a row of orders that could not be told apart.
+        case none
+    }
+
+    static func orderOpened(_ platform: Platform, payer: PayerOutcome) {
+        capture("order_opened", ["platform": platform.analyticsName, "payer": payer.rawValue])
     }
 }
 

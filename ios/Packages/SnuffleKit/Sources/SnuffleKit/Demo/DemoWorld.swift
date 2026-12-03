@@ -77,25 +77,25 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     static let surfaceShares: [UUID: [(surface: ProjectSurface, share: Double)]] = [
         lumenId: [
             (ProjectSurface(id: "web", rule: .web(hosts: [], visitors: false)), 0.5),
-            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false), 1.9),
+            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone), 1.9),
             (ProjectSurface(id: "extension", rule: .browserExtension), 0.1),
             (ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])), 0.24),
             (ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])), 0.16),
-            (ProjectSurface(id: "test", rule: .testHosts, counted: false), 0.01),
-            (ProjectSurface(id: "server", rule: .server, counted: false), 0.4),
-            (ProjectSurface(id: "other", rule: .other, counted: false), 0)
+            (ProjectSurface(id: "test", rule: .testHosts, role: .hidden), 0.01),
+            (ProjectSurface(id: "server", rule: .server, role: .hidden), 0.4),
+            (ProjectSurface(id: "other", rule: .other, role: .hidden), 0)
         ],
         ferryId: [
-            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false), 3.1),
+            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone), 3.1),
             (ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])), 0.74),
             (ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])), 0.26),
-            (ProjectSurface(id: "other", rule: .other, counted: false), 0)
+            (ProjectSurface(id: "other", rule: .other, role: .hidden), 0)
         ],
         atlasId: [
-            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false), 0.6),
+            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone), 0.6),
             (ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])), 0.81),
             (ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])), 0.19),
-            (ProjectSurface(id: "other", rule: .other, counted: false), 0)
+            (ProjectSurface(id: "other", rule: .other, role: .hidden), 0)
         ]
     ]
 
@@ -120,6 +120,14 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     /// A surface's own count as a share of everyone counted: people on more than one surface make it run a little
     /// over its share of the people.
     static func overlapping(_ share: Double) -> Double { min(1, share * 1.06) }
+
+    /// A surface's people as a share of everyone counted with `surfaces`: a users' one overlapping the others; one
+    /// left out is not part of everyone counted, so it can have more people than them.
+    static func rowShare(of surface: ProjectSurface, in projectId: UUID, counting surfaces: [ProjectSurface]) -> Double {
+        if surface.counted { return overlapping(shares(projectId, counting: surfaces)[surface.id] ?? 0) }
+        let countedShare = surfaces.counted.reduce(0) { $0 + share(of: $1, in: projectId) }
+        return countedShare > 0 ? share(of: surface, in: projectId) / countedShare : 0
+    }
 
     /// How much bigger people-based numbers get with these surfaces than with the demo's own choice.
     static func scale(_ projectId: UUID, counting surfaces: [ProjectSurface]?) -> Double {
@@ -277,10 +285,24 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             countedAs: project.metrics.inEffect,
             userTally: UserTally(byPlatform: shares.mapValues { Int(((previous[.totalUsers] ?? 0) * $0).rounded()) }, before: dayStart)
         )
+        let surfaces = project.metrics.surfaces ?? DemoWorld.surfaces(project.id)
         snapshot.surfaces = project.surfaceRows.map { surface in
-            let share = DemoWorld.overlapping(shares[surface.id] ?? 0)
+            let share = DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)
             func part(_ value: Double?) -> Int { Int(((value ?? 0) * share).rounded()) }
-            return SurfaceNumbers(id: surface.id, daily: snapshot.dailyActive.map { part(Double($0)) }, week: part(values[.activeWeek]), month: part(values[.activeMonth]))
+            return SurfaceNumbers(id: surface.id, daily: snapshot.dailyActive.map { part(Double($0)) }, week: part(values[.activeWeek]), weekBefore: part(previous[.activeWeek]), month: part(values[.activeMonth]))
+        }
+        // Each surface's own numbers (`Metric.surface`); the total only for the users' surfaces.
+        for surface in surfaces.shown {
+            let share = DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)
+            func part(_ value: Double?) -> Double { ((value ?? 0) * share).rounded() }
+            snapshot[.surface(surface.id, .today)] = part(values[.activeToday])
+            snapshot[.surface(surface.id, .week)] = part(values[.activeWeek])
+            snapshot.previous[.surface(surface.id, .week)] = part(previous[.activeWeek])
+            snapshot[.surface(surface.id, .month)] = part(values[.activeMonth])
+            if surface.counted {
+                snapshot[.surface(surface.id, .total)] = (total * (shares[surface.id] ?? 0)).rounded()
+                snapshot.previous[.surface(surface.id, .total)] = ((previous[.totalUsers] ?? 0) * (shares[surface.id] ?? 0)).rounded()
+            }
         }
         if project.metrics.revenue != .none {
             // Today's own sales, then the made-up days before it that the 收入 tab lists (`history`).
@@ -385,15 +407,10 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         let surfaces = project.metrics.surfaces ?? DemoWorld.surfaces(project.id)
         guard let book = books.first(where: { $0.projectId == project.id }) else { return SurfaceReading(surfaces: surfaces) }
         let counted = (Double(book.active) * DemoWorld.scale(project.id, counting: surfaces)).rounded()
-        let shares = DemoWorld.shares(project.id, counting: surfaces)
-        let countedShare = surfaces.counted.reduce(0) { $0 + DemoWorld.share(of: $1, in: project.id) }
-        // A surface left out is not part of everyone counted, so it can have more people than them.
         let today = Dictionary(surfaces.map { surface -> (String, Int) in
-            let share = surface.counted ? DemoWorld.overlapping(shares[surface.id] ?? 0)
-                : countedShare > 0 ? DemoWorld.share(of: surface, in: project.id) / countedShare : 0
-            return (surface.id, Int((counted * share).rounded()))
+            (surface.id, Int((counted * DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)).rounded()))
         }, uniquingKeysWith: +)
-        return SurfaceReading(surfaces: surfaces, today: today, countedToday: Int(counted))
+        return SurfaceReading(surfaces: surfaces, today: today)
     }
 
     /// The demo project's events, as the event picker lists them.
@@ -523,6 +540,68 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         let started = (0..<RevenueDetail.span).map { _ in poisson(0.35, random: &random) }
         let churned = (0..<RevenueDetail.span).map { _ in poisson(0.25, random: &random) }
         return RevenueDetail.Subscriptions(active: 47, renewing: 31, cancelling: 15, billingIssue: 1, mrr: mrr, started: started, churned: churned, readAt: now)
+    }
+
+    /// A made-up customer for one of Pocket Ferry's orders, the same each time it is opened: when they arrived, what
+    /// they paid before and where. A row of orders that could not be told apart finds no one, as with RevenueCat.
+    static func payers(of order: Order, now: Date = Date()) -> Payer.Lookup {
+        guard order.count == nil else { return .notFound }
+        var seed: UInt64 = 0xCBF2_9CE4_8422_2325
+        for byte in order.id.utf8 { seed = (seed ^ UInt64(byte)) &* 0x100_0000_01B3 }
+        var random = SplitMix64(seed: seed)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let store = order.store ?? "app_store", plan = order.plan ?? "P1M"
+        let product = "ferry." + (plan == "P1Y" ? "yearly" : plan == "lifetime" ? "lifetime" : "monthly")
+        let rates: [String: (Double, String)] = [
+            "DE": (0.92, "EUR"), "FR": (0.92, "EUR"), "ES": (0.92, "EUR"), "FI": (0.92, "EUR"), "GB": (0.79, "GBP"),
+            "JP": (150, "JPY"), "KR": (1330, "KRW"), "BR": (5.1, "BRL"), "IN": (83, "INR")
+        ]
+        let (rate, currency) = rates[order.country ?? ""] ?? (1, "USD")
+        let paidAt = min(now, order.date.addingTimeInterval(.random(in: 7 * 3600...22 * 3600, using: &random)))
+        func expiry(_ date: Date) -> Date? {
+            plan == "lifetime" ? nil : calendar.date(byAdding: plan == "P1Y" ? .year : .month, value: 1, to: date)
+        }
+        func payment(_ index: Int, _ kind: Payer.Payment.Kind, _ date: Date, _ amount: Double) -> Payer.Payment {
+            let local = ["JPY", "KRW"].contains(currency) ? (amount * rate).rounded() : (amount * rate * 100).rounded() / 100
+            return Payer.Payment(
+                id: "\(order.id):\(index)", kind: kind, date: date, amount: amount, local: local, currency: currency, product: product,
+                store: store, country: order.country, expires: kind == .refund ? nil : expiry(date)
+            )
+        }
+        let kind: Payer.Payment.Kind = switch order.kind {
+        case _ where order.isRefund: .refund
+        case .renewal: .renewal
+        case .purchase: .purchase
+        default: .first
+        }
+        let paid = payment(0, kind, paidAt, order.amount)
+        var payments = [paid]
+        switch kind {
+        case .renewal:
+            let months = Int.random(in: 1...7, using: &random)
+            for month in 1...months {
+                let date = calendar.date(byAdding: plan == "P1Y" ? .year : .month, value: -month, to: paidAt)!
+                payments.append(payment(month, month == months ? .first : .renewal, date, order.amount))
+            }
+        case .refund:
+            payments.append(payment(1, .first, paidAt.addingTimeInterval(-.random(in: 2...9, using: &random) * 86_400), -order.amount))
+        default:
+            break
+        }
+        if plan != "lifetime", Bool.random(using: &random), let first = payments.last {
+            payments.append(payment(payments.count, .trial, first.date.addingTimeInterval(-3 * 86_400), 0))
+        }
+        let firstSeen = payments.last!.date.addingTimeInterval(-.random(in: 600...(18 * 86_400), using: &random))
+        let payer = Payer(
+            id: "$RCAnonymousID:" + String(format: "%016llx", random.next()),
+            email: Bool.random(using: &random) ? "rider\(Int.random(in: 100...999, using: &random))@example.com" : nil,
+            firstSeen: firstSeen, lastSeen: min(now, paidAt.addingTimeInterval(.random(in: 0...(2 * 86_400), using: &random))),
+            country: order.country, platform: store == "play_store" ? "android" : "iOS", appVersion: "2.4.1",
+            payments: payments, order: paid,
+            renewing: kind == .purchase ? nil : kind == .refund ? false : Double.random(in: 0...1, using: &random) < 0.8
+        )
+        return .found([payer])
     }
 
     /// One of Pocket Ferry's sales as RevenueCat shows them: known by its day, with the store's cut taken off.

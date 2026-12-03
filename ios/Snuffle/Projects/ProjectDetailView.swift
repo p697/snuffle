@@ -20,7 +20,6 @@ struct ProjectDetailView: View {
     @State private var editing = false
     @State private var editingCard = false
     @State private var editingCounting = false
-    @State private var editingSurfaces = false
     @State private var connecting: Platform?
     @State private var sheetMetric: Metric?
     /// The PostHog account cannot read dashboards (connected before Snuffle asked to): signing in again allows it.
@@ -81,11 +80,6 @@ struct ProjectDetailView: View {
         .sheet(isPresented: $editing) { ProjectEditor(project: current) }
         .sheet(isPresented: $editingCard) { CardEditor(project: current) }
         .sheet(isPresented: $editingCounting) { CountingEditor(project: current) }
-        .sheet(isPresented: $editingSurfaces) {
-            SurfacesSheet(project: current, perSurface: current.card.perSurface) { surfaces, perSurface in
-                model.applySurfaces(surfaces, perSurface: perSurface, to: current)
-            }
-        }
         .sheet(item: $connecting, onDismiss: { signedIn += 1 }) { platform in ReconnectSheet(project: current, platform: platform) }
         .sheet(item: $sheetMetric) { metric in MetricSheet(project: current, metric: metric) }
         // Deleted from the editor: leave the page instead of showing an empty one.
@@ -122,7 +116,7 @@ struct ProjectDetailView: View {
         if pageTab != nil, !model.isLocked(current) { AskProjectSection(project: current) }
         if thin { sources }
         if let platforms = snapshot?.platforms, !platforms.isEmpty {
-            PlatformCard(platforms: platforms, style: PlatformStyle(current), edit: current.metrics.surfaces == nil || demo ? nil : { editingSurfaces = true })
+            PlatformCard(platforms: platforms, style: PlatformStyle(current), edit: current.metrics.surfaces == nil || demo ? nil : { editingCounting = true })
         }
         if current.posthog != nil {
             rangePicker
@@ -183,18 +177,14 @@ struct ProjectDetailView: View {
     }
     private struct ListKey: Equatable { var link: PostHogLink?; var signedIn: Int }
 
-    /// The one place to change the project: its card on 总览, its counting, its platforms, its settings.
+    /// The one place to change the project: its card on 总览, its counting (口径), its settings.
     private var menu: some View {
         Menu {
-            Button("调整总览里的卡片", systemImage: "house") { editingCard = true }
+            Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingCard = true }
                 .accessibilityIdentifier("editCard")
             if current.posthog != nil {
-                Button("数字怎么算", systemImage: "function") { editingCounting = true }
+                Button("口径", systemImage: "function") { editingCounting = true }
                     .accessibilityIdentifier("editCounting")
-                if current.metrics.surfaces != nil {
-                    Button("分端", systemImage: "laptopcomputer.and.iphone") { editingSurfaces = true }
-                        .accessibilityIdentifier("editSurfaces")
-                }
             }
             Divider()
             Button("项目设置", systemImage: "gearshape") { editing = true }

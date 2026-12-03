@@ -138,11 +138,16 @@ struct MoneyOrderRow: View {
                 .font(Typeface.number(24))
                 .foregroundStyle(order.isRefund ? Palette.bad : Palette.ink)
                 .fixedSize()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Palette.faint)
+                .accessibilityHidden(true)
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 8)
         .background(fresh ? accent.opacity(0.35) : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .padding(.horizontal, -8)
+        .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.4), value: fresh)
         .accessibilityElement(children: .combine)
     }
@@ -575,6 +580,31 @@ enum MoneyText {
         if let kind { return ([kind.0, length].compactMap { $0 }.joined(separator: " · "), kind.1) }
         if let named = length ?? order.product { return (named, .plain) }
         return nil
+    }
+
+    /// "Android · 1.1.1": where a customer last opened the app.
+    static func platform(_ platform: String?, version: String?) -> String? {
+        let name: String? = switch platform?.lowercased() {
+        case "android": "Android"
+        case "ios": "iOS"
+        case "ipados": "iPadOS"
+        case "macos": "macOS"
+        default: platform
+        }
+        let parts = [name, version].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// A customer's payment in their history.
+    static func payment(_ kind: Payer.Payment.Kind) -> String {
+        switch kind {
+        case .first: String(localized: "新订")
+        case .trial: String(localized: "开始试用")
+        case .renewal: String(localized: "续订")
+        case .change: String(localized: "换方案")
+        case .purchase: String(localized: "购买")
+        case .refund: String(localized: "退款")
+        }
     }
 
     /// "14:05 · 2 笔 · App Store · 到手 $5.08": each part only when it is known.

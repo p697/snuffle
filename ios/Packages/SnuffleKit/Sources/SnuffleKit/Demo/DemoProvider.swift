@@ -68,7 +68,7 @@ public actor DemoProvider: DataProvider {
         return RefreshResult(snapshot: Self.readNow(world.failing(snapshot, for: project)), reviews: world.reviews(of: project))
     }
 
-    public func measure(_ project: Project, metrics: Set<Metric>) async throws -> [Metric: Double] {
+    public func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double] {
         try? await Task.sleep(for: latency)
         return world.snapshot(for: project)?.values.filter { metrics.contains($0.key) && $0.key.isAvailable(in: project) } ?? [:]
     }
@@ -86,6 +86,13 @@ public actor DemoProvider: DataProvider {
     public func revenueDetail(for project: Project, previous: RevenueDetail?) async throws -> RevenueDetail? {
         try? await Task.sleep(for: latency)
         return world.revenueDetail(for: project)
+    }
+
+    public func payers(of order: Order, in project: Project, progress: @escaping @Sendable (Payer.Progress) -> Void) async throws -> Payer.Lookup? {
+        guard project.revenueCat != nil, order.dayOnly == true else { return nil }
+        progress(.checking(0, of: 12))
+        try? await Task.sleep(for: latency * 3)
+        return DemoWorld.payers(of: order)
     }
 
     public func overview(for project: Project) async throws -> SubscriptionOverview? {
