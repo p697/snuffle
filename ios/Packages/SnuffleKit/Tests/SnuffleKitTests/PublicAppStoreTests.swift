@@ -174,4 +174,24 @@ extension LiveProviderTests {
         StubProtocol.reset(["itunes.apple.com/": (403, "Forbidden")])
         await #expect(throws: SourceError.rateLimited(.appStore)) { try await client.find("lumen", home: "cn") }
     }
+
+    @Test func sweepsTheLargestStorefrontsFirstAndTellsWhatItFoundAsItGoes() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubProtocol.self]
+        let client = PublicAppStoreClient(http: HTTPClient(session: URLSession(configuration: configuration)))
+        StubProtocol.reset(["itunes.apple.com/lookup": (200, #"{"results":[{"wrapperType":"software","trackId":1,"trackName":"Lumen","bundleId":"b","averageUserRating":4.5,"userRatingCount":2}]}"#)])
+
+        let sizes = Sizes()
+        let found = await client.sweep(appId: "1") { await sizes.add($0.count) }
+        #expect(PublicAppStoreClient.sweepOrder.prefix(3) == ["us", "cn", "jp"])
+        #expect(Set(PublicAppStoreClient.sweepOrder) == Set(Territory.storefronts) && PublicAppStoreClient.sweepOrder.count == Territory.storefronts.count)
+        #expect(found?.count == Territory.storefronts.count)
+        #expect(await sizes.all == Array(1...Territory.storefronts.count), "told after every lookup, each time with one more")
+        #expect(StoreListing(apps: found ?? [:], at: Date()).ratingCount == 2 * AppStoreLink.maxCountries)
+    }
+}
+
+private actor Sizes {
+    var all: [Int] = []
+    func add(_ size: Int) { all.append(size) }
 }

@@ -126,12 +126,25 @@ public struct PublicAppStoreClient: Sendable {
         return apps
     }
 
-    /// The app in every storefront, about 180 lookups. Storefronts that fail are left out; nil when so many fail
-    /// (offline, or turned away) that what was found says little.
-    public func sweep(appId: String) async -> [String: PublicApp]? {
-        let results = await Self.each(Territory.storefronts) { try await lookup(appId: appId, country: $0) }
+    /// The app in every storefront, about 180 lookups taking half a minute, the largest markets first so the first
+    /// few already hold most ratings. `progress` gets the storefronts found so far after each lookup. Storefronts
+    /// that fail are left out; nil when so many fail (offline, or turned away) that what was found says little.
+    public func sweep(appId: String, progress: (@Sendable ([String: PublicApp]) async -> Void)? = nil) async -> [String: PublicApp]? {
+        let report = progress.map { progress in { @Sendable (done: [(String, Result<PublicApp?, Error>)]) in await progress(Self.found(done)) } }
+        let results = await Self.each(Self.sweepOrder, progress: report) { try await lookup(appId: appId, country: $0) }
         let failed = results.filter { if case .failure = $0.1 { true } else { false } }.count
         guard failed * 4 < results.count else { return nil }
+        return Self.found(results)
+    }
+
+    /// Every storefront, the markets with most App Store ratings first.
+    static let sweepOrder: [String] = {
+        let largest = ["us", "cn", "jp", "gb", "de", "fr", "kr", "ca", "au", "tw", "hk", "br", "in", "ru", "it", "es", "mx", "nl", "tr", "sa"]
+            .filter(Territory.storefronts.contains)
+        return largest + Territory.storefronts.filter { !largest.contains($0) }
+    }()
+
+    private static func found(_ results: [(String, Result<PublicApp?, Error>)]) -> [String: PublicApp] {
         var apps: [String: PublicApp] = [:]
         for case let (country, .success(app?)) in results { apps[country] = app }
         return apps
@@ -139,26 +152,33 @@ public struct PublicAppStoreClient: Sendable {
 
     /// Where to read a newly linked app (`AppStoreLink.countries`): every storefront with ratings, most first; with
     /// none yet, the one storefront of `home`, the US or any other that sells it; none when no storefront does or
-    /// the look failed.
-    public func storefronts(appId: String, home: String) async -> [String] {
-        guard let apps = await sweep(appId: appId) else { return [] }
+    /// the look failed. `progress` is the sweep's.
+    public func storefronts(appId: String, home: String, progress: (@Sendable ([String: PublicApp]) async -> Void)? = nil) async -> [String] {
+        guard let apps = await sweep(appId: appId, progress: progress) else { return [] }
         var listing = StoreListing()
         listing.take(apps, at: Date())
         if !listing.regions.isEmpty { return listing.regions.map(\.country) }
         return [[home, "us"].first { apps[$0] != nil } ?? apps.keys.sorted().first].compactMap { $0 }
     }
 
-    /// `body` for each of `items`, `width` at a time, in their order.
-    static func each<T: Sendable>(_ items: [String], width: Int = width, _ body: @escaping @Sendable (String) async throws -> T) async -> [(String, Result<T, Error>)] {
+    /// `body` for each of `items`, `width` at a time, in their order; `progress` gets the results so far after each.
+    static func each<T: Sendable>(
+        _ items: [String], width: Int = width, progress: (@Sendable ([(String, Result<T, Error>)]) async -> Void)? = nil,
+        _ body: @escaping @Sendable (String) async throws -> T
+    ) async -> [(String, Result<T, Error>)] {
         await withTaskGroup(of: (Int, Result<T, Error>).self) { group in
             var results: [(Int, Result<T, Error>)] = []
+            func take(_ done: (Int, Result<T, Error>)) async {
+                results.append(done)
+                if let progress { await progress(results.map { (items[$0.0], $0.1) }) }
+            }
             for (index, item) in items.enumerated() {
-                if index >= width, let done = await group.next() { results.append(done) }
+                if index >= width, let done = await group.next() { await take(done) }
                 group.addTask {
                     do { return (index, .success(try await body(item))) } catch { return (index, .failure(error)) }
                 }
             }
-            for await done in group { results.append(done) }
+            for await done in group { await take(done) }
             return results.sorted { $0.0 < $1.0 }.map { (items[$0.0], $0.1) }
         }
     }
