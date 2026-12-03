@@ -5,6 +5,7 @@ import SwiftUI
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
+    @Environment(AskStore.self) private var ask
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     /// Where 设置 opens: its first page, or the projects for 调整顺序.
@@ -24,6 +25,14 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
+                            let quotes = quotes(project)
+                            if !quotes.isEmpty {
+                                Menu("问问这个数", systemImage: "bubble.left.and.text.bubble.right") {
+                                    ForEach(quotes, id: \.label) { quote in
+                                        Button(quote.label) { ask.ask(about: quote) }
+                                    }
+                                }
+                            }
                             // Demo projects are fixed; the person's own can be changed and put in another order.
                             if !model.settings.demoMode {
                                 Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingCard = project }
@@ -68,6 +77,21 @@ struct HomeView: View {
             .sheet(item: $editingCard) { project in CardEditor(project: project) }
             .sheet(item: $editingCounting) { project in CountingEditor(project: project) }
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    /// The numbers on a project's card, each ready to take to 问问: how the card shows it, and ways into it.
+    private func quotes(_ project: Project) -> [AskQuote] {
+        guard !model.isLocked(project), let snapshot = model.snapshot(project.id) else { return [] }
+        return project.card.visible(in: project).metrics.compactMap { metric in
+            guard let value = snapshot[metric] else { return nil }
+            let title = metric.title(in: project)
+            var suggestions: [String] = []
+            if let previous = snapshot.previous[metric], AskSuggestions.isAnomaly(value, previous: previous) {
+                suggestions.append(AskSuggestions.why(title, value: value, previous: previous).text)
+            }
+            suggestions += [String(localized: "这个数怎么算的？"), String(localized: "按天看看走势"), String(localized: "拆开看看")]
+            return AskQuote(label: "\(title) \(metric.text(value))", projectId: project.id, suggestions: suggestions)
         }
     }
 

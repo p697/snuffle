@@ -21,6 +21,8 @@ struct RootView: View {
     @State private var typing = false
     /// A connect flow opened by a key file from Files or AirDrop.
     @State private var keyFlow = false
+    /// An answer that came back while 问问 was not in front, offered above the tab bar for a few seconds.
+    @State private var landed: AskStore.Landed?
 
     /// Debug builds launched with `-paywall history` open on the paywall for that reason, so UI tests reach
     /// the entries demo mode leaves unlocked.
@@ -113,9 +115,8 @@ struct RootView: View {
                 page(.ask) { AskView() }
             }
             .environment(\.tabBarClearance, barHeight)
-            // A conversation has the whole screen: its own way back and its own input where the bar was. The bar
-            // stays down while the keyboard is up, so the field being typed in sits right above the keys.
-            if !chatOpen, !typing {
+            // The bar stays down while the keyboard is up, so the field being typed in sits right above the keys.
+            if !typing {
                 TabBar(tab: $tab)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                     .transition(.move(edge: .bottom))
@@ -123,14 +124,34 @@ struct RootView: View {
                 RefreshNoticeBar()
                     .padding(.horizontal, 12)
                     .padding(.bottom, barHeight + 16)
+                if let landed {
+                    AnswerLandedBar(landed: landed) {
+                        tab = .ask
+                        ask.open(landed.conversationId)
+                        self.landed = nil
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, barHeight + 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
         }
-        .animation(.snappy(duration: 0.25), value: chatOpen)
+        .animation(.snappy(duration: 0.3), value: landed)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
+        // Kept for six seconds; going to 问问 by hand makes it moot.
+        .onChange(of: ask.landed) { _, value in
+            guard let value, tab != .ask else { return }
+            landed = value
+            Task {
+                try? await Task.sleep(for: .seconds(6))
+                if landed == value { landed = nil }
+            }
+        }
+        .onChange(of: tab) { _, value in
+            if value == .ask { landed = nil }
+        }
     }
-
-    private var chatOpen: Bool { tab == .ask && ask.openId != nil }
 
     private func page(_ value: Tab, @ViewBuilder content: () -> some View) -> some View {
         content()
@@ -154,9 +175,10 @@ private struct TabBar: View {
             Color.clear.frame(width: 104, height: 50)
             // New reviews waiting for a reply, not every unanswered one: one left on purpose stops counting once seen.
             item(.store, String(localized: "商店"), "star", dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
-            // An answer that landed while its conversation was not on screen.
-            item(.ask, String(localized: "问问"), "bubble.left.and.text.bubble.right", dot: ask.hasUnread ? Palette.ink : nil)
-                .accessibilityValue(ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
+            // Still answering while another tab is in front; or an answer that landed while its conversation was not
+            // on screen.
+            item(.ask, String(localized: "问问"), "bubble.left.and.text.bubble.right", dot: ask.hasUnread ? Palette.ink : nil, sniffing: tab != .ask && ask.isAnswering)
+                .accessibilityValue(tab != .ask && ask.isAnswering ? Text("正在回答…") : ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)
@@ -179,7 +201,7 @@ private struct TabBar: View {
 
     /// Outlined and grey at rest; the selected tab fills its symbol and sits in an ink capsule, the same ink as the
     /// primary buttons. A filled symbol's cut-out (the $ of the coin) lets the capsule show through.
-    private func item(_ value: Tab, _ title: String, _ symbol: String, dot: Color? = nil) -> some View {
+    private func item(_ value: Tab, _ title: String, _ symbol: String, dot: Color? = nil, sniffing: Bool = false) -> some View {
         let selected = tab == value
         return Button {
             tab = value
@@ -192,7 +214,9 @@ private struct TabBar: View {
                     .frame(width: 56, height: 32)
                     .background(Palette.ink.opacity(selected ? 1 : 0), in: Capsule())
                     .overlay(alignment: .topTrailing) {
-                        if let dot {
+                        if sniffing {
+                            SniffDots().offset(x: 4, y: -6)
+                        } else if let dot {
                             // Ringed in the bar's colour so it reads on the capsule's edge too.
                             Circle().fill(dot).frame(width: 7, height: 7)
                                 .padding(2)
@@ -213,6 +237,56 @@ private struct TabBar: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("tab-\(String(describing: value))")
+    }
+}
+
+/// Three dots bobbing in turn on 问问's tab while it answers out of sight.
+private struct SniffDots: View {
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 2) {
+                ForEach(0..<3, id: \.self) { index in
+                    let phase = (t / 0.9 - Double(index) * 0.17).truncatingRemainder(dividingBy: 1)
+                    let lift = phase < 0.4 ? sin(phase / 0.4 * .pi) : 0
+                    Circle().fill(Palette.ink)
+                        .frame(width: 3.5, height: 3.5)
+                        .offset(y: -2 * lift)
+                        .opacity(0.4 + 0.6 * lift)
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 3)
+            .background(Palette.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.line))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// 「回答好了」 above the tab bar, for an answer that came back while 问问 was not in front.
+private struct AnswerLandedBar: View {
+    var landed: AskStore.Landed
+    var open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                SniffingCat(size: 26, sniffing: false)
+                Text("回答好了").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.ink).fixedSize()
+                Text(landed.question).font(.system(size: 14)).foregroundStyle(Palette.ink2).lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.mute)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 52)
+            .background(Palette.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.line))
+            .shadow(color: Palette.shadow.opacity(0.14), radius: 16, y: 8)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("askLanded")
     }
 }
 

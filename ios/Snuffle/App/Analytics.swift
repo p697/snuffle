@@ -318,6 +318,8 @@ enum Analytics {
         case store
         /// A follow-up in a conversation, typed or tapped.
         case followUp = "follow_up"
+        /// A question about a number held down on another tab (「问问这个数」 on 总览).
+        case quote
     }
 
     static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool) {

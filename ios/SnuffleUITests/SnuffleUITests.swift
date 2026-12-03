@@ -748,8 +748,13 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["askRateUp"].exists, "a brief written by rules has nothing to rate")
         attach(app, name: "brief")
-        app.buttons["askBack"].tap()
-        XCTAssertTrue(app.buttons["askRecent-0"].waitForExistence(timeout: 5))
+        app.buttons["askHistory"].tap()
+        let recent = app.buttons["askRecent-0"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        attach(app, name: "history")
+        recent.tap()
+        app.buttons["askNew"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
         XCTAssertFalse(offer.exists, "offered only until there is a task")
         app.buttons["askTasks"].tap()
         let task = app.buttons["task-0"]
@@ -761,6 +766,26 @@ final class SnuffleUITests: XCTestCase {
         delete.tap()
         attach(app, name: "deleted")
         XCTAssertTrue(app.buttons["taskTemplate-brief"].waitForExistence(timeout: 5))
+    }
+
+    /// A number held down on 总览 goes to 问问, on the input, to be asked about. Nothing is sent.
+    func testAskAboutANumber() {
+        let app = launch()
+        refresh(app)
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.press(forDuration: 1.2)
+        let menu = app.buttons["问问这个数"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        let number = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '累计用户'")).firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        attach(app, name: "numbers")
+        number.tap()
+        let chip = app.descendants(matching: .any)["askInputChip"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        XCTAssertTrue(chip.label.contains("累计用户") || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '累计用户'")).firstMatch.exists)
+        attach(app, name: "ask-number")
     }
 
     /// Every tab scrolls its last row clear of the tab bar and the refresh button.

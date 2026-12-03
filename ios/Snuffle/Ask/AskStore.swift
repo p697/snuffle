@@ -22,6 +22,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
 
     var id = UUID()
     var question: String
+    /// What the question is about, brought from another tab (a number held down): shown above it and sent before it.
+    var quote: String?
     var askedAt = Date.now
     /// The run id the server knows the question by; a new one when it is asked again from the start.
     var questionId = UUID()
@@ -47,10 +49,19 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
 
     var isRunning: Bool { status == .running }
     var searches: Int { steps.count(where: \.searching) }
+    /// The question as the model gets it: what it is about first.
+    var asked: String { quote.map { "\($0)\n\(question)" } ?? question }
 
     func step(for card: AskCard) -> AskStep? {
         card.callId.flatMap { id in steps.first { $0.id == id } }
     }
+}
+
+/// A number held down on another tab, to ask about: how it reads, the project it is from, and questions to start with.
+struct AskQuote: Equatable {
+    var label: String
+    var projectId: UUID?
+    var suggestions: [String] = []
 }
 
 nonisolated struct AskConversation: Codable, Hashable, Identifiable {
@@ -98,6 +109,8 @@ final class AskStore {
     var openId: UUID?
     /// The project a new question on 问问's home is about; nil for every project.
     var scope: UUID?
+    /// What the next new question is about, held down on another tab: shown in the input until sent or removed.
+    var quote: AskQuote?
     /// Bumped to bring 问问 to the front.
     private(set) var showToken = 0
     /// A question asked before the person agreed to send questions out: asked once they do.
@@ -105,6 +118,14 @@ final class AskStore {
     /// Whether 问问 is the tab in front and the app is active, so an answer that lands is seen.
     var isVisible = false {
         didSet { if isVisible, let openId { markRead(openId) } }
+    }
+    /// The last answer that came back while its conversation was not on screen, for the note above the tab bar.
+    private(set) var landed: Landed?
+
+    struct Landed: Equatable {
+        var conversationId: UUID
+        var question: String
+        var at = Date.now
     }
 
     struct Waiting: Equatable {
@@ -163,6 +184,9 @@ final class AskStore {
 
     var hasUnread: Bool { conversations.contains(where: \.unread) }
 
+    /// A question of this mode is being answered.
+    var isAnswering: Bool { conversations.contains(where: \.isRunning) }
+
     /// Projects a question may read: the one it is about, or every project not locked behind Pro.
     func projects(for projectId: UUID?) -> [Project] {
         let open = model.projects.filter { !model.isLocked($0) }
@@ -197,17 +221,19 @@ final class AskStore {
     // MARK: Asking
 
     /// Asks `question` about one project or all of them, in `conversationId` or a new conversation, and brings 问问
-    /// to the front on it.
-    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, from entry: Analytics.AskEntry) {
+    /// to the front on it. Returns the new turn; nil when it waits for consent.
+    @discardableResult
+    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, quote: String? = nil, from entry: Analytics.AskEntry) -> UUID? {
         let text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty else { return nil }
         guard consented else {
-            waiting = Waiting(question: text, projectId: projectId, entry: entry)
+            waiting = Waiting(question: quote.map { "\($0)\n\(text)" } ?? text, projectId: projectId, entry: entry)
             openId = nil
             showToken += 1
-            return
+            return nil
         }
-        let turn = AskTurn(question: text)
+        var turn = AskTurn(question: text)
+        turn.quote = quote
         let id: UUID
         if let conversationId, let index = all.firstIndex(where: { $0.id == conversationId }) {
             all[index].turns.append(turn)
@@ -218,12 +244,15 @@ final class AskStore {
             all.append(conversation)
             id = conversation.id
             trim()
+            // The project a new conversation was started about goes with it, not with the next one.
+            scope = nil
         }
         openId = id
         showToken += 1
         save()
         Analytics.askStarted(entry, scoped: projectId != nil, ownKey: ownModel != nil)
         run(turn.id, in: id)
+        return turn.id
     }
 
     /// The person agreed to send questions out; a question that waited for it goes now.
@@ -238,6 +267,13 @@ final class AskStore {
     }
 
     func dropWaiting() { waiting = nil }
+
+    /// 问问 in front, a new question about `quote` ready to be typed.
+    func ask(about quote: AskQuote) {
+        self.quote = quote
+        openId = nil
+        showToken += 1
+    }
 
     /// 问问's home, about `scope`, in front.
     func openHome(scope: UUID?) {
@@ -344,7 +380,7 @@ final class AskStore {
         var thread = file.load() ?? AskThread(
             api: own?.model.provider.api ?? account?.officialAPI ?? .responses,
             model: own?.model.transcriptName ?? "official",
-            question: turn.question,
+            question: turn.asked,
             context: AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) },
             history: history(before: turnId, in: conversation),
             locale: Bundle.main.preferredLocalizations.first,
@@ -480,7 +516,7 @@ final class AskStore {
         let earlier = conversation.turns.prefix { $0.id != turnId }
         return earlier.compactMap { turn in
             guard turn.status == .done, let answer = turn.answer else { return nil }
-            return AskHistoryTurn(question: turn.question, answer: String(AskText.plain(answer.answer).prefix(2_000)))
+            return AskHistoryTurn(question: turn.asked, answer: String(AskText.plain(answer.answer).prefix(2_000)))
         }
         .suffix(4)
     }
@@ -493,7 +529,12 @@ final class AskStore {
         }
         if let index = all.firstIndex(where: { $0.id == conversationId }) {
             all[index].updatedAt = .now
-            if !(isVisible && openId == conversationId) { all[index].unread = true }
+            if !(isVisible && openId == conversationId) {
+                all[index].unread = true
+                if let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }), turn.status == .done {
+                    landed = Landed(conversationId: conversationId, question: turn.question)
+                }
+            }
         }
         save()
     }
@@ -550,6 +591,7 @@ final class AskStore {
             AskStep(id: result.callId, title: result.title, detail: result.detail, source: result.source, projectId: result.projectId, query: result.query, failure: result.failure, done: true)
         }
         let id = append(turn, toTaskConversationOf: task)
+        if !(isVisible && openId == id) { landed = Landed(conversationId: id, question: question) }
         save()
         return (id, turn.id)
     }
