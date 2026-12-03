@@ -135,8 +135,9 @@ final class AskStore {
         }
         if arguments.contains("-askConsented") { consented = true }
         #endif
-        model.pro.onPackBought = { [weak self] in
-            Task { await self?.refreshAccount(force: true) }
+        model.pro.onPurchasesChanged = { [weak self] in
+            guard let self, consented else { return }
+            Task { await self.refreshAccount(force: true) }
         }
     }
 
