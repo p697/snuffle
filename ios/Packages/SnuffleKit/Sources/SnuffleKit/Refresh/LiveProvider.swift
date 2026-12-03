@@ -102,10 +102,11 @@ public struct LiveProvider: DataProvider {
         }
     }
 
-    public func measure(_ project: Project, metrics: Set<Metric>) async throws -> [Metric: Double] {
+    public func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double] {
         let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
         let wanted = metrics.filter { $0.isAvailable(in: project) }
-        let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: true, readMonth: true, reviews: wanted.contains(.reviewsToAnswer), publicReviews: true, lookUp: [], tally: nil)
+        let tally = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0.userTally : nil }
+        let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: true, readMonth: true, reviews: wanted.contains(.reviewsToAnswer), publicReviews: true, lookUp: [], tally: tally)
         let result = Self.assemble(parts, project: counted, wanted: wanted, clock: clock, readHourly: true)
         let values = result.snapshot.values.filter { wanted.contains($0.key) }
         if values.isEmpty, let failure = result.snapshot.failures.first { throw failure }
@@ -121,8 +122,7 @@ public struct LiveProvider: DataProvider {
         let rows = try await withPostHog(link.accountId) {
             try await $0.query(projectId: link.projectId, PostHogQueries.surfaceToday(project.metrics, surfaces: surfaces, clock: clock), name: "snuffle_surface_today")
         }
-        let today = PostHogParsing.surfaceToday(rows)
-        return SurfaceReading(surfaces: surfaces, today: today.bySurface, countedToday: today.counted)
+        return SurfaceReading(surfaces: surfaces, today: PostHogParsing.surfaceToday(rows))
     }
 
     /// The project's surfaces as its last 30 days of events show them (`SurfaceDetection.detect`), keeping what was
@@ -165,7 +165,7 @@ public struct LiveProvider: DataProvider {
         let parts = await withTaskGroup(of: [Part].self) { [project, tally] group in
             if let link = project.posthog {
                 group.addTask { await self.posthogPart(project, link: link, wanted: wanted, clock: clock, scope: scope, tally: tally) }
-                let bySurface = !project.surfaceRows.isEmpty && project.card.perSurface == .activeMonth
+                let bySurface = (!project.surfaceRows.isEmpty && project.card.perSurface == .activeMonth) || wanted.contains { $0.isSurface(.month) }
                 if readMonth, wanted.contains(.activeMonth) || bySurface {
                     group.addTask { await self.posthogMonth(link: link, clock: clock, scope: scope, bySurface: bySurface) }
                 }
@@ -312,7 +312,7 @@ public struct LiveProvider: DataProvider {
             let settings = project.metrics
             let events = wanted.filter { if case .event = $0 { true } else { false } }.sorted { $0.id < $1.id }
             let eventNewUsers: Bool = if case .event = settings.newUsers { true } else { false }
-            let wantsTotal = wanted.contains(.totalUsers)
+            let wantsTotal = wanted.contains(.totalUsers) || wanted.contains { $0.isSurface(.total) }
             let needsFirstSeen = wantsTotal || (!eventNewUsers && (wanted.contains(.newUsers) || wanted.contains(.newWeek)))
             // The tally is for the counting in effect; one older than a year is read from the start again.
             let yearAgo = clock.todayStart.addingTimeInterval(-Double(PostHogQueries.tallyLookbackDays) * 86_400)
@@ -324,8 +324,10 @@ public struct LiveProvider: DataProvider {
                     return try await client.query(projectId: link.projectId, countsQuery.sql, name: "snuffle_counts")
                 }()
                 async let todayRows = client.query(projectId: link.projectId, PostHogQueries.peopleToday(scope, clock: clock), name: "snuffle_people_today")
-                // A card with a row per surface reads each surface's days in the same scan as the project's.
-                let bySurface = project.surfaceRows.isEmpty ? nil : PostHogQueries.peopleDaysBySurface(scope, clock: clock)
+                // A card with a row per surface, or a number of one, reads each surface's days in the same scan as the
+                // project's.
+                let readsSurfaces = !project.surfaceRows.isEmpty || wanted.contains { $0.isSurface(.today) } || wanted.contains { $0.isSurface(.week) }
+                let bySurface = readsSurfaces ? PostHogQueries.peopleDaysBySurface(scope, clock: clock) : nil
                 async let daysRows = client.query(projectId: link.projectId, bySurface ?? PostHogQueries.peopleDays(scope, clock: clock), name: bySurface == nil ? "snuffle_people_days" : "snuffle_people_days_by_surface")
                 async let firstSeenRows: [[JSONValue]]? = {
                     guard needsFirstSeen else { return nil }
@@ -433,6 +435,28 @@ public struct LiveProvider: DataProvider {
         if let months {
             for index in snapshot.surfaces.indices {
                 snapshot.surfaces[index].month = months["\(snapshot.surfaces[index].id)/\(snapshot.surfaces[index].system)"]
+            }
+        }
+        // Each surface's own numbers, from the rows read by surface and the tally by the surface each person was
+        // first seen on. A surface nobody used reads as none.
+        for metric in wanted {
+            guard case .surface(let id, let number) = metric else { continue }
+            let row = snapshot.surfaces.first { $0.id == id && $0.system.isEmpty }
+            switch number {
+            case .total:
+                guard let tally = snapshot.userTally, let firstSeen else { continue }
+                let before = tally.byPlatform[id] ?? 0
+                snapshot.values[metric] = Double(before + (firstSeen.todayByPlatform[id] ?? 0))
+                snapshot.previous[metric] = Double(before)
+            case .today:
+                if surfacesRead { snapshot.values[metric] = Double(row?.daily.last ?? 0) }
+            case .week:
+                if surfacesRead {
+                    snapshot.values[metric] = Double(row?.week ?? 0)
+                    snapshot.previous[metric] = Double(row?.weekBefore ?? 0)
+                }
+            case .month:
+                if let months { snapshot.values[metric] = Double(months["\(id)/"] ?? 0) }
             }
         }
         // A surface nobody was seen on has no row of its own. When its days could not be read at all, the rows are

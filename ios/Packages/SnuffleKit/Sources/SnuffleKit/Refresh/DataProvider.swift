@@ -35,6 +35,11 @@ extension DataProvider {
         await refresh(project, metrics: metrics, previous: previous, kept: [])
     }
 
+    /// Reads `metrics` under a counting no snapshot was read with.
+    public func measure(_ project: Project, metrics: Set<Metric>) async throws -> [Metric: Double] {
+        try await measure(project, metrics: metrics, previous: nil)
+    }
+
     /// Runs one dashboard chart, taking a result PostHog still considers fresh.
     public func run(_ tile: InsightTile, for project: Project) async throws -> InsightResult {
         try await run(tile, for: project, fresh: false)
@@ -47,8 +52,9 @@ public protocol DataProvider: Sendable {
     /// them older than an hour, and its reviews. `kept` are the reviews kept from earlier refreshes; a few older
     /// Google Play ones still waiting for a reply are looked up again (`Review.toLookUp`).
     func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult
-    /// Reads `metrics` now, hourly ones included, to show what a choice would show before it is made.
-    func measure(_ project: Project, metrics: Set<Metric>) async throws -> [Metric: Double]
+    /// Reads `metrics` now, hourly ones included, to show what a choice would show before it is made. `previous`, the
+    /// project's last snapshot, saves reading every first sighting again when it was counted the same way.
+    func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double]
     /// The project's events of the last 7 days, for choosing one to count.
     func events(for project: Project) async throws -> [EventStat]
     /// The project's surfaces with any seen since they were found (`SurfaceDetection.updating`), or when not

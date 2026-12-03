@@ -26,9 +26,13 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   (`SurfaceDetection`: website by `$host` and the PostHog project's app URLs, signed in or not by `$is_identified`,
   browser extensions, apps by `$lib` and `$os`, test hosts, servers); test hosts and other sites start left out,
   signed-out visitors where people sign in on the website, and servers beside a website or an app. Each event belongs to the first surface, by
-  rank, that takes it (`PostHogQueries.surface`). The 分端 page (`Cards/Surfaces.swift`) renames, reorders, merges and
-  counts them, adds one by a HogQL condition, and when three or more counted ones had people in the last 14 days the card
-  shows a row for each of those. Weeks and months are whole days counting today, as PostHog's charts
+  rank, that takes it (`PostHogQueries.surface`). Each surface has a role (`ProjectSurface.role`): its people are users,
+  it is watched alone (a website's visitors beside an app's users, kept out of the people numbers) or it is hidden. The
+  counting page, 口径 (`Cards/Definition.swift`), sorts and reorders them by role and adds one by a HogQL condition; a
+  surface's own sheet (`Cards/Surfaces.swift`) renames it, changes its role showing what that does to the numbers, and
+  merges it into another. With 每端一行 on, the card shows a row for each users' and alone surface that had people in
+  the last 14 days, when two or more did. A people number can also be counted for one surface (`Metric.surface`), and
+  each number on the card can be renamed there (`CardLayout.names`). Weeks and months are whole days counting today, as PostHog's charts
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
   Adding a project (`Connect/AddProjectFlow.swift`) connects one source (PostHog follows the counting of its own
   dashboards when they show one, `PostHogLinker`), then shows the card with the four sources as tiles, the missing

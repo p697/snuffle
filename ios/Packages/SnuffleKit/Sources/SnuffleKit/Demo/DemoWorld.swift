@@ -77,25 +77,25 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     static let surfaceShares: [UUID: [(surface: ProjectSurface, share: Double)]] = [
         lumenId: [
             (ProjectSurface(id: "web", rule: .web(hosts: [], visitors: false)), 0.5),
-            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false), 1.9),
+            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone), 1.9),
             (ProjectSurface(id: "extension", rule: .browserExtension), 0.1),
             (ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])), 0.24),
             (ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])), 0.16),
-            (ProjectSurface(id: "test", rule: .testHosts, counted: false), 0.01),
-            (ProjectSurface(id: "server", rule: .server, counted: false), 0.4),
-            (ProjectSurface(id: "other", rule: .other, counted: false), 0)
+            (ProjectSurface(id: "test", rule: .testHosts, role: .hidden), 0.01),
+            (ProjectSurface(id: "server", rule: .server, role: .hidden), 0.4),
+            (ProjectSurface(id: "other", rule: .other, role: .hidden), 0)
         ],
         ferryId: [
-            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false), 3.1),
+            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone), 3.1),
             (ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])), 0.74),
             (ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])), 0.26),
-            (ProjectSurface(id: "other", rule: .other, counted: false), 0)
+            (ProjectSurface(id: "other", rule: .other, role: .hidden), 0)
         ],
         atlasId: [
-            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), counted: false), 0.6),
+            (ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone), 0.6),
             (ProjectSurface(id: "android", rule: .app(library: nil, systems: ["Android"])), 0.81),
             (ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])), 0.19),
-            (ProjectSurface(id: "other", rule: .other, counted: false), 0)
+            (ProjectSurface(id: "other", rule: .other, role: .hidden), 0)
         ]
     ]
 
@@ -120,6 +120,14 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     /// A surface's own count as a share of everyone counted: people on more than one surface make it run a little
     /// over its share of the people.
     static func overlapping(_ share: Double) -> Double { min(1, share * 1.06) }
+
+    /// A surface's people as a share of everyone counted with `surfaces`: a users' one overlapping the others; one
+    /// left out is not part of everyone counted, so it can have more people than them.
+    static func rowShare(of surface: ProjectSurface, in projectId: UUID, counting surfaces: [ProjectSurface]) -> Double {
+        if surface.counted { return overlapping(shares(projectId, counting: surfaces)[surface.id] ?? 0) }
+        let countedShare = surfaces.counted.reduce(0) { $0 + share(of: $1, in: projectId) }
+        return countedShare > 0 ? share(of: surface, in: projectId) / countedShare : 0
+    }
 
     /// How much bigger people-based numbers get with these surfaces than with the demo's own choice.
     static func scale(_ projectId: UUID, counting surfaces: [ProjectSurface]?) -> Double {
@@ -273,10 +281,24 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             countedAs: project.metrics.inEffect,
             userTally: UserTally(byPlatform: shares.mapValues { Int(((previous[.totalUsers] ?? 0) * $0).rounded()) }, before: dayStart)
         )
+        let surfaces = project.metrics.surfaces ?? DemoWorld.surfaces(project.id)
         snapshot.surfaces = project.surfaceRows.map { surface in
-            let share = DemoWorld.overlapping(shares[surface.id] ?? 0)
+            let share = DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)
             func part(_ value: Double?) -> Int { Int(((value ?? 0) * share).rounded()) }
-            return SurfaceNumbers(id: surface.id, daily: snapshot.dailyActive.map { part(Double($0)) }, week: part(values[.activeWeek]), month: part(values[.activeMonth]))
+            return SurfaceNumbers(id: surface.id, daily: snapshot.dailyActive.map { part(Double($0)) }, week: part(values[.activeWeek]), weekBefore: part(previous[.activeWeek]), month: part(values[.activeMonth]))
+        }
+        // Each surface's own numbers (`Metric.surface`); the total only for the users' surfaces.
+        for surface in surfaces.shown {
+            let share = DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)
+            func part(_ value: Double?) -> Double { ((value ?? 0) * share).rounded() }
+            snapshot[.surface(surface.id, .today)] = part(values[.activeToday])
+            snapshot[.surface(surface.id, .week)] = part(values[.activeWeek])
+            snapshot.previous[.surface(surface.id, .week)] = part(previous[.activeWeek])
+            snapshot[.surface(surface.id, .month)] = part(values[.activeMonth])
+            if surface.counted {
+                snapshot[.surface(surface.id, .total)] = (total * (shares[surface.id] ?? 0)).rounded()
+                snapshot.previous[.surface(surface.id, .total)] = ((previous[.totalUsers] ?? 0) * (shares[surface.id] ?? 0)).rounded()
+            }
         }
         if project.metrics.revenue != .none {
             // Today's own sales, then the made-up days before it that the 收入 tab lists (`history`).
@@ -381,15 +403,10 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         let surfaces = project.metrics.surfaces ?? DemoWorld.surfaces(project.id)
         guard let book = books.first(where: { $0.projectId == project.id }) else { return SurfaceReading(surfaces: surfaces) }
         let counted = (Double(book.active) * DemoWorld.scale(project.id, counting: surfaces)).rounded()
-        let shares = DemoWorld.shares(project.id, counting: surfaces)
-        let countedShare = surfaces.counted.reduce(0) { $0 + DemoWorld.share(of: $1, in: project.id) }
-        // A surface left out is not part of everyone counted, so it can have more people than them.
         let today = Dictionary(surfaces.map { surface -> (String, Int) in
-            let share = surface.counted ? DemoWorld.overlapping(shares[surface.id] ?? 0)
-                : countedShare > 0 ? DemoWorld.share(of: surface, in: project.id) / countedShare : 0
-            return (surface.id, Int((counted * share).rounded()))
+            (surface.id, Int((counted * DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)).rounded()))
         }, uniquingKeysWith: +)
-        return SurfaceReading(surfaces: surfaces, today: today, countedToday: Int(counted))
+        return SurfaceReading(surfaces: surfaces, today: today)
     }
 
     /// The demo project's events, as the event picker lists them.

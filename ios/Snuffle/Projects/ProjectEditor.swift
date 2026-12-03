@@ -94,18 +94,17 @@ struct ProjectEditor: View {
     }
 
     private func save() {
-        // Anything beyond name, colour and picture changes what the numbers are.
-        var before = model.workspace.projects.first { $0.id == draft.id }
-        before?.name = draft.name
-        before?.tint = draft.tint
-        before?.iconVersion = draft.iconVersion
-        let changedNumbers = before != draft
-        if let before, before.metrics != draft.metrics {
-            Analytics.countingChanged(draft.metrics.dashboard != nil ? .dashboard : draft.metrics.isStandardPeople ? .standard : .manual, settings: draft.metrics)
-        }
-        model.save(project: draft)
+        guard let original = model.workspace.projects.first(where: { $0.id == draft.id }) else { return dismiss() }
+        // Beyond the name, picture, refreshing and counting (which `saveEdits` reads again itself when it changes
+        // the numbers), what changes is a source connected or let go: the numbers are read again.
+        var rest = draft
+        rest.name = original.name
+        rest.tint = original.tint
+        rest.iconVersion = original.iconVersion
+        rest.includeInRefresh = original.includeInRefresh
+        rest.metrics = original.metrics
+        let source: Analytics.CountingSource = draft.metrics.dashboard != nil ? .dashboard : draft.metrics.isStandardPeople ? .standard : .manual
+        model.saveEdits(draft, from: original, source: source, sourcesChanged: rest != original)
         dismiss()
-        // New sources or counting rules: fetch this project's numbers now instead of showing stale ones.
-        if changedNumbers { Task { [draft] in await model.reread([draft]) } }
     }
 }

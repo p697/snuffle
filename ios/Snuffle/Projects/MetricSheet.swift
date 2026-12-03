@@ -41,7 +41,7 @@ struct MetricSheet: View {
                     sql
                 }
                 if project.posthog != nil, !model.settings.demoMode, isPeople {
-                    Button("改口径") { editingCounting = true }
+                    Button("口径") { editingCounting = true }
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("metricSheetCounting")
                 }
@@ -106,6 +106,12 @@ struct MetricSheet: View {
         return parts.joined(separator: " · ")
     }
 
+    /// The users' surfaces, when some surfaces are not users': "网页、浏览器插件和 iOS App".
+    private var usersLine: String? {
+        guard project.posthog != nil, let surfaces = project.metrics.surfaces, surfaces.contains(where: { !$0.counted }) else { return nil }
+        return surfaces.counted.map(\.title).formatted(.list(type: .and))
+    }
+
     private var rules: some View {
         card(String(localized: "怎么算")) {
             VStack(alignment: .leading, spacing: 0) {
@@ -114,7 +120,7 @@ struct MetricSheet: View {
                 HStack(alignment: .top, spacing: 12) {
                     Text("只算").font(.system(size: 13)).foregroundStyle(Palette.ink2).frame(width: 60, alignment: .leading)
                     VStack(alignment: .leading, spacing: 6) {
-                        let surfaces = metric.isScoped ? project.countedSurfacesLine : nil
+                        let surfaces = metric.isScoped ? usersLine : nil
                         if settings.conditions.isEmpty && surfaces == nil {
                             Text("这个项目的全部事件").font(.system(size: 14)).foregroundStyle(Palette.ink)
                         }

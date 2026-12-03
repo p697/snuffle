@@ -5,15 +5,19 @@ import Foundation
 public struct PeopleScope: Sendable, Equatable {
     /// `person_id` or `distinct_id`.
     public var unit: String
-    /// Counted surfaces and conditions: which events belong to the product at all. Nil keeps every event.
+    /// The users' surfaces and the conditions: which events belong to the product at all. Nil keeps every event.
     public var filter: String?
+    /// `filter` with the surfaces watched alone (`SurfaceRole.alone`) too: what a query by surface reads.
+    public var shown: String?
+    /// The users' surfaces by id, which a query by surface adds up into the total.
+    public var users: [String]
     /// The condition that makes an event count as using the product; nil counts any event.
     public var activity: String?
     /// A string expression naming each event's platform: the surface, or the project's own platform property.
     public var platform: String
     /// The surface each event belongs to (`PostHogQueries.surface`); nil before the project's surfaces were found.
     public var surface: String?
-    /// The surfaces whose people are also counted by system (`ProjectSurface.splitBySystem`).
+    /// The shown surfaces whose people are also counted by system (`ProjectSurface.splitBySystem`).
     public var split: [String]
     /// The first day totals and first-seen people count from.
     public var since: Date?
@@ -23,17 +27,28 @@ public struct PeopleScope: Sendable, Equatable {
         surface = settings.surfaces.map(PostHogQueries.surface)
         // Until a project's surfaces are found, it counts as earlier builds did.
         let counting = settings.surfaces ?? Surface.surfaces(leavingOut: settings.excludedSurfaces ?? [.visitors])
-        let parts = [PostHogQueries.scope(counting)].compactMap { $0 } + settings.conditions.map { "(\($0))" }
-        filter = parts.isEmpty ? nil : parts.joined(separator: " AND ")
+        func keeping(_ kept: [ProjectSurface]) -> String? {
+            let parts = [PostHogQueries.scope(counting, keeping: kept)].compactMap { $0 } + settings.conditions.map { "(\($0))" }
+            return parts.isEmpty ? nil : parts.joined(separator: " AND ")
+        }
+        filter = keeping(counting.counted)
+        shown = keeping(counting.shown)
+        users = counting.counted.map(\.id)
         activity = settings.activityEvent.map { "event = \(PostHogQueries.literal($0))" }
         platform = settings.platformProperty.map { "toString(\(PostHogQueries.property($0)))" } ?? surface ?? PostHogQueries.anySurface
-        split = settings.surfaces?.counted.filter { $0.splitBySystem && $0.rule.spansSystems }.map(\.id) ?? []
+        split = settings.surfaces?.shown.filter { $0.splitBySystem && $0.rule.spansSystems }.map(\.id) ?? []
         since = settings.since
     }
 
     /// Events that count as using the product.
     var activeFilter: String? {
         let parts = [filter, activity].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " AND ")
+    }
+
+    /// Events that count as using a shown surface.
+    var shownActive: String? {
+        let parts = [shown, activity].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " AND ")
     }
 
@@ -151,12 +166,13 @@ public enum PostHogQueries {
 
     static let unclaimed = "-"
 
-    /// The condition that keeps the counted surfaces' events, or nil when every event counts.
-    public static func scope(_ surfaces: [ProjectSurface]) -> String? {
-        let counted = surfaces.counted
-        guard counted.count < surfaces.count || !surfaces.contains(where: { $0.rule.parts.contains(.other) }) else { return nil }
-        guard !counted.isEmpty else { return "0" }
-        return "\(surface(surfaces)) IN (\(counted.map(\.id).map(literal).joined(separator: ", ")))"
+    /// The condition that keeps the events of `kept` (the users' surfaces unless said), or nil when every event is
+    /// kept.
+    public static func scope(_ surfaces: [ProjectSurface], keeping kept: [ProjectSurface]? = nil) -> String? {
+        let kept = kept ?? surfaces.counted
+        guard kept.count < surfaces.count || !surfaces.contains(where: { $0.rule.parts.contains(.other) }) else { return nil }
+        guard !kept.isEmpty else { return "0" }
+        return "\(surface(surfaces)) IN (\(kept.map(\.id).map(literal).joined(separator: ", ")))"
     }
 
     /// Platforms before a project's surfaces were found: the web, iOS, Android and the rest.
@@ -180,27 +196,27 @@ public enum PostHogQueries {
             + "WHERE timestamp >= \(at(clock.now.addingTimeInterval(-30 * 86_400))) GROUP BY k, d, sys, signed ORDER BY people DESC LIMIT 1000"
     }
 
-    /// Today's people on each surface (any surface, counted or not), and today's people of the counted ones each
-    /// counted once, as the last column of the total row (`s` empty). Keeps the counting's conditions and activity.
+    /// Today's people on each surface, whatever its role. Keeps the counting's conditions and activity.
     public static func surfaceToday(_ settings: MetricSettings, surfaces: [ProjectSurface], clock: ProjectClock) -> String {
         var scope = settings
         scope.surfaces = nil
         let people = PeopleScope(scope)
-        let counted = surfaces.counted.map(\.id).map(literal).joined(separator: ", ")
-        let countedPeople = counted.isEmpty ? "0" : "uniqExactIf(\(people.unit), s IN (\(counted)))"
-        return "SELECT \(surface(surfaces)) AS s, uniqExact(\(people.unit)) AS people, \(countedPeople) AS counted FROM events "
-            + "WHERE timestamp >= \(at(clock.todayStart))\(and(people.activeFilter)) GROUP BY ROLLUP(s)"
+        return "SELECT \(surface(surfaces)) AS s, uniqExact(\(people.unit)) AS people FROM events "
+            + "WHERE timestamp >= \(at(clock.todayStart))\(and(people.activeFilter)) GROUP BY s"
     }
 
-    /// `s` and `o` of a query by surface: each counted surface, and for those split by system each system ("-" for an
-    /// event on none), rolled up to each surface's own row (`o` empty) and the total (`s` empty).
+    /// `s`, `o` and `g` of a query by surface: each shown surface, for those split by system each system ("-" for
+    /// an event on none), and whether the surface is a users' one (`g` "u") or watched alone ("a"). Rolled up to each
+    /// surface's own row (`o` empty) and each group's total (`s` empty), of which the users' is the project's: one
+    /// scan reads the rows and the total, and people watched alone never join the total.
     static func bySurface(_ scope: PeopleScope, _ columns: [String], from start: Date) -> String? {
         guard let surface = scope.surface else { return nil }
         let system = scope.split.isEmpty ? nil
             : "if(s IN (\(scope.split.map(literal).joined(separator: ", "))), multiIf(\(os) IN ('iOS', 'iPadOS'), 'iOS', \(os) = 'Android', 'Android', '-'), '-')"
-        let select = ["\(surface) AS s", "\(system ?? "''") AS o"] + columns
-        return "SELECT \(select.joined(separator: ", ")) FROM events WHERE timestamp >= \(at(start))\(and(scope.activeFilter)) "
-            + "GROUP BY ROLLUP(s\(system == nil ? "" : ", o"))"
+        let group = scope.users.isEmpty ? "'a'" : "if(s IN (\(scope.users.map(literal).joined(separator: ", "))), 'u', 'a')"
+        let select = ["\(surface) AS s", "\(system ?? "''") AS o", "\(group) AS g"] + columns
+        return "SELECT \(select.joined(separator: ", ")) FROM events WHERE timestamp >= \(at(start))\(and(scope.shownActive)) "
+            + "GROUP BY ROLLUP(g, s\(system == nil ? "" : ", o"))"
     }
 
     // MARK: Every refresh
@@ -302,8 +318,8 @@ public enum PostHogQueries {
         "SELECT \(daysColumns(scope, clock: clock).joined(separator: ", ")) FROM events WHERE timestamp >= \(at(clock.dayStarts(days: recentDays)[0]))\(and(scope.activeFilter))"
     }
 
-    /// `peopleDays` for each counted surface (and system, `bySurface`) in the same scan, the total last: what a card
-    /// with a row per surface reads instead. Nil before the project's surfaces were found.
+    /// `peopleDays` for each shown surface (and system, `bySurface`) in the same scan, with the users' total: what a
+    /// card with a row per surface reads instead. Nil before the project's surfaces were found.
     public static func peopleDaysBySurface(_ scope: PeopleScope, clock: ProjectClock) -> String? {
         bySurface(scope, daysColumns(scope, clock: clock), from: clock.dayStarts(days: recentDays)[0])
     }
@@ -348,7 +364,7 @@ public enum PostHogQueries {
         "SELECT uniqExact(\(scope.unit)) FROM events WHERE timestamp >= \(at(clock.historyStart(days: 30)))\(and(scope.activeFilter))"
     }
 
-    /// `month` for each counted surface (and system) in the same scan, the total last.
+    /// `month` for each shown surface (and system) in the same scan, with the users' total.
     public static func monthBySurface(_ scope: PeopleScope, clock: ProjectClock) -> String? {
         bySurface(scope, ["uniqExact(\(scope.unit)) AS people"], from: clock.historyStart(days: 30))
     }
@@ -584,28 +600,25 @@ public enum PostHogParsing {
         }
     }
 
-    /// The rows of `PostHogQueries.surfaceToday`: each surface's people, and the counted surfaces' people each counted
-    /// once.
-    public static func surfaceToday(_ rows: [[JSONValue]]) -> (bySurface: [String: Int], counted: Int?) {
+    /// The rows of `PostHogQueries.surfaceToday`: each surface's people.
+    public static func surfaceToday(_ rows: [[JSONValue]]) -> [String: Int] {
         var people: [String: Int] = [:]
-        var counted: Int?
-        for row in rows where row.count >= 3 {
-            let id = row[0].string ?? ""
-            if id.isEmpty { counted = row[2].int ?? 0 } else { people[id] = row[1].int ?? 0 }
+        for row in rows where row.count >= 2 {
+            if let id = row[0].string, !id.isEmpty { people[id] = row[1].int ?? 0 }
         }
-        return (people, counted)
+        return people
     }
 
-    /// The rows of a query by surface (`PostHogQueries.bySurface`): the total row's values, and each surface's and
-    /// system's.
+    /// The rows of a query by surface (`PostHogQueries.bySurface`): the users' total's values, and each surface's and
+    /// system's. Without a users' row (nobody on their surfaces) the total is empty.
     public static func bySurface(_ rows: [[JSONValue]]) -> (total: [JSONValue], rows: [(id: String, system: String, values: [JSONValue])]) {
         var total: [JSONValue] = []
         var found: [(id: String, system: String, values: [JSONValue])] = []
-        for row in rows where row.count >= 3 {
+        for row in rows where row.count >= 4 {
             let id = row[0].string ?? ""
             let system = row[1].string ?? ""
-            let values = Array(row.dropFirst(2))
-            if id.isEmpty { total = values }
+            let values = Array(row.dropFirst(3))
+            if id.isEmpty { if row[2].string == "u" { total = values } }
             else if system.isEmpty { found.append((id, "", values)) }
             else if system != PostHogQueries.unclaimed { found.append((id, system, values)) }
         }
@@ -615,7 +628,7 @@ public enum PostHogParsing {
     /// Each surface's and system's last 14 days from `peopleDaysBySurface`, by the order of `bySurface`.
     public static func surfaceDays(_ rows: [(id: String, system: String, values: [JSONValue])]) -> [SurfaceNumbers] {
         rows.map { row in
-            SurfaceNumbers(id: row.id, system: row.system, daily: row.values.dropFirst(2).map { $0.int ?? 0 }, week: row.values.first?.int ?? 0)
+            SurfaceNumbers(id: row.id, system: row.system, daily: row.values.dropFirst(2).map { $0.int ?? 0 }, week: row.values.first?.int ?? 0, weekBefore: row.values.dropFirst().first?.int)
         }
     }
 

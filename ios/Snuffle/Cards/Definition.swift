@@ -20,16 +20,40 @@ struct DashboardNumber: Hashable, Sendable {
 }
 
 extension Project {
-    /// How the people numbers are counted, in a line: "按看板「Launch」算" or Snuffle's own.
-    var countingSummary: String {
-        if let dashboard = metrics.dashboard { return String(localized: "按看板「\(dashboard.name)」算") }
-        if metrics.isStandardPeople { return String(localized: "Snuffle 默认：任何事件，按人算") }
-        return String(localized: "自定义口径")
+    /// How the people numbers are counted, in a line: "用户 = Android + iOS · 按人 · 任何事件", or the dashboard
+    /// they follow.
+    var countingLine: String {
+        if let dashboard = metrics.dashboard { return String(localized: "照看板「\(dashboard.name)」算") }
+        var parts: [String] = []
+        if let users = metrics.surfaces?.counted, !users.isEmpty {
+            parts.append(String(localized: "用户 = \(users.map(\.title).joined(separator: " + "))", comment: "The surfaces whose people count as users, joined by +."))
+        }
+        parts.append(metrics.unit == .install ? String(localized: "按安装") : String(localized: "按人"))
+        parts.append(metrics.activityEvent ?? String(localized: "任何事件"))
+        return parts.joined(separator: " · ")
+    }
+
+    /// Where revenue comes from, in a few words.
+    var revenueLine: String {
+        switch metrics.revenue {
+        case .posthogEvent(let event, _): "PostHog · \(event)"
+        case .revenueCat: "RevenueCat"
+        case .none: String(localized: "不统计")
+        }
     }
 }
 
-/// "数字怎么算" as its own sheet, for a saved project: changes apply when the person taps 保存, and the numbers are
-/// read again under them.
+extension ProjectSurface {
+    /// With its name trimmed, and none when that leaves it empty or the detected one.
+    var tidied: ProjectSurface {
+        var surface = self
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        surface.name = name?.isEmpty == false && name != rule.title ? name : nil
+        return surface
+    }
+}
+
+/// "口径" on its own, for a saved project: changes apply on 保存, and the numbers are read again under them.
 struct CountingEditor: View {
     let original: Project
     @State private var draft: Project
@@ -44,60 +68,125 @@ struct CountingEditor: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        RoundIconButton(systemName: "xmark", label: String(localized: "取消")) { dismiss() }
-                        Spacer()
-                        Button("保存") {
-                            model.applyCounting(draft.metrics, to: original, source: source)
-                            dismiss()
-                        }
+            CountingForm(project: $draft, source: $source) {
+                HStack {
+                    RoundIconButton(systemName: "xmark", label: String(localized: "取消")) { dismiss() }
+                    Spacer()
+                    Button("保存") {
+                        model.saveEdits(draft, from: original, source: source)
+                        dismiss()
+                    }
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(Palette.paper)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 44)
+                    .background(Palette.ink, in: Capsule())
+                    .opacity(draft == original ? 0.35 : 1)
+                    .disabled(draft == original)
+                    .accessibilityIdentifier("saveCounting")
+                }
+            }
+        }
+    }
+}
+
+/// "口径" over a project being edited elsewhere (the card editor, project settings): changes go straight into it,
+/// and that page saves them.
+struct CountingSheet: View {
+    @Binding var project: Project
+    @Binding var source: Analytics.CountingSource
+    /// Called with each surface whose role changed.
+    var changed: (String) -> Void = { _ in }
+    /// The people numbers the page beneath reads (`CountingForm.numbers`).
+    var numbers: [Metric: Double]?
+    var reading = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            CountingForm(project: $project, source: $source, changed: changed, numbers: numbers, reading: reading) {
+                HStack {
+                    Spacer()
+                    Button("完成") { dismiss() }
                         .font(.system(size: 15, weight: .heavy))
                         .foregroundStyle(Palette.paper)
                         .padding(.horizontal, 18)
                         .frame(minHeight: 44)
                         .background(Palette.ink, in: Capsule())
-                        .opacity(draft.metrics == original.metrics ? 0.35 : 1)
-                        .disabled(draft.metrics == original.metrics)
-                        .accessibilityIdentifier("saveCounting")
-                    }
-                    PageTitle(title: String(localized: "数字怎么算"), subtitle: String(localized: "\(original.name) 的累计、活跃和新增都按这里算。"))
-                    CountingOptions(project: $draft, source: $source)
+                        .accessibilityIdentifier("countingDone")
                 }
-                .padding(16)
             }
-            .sheetPage()
         }
     }
 }
 
-/// Who counts as a user and how, for a project being edited: read from a PostHog dashboard, or chosen part by part,
-/// with what the numbers would be.
-struct CountingOptions: View {
+/// Who counts as a user and how, for one project: what the numbers are this way, which surfaces are users', watched
+/// alone or left out, how a person, a use, a new user and revenue are counted, and following a PostHog dashboard.
+struct CountingForm<Header: View>: View {
     @Binding var project: Project
     @Binding var source: Analytics.CountingSource
+    var changed: (String) -> Void = { _ in }
+    /// The people numbers under the counting being chosen as the page beneath reads them for the same project (the
+    /// card editor), and whether it is reading the missing ones; nil to read them here.
+    var numbers: [Metric: Double]?
+    var reading = false
+    @ViewBuilder var header: Header
     @Environment(AppModel.self) private var model
+    @State private var readHere: [Metric: Double] = [:]
+    @State private var readingHere = false
+    @State private var dashboardNumbers: [DashboardNumber] = []
+    /// Today's people on each surface, and whether the project's surfaces were looked for since the page opened.
+    @State private var today: [String: Int] = [:]
+    @State private var detected = false
+    @State private var surfacesFailed = false
+    @State private var opened: OpenedSurface?
+    @State private var added: String?
     @State private var choosingEvent = false
     @State private var addingCondition = false
+    @State private var addingSurface = false
     @State private var choosingPlatform = false
-    @State private var editingSurfaces = false
-    @State private var reading = false
+
+    private struct OpenedSurface: Identifiable { var id: String }
+
+    private var surfaces: [ProjectSurface] { project.metrics.surfaces ?? [] }
+    private var values: [Metric: Double] { numbers ?? readHere }
+    private var measuring: Bool { numbers == nil ? readingHere : reading }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if project.posthog != nil {
-                DashboardBanner(project: $project, source: $source, reading: $reading)
-                activitySection
-                conditionsSection
-                unitSection
-                otherSection
-                CountingPreview(project: project)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                PageTitle(title: String(localized: "口径"), subtitle: project.name)
+                if project.posthog != nil {
+                    preview
+                    usersSection
+                }
+                howSection
+                if project.posthog != nil {
+                    moreSection
+                    DashboardRow(project: $project, source: $source)
+                    Button("恢复 Snuffle 默认") {
+                        project.metrics = project.metrics.snuffleDefault
+                        source = .standard
+                        detected = false
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .accessibilityIdentifier("countingDefault")
+                }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(String(localized: "新增用户"))
-                CountingNewUsers(project: $project)
-            }
+            .padding(16)
+        }
+        .sheetPage()
+        .navigationDestination(for: CountingKind.self) { kind in CountingPage(kind: kind, project: $project) }
+        .task(id: project.metrics.inEffect) { await measure() }
+        .task(id: project.metrics.inEffect) { await readSurfaces() }
+        .onChange(of: project.metrics.dashboard) { old, new in
+            if old != nil, new == nil, source == .dashboard { source = .manual }
+        }
+        .sheet(item: $opened) { surface in
+            SurfaceSheet(project: $project, id: surface.id, values: values, reading: measuring, changed: changed)
         }
         .sheet(isPresented: $choosingEvent) {
             NavigationStack {
@@ -109,58 +198,300 @@ struct CountingOptions: View {
         .sheet(isPresented: $addingCondition) {
             ConditionSheet(project: project) { condition in change { $0.conditions.append(condition) } }
         }
+        .sheet(isPresented: $addingSurface, onDismiss: openAdded) {
+            ConditionSheet(project: project, subtitle: String(localized: "符合这条的事件单独算一端，先于自动认出的规则。")) { condition in
+                let surface = ProjectSurface(id: "c:" + UUID().uuidString.prefix(8).lowercased(), rule: .condition(condition))
+                change { $0.surfaces = surfaces.filter(\.counted) + [surface] + surfaces.filter { !$0.counted } }
+                changed(surface.id)
+                added = surface.id
+            }
+        }
         .sheet(isPresented: $choosingPlatform) {
             PlatformPropertySheet(current: project.metrics.platformProperty) { property in change { $0.platformProperty = property } }
         }
-        .sheet(isPresented: $editingSurfaces) {
-            SurfacesSheet(project: project, perSurface: nil) { surfaces, _ in
-                change {
-                    $0.surfaces = surfaces
-                    $0.excludedSurfaces = nil
+    }
+
+    /// A change by hand (`MetricSettings.edited`): one that changes the numbers makes the counting the person's own.
+    private func change(_ edit: (inout MetricSettings) -> Void) {
+        let next = project.metrics.edited(edit)
+        if next.inEffect != project.metrics.inEffect { source = .manual }
+        project.metrics = next
+    }
+
+    // MARK: Numbers
+
+    /// What the people numbers are counted this way, each beside the dashboard's own when it has the same.
+    private var preview: some View {
+        HStack(alignment: .top, spacing: 8) {
+            ForEach(SurfaceSheet.impact, id: \.self) { metric in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: metric.title(in: project))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if measuring && values[metric] == nil {
+                        ProgressView().controlSize(.small).frame(height: 30)
+                    } else {
+                        Text(verbatim: metric.text(values[metric]))
+                            .font(Typeface.number(26))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .contentTransition(.numericText())
+                    }
+                    if let match = DashboardNumber.match(values[metric], in: dashboardNumbers) {
+                        Text(match.exact ? "看板 \(Format.number(Int(match.number.value))) ✓" : "看板 ≈ \(Format.number(Int(match.number.value)))")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.up)
+                            .lineLimit(1)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
             }
         }
+        .padding(16)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityIdentifier("countingPreview")
     }
 
-    /// Changing any part by hand makes the counting the person's own, no longer the dashboard's.
-    private func change(_ edit: (inout MetricSettings) -> Void) {
-        var next = project.metrics
-        edit(&next)
-        next.dashboard = nil
-        project.metrics = next
-        source = .manual
+    /// The dashboard's numbers, and the people numbers unless the page beneath reads them.
+    private func measure() async {
+        async let dashboard = model.dashboardNumbers(for: project)
+        if numbers == nil { await readPeople() }
+        let found = await dashboard
+        if !Task.isCancelled { dashboardNumbers = found }
     }
 
-    // MARK: Sections
+    /// The people numbers the cache has under the counting being chosen, then, after a pause, the rest.
+    private func readPeople() async {
+        let settings = project.metrics
+        let snapshot = model.snapshot(project.id)
+        let wanted = SurfaceSheet.impact.filter { $0.isAvailable(in: project) }
+        let cached = (snapshot?.values(countedAs: settings) ?? [:]).filter { wanted.contains($0.key) }
+        withAnimation(.snappy) { readHere = cached }
+        let missing = Set(wanted.filter { cached[$0] == nil })
+        readingHere = !missing.isEmpty
+        guard readingHere else { return }
+        try? await Task.sleep(for: .milliseconds(400))
+        if !Task.isCancelled, let read = try? await model.provider.measure(project, metrics: missing, previous: snapshot), !Task.isCancelled {
+            withAnimation(.snappy) { readHere.merge(read) { $1 } }
+        }
+        if !Task.isCancelled { readingHere = false }
+    }
 
-    private var activitySection: some View {
+    // MARK: Who counts
+
+    private var usersSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(String(localized: "用过一次是指"))
+            HStack {
+                SectionLabel(String(localized: "谁算用户"))
+                Spacer()
+                Text("今天")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Palette.ink2)
+                    .padding(.horizontal, 6)
+            }
             CardGroup {
-                Button { choosingEvent = true } label: {
-                    row(
-                        title: project.metrics.activityEvent ?? String(localized: "任何事件"),
-                        detail: project.metrics.activityEvent == nil ? String(localized: "发过任何事件就算，后台事件也算") : String(localized: "发过这个事件才算，比如打开 App"),
-                        mono: project.metrics.activityEvent != nil
-                    )
+                if surfaces.isEmpty {
+                    HStack {
+                        if surfacesFailed {
+                            Text("没读到这个项目的端。").font(.system(size: 14)).foregroundStyle(Palette.ink2)
+                        } else {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                }
+                ForEach([SurfaceRole.user, .alone, .hidden], id: \.self) { role in
+                    let group = surfaces.filter { $0.role == role }
+                    if !group.isEmpty {
+                        Text(role.label)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Palette.ink2)
+                            .padding(.top, 10)
+                            .accessibilityAddTraits(.isHeader)
+                        rows(group, role: role)
+                    }
+                }
+                if !surfaces.isEmpty { RowDivider() }
+                Button { addingSurface = true } label: {
+                    Label("按条件加一端", systemImage: "plus")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("activityEvent")
-                if project.metrics.activityEvent != nil {
-                    RowDivider()
-                    Button(String(localized: "改回任何事件")) { change { $0.activityEvent = nil } }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Palette.ink2)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
+                .accessibilityIdentifier("addSurface")
             }
         }
     }
 
-    private var conditionsSection: some View {
+    /// One role's surfaces, held and dragged to change their order on the card where the system can (iOS 27).
+    @ViewBuilder
+    private func rows(_ group: [ProjectSurface], role: SurfaceRole) -> some View {
+        if #available(iOS 27, *), group.count > 1, role != .hidden {
+            VStack(spacing: 0) {
+                ForEach(group) { row($0, handle: true) }
+                    .reorderable()
+            }
+            .reorderContainer(for: ProjectSurface.self) { difference in
+                var order = group
+                difference.apply(to: &order)
+                reorder(order, role: role)
+            }
+        } else {
+            VStack(spacing: 0) {
+                ForEach(group) { row($0, handle: false) }
+            }
+        }
+    }
+
+    private func row(_ surface: ProjectSurface, handle: Bool) -> some View {
+        Button { opened = OpenedSurface(id: surface.id) } label: {
+            HStack(spacing: 12) {
+                if handle {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.faint)
+                        .accessibilityHidden(true)
+                }
+                SurfaceLabel(surface: surface, muted: !surface.shown)
+                Text(verbatim: detected ? Format.number(today[surface.id] ?? 0) : "–")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(surface.shown ? Palette.ink : Palette.ink2)
+                    .monospacedDigit()
+                Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+            }
+            .frame(minHeight: 58)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("surface-\(surface.id)")
+        .accessibilityAction(named: Text("往前移")) { move(surface.id, by: -1) }
+        .accessibilityAction(named: Text("往后移")) { move(surface.id, by: 1) }
+    }
+
+    /// The surfaces with one role's in `order`, the rest where they were.
+    private func reorder(_ order: [ProjectSurface], role: SurfaceRole) {
+        var queue = order[...]
+        let list = surfaces.map { surface in surface.role == role ? queue.popFirst() ?? surface : surface }
+        change { $0.surfaces = list }
+    }
+
+    private func move(_ id: String, by offset: Int) {
+        guard let surface = surfaces[id: id] else { return }
+        var group = surfaces.filter { $0.role == surface.role }
+        guard let index = group.firstIndex(where: { $0.id == id }), group.indices.contains(index + offset) else { return }
+        group.swapAt(index, index + offset)
+        reorder(group, role: surface.role)
+    }
+
+    private func openAdded() {
+        guard let added else { return }
+        self.added = nil
+        opened = OpenedSurface(id: added)
+    }
+
+    /// Finds the project's surfaces (and any new ones) the first time, then reads today's people on each again
+    /// whenever the counting changes.
+    private func readSurfaces() async {
+        guard project.posthog != nil else { return }
+        if detected {
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+        }
+        do {
+            let reading = try await model.provider.surfaces(for: project, detecting: !detected)
+            guard !Task.isCancelled else { return }
+            if !detected, reading.surfaces != surfaces {
+                // Surfaces seen since they were found join the list where detection put them.
+                project.metrics.surfaces = reading.surfaces
+                project.metrics.excludedSurfaces = nil
+            }
+            detected = true
+            surfacesFailed = false
+            withAnimation(.snappy) { today = reading.today }
+        } catch {
+            guard !Task.isCancelled else { return }
+            detected = true
+            surfacesFailed = true
+        }
+    }
+
+    // MARK: How
+
+    private var howSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(String(localized: "只算这些"))
+            SectionLabel(String(localized: "怎么算"))
             CardGroup {
+                if project.posthog != nil {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("一个算").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Text(project.metrics.unit == .install ? "按安装：每台设备、每个浏览器各算一个" : "按人：用了几端只算一次")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Palette.ink2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        ChoiceBar<PeopleUnit>(
+                            options: [(value: .person, label: "人"), (value: .install, label: "安装")],
+                            selection: Binding(get: { project.metrics.unit }, set: { unit in change { $0.unit = unit } })
+                        )
+                        .frame(width: 124)
+                    }
+                    .frame(minHeight: 64)
+                    RowDivider()
+                    Button { choosingEvent = true } label: {
+                        valueRow(String(localized: "用过一次是指"), value: project.metrics.activityEvent ?? String(localized: "任何事件"), mono: project.metrics.activityEvent != nil)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("activityEvent")
+                    if project.metrics.activityEvent != nil {
+                        Button(String(localized: "改回任何事件")) { change { $0.activityEvent = nil } }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Palette.ink2)
+                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    }
+                    RowDivider()
+                    NavigationLink(value: CountingKind.newUsers) {
+                        valueRow(String(localized: "新增是指"), value: newUsersValue, mono: false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("newUsersCounting")
+                    RowDivider()
+                }
+                NavigationLink(value: CountingKind.revenue) {
+                    valueRow(String(localized: "收入从哪来"), value: project.revenueLine, mono: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("revenueCounting")
+            }
+        }
+    }
+
+    private var newUsersValue: String {
+        switch project.metrics.newUsers {
+        case .firstSeen: String(localized: "第一次出现")
+        case .event(let name): name == MetricSettings.signupEvent ? String(localized: "注册事件") : name
+        }
+    }
+
+
+    // MARK: More
+
+    private var moreSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(String(localized: "更多"))
+            CardGroup {
+                Button { addingCondition = true } label: {
+                    valueRow(String(localized: "只算满足条件的"), value: project.metrics.conditions.isEmpty ? String(localized: "没有") : "\(project.metrics.conditions.count)", mono: false, symbol: "plus")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("addCondition")
                 ForEach(Array(project.metrics.conditions.enumerated()), id: \.offset) { index, condition in
                     HStack(spacing: 10) {
                         Text(verbatim: condition)
@@ -179,60 +510,10 @@ struct CountingOptions: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("去掉这个条件")
                     }
-                    .padding(.vertical, 4)
-                    RowDivider()
                 }
-                Button { addingCondition = true } label: {
-                    Label("加一个条件", systemImage: "plus")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("addCondition")
-            }
-            if project.metrics.dashboard == nil {
-                CardGroup {
-                    Button { editingSurfaces = true } label: {
-                        row(
-                            title: String(localized: "分端"),
-                            detail: project.metrics.surfaces.map { $0.counted.map(\.title).formatted(.list(type: .and)) } ?? String(localized: "自动认出网页、App 和浏览器插件"),
-                            mono: false
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("editSurfaces")
-                }
-            }
-        }
-    }
-
-    private var unitSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(String(localized: "一个算"))
-            ChoiceBar<PeopleUnit>(
-                options: [(value: .person, label: "一个人"), (value: .install, label: "一次安装")],
-                selection: Binding(get: { project.metrics.unit }, set: { unit in change { $0.unit = unit } })
-            )
-            Text(project.metrics.unit == .install
-                 ? "按 distinct_id 算：每台设备、每个浏览器各算一个，卸载重装算新的。"
-                 : "按 PostHog 的人算：登录后同一个人的几台设备算一个。")
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.ink2)
-                .padding(.horizontal, 6)
-        }
-    }
-
-    private var otherSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(String(localized: "平台和起始日"))
-            CardGroup {
+                RowDivider()
                 Button { choosingPlatform = true } label: {
-                    row(
-                        title: project.metrics.platformProperty ?? String(localized: "PostHog 自带"),
-                        detail: project.metrics.platformProperty == nil ? String(localized: "和分端一样") : String(localized: "按这个事件属性的值分平台"),
-                        mono: project.metrics.platformProperty != nil
-                    )
+                    valueRow(String(localized: "系统按哪个属性认"), value: project.metrics.platformProperty ?? "$os", mono: true)
                 }
                 .buttonStyle(.plain)
                 RowDivider()
@@ -241,104 +522,95 @@ struct CountingOptions: View {
         }
     }
 
-    private func row(title: String, detail: String, mono: Bool) -> some View {
+    private func valueRow(_ title: String, value: String, mono: Bool, symbol: String = "chevron.forward") -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
-                    .font(mono ? .system(size: 15, weight: .semibold, design: .monospaced) : .system(size: 16, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                Text(verbatim: detail).font(.system(size: 12)).foregroundStyle(Palette.ink2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+            Text(verbatim: title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: value)
+                .font(mono ? .system(size: 14, weight: .medium, design: .monospaced) : .system(size: 15))
+                .foregroundStyle(Palette.ink2)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
         }
-        .frame(minHeight: 60)
+        .frame(minHeight: 56)
         .contentShape(Rectangle())
     }
 }
 
-/// The new-user counting options, as they were before the dashboard counting, under their own label.
-private struct CountingNewUsers: View {
-    @Binding var project: Project
-
-    var body: some View {
-        if project.posthog != nil {
-            CountingChoices(kind: .newUsers, project: $project)
-        } else {
-            Text("连上 PostHog 后才能算新增用户。").font(.system(size: 13)).foregroundStyle(Palette.ink2).padding(.horizontal, 6)
+extension SurfaceRole {
+    /// The group a surface of this role is listed under.
+    var label: String {
+        switch self {
+        case .user: String(localized: "用户")
+        case .alone: String(localized: "单独看")
+        case .hidden: String(localized: "不看")
         }
     }
 }
 
-/// "从 PostHog 看板读口径": lists the project's dashboards, reads the chosen one's charts and takes their counting.
-private struct DashboardBanner: View {
+/// "照 PostHog 看板算": lists the project's dashboards, reads the chosen one's charts and takes their counting.
+private struct DashboardRow: View {
     @Binding var project: Project
     @Binding var source: Analytics.CountingSource
-    @Binding var reading: Bool
     @Environment(AppModel.self) private var model
     @State private var dashboards: [DashboardSummary]?
     @State private var message: String?
     @State private var needsAccess = false
     @State private var picking = false
     @State private var reconnecting = false
-    @Environment(\.accent) private var accent
+    @State private var reading = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let dashboard = project.metrics.dashboard {
-                HStack(spacing: 8) {
-                    Text("按你的看板算")
-                        .font(.system(size: 12, weight: .heavy))
-                        .foregroundStyle(Palette.onAccent)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(accent, in: Capsule())
-                    Spacer()
-                }
-                Text("「\(dashboard.name)」里数人的图都用这套条件，这里照搬过来，算出来的数和看板一样。")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Palette.stripText)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    Button(String(localized: "换一个看板")) { Task { await list() } }
-                        .buttonStyle(BannerButtonStyle())
-                    Button(String(localized: "改回 Snuffle 默认")) {
-                        project.metrics = project.metrics.snuffleDefault
-                        source = .standard
-                    }
-                    .buttonStyle(BannerButtonStyle())
-                }
-            } else {
-                Text("从看板读口径")
-                    .font(.system(size: 17, weight: .heavy))
-                    .foregroundStyle(Palette.stripText)
-                Text("你在 PostHog 里建过看板的话，Snuffle 直接照它的条件算：哪个事件、只算哪些数据、按人还是按安装。数字会和看板一样。")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.stripMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(String(localized: "照 PostHog 看板算"))
+            CardGroup {
                 Button { Task { await list() } } label: {
-                    HStack(spacing: 8) {
-                        if reading { ProgressView().controlSize(.small).tint(Palette.onAccent) }
-                        Text("选一个看板")
+                    HStack(spacing: 12) {
+                        Text(verbatim: project.metrics.dashboard.map { String(localized: "照「\($0.name)」") } ?? String(localized: "不照"))
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if reading {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+                        }
                     }
+                    .frame(minHeight: 56)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(BannerButtonStyle(filled: true))
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("readDashboard")
+                if let message {
+                    Text(message)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 10)
+                }
+                if needsAccess {
+                    Button(String(localized: "重新连 PostHog")) { reconnecting = true }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .padding(.bottom, 10)
+                }
             }
-            if let message {
-                Text(message).font(.system(size: 13, weight: .semibold)).foregroundStyle(accent).fixedSize(horizontal: false, vertical: true)
-            }
-            if needsAccess {
-                Button(String(localized: "重新连 PostHog")) { reconnecting = true }
-                    .buttonStyle(BannerButtonStyle(filled: true))
-            }
+            Text("选一个看板，上面的规则都照它，算出来的数和看板一样。")
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink2)
+                .padding(.horizontal, 6)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.strip, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .sheet(isPresented: $picking) {
             DashboardList(dashboards: dashboards ?? [], current: project.metrics.dashboard?.id) { summary in
-                Task { await read(summary) }
+                if let summary {
+                    Task { await read(summary) }
+                } else {
+                    project.metrics.dashboard = nil
+                    source = .manual
+                    message = nil
+                }
             }
         }
         .sheet(isPresented: $reconnecting) {
@@ -352,7 +624,7 @@ private struct DashboardBanner: View {
         reading = true
         defer { reading = false }
         do {
-            dashboards = try await model.provider.dashboards(for: project)
+            dashboards = try await model.listDashboards(project)
             if dashboards?.isEmpty == true {
                 message = String(localized: "这个 PostHog 项目里还没有看板。")
             } else {
@@ -393,27 +665,12 @@ private struct DashboardBanner: View {
     }
 }
 
-private struct BannerButtonStyle: ButtonStyle {
-    var filled = false
-    @Environment(\.accent) private var accent
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 14, weight: .bold))
-            .foregroundStyle(filled ? Palette.onAccent : Palette.stripText)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 40)
-            .background(filled ? accent : .clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(filled ? .clear : Palette.stripMuted))
-            .opacity(configuration.isPressed ? 0.75 : 1)
-    }
-}
-
-/// The project's dashboards, pinned ones first.
+/// The project's dashboards, pinned ones first, after "不照" to stop following one.
 private struct DashboardList: View {
     var dashboards: [DashboardSummary]
     var current: Int?
-    var choose: (DashboardSummary) -> Void
+    /// The chosen dashboard; nil for none.
+    var choose: (DashboardSummary?) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -425,22 +682,13 @@ private struct DashboardList: View {
                         RoundIconButton(systemName: "xmark", label: String(localized: "关闭")) { dismiss() }
                     }
                     CardGroup {
+                        if current != nil {
+                            row(String(localized: "不照"), pinned: false, chosen: false) { choose(nil) }
+                            RowDivider()
+                        }
                         ForEach(Array(dashboards.enumerated()), id: \.element.id) { index, dashboard in
                             if index > 0 { RowDivider() }
-                            Button {
-                                choose(dashboard)
-                                dismiss()
-                            } label: {
-                                HStack(spacing: 10) {
-                                    if dashboard.pinned { Image(systemName: "pin.fill").font(.system(size: 12)).foregroundStyle(Palette.ink2) }
-                                    Text(verbatim: dashboard.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
-                                    Spacer()
-                                    if dashboard.id == current { Image(systemName: "checkmark").font(.system(size: 14, weight: .heavy)) }
-                                }
-                                .frame(minHeight: 54)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                            row(dashboard.name, pinned: dashboard.pinned, chosen: dashboard.id == current) { choose(dashboard) }
                         }
                     }
                 }
@@ -448,6 +696,23 @@ private struct DashboardList: View {
             }
             .sheetPage()
         }
+    }
+
+    private func row(_ name: String, pinned: Bool, chosen: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            dismiss()
+        } label: {
+            HStack(spacing: 10) {
+                if pinned { Image(systemName: "pin.fill").font(.system(size: 12)).foregroundStyle(Palette.ink2) }
+                Text(verbatim: name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+                Spacer()
+                if chosen { Image(systemName: "checkmark").font(.system(size: 14, weight: .heavy)) }
+            }
+            .frame(minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -531,7 +796,7 @@ struct ConditionSheet: View {
     }
 }
 
-/// "平台按": PostHog's own, or an event property the project sends.
+/// "系统按哪个属性认": PostHog's own, or an event property the project sends.
 private struct PlatformPropertySheet: View {
     var current: String?
     var choose: (String?) -> Void
@@ -617,73 +882,5 @@ private struct SinceRow: View {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = project.zone
         return calendar.startOfDay(for: date)
-    }
-}
-
-/// What the people numbers would be counted this way, each beside the dashboard's own number when it has one.
-private struct CountingPreview: View {
-    var project: Project
-    @Environment(AppModel.self) private var model
-    @State private var values: [Metric: Double] = [:]
-    @State private var loading = false
-    @State private var numbers: [DashboardNumber] = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(String(localized: "按这样算，现在是"))
-            CardGroup {
-                ForEach(Array(MetricsInUse.board.enumerated()), id: \.offset) { index, metric in
-                    if index > 0 { RowDivider() }
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(verbatim: metric.title(in: project)).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
-                        Spacer()
-                        if let match = DashboardNumber.match(values[metric], in: numbers) {
-                            Text(match.exact ? "看板 \(Format.number(Int(match.number.value))) ✓" : "看板 ≈ \(Format.number(Int(match.number.value)))")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Palette.up)
-                        }
-                        if loading && values[metric] == nil {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Text(verbatim: metric.text(values[metric])).font(Typeface.number(24)).foregroundStyle(Palette.ink)
-                        }
-                    }
-                    .frame(minHeight: 50)
-                }
-            }
-        }
-        .task(id: project.metrics) { await measure() }
-    }
-
-    private func measure() async {
-        loading = true
-        values = [:]
-        defer { loading = false }
-        try? await Task.sleep(for: .milliseconds(400))
-        guard !Task.isCancelled else { return }
-        async let read = try? model.provider.measure(project, metrics: Set(MetricsInUse.board))
-        async let dashboard = model.dashboardNumbers(for: project)
-        let measured = await read
-        guard !Task.isCancelled else { return }
-        values = measured ?? [:]
-        numbers = await dashboard
-    }
-}
-
-/// "数字怎么算" pushed from the metric library, for the project being edited there.
-struct DefinitionPage: View {
-    @Binding var project: Project
-    @State private var source = Analytics.CountingSource.manual
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                BackButton()
-                PageTitle(title: String(localized: "数字怎么算"), subtitle: String(localized: "\(project.name) 的累计、活跃和新增都按这里算。"))
-                CountingOptions(project: $project, source: $source)
-            }
-            .padding(16)
-        }
-        .sheetPage()
     }
 }

@@ -13,8 +13,18 @@ extension Metric {
         value.map(format) ?? "–"
     }
 
-    /// The name as the project counts it: a project counting installations has installs, not users.
+    /// What the number is called on `project`'s card: the person's name for it, else `standardTitle(in:)`.
     func title(in project: Project) -> String {
+        project.card.names[id] ?? standardTitle(in: project)
+    }
+
+    /// The number's own name in `project`: a project counting installations has installs, not users, and a surface's
+    /// number is named after its surface.
+    func standardTitle(in project: Project) -> String {
+        if case .surface(let id, let number) = self {
+            let surface = project.metrics.surfaces?[id: id]?.title ?? id
+            return String(localized: "\(surface) \(number.metric.standardTitle(in: project))", comment: "One surface's number: the surface's name, then the number's, as in \"Visitors 7-day active\".")
+        }
         guard project.metrics.unit == .install else { return title }
         switch self {
         case .totalUsers: return String(localized: "累计安装")
@@ -126,6 +136,14 @@ extension Metric {
                 : String(localized: "App Store 平均分 · 每小时更新")
         case .crashRate: return String(localized: "Google Play · 近 28 天使用时遇到崩溃的人占比")
         case .anrRate: return String(localized: "Google Play · 近 28 天使用时遇到无响应的人占比")
+        case .surface(let id, let number):
+            let surface = project.metrics.surfaces?[id: id]?.title ?? id
+            return switch number {
+            case .total: installs ? String(localized: "第一次出现在 \(surface) 的所有安装") : String(localized: "第一次出现在 \(surface) 的所有人")
+            case .today: installs ? String(localized: "今天在 \(surface) 打开过的安装") : String(localized: "今天在 \(surface) 用过的人")
+            case .week: installs ? String(localized: "最近 7 天在 \(surface) 打开过的安装，含今天") : String(localized: "最近 7 天在 \(surface) 用过的人，含今天")
+            case .month: installs ? String(localized: "最近 30 天在 \(surface) 打开过的安装，含今天 · 每小时更新") : String(localized: "最近 30 天在 \(surface) 用过的人，含今天 · 每小时更新")
+            }
         case .chart(let number):
             return switch number.pick {
             case .latest: String(localized: "看板图「\(number.source)」最近一期")

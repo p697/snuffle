@@ -103,6 +103,76 @@ struct ModelTests {
         #expect(SnapshotChange(from: old, to: recounted, metrics: [.activeToday], perSurface: .activeToday) == .none, "counted another way")
     }
 
+    @Test func surfacesSavedBeforeRolesTakeOne() throws {
+        func saved(_ surfaces: [(id: String, rule: SurfaceRule, counted: Bool)]) throws -> Project {
+            var project = Project(name: "Codex", tint: .ink)
+            project.metrics.surfaces = surfaces.map { ProjectSurface(id: $0.id, rule: $0.rule) }
+            // As builds before roles saved it: `counted` in place of `role`.
+            var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(project)) as! [String: Any]
+            var metrics = json["metrics"] as! [String: Any]
+            metrics["surfaces"] = (metrics["surfaces"] as! [[String: Any]]).enumerated().map { index, surface in
+                var surface = surface
+                surface["role"] = nil
+                surface["counted"] = surfaces[index].counted
+                return surface
+            }
+            json["metrics"] = metrics
+            return try JSONDecoder().decode(Project.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let visitors = SurfaceRule.web(hosts: [], visitors: true)
+        let android = SurfaceRule.app(library: nil, systems: ["Android"])
+        // Visitors counted beside an app are watched alone; what was left out is hidden.
+        let app = try saved([("android", android, true), ("visitors", visitors, true), ("other", .other, false)])
+        #expect(app.metrics.surfaces?.map(\.role) == [.user, .alone, .hidden])
+        // Where people sign in on the website visitors started left out: counted ones were chosen and stay users.
+        let signedIn = SurfaceRule.web(hosts: [], visitors: false)
+        #expect(try saved([("web", signedIn, true), ("android", android, true), ("visitors", visitors, true)]).metrics.surfaces?.map(\.role) == [.user, .user, .user])
+        // A website alone keeps its readers as users; visitors left out are watched alone.
+        #expect(try saved([("visitors", visitors, true)]).metrics.surfaces?.map(\.role) == [.user])
+        #expect(try saved([("android", android, true), ("visitors", visitors, false)]).metrics.surfaces?.map(\.role) == [.user, .alone])
+        // Saved with roles, nothing moves.
+        var counting = try saved([("android", android, true), ("visitors", visitors, true)])
+        counting.metrics.surfaces?[1].role = .user
+        let again = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(counting))
+        #expect(again.metrics.surfaces?.map(\.role) == [.user, .user])
+    }
+
+    @Test func onlyAChangeToTheNumbersStopsFollowingADashboard() {
+        var settings = MetricSettings.standard
+        settings.surfaces = [ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"])), ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone)]
+        settings.dashboard = DashboardRef(id: 7, name: "Launch")
+        let moved = settings.edited { $0.surfaces?.reverse() }
+        #expect(moved.dashboard != nil, "the order of surfaces that never share events counts for nothing")
+        let named = settings.edited { $0.surfaces?[0].name = "App" }
+        #expect(named.dashboard != nil)
+        let counted = settings.edited { $0.surfaces?[1].role = .user }
+        #expect(counted.dashboard == nil)
+        let hidden = settings.edited { $0.surfaces?[1].role = .hidden }
+        #expect(hidden.dashboard != nil, "watched alone or hidden, the visitors are not counted either way")
+    }
+
+    @Test func aSurfacesNumberKeepsItsSurfaceInItsId() {
+        let week = Metric.surface("host:example.com", .week)
+        #expect(Metric(id: week.id) == week && week.id == "surface:week:host:example.com")
+        #expect(week.base == .activeWeek && week.isHourly == false && Metric.surface("ios", .month).isHourly)
+        #expect(!week.isShared && week.followsCounting)
+        var project = Project(name: "Codex", tint: .ink)
+        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Codex", timeZone: "UTC")
+        project.metrics.surfaces = [ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"])), ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone)]
+        #expect(project.scopes(.totalUsers).map(\.id) == ["ios"], "the total is tallied on the users' surfaces")
+        #expect(project.scopes(.activeWeek).map(\.id) == ["ios", "visitors"])
+        #expect(Metric.surface("visitors", .week).isAvailable(in: project) && !Metric.surface("visitors", .total).isAvailable(in: project))
+    }
+
+    @Test func aNumbersNameStaysWithTheCard() throws {
+        var card = CardLayout(big: [.totalUsers], rows: [[.activeToday]])
+        card = card.naming(.totalUsers, " 累计玩家 ", standard: Metric.totalUsers.title).naming(.activeToday, Metric.activeToday.title, standard: Metric.activeToday.title)
+        #expect(card.names == ["total_users": "累计玩家"], "its own title is no name")
+        card = card.removing(.small(row: 0, index: 0)).naming(.activeToday, "今天", standard: Metric.activeToday.title)
+        let decoded = try JSONDecoder().decode(CardLayout.self, from: JSONEncoder().encode(card))
+        #expect(decoded.names == ["total_users": "累计玩家"], "a number taken off the card leaves its name behind")
+    }
+
     @Test func onlySurfacesSomebodyUsedGetARow() {
         // A dashboard that counts an app event leaves the website and the catch-alls with nobody.
         var project = Project(name: "Acme", tint: .ink, card: CardLayout(big: [.activeToday]))
@@ -117,8 +187,11 @@ struct ModelTests {
             SurfaceNumbers(id: "ios", system: "iOS", daily: [50, 58], week: 300),
             SurfaceNumbers(id: "app", daily: [0, 0], week: 0)
         ]
-        #expect(project.surfaceRows(in: snapshot).isEmpty, "two used surfaces show as the split bar")
+        #expect(project.surfaceRows(in: snapshot).map(\.id) == ["android", "ios"], "two used surfaces get a row each")
         #expect(project.surfaceRows(in: nil).isEmpty)
+        snapshot.surfaces.removeFirst()
+        #expect(project.surfaceRows(in: snapshot).isEmpty, "one used surface is the total itself")
+        snapshot.surfaces.insert(SurfaceNumbers(id: "android", daily: [100, 114], week: 700), at: 0)
         snapshot.surfaces.append(SurfaceNumbers(id: "sites", daily: [], week: 0, board: [0, 3]))
         #expect(project.surfaceRows(in: snapshot).map(\.id) == ["sites", "android", "ios"], "a row its chart counts people on")
         project.card.split = false
@@ -226,7 +299,7 @@ struct ModelTests {
         #expect(named.inEffect == settings)
         named.surfaces = named.surfaces?.map { surface in
             var surface = surface
-            if surface.id == "ios" { surface.counted = false }
+            if surface.id == "ios" { surface.role = .hidden }
             return surface
         }
         #expect(named.inEffect != settings)

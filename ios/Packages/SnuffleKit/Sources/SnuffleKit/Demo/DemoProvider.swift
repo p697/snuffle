@@ -68,7 +68,7 @@ public actor DemoProvider: DataProvider {
         return RefreshResult(snapshot: Self.readNow(world.failing(snapshot, for: project)), reviews: world.reviews(of: project))
     }
 
-    public func measure(_ project: Project, metrics: Set<Metric>) async throws -> [Metric: Double] {
+    public func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double] {
         try? await Task.sleep(for: latency)
         return world.snapshot(for: project)?.values.filter { metrics.contains($0.key) && $0.key.isAvailable(in: project) } ?? [:]
     }

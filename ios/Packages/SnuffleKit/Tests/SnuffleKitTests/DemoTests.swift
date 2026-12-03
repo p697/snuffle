@@ -28,7 +28,7 @@ struct DemoTests {
         #expect(lumen.platforms.map(\.count).reduce(0, +) - Int(lumen[.totalUsers]!) <= lumen.platforms.count)
         #expect(lumen.platforms.first?.name == "web")
         // Four counted surfaces: the card gives each a row of its own.
-        #expect(lumen.surfaces.map(\.id) == ["web", "extension", "ios", "android"])
+        #expect(lumen.surfaces.map(\.id) == ["web", "extension", "ios", "android", "visitors"], "the users' surfaces, then those watched alone")
         #expect(lumen.surfaces.allSatisfy { $0.daily.count == PostHogQueries.recentDays && $0.month != nil })
         #expect(lumen.revenueSource == .posthog)
         #expect(lumen.reviewsToAnswer == 5)
