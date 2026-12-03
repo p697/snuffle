@@ -126,29 +126,32 @@ struct AskAnswerTests {
                                        values: [.newWeek: 58, .totalUsers: 900, .revenueWeek: 300],
                                        previous: [.newWeek: 94, .totalUsers: 400, .revenueWeek: 290])
         let why = AskSuggestions.why(among: [.totalUsers, .newWeek, .revenueWeek], in: snapshot) { $0.title }
-        #expect(why?.metric == .newWeek)
-        #expect(why?.suggestion.kind == .drop)
-        #expect(why?.suggestion.projectId == project.id)
-        #expect(why?.suggestion.highlight == Format.percent(36.0 / 94))
+        #expect(why.map { $0.metric } == [.newWeek])
+        #expect(why.first?.suggestion.kind == .drop)
+        #expect(why.first?.suggestion.projectId == project.id)
+        #expect(why.first?.suggestion.highlight == Format.percent(36.0 / 94))
         // A total is set against today's start, not a window: never "why".
-        #expect(AskSuggestions.why(among: [.totalUsers, .revenueWeek], in: snapshot) { $0.title } == nil)
+        #expect(AskSuggestions.why(among: [.totalUsers, .revenueWeek], in: snapshot) { $0.title }.isEmpty)
     }
 
-    @Test func aCardAsksAboutItsFurthestFallBeforeAnyRise() {
+    @Test func aCardAsksAboutItsFurthestFallAndItsFurthestRise() {
         let project = Project(name: "Acme", tint: .ink)
-        // Today down 25% on yesterday by now while the week is up 34%: the fall is the question.
+        let metrics: [Metric] = [.totalUsers, .activeToday, .activeWeek, .newWeek]
+        func asked(_ snapshot: ProjectSnapshot) -> [Metric] {
+            AskSuggestions.why(among: metrics, in: snapshot) { $0.title }.map { $0.metric }
+        }
+        // Today down 25% on yesterday by now, the week up 34% and its new people up 19%: the fall, then the rise.
         var snapshot = ProjectSnapshot(projectId: project.id, fetchedAt: .now, dayStart: .now,
                                        values: [.activeToday: 109, .activeWeek: 774, .newWeek: 388],
                                        previous: [.activeToday: 146, .activeWeek: 579, .newWeek: 325])
-        let metrics: [Metric] = [.totalUsers, .activeToday, .activeWeek, .newWeek]
-        #expect(AskSuggestions.why(among: metrics, in: snapshot) { $0.title }?.metric == .activeToday)
-        // Two falls: the further one.
+        #expect(asked(snapshot) == [.activeToday, .activeWeek])
+        // Two falls: only the further one.
         snapshot.previous[.newWeek] = 600
-        #expect(AskSuggestions.why(among: metrics, in: snapshot) { $0.title }?.metric == .newWeek)
-        // No fall far enough: the furthest rise.
+        #expect(asked(snapshot) == [.newWeek, .activeWeek])
+        // Two rises and no fall far enough: only the further rise.
         snapshot.previous = [.activeToday: 120, .activeWeek: 579, .newWeek: 280]
-        #expect(AskSuggestions.why(among: metrics, in: snapshot) { $0.title }?.metric == .newWeek)
-        #expect(AskSuggestions.why(among: [], in: snapshot) { $0.title } == nil)
+        #expect(asked(snapshot) == [.newWeek])
+        #expect(AskSuggestions.why(among: [], in: snapshot) { $0.title }.isEmpty)
     }
 
     @Test func suggestionsLeadWithTheBiggestDropAndRise() throws {
