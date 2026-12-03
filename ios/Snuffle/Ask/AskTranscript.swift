@@ -663,15 +663,15 @@ private struct AskFailureView: View {
                             sheets.openSignIn(to: signIn.platform, of: project)
                         }
                     }
-                    .buttonStyle(FailureButtonStyle(filled: true))
+                    .buttonStyle(PillButtonStyle(filled: true))
                 }
                 if code == "plan" {
                     Button(String(localized: "看看 Pro")) { sheets.openPaywall(.ask) }
-                        .buttonStyle(FailureButtonStyle(filled: true))
+                        .buttonStyle(PillButtonStyle(filled: true))
                 }
                 if canRetry {
                     Button(turn.status == .stopped ? String(localized: "重新问") : String(localized: "再试一次")) { ask.retry(turn.id) }
-                        .buttonStyle(FailureButtonStyle(filled: signIn == nil))
+                        .buttonStyle(PillButtonStyle(filled: signIn == nil))
                         .accessibilityIdentifier("askRetry")
                 }
             }
@@ -725,7 +725,8 @@ private struct AskFailureView: View {
     }
 }
 
-private struct FailureButtonStyle: ButtonStyle {
+/// A capsule button under an answer: filled ink for the way forward, a pill for the rest.
+struct PillButtonStyle: ButtonStyle {
     var filled: Bool
 
     func makeBody(configuration: Configuration) -> some View {
