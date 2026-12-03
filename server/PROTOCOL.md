@@ -115,6 +115,8 @@ spending ceiling past which its new runs are refused (503 `paused`).
     "brief": { "protocol": null, "arm": "rules", "searches": 0 }
   },
   "tasks": 10,
+  "freeTasks": 1,
+  "proTasks": 10,
   "byok": true,
   "testPacks": { "left": 3 },
   "redeemed": ["2000000123456789"]
@@ -131,7 +133,8 @@ spending ceiling past which its new runs are refused (503 `paused`).
 - `features`: the plan's features, each with the protocol its official model speaks (`responses` for OpenAI
   Responses, `messages` for Anthropic Messages, null when it is built without a model), its arm, and the official
   web searches one run may make.
-- `tasks`: the scheduled tasks the plan may keep. `byok`: whether own-key questions may search the web.
+- `tasks`: the scheduled tasks the plan may keep; `freeTasks` and `proTasks`, what the free plan and Pro keep, for
+  the paywall. `byok`: whether own-key questions may search the web.
 - `packs`: JWS of pack transactions (consumable `ai.snuffle.ask.pack`). Each adds `prices.pack` points once per
   transaction id, to the account that sends it first, and is listed in `redeemed` so the app can finish it. A refunded
   pack takes its points back.

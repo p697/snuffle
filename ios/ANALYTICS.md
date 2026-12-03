@@ -52,7 +52,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `account_removed` | A platform account is removed | `platform` |
 | `refresh_completed` | A refresh finishes revealing every card | `trigger` (manual, open, connect, retry), `projects`, `failed_projects`, `went_up`, `sale`, `duration_ms` |
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |
-| `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, ask, general |
+| `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, ask, tasks, general |
 | `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime, ask_pack: extra 问问 quota), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
 | `restore_resolved` | "恢复购买" finishes | `source` (paywall, settings), `outcome` (restored, not_found) |
 | `ask_consented` | The person agrees, once, that questions go to the model | — |
