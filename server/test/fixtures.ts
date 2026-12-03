@@ -186,9 +186,10 @@ export async function makeAttestChain() {
 function authenticatorData(rpIdHash: Uint8Array, counter: number, attested?: { aaguid: Uint8Array; credentialId: Uint8Array }) {
   const fixed = new Uint8Array(37);
   fixed.set(rpIdHash, 0);
-  fixed[32] = attested ? 0x41 : 0x01;
+  fixed[32] = attested ? 0x41 : 0xc0;
   new DataView(fixed.buffer).setUint32(33, counter);
-  if (!attested) return fixed;
+  // An assertion as an iOS 27 device sends it: the attested-data and extensions flags set, and an extensions map.
+  if (!attested) return concat(fixed, cbor({ apple_bundle_version_01: "280.44", apple_validation_category_01: new Uint8Array([3, 0, 0, 0]) }));
   const length = new Uint8Array([attested.credentialId.length >> 8, attested.credentialId.length & 0xff]);
   // The COSE key is not read by the server (the certificate carries the key); any well-formed map will do.
   return concat(fixed, attested.aaguid, length, attested.credentialId, cbor(new Map([[1, 2], [3, -7]])));

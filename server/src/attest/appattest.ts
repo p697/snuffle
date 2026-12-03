@@ -83,13 +83,12 @@ export async function verifyAttestation(input: AttestationInput): Promise<Attest
   if (!sameBytes(await sha256(publicKey), input.keyId)) throw new AttestError("key id does not match the certificate");
 
   // 6–9. Authenticator data: our App ID, a fresh key (counter 0), App Attest's aaguid, and the same key id.
-  const auth = parseAuthenticatorData(authData);
+  const auth = parseAuthenticatorData(authData, true);
   if (!sameBytes(auth.rpIdHash, await sha256(utf8(input.appId)))) throw new AttestError("attested for another app");
   if (auth.counter !== 0) throw new AttestError("counter is not zero");
-  if (!auth.aaguid || !auth.credentialId) throw new AttestError("no attested credential data");
   const environment = (Object.keys(AAGUIDS) as AttestEnvironment[]).find((name) => sameBytes(AAGUIDS[name], auth.aaguid!));
   if (!environment) throw new AttestError("unexpected aaguid");
-  if (!sameBytes(auth.credentialId, input.keyId)) throw new AttestError("credential id does not match the key id");
+  if (!sameBytes(auth.credentialId!, input.keyId)) throw new AttestError("credential id does not match the key id");
   return { publicKey, environment };
 }
 
@@ -125,7 +124,7 @@ export async function verifyAssertion(input: AssertionInput): Promise<number> {
     valid = false;
   }
   if (!valid) throw new AttestError("bad signature");
-  const auth = parseAuthenticatorData(authenticatorData);
+  const auth = parseAuthenticatorData(authenticatorData, false);
   if (!sameBytes(auth.rpIdHash, await sha256(utf8(input.appId)))) throw new AttestError("asserted for another app");
   if (auth.counter <= input.counter) throw new AttestError("counter did not increase");
   return auth.counter;
@@ -149,18 +148,19 @@ interface AuthenticatorData {
   credentialId?: Uint8Array;
 }
 
-// rpIdHash (32) | flags (1) | counter (4, big-endian) | [aaguid (16) | credential id length (2) | credential id | key]
-function parseAuthenticatorData(bytes: Uint8Array): AuthenticatorData {
+// rpIdHash (32) | flags (1) | counter (4, big-endian), then in an attestation aaguid (16) | credential id length (2) |
+// credential id | key. Only an attestation reads past the counter: an iOS 27 assertion sets the attested-data flag
+// too but carries an extensions map instead (the app's bundle version and a validation category).
+function parseAuthenticatorData(bytes: Uint8Array, attestation: boolean): AuthenticatorData {
   if (bytes.length < 37) throw new AttestError("authenticator data too short");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const data: AuthenticatorData = { rpIdHash: bytes.subarray(0, 32), counter: view.getUint32(33) };
-  if (bytes[32] & 0x40) {
-    if (bytes.length < 55) throw new AttestError("attested credential data too short");
-    const length = view.getUint16(53);
-    if (bytes.length < 55 + length) throw new AttestError("credential id truncated");
-    data.aaguid = bytes.subarray(37, 53);
-    data.credentialId = bytes.subarray(55, 55 + length);
-  }
+  if (!attestation) return data;
+  if (!(bytes[32] & 0x40) || bytes.length < 55) throw new AttestError("no attested credential data");
+  const length = view.getUint16(53);
+  if (bytes.length < 55 + length) throw new AttestError("credential id truncated");
+  data.aaguid = bytes.subarray(37, 53);
+  data.credentialId = bytes.subarray(55, 55 + length);
   return data;
 }
 

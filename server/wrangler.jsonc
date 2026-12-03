@@ -41,9 +41,9 @@
   "observability": { "enabled": true },
   "env": {
     // The same Worker as `snuffle-preview` at preview.snuffle.ai, with its own D1 and secrets, for a branch tried
-    // before it is merged: a manual deploy run on the branch puts it there, and `scripts/ios-build.sh preview` builds
-    // the app to ask it (README, Preview). Routes are inherited, so this must name its own; vars, D1 and secrets are
-    // not, so they are repeated.
+    // before it is merged: a manual deploy run on the branch puts it there, and `scripts/ios-build.sh device --preview`
+    // builds the app to ask it (README, Preview). Routes are inherited, so this must name its own; vars, D1 and secrets
+    // are not, so they are repeated.
     "preview": {
       "routes": [{ "pattern": "preview.snuffle.ai", "custom_domain": true }],
       "d1_databases": [
