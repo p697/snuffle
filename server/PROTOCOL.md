@@ -46,6 +46,7 @@ Errors are JSON `{ "code", "message" }` with an HTTP status:
 | `model_changed` | 409 | The request is for another protocol than the official model now uses. |
 | `upgrade` | 426 | This build is too old. |
 | `busy` | 429 | A daily or per-question limit. |
+| `region` | 451 | The official model's provider does not serve the asker's country: its edge sees where the request to snuffle.ai came from (OpenAI's `unsupported_country_region_territory`). Not charged. |
 | `model` | 502 | The provider failed; the same call may be sent again. |
 | `unavailable` | 503 | The day's spending ceiling, the model or search is not configured, or both search providers failed. |
 

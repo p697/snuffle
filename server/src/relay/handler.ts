@@ -165,9 +165,14 @@ async function refusedBy(provider: string, response: Response): Promise<Refused>
   const error = `${provider}_${status}`;
   const detail = await response.text().catch(() => "");
   if (status === 429 || status >= 500) return { code: "model", message: "the model provider is busy; try again", error };
+  if (status === 403 && /unsupported_country/.test(detail)) {
+    // The provider does not serve the asker's country (its edge sees where the request to us came from). Nothing to
+    // fix on our side, and not to be worked around.
+    return { code: "region", message: "questions are not available in your region", error: `${provider}_region` };
+  }
   if (status === 401 || status === 403) {
-    // The provider's own reason (a bad key, a region it does not serve, an edge block) decides the fix. It describes
-    // our request to the provider, never the question.
+    // The provider's own reason (a bad key, an edge block) decides the fix. It describes our request to the
+    // provider, never the question.
     console.error(`relay: ${provider} refused the key (${status}): ${refusalReason(detail)}`);
     return { code: "unavailable", message: "questions are not available now", error };
   }

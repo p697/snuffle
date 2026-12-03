@@ -13,6 +13,7 @@ export type ErrorCode =
   | "model_changed"
   | "upgrade"
   | "busy"
+  | "region"
   | "model"
   | "unavailable";
 
@@ -29,6 +30,7 @@ const STATUS: Record<ErrorCode, number> = {
   model_changed: 409,
   upgrade: 426,
   busy: 429,
+  region: 451,
   model: 502,
   unavailable: 503,
 };
