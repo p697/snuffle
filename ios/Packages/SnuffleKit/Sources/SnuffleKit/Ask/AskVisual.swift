@@ -9,6 +9,11 @@ public struct AskVisual: Codable, Hashable, Sendable {
         case trend
         /// A breakdown's values, largest first, each with the window before when there was one.
         case bars
+        /// A funnel's steps (`funnel`), drawn as a dashboard's funnel is.
+        case funnel
+        /// Weekly cohorts and the share that came back each later week (`retention`), drawn as a dashboard's
+        /// retention is.
+        case retention
     }
 
     public struct Point: Codable, Hashable, Sendable {
@@ -32,13 +37,19 @@ public struct AskVisual: Codable, Hashable, Sendable {
     public var partialLast = false
     /// The `RevenueDetail.Split` bars of revenue are parts of, which names their labels; nil for other bars.
     public var split: String?
+    /// A funnel's or retention's own shape; their points are empty.
+    public var funnel: InsightResult.Funnel?
+    public var retention: InsightResult.Retention?
 
-    public init(kind: Kind, points: [Point], money: Bool = false, partialLast: Bool = false, split: String? = nil) {
+    public init(kind: Kind, points: [Point], money: Bool = false, partialLast: Bool = false, split: String? = nil,
+                funnel: InsightResult.Funnel? = nil, retention: InsightResult.Retention? = nil) {
         self.kind = kind
         self.points = points
         self.money = money
         self.partialLast = partialLast
         self.split = split
+        self.funnel = funnel
+        self.retention = retention
     }
 
     /// The most a chart shows: bars past the eighth are too thin to read, and a trend is never longer than a function
@@ -69,6 +80,19 @@ public struct AskVisual: Codable, Hashable, Sendable {
         let shown = rounded(points, money: money).filter { $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
         guard shown.count >= 2 else { return nil }
         return AskVisual(kind: .bars, points: Array(shown), money: money, split: split)
+    }
+
+    /// A funnel worth drawing: someone did its first step.
+    static func funnel(_ steps: [String], people: [Int]) -> AskVisual? {
+        guard steps.count >= 2, steps.count == people.count, (people.first ?? 0) > 0 else { return nil }
+        let funnel = InsightResult.Funnel(steps: zip(steps, people).map { InsightResult.Funnel.Step(name: $0, count: Double($1)) })
+        return AskVisual(kind: .funnel, points: [], funnel: funnel)
+    }
+
+    /// Retention worth drawing: a cohort with people in it and a week after it.
+    static func retention(_ retention: InsightResult.Retention) -> AskVisual? {
+        guard retention.rows.contains(where: { $0.size > 0 && $0.rates.dropFirst().contains { $0 != nil } }) else { return nil }
+        return AskVisual(kind: .retention, points: [], retention: retention)
     }
 
     /// Cents and whole counts, as the model reads them: the same chart every time, whatever order the values were

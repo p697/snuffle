@@ -393,7 +393,8 @@ struct FunnelView: View {
 
 // MARK: Retention
 
-/// Cohorts down the side, periods along the top, each cell shaded by the share who came back; the mean row on top.
+/// Cohorts down the side, periods along the top, each cell shaded by the share who came back; the mean row on top. A
+/// period under way is outlined, not filled: its share is still growing.
 struct RetentionView: View {
     var retention: InsightResult.Retention
     /// The newest cohorts; older ones are in PostHog.
@@ -429,9 +430,9 @@ struct RetentionView: View {
                         }
                     }
                     .accessibilityHidden(true)
-                    row(label: String(localized: "平均"), size: retention.rows.reduce(0) { $0 + $1.size }, rates: retention.mean, bold: true)
+                    row(label: String(localized: "平均"), size: retention.rows.reduce(0) { $0 + $1.size }, rates: retention.mean, partial: nil, bold: true)
                     ForEach(Array(retention.rows.suffix(Self.rows).enumerated()), id: \.offset) { _, item in
-                        row(label: label(item), size: item.size, rates: item.rates, bold: false)
+                        row(label: label(item), size: item.size, rates: item.rates, partial: item.partial, bold: false)
                     }
                 }
             }
@@ -444,7 +445,7 @@ struct RetentionView: View {
         return Format.period(date, interval: retention.period.lowercased() == "week" ? "day" : retention.period)
     }
 
-    private func row(label: String, size: Double, rates: [Double?], bold: Bool) -> some View {
+    private func row(label: String, size: Double, rates: [Double?], partial: Int?, bold: Bool) -> some View {
         HStack(spacing: 3) {
             Text(verbatim: label).font(.system(size: 11, weight: bold ? .bold : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 .frame(width: Self.label, alignment: .leading)
@@ -453,18 +454,26 @@ struct RetentionView: View {
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .frame(width: Self.size, alignment: .trailing)
             ForEach(1..<max(2, periods), id: \.self) { period in
-                cell(rates[safe: period] ?? nil, bold: bold)
+                cell(rates[safe: period] ?? nil, partial: period == partial, bold: bold)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: ([label, Format.number(Int(size.rounded()))] + (1..<max(2, periods)).compactMap { period in
-            (rates[safe: period] ?? nil).map { AxisText.period(period, retention.period) + " " + Format.percent($0) }
+            (rates[safe: period] ?? nil).map {
+                AxisText.period(period, retention.period) + " " + Format.percent($0) + (period == partial ? " " + String(localized: "（还没过完）") : "")
+            }
         }).joined(separator: ", ")))
     }
 
     @ViewBuilder
-    private func cell(_ rate: Double?, bold: Bool) -> some View {
-        if let rate {
+    private func cell(_ rate: Double?, partial: Bool, bold: Bool) -> some View {
+        if let rate, partial {
+            Text(verbatim: Format.decimal(rate * 100, digits: 0))
+                .font(.system(size: 10, weight: bold ? .bold : .semibold))
+                .foregroundStyle(Palette.ink2)
+                .frame(width: Self.cell, height: 22)
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.ink2.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
+        } else if let rate {
             let strength = 0.06 + 0.74 * min(1, rate / top)
             Text(verbatim: Format.decimal(rate * 100, digits: 0))
                 .font(.system(size: 10, weight: bold ? .bold : .semibold))

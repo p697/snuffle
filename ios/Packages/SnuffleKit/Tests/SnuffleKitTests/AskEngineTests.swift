@@ -146,6 +146,16 @@ struct AskEngineTests {
         #expect(thread.steps.first?.visual == trend)
     }
 
+    @Test func aKeptChartReadsBackWithItsShape() throws {
+        let cohorts = InsightResult.Retention(period: "Week", rows: [.init(date: InsightResult.day("2026-11-09"), size: 40, rates: [1, 0.3, nil])], mean: [1, 0.3, nil])
+        let visual = try #require(AskVisual.retention(cohorts))
+        #expect(try JSONDecoder().decode(AskVisual.self, from: JSONEncoder().encode(visual)) == visual)
+        // A chart kept by a build before funnels and retention.
+        let old = try JSONDecoder().decode(AskVisual.self, from: Data(#"{"kind":"bars","points":[{"label":"ios","value":3}],"money":false,"partialLast":false}"#.utf8))
+        #expect(old.funnel == nil && old.retention == nil && old.points.count == 1)
+        #expect(AskVisual.funnel(["a", "b"], people: [0, 0]) == nil, "nobody started")
+    }
+
     @Test func reviewsAResultListsAreNamedAndTheAnswerShowsThem() async throws {
         let model = ScriptedModel([
             Responses.toolCall(id: "call_1", name: "reviews", arguments: #"{"stars":[1]}"#),

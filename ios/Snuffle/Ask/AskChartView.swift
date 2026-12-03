@@ -2,8 +2,9 @@ import Charts
 import SnuffleKit
 import SwiftUI
 
-/// A function result drawn under an answer (`AskVisual`): the days it read as bars, or a split ranked against the
-/// window before. Drawn from what the phone read, so none of its numbers passed through the model.
+/// A function result drawn under an answer (`AskVisual`): the days it read as bars, a split ranked against the window
+/// before, or a funnel or weekly cohorts as a dashboard draws them. Drawn from what the phone read, so none of its
+/// numbers passed through the model.
 struct AskChartView: View {
     var visual: AskVisual
     /// The step's title: what was read, in the person's language.
@@ -27,6 +28,8 @@ struct AskChartView: View {
             switch visual.kind {
             case .trend: trend
             case .bars: bars
+            case .funnel: if let funnel = visual.funnel { FunnelView(funnel: funnel) }
+            case .retention: if let retention = visual.retention { RetentionView(retention: retention) }
             }
         }
         .padding(14)

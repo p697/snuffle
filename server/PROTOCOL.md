@@ -366,7 +366,8 @@ whole object:
   the tool call the number came from (null for `context` and `web`). The app keeps a card only when its `value`
   appears in that call's output (or in the context), and drops its `[n]` marker otherwise.
 - `charts` (≤ 2): results to draw under the answer. A tool output the app can draw (a day-by-day trend from
-  `metric_daily` or `revenue`, a breakdown from `metric_window` with one or `traffic_sources`) starts with
+  `metric_daily` or `revenue`, a breakdown from `metric_window` with one, `traffic_sources` or `revenue_breakdown`,
+  a `funnel`, a `retention`) starts with
   `"chart": "rN"`, N being the call's place in the run; the model names those (a call id works too). The app draws
   them from the result it read, so none of a chart's numbers come from the model; a name with nothing to draw is
   dropped.

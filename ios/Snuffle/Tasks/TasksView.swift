@@ -550,9 +550,7 @@ struct ProOfferRow: View {
                 .foregroundStyle(Palette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("看看 Pro") { sheets.openPaywall(.tasks) }
-                .font(.system(size: 13, weight: .semibold))
-                .buttonStyle(.borderedProminent)
-                .tint(Palette.ink)
+                .buttonStyle(PillButtonStyle(filled: true))
                 .accessibilityIdentifier("askProOffer")
         }
         .padding(.horizontal, 12)
