@@ -219,8 +219,8 @@ extension InsightResult {
         }
     }
 
-    public struct Funnel: Hashable, Sendable {
-        public struct Step: Hashable, Sendable {
+    public struct Funnel: Codable, Hashable, Sendable {
+        public struct Step: Codable, Hashable, Sendable {
             public var name: String
             public var count: Double
             /// How long people took from the step before, at the median.
@@ -234,7 +234,7 @@ extension InsightResult {
         }
 
         /// One breakdown value: how many entered the funnel and how many finished it.
-        public struct Breakdown: Hashable, Sendable {
+        public struct Breakdown: Codable, Hashable, Sendable {
             public var name: String
             public var entered: Double
             public var converted: Double
@@ -265,8 +265,8 @@ extension InsightResult {
         }
     }
 
-    public struct Retention: Hashable, Sendable {
-        public struct Row: Hashable, Sendable {
+    public struct Retention: Codable, Hashable, Sendable {
+        public struct Row: Codable, Hashable, Sendable {
             /// A breakdown value; empty for a cohort, which goes by its date.
             public var label: String
             public var date: Date?
@@ -274,12 +274,15 @@ extension InsightResult {
             /// The share of the row's people back in each period after the first, the first being 1; nil for a
             /// period still to come.
             public var rates: [Double?]
+            /// The period under way, whose share is still filling up; nil when every period shown is over.
+            public var partial: Int?
 
-            public init(label: String = "", date: Date? = nil, size: Double, rates: [Double?]) {
+            public init(label: String = "", date: Date? = nil, size: Double, rates: [Double?], partial: Int? = nil) {
                 self.label = label
                 self.date = date
                 self.size = size
                 self.rates = rates
+                self.partial = partial
             }
         }
 
@@ -518,7 +521,7 @@ extension InsightResult {
                 return Retention.Row(label: group.name ?? "", size: size, rates: Self.mean(cells, periods: periods, simple: simple))
             }
             : zip(groups[0].cohorts, cells[0]).map { cohort, cell in
-                Retention.Row(date: cohort.date, size: cell.size, rates: cell.counts.map { count in count.flatMap { cell.size > 0 ? $0 / cell.size : nil } })
+                Retention.Row(date: cohort.date, size: cell.size, rates: cell.counts.map { count in count.flatMap { cell.size > 0 ? $0 / cell.size : nil } }, partial: cell.partial)
             }
         return .retention(Retention(period: period, rows: rows, mean: Self.mean(cells.flatMap { $0 }, periods: periods, simple: simple)))
     }

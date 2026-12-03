@@ -105,7 +105,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   back to its home of questions worth asking. A sent question flies from the input to the top of the screen and the
   answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in); the transcript
   follows the answer until the person scrolls up. Under the text it draws up to two of the results the answer points
-  at (`AskChartView`: days as bars, a split ranked against the window before), straight from what the phone read, so
+  at (`AskChartView`: days as bars, a split ranked against the window before, a funnel or weekly cohorts drawn as the
+  dashboards draw them), straight from what the phone read, so
   no number in a chart passes through the model (`AskVisual`, `server/PROTOCOL.md` "Answer"). An answer about why revenue moved breaks it down by country, plan, kind of
   sale and store against the days before, sums only, never a single order (`AskSales`, read from the 收入 tab's 30
   days). An answer about what

@@ -292,18 +292,22 @@ enum AskOutput {
         let definition = "cohorts: \(cohort); returning: active in a later week (\(activity) \(surfaceText(settings))\(conditionText(settings))); weeks start on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)"
         let current = weeks.count - 1
         var rows: [AskJSON] = []
+        var drawn: [InsightResult.Retention.Row] = []
         var returned = Array(repeating: 0.0, count: weeks.count), base = Array(repeating: 0.0, count: weeks.count)
         for (index, week) in weeks.enumerated() {
             let cells = read.cohorts[week] ?? [:]
             let size = cells[0] ?? 0
             var row: [AskJSON] = [.string(week.description), .int(size)]
+            var rates: [Double?] = [size > 0 ? 1 : nil]
             for later in 1..<weeks.count {
                 guard index + later <= current else {
                     row.append(.null)
+                    rates.append(nil)
                     continue
                 }
                 let count = cells[later] ?? 0
                 row.append(.int(count))
+                rates.append(size > 0 ? Double(count) / Double(size) : nil)
                 // Only weeks that are over count towards the average.
                 if index + later < current {
                     returned[later] += Double(count)
@@ -311,7 +315,10 @@ enum AskOutput {
                 }
             }
             rows.append(.array(row))
+            drawn.append(InsightResult.Retention.Row(date: InsightResult.day(week.description), size: Double(size), rates: rates, partial: index < current ? current - index : nil))
         }
+        // The chart's mean row: the same averages, the current week left out.
+        let mean: [Double?] = [1] + (1..<weeks.count).map { base[$0] > 0 ? returned[$0] / base[$0] : nil }
         let averages = (1..<weeks.count).compactMap { later -> AskJSON.Field? in
             base[later] > 0 ? AskJSON.Field(key: "week\(later)", value: .percent(returned[later] / base[later])) : nil
         }
@@ -328,7 +335,8 @@ enum AskOutput {
             guard case .number(let percent, _) = field.value else { return nil }
             return String(localized: "次周留存 \(Format.percent(percent / 100))", bundle: .module)
         }
-        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query)
+        let visual = AskVisual.retention(InsightResult.Retention(period: "Week", rows: drawn, mean: mean))
+        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: visual)
     }
 
     // MARK: funnel
@@ -364,7 +372,7 @@ enum AskOutput {
             fields.append(AskJSON.Field(key: "note", value: .string("People who started in the last \(windowDays) days may still go on.")))
         }
         let detail = totals.first.flatMap { $0 > 0 ? String(localized: "转化 \(Format.percent(Double(totals.last ?? 0) / Double($0)))", bundle: .module) : nil }
-        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query)
+        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: AskVisual.funnel(steps, people: totals))
     }
 
     // MARK: traffic_sources

@@ -46,14 +46,25 @@ extension LiveProviderTests {
         let rows = try #require(object["rows"] as? [[Any]])
         #expect(rows.count == 4 && rows[2].first as? String == "2026-11-09" && rows[2][1] as? Int == 40 && rows[2][2] as? Int == 12)
         #expect(rows[3][2] is NSNull, "next week has not come")
+        // Drawn as a dashboard's retention: shares of each cohort, the current week's in its row but not the mean.
+        let cohorts = try #require(retention.visual?.retention)
+        #expect(retention.visual?.kind == .retention && cohorts.period == "Week")
+        #expect(cohorts.rows.map(\.size) == [0, 0, 40, 9] && cohorts.rows[2].date == InsightResult.day("2026-11-09"))
+        #expect(cohorts.rows[2].rates == [1, 0.3, nil, nil] && cohorts.rows[0].rates == [nil, nil, nil, nil])
+        #expect(cohorts.mean == [1, nil, nil, nil], "this week's cell is partial")
+        #expect(cohorts.rows.map(\.partial) == [3, 2, 1, nil])
 
         StubProtocol.reset([
             "us.posthog.com/api/projects/42/": (200, #"{"week_start_day":0}"#),
             Self.query: (200, #"{"results":[["2026-11-08",100,25],["2026-11-15",40,4]]}"#)
         ])
-        let funnel = try AskToolsTests.object(await ask("funnel", #"{"steps":["paywall_viewed","purchase"]}"#).output)
+        let funnelResult = await ask("funnel", #"{"steps":["paywall_viewed","purchase"]}"#)
+        let funnel = try AskToolsTests.object(funnelResult.output)
         let total = try #require(funnel["total"] as? [String: Any])
         #expect(total["people"] as? [Int] == [140, 29] && total["conversionPercent"] as? Double == 20.7)
+        #expect(funnelResult.visual?.kind == .funnel)
+        #expect(funnelResult.visual?.funnel?.steps.map(\.name) == ["paywall_viewed", "purchase"])
+        #expect(funnelResult.visual?.funnel?.steps.map(\.count) == [140, 29])
         #expect((funnel["definition"] as? String)?.contains("Sunday") == true)
     }
 
