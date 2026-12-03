@@ -127,6 +127,25 @@ struct AskEngineTests {
         #expect(second["input"]?.items?.first { $0["type"] == "function_call_output" }?["output"] == .string(Self.output))
     }
 
+    @Test func aResultTheAppCanDrawIsNamedAndTheAnswerPointsAtIt() async throws {
+        let model = ScriptedModel([
+            Responses.toolCall(id: "call_1", name: "metric_daily", arguments: #"{"metric":"new_users"}"#),
+            Responses.answer([#"{"answer":"在涨。","cards":[],"charts":["r1","r9","call_1"],"followUps":[],"links":[]}"#])
+        ])
+        let trend = AskVisual(kind: .trend, points: [.init(label: "2026-12-01", value: 3), .init(label: "2026-12-02", value: 5), .init(label: "2026-12-03", value: 8)])
+        let engine = AskEngine(
+            send: { _, request in model.send(request) },
+            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, visual: trend) },
+            search: { _ in [] }
+        )
+        var thread = AskThread(api: .responses, model: "official", question: "新增怎么样", context: "{}", history: [], locale: nil, timeZone: nil)
+        let answer = try await engine.answer(&thread) { _ in }
+        #expect(answer.charts == ["call_1"], "r1 and its call id name the same result; r9 names none")
+        let output = model.requests[1]["input"]?.items?.first { $0["type"] == "function_call_output" }?["output"]?.text
+        #expect(output?.hasPrefix(#"{"chart":"r1","#) == true)
+        #expect(thread.steps.first?.visual == trend)
+    }
+
     @Test func messagesKeepsThinkingAndSearchesTheWeb() async throws {
         let model = ScriptedModel([
             Messages.toolUse(id: "toolu_1", name: "web_search", json: [#"{"query": "app"#, #" benchmarks"}"#]),

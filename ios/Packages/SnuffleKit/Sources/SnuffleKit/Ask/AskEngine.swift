@@ -33,6 +33,8 @@ public struct AskThread: Codable, Sendable {
         public var name: String
         public var arguments: JSONValue
         public var output: String
+        /// What the app can draw of the result, so the answer may point at it.
+        public var visual: AskVisual?
     }
 
     public var api: AskAPI
@@ -73,6 +75,19 @@ public struct AskThread: Codable, Sendable {
     public var outputs: [String: String] {
         Dictionary(steps.map { ($0.callId, $0.output) }, uniquingKeysWith: { _, last in last })
     }
+
+    /// The calls the app can draw, by the names an answer may point at them with: "r2" (the step's place, which the
+    /// result carries) and the call id.
+    public var charts: [String: String] {
+        var names: [String: String] = [:]
+        for (index, step) in steps.enumerated() where step.visual != nil {
+            names[Self.chartName(index)] = step.callId
+            names[step.callId] = step.callId
+        }
+        return names
+    }
+
+    static func chartName(_ index: Int) -> String { "r\(index + 1)" }
 
     var characters: Int { items.reduce(0) { $0 + $1.wireData.count } }
 }
@@ -139,18 +154,22 @@ public struct AskEngine {
             thread.items += reply.items
             guard !reply.calls.isEmpty, !final else {
                 guard let answer = AskAnswer.read(reply.message, pages: thread.pages) else { throw AskModelError("no answer") }
-                return answer.verified(outputs: thread.outputs, context: thread.context)
+                return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts)
             }
             progress(.tools(reply.calls))
             let results = await tools(reply.calls, progress: progress)
             try Task.checkCancellation()
+            var outputs: [(String, String)] = []
             for (call, result) in zip(reply.calls, results) {
-                thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: result.output))
+                // A result the app can draw carries the name an answer points at it by.
+                let output = result.visual == nil ? result.output : AskVisual.named(result.output, AskThread.chartName(thread.steps.count))
+                thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: output, visual: result.visual))
+                outputs.append((call.id, output))
                 if call.name == AskPrompt.webSearch, let pages = Self.pages(in: result.output) {
                     for page in pages { thread.pages[page.url] = page.title }
                 }
             }
-            thread.items += AskDialect.outputs(thread.api, results.map { ($0.callId, $0.output) })
+            thread.items += AskDialect.outputs(thread.api, outputs)
             progress(.stepped)
         }
     }

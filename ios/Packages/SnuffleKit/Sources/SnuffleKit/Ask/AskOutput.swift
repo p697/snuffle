@@ -180,7 +180,9 @@ enum AskOutput {
                 return "\(label) \(shown(measure.isAdditive ? sum : sum / Double(days.count), measure))"
             }.joined(separator: " · ")
         }
-        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query)
+        let trend = AskVisual.trend(days.map { AskVisual.Point(label: $0.description, value: read.total[$0] ?? 0) },
+                                    money: measure.metric == .revenue, partialLast: span.partialDay == days.last)
+        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: trend)
     }
 
     // MARK: metric_window
@@ -244,7 +246,11 @@ enum AskOutput {
                 return "\(label) \(shown(row.current, measure))"
             }.joined(separator: " · ")
         }
-        return AskOutcome(json: .object(fields), detail: detail.isEmpty ? nil : detail, source: .posthog, query: query)
+        let bars = breakdown == .none ? nil : AskVisual.bars(read.rows.filter { $0.value != AskQueries.other && $0.value != AskQueries.missing }.map { row in
+            AskVisual.Point(label: breakdown == .platform ? platformName(row.value, in: project) : breakdown == .country ? Format.place(row.value) ?? row.value : row.value,
+                            value: row.current, previous: row.previous)
+        }, money: measure.metric == .revenue)
+        return AskOutcome(json: .object(fields), detail: detail.isEmpty ? nil : detail, source: .posthog, query: query, visual: bars)
     }
 
     /// "16:05" in the project's zone: up to when today (and yesterday) were read.
@@ -386,7 +392,10 @@ enum AskOutput {
         fields.append(AskJSON.Field(key: "rows", value: .array(read.rows.map { [.string($0.source), .int($0.visitors), .int($0.sessions)] })))
         if read.more { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
         let detail = read.rows.prefix(3).map { "\($0.source) \(Format.number($0.visitors))" }.joined(separator: " · ")
-        return AskOutcome(json: .object(fields), detail: detail.isEmpty ? nil : detail, source: .posthog, query: query)
+        let bars = AskVisual.bars(read.rows.map { row in
+            AskVisual.Point(label: breakdown == .country ? Format.place(row.source) ?? row.source : row.source, value: Double(row.visitors))
+        }, money: false)
+        return AskOutcome(json: .object(fields), detail: detail.isEmpty ? nil : detail, source: .posthog, query: query, visual: bars)
     }
 
     // MARK: revenue
@@ -443,6 +452,10 @@ enum AskOutput {
         fields.append(AskJSON.Field(key: "sums", value: .object(sums)))
         if !read.missing.isEmpty { fields.append(AskJSON.Field(key: "unavailable", value: .array(read.missing.map { .string($0) }))) }
         let detail = read.overview["mrr"].map { String(localized: "MRR \(Format.money($0))", bundle: .module) }
-        return AskOutcome(json: .object(fields), detail: detail, source: .revenueCat, query: query)
+        // Revenue a day, in USD like the rest of RevenueCat's numbers.
+        let trend = read.missing.contains(RevenueCatClient.ChartName.revenue.rawValue) ? nil
+            : AskVisual.trend(days.map { AskVisual.Point(label: $0.description, value: read.days[$0.description]?["revenue"] ?? 0) },
+                              money: true, partialLast: span.partialDay == days.last)
+        return AskOutcome(json: .object(fields), detail: detail, source: .revenueCat, query: query, visual: trend)
     }
 }

@@ -28,6 +28,7 @@ public enum AskPrompt {
     Answer
     - answer: plain text in the language of the question, short. Start with the conclusion; commit to one when the data supports it and name the metric. Then short paragraphs or "- " bullets with the deciding numbers. No Markdown (bold, headings, tables, links), no preamble, no offers of more help.
     - cards: one per number the conclusion rests on, usually 2–4 and at most 6: the headline change and the breakdown values that explain it, each exactly as its source gave it, with previous when the source compares it; callId is the function call it came from. Put [n] right after the number in the answer that cards[n-1] shows.
+    - charts: a function result with "chart": "r2" can be drawn under the answer, every value in it. Whenever the question is about how something moved over days, or how it splits by platform, country, version or source, put that result's chart id here (at most 2). The chart shows the values, so the answer names only the two or three that matter (the peak, the low, the latest, the largest part) and never lists the rest, and its cards hold only the headline (the total or the change), never values the chart shows.
     - links: the pages a web_search result your answer relied on, else empty. Never put URLs in the answer.
     - followUps: up to 3 short questions they might ask next, in their language.
     """
@@ -35,7 +36,7 @@ public enum AskPrompt {
     /// Chat Completions providers have no shared way to force a JSON shape, so it is spelled out.
     static let answerShape = """
     When you answer (no more function calls), reply with only this JSON object, "answer" first, no code fence:
-    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": "posthog" | "revenuecat" | "app_store" | "google_play" | "web" | "context", "callId": string | null}], "followUps": [string], "links": [{"title": string, "url": string}]}
+    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": "posthog" | "revenuecat" | "app_store" | "google_play" | "web" | "context", "callId": string | null}], "charts": [string], "followUps": [string], "links": [{"title": string, "url": string}]}
     format count is people, users or events; percent 12.5 means 12.5%; currency is an ISO code, only when the data states one.
     """
 
@@ -212,6 +213,7 @@ public enum AskPrompt {
         "properties": [
             "answer": ["type": "string"],
             "cards": ["type": "array", "items": card, "description": "Up to 6."],
+            "charts": ["type": "array", "items": ["type": "string"], "description": "Chart ids (\"r2\") of the results the answer rests on, at most 2: always one for a day-by-day trend or a split."],
             "followUps": ["type": "array", "items": ["type": "string"], "description": "Up to 3."],
             "links": [
                 "type": "array",
@@ -223,7 +225,7 @@ public enum AskPrompt {
                 ]
             ]
         ],
-        "required": ["answer", "cards", "followUps", "links"],
+        "required": ["answer", "cards", "charts", "followUps", "links"],
         "additionalProperties": false
     ]
 }

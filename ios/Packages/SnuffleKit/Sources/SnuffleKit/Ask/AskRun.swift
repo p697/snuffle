@@ -7,6 +7,8 @@ struct AskOutcome: Sendable {
     var source: Platform?
     var query: String?
     var failure: SourceFailure?
+    /// What the app may draw of it under the answer.
+    var visual: AskVisual?
 }
 
 /// The steps every tool call goes through, live or demo: check the arguments, find the project, run, and turn the
@@ -45,7 +47,8 @@ enum AskRun {
         let outcome = await run(request, project)
         return AskToolResult(
             callId: call.id, output: outcome.json.fitted(), title: title, detail: outcome.detail,
-            source: outcome.source ?? call.source(in: projects), projectId: project.id, query: outcome.query, failure: outcome.failure
+            source: outcome.source ?? call.source(in: projects), projectId: project.id, query: outcome.query, failure: outcome.failure,
+            visual: outcome.visual
         )
     }
 

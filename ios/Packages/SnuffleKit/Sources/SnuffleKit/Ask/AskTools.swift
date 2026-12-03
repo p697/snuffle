@@ -31,10 +31,12 @@ public struct AskToolResult: Codable, Hashable, Sendable {
     public var query: String?
     /// The source failed; `failure.kind?.needsSignIn` offers signing in again.
     public var failure: SourceFailure?
+    /// What the app may draw of the result under the answer, when the model points at it.
+    public var visual: AskVisual?
 
     public static let maxOutput = 24_000
 
-    public init(callId: String, output: String, title: String, detail: String? = nil, source: Platform? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil) {
+    public init(callId: String, output: String, title: String, detail: String? = nil, source: Platform? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil) {
         self.callId = callId
         self.output = output
         self.title = title
@@ -43,5 +45,6 @@ public struct AskToolResult: Codable, Hashable, Sendable {
         self.projectId = projectId
         self.query = query
         self.failure = failure
+        self.visual = visual
     }
 }
