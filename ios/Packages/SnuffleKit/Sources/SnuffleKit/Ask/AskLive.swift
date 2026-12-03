@@ -15,6 +15,8 @@ extension LiveProvider {
                 return AskReviews.run(project: project, store: store, stars: stars, days: days, limit: limit, cache: cache, now: now)
             case .revenue(let range):
                 return try await askRevenue(range, project: project, now: now)
+            case .sales(let days, let split):
+                return await askSales(days, split: split, project: project, now: now)
             case .events(let days):
                 return try await askEvents(days, project: project, now: now)
             case .daily(let measure, let range, let breakdown, let platform):
@@ -199,6 +201,22 @@ extension LiveProvider {
     }
 
     // MARK: RevenueCat
+
+    /// The 收入 tab's 30 days, read afresh: five RevenueCat charts, or two PostHog queries.
+    private func askSales(_ range: Int, split: RevenueDetail.Split?, project: Project, now: Date) async -> AskOutcome {
+        let source: Platform
+        let zone: TimeZone
+        switch project.metrics.revenue {
+        case .none: return AskRun.noRevenue()
+        case .revenueCat: (source, zone) = (.revenueCat, TimeZone(identifier: "UTC")!)
+        case .posthogEvent: (source, zone) = (.posthog, AskOutput.zone(project))
+        }
+        do {
+            return AskSales.run(try await salesDays(for: project, now: now), project: project, range: range, split: split, zone: zone, now: now)
+        } catch {
+            return AskRun.failed(source, error)
+        }
+    }
 
     /// The overview and the five daily charts, read together (RevenueCat allows 25 chart requests a minute). The
     /// revenue chart must answer; another that fails only leaves its columns out.

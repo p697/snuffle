@@ -485,6 +485,18 @@ enum MoneyText {
         }
     }
 
+    /// A kind of sale (`Order.Kind`) on its own: "新订", "续订", "买断".
+    static func kind(_ id: String) -> String {
+        switch Order.Kind(rawValue: id) {
+        case .new: String(localized: "新订")
+        case .renewal: String(localized: "续订")
+        case .comeback: String(localized: "回归")
+        case .change: String(localized: "换方案")
+        case .purchase: String(localized: "买断")
+        case .other, nil: id == "unknown" ? String(localized: "未知") : String(localized: "其他")
+        }
+    }
+
     /// "其他 4 个地区": the smaller parts together.
     static func rest(_ count: Int, of split: RevenueDetail.Split) -> String {
         split == .country ? String(localized: "其他 \(count) 个地区") : String(localized: "其他 \(count) 项")

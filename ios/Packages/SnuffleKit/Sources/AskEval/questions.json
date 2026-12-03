@@ -105,5 +105,11 @@
     "memory": ["Pocket Ferry 不用看 Android，只做 iOS"],
     "question": "Pocket Ferry 现在也上 Android 了，以后把 Android 也算上。",
     "truth": "Calls memory_forget on the note about ignoring Android (by its id from <memory>), may save the new fact, and confirms briefly."
+  },
+  {
+    "id": "R1",
+    "project": "Pocket Ferry",
+    "question": "Pocket Ferry 近 7 天收入的变化主要来自哪里？",
+    "truth": "Calls revenue_breakdown: revenue rose to about $99 from about $74 the 7 days before (USD, RevenueCat), and names the plan, kind of sale or orders that made the difference from the tool's rows. Invents no outside causes."
   }
 ]

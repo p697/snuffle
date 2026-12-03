@@ -17,7 +17,7 @@ public enum AskPrompt {
     - Never add a currency or unit the data does not state.
 
     Analysis
-    - For "why" questions: compare with the period before, check related metrics (new users, signups, conversions, revenue, MRR, ratings), then break the change down by platform, app version, country or traffic source until it sits in one place. Say what the data shows and what it only suggests, and name one concrete next check.
+    - For "why" questions: compare with the period before, check related metrics (new users, signups, conversions, revenue, MRR, ratings), then break the change down by platform, app version, country or traffic source until it sits in one place; revenue breaks down with revenue_breakdown, down to the orders that made the difference. Say what the data shows and what it only suggests, and name one concrete next check.
     - Product and growth questions are welcome; ground every suggestion in their numbers.
     - Call web_search only for outside facts (benchmarks, competitors, platform or store news), never for the person's own numbers, and at most twice. Give a benchmark's number and name its source.
 
@@ -176,6 +176,15 @@ public enum AskPrompt {
             name: "revenue",
             description: "RevenueCat, in USD, across every store it sells in (a store not connected here is still counted): the overview (MRR, active subscriptions and trials now; 28-day revenue, new customers and active users) and per UTC day revenue, transactions, new customers, active subscriptions, MRR and refunds. Default: the last 28 UTC days.",
             parameters: [project, day("from", "First UTC day"), day("to", "Last UTC day")]
+        ),
+        Tool(
+            name: "revenue_breakdown",
+            description: "Where the money came from: the last days through today against as many days just before, from the 30 days the phone reads (RevenueCat, or the PostHog revenue event): revenue and orders by country, plan (RevenueCat's plan length: P1M, P1Y, lifetime; PostHog: the product), kind of sale (new, renewal, comeback, change, purchase) and store, and the largest orders of both periods. The way to explain a change in revenue.",
+            parameters: [
+                project,
+                Parameter(name: "days", schema: integer("1–15, default 7: the days through today, set against as many before.")),
+                Parameter(name: "by", schema: string("The split to chart; default the one where a part moved most.", values: ["country", "plan", "kind", "store"]))
+            ]
         ),
         Tool(
             name: "reviews",
