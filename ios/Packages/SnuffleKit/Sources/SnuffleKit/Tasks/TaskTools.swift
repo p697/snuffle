@@ -1,0 +1,223 @@
+import Foundation
+
+/// The tools that create and manage scheduled tasks from a conversation. They are in every request, so the tools stay
+/// one cached prefix, but only a question the person asked may use them: a task's own run is refused, so tasks never
+/// make more tasks.
+public enum TaskTools {
+    public static let create = "task_create"
+    public static let list = "task_list"
+    public static let update = "task_update"
+    public static let delete = "task_delete"
+
+    public static func handles(_ name: String) -> Bool { [create, list, update, delete].contains(name) }
+
+    private static func string(_ description: String, values: [String]? = nil) -> JSONValue {
+        var schema: JSONValue = ["type": "string", "description": .string(description)]
+        if let values { schema.set("enum", .array(values.map(JSONValue.string))) }
+        return schema
+    }
+
+    private static let id = AskPrompt.Parameter(name: "id", schema: string("The task's id from task_list or task_create."), optional: false)
+    private static func fields(required: Bool) -> [AskPrompt.Parameter] {
+        [
+            AskPrompt.Parameter(
+                name: "repeat",
+                schema: string("once, daily, weekdays (Monday–Friday), weekly or monthly.", values: TaskSchedule.Repeat.allCases.map(\.rawValue)),
+                optional: !required
+            ),
+            AskPrompt.Parameter(
+                name: "time",
+                schema: string("HH:MM, 24-hour, in the phone's time zone. Vague times: morning 08:00, late morning 09:00, noon 12:00, afternoon 15:00, end of the workday 18:00, evening 20:00."),
+                optional: !required
+            ),
+            AskPrompt.Parameter(name: "weekday", schema: ["type": "integer", "description": "For weekly: 1 Monday … 7 Sunday; default 1."]),
+            AskPrompt.Parameter(name: "day", schema: ["type": "integer", "description": "For monthly: 1–31; a shorter month uses its last day."]),
+            AskPrompt.Parameter(name: "date", schema: string("For once: YYYY-MM-DD.")),
+            AskPrompt.Parameter(name: "project", schema: string("Project id from the context for one project; leave out for every project in scope.")),
+            AskPrompt.Parameter(
+                name: "sections",
+                schema: ["type": "array", "items": ["type": "string", "enum": .array(ScheduledTask.Section.allCases.map { .string($0.rawValue) })], "description": "For brief: what it covers; default all."]
+            ),
+            AskPrompt.Parameter(name: "text", schema: string("For ask: the question, in the person's words and language. For reminder: what to remind them of."))
+        ]
+    }
+
+    static let tools: [AskPrompt.Tool] = [
+        AskPrompt.Tool(
+            name: create,
+            description: "Schedules something the person asked to have done at a time: brief (yesterday's new users, revenue and store reviews against the same weekday a week before), ask (their question asked again each time) or reminder (a note at a time, nothing read). It takes effect at once; the app shows it with an undo, so do not ask to confirm.",
+            parameters: [AskPrompt.Parameter(name: "kind", schema: string("brief, ask or reminder.", values: ScheduledTask.Kind.allCases.map(\.rawValue)), optional: false)] + fields(required: true)
+        ),
+        AskPrompt.Tool(name: list, description: "The person's scheduled tasks: id, kind, schedule, next time, paused.", parameters: []),
+        AskPrompt.Tool(
+            name: update,
+            description: "Changes a scheduled task: only the fields given change; paused true or false pauses or resumes it.",
+            parameters: [id] + fields(required: false) + [AskPrompt.Parameter(name: "paused", schema: ["type": "boolean"])]
+        ),
+        AskPrompt.Tool(name: delete, description: "Deletes a scheduled task.", parameters: [id])
+    ]
+
+    /// How the model names a task: the start of its id.
+    public static func shortId(_ task: ScheduledTask) -> String { String(task.id.uuidString.lowercased().prefix(8)) }
+}
+
+/// The person's tasks as a conversation's task tools see and change them.
+public struct TaskBook: Sendable {
+    public var tasks: [ScheduledTask]
+    /// How many tasks the plan allows.
+    public var limit: Int
+    /// The kinds the plan allows.
+    public var kinds: Set<ScheduledTask.Kind>
+
+    public init(tasks: [ScheduledTask], limit: Int, kinds: Set<ScheduledTask.Kind>) {
+        self.tasks = tasks
+        self.limit = limit
+        self.kinds = kinds
+    }
+
+    /// What a task tool did: the result for the model and the step, and the task it created or changed.
+    public struct Outcome: Sendable {
+        public var result: AskToolResult
+        public var changed: UUID?
+    }
+
+    /// Runs a task tool for a question about `scope` (one project, or nil for all of them). `fromTask` is true while
+    /// a task runs: then nothing is created or changed.
+    public mutating func run(
+        _ call: AskToolCall, projects: [Project], scope: UUID?, fromTask: Bool, now: Date = .now, calendar: Calendar = .current
+    ) -> Outcome {
+        let title = Self.title(call.name)
+        func done(_ json: AskJSON, detail: String? = nil, changed: UUID? = nil) -> Outcome {
+            Outcome(result: AskToolResult(callId: call.id, output: json.fitted(), title: title, detail: detail), changed: changed)
+        }
+        func refused(_ code: String, _ detail: String) -> Outcome { done(.obj(["error": .string(code), "detail": .string(detail)])) }
+
+        if call.name == TaskTools.list {
+            return done(.obj(["tasks": .array(tasks.map { describe($0, projects: projects, now: now, calendar: calendar) })]))
+        }
+        guard !fromTask else { return refused("not_allowed", "Tasks cannot be created or changed while a task runs.") }
+        let arguments = call.arguments
+
+        switch call.name {
+        case TaskTools.create:
+            guard let kind = arguments["kind"]?.string.flatMap(ScheduledTask.Kind.init(rawValue:)) else {
+                return refused("invalid", "kind must be brief, ask or reminder.")
+            }
+            guard kinds.contains(kind) else {
+                return refused("plan", kind == .ask ? "Asking on a schedule needs Pro." : "This plan cannot schedule \(kind.rawValue).")
+            }
+            guard tasks.count < limit else {
+                let oldest = tasks.min { ($0.runs.first?.ran ?? $0.created) < ($1.runs.first?.ran ?? $1.created) }
+                return done(.obj([
+                    "error": "limit", "detail": .string("This plan allows \(limit) task\(limit == 1 ? "" : "s"); delete or replace one first."),
+                    "leastUsed": oldest.map { describe($0, projects: projects, now: now, calendar: calendar) }
+                ]))
+            }
+            var task = ScheduledTask(kind: kind, schedule: .morning, created: now)
+            if let problem = apply(arguments, to: &task, projects: projects, scope: scope, creating: true) { return refused("invalid", problem) }
+            tasks.append(task)
+            return done(.obj(["created": describe(task, projects: projects, now: now, calendar: calendar)]), detail: Self.summary(task), changed: task.id)
+
+        case TaskTools.update, TaskTools.delete:
+            let wanted = arguments["id"]?.string?.lowercased().trimmingCharacters(in: .whitespaces) ?? ""
+            let matching = tasks.indices.filter { !wanted.isEmpty && tasks[$0].id.uuidString.lowercased().hasPrefix(wanted) }
+            guard matching.count == 1, let index = matching.first else {
+                return done(.obj([
+                    "error": "invalid", "detail": .string(matching.isEmpty ? "No task \"\(wanted)\"." : "\"\(wanted)\" names more than one task."),
+                    "tasks": .array(tasks.map { describe($0, projects: projects, now: now, calendar: calendar) })
+                ]))
+            }
+            if call.name == TaskTools.delete {
+                let task = tasks.remove(at: index)
+                return done(.obj(["deleted": .string(TaskTools.shortId(task))]), detail: Self.summary(task), changed: task.id)
+            }
+            var task = tasks[index]
+            if let problem = apply(arguments, to: &task, projects: projects, scope: scope, creating: false) { return refused("invalid", problem) }
+            if case .bool(let paused) = arguments["paused"] { task.paused = paused }
+            tasks[index] = task
+            return done(.obj(["updated": describe(task, projects: projects, now: now, calendar: calendar)]), detail: Self.summary(task), changed: task.id)
+
+        default:
+            return refused("invalid", "Unknown task tool.")
+        }
+    }
+
+    /// Sets the fields `arguments` gives; returns what is wrong instead when something is.
+    private func apply(_ arguments: JSONValue, to task: inout ScheduledTask, projects: [Project], scope: UUID?, creating: Bool) -> String? {
+        var schedule = task.schedule
+        if let value = arguments["repeat"]?.string {
+            guard let repeats = TaskSchedule.Repeat(rawValue: value) else { return "repeat must be once, daily, weekdays, weekly or monthly." }
+            schedule.repeats = repeats
+        }
+        if let time = arguments["time"]?.string {
+            let parts = time.split(separator: ":").compactMap { Int($0) }
+            guard parts.count == 2 else { return "time must be HH:MM." }
+            schedule.hour = parts[0]
+            schedule.minute = parts[1]
+        }
+        if let weekday = arguments["weekday"]?.int { schedule.weekday = weekday }
+        if let day = arguments["day"]?.int { schedule.day = day }
+        if let date = arguments["date"]?.string { schedule.date = date }
+        switch schedule.checked() {
+        case .success(let checked): task.schedule = checked
+        case .failure(let invalid): return invalid.detail
+        }
+
+        if creating || arguments["project"] != nil {
+            if let id = arguments["project"]?.string {
+                guard let project = AskRun.project(id, in: projects) else {
+                    return "Unknown project \"\(id)\"; use an id from the context: \(projects.map(AskRun.id(of:)).joined(separator: ", "))."
+                }
+                task.projects = [project.id]
+            } else {
+                task.projects = scope.map { [$0] } ?? []
+            }
+        }
+        if let sections = arguments["sections"]?.items {
+            task.sections = sections.compactMap { $0.string.flatMap(ScheduledTask.Section.init(rawValue:)) }
+        }
+        if let text = arguments["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            task.text = String(text.prefix(ScheduledTask.maxText))
+        }
+        if task.kind != .brief, task.text == nil {
+            return task.kind == .ask ? "text: the question to ask." : "text: what to remind them of."
+        }
+        return nil
+    }
+
+    private func describe(_ task: ScheduledTask, projects: [Project], now: Date, calendar: Calendar) -> AskJSON {
+        let schedule = task.schedule
+        let time = String(format: "%02d:%02d", schedule.hour, schedule.minute)
+        let named = task.projects.compactMap { id in projects.first { $0.id == id }.map(AskRun.id(of:)) }
+        let next = task.next(after: now, calendar: calendar).map { date -> String in
+            let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            return String(format: "%04d-%02d-%02d %02d:%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0, parts.hour ?? 0, parts.minute ?? 0)
+        }
+        return .obj([
+            "id": .string(TaskTools.shortId(task)),
+            "kind": .string(task.kind.rawValue),
+            "repeat": .string(schedule.repeats.rawValue),
+            "time": .string(time),
+            "weekday": schedule.weekday.map(AskJSON.int),
+            "day": schedule.day.map(AskJSON.int),
+            "date": schedule.date.map(AskJSON.string),
+            "projects": task.projects.isEmpty ? AskJSON.string("all") : .array(named.map(AskJSON.string)),
+            "sections": task.kind == .brief ? .array(task.shownSections.map { .string($0.rawValue) }) : nil,
+            "text": task.text.map(AskJSON.string),
+            "paused": task.paused ? .bool(true) : nil,
+            "next": next.map(AskJSON.string)
+        ])
+    }
+
+    static func title(_ name: String) -> String {
+        switch name {
+        case TaskTools.create: String(localized: "建定时任务", bundle: .module, comment: "A step of an answer: a scheduled task was created.")
+        case TaskTools.update: String(localized: "改定时任务", bundle: .module, comment: "A step of an answer: a scheduled task was changed.")
+        case TaskTools.delete: String(localized: "删定时任务", bundle: .module, comment: "A step of an answer: a scheduled task was deleted.")
+        default: String(localized: "查看定时任务", bundle: .module, comment: "A step of an answer: the scheduled tasks were listed.")
+        }
+    }
+
+    /// The task in a few words for its step: "每天 08:00".
+    public static func summary(_ task: ScheduledTask) -> String { TaskText.schedule(task.schedule) }
+}

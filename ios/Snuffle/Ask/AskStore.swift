@@ -38,6 +38,12 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var reported: Bool?
     /// 👍 (1) or 👎 (-1) on an official answer.
     var rating: Int?
+    /// Scheduled tasks this question created, shown under the answer with an undo.
+    var tasks: [UUID]?
+    /// Asked by a scheduled task, not the person: it may not make tasks, and is charged as a task's question.
+    var fromTask: Bool?
+    /// A brief written on the phone by rules, not by a model: there is nothing to rate or report.
+    var byRules: Bool?
 
     var isRunning: Bool { status == .running }
     var searches: Int { steps.count(where: \.searching) }
@@ -52,6 +58,8 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
     /// The project it is about; nil for every project.
     var projectId: UUID?
     var demo: Bool
+    /// The scheduled task whose results it collects.
+    var taskId: UUID?
     var turns: [AskTurn] = []
     var unread = false
     var updatedAt = Date.now
@@ -112,6 +120,8 @@ final class AskStore {
     @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var backgroundTasks: [UUID: UIBackgroundTaskIdentifier] = [:]
     @ObservationIgnored private var accountRead: Date?
+    /// Runs the task tools; set by the app once both exist.
+    @ObservationIgnored weak var tasks: TaskStore?
 
     init(model: AppModel) {
         self.model = model
@@ -246,7 +256,7 @@ final class AskStore {
         update(turnId) { $0.status = .stopped }
         // Left saved as running, it would come back after a relaunch as cut off, and be asked again.
         save()
-        Analytics.askResolved(.stopped, steps: all[c].turns[t].steps.count, searches: all[c].turns[t].searches, ownKey: all[c].turns[t].ownKey == true)
+        Analytics.askResolved(.stopped, steps: all[c].turns[t].steps.count, searches: all[c].turns[t].searches, ownKey: all[c].turns[t].ownKey == true, fromTask: all[c].turns[t].fromTask == true)
     }
 
     /// Tells the server a question stopped or was given up, so it takes no more searches; it keeps what it used.
@@ -345,7 +355,7 @@ final class AskStore {
         beginBackground(turnId)
         defer { endBackground(turnId) }
 
-        let engine = engine(runId: turn.questionId.uuidString.lowercased(), conversationId: conversationId.uuidString.lowercased(), own: own, projects: projects)
+        let engine = engine(turn: turn, conversation: conversation, own: own, projects: projects)
         let progress: (AskEngine.Progress) -> Void = { [weak self] event in
             self?.show(event, turnId: turnId, projects: projects)
         }
@@ -370,7 +380,7 @@ final class AskStore {
                 turn.seconds = seconds
             }
             if let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }) {
-                Analytics.askResolved(.answered, steps: turn.steps.count, searches: turn.searches, cards: answer.cards.count, seconds: seconds, ownKey: own != nil)
+                Analytics.askResolved(.answered, steps: turn.steps.count, searches: turn.searches, cards: answer.cards.count, seconds: seconds, ownKey: own != nil, fromTask: turn.fromTask == true)
             }
         } catch {
             // What finished is kept, so asking again goes on from there.
@@ -388,14 +398,20 @@ final class AskStore {
             }
             if ["quota", "plan", "blocked"].contains(failure.code) { await refreshAccount(force: true) }
             if failure != .interrupted, let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }) {
-                Analytics.askResolved(.failed(failure.code), steps: turn.steps.count, searches: turn.searches, ownKey: own != nil)
+                Analytics.askResolved(.failed(failure.code), steps: turn.steps.count, searches: turn.searches, ownKey: own != nil, fromTask: turn.fromTask == true)
             }
         }
     }
 
     /// The engine for one question: model calls through the relay or to the own provider, tools on the phone, web
     /// searches through snuffle.ai.
-    private func engine(runId: String, conversationId: String, own: (model: AskOwnModel, key: String)?, projects: [Project]) -> AskEngine {
+    private func engine(turn: AskTurn, conversation: AskConversation, own: (model: AskOwnModel, key: String)?, projects: [Project]) -> AskEngine {
+        let runId = turn.questionId.uuidString.lowercased()
+        let conversationId = conversation.id.uuidString.lowercased()
+        let feature = turn.fromTask == true ? "task_ask" : "ask"
+        let turnId = turn.id
+        let scope = conversation.projectId
+        let fromTask = turn.fromTask == true
         let client = client
         let entitlement = model.pro.entitlement
         let provider = model.provider
@@ -405,11 +421,15 @@ final class AskStore {
             send: { [weak self] api, request in
                 guard let self else { throw CancellationError() }
                 if let own { return self.own.send(own.model, key: own.key, request: request) }
-                return client.model(runId: runId, conversationId: conversationId, entitlement: entitlement, api: api, request: request) { [weak self] account in
+                return client.model(runId: runId, feature: feature, conversationId: conversationId, entitlement: entitlement, api: api, request: request) { [weak self] account in
                     self?.remember(account)
                 }
             },
-            run: { call in await provider.ask(call, projects: projects, cache: cache) },
+            run: { [weak self] call in
+                guard TaskTools.handles(call.name) else { return await provider.ask(call, projects: projects, cache: cache) }
+                return await self?.taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
+                    ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
+            },
             search: { query in
                 do {
                     return try await client.search(runId: runId, entitlement: entitlement, query: query, ownKey: ownKey)
@@ -504,6 +524,78 @@ final class AskStore {
         save()
         endBackground(turnId)
     }
+
+    // MARK: Scheduled tasks
+
+    /// A task tool the model called, run against the person's tasks; a task it created shows under the answer.
+    private func taskTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) -> AskToolResult {
+        guard let tasks else { return AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name) }
+        let outcome = tasks.run(call, projects: projects, scope: scope, fromTask: fromTask)
+        if call.name == TaskTools.create, let id = outcome.changed {
+            update(turnId) { $0.tasks = ($0.tasks ?? []) + [id] }
+        }
+        return outcome.result
+    }
+
+    /// A brief as a finished turn of its task's conversation. Returns where it went.
+    @discardableResult
+    func deliver(_ brief: Brief.Result, question: String, seconds: Double, for task: ScheduledTask) -> (conversation: UUID, turn: UUID) {
+        var turn = AskTurn(question: question)
+        turn.status = .done
+        turn.answer = brief.answer
+        turn.seconds = seconds
+        turn.fromTask = true
+        turn.byRules = true
+        turn.steps = brief.steps.map { result in
+            AskStep(id: result.callId, title: result.title, detail: result.detail, source: result.source, projectId: result.projectId, query: result.query, failure: result.failure, done: true)
+        }
+        let id = append(turn, toTaskConversationOf: task)
+        save()
+        return (id, turn.id)
+    }
+
+    /// Asks a task's question in its conversation, without bringing 问问 to the front. Nil when it cannot be asked.
+    func ask(for task: ScheduledTask) -> (conversation: UUID, turn: UUID)? {
+        guard consented, let text = task.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        var turn = AskTurn(question: String(text.prefix(Self.maxQuestion)))
+        turn.fromTask = true
+        let id = append(turn, toTaskConversationOf: task)
+        save()
+        run(turn.id, in: id)
+        return (id, turn.id)
+    }
+
+    /// Adds a turn to the task's conversation, starting one if it has none, and marks it unread unless it is open.
+    private func append(_ turn: AskTurn, toTaskConversationOf task: ScheduledTask) -> UUID {
+        let index: Int
+        if let found = all.firstIndex(where: { $0.taskId == task.id }) {
+            index = found
+        } else {
+            all.append(AskConversation(projectId: task.projects.count == 1 ? task.projects[0] : nil, demo: model.settings.demoMode, taskId: task.id))
+            index = all.count - 1
+        }
+        all[index].turns.append(turn)
+        // A daily task would grow its conversation forever: the oldest runs go.
+        let extra = all[index].turns.count - ScheduledTask.maxRuns
+        if extra > 0 {
+            for old in all[index].turns.prefix(extra) where !old.isRunning { thread(old.id).remove() }
+            all[index].turns.removeFirst(extra)
+        }
+        all[index].updatedAt = .now
+        let id = all[index].id
+        if !(isVisible && openId == id) { all[index].unread = true }
+        trim()
+        return id
+    }
+
+    /// Brings 问问 to the front on a conversation.
+    func show(_ id: UUID) {
+        openId = id
+        showToken += 1
+    }
+
+    /// The conversation a task's results go to, if it has one yet.
+    func conversation(ofTask taskId: UUID) -> AskConversation? { conversations.first { $0.taskId == taskId } }
 
     // MARK: Account
 

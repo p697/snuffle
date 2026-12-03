@@ -727,6 +727,42 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settingsProjects"].waitForExistence(timeout: 5))
     }
 
+    /// The morning brief from 问问's home: it opens on its page, a test run writes the brief on the phone (no server,
+    /// no consent needed) into the task's conversation, which then sits in 最近 under the task's name.
+    func testMorningBriefFromAsk() {
+        let app = launch()
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        let offer = app.buttons["askBriefOffer"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 5))
+        offer.tap()
+        // Making a task asks for notifications; the alert is the system's, in the simulator's language.
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if alert.waitForExistence(timeout: 5) { alert.buttons.element(boundBy: 1).tap() }
+        let runNow = app.buttons["taskRunNow"]
+        XCTAssertTrue(runNow.waitForExistence(timeout: 5))
+        attach(app, name: "task-page")
+        runNow.tap()
+        // Opens its conversation once written: the brief's cards cite the steps it read.
+        let header = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '早报 ·'")).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["askRateUp"].exists, "a brief written by rules has nothing to rate")
+        attach(app, name: "brief")
+        app.buttons["askBack"].tap()
+        XCTAssertTrue(app.buttons["askRecent-0"].waitForExistence(timeout: 5))
+        XCTAssertFalse(offer.exists, "offered only until there is a task")
+        app.buttons["askTasks"].tap()
+        let task = app.buttons["task-0"]
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        attach(app, name: "tasks")
+        task.tap()
+        let delete = app.buttons["taskDelete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        attach(app, name: "deleted")
+        XCTAssertTrue(app.buttons["taskTemplate-brief"].waitForExistence(timeout: 5))
+    }
+
     /// Every tab scrolls its last row clear of the tab bar and the refresh button.
     func testEveryTabScrollsClearOfTheTabBar() {
         let app = launch()

@@ -331,8 +331,8 @@ enum Analytics {
 
     /// How a question ended: answered, stopped by the person, or failed with a protocol error code
     /// (`server/PROTOCOL.md`; never the message).
-    static func askResolved(_ outcome: AskOutcome, steps: Int, searches: Int, cards: Int = 0, seconds: Double? = nil, ownKey: Bool) {
-        var properties: [String: Any] = ["steps": steps, "searches": searches, "cards": cards, "own_key": ownKey]
+    static func askResolved(_ outcome: AskOutcome, steps: Int, searches: Int, cards: Int = 0, seconds: Double? = nil, ownKey: Bool, fromTask: Bool) {
+        var properties: [String: Any] = ["steps": steps, "searches": searches, "cards": cards, "own_key": ownKey, "from_task": fromTask]
         switch outcome {
         case .answered: properties["outcome"] = "answered"
         case .stopped: properties["outcome"] = "stopped"
@@ -358,6 +358,27 @@ enum Analytics {
     /// 👍 (1), 👎 (-1) or taken back (0) on an official answer.
     static func askRated(_ rating: Int) {
         capture("ask_rated", ["rating": rating > 0 ? "up" : rating < 0 ? "down" : "cleared"])
+    }
+
+    enum TaskVia: String {
+        /// Asked for in a conversation; the model made it.
+        case chat
+        /// A template: the brief suggested on 问问's home or in the task list.
+        case template
+    }
+
+    /// A scheduled task was made. Never its text or times.
+    static func taskCreated(_ kind: ScheduledTask.Kind, via: TaskVia) {
+        capture("task_created", ["kind": kind.rawValue, "via": via.rawValue])
+    }
+
+    /// A scheduled task ran: at its time, when the app was next opened, by hand, or it could not.
+    static func taskRan(_ kind: ScheduledTask.Kind, outcome: TaskRun.Outcome) {
+        capture("task_ran", ["kind": kind.rawValue, "outcome": outcome.rawValue])
+    }
+
+    static func taskDeleted(_ kind: ScheduledTask.Kind) {
+        capture("task_deleted", ["kind": kind.rawValue])
     }
 
     /// 问问's week ran low (under a fifth left) or out, once per week and state. Never the shares.
