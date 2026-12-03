@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build Snuffle from the primary checkout at the latest main, so every build maps to one merged commit.
-#   scripts/ios-build.sh device       Release build, installed and launched on the iPhone connected by cable
+#   scripts/ios-build.sh device       Release build, installed and launched on the iPhone connected by cable, or
+#                                     on the one SNUFFLE_DEVICE names (its UDID or name), over the local network too
 #   scripts/ios-build.sh testflight   archive and upload to App Store Connect
 # The build number is the count of commits on main: the server tells builds older than its min_build to update.
 # Signing uses the Apple ID signed into Xcode. Unmerged work is tested in its worktree, not packaged.
@@ -23,12 +24,19 @@ if [ "$mode" = device ]; then
   xcrun devicectl list devices -q --json-output "$list"
   udid=$(python3 -c '
 import json, sys
+named = sys.argv[2]
 for d in json.load(open(sys.argv[1]))["result"]["devices"]:
     h, c = d["hardwareProperties"], d["connectionProperties"]
-    if h.get("reality") == "physical" and h.get("deviceType") == "iPhone" and c.get("transportType") == "wired":
+    if h.get("reality") != "physical" or h.get("deviceType") != "iPhone":
+        continue
+    chosen = named in (h.get("udid"), d["deviceProperties"].get("name")) if named else c.get("transportType") == "wired"
+    if chosen:
         print(h["udid"]); break
-' "$list")
-  [ -n "$udid" ] || { echo "No iPhone connected by cable." >&2; exit 1; }
+' "$list" "${SNUFFLE_DEVICE:-}")
+  if [ -z "$udid" ]; then
+    if [ -n "${SNUFFLE_DEVICE:-}" ]; then echo "No iPhone named $SNUFFLE_DEVICE." >&2; else echo "No iPhone connected by cable." >&2; fi
+    exit 1
+  fi
   xcodebuild build -quiet -project Snuffle.xcodeproj -scheme Snuffle -configuration Release \
     -destination "id=$udid" -derivedDataPath "$primary/ios/build/device" -allowProvisioningUpdates \
     CURRENT_PROJECT_VERSION="$build"
