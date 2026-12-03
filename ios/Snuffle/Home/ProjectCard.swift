@@ -76,18 +76,18 @@ struct ProjectCard: View {
         .accessibilityIdentifier("card-\(project.name)")
         .modifier(SourcesAction(available: !isPreview && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id) })
         .accessibilityActions {
-            if let why {
-                Button(why.suggestion.text) { askWhy(why.suggestion) }
+            ForEach(whys.map { $0.suggestion }) { suggestion in
+                Button(suggestion.text) { askWhy(suggestion) }
             }
         }
     }
 
     // MARK: 为什么？
 
-    /// The card's one "为什么？", on 总览 only: beside the number read this time that fell furthest against what it is
-    /// set against, or else rose furthest (`AskSuggestions.why(among:in:title:)`).
-    private var why: (metric: Metric, suggestion: AskSuggestions.Suggestion)? {
-        guard !isPreview, ask != nil, !model.isLocked(project), stage != .loading else { return nil }
+    /// The card's "为什么？", on 总览 only: beside the number read this time that fell furthest against what it is set
+    /// against and the one that rose furthest (`AskSuggestions.why(among:in:title:)`).
+    private var whys: [(metric: Metric, suggestion: AskSuggestions.Suggestion)] {
+        guard !isPreview, ask != nil, !model.isLocked(project), stage != .loading else { return [] }
         let read = layout.metrics.filter { snapshot?.staleNote(for: $0, in: project) == nil }
         return AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }
     }
@@ -97,7 +97,7 @@ struct ProjectCard: View {
     }
 
     private func whyChip(_ metric: Metric) -> some View {
-        why.flatMap { $0.metric == metric ? $0.suggestion : nil }.map { suggestion in
+        whys.first { $0.metric == metric }.map { $0.suggestion }.map { suggestion in
             WhyChip { askWhy(suggestion) }
                 .accessibilityIdentifier("why-\(metric.id)")
         }
