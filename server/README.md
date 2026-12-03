@@ -19,7 +19,6 @@ src/feedback.ts       feedback transcripts
 src/store.ts          D1: units, model calls, searches, feedback, settings
 admin/                the admin Worker (wrangler.admin.jsonc): sign-in, pages, settings, retention and alert cron
 migrations/           D1 schema and default settings
-eval/                 offline model and prompt evaluation (see eval/README.md)
 ```
 
 ## Endpoints

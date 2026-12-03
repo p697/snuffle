@@ -68,7 +68,9 @@ public enum AskDialect {
             ]
         case .messages:
             return [
-                "system": .string(AskPrompt.instructions),
+                // Tools and instructions are the same for every question: cached on their own so every question reads
+                // them, while the top-level breakpoint caches the conversation after them as it grows.
+                "system": [["type": "text", "text": .string(AskPrompt.instructions), "cache_control": ["type": "ephemeral"]]],
                 "messages": .array(items),
                 "tools": .array(AskPrompt.tools.map { tool in
                     ["name": .string(tool.name), "description": .string(tool.description), "input_schema": AskPrompt.schema(tool, strict: false)]

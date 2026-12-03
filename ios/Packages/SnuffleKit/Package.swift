@@ -12,6 +12,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "SnuffleKit", resources: [.process("Resources")]),
+        // 问问's evaluation (`swift run AskEval`, see its README); a macOS tool, never part of the app.
+        .executableTarget(name: "AskEval", dependencies: ["SnuffleKit"], exclude: ["README.md", "questions.json"]),
         .testTarget(
             name: "SnuffleKitTests",
             dependencies: ["SnuffleKit"]

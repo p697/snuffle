@@ -97,7 +97,8 @@ public actor DemoProvider: DataProvider {
 
     public func overview(for project: Project) async throws -> SubscriptionOverview? {
         guard project.revenueCat != nil else { return nil }
-        return SubscriptionOverview(mrr: 87, activeSubscriptions: 47, activeTrials: 3, revenueLast28Days: 96.4)
+        let values = world.snapshot(for: project)?.values ?? [:]
+        return SubscriptionOverview(mrr: 87, activeSubscriptions: 47, activeTrials: 3, revenueLast28Days: values[.revenueLast28Days])
     }
 
     public func board(for project: Project, days: Int, total: [String: Int]?) async throws -> ProjectBoard {

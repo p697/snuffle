@@ -140,6 +140,15 @@ struct DemoTests {
         #expect(world.board(for: DemoWorld.atlasId, days: 7, total: nil, calendar: calendar).days.allSatisfy { $0.revenue == nil })
     }
 
+    /// The cards' two weeks and 问问's longer reads tell the same days the same way.
+    @Test func boardDaysDoNotDependOnTheWindow() {
+        var random = SplitMix64(seed: 6)
+        let world = DemoWorld.make(now: afternoon, calendar: calendar, random: &random)
+        let short = world.board(for: DemoWorld.lumenId, days: 14, total: nil, calendar: calendar).days
+        let long = world.board(for: DemoWorld.lumenId, days: 60, total: nil, calendar: calendar).days
+        #expect(Array(long.suffix(14)) == short)
+    }
+
     @Test func poissonStaysNearItsMean() {
         var random = SplitMix64(seed: 7)
         let small = (0..<2000).map { _ in DemoWorld.poisson(2, random: &random) }
