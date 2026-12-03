@@ -99,6 +99,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   own tools, without a model: yesterday against the same weekday a week before, led by one finding (a drop of 20% or
   more, a 30-day high, new 1–2 star reviews, a rise of 30% or more, Google Play past its bad-behavior thresholds).
   问问 makes, changes and deletes tasks from what the person asks (`TaskTools`); a task's own question may not.
+  问问 (`Ask/`) shows one conversation at a time: 对话记录 lists the rest (kept on the phone only) and 新对话 goes
+  back to its home of questions worth asking. A sent question flies from the input to the top of the screen and the
+  answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in); the transcript
+  follows the answer until the person scrolls up. An answer that lands while another tab is in front says 回答好了
+  above the tab bar. Holding a card on 总览 offers 问问这个数: the number rides along with the next question.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.

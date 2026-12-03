@@ -24,6 +24,7 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
+                            AskNumberMenu(project: project)
                             // Demo projects are fixed; the person's own can be changed and put in another order.
                             if !model.settings.demoMode {
                                 Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingCard = project }
@@ -337,5 +338,38 @@ private struct EmptyProjects: View {
         .frame(maxWidth: .infinity)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .sheet(isPresented: $adding) { AddProjectFlow() }
+    }
+}
+
+/// 问问这个数 in a card's menu: each number on the card, ready to take to 问问 with ways into it. A view of its own, so
+/// only the menu reads the last refresh.
+private struct AskNumberMenu: View {
+    var project: Project
+    @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+
+    var body: some View {
+        let quotes = quotes
+        if !quotes.isEmpty {
+            Menu("问问这个数", systemImage: "bubble.left.and.text.bubble.right") {
+                ForEach(quotes, id: \.label) { quote in
+                    Button(quote.label) { ask.ask(about: quote) }
+                }
+            }
+        }
+    }
+
+    private var quotes: [AskQuote] {
+        guard !model.isLocked(project), let snapshot = model.snapshot(project.id) else { return [] }
+        let metrics = project.card.visible(in: project).metrics
+        // The card's own 「为什么？」: only against a comparable window, and not for a number whose source stopped.
+        let read = metrics.filter { snapshot.staleNote(for: $0, in: project) == nil }
+        let whys = AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }
+        let ways = [String(localized: "这个数怎么算的？"), String(localized: "按天看看走势"), String(localized: "拆开看看")]
+        return metrics.compactMap { metric in
+            guard let value = snapshot[metric] else { return nil }
+            let why = whys.first { $0.metric == metric }.map { [$0.suggestion.text] } ?? []
+            return AskQuote(label: "\(metric.title(in: project)) \(metric.text(value))", projectId: project.id, suggestions: why + ways)
+        }
     }
 }

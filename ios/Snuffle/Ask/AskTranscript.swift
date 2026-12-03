@@ -1,0 +1,696 @@
+import SnuffleKit
+import SwiftUI
+
+/// A conversation inside the 问问 tab: each question pinned to the top as it is asked, its answer written under it
+/// and followed down the screen until the person scrolls up to read.
+struct AskTranscript: View {
+    var conversation: AskConversation
+    /// Room at the bottom for the input and the tab bar floating over it.
+    var bottomInset: CGFloat
+    @Environment(AppModel.self) private var model
+    @State private var position = ScrollPosition(idType: UUID.self)
+    @State private var shownCard: ShownCard?
+    @State private var geometry = Geometry()
+    @State private var phase = ScrollPhase.idle
+    /// Keeps the newest words in view; touching the conversation stops it, leaving it at the end starts it again.
+    @State private var following = true
+    /// When the last scroll that glides began: one asked for while it runs glides too, rather than cutting it off.
+    @State private var glidingSince = Date.distantPast
+    /// How many of the latest turns are laid out; earlier ones come on asking.
+    @State private var shown = Self.page
+
+    static let page = 30
+
+    /// Only what changes the layout, so scrolling does not redraw the conversation every frame.
+    struct Geometry: Equatable {
+        /// The scroll view's height, the input floating over its foot.
+        var container: CGFloat = 0
+        /// The end of the conversation is out of sight below.
+        var far = false
+    }
+
+    private var last: AskTurn? { conversation.turns.last }
+
+    /// The height the turns are seen in, between the top and the input; from the input's height now, so the newest
+    /// turn's room and the padding under it change together.
+    private var visible: CGFloat { max(0, geometry.container - bottomInset) }
+
+    var body: some View {
+        ScrollView {
+            // Not lazy: a conversation is a few screens, and every turn measured keeps scrolling to one exact.
+            VStack(alignment: .leading, spacing: 26) {
+                if conversation.turns.count > shown {
+                    Button {
+                        shown += Self.page
+                    } label: {
+                        Label("更早的对话", systemImage: "arrow.up")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.ink2)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }
+                    .buttonStyle(.plain)
+                }
+                ForEach(conversation.turns.suffix(shown)) { turn in
+                    AskTurnView(turn: turn, projectId: conversation.projectId, shownCard: $shownCard)
+                        .equatable()
+                        // The newest turn takes the screen, so its question can sit at the top while it is answered.
+                        .frame(minHeight: turn.id == last?.id ? max(0, visible - 8) : nil, alignment: .top)
+                        .id(turn.id)
+                }
+            }
+            .scrollTargetLayout()
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, bottomInset)
+        }
+        .scrollPosition($position)
+        // Opens at the newest: its question at the top when its answer is short, the answer's end when it is long.
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        // The input floats over the end of the content (its room is padding inside it), and scrolling to the bottom
+        // edge ends at the content's end, so neither the safe area nor any inset counts here.
+        .onScrollGeometryChange(for: Geometry.self) { scroll in
+            Geometry(
+                container: scroll.containerSize.height,
+                far: scroll.contentSize.height - scroll.contentOffset.y - scroll.containerSize.height > 80
+            )
+        } action: { _, value in
+            geometry = value
+            if !value.far, phase == .idle { following = true }
+        }
+        .onScrollPhaseChange { _, value in
+            phase = value
+            // Any touch on the conversation lets go of the newest words; left at the end, it follows them again.
+            if value == .tracking || value == .interacting {
+                following = false
+            } else if value == .idle, !geometry.far {
+                following = true
+            }
+        }
+        .overlay(alignment: .bottom) { jump }
+        .onChange(of: last?.id) {
+            following = true
+            // The new turn is a screen tall, so its end puts its question at the top.
+            stick(animated: true)
+        }
+        // The keyboard and the input's notes come and go: the end stays where it was.
+        .onChange(of: visible) { if following { stick() } }
+        .onChange(of: growth) {
+            guard following, phase == .idle || phase == .animating, last?.isRunning == true else { return }
+            withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
+        }
+        .onChange(of: last?.status) { _, status in
+            // Ended without an answer: what to do next is at the turn's foot.
+            if status == .stopped || status == .failed, following {
+                withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
+            }
+        }
+        .sensoryFeedback(trigger: last?.status) { old, new in
+            model.settings.haptics && old == .running && new == .done ? .impact(flexibility: .soft, intensity: 0.5) : nil
+        }
+        .sheet(item: $shownCard) { shown in
+            if let turn = conversation.turns.first(where: { $0.id == shown.turnId }), let cards = turn.answer?.cards, cards.indices.contains(shown.index - 1) {
+                AskCardSheet(card: cards[shown.index - 1], number: shown.index, step: turn.step(for: cards[shown.index - 1]), links: turn.answer?.links ?? [])
+            }
+        }
+    }
+
+    /// To the end, once what changed is laid out. While a glide to it is under way it glides again to the new end,
+    /// so the input shrinking as a question is sent does not cut the question's flight to the top short.
+    private func stick(animated: Bool = false) {
+        let glide = animated || Date.now.timeIntervalSince(glidingSince) < 0.4
+        if animated { glidingSince = .now }
+        Task { @MainActor in
+            withAnimation(glide ? .easeOut(duration: 0.32) : nil) { position.scrollTo(edge: .bottom) }
+        }
+    }
+
+    /// What grows while the newest answer comes in.
+    private struct Growth: Equatable {
+        var characters = 0
+        var steps = 0
+        var done = 0
+    }
+
+    private var growth: Growth {
+        guard let last else { return Growth() }
+        return Growth(characters: last.draft.count, steps: last.steps.count, done: last.steps.count(where: \.done))
+    }
+
+    /// Back to the newest words, when they are out of sight below: let go of while they come in, or there once an
+    /// answer's cards and next questions land under the screen.
+    @ViewBuilder
+    private var jump: some View {
+        if geometry.far, !following || last?.isRunning != true {
+            Button {
+                following = true
+                withAnimation(.easeOut(duration: 0.22)) { position.scrollTo(edge: .bottom) }
+            } label: {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .frame(width: 40, height: 40)
+                    .background(Palette.card, in: Circle())
+                    .overlay(Circle().strokeBorder(Palette.line))
+                    .shadow(color: Palette.shadow.opacity(0.12), radius: 8, y: 3)
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, bottomInset + 10)
+            .transition(.scale(scale: 0.8).combined(with: .opacity))
+            .accessibilityLabel(Text("回到最新"))
+            .accessibilityIdentifier("askJump")
+        }
+    }
+
+    struct ShownCard: Identifiable {
+        var turnId: UUID
+        var index: Int
+        var id: String { "\(turnId)-\(index)" }
+    }
+}
+
+/// One question and what came of it. Equal while its turn is, so a token arriving in the newest answer redraws only it.
+private struct AskTurnView: View, Equatable {
+    var turn: AskTurn
+    var projectId: UUID?
+    @Binding var shownCard: AskTranscript.ShownCard?
+    @Environment(AskFlight.self) private var flight
+    @State private var stepsOpen = false
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.turn == rhs.turn && lhs.projectId == rhs.projectId }
+
+    private func showCard(_ index: Int) { shownCard = AskTranscript.ShownCard(turnId: turn.id, index: index) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            question
+            switch turn.status {
+            case .running:
+                AskRunningView(turn: turn, stepsOpen: $stepsOpen)
+            case .done:
+                if let answer = turn.answer {
+                    AskTrace(turn: turn, open: $stepsOpen)
+                    AskAnswerView(turn: turn, answer: answer, showCard: showCard)
+                }
+            case .failed, .stopped:
+                if !turn.steps.isEmpty { AskTrace(turn: turn, open: $stepsOpen) }
+                let draft = AskProse.streamed(turn.draft)
+                if !draft.isEmpty { AskProse(text: draft).opacity(0.55) }
+                AskFailureView(turn: turn, projectId: projectId)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var question: some View {
+        if turn.fromTask == true {
+            // Asked by a task at its time, not typed: when, above what it found.
+            Label(turn.question, systemImage: "alarm")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.ink2)
+                .frame(maxWidth: .infinity)
+        } else {
+            HStack(spacing: 0) {
+                Spacer(minLength: 64)
+                AskQuestionBubble(question: turn.question, quote: turn.quote)
+                    .textSelection(.enabled)
+                    // Hidden while its copy flies up from the input; the copy lands where this is.
+                    .opacity(flight.trip?.turnId == turn.id ? 0 : 1)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(AskFlight.space)) } action: { frame in
+                        flight.measured(turn.id, frame)
+                    }
+            }
+        }
+    }
+}
+
+/// A question as it sits in the conversation, with what it is about above it.
+struct AskQuestionBubble: View {
+    var question: String
+    var quote: String?
+    /// Off while it flies in, so its bubble can fill in on the way.
+    var fill = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let quote {
+                HStack(spacing: 7) {
+                    Capsule().fill(Palette.faint).frame(width: 3)
+                    Text(quote).font(.system(size: 13)).foregroundStyle(Palette.ink2).lineLimit(2)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(question)
+                .font(.system(size: 16))
+                .lineSpacing(3)
+                .foregroundStyle(Palette.ink)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Palette.track.opacity(fill ? 1 : 0), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+/// While an answer is found: one line with the cat and what it is doing now, then the answer as it is written.
+private struct AskRunningView: View {
+    var turn: AskTurn
+    @Binding var stepsOpen: Bool
+    @Environment(AskStore.self) private var ask
+    /// What streamed so far and when each stretch of it came, updated together so new words never show at full
+    /// strength before they fade in. Nil until it first shows: what streamed before is there from the start.
+    @State private var shown: String?
+    @State private var arrivals = AskArrivals()
+
+    var body: some View {
+        let text = shown ?? AskProse.streamed(turn.draft)
+        VStack(alignment: .leading, spacing: 12) {
+            if text.isEmpty {
+                AskThinking(status: status, paused: !ask.isVisible)
+                    .transition(.opacity)
+            } else {
+                // Shown before any step too, so nothing moves down when the answer is done.
+                AskTrace(turn: turn, open: $stepsOpen)
+                AskProse(text: text, arrivals: arrivals.stretches, streaming: true, paused: !ask.isVisible)
+            }
+        }
+        .onAppear {
+            arrivals.update(text)
+            shown = text
+        }
+        .onChange(of: turn.draft) { _, draft in
+            let text = AskProse.streamed(draft)
+            arrivals.update(text)
+            shown = text
+        }
+        // Words stop fading in a second after the last came, even while the model goes to read more.
+        .task(id: arrivals.stretches.last?.at) {
+            guard arrivals.stretches.last != nil else { return }
+            try? await Task.sleep(for: .seconds(1.1))
+            arrivals.settle()
+        }
+        .accessibilityIdentifier("askRunning")
+    }
+
+    private var status: String {
+        if let step = turn.steps.last(where: { !$0.done }) {
+            return step.searching ? String(localized: "正在上网搜…") : step.title
+        }
+        return String(localized: "正在想…")
+    }
+}
+
+/// The cat sniffing and one line of what is happening, a light sweeping across it.
+private struct AskThinking: View {
+    var status: String
+    /// 问问 is not on screen: the light stops.
+    var paused = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SniffingCat(size: 22)
+            Group {
+                if reduceMotion {
+                    Text(status).foregroundStyle(Palette.ink2)
+                } else {
+                    TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
+                        let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.8) / 2.8
+                        let center = -0.3 + 1.6 * t
+                        Text(status).foregroundStyle(LinearGradient(
+                            stops: [
+                                .init(color: Palette.mute, location: center - 0.18),
+                                .init(color: Palette.ink, location: center),
+                                .init(color: Palette.mute, location: center + 0.18)
+                            ],
+                            startPoint: .leading, endPoint: .trailing
+                        ))
+                    }
+                }
+            }
+            .font(.system(size: 14, weight: .medium))
+            .lineLimit(1)
+            .id(status)
+            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 4)), removal: .opacity))
+        }
+        .frame(minHeight: 24, alignment: .leading)
+        .animation(.easeOut(duration: 0.2), value: status)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "查了 3 处 · 6 秒" at the top of an answer, opening what it looked at.
+private struct AskTrace: View {
+    var turn: AskTurn
+    @Binding var open: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.snappy(duration: 0.25)) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(turn.status == .done ? Palette.up : Palette.faint)
+                        .symbolEffect(.bounce, value: turn.status == .done)
+                    Text(summary)
+                    if !turn.steps.isEmpty {
+                        Image(systemName: "chevron.forward")
+                            .font(.system(size: 10, weight: .bold))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                }
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Palette.ink2)
+                .frame(minHeight: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(turn.steps.isEmpty)
+            .accessibilityIdentifier("askTrace")
+            if open, !turn.steps.isEmpty {
+                AskTimeline(steps: turn.steps)
+                    .transition(.opacity.combined(with: .offset(y: -4)))
+            }
+        }
+        .padding(.top, -6)
+    }
+
+    private var summary: String {
+        let looked = turn.steps.count
+        guard turn.status != .running, let seconds = turn.seconds.map({ Int($0.rounded()) }) else {
+            if looked == 0 { return String(localized: "正在回答…") }
+            return String(localized: "查了 \(looked) 处", comment: "How many sources an answer looked at, while it is still being written.")
+        }
+        if looked == 0 { return String(localized: "用了 \(seconds) 秒，没有另外查数据") }
+        return String(localized: "查了 \(looked) 处 · \(seconds) 秒", comment: "How many sources and searches an answer looked at, and how long it took.")
+    }
+}
+
+/// What an answer looked at, along a thin line, ticked off as each returns.
+struct AskTimeline: View {
+    var steps: [AskStep]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(steps) { step in
+                HStack(alignment: .top, spacing: 8) {
+                    icon(step).frame(width: 18, height: 18)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(step.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+                        if let failure = step.failure {
+                            Text(failure.kind?.needsSignIn == true ? String(localized: "\(failure.platform.displayName) 要重新登录") : String(localized: "\(failure.platform.displayName) 没连上"))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Palette.warn)
+                        } else if let detail = step.detail {
+                            Text(detail).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Group {
+                        if step.done {
+                            Image(systemName: step.failure == nil ? "checkmark" : "exclamationmark.triangle.fill")
+                                .font(.system(size: 11, weight: .heavy))
+                                .foregroundStyle(step.failure == nil ? Palette.up : Palette.warn)
+                        } else {
+                            ProgressView().controlSize(.mini)
+                        }
+                    }
+                    .frame(width: 18, height: 18)
+                }
+            }
+        }
+        .padding(.leading, 14)
+        .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 1) }
+        .padding(.leading, 6)
+    }
+
+    @ViewBuilder
+    private func icon(_ step: AskStep) -> some View {
+        if let source = step.source {
+            PlatformLogo(platform: source, size: 18)
+        } else {
+            Image(systemName: step.searching ? "globe" : "clock.arrow.circlepath")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .frame(width: 18, height: 18)
+                .background(Palette.pill, in: Circle())
+        }
+    }
+}
+
+/// An answer: its text with cited numbers linked to their cards, the tasks it made, the cards, the pages a web search
+/// relied on, and what can be done with it.
+private struct AskAnswerView: View {
+    var turn: AskTurn
+    var answer: AskAnswer
+    var showCard: (Int) -> Void
+    @Environment(AskStore.self) private var ask
+    @State private var reporting = false
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            AskProse(text: answer.answer, cards: answer.cards.count)
+                .tint(Palette.ink)
+                .environment(\.openURL, OpenURLAction { url in
+                    guard url.scheme == "snuffle-card", let number = Int(url.host() ?? "") else { return .systemAction }
+                    showCard(number)
+                    return .handled
+                })
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(AskText.plain(answer.answer))
+                .accessibilityIdentifier("askAnswer")
+            ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
+            if !answer.cards.isEmpty {
+                // Two to a row, the pair the same height.
+                Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                    ForEach(Array(stride(from: 0, to: answer.cards.count, by: 2)), id: \.self) { start in
+                        GridRow {
+                            ForEach(start..<min(start + 2, answer.cards.count), id: \.self) { index in
+                                Button { showCard(index + 1) } label: { AskCardTile(card: answer.cards[index], number: index + 1) }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("askCard-\(index + 1)")
+                            }
+                            if start + 1 == answer.cards.count { Color.clear.gridCellUnsizedAxes(.vertical) }
+                        }
+                    }
+                }
+                // Rows as tall as their tallest card, not stretched by the room the newest turn keeps below.
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, -6)
+            }
+            if !answer.links.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(answer.links, id: \.url) { link in
+                        if let url = URL(string: link.url), url.scheme == "https" {
+                            OutLink(title: link.title.ifEmpty(url.host() ?? link.url), url: url)
+                        }
+                    }
+                }
+            }
+            actions
+        }
+        .sheet(isPresented: $reporting) { AskReportSheet(turnId: turn.id) }
+    }
+
+    /// Copy; 👍👎 on an official answer; and reporting it. A brief written by rules has only the copy.
+    private var actions: some View {
+        HStack(spacing: 2) {
+            button(copied ? "checkmark" : "doc.on.doc", label: String(localized: "复制")) {
+                UIPasteboard.general.string = AskText.plain(answer.answer)
+                copied = true
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copied = false
+                }
+            }
+            .accessibilityIdentifier("askCopy")
+            if turn.ownKey != true, turn.byRules != true {
+                rate(1, systemImage: "hand.thumbsup", label: String(localized: "有用"))
+                rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))
+            }
+            if turn.byRules != true {
+                button(turn.reported == true ? "flag.fill" : "flag", label: turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答")) {
+                    reporting = true
+                }
+                .disabled(turn.reported == true)
+                .accessibilityIdentifier("askReport")
+            }
+        }
+        .padding(.leading, -11)
+        .padding(.top, -6)
+    }
+
+    private func button(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Palette.mute)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 36)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func rate(_ rating: Int, systemImage: String, label: String) -> some View {
+        let chosen = turn.rating == rating
+        return Button { ask.rate(turn.id, rating) } label: {
+            Image(systemName: chosen ? systemImage + ".fill" : systemImage)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(chosen ? Palette.ink : Palette.mute)
+                .symbolEffect(.bounce, value: chosen)
+                .frame(width: 40, height: 36)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityIdentifier(rating > 0 ? "askRateUp" : "askRateDown")
+    }
+}
+
+/// A cited number: what it is, its value, and what it is set against.
+private struct AskCardTile: View {
+    var card: AskCard
+    var number: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(card.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(2)
+            Text(card.text(card.value))
+                .font(Typeface.number(30))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            if card.change != nil || card.platform != nil {
+                HStack(spacing: 6) {
+                    if let change = card.change {
+                        Text(verbatim: (change > 0 ? "▲ " : "▼ ") + Format.percent(abs(change)))
+                            .font(.system(size: 12, weight: .heavy))
+                            .foregroundStyle(change < 0 ? Palette.bad : Palette.up)
+                            .fixedSize()
+                    }
+                    Spacer(minLength: 0)
+                    if let platform = card.platform { PlatformLogo(platform: platform, size: 16) }
+                }
+            }
+            // What it is set against, on its own line so half a screen's width still shows it whole.
+            if let previous = card.previous {
+                Text(verbatim: [card.previousLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 104, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A question that stopped or failed, what to do about it, and whether it was charged.
+private struct AskFailureView: View {
+    var turn: AskTurn
+    var projectId: UUID?
+    @Environment(AskStore.self) private var ask
+    @Environment(AppModel.self) private var model
+    @Environment(RootSheets.self) private var sheets
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: turn.status == .stopped ? "stop.circle" : "exclamationmark.circle")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(turn.status == .stopped ? Palette.ink2 : Palette.warn)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
+                    if let note {
+                        Text(verbatim: note).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(3)
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                if let signIn {
+                    Button(String(localized: "重新登录 \(signIn.platform.displayName)")) {
+                        if let project = model.projects.first(where: { $0.id == signIn.projectId }) {
+                            sheets.openSignIn(to: signIn.platform, of: project)
+                        }
+                    }
+                    .buttonStyle(FailureButtonStyle(filled: true))
+                }
+                if code == "plan" {
+                    Button(String(localized: "看看 Pro")) { sheets.openPaywall(.ask) }
+                        .buttonStyle(FailureButtonStyle(filled: true))
+                }
+                if canRetry {
+                    Button(turn.status == .stopped ? String(localized: "重新问") : String(localized: "再试一次")) { ask.retry(turn.id) }
+                        .buttonStyle(FailureButtonStyle(filled: signIn == nil))
+                        .accessibilityIdentifier("askRetry")
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, -6)
+    }
+
+    private var code: String { turn.failure?.code ?? "" }
+
+    private var canRetry: Bool { !["upgrade", "quota", "plan", "blocked", "attest"].contains(code) }
+
+    /// Under the title: an own provider's own words; when the week comes back; or that nothing was charged. A run that
+    /// failed on our side gets its points back, one refused never took any (`PROTOCOL.md`, "Quota"); one cut off
+    /// keeps what it used.
+    private var note: String? {
+        if turn.ownKey == true { return turn.failure?.message }
+        if code == "quota" { return turn.failure?.resetsAt.map(AskQuota.reset) }
+        guard turn.status == .failed, !["offline", "interrupted", "state"].contains(code) else { return nil }
+        return String(localized: "没扣额度")
+    }
+
+    /// A source the answer needed asked to be signed in to again.
+    private var signIn: (platform: Platform, projectId: UUID)? {
+        guard let step = turn.steps.first(where: { $0.failure?.kind?.needsSignIn == true }), let failure = step.failure,
+              let projectId = step.projectId ?? projectId else { return nil }
+        return (failure.platform, projectId)
+    }
+
+    private var title: String {
+        if turn.status == .stopped { return String(localized: "已停止") }
+        switch code {
+        case "offline": return String(localized: "连不上 snuffle.ai，检查网络后再试")
+        case "interrupted": return String(localized: "App 去了后台，回来后会接着问")
+        case "busy": return String(localized: "今天问得太多了，明天再来")
+        case "unavailable", "paused": return String(localized: "问问暂时不可用，稍后再试")
+        case "region": return String(localized: "问问暂不支持你所在的地区")
+        case "upgrade": return String(localized: "更新 Snuffle 后才能接着问")
+        case "quota": return String(localized: "本周额度用完了")
+        case "plan": return String(localized: "开通 Pro 后才能用")
+        case "blocked": return String(localized: "这个账户暂时不能用问问")
+        case "attest": return String(localized: "这台设备没通过校验")
+        case "invalid": return String(localized: "这个问题发不出去，换个说法试试")
+        case "key": return String(localized: "模型服务商不认这个 Key")
+        case "limit": return String(localized: "你的 Key 额度用完了，或请求太频繁")
+        case "provider": return String(localized: "模型服务出错了")
+        default: return String(localized: "回答时出了点问题")
+        }
+    }
+}
+
+private struct FailureButtonStyle: ButtonStyle {
+    var filled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .heavy))
+            .foregroundStyle(filled ? Palette.paper : Palette.ink)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 40)
+            .background(filled ? Palette.ink : Palette.pill, in: Capsule())
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
