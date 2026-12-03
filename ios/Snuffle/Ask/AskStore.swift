@@ -130,6 +130,7 @@ final class AskStore {
 
     struct Waiting: Equatable {
         var question: String
+        var quote: String?
         var projectId: UUID?
         var entry: Analytics.AskEntry
     }
@@ -182,10 +183,10 @@ final class AskStore {
 
     func conversation(_ id: UUID) -> AskConversation? { all.first { $0.id == id } }
 
-    var hasUnread: Bool { conversations.contains(where: \.unread) }
+    var hasUnread: Bool { all.contains { $0.demo == model.settings.demoMode && $0.unread } }
 
     /// A question of this mode is being answered.
-    var isAnswering: Bool { conversations.contains(where: \.isRunning) }
+    var isAnswering: Bool { all.contains { $0.demo == model.settings.demoMode && $0.isRunning } }
 
     /// Projects a question may read: the one it is about, or every project not locked behind Pro.
     func projects(for projectId: UUID?) -> [Project] {
@@ -227,7 +228,7 @@ final class AskStore {
         let text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
         guard !text.isEmpty else { return nil }
         guard consented else {
-            waiting = Waiting(question: quote.map { "\($0)\n\(text)" } ?? text, projectId: projectId, entry: entry)
+            waiting = Waiting(question: text, quote: quote, projectId: projectId, entry: entry)
             openId = nil
             showToken += 1
             return nil
@@ -262,11 +263,9 @@ final class AskStore {
         Task { await refreshAccount(force: true) }
         if let waiting {
             self.waiting = nil
-            ask(waiting.question, about: waiting.projectId, from: waiting.entry)
+            ask(waiting.question, about: waiting.projectId, quote: waiting.quote, from: waiting.entry)
         }
     }
-
-    func dropWaiting() { waiting = nil }
 
     /// 问问 in front, a new question about `quote` ready to be typed.
     func ask(about quote: AskQuote) {
@@ -356,7 +355,11 @@ final class AskStore {
 
     func open(_ conversationId: UUID?) {
         openId = conversationId
-        if let conversationId { markRead(conversationId) }
+        if let conversationId {
+            markRead(conversationId)
+            // A number brought from another tab was for a new question, not this conversation.
+            quote = nil
+        }
     }
 
     private func markRead(_ conversationId: UUID) {
@@ -632,7 +635,7 @@ final class AskStore {
 
     /// Brings 问问 to the front on a conversation.
     func show(_ id: UUID) {
-        openId = id
+        open(id)
         showToken += 1
     }
 

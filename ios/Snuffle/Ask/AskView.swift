@@ -9,6 +9,7 @@ struct AskView: View {
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
     @Environment(\.tabBarClearance) private var clearance
+    @Environment(\.keyboardShown) private var keyboardShown
     @Environment(\.pageShown) private var shown
     @State private var flight = AskFlight()
     @State private var text = ""
@@ -152,8 +153,8 @@ struct AskView: View {
             }
         }
         .padding(.horizontal, 12)
-        // Clear of the cat's ears over the refresh button; on the keyboard while typing.
-        .padding(.bottom, focused ? 8 : clearance + 16)
+        // Clear of the cat's ears over the refresh button; on the keys while they are up.
+        .padding(.bottom, keyboardShown ? 8 : clearance + 16)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         .animation(.snappy(duration: 0.25), value: chipList)
     }
@@ -403,7 +404,7 @@ private struct AskHistorySheet: View {
 @MainActor
 @Observable
 final class AskFlight {
-    static let space = "ask"
+    nonisolated static let space = "ask"
 
     struct Trip: Equatable {
         var turnId: UUID
@@ -592,7 +593,7 @@ struct AskInput: View {
     var disabled: Bool
     var focused: FocusState<Bool>.Binding
     var chip: Chip?
-    var stop: (() -> Void)?
+    var stop: () -> Void
     var send: () -> Void
     @Environment(AskFlight.self) private var flight
 
@@ -640,7 +641,7 @@ struct AskInput: View {
                     .disabled(disabled)
                     .accessibilityIdentifier("askInput")
                 Button {
-                    if running { stop?() } else { send() }
+                    if running { stop() } else { send() }
                 } label: {
                     Image(systemName: running ? "stop.fill" : "arrow.up")
                         .font(.system(size: running ? 13 : 16, weight: .heavy))

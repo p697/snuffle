@@ -115,6 +115,7 @@ struct RootView: View {
                 page(.ask) { AskView() }
             }
             .environment(\.tabBarClearance, barHeight)
+            .environment(\.keyboardShown, typing)
             // The bar stays down while the keyboard is up, so the field being typed in sits right above the keys.
             if !typing {
                 TabBar(tab: $tab)
@@ -131,7 +132,8 @@ struct RootView: View {
                         self.landed = nil
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, barHeight + 16)
+                    // Above a refresh's note when both are out.
+                    .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -143,6 +145,7 @@ struct RootView: View {
         .onChange(of: ask.landed) { _, value in
             guard let value, tab != .ask else { return }
             landed = value
+            AccessibilityNotification.Announcement(String(localized: "回答好了")).post()
             Task {
                 try? await Task.sleep(for: .seconds(6))
                 if landed == value { landed = nil }
@@ -240,15 +243,17 @@ private struct TabBar: View {
     }
 }
 
-/// Three dots bobbing in turn on 问问's tab while it answers out of sight.
+/// Three dots bobbing in turn on 问问's tab while it answers out of sight; still with Reduce Motion.
 private struct SniffDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        TimelineView(.animation) { context in
+        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 2) {
                 ForEach(0..<3, id: \.self) { index in
                     let phase = (t / 0.9 - Double(index) * 0.17).truncatingRemainder(dividingBy: 1)
-                    let lift = phase < 0.4 ? sin(phase / 0.4 * .pi) : 0
+                    let lift = reduceMotion ? 0.6 : phase < 0.4 ? sin(phase / 0.4 * .pi) : 0
                     Circle().fill(Palette.ink)
                         .frame(width: 3.5, height: 3.5)
                         .offset(y: -2 * lift)
@@ -329,6 +334,9 @@ enum PaywallReason: String, Identifiable {
 extension EnvironmentValues {
     /// Height of the floating tab bar, including the room above it for the cat. Zero outside the tabs.
     @Entry var tabBarClearance: CGFloat = 0
+    /// The on-screen keyboard is up, and the tab bar with it is down. Focus alone says nothing: with a hardware
+    /// keyboard no keys come up and the bar stays.
+    @Entry var keyboardShown = false
     /// The tab a page is on, and whether that tab is in front (hidden tabs stay alive).
     @Entry var pageTab: Tab?
     @Entry var pageShown = true

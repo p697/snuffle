@@ -12,14 +12,21 @@ struct AskTranscript: View {
     @State private var shownCard: ShownCard?
     @State private var geometry = Geometry()
     @State private var phase = ScrollPhase.idle
-    /// Keeps the newest words in view; scrolling up to read stops it, coming back to the bottom starts it again.
+    /// Keeps the newest words in view; touching the conversation stops it, leaving it at the end starts it again.
     @State private var following = true
+    /// When the last scroll that glides began: one asked for while it runs glides too, rather than cutting it off.
+    @State private var glidingSince = Date.distantPast
+    /// How many of the latest turns are laid out; earlier ones come on asking.
+    @State private var shown = Self.page
 
+    static let page = 30
+
+    /// Only what changes the layout, so scrolling does not redraw the conversation every frame.
     struct Geometry: Equatable {
         /// The scroll view's height, the input floating over its foot.
         var container: CGFloat = 0
-        /// How far the end of the conversation is below what is seen.
-        var below: CGFloat = 0
+        /// The end of the conversation is out of sight below.
+        var far = false
     }
 
     private var last: AskTurn? { conversation.turns.last }
@@ -32,13 +39,23 @@ struct AskTranscript: View {
         ScrollView {
             // Not lazy: a conversation is a few screens, and every turn measured keeps scrolling to one exact.
             VStack(alignment: .leading, spacing: 26) {
-                ForEach(conversation.turns) { turn in
-                    AskTurnView(turn: turn, conversation: conversation) { card in
-                        shownCard = ShownCard(turnId: turn.id, index: card)
+                if conversation.turns.count > shown {
+                    Button {
+                        shown += Self.page
+                    } label: {
+                        Label("更早的对话", systemImage: "arrow.up")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.ink2)
+                            .frame(maxWidth: .infinity, minHeight: 36)
                     }
-                    // The newest turn takes the screen, so its question can sit at the top while it is answered.
-                    .frame(minHeight: turn.id == last?.id ? max(0, visible - 8) : nil, alignment: .top)
-                    .id(turn.id)
+                    .buttonStyle(.plain)
+                }
+                ForEach(conversation.turns.suffix(shown)) { turn in
+                    AskTurnView(turn: turn, projectId: conversation.projectId, shownCard: $shownCard)
+                        .equatable()
+                        // The newest turn takes the screen, so its question can sit at the top while it is answered.
+                        .frame(minHeight: turn.id == last?.id ? max(0, visible - 8) : nil, alignment: .top)
+                        .id(turn.id)
                 }
             }
             .scrollTargetLayout()
@@ -56,17 +73,21 @@ struct AskTranscript: View {
         .onScrollGeometryChange(for: Geometry.self) { scroll in
             Geometry(
                 container: scroll.containerSize.height,
-                below: scroll.contentSize.height - scroll.contentOffset.y - scroll.containerSize.height
+                far: scroll.contentSize.height - scroll.contentOffset.y - scroll.containerSize.height > 80
             )
         } action: { _, value in
             geometry = value
-            if value.below < 80 {
-                following = true
-            } else if phase == .interacting {
+            if !value.far, phase == .idle { following = true }
+        }
+        .onScrollPhaseChange { _, value in
+            phase = value
+            // Any touch on the conversation lets go of the newest words; left at the end, it follows them again.
+            if value == .tracking || value == .interacting {
                 following = false
+            } else if value == .idle, !geometry.far {
+                following = true
             }
         }
-        .onScrollPhaseChange { _, value in phase = value }
         .overlay(alignment: .bottom) { jump }
         .onChange(of: last?.id) {
             following = true
@@ -76,7 +97,7 @@ struct AskTranscript: View {
         // The keyboard and the input's notes come and go: the end stays where it was.
         .onChange(of: visible) { if following { stick() } }
         .onChange(of: growth) {
-            guard following, last?.isRunning == true else { return }
+            guard following, phase == .idle || phase == .animating, last?.isRunning == true else { return }
             withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
         }
         .onChange(of: last?.status) { _, status in
@@ -95,23 +116,33 @@ struct AskTranscript: View {
         }
     }
 
-    /// To the end, once what changed is laid out.
+    /// To the end, once what changed is laid out. While a glide to it is under way it glides again to the new end,
+    /// so the input shrinking as a question is sent does not cut the question's flight to the top short.
     private func stick(animated: Bool = false) {
+        let glide = animated || Date.now.timeIntervalSince(glidingSince) < 0.4
+        if animated { glidingSince = .now }
         Task { @MainActor in
-            withAnimation(animated ? .easeOut(duration: 0.32) : nil) { position.scrollTo(edge: .bottom) }
+            withAnimation(glide ? .easeOut(duration: 0.32) : nil) { position.scrollTo(edge: .bottom) }
         }
     }
 
     /// What grows while the newest answer comes in.
-    private var growth: Int {
-        guard let last else { return 0 }
-        return last.draft.count + last.steps.count * 1_000 + last.steps.count(where: \.done)
+    private struct Growth: Equatable {
+        var characters = 0
+        var steps = 0
+        var done = 0
     }
 
-    /// Back to the newest words, when they are out of sight below.
+    private var growth: Growth {
+        guard let last else { return Growth() }
+        return Growth(characters: last.draft.count, steps: last.steps.count, done: last.steps.count(where: \.done))
+    }
+
+    /// Back to the newest words, when they are out of sight below: let go of while they come in, or there once an
+    /// answer's cards and next questions land under the screen.
     @ViewBuilder
     private var jump: some View {
-        if !following, geometry.below > 80 {
+        if geometry.far, !following || last?.isRunning != true {
             Button {
                 following = true
                 withAnimation(.easeOut(duration: 0.22)) { position.scrollTo(edge: .bottom) }
@@ -139,13 +170,17 @@ struct AskTranscript: View {
     }
 }
 
-/// One question and what came of it.
-private struct AskTurnView: View {
+/// One question and what came of it. Equal while its turn is, so a token arriving in the newest answer redraws only it.
+private struct AskTurnView: View, Equatable {
     var turn: AskTurn
-    var conversation: AskConversation
-    var showCard: (Int) -> Void
+    var projectId: UUID?
+    @Binding var shownCard: AskTranscript.ShownCard?
     @Environment(AskFlight.self) private var flight
     @State private var stepsOpen = false
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.turn == rhs.turn && lhs.projectId == rhs.projectId }
+
+    private func showCard(_ index: Int) { shownCard = AskTranscript.ShownCard(turnId: turn.id, index: index) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -162,7 +197,7 @@ private struct AskTurnView: View {
                 if !turn.steps.isEmpty { AskTrace(turn: turn, open: $stepsOpen) }
                 let draft = AskProse.streamed(turn.draft)
                 if !draft.isEmpty { AskProse(text: draft).opacity(0.55) }
-                AskFailureView(turn: turn, projectId: conversation.projectId)
+                AskFailureView(turn: turn, projectId: projectId)
             }
         }
     }
@@ -221,35 +256,38 @@ struct AskQuestionBubble: View {
 private struct AskRunningView: View {
     var turn: AskTurn
     @Binding var stepsOpen: Bool
+    @Environment(AskStore.self) private var ask
     /// What streamed so far and when each stretch of it came, updated together so new words never show at full
-    /// strength before they fade in.
-    @State private var shown: String
+    /// strength before they fade in. Nil until it first shows: what streamed before is there from the start.
+    @State private var shown: String?
     @State private var arrivals = AskArrivals()
 
-    init(turn: AskTurn, stepsOpen: Binding<Bool>) {
-        self.turn = turn
-        _stepsOpen = stepsOpen
-        let text = AskProse.streamed(turn.draft)
-        _shown = State(initialValue: text)
-        var arrivals = AskArrivals()
-        arrivals.update(text)
-        _arrivals = State(initialValue: arrivals)
-    }
-
     var body: some View {
+        let text = shown ?? AskProse.streamed(turn.draft)
         VStack(alignment: .leading, spacing: 12) {
-            if shown.isEmpty {
-                AskThinking(status: status)
+            if text.isEmpty {
+                AskThinking(status: status, paused: !ask.isVisible)
                     .transition(.opacity)
             } else {
-                if !turn.steps.isEmpty { AskTrace(turn: turn, open: $stepsOpen) }
-                AskProse(text: shown, arrivals: arrivals.stretches, streaming: true)
+                // Shown before any step too, so nothing moves down when the answer is done.
+                AskTrace(turn: turn, open: $stepsOpen)
+                AskProse(text: text, arrivals: arrivals.stretches, streaming: true, paused: !ask.isVisible)
             }
+        }
+        .onAppear {
+            arrivals.update(text)
+            shown = text
         }
         .onChange(of: turn.draft) { _, draft in
             let text = AskProse.streamed(draft)
             arrivals.update(text)
             shown = text
+        }
+        // Words stop fading in a second after the last came, even while the model goes to read more.
+        .task(id: arrivals.stretches.last?.at) {
+            guard arrivals.stretches.last != nil else { return }
+            try? await Task.sleep(for: .seconds(1.1))
+            arrivals.settle()
         }
         .accessibilityIdentifier("askRunning")
     }
@@ -265,6 +303,8 @@ private struct AskRunningView: View {
 /// The cat sniffing and one line of what is happening, a light sweeping across it.
 private struct AskThinking: View {
     var status: String
+    /// 问问 is not on screen: the light stops.
+    var paused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -274,7 +314,7 @@ private struct AskThinking: View {
                 if reduceMotion {
                     Text(status).foregroundStyle(Palette.ink2)
                 } else {
-                    TimelineView(.animation) { context in
+                    TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
                         let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.8) / 2.8
                         let center = -0.3 + 1.6 * t
                         Text(status).foregroundStyle(LinearGradient(
@@ -339,6 +379,7 @@ private struct AskTrace: View {
     private var summary: String {
         let looked = turn.steps.count
         guard turn.status != .running, let seconds = turn.seconds.map({ Int($0.rounded()) }) else {
+            if looked == 0 { return String(localized: "正在回答…") }
             return String(localized: "查了 \(looked) 处", comment: "How many sources an answer looked at, while it is still being written.")
         }
         if looked == 0 { return String(localized: "用了 \(seconds) 秒，没有另外查数据") }

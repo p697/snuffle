@@ -11,49 +11,51 @@ struct AskProse: View {
     /// When each stretch of the text arrived, while it streams (`AskArrivals`).
     var arrivals: [AskArrivals.Stretch] = []
     var streaming = false
+    /// Not on screen: nothing fades in until it is.
+    var paused = false
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let blocks = Self.blocks(text, arrivals: arrivals)
         let texts = blocks.map { (block: $0, text: self.text(of: $0)) }
-        if streaming {
-            // Only the drawing changes from frame to frame; the layout is the same until more text comes.
-            TimelineView(.animation) { context in
-                layout(texts, now: context.date.timeIntervalSinceReferenceDate)
-            }
-        } else {
-            layout(texts, now: .infinity)
-        }
-    }
-
-    private func layout(_ texts: [(block: Block, text: Text)], now: Double) -> some View {
-        let renderer = AskProseRenderer(now: now, highlight: accent.opacity(scheme == .dark ? 0.55 : 0.9))
-        return VStack(alignment: .leading, spacing: 14) {
-            ForEach(Self.groups(texts.map(\.block)), id: \.self) { group in
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Self.groups(blocks), id: \.self) { group in
                 if texts[group[0]].block.item {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(group, id: \.self) { index in
                             HStack(alignment: .firstTextBaseline, spacing: 0) {
                                 Text(verbatim: "•").font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink2)
                                     .frame(width: 18, alignment: .leading)
-                                paragraph(texts[index], renderer: renderer)
+                                paragraph(texts[index])
                             }
                         }
                     }
                 } else {
-                    paragraph(texts[group[0]], renderer: renderer)
+                    paragraph(texts[group[0]])
                 }
             }
         }
     }
 
-    private func paragraph(_ entry: (block: Block, text: Text), renderer: AskProseRenderer) -> some View {
+    /// A paragraph drawn once, or, while words in it are still arriving, every frame until they have come in.
+    @ViewBuilder
+    private func paragraph(_ entry: (block: Block, text: Text)) -> some View {
+        if streaming, entry.block.pieces.contains(where: { $0.at != nil }) {
+            TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
+                styled(entry, now: context.date.timeIntervalSinceReferenceDate)
+            }
+        } else {
+            styled(entry, now: .infinity)
+        }
+    }
+
+    private func styled(_ entry: (block: Block, text: Text), now: Double) -> some View {
         entry.text
             .font(.system(size: entry.block.lead ? 18 : 16, weight: entry.block.lead ? .semibold : .regular))
             .lineSpacing(entry.block.lead ? 3 : 4.5)
             .foregroundStyle(Palette.ink)
-            .textRenderer(renderer)
+            .textRenderer(AskProseRenderer(now: now, highlight: accent.opacity(scheme == .dark ? 0.55 : 0.9)))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -186,7 +188,11 @@ struct AskArrivals {
         } else if count > length {
             stretches.append(Stretch(start: length, end: count, at: now))
         }
-        // Long done fading.
+        settle(now: now)
+    }
+
+    /// Lets go of the stretches long done fading in.
+    mutating func settle(now: Double = Date.now.timeIntervalSinceReferenceDate) {
         stretches.removeAll { now - $0.at > 1 }
     }
 }
