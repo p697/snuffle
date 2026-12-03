@@ -30,6 +30,12 @@
     "truth": "1★ App Store (Poland): two notebooks gone from the iPad after the last update, a paying user; data loss, first. 2★ Google Play (Spain, 3.4.1, Galaxy S23): crashes attaching a large PDF; second. 3★ about the price rise was already answered. Quotes or paraphrases the reviews, never invents one."
   },
   {
+    "id": "L6",
+    "project": "Lumen Notes",
+    "question": "评分怎么样？两个商店有差别吗？",
+    "truth": "Ratings per store from the reviews tool (or the context): the App Store average with its count and how the stars split, and Google Play's (one country's average, the store's total count). Draws the ratings chart; no cards repeating it. Never invents a rating."
+  },
+  {
     "id": "F1",
     "project": "Pocket Ferry",
     "question": "订阅收入怎么样？MRR 在涨吗？",

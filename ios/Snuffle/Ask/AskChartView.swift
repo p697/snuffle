@@ -3,8 +3,8 @@ import SnuffleKit
 import SwiftUI
 
 /// A function result drawn under an answer (`AskVisual`): the days it read as bars, a split ranked against the window
-/// before, or a funnel or weekly cohorts as a dashboard draws them. Drawn from what the phone read, so none of its
-/// numbers passed through the model.
+/// before, a funnel or weekly cohorts as a dashboard draws them, or each store's rating as the 商店 tab does. Drawn
+/// from what the phone read, so none of its numbers passed through the model.
 struct AskChartView: View {
     var visual: AskVisual
     /// The step's title: what was read, in the person's language.
@@ -17,19 +17,28 @@ struct AskChartView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Text(verbatim: title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Palette.ink2)
-                    .lineLimit(2)
-                Spacer(minLength: 8)
-                if let source { PlatformLogo(platform: source, size: 16) }
+            // Ratings name their stores themselves, and are the stores' own, not the reviews the step read.
+            if visual.kind != .ratings {
+                HStack(spacing: 6) {
+                    Text(verbatim: title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.ink2)
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    if let source { PlatformLogo(platform: source, size: 16) }
+                }
             }
             switch visual.kind {
             case .trend: trend
             case .bars: bars
             case .funnel: if let funnel = visual.funnel { FunnelView(funnel: funnel) }
             case .retention: if let retention = visual.retention { RetentionView(retention: retention) }
+            case .ratings:
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(visual.ratings ?? []) { rating in
+                        RatingSummary(platform: rating.platform, shown: rating.shown, read: true, numberSize: 44)
+                    }
+                }
             }
         }
         .padding(14)

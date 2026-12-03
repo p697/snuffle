@@ -36,32 +36,8 @@ struct ListingPair: View {
     }
 }
 
-/// What a store card shows for a region, or for all of them.
-struct ShownRating {
-    var rating: Double?
-    /// How many rated; on Google Play always the whole store's.
-    var count: Int?
-    var stars: [Int]?
-    /// Google Play's rating is one country's even for every region: which one.
-    var place: String?
-
-    init(_ listing: StoreListing?, platform: Platform, region: String?) {
-        guard let listing else { return }
-        if platform == .googlePlay {
-            let shown = region.map { listing.region($0) } ?? listing.regions.first
-            (rating, stars, count) = (shown?.rating, shown?.stars, listing.ratingCount)
-            place = region == nil ? shown.flatMap { Format.place($0.country) } : nil
-        } else if let region {
-            let shown = listing.region(region)
-            (rating, count, stars) = (shown?.rating, shown?.count, shown?.stars)
-        } else {
-            (rating, count, stars) = (listing.rating, listing.ratingCount, listing.stars)
-        }
-    }
-}
-
-/// One store's rating: the average, how many rated, how the stars split (a bar picks reviews with that many stars)
-/// and the release it is for.
+/// One store's rating card on the 商店 tab: the rating (a star bar picks reviews with that many stars) and the
+/// release it is for.
 struct ListingCard: View {
     var platform: Platform
     var listing: StoreListing?
@@ -69,16 +45,16 @@ struct ListingCard: View {
     /// New ratings the latest refresh found.
     var added: Int?
     @Binding var stars: Int?
-    @Environment(\.accent) private var accent
 
     var body: some View {
-        let shown = ShownRating(listing, platform: platform, region: region)
         VStack(alignment: .leading, spacing: 6) {
-            header(shown)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("listing-\(platform.rawValue)")
-            countLine(shown)
-            StarBars(split: shown.stars, shares: platform == .googlePlay, selected: $stars)
+            RatingSummary(
+                platform: platform,
+                shown: ShownRating(listing, platform: platform, region: region),
+                read: listing?.readAt != nil,
+                added: added,
+                stars: $stars
+            )
             Spacer(minLength: 4)
             if let footer {
                 Text(verbatim: footer).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(2)
@@ -87,51 +63,6 @@ struct ListingCard: View {
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-
-    private func header(_ shown: ShownRating) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                PlatformLogo(platform: platform, size: 18)
-                Text(verbatim: [platform.displayName, shown.place].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Palette.ink2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(verbatim: shown.rating.map(Format.rating) ?? "—")
-                    .font(Typeface.number(52))
-                    .foregroundStyle(shown.rating == nil ? Palette.faint : Palette.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                if let rating = shown.rating { Stars(rating: Int(rating.rounded()), size: 10) }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func countLine(_ shown: ShownRating) -> some View {
-        if shown.rating != nil, let count = shown.count {
-            HStack(spacing: 6) {
-                Text(platform == .googlePlay ? "全球 \(count) 个评分" : "\(count) 个评分").font(.system(size: 12)).foregroundStyle(Palette.ink2)
-                if let added {
-                    Text(verbatim: Format.delta(users: added))
-                        .font(.system(size: 11, weight: .heavy))
-                        .foregroundStyle(Palette.onAccent)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .transition(.opacity)
-                }
-            }
-        } else if listing?.readAt != nil {
-            // Google Play shows a country its rating only once enough of its own people rated.
-            Text(platform == .googlePlay ? "人数太少，暂不公开" : "还没有评分")
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.ink2)
-        }
     }
 
     /// "v3.0.0 · 9/22" on the App Store, "1K+ 安装 · 10/7 更新" on Google Play.
@@ -146,13 +77,83 @@ struct ListingCard: View {
     }
 }
 
+/// One store's rating: the average, how many rated and how the stars split. The 商店 tab's cards and an answer's
+/// ratings chart both draw it.
+struct RatingSummary: View {
+    var platform: Platform
+    var shown: ShownRating
+    /// The store was read, so no rating means it has none yet.
+    var read: Bool
+    var added: Int?
+    var numberSize: CGFloat = 52
+    /// The star bar picked to filter reviews; nil where bars pick nothing.
+    var stars: Binding<Int?>?
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("listing-\(platform.rawValue)")
+            countLine
+            StarBars(split: shown.stars, shares: platform == .googlePlay, selected: stars)
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                PlatformLogo(platform: platform, size: 18)
+                Text(verbatim: [platform.displayName, shown.country.flatMap { Format.place($0) }].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(verbatim: shown.rating.map(Format.rating) ?? "—")
+                    .font(Typeface.number(numberSize))
+                    .foregroundStyle(shown.rating == nil ? Palette.faint : Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if let rating = shown.rating { Stars(rating: Int(rating.rounded()), size: 10) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var countLine: some View {
+        if shown.rating != nil, let count = shown.count {
+            HStack(spacing: 6) {
+                Text(platform == .googlePlay ? "全球 \(count) 个评分" : "\(count) 个评分").font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                if let added {
+                    Text(verbatim: Format.delta(users: added))
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(Palette.onAccent)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .transition(.opacity)
+                }
+            }
+        } else if read {
+            // Google Play shows a country its rating only once enough of its own people rated.
+            Text(platform == .googlePlay ? "人数太少，暂不公开" : "还没有评分")
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink2)
+        }
+    }
+}
+
 /// Five rows from five stars down, each as long as its share of the most given; a row picks reviews with that many
 /// stars, and picking it again lets them all back.
 struct StarBars: View {
     var split: [Int]?
     /// Google Play's split is only proportions: each row says its share, not a count.
     var shares = false
-    @Binding var selected: Int?
+    /// The row picked; nil where rows pick nothing.
+    var selected: Binding<Int?>?
     @Environment(\.accent) private var accent
 
     var body: some View {
@@ -162,9 +163,9 @@ struct StarBars: View {
             ForEach((1...5).reversed(), id: \.self) { star in
                 let count = split.map { $0[star - 1] }
                 let label = count.map { shares ? Format.percent((Double($0) / Double(total) * 100).rounded() / 100) : Format.number($0) }
-                let chosen = selected == star
+                let chosen = selected?.wrappedValue == star
                 Button {
-                    selected = chosen ? nil : star
+                    selected?.wrappedValue = chosen ? nil : star
                 } label: {
                     HStack(spacing: 6) {
                         Text(verbatim: "\(star)").frame(width: 10, alignment: .leading)
@@ -190,6 +191,8 @@ struct StarBars: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, -3)
                 .disabled(split == nil)
+                .allowsHitTesting(selected != nil)
+                .accessibilityRemoveTraits(selected == nil ? .isButton : [])
                 .accessibilityLabel(Text("\(star) 星"))
                 .accessibilityValue(Text(verbatim: label ?? ""))
                 .accessibilityAddTraits(chosen ? .isSelected : [])

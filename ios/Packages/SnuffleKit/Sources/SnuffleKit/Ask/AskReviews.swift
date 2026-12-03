@@ -43,7 +43,11 @@ enum AskReviews {
         ])))
         fields.append(AskJSON.Field(key: "reviews", value: .array(shown.enumerated().map { review($1, n: $0 + 1, zone: zone) })))
         let source: Platform? = wanted.count == 1 ? wanted[0] : nil
-        return AskOutcome(json: .object(fields), detail: String(localized: "\(matching.count) 条评论", bundle: .module), source: source, reviews: shown.map(\.id))
+        let drawn = wanted.compactMap { platform in
+            listings?[platform].map { AskVisual.Rating(platform: platform, shown: ShownRating($0, platform: platform, region: nil)) }
+        }
+        return AskOutcome(json: .object(fields), detail: String(localized: "\(matching.count) 条评论", bundle: .module), source: source,
+                          visual: AskVisual.ratings(drawn), reviews: shown.map(\.id))
     }
 
     static func rating(_ platform: Platform, listing: StoreListing?, zone: TimeZone) -> AskJSON {

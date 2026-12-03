@@ -152,8 +152,11 @@ struct AskEngineTests {
         #expect(try JSONDecoder().decode(AskVisual.self, from: JSONEncoder().encode(visual)) == visual)
         // A chart kept by a build before funnels and retention.
         let old = try JSONDecoder().decode(AskVisual.self, from: Data(#"{"kind":"bars","points":[{"label":"ios","value":3}],"money":false,"partialLast":false}"#.utf8))
-        #expect(old.funnel == nil && old.retention == nil && old.points.count == 1)
+        #expect(old.funnel == nil && old.retention == nil && old.ratings == nil && old.points.count == 1)
         #expect(AskVisual.funnel(["a", "b"], people: [0, 0]) == nil, "nobody started")
+        let ratings = try #require(AskVisual.ratings([.init(platform: .googlePlay, shown: ShownRating(rating: 4.4, count: 900, stars: [1, 1, 2, 10, 30], country: "us"))]))
+        #expect(try JSONDecoder().decode(AskVisual.self, from: JSONEncoder().encode(ratings)) == ratings)
+        #expect(AskVisual.ratings([.init(platform: .appStore, shown: ShownRating())]) == nil, "no store has a rating")
     }
 
     @Test func reviewsAResultListsAreNamedAndTheAnswerShowsThem() async throws {
@@ -171,6 +174,24 @@ struct AskEngineTests {
         #expect(answer.reviews == [AskReviewPick(review: "google_play:8", reply: "Sorry, 2.4.2 fixes it."), AskReviewPick(review: "app_store:7")], "r1.9 names no review")
         let output = model.requests[1]["input"]?.items?.first { $0["type"] == "function_call_output" }?["output"]?.text
         #expect(output?.hasPrefix(#"{"ref":"r1","#) == true)
+    }
+
+    @Test func reviewsWithRatingsAreNamedForBoth() async throws {
+        let ratings = AskVisual.ratings([.init(platform: .appStore, shown: ShownRating(rating: 4.6, count: 1369, stars: [38, 24, 58, 238, 1011]))])
+        let model = ScriptedModel([
+            Responses.toolCall(id: "call_1", name: "reviews", arguments: "{}"),
+            Responses.answer([#"{"answer":"4.6 分。","cards":[],"charts":["r1"],"reviews":[{"review":"r1.1","reply":null}],"followUps":[],"links":[]}"#])
+        ])
+        let engine = AskEngine(
+            send: { _, request in model.send(request) },
+            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, visual: ratings, reviews: ["app_store:7"]) },
+            search: { _ in [] }
+        )
+        var thread = AskThread(api: .responses, model: "official", question: "评分怎么样", context: "{}", history: [], locale: nil, timeZone: nil)
+        let answer = try await engine.answer(&thread) { _ in }
+        #expect(answer.charts == ["call_1"] && answer.reviews == [AskReviewPick(review: "app_store:7")])
+        let output = model.requests[1]["input"]?.items?.first { $0["type"] == "function_call_output" }?["output"]?.text
+        #expect(output?.hasPrefix(#"{"chart":"r1","ref":"r1","#) == true)
     }
 
     @Test func messagesKeepsThinkingAndSearchesTheWeb() async throws {
