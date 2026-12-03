@@ -23,8 +23,9 @@ final class ProStore {
     private(set) var activeProductId: String?
     /// The signed transaction behind Pro, which 问问's server checks to give a subscriber their questions.
     private(set) var entitlement: String?
-    /// Called when a pack bought on another device, or approved later (Ask to Buy), arrives.
-    @ObservationIgnored var onPackBought: (() -> Void)?
+    /// Called when what 问问 may ask with changes: Pro bought, restored, renewed or ended, or a pack bought on another
+    /// device or approved later (Ask to Buy). A pack bought here is credited by `AskStore.buyPack` itself.
+    @ObservationIgnored var onPurchasesChanged: (() -> Void)?
     private(set) var loadError: String?
     /// Whether this Apple account can still start the yearly plan's free trial. Someone who already had it,
     /// or any subscription in the group, pays from day one.
@@ -40,11 +41,12 @@ final class ProStore {
             for await result in Transaction.updates {
                 guard case .verified(let transaction) = result else { continue }
                 if transaction.productID == Self.askPack {
-                    self?.onPackBought?()
+                    self?.onPurchasesChanged?()
                     continue
                 }
                 await transaction.finish()
                 await self?.refreshEntitlements()
+                self?.onPurchasesChanged?()
             }
         }
         // Entitlements come from StoreKit's local cache; prices need the network, so they do not hold them up.
@@ -112,6 +114,7 @@ final class ProStore {
             guard case .verified(let transaction) = verification else { return .failed }
             await transaction.finish()
             await refreshEntitlements()
+            onPurchasesChanged?()
             return .purchased
         case .pending:
             return .pending
@@ -155,6 +158,7 @@ final class ProStore {
     func restore() async {
         try? await AppStore.sync()
         await refreshEntitlements()
+        onPurchasesChanged?()
     }
 
     func refreshEntitlements() async {
