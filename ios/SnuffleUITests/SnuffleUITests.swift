@@ -685,9 +685,14 @@ final class SnuffleUITests: XCTestCase {
         card.press(forDuration: 1.2)
         app.buttons["编辑卡片"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
-        app.buttons["addNumber"].firstMatch.tap()
+        // Two big numbers free a slot for it.
+        app.buttons["两个大数"].tap()
+        let opening = app.buttons["addNumber"]
+        XCTAssertTrue(opening.waitForExistence(timeout: 5))
+        opening.tap()
         XCTAssertTrue(app.staticTexts["加一个数"].waitForExistence(timeout: 5))
-        app.buttons["商店"].firstMatch.tap()
+        // The library's 商店, not the tab bar's under the sheet.
+        app.buttons.matching(NSPredicate(format: "label == '商店' AND identifier != 'tab-store'")).firstMatch.tap()
         let crash = app.buttons["metric-crash_rate"]
         XCTAssertTrue(crash.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["metric-anr_rate"].exists)
