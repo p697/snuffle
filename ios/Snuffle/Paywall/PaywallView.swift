@@ -330,13 +330,10 @@ struct PaywallView: View {
     }
 }
 
-/// What the paywall promises, as the server says it (`AskStore.proTerms`): Pro's credits for 问问 against the free
-/// plan's (nil until an account was read), and the scheduled tasks each keeps.
+/// What the paywall promises, as the server says it (`AskStore.proTerms`): Pro's allowance for 问问 against the free
+/// one, and the scheduled tasks each keeps.
 struct ProTerms: Equatable {
     var multiple: Double
-    var freeAllowance: Int?
-    var proAllowance: Int?
-    var cycleDays: Int?
     var freeTasks: Int
     var proTasks: Int
 }
@@ -365,7 +362,7 @@ enum ProPerk: String, CaseIterable {
     /// The giant figure; unlimited projects draw the infinity symbol instead.
     func figure(_ terms: ProTerms) -> String? {
         switch self {
-        case .ask: terms.proAllowance.map(Format.number) ?? "×" + AskQuota.multiple(terms.multiple)
+        case .ask: "×" + AskQuota.multiple(terms.multiple)
         case .tasks: String(terms.proTasks)
         case .projects: nil
         case .history: "30"
@@ -376,7 +373,7 @@ enum ProPerk: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .ask: String(localized: "问问积分", comment: "Paywall row after a big 2,000: credits for questions to the AI.")
+        case .ask: String(localized: "问问额度", comment: "Paywall row after a big ×10: ten times the free allowance of questions to the AI.")
         case .tasks: String(localized: "个定时任务", comment: "Paywall row after a big 10: ten scheduled tasks (a morning brief, a question to the AI on a schedule, reminders).")
         case .projects: String(localized: "个项目", comment: "Paywall row after an infinity sign: unlimited projects.")
         case .history: String(localized: "天走势", comment: "Paywall row after a big 30: 30 days of history charts.")
@@ -387,7 +384,7 @@ enum ProPerk: String, CaseIterable {
     /// What the free version gives instead.
     func note(_ terms: ProTerms) -> String {
         switch self {
-        case .ask: Self.askNote(terms)
+        case .ask: String(localized: "是免费版的 \(AskQuota.multiple(terms.multiple)) 倍", comment: "Pro's allowance of questions to the AI against the free version's.")
         case .tasks: String(localized: "能定时提问，免费版 \(terms.freeTasks) 个", comment: "Pro can ask the AI a question on a schedule; the free version keeps this many scheduled tasks.")
         case .projects: String(localized: "免费版最多 \(AppModel.freeProjectLimit) 个", comment: "Projects in the free version.")
         case .history: String(localized: "免费版看 7 天")
@@ -395,21 +392,9 @@ enum ProPerk: String, CaseIterable {
         }
     }
 
-    /// How often Pro's credits come back and what the free version gets: "每月，免费版 200".
-    private static func askNote(_ terms: ProTerms) -> String {
-        guard let free = terms.freeAllowance, let days = terms.cycleDays else {
-            return String(localized: "是免费版的 \(AskQuota.multiple(terms.multiple)) 倍", comment: "Pro's credits for questions to the AI against the free version's.")
-        }
-        let credits = Format.number(free)
-        if (28...31).contains(days) {
-            return String(localized: "每月，免费版 \(credits)", comment: "Pro's credits for questions to the AI come back every month; the free version gets this many.")
-        }
-        return String(localized: "每 \(days) 天，免费版 \(credits)", comment: "Pro's credits for questions to the AI come back every this many days; the free version gets this many.")
-    }
-
     func spoken(_ terms: ProTerms) -> String {
         switch self {
-        case .ask: terms.proAllowance.map { String(localized: "\(Format.number($0)) 问问积分", comment: "VoiceOver: Pro gives this many credits for questions to the AI.") } ?? label
+        case .ask: label
         case .tasks: String(localized: "\(terms.proTasks) 个定时任务")
         case .projects: String(localized: "项目不限")
         case .history: String(localized: "30 天走势")
