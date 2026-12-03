@@ -5,17 +5,57 @@ extension ConnectorID {
 }
 
 /// Google Play: reviews and replies, Android vitals, and the public listing's ratings.
-public struct GooglePlayConnector: Connector {
+public struct GooglePlayConnector: Connector, ReadsNumbers {
     public let id = ConnectorID.googlePlay
     public let name = "Google Play"
     public var purpose: String { String(localized: "安卓评论和回复", bundle: .module) }
     public let wireName = "google_play"
     public let logo = ConnectorLogo(asset: "logo-googleplay", scale: 0.56)
 
+    public static let crashRateId = "crash_rate"
+    public static let anrRateId = "anr_rate"
+
     public init() {}
 
     public func renew(_ token: OAuthToken, http: HTTPClient) async throws -> OAuthToken {
         try await GoogleOAuth.refresh(token, http: http)
+    }
+
+    /// Android vitals as Play Console shows them: the share of people who met a crash, or an ANR (the app not
+    /// responding), while using the app, over the last 28 days Google has posted. Google posts them once a day, and
+    /// past its bad behavior threshold Play may show the app to fewer people and warn on its listing.
+    public var numbers: [NumberSpec] {
+        [
+            NumberSpec(
+                id: Self.crashRateId, connector: id, shelf: .store, unit: .rate, better: .down, hourly: true, reference: .threshold, threshold: 0.0109, rise: .ignore,
+                title: String(localized: "崩溃率", bundle: .module),
+                detail: { _ in String(localized: "Google Play · 近 28 天使用时遇到崩溃的人占比", bundle: .module) }
+            ),
+            NumberSpec(
+                id: Self.anrRateId, connector: id, shelf: .store, unit: .rate, better: .down, hourly: true, reference: .threshold, threshold: 0.0047, rise: .ignore,
+                title: String(localized: "ANR 率", bundle: .module),
+                detail: { _ in String(localized: "Google Play · 近 28 天使用时遇到无响应的人占比", bundle: .module) }
+            )
+        ]
+    }
+
+    public func read(_ request: NumberRequest, context: NumberContext) async throws -> NumberValues {
+        guard let connectionId = request.connectionId else { return NumberValues() }
+        return try await context.tokens.withGoogle(connectionId, http: context.http) { client in
+            try await request.eachLink { link, wanted in
+                let rates = try await client.vitals(packageName: link.resourceId, metrics: Set(wanted.map(Metric.reading)))
+                return Dictionary(uniqueKeysWithValues: rates.map { ($0.key.id, Reading($0.value)) })
+            }
+        }
+    }
+
+    public func demo(_ request: NumberRequest, at now: Date) -> NumberValues {
+        var values = NumberValues()
+        for (link, wanted) in request.links {
+            guard let vitals = DemoWorld.vitals[link.resourceId] else { continue }
+            values.links[link.id] = [Self.crashRateId: Reading(vitals.crash), Self.anrRateId: Reading(vitals.anr)].filter { wanted.contains($0.key) }
+        }
+        return values
     }
 }
 
@@ -47,10 +87,11 @@ extension Project {
 }
 
 extension TokenBroker {
-    public func googleToken(_ connectionId: UUID, force: Bool = false) async throws -> String {
-        guard case .oauth(let token) = try await fresh(connectionId, for: .googlePlay, force: force), let access = token.accessToken else {
-            throw SourceError.missingCredential(.googlePlay)
+    /// Runs a Google Play call, once more with a renewed token after a 401.
+    public nonisolated func withGoogle<T: Sendable>(_ connectionId: UUID, http: HTTPClient, _ body: @Sendable (GooglePlayClient) async throws -> T) async throws -> T {
+        try await using(connectionId, for: .googlePlay) { credential in
+            guard case .oauth(let token) = credential, let access = token.accessToken else { throw SourceError.missingCredential(.googlePlay) }
+            return try await body(GooglePlayClient(http: http) { access })
         }
-        return access
     }
 }

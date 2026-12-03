@@ -70,7 +70,19 @@ public actor DemoProvider: DataProvider {
 
     public func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double] {
         try? await Task.sleep(for: latency)
-        return world.snapshot(for: project)?.values.filter { metrics.contains($0.key) && $0.key.isAvailable(in: project) } ?? [:]
+        let own = world.snapshot(for: project)?.values.filter { metrics.contains($0.key) && $0.key.isAvailable(in: project) } ?? [:]
+        return own.merging(try await readings(metrics.filter { $0.isAvailable(in: project) }, of: project)) { $1 }
+    }
+
+    /// Each connector's demo numbers (`ReadsNumbers.demo`), after the same wait as a project's read.
+    public func read(_ plan: NumberPlan) async -> NumberResults {
+        guard !plan.isEmpty else { return NumberResults(at: Date()) }
+        try? await Task.sleep(for: latency)
+        let now = Date()
+        return NumberResults(at: now, outcomes: plan.requests.map { request in
+            let reader = Connectors[request.connector] as? any ReadsNumbers
+            return .init(request: request, values: reader?.demo(request, at: now) ?? NumberValues())
+        })
     }
 
     public func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading {

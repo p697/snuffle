@@ -69,6 +69,13 @@ struct LiveProviderTests {
     let posthogAccount = UUID()
     let revenueCatAccount = UUID()
 
+    /// A refresh of `project` as the app runs one (`DataProvider.refresh(_:personal:readings:now:)`), landed in `cache`.
+    func refreshed(_ live: LiveProvider, _ project: Project, metrics: Set<Metric>, cache: inout RefreshCache, at now: Date) async -> (RefreshResult, ProjectSnapshot) {
+        let read = ProjectRead(project: project, metrics: metrics, previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
+        let result = await live.refresh([read], readings: cache.readings, now: now)[0].value
+        return (result, cache.land(result, for: project))
+    }
+
     func provider(store: MemoryCredentialStore) -> LiveProvider {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubProtocol.self]
@@ -180,10 +187,12 @@ struct LiveProviderTests {
             reporting + "anrRateMetricSet": (200, #"{"freshnessInfo":{"freshnesses":[]}}"#)
         ])
         let metrics: Set<Metric> = [.crashRate, .anrRate, .reviewsToAnswer]
-        let first = await provider(store: store).refresh(atlas, metrics: metrics, previous: nil)
-        #expect(first.snapshot[.crashRate] == 0.0127)
-        #expect(first.snapshot[.anrRate] == nil)
-        #expect(first.snapshot.hourlyRead == [.crashRate, .anrRate])
+        let now = ISO8601.parse("2026-11-20T01:30:00Z")!
+        var cache = RefreshCache()
+        let (first, snapshot) = await refreshed(provider(store: store), atlas, metrics: metrics, cache: &cache, at: now)
+        #expect(snapshot[.crashRate] == 0.0127)
+        #expect(snapshot[.anrRate] == nil)
+        #expect(cache.readings.links["googlePlay:com.example.atlas"]?.keys.sorted() == ["anr_rate", "crash_rate"], "one with nothing to show waits for its hour too")
         #expect(first.reviews[.googlePlay]?.map(\.storeId) == ["g1"])
         let query = try #require(StubProtocol.seen.first { $0.url?.path().hasSuffix(":query") == true })
         let body = try #require(JSONSerialization.jsonObject(with: query.httpBodyStream.map(Data.init(reading:)) ?? query.httpBody ?? Data()) as? [String: Any])
@@ -194,17 +203,20 @@ struct LiveProviderTests {
 
         // Ten minutes on: reviews again, vitals not, even the one with nothing to show.
         StubProtocol.reset([reviews: (200, review)])
-        let second = await provider(store: store).refresh(atlas, metrics: metrics, previous: first.snapshot)
+        let (_, second) = await refreshed(provider(store: store), atlas, metrics: metrics, cache: &cache, at: now.addingTimeInterval(600))
         #expect(!StubProtocol.seen.contains { $0.url?.host() == "playdeveloperreporting.googleapis.com" })
-        #expect(second.snapshot.fillingGaps(from: first.snapshot)[.crashRate] == 0.0127)
+        #expect(second[.crashRate] == 0.0127)
+        #expect(NumberPlan(projects: [(atlas, metrics)], store: cache.readings, now: now.addingTimeInterval(3600)).requests.count == 1, "read again once the hour is up")
 
-        // Vitals that fail never cost the reviews, and wait for the next hour like a read.
+        // Vitals that fail never cost the reviews, keep the rates kept, and are tried again on the next refresh.
         StubProtocol.reset([reviews: (200, review), reporting: (403, #"{"error":{"message":"The caller does not have permission"}}"#)])
-        let failed = await provider(store: store).refresh(atlas, metrics: metrics, previous: nil)
+        let later = now.addingTimeInterval(3600)
+        let (failed, kept) = await refreshed(provider(store: store), atlas, metrics: metrics, cache: &cache, at: later)
         #expect(failed.reviews[.googlePlay]?.count == 1)
-        #expect(failed.snapshot.reviewsToAnswer == 1)
-        #expect(failed.snapshot.failures.map(\.connector) == [.googlePlay])
-        #expect(failed.snapshot.hourlyReadAt != nil)
+        #expect(kept.reviewsToAnswer == 1)
+        #expect(kept.failures.map(\.connector) == [.googlePlay])
+        #expect(kept[.crashRate] == 0.0127)
+        #expect(NumberPlan(projects: [(atlas, metrics)], store: cache.readings, now: later.addingTimeInterval(60)).requests.count == 1)
     }
 
     @Test func olderPlayReviewsAreLookedUpSoRepliesAndDeletionsShow() async throws {

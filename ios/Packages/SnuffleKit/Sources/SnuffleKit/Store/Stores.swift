@@ -162,8 +162,10 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     public var lastRefresh: Date?
     /// The reviews kept the last time the 商店 tab was open (`Review.id`), so its dot only tells about new ones.
     public var seenReviews: Set<String>
+    /// The numbers connectors read, by link and by connection (`ReadingStore`).
+    public var readings: ReadingStore
 
-    public init(snapshots: [UUID: ProjectSnapshot] = [:], reviews: [UUID: [Review]] = [:], listings: [UUID: StoreListings] = [:], refreshDay: Date? = nil, refreshCountToday: Int = 0, lastRefresh: Date? = nil, seenReviews: Set<String> = []) {
+    public init(snapshots: [UUID: ProjectSnapshot] = [:], reviews: [UUID: [Review]] = [:], listings: [UUID: StoreListings] = [:], refreshDay: Date? = nil, refreshCountToday: Int = 0, lastRefresh: Date? = nil, seenReviews: Set<String> = [], readings: ReadingStore = ReadingStore()) {
         self.snapshots = snapshots
         self.reviews = reviews
         self.listings = listings
@@ -171,10 +173,11 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         self.refreshCountToday = refreshCountToday
         self.lastRefresh = lastRefresh
         self.seenReviews = seenReviews
+        self.readings = readings
     }
 
     enum CodingKeys: String, CodingKey {
-        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh, seenReviews
+        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh, seenReviews, readings
     }
 
     /// Caches saved before listings or seen reviews were kept have none.
@@ -187,6 +190,7 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         refreshCountToday = try container.decode(Int.self, forKey: .refreshCountToday)
         lastRefresh = try container.decodeIfPresent(Date.self, forKey: .lastRefresh)
         seenReviews = (try? container.decodeIfPresent(Set<String>.self, forKey: .seenReviews)) ?? []
+        readings = (try? container.decodeIfPresent(ReadingStore.self, forKey: .readings)) ?? ReadingStore()
     }
 
     /// Whether a review waiting for a reply came in since the 商店 tab was last open. One left unanswered on purpose
@@ -216,15 +220,20 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         return added
     }
 
-    /// Keeps what a refresh of `project` read, and returns its snapshot as kept: gaps are filled from the last one
-    /// (`ProjectSnapshot.fillingGaps`), and the count to answer covers every review kept. Each store that answered
+    /// Keeps what a refresh of `project` read, and returns its snapshot as kept: its connector numbers come from the
+    /// readings kept (`ReadingStore`), gaps are filled from the last one (`ProjectSnapshot.fillingGaps`), and the count
+    /// to answer covers every review kept. Each store that answered
     /// replaces its own reviews, except Google Play, which only returns the last week's: those are added to the ones
     /// read before (an edited or looked-up review replaces its old self, a deleted one goes), newest
     /// `GooglePlayClient.reviewLimit` kept. A store that
     /// failed keeps its last reviews; one no longer connected loses them.
     @discardableResult
     public mutating func land(_ result: RefreshResult, for project: Project) -> ProjectSnapshot {
-        var snapshot = result.snapshot.fillingGaps(from: snapshots[project.id])
+        // Every project of a refresh carries the same numbers: landing them again changes nothing.
+        if let numbers = result.numbers { readings.land(numbers) }
+        var read = result.snapshot
+        read.take(readings, result.numbers, for: project)
+        var snapshot = read.fillingGaps(from: snapshots[project.id])
         let connected = Set([project.appStore != nil ? ConnectorID.appStore : nil, project.googlePlay != nil ? .googlePlay : nil].compactMap { $0 })
         var byStore = Dictionary(grouping: (reviews[project.id] ?? []).filter { connected.contains($0.platform) }, by: \.platform)
         for (platform, read) in result.reviews where connected.contains(platform) {

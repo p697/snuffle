@@ -30,13 +30,7 @@ public struct LiveProvider: DataProvider {
     }
 
     func withGoogle<T: Sendable>(_ connectionId: UUID, _ body: @Sendable (GooglePlayClient) async throws -> T) async throws -> T {
-        do {
-            let token = try await tokens.googleToken(connectionId)
-            return try await body(GooglePlayClient(http: http) { token })
-        } catch SourceError.unauthorized(.googlePlay) {
-            let token = try await tokens.googleToken(connectionId, force: true)
-            return try await body(GooglePlayClient(http: http) { token })
-        }
+        try await tokens.withGoogle(connectionId, http: http, body)
     }
 
     func revenueCat(_ connectionId: UUID) async throws -> RevenueCatClient {
@@ -71,7 +65,7 @@ public struct LiveProvider: DataProvider {
 
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult {
         let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
-        let wanted = metrics.filter { $0.isAvailable(in: project) }
+        let wanted = metrics.filter { $0.isAvailable(in: project) && !$0.isReading }
         // Hourly numbers read under other counting or scope are read again, not kept for the rest of the hour.
         let current = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0 : nil }
         let readHourly = current?.needsHourlyRead(wanted, at: clock.now) ?? wanted.contains(where: \.isHourly)
@@ -98,13 +92,52 @@ public struct LiveProvider: DataProvider {
 
     public func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double] {
         let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
-        let wanted = metrics.filter { $0.isAvailable(in: project) }
+        let wanted = metrics.filter { $0.isAvailable(in: project) && !$0.isReading }
+        guard !wanted.isEmpty else { return try await readings(metrics, of: project) }
+        async let numbers = try? readings(metrics, of: project)
         let tally = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0.userTally : nil }
         let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: true, readMonth: true, reviews: wanted.contains(.reviewsToAnswer), publicReviews: true, lookUp: [], tally: tally)
         let result = Self.assemble(parts, project: counted, wanted: wanted, clock: clock, readHourly: true)
-        let values = result.snapshot.values.filter { wanted.contains($0.key) }
+        let values = result.snapshot.values.filter { wanted.contains($0.key) }.merging(await numbers ?? [:]) { $1 }
         if values.isEmpty, let failure = result.snapshot.failures.first { throw failure }
         return values
+    }
+
+    public func read(_ plan: NumberPlan) async -> NumberResults {
+        let context = NumberContext(http: http, tokens: tokens, now: now())
+        let outcomes = await withTaskGroup(of: NumberResults.Outcome.self) { group in
+            for request in plan.requests {
+                group.addTask {
+                    guard let reader = Connectors[request.connector] as? any ReadsNumbers else { return .init(request: request, values: NumberValues()) }
+                    do {
+                        return .init(request: request, values: try await Self.withTimeout(request.connector) { try await reader.read(request, context: context) })
+                    } catch {
+                        return .init(request: request, failure: Self.failure(request.connector, error))
+                    }
+                }
+            }
+            var outcomes: [NumberResults.Outcome] = []
+            for await outcome in group { outcomes.append(outcome) }
+            return outcomes
+        }
+        return NumberResults(at: context.now, outcomes: plan.requests.compactMap { request in outcomes.first { $0.request == request } })
+    }
+
+    /// How long one connection may take to read its numbers before the refresh goes on without them.
+    static let readTimeout: Duration = .seconds(40)
+
+    /// `body`, or a network failure of `connector` once `readTimeout` passes: a slow service never holds up the cards.
+    private static func withTimeout<T: Sendable>(_ connector: ConnectorID, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T?.self) { group in
+            group.addTask { try await body() }
+            group.addTask {
+                try await Task.sleep(for: readTimeout)
+                return nil
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next(), let value = first else { throw SourceError.network(connector, URLError(.timedOut).localizedDescription) }
+            return value
+        }
     }
 
     public func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading {
@@ -209,17 +242,6 @@ public struct LiveProvider: DataProvider {
                     }
                 }
             }
-            if readHourly, wanted.contains(.rating), let link = project.appStore {
-                group.addTask {
-                    do {
-                        let rating = try await PublicAppStoreClient(http: self.http).rating(appId: link.appId, countries: link.countries)
-                        return [.values(rating.map { [.rating: $0] } ?? [:])]
-                    } catch {
-                        // Like the other hourly numbers, the card keeps the last rating and the next hour tries again.
-                        return [.failure(Self.failure(.appStore, error)), .hourlyFailed]
-                    }
-                }
-            }
             if reviews, let link = project.googlePlay {
                 group.addTask {
                     do {
@@ -229,17 +251,6 @@ public struct LiveProvider: DataProvider {
                             return [.reviews(.googlePlay, try await listed + found.reviews), .deletedReviews(found.deleted)]
                         }
                     } catch {
-                        return [.failure(Self.failure(.googlePlay, error))]
-                    }
-                }
-            }
-            let vitals = wanted.filter { $0.vital != nil }
-            if readHourly, !vitals.isEmpty, let link = project.googlePlay {
-                group.addTask {
-                    do {
-                        return [.values(try await self.withGoogle(link.connectionId) { try await $0.vitals(packageName: link.packageName, metrics: vitals) })]
-                    } catch {
-                        // Google posts vitals once a day: the card keeps the last rates, and the next hour tries again.
                         return [.failure(Self.failure(.googlePlay, error))]
                     }
                 }

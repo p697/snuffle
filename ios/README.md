@@ -11,7 +11,14 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   key; its secret in the Keychain as one of three shapes, `Credential`), the links a project reads through
   (`SourceLink`: any number per project, each connector reading its own through a typed view such as
   `Project.posthog`), token renewal (`TokenBroker`), HTTP and PKCE. A new service is a folder there and a line in
-  `Connectors.all`. `LegacyStorage.swift` reads what builds before connectors saved, once.
+  `Connectors.all`. `LegacyStorage.swift` reads what builds before connectors saved, once. A connector that reads
+  numbers (`ReadsNumbers`) declares each one (`NumberSpec`: about a product or about the person, its shelf in the
+  card editor, unit, which way is good, hourly or not, a cap such as "250+") and reads a batch through one
+  connection; a card holds them as `Metric.reading(id)`. Before a refresh, `NumberPlan` (`Refresh/Readings.swift`)
+  groups what is in use by connection, so each connection is read once however many projects use it and an hourly
+  number only once its hour is up; `ReadingStore` keeps the readings by link and by connection, a failing connection
+  keeps its last ones, and each project's snapshot takes its own from there. The App Store's rating and Google
+  Play's vitals are read this way.
   `Sources/AskEval` is 问问's evaluation, a macOS command that runs questions through the real engine (its README).
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns

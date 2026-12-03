@@ -125,4 +125,14 @@ public actor TokenBroker {
         defer { inFlight[connectionId] = nil }
         return try await task.value
     }
+
+    /// Runs `body` with the connection's fresh credential, once more with a renewed one after the service turned it
+    /// away (`SourceError.unauthorized`).
+    public nonisolated func using<T: Sendable>(_ connectionId: UUID, for connector: ConnectorID, _ body: @Sendable (Credential) async throws -> T) async throws -> T {
+        do {
+            return try await body(try await fresh(connectionId, for: connector))
+        } catch SourceError.unauthorized(let refused) where refused == connector {
+            return try await body(try await fresh(connectionId, for: connector, force: true))
+        }
+    }
 }

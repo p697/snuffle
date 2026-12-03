@@ -674,6 +674,34 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "home-customized")
     }
 
+    /// A number a connector reads (Google Play's crash rate) is offered on its shelf with its value, and the card
+    /// shows it once placed: read through the connection once, not by the project's own read.
+    func testConnectorNumberGoesOnTheCard() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        refresh(app)
+        let card = app.buttons["card-Quiet Atlas"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.press(forDuration: 1.2)
+        app.buttons["编辑卡片"].tap()
+        XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
+        app.buttons["addNumber"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["加一个数"].waitForExistence(timeout: 5))
+        app.buttons["商店"].firstMatch.tap()
+        let crash = app.buttons["metric-crash_rate"]
+        XCTAssertTrue(crash.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["metric-anr_rate"].exists)
+        XCTAssertTrue(crash.label.contains("1.27%"), crash.label)
+        attach(app, name: "store-shelf")
+        crash.tap()
+        app.buttons["placeNumber"].tap()
+        app.buttons["saveCard"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.label.contains("崩溃率"), card.label)
+        XCTAssertTrue(card.label.contains("1.27%"), card.label)
+        attach(app, name: "card-with-crash-rate")
+    }
+
     /// 商店: every project's ratings side by side, one project's two stores with their numbers, a star picked from the
     /// bars, and a store the project is not on offered as a slot.
     func testStoreTab() {
