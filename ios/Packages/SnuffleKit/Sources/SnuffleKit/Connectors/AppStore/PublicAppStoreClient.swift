@@ -235,7 +235,7 @@ public struct PublicAppStoreClient: Sendable {
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
         do {
-            return try await http.send(request, platform: .appStore)
+            return try await http.send(request, connector: .appStore)
         } catch SourceError.forbidden(.appStore, _), SourceError.unauthorized(.appStore) {
             throw SourceError.rateLimited(.appStore)
         }

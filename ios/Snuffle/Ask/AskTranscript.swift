@@ -416,7 +416,7 @@ struct AskTimeline: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(step.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
                         if let failure = step.failure {
-                            Text(failure.kind?.needsSignIn == true ? String(localized: "\(failure.platform.displayName) 要重新登录") : String(localized: "\(failure.platform.displayName) 没连上"))
+                            Text(failure.kind?.needsSignIn == true ? String(localized: "\(failure.connector.displayName) 要重新登录") : String(localized: "\(failure.connector.displayName) 没连上"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Palette.warn)
                         } else if let detail = step.detail {
@@ -714,10 +714,10 @@ private struct AskFailureView: View {
     }
 
     /// A source the answer needed asked to be signed in to again.
-    private var signIn: (platform: Platform, projectId: UUID)? {
+    private var signIn: (platform: ConnectorID, projectId: UUID)? {
         guard let step = turn.steps.first(where: { $0.failure?.kind?.needsSignIn == true }), let failure = step.failure,
               let projectId = step.projectId ?? projectId else { return nil }
-        return (failure.platform, projectId)
+        return (failure.connector, projectId)
     }
 
     private var title: String {

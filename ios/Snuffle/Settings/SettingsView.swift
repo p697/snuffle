@@ -171,10 +171,10 @@ struct SettingsView: View {
                 placeRow(String(localized: "项目"), symbol: "square.grid.2x2", value: String(localized: "\(model.projects.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
             }
             .accessibilityIdentifier("settingsProjects")
-            if !model.settings.demoMode, !model.workspace.accounts.isEmpty {
+            if !model.settings.demoMode, !model.workspace.connections.isEmpty {
                 RowDivider()
                 NavigationLink(value: SettingsRoute.accounts) {
-                    placeRow(String(localized: "已登录的账号"), symbol: "key", value: String(localized: "\(model.workspace.accounts.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."), warning: signInWarning)
+                    placeRow(String(localized: "已登录的账号"), symbol: "key", value: String(localized: "\(model.workspace.connections.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."), warning: signInWarning)
                 }
                 .accessibilityIdentifier("accounts")
             }
@@ -194,7 +194,7 @@ struct SettingsView: View {
 
     /// "PostHog 要重新登录", while a source of a project in the last refresh needs it.
     private var signInWarning: String? {
-        guard let problem = model.sourceProblem, problem.kind == .signIn, let platform = problem.platforms.first else { return nil }
+        guard let problem = model.sourceProblem, problem.kind == .signIn, let platform = problem.connectors.first else { return nil }
         return String(localized: "\(platform.displayName) 要重新登录")
     }
 

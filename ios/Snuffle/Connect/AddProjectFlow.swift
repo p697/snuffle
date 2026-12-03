@@ -3,9 +3,9 @@ import SwiftUI
 
 /// Pages of the connect flows.
 enum ConnectRoute: Hashable {
-    case connect(Platform)
+    case connect(ConnectorID)
     case pickPostHog
-    case done(Platform)
+    case done(ConnectorID)
     case connected
 }
 
@@ -17,7 +17,7 @@ struct AddProjectFlow: View {
     /// The first project from the welcome screen also offers sample data instead.
     var offersDemo = false
     /// Opened by a key file: go straight to that source's page.
-    var startsAt: Platform?
+    var startsAt: ConnectorID?
     @State private var session = ConnectSession(project: Project(name: "", tint: .ink), isNewProject: true)
     @State private var path: [ConnectRoute] = []
 
@@ -48,6 +48,7 @@ struct AddProjectFlow: View {
         case .connect(.revenueCat): RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .connect(.appStore): AppStoreConnectPage { path.append(.done(.appStore)) }
         case .connect(.googlePlay): GooglePlayConnectPage { path.append(.done(.googlePlay)) }
+        case .connect: EmptyView()
         case .pickPostHog: PostHogPickPage(chosen: showConnected)
         case .done(.revenueCat): RevenueCatDonePage(next: showConnected)
         case .done(let platform): StoreDonePage(platform: platform, next: showConnected)
@@ -58,7 +59,7 @@ struct AddProjectFlow: View {
 
     /// One PostHog project is obviously the one, unless another project reads it; otherwise a choice.
     private func postHogSignedIn() async {
-        if let only = session.onlyFreePostHogProject(in: model.workspace), let account = session.postHogAccount {
+        if let only = session.onlyFreePostHogProject(in: model.workspace), let account = session.postHogConnection {
             await PostHogLinker.link(only, account: account, session: session, model: model)
             showConnected()
         } else {
@@ -102,7 +103,7 @@ private struct StartPage: View {
     @Environment(\.accent) private var accent
     var offersDemo: Bool
     var postHogSignedIn: () async -> Void
-    var open: (Platform) -> Void
+    var open: (ConnectorID) -> Void
 
     var body: some View {
         ScrollView {
@@ -125,7 +126,7 @@ private struct StartPage: View {
                     .padding(.top, 4)
                 postHogCard
                 HStack(spacing: 10) {
-                    ForEach([Platform.revenueCat, .appStore, .googlePlay]) { platform in
+                    ForEach([ConnectorID.revenueCat, .appStore, .googlePlay]) { platform in
                         Button {
                             open(platform)
                         } label: {
@@ -181,7 +182,7 @@ private struct ConnectedPage: View {
     @Environment(ConnectSession.self) private var session
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    var addSource: (Platform) -> Void
+    var addSource: (ConnectorID) -> Void
     var merge: (Project) -> Void
     var finish: () -> Void
     @State private var preview: ProjectSnapshot?
@@ -284,7 +285,7 @@ private struct MergeCard: View {
                         .font(.system(size: 18, weight: .heavy))
                         .foregroundStyle(Palette.ink)
                     HStack(spacing: 4) {
-                        ForEach(twin.platforms) { PlatformLogo(platform: $0, size: 18) }
+                        ForEach(twin.connectors) { PlatformLogo(platform: $0, size: 18) }
                     }
                 }
             }
@@ -306,14 +307,14 @@ private struct MergeCard: View {
 
 /// Connects one platform to an existing project; writes the result back when done.
 struct ConnectSourceSheet: View {
-    var platform: Platform
+    var platform: ConnectorID
     @Binding var project: Project
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var session: ConnectSession
     @State private var path: [ConnectRoute] = []
 
-    init(platform: Platform, project: Binding<Project>) {
+    init(platform: ConnectorID, project: Binding<Project>) {
         self.platform = platform
         _project = project
         _session = State(initialValue: ConnectSession(project: project.wrappedValue, isNewProject: false))
@@ -341,7 +342,7 @@ struct ConnectSourceSheet: View {
         switch platform {
         case .posthog:
             PostHogConnectPage {
-                if let only = session.onlyFreePostHogProject(in: model.workspace), let account = session.postHogAccount {
+                if let only = session.onlyFreePostHogProject(in: model.workspace), let account = session.postHogConnection {
                     await PostHogLinker.link(only, account: account, session: session, model: model)
                     done()
                 } else {
@@ -351,6 +352,7 @@ struct ConnectSourceSheet: View {
         case .revenueCat: RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .appStore: AppStoreConnectPage { path.append(.done(.appStore)) }
         case .googlePlay: GooglePlayConnectPage { path.append(.done(.googlePlay)) }
+        default: EmptyView()
         }
     }
 

@@ -41,10 +41,10 @@ struct AskToolsTests {
     ) -> Project {
         Project(
             id: id, name: name, tint: .coral,
-            posthog: posthog ? PostHogLink(accountId: account, projectId: 42, projectName: name, timeZone: "UTC") : nil,
-            revenueCat: revenueCat ? RevenueCatLink(accountId: account, projectId: "proj1", projectName: name) : nil,
-            appStore: appStore ? AppStoreLink(accountId: account, appId: "1", appName: name, bundleId: "com.example.ferry") : nil,
-            googlePlay: googlePlay ? GooglePlayLink(accountId: account, packageName: "com.example.ferry") : nil,
+            posthog: posthog ? PostHogLink(connectionId: account, projectId: 42, projectName: name, timeZone: "UTC") : nil,
+            revenueCat: revenueCat ? RevenueCatLink(connectionId: account, projectId: "proj1", projectName: name) : nil,
+            appStore: appStore ? AppStoreLink(connectionId: account, appId: "1", appName: name, bundleId: "com.example.ferry") : nil,
+            googlePlay: googlePlay ? GooglePlayLink(connectionId: account, packageName: "com.example.ferry") : nil,
             metrics: metrics
         )
     }
@@ -301,7 +301,7 @@ struct AskToolsTests {
     @Test func saysWhatIsNotConnected() async throws {
         let bare = Self.project(posthog: false)
         let demo = AskDemo(world: Self.world)
-        let platforms: [String: Platform] = ["posthog": .posthog, "revenuecat": .revenueCat, "app_store": .appStore, "google_play": .googlePlay]
+        let platforms: [String: ConnectorID] = ["posthog": .posthog, "revenuecat": .revenueCat, "app_store": .appStore, "google_play": .googlePlay]
         for (call, source) in [
             (Self.call("metric_daily", #"{"metric":"active_users"}"#), "posthog"), (Self.call("events"), "posthog"),
             (Self.call("retention"), "posthog"), (Self.call("funnel", #"{"steps":["a","b"]}"#), "posthog"),
@@ -326,10 +326,10 @@ struct AskToolsTests {
         let signIn = AskRun.failed(.posthog, SourceError.unauthorized(.posthog), query: "SELECT 1")
         #expect(signIn.json["error"] == "sign_in" && signIn.json["source"] == "posthog")
         #expect(signIn.failure?.kind?.needsSignIn == true && signIn.query == "SELECT 1")
-        #expect(signIn.detail == Self.local("\(Platform.posthog.displayName) 要重新登录"))
+        #expect(signIn.detail == Self.local("\(ConnectorID.posthog.displayName) 要重新登录"))
         let failed = AskRun.failed(.revenueCat, SourceError.http(.revenueCat, 503, "down"))
         #expect(failed.json["error"] == "failed" && failed.failure?.kind?.needsSignIn != true)
-        #expect(failed.detail == Self.local("\(Platform.revenueCat.displayName) 没读到"))
+        #expect(failed.detail == Self.local("\(ConnectorID.revenueCat.displayName) 没读到"))
     }
 
     // MARK: Titles

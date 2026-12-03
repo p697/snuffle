@@ -196,7 +196,7 @@ struct OrderSheet: View {
         }
     }
 
-    private var platform: Platform { project.metrics.revenue == .revenueCat ? .revenueCat : .posthog }
+    private var platform: ConnectorID { project.metrics.revenue == .revenueCat ? .revenueCat : .posthog }
 
     private static func outcome(_ lookup: Payer.Lookup?) -> Analytics.PayerOutcome {
         switch lookup {

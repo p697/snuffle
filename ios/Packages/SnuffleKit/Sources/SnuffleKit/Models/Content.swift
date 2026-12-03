@@ -5,7 +5,7 @@ public struct Review: Codable, Identifiable, Hashable, Sendable {
     /// Unique across stores: "<platform>:<store id>".
     public var id: String { "\(platform.rawValue):\(storeId)" }
     public var storeId: String
-    public var platform: Platform
+    public var platform: ConnectorID
     public var projectId: UUID
     public var rating: Int
     public var title: String?
@@ -31,7 +31,7 @@ public struct Review: Codable, Identifiable, Hashable, Sendable {
 
     public init(
         storeId: String,
-        platform: Platform,
+        platform: ConnectorID,
         projectId: UUID,
         rating: Int,
         title: String? = nil,
@@ -214,7 +214,7 @@ public struct ProjectBoard: Hashable, Sendable {
 
     public var days: [Day]
     public var weeks: [Week]
-    /// Platform names in the order charts stack them: the largest first.
+    /// ConnectorID names in the order charts stack them: the largest first.
     public var platforms: [String]
 
     public init(days: [Day], weeks: [Week], platforms: [String]) {

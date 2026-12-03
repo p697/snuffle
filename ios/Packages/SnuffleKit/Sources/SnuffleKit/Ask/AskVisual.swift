@@ -20,12 +20,12 @@ public struct AskVisual: Codable, Hashable, Sendable {
 
     /// A store's rating under an answer.
     public struct Rating: Codable, Hashable, Sendable, Identifiable {
-        public var platform: Platform
+        public var platform: ConnectorID
         public var shown: ShownRating
 
-        public var id: Platform { platform }
+        public var id: ConnectorID { platform }
 
-        public init(platform: Platform, shown: ShownRating) {
+        public init(platform: ConnectorID, shown: ShownRating) {
             self.platform = platform
             self.shown = shown
         }

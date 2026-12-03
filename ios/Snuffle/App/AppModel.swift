@@ -58,7 +58,7 @@ final class AppModel {
     /// Sum of this refresh's changes across projects, for the 收入 tab.
     private(set) var refreshMark: SnapshotChange?
     /// New store ratings this refresh found, per project and store; shown as "+N" on the 商店 tab with the marks.
-    private(set) var ratingMarks: [UUID: [Platform: Int]] = [:]
+    private(set) var ratingMarks: [UUID: [ConnectorID: Int]] = [:]
     /// Reviews this refresh read for the first time (`Review.id`), marked on the 商店 tab with the marks.
     private(set) var newReviews: Set<String> = []
     /// Orders the 收入 tab read for the first time while a refresh's marks were up (`Order.id`), marked with them.
@@ -656,11 +656,11 @@ final class AppModel {
     }
 
     /// The person's choice to be told, or not, when `platform` fails. A note only about muted sources goes.
-    func setReminder(_ on: Bool, for platform: Platform) {
+    func setReminder(_ on: Bool, for platform: ConnectorID) {
         update { settings in
             if on { settings.mutedSources.remove(platform) } else { settings.mutedSources.insert(platform) }
         }
-        if case .problem(let problem) = notice, problem.kind != .offline, problem.platforms.allSatisfy(settings.mutedSources.contains) {
+        if case .problem(let problem) = notice, problem.kind != .offline, problem.connectors.allSatisfy(settings.mutedSources.contains) {
             show(nil)
         }
     }
@@ -675,7 +675,7 @@ final class AppModel {
     // MARK: Stores
 
     /// The person says the product is not on `platform`: the 商店 tab stops offering to connect it.
-    func leaveOut(_ platform: Platform, of project: Project) {
+    func leaveOut(_ platform: ConnectorID, of project: Project) {
         guard var current = workspace.projects.first(where: { $0.id == project.id }) else { return }
         current.storesLeftOut.insert(platform)
         save(project: current)
@@ -738,7 +738,7 @@ final class AppModel {
                 saveCache()
             }
             // Another app, or a key that can now read the review state: the listing is read again.
-            if let link = before.appStore, link.appId != project.appStore?.appId || link.accountId != project.appStore?.accountId {
+            if let link = before.appStore, link.appId != project.appStore?.appId || link.connectionId != project.appStore?.connectionId {
                 cache.listings[project.id]?.appStore = nil
                 saveCache()
             }
@@ -1069,34 +1069,27 @@ final class AppModel {
         SharedContainer.workspace.save(workspace)
     }
 
-    /// Saves a newly connected account, reusing an existing one with the same title on the same platform.
+    /// Saves a new connection, reusing an existing one with the same title on the same service.
     @discardableResult
-    func add(account: Account, credential: Credential) throws -> Account {
-        var account = account
-        if let existing = workspace.accounts.first(where: { $0.platform == account.platform && $0.title == account.title && $0.subtitle == account.subtitle }) {
-            account.id = existing.id
+    func add(connection: Connection, credential: Credential) throws -> Connection {
+        var connection = connection
+        if let existing = workspace.connections.first(where: { $0.connector == connection.connector && $0.title == connection.title && $0.subtitle == connection.subtitle }) {
+            connection.id = existing.id
         }
-        try credentials.save(credential, for: account.id)
-        workspace.accounts.removeAll { $0.id == account.id }
-        workspace.accounts.append(account)
+        try credentials.save(credential, for: connection.id)
+        workspace.connections.removeAll { $0.id == connection.id }
+        workspace.connections.append(connection)
         SharedContainer.workspace.save(workspace)
-        return account
+        return connection
     }
 
-    /// Removes an account and every project link that used it.
-    func remove(account: Account) {
-        try? credentials.delete(accountId: account.id)
-        workspace.accounts.removeAll { $0.id == account.id }
-        for index in workspace.projects.indices {
-            var project = workspace.projects[index]
-            if project.posthog?.accountId == account.id { project.posthog = nil }
-            if project.revenueCat?.accountId == account.id { project.unlink(.revenueCat) }
-            if project.appStore?.accountId == account.id { project.appStore = nil }
-            if project.googlePlay?.accountId == account.id { project.googlePlay = nil }
-            workspace.projects[index] = project
-        }
+    /// Removes a connection and every project link that read with it.
+    func remove(connection: Connection) {
+        try? credentials.delete(connectionId: connection.id)
+        workspace.connections.removeAll { $0.id == connection.id }
+        for index in workspace.projects.indices { workspace.projects[index].unlink(connection: connection.id) }
         SharedContainer.workspace.save(workspace)
-        Analytics.accountRemoved(account.platform)
+        Analytics.accountRemoved(connection.connector)
     }
 
     // MARK: Settings

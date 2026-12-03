@@ -20,7 +20,7 @@ struct ProjectDetailView: View {
     @State private var editing = false
     @State private var editingCard = false
     @State private var editingCounting = false
-    @State private var connecting: Platform?
+    @State private var connecting: ConnectorID?
     @State private var sheetMetric: Metric?
     /// The PostHog account cannot read dashboards (connected before Snuffle asked to): signing in again allows it.
     @State private var dashboardsNeedAccess = false
@@ -40,7 +40,7 @@ struct ProjectDetailView: View {
     private var canSeeMonth: Bool { model.pro.isPro || model.settings.demoMode }
     private var days: Int { picked ?? (canSeeMonth ? 30 : 7) }
     /// One source or none: what is missing matters more than the charts, so the sources come right after the numbers.
-    private var thin: Bool { current.platforms.count <= 1 }
+    private var thin: Bool { current.connectors.count <= 1 }
     private var demo: Bool { model.settings.demoMode }
     /// The dashboard shown instead of the overview.
     private var openBoard: DashboardRef? { current.posthog == nil ? nil : model.openBoards[project.id] }
@@ -376,7 +376,7 @@ struct ProjectDetailView: View {
             SectionLabel(String(localized: "数据来源"))
             SourceSlots(
                 project: current,
-                failed: Set(snapshot?.failures.map(\.platform) ?? []),
+                failed: Set(snapshot?.failures.map(\.connector) ?? []),
                 open: { _ in sheets.openSources(project.id) },
                 connect: demo ? nil : { connecting = $0 }
             )

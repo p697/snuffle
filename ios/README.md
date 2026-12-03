@@ -4,9 +4,14 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 
 ## Layout
 
-- `Packages/SnuffleKit` — models, the PostHog / RevenueCat / App Store Connect / Google Play clients, the public App
-  Store (search, ratings and reviews without a key), OAuth (PKCE),
-  Keychain storage, the demo world and the refresh logic. Builds for macOS too, so its tests run with `swift test`.
+- `Packages/SnuffleKit` — models, the connectors, the demo world and the refresh logic. Builds for macOS too, so its
+  tests run with `swift test`. `Connectors/` holds one folder per service (PostHog, RevenueCat, the App Store with
+  its public reading without a key, Google Play) and `Core/`, which every connector shares: the open `ConnectorID`
+  and the registry (`Connectors.all`, the one list of services everything else reads), connections (an account or a
+  key; its secret in the Keychain as one of three shapes, `Credential`), the links a project reads through
+  (`SourceLink`: any number per project, each connector reading its own through a typed view such as
+  `Project.posthog`), token renewal (`TokenBroker`), HTTP and PKCE. A new service is a folder there and a line in
+  `Connectors.all`. `LegacyStorage.swift` reads what builds before connectors saved, once.
   `Sources/AskEval` is 问问's evaluation, a macOS command that runs questions through the real engine (its README).
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns

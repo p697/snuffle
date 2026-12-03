@@ -30,8 +30,8 @@ public enum AskContext {
         var fields: [String: JSONValue] = [
             "id": .string(id(project)),
             "name": .string(project.name),
-            "sources": .array(project.platforms.map { .string($0.rawValue) }),
-            "notConnected": .array(Platform.allCases.filter { !project.platforms.contains($0) }.map { .string($0.rawValue) }),
+            "sources": .array(project.connectors.map { .string($0.rawValue) }),
+            "notConnected": .array(Connectors.ids.filter { !project.connectors.contains($0) }.map { .string($0.rawValue) }),
             "counting": counting(project)
         ]
         if let zone = project.posthog?.timeZone { fields["timeZone"] = .string(zone) }
@@ -52,7 +52,7 @@ public enum AskContext {
                 fields["usersByPlatform"] = .object(counts.mapValues { .number(Double($0)) })
             }
             let failing = snapshot.failures.map { failure -> JSONValue in
-                .object(["source": .string(failure.platform.rawValue), "signIn": .bool(failure.kind?.needsSignIn == true)])
+                .object(["source": .string(failure.connector.rawValue), "signIn": .bool(failure.kind?.needsSignIn == true)])
             }
             if !failing.isEmpty { fields["failing"] = .array(failing) }
         }
@@ -120,7 +120,7 @@ public enum AskContext {
         let listings = cache.listings[project.id]
         let reviews = cache.reviews[project.id] ?? []
         var result: [JSONValue] = []
-        for (platform, listing) in [(Platform.appStore, listings?.appStore), (.googlePlay, listings?.googlePlay)] {
+        for (platform, listing) in [(ConnectorID.appStore, listings?.appStore), (.googlePlay, listings?.googlePlay)] {
             guard platform == .appStore ? project.appStore != nil : project.googlePlay != nil else { continue }
             var fields: [String: JSONValue] = ["store": .string(platform.rawValue)]
             if let rating = listing?.rating { fields["rating"] = .number(rounded(rating)) }

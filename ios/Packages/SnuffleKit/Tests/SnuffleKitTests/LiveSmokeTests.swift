@@ -37,8 +37,8 @@ struct LiveSmokeTests {
         let countries = await PublicAppStoreClient().storefronts(appId: parts[0], home: "us")
         let project = Project(
             name: "Live", tint: .ink,
-            appStore: AppStoreLink(accountId: nil, appId: parts[0], appName: "Live", bundleId: "", countries: countries),
-            googlePlay: GooglePlayLink(accountId: UUID(), packageName: parts[1])
+            appStore: AppStoreLink(connectionId: nil, appId: parts[0], appName: "Live", bundleId: "", countries: countries),
+            googlePlay: GooglePlayLink(connectionId: UUID(), packageName: parts[1])
         )
         let listings = await LiveProvider(tokens: TokenBroker(store: MemoryCredentialStore([:]))).listings(for: project, previous: nil)
         let appStore = try #require(listings.appStore)
@@ -55,7 +55,7 @@ struct LiveSmokeTests {
     func posthogRefresh() async throws {
         let account = UUID()
         let host = env["SNUFFLE_LIVE_POSTHOG_HOST"] ?? "https://us.posthog.com"
-        let store = MemoryCredentialStore([account: .posthogPersonalKey(host: host, key: env["SNUFFLE_LIVE_POSTHOG_KEY"]!)])
+        let store = MemoryCredentialStore([account: .token(APIToken(host: host, value: env["SNUFFLE_LIVE_POSTHOG_KEY"]!))])
         let tokens = TokenBroker(store: store)
         let (resolvedHost, token) = try await tokens.posthogToken(account)
         let listed = try await PostHogClient(host: resolvedHost) { token }.account()
@@ -65,7 +65,7 @@ struct LiveSmokeTests {
         let project = Project(
             name: "live",
             tint: .ink,
-            posthog: PostHogLink(accountId: account, projectId: projectId, projectName: "live", timeZone: timeZone),
+            posthog: PostHogLink(connectionId: account, projectId: projectId, projectName: "live", timeZone: timeZone),
             metrics: MetricSettings(newUsers: .event(env["SNUFFLE_LIVE_POSTHOG_SIGNUP"] ?? "user_signed_up"), revenue: .posthogEvent(event: "purchase", valueProperty: "value"))
         )
         let provider = LiveProvider(tokens: tokens)
@@ -114,8 +114,8 @@ struct LiveSmokeTests {
         // 问问's revenue tool: the overview and every chart it reads, through the provider the app uses.
         let account = UUID()
         let http = HTTPClient()
-        let provider = LiveProvider(tokens: TokenBroker(store: MemoryCredentialStore([account: .revenueCat(secretKey: env["SNUFFLE_LIVE_RC_KEY"]!)]), http: http), http: http)
-        let project = Project(name: "Smoke", tint: .coral, revenueCat: RevenueCatLink(accountId: account, projectId: projectId, projectName: "Smoke"))
+        let provider = LiveProvider(tokens: TokenBroker(store: MemoryCredentialStore([account: .token(APIToken(value: env["SNUFFLE_LIVE_RC_KEY"]!))]), http: http), http: http)
+        let project = Project(name: "Smoke", tint: .coral, revenueCat: RevenueCatLink(connectionId: account, projectId: projectId, projectName: "Smoke"))
         let ask = await provider.ask(AskToolCall(id: "smoke", name: "revenue", arguments: .object([:])), projects: [project], cache: RefreshCache())
         let output = try #require(try JSONSerialization.jsonObject(with: Data(ask.output.utf8)) as? [String: Any])
         print("[live]   ask revenue: \(ask.detail ?? "-"); overview \(output["overview"] ?? "none"); 28-day sums \(output["sums"] ?? "none"); unavailable \(output["unavailable"] ?? "none")")
@@ -179,7 +179,7 @@ struct LiveSmokeTests {
             var request = URLRequest(url: GooglePlayClient.base.appending(path: "\(parts[0])/reviews/\(parts[1])"))
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             do {
-                let body = try await http.send(request, platform: .googlePlay)
+                let body = try await http.send(request, connector: .googlePlay)
                 let page = try GooglePlayParsing.reviews(Data(#"{"reviews":["#.utf8) + body + Data("]}".utf8), projectId: UUID())
                 print("[live]   old review by id: found, last written \(page.reviews.first.map { "\($0.createdAt)" } ?? "?"), replied \(page.reviews.first?.reply != nil)")
             } catch {

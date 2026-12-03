@@ -71,7 +71,7 @@ public struct AppStoreConnectClient: Sendable {
         let data = try await http.send(try request("v1/apps", query: [
             URLQueryItem(name: "fields[apps]", value: "name,bundleId"),
             URLQueryItem(name: "limit", value: "200")
-        ]), platform: .appStore)
+        ]), connector: .appStore)
         return try AppStoreParsing.apps(data)
     }
 
@@ -82,7 +82,7 @@ public struct AppStoreConnectClient: Sendable {
             URLQueryItem(name: "limit", value: "200"),
             URLQueryItem(name: "include", value: "response"),
             URLQueryItem(name: "fields[customerReviewResponses]", value: "responseBody,lastModifiedDate,state")
-        ]), platform: .appStore)
+        ]), connector: .appStore)
         return try AppStoreParsing.reviews(data, projectId: projectId)
     }
 
@@ -92,7 +92,7 @@ public struct AppStoreConnectClient: Sendable {
             URLQueryItem(name: "filter[platform]", value: "IOS"),
             URLQueryItem(name: "fields[appStoreVersions]", value: "versionString,appVersionState,appStoreState,createdDate"),
             URLQueryItem(name: "limit", value: "10")
-        ]), platform: .appStore)
+        ]), connector: .appStore)
         return try AppStoreParsing.release(data)
     }
 
@@ -109,7 +109,7 @@ public struct AppStoreConnectClient: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        _ = try await http.send(request, platform: .appStore)
+        _ = try await http.send(request, connector: .appStore)
     }
 
     private func request(_ path: String, query: [URLQueryItem]) throws -> URLRequest {

@@ -6,8 +6,8 @@ enum AskReviews {
     static let textLimit = 600
 
     static func run(project: Project, store: AskStore, stars: Set<Int>, days: Int, limit: Int, cache: RefreshCache, now: Date) -> AskOutcome {
-        let connected = [project.appStore != nil ? Platform.appStore : nil, project.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
-        let wanted: [Platform] = switch store {
+        let connected = [project.appStore != nil ? ConnectorID.appStore : nil, project.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
+        let wanted: [ConnectorID] = switch store {
         case .all: connected
         case .appStore: [.appStore]
         case .googlePlay: [.googlePlay]
@@ -42,7 +42,7 @@ enum AskReviews {
             "oldest": held.map(\.createdAt).min().map { .string(AskDay($0, in: zone).description) }
         ])))
         fields.append(AskJSON.Field(key: "reviews", value: .array(shown.enumerated().map { review($1, n: $0 + 1, zone: zone) })))
-        let source: Platform? = wanted.count == 1 ? wanted[0] : nil
+        let source: ConnectorID? = wanted.count == 1 ? wanted[0] : nil
         let drawn = wanted.compactMap { platform in
             listings?[platform].map { AskVisual.Rating(platform: platform, shown: ShownRating($0, platform: platform, region: nil)) }
         }
@@ -50,7 +50,7 @@ enum AskReviews {
                           visual: AskVisual.ratings(drawn), reviews: shown.map(\.id))
     }
 
-    static func rating(_ platform: Platform, listing: StoreListing?, zone: TimeZone) -> AskJSON {
+    static func rating(_ platform: ConnectorID, listing: StoreListing?, zone: TimeZone) -> AskJSON {
         guard let listing else { return .obj(["store": .string(AskRun.sourceName(platform)), "read": false]) }
         let regions = listing.regions.prefix(5).map { region in
             AskJSON.obj([

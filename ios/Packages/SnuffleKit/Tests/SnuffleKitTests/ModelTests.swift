@@ -70,7 +70,7 @@ struct ModelTests {
         sameTomorrow.dayStart = tomorrow.dayStart
         #expect(!SnapshotChange.nothing(from: old, to: sameTomorrow, metrics: shown), "a new day")
         var failed = old
-        failed.failures = [SourceFailure(platform: .revenueCat, message: "x")]
+        failed.failures = [SourceFailure(connector: .revenueCat, message: "x")]
         #expect(!SnapshotChange.nothing(from: old, to: failed, metrics: shown), "a source that did not answer")
 
         var total = SnapshotChange.none
@@ -157,7 +157,7 @@ struct ModelTests {
         #expect(week.base == .activeWeek && week.isHourly == false && Metric.surface("ios", .month).isHourly)
         #expect(!week.isShared && week.followsCounting)
         var project = Project(name: "Codex", tint: .ink)
-        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Codex", timeZone: "UTC")
+        project.posthog = PostHogLink(connectionId: UUID(), projectId: 1, projectName: "Codex", timeZone: "UTC")
         project.metrics.surfaces = [ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"])), ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone)]
         #expect(project.scopes(.totalUsers).map(\.id) == ["ios"], "the total is tallied on the users' surfaces")
         #expect(project.scopes(.activeWeek).map(\.id) == ["ios", "visitors"])
@@ -176,7 +176,7 @@ struct ModelTests {
     @Test func onlySurfacesSomebodyUsedGetARow() {
         // A dashboard that counts an app event leaves the website and the catch-alls with nobody.
         var project = Project(name: "Acme", tint: .ink, card: CardLayout(big: [.activeToday]))
-        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Acme", timeZone: "UTC")
+        project.posthog = PostHogLink(connectionId: UUID(), projectId: 1, projectName: "Acme", timeZone: "UTC")
         project.metrics.surfaces = ["visitors", "sites", "android", "ios", "app", "other"].map { ProjectSurface(id: $0, rule: .other) }
         #expect(project.surfaceRows.count == 6, "every counted surface is read")
         let day = Date(timeIntervalSince1970: 1_000_000)
@@ -202,7 +202,7 @@ struct ModelTests {
         let id = UUID()
         let day = Date(timeIntervalSince1970: 1_000_000)
         let previous = ProjectSnapshot(projectId: id, fetchedAt: day, dayStart: day, values: [.newUsers: 10, .revenue: 3.28, .reviewsToAnswer: 6], revenueSource: .revenueCat)
-        let partial = ProjectSnapshot(projectId: id, fetchedAt: day, dayStart: day, values: [.newUsers: 12], failures: [SourceFailure(platform: .revenueCat, message: "x")])
+        let partial = ProjectSnapshot(projectId: id, fetchedAt: day, dayStart: day, values: [.newUsers: 12], failures: [SourceFailure(connector: .revenueCat, message: "x")])
         let merged = partial.fillingGaps(from: previous)
         #expect(merged.newUsers == 12)
         #expect(merged.revenue == 3.28)
@@ -217,10 +217,10 @@ struct ModelTests {
         let ferry = try #require(DemoWorld.projects.first { $0.id == DemoWorld.ferryId })
         let day = Date(timeIntervalSince1970: 1_000_000)
         let later = day.addingTimeInterval(600)
-        let down = SourceFailure(platform: .revenueCat, message: "x", kind: .network)
+        let down = SourceFailure(connector: .revenueCat, message: "x", kind: .network)
         var cache = RefreshCache()
         cache.land(RefreshResult(snapshot: ProjectSnapshot(projectId: ferry.id, fetchedAt: day, dayStart: day, values: [.newUsers: 4, .revenue: 3.28])), for: ferry)
-        #expect(cache.snapshots[ferry.id]?.readAt == Dictionary(uniqueKeysWithValues: ferry.platforms.map { ($0, day) }))
+        #expect(cache.snapshots[ferry.id]?.readAt == Dictionary(uniqueKeysWithValues: ferry.connectors.map { ($0, day) }))
 
         // RevenueCat fails: its revenue stays at the time it was read, and only numbers read from it are held back.
         let failed = cache.land(RefreshResult(snapshot: ProjectSnapshot(projectId: ferry.id, fetchedAt: later, dayStart: day, values: [.newUsers: 5], failures: [down])), for: ferry)
@@ -237,9 +237,9 @@ struct ModelTests {
         // A cache from before these were kept gives the last refresh in which the source did not fail.
         var old = ProjectSnapshot(projectId: ferry.id, fetchedAt: day, dayStart: day)
         let next = ProjectSnapshot(projectId: ferry.id, fetchedAt: later, dayStart: day, failures: [down])
-        #expect(RefreshCache.readAt(next, before: old, platforms: [.revenueCat])[.revenueCat] == day)
+        #expect(RefreshCache.readAt(next, before: old, connectors: [.revenueCat])[.revenueCat] == day)
         old.failures = [down]
-        #expect(RefreshCache.readAt(next, before: old, platforms: [.revenueCat])[.revenueCat] == nil)
+        #expect(RefreshCache.readAt(next, before: old, connectors: [.revenueCat])[.revenueCat] == nil)
 
         let decoded = try JSONDecoder().decode(ProjectSnapshot.self, from: JSONEncoder().encode(failed))
         #expect(decoded.readAt == failed.readAt)
@@ -248,13 +248,13 @@ struct ModelTests {
     @Test func numbersKnowTheSourcesTheyAreReadFrom() throws {
         let ferry = try #require(DemoWorld.projects.first { $0.id == DemoWorld.ferryId })
         let lumen = try #require(DemoWorld.projects.first { $0.id == DemoWorld.lumenId })
-        #expect(Metric.revenue.platforms(in: ferry) == [.revenueCat])
-        #expect(Metric.revenue.platforms(in: lumen) == [.posthog])
-        #expect(Metric.orders.platforms(in: lumen) == [.posthog])
-        #expect(Metric.ordersMonth.platforms(in: ferry) == [.revenueCat], "RevenueCat counts transactions")
-        #expect(Metric.crashRate.platforms(in: ferry) == [.googlePlay])
-        #expect(Metric.reviewsToAnswer.platforms(in: ferry) == [.appStore])
-        #expect(Metric.reviewsToAnswer.platforms(in: lumen) == [.appStore, .googlePlay])
+        #expect(Metric.revenue.connectors(in: ferry) == [.revenueCat])
+        #expect(Metric.revenue.connectors(in: lumen) == [.posthog])
+        #expect(Metric.orders.connectors(in: lumen) == [.posthog])
+        #expect(Metric.ordersMonth.connectors(in: ferry) == [.revenueCat], "RevenueCat counts transactions")
+        #expect(Metric.crashRate.connectors(in: ferry) == [.googlePlay])
+        #expect(Metric.reviewsToAnswer.connectors(in: ferry) == [.appStore])
+        #expect(Metric.reviewsToAnswer.connectors(in: lumen) == [.appStore, .googlePlay])
     }
 
     @Test func hourlyMetricsAreReadOnceAnHourAndKeptBetween() {
@@ -319,7 +319,7 @@ struct ModelTests {
 
     @Test func cardsFromBeforeTheRedesignStartWithTheStandardCard() throws {
         let account = UUID()
-        var base = Project(name: "Old", tint: .ink, posthog: PostHogLink(accountId: account, projectId: 1, projectName: "x", timeZone: "UTC"), appStore: AppStoreLink(accountId: account, appId: "1", appName: "x", bundleId: "b"))
+        var base = Project(name: "Old", tint: .ink, posthog: PostHogLink(connectionId: account, projectId: 1, projectName: "x", timeZone: "UTC"), appStore: AppStoreLink(connectionId: account, appId: "1", appName: "x", bundleId: "b"))
         base.card = CardLayout(big: [.mrr], rows: [[.online]], trend: false, split: true)
         var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(base)) as? [String: Any])
         // A card this version saved keeps everything, the switches included.
@@ -371,7 +371,7 @@ struct ModelTests {
 
     @Test func cardsLeaveOutNumbersTheProjectCannotRead() {
         let account = UUID()
-        let storeOnly = Project(name: "Store", tint: .ink, appStore: AppStoreLink(accountId: account, appId: "1", appName: "x", bundleId: "b"))
+        let storeOnly = Project(name: "Store", tint: .ink, appStore: AppStoreLink(connectionId: account, appId: "1", appName: "x", bundleId: "b"))
         #expect(storeOnly.card == CardLayout(big: [.reviewsToAnswer]))
         let layout = CardLayout(big: [.activeToday, .mrr], rows: [[.revenue, .reviewsToAnswer, .reviewsToAnswer]])
         #expect(layout.visible(in: storeOnly) == CardLayout(big: [.reviewsToAnswer], trend: false, split: false), "a small number takes the empty big slot; bars and split need PostHog")
@@ -413,13 +413,13 @@ struct ModelTests {
 
     @Test func playReviewsAreKeptAfterGoogleStopsReturningThem() {
         let account = UUID()
-        var project = Project(name: "Atlas", tint: .ink, appStore: AppStoreLink(accountId: account, appId: "1", appName: "Atlas", bundleId: "com.example.atlas"), googlePlay: GooglePlayLink(accountId: account, packageName: "com.example.atlas"))
+        var project = Project(name: "Atlas", tint: .ink, appStore: AppStoreLink(connectionId: account, appId: "1", appName: "Atlas", bundleId: "com.example.atlas"), googlePlay: GooglePlayLink(connectionId: account, packageName: "com.example.atlas"))
         let day = Date(timeIntervalSince1970: 1_000_000)
-        func review(_ id: String, _ platform: Platform, hoursAgo: Double, replied: Bool = false) -> Review {
+        func review(_ id: String, _ platform: ConnectorID, hoursAgo: Double, replied: Bool = false) -> Review {
             Review(storeId: id, platform: platform, projectId: project.id, rating: 3, body: id, createdAt: day.addingTimeInterval(-hoursAgo * 3600),
                    reply: replied ? ReviewReply(text: "Thanks", date: day, pending: false) : nil)
         }
-        func result(_ reviews: [Platform: [Review]]) -> RefreshResult {
+        func result(_ reviews: [ConnectorID: [Review]]) -> RefreshResult {
             RefreshResult(snapshot: ProjectSnapshot(projectId: project.id, fetchedAt: day, dayStart: day), reviews: reviews)
         }
         var cache = RefreshCache()
@@ -445,7 +445,7 @@ struct ModelTests {
 
     @Test func olderUnansweredPlayReviewsAreLookedUpOnceADay() {
         let now = Date(timeIntervalSince1970: 2_000_000_000)
-        func review(_ id: String, _ platform: Platform = .googlePlay, daysAgo: Double, replied: Bool = false, checkedHoursAgo: Double? = nil) -> Review {
+        func review(_ id: String, _ platform: ConnectorID = .googlePlay, daysAgo: Double, replied: Bool = false, checkedHoursAgo: Double? = nil) -> Review {
             Review(storeId: id, platform: platform, projectId: UUID(), rating: 1, body: "", createdAt: now.addingTimeInterval(-daysAgo * 86_400),
                    reply: replied ? ReviewReply(text: "Thanks", date: now, pending: false) : nil,
                    checkedAt: checkedHoursAgo.map { now.addingTimeInterval(-$0 * 3600) })
@@ -466,7 +466,7 @@ struct ModelTests {
     }
 
     @Test func playHistoryKeepsTheNewestUpToTheLimit() {
-        let project = Project(name: "Busy", tint: .ink, googlePlay: GooglePlayLink(accountId: UUID(), packageName: "com.example.busy"))
+        let project = Project(name: "Busy", tint: .ink, googlePlay: GooglePlayLink(connectionId: UUID(), packageName: "com.example.busy"))
         let day = Date(timeIntervalSince1970: 1_000_000)
         func page(_ range: Range<Int>) -> [Review] {
             range.map { Review(storeId: "g\($0)", platform: .googlePlay, projectId: project.id, rating: 5, body: "", createdAt: day.addingTimeInterval(Double($0))) }
@@ -480,7 +480,7 @@ struct ModelTests {
     }
 
     @Test func storeDotOnlyTellsAboutReviewsNotSeenYet() throws {
-        let project = Project(name: "Atlas", tint: .ink, googlePlay: GooglePlayLink(accountId: UUID(), packageName: "com.example.atlas"))
+        let project = Project(name: "Atlas", tint: .ink, googlePlay: GooglePlayLink(connectionId: UUID(), packageName: "com.example.atlas"))
         let day = Date(timeIntervalSince1970: 1_000_000)
         func review(_ id: String, replied: Bool = false) -> Review {
             Review(storeId: id, platform: .googlePlay, projectId: project.id, rating: 3, body: id, createdAt: day,
@@ -529,10 +529,10 @@ struct ModelTests {
     }
 
     @Test func workspaceFindsProjectsThatDependOnAnAccount() {
-        let account = Account(platform: .posthog, title: "a", subtitle: "b")
-        let using = Project(name: "Uses", tint: .ink, posthog: PostHogLink(accountId: account.id, projectId: 1, projectName: "x", timeZone: "UTC"))
+        let account = Connection(connector: .posthog, title: "a", subtitle: "b")
+        let using = Project(name: "Uses", tint: .ink, posthog: PostHogLink(connectionId: account.id, projectId: 1, projectName: "x", timeZone: "UTC"))
         let other = Project(name: "Other", tint: .ink)
-        let workspace = Workspace(projects: [using, other], accounts: [account])
+        let workspace = Workspace(projects: [using, other], connections: [account])
         #expect(workspace.projects(using: account.id).map(\.name) == ["Uses"])
     }
 }

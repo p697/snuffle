@@ -321,7 +321,7 @@ final class RootSheets {
 
     func openPaywall(_ reason: PaywallReason) { paywall = reason }
     func openSources(_ projectId: UUID) { sources = SourcesRequest(id: projectId) }
-    func openSignIn(to platform: Platform, of project: Project) { signIn = SignInRequest(project: project, platform: platform) }
+    func openSignIn(to platform: ConnectorID, of project: Project) { signIn = SignInRequest(project: project, platform: platform) }
 }
 
 struct SourcesRequest: Identifiable {
@@ -330,7 +330,7 @@ struct SourcesRequest: Identifiable {
 
 struct SignInRequest: Identifiable {
     var project: Project
-    var platform: Platform
+    var platform: ConnectorID
     var id: String { project.id.uuidString + platform.rawValue }
 }
 

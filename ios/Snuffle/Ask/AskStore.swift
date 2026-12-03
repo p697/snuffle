@@ -8,7 +8,7 @@ nonisolated struct AskStep: Codable, Hashable, Identifiable {
     var id: String
     var title: String
     var detail: String?
-    var source: Platform?
+    var source: ConnectorID?
     var projectId: UUID?
     /// What was run, for a card's 口径: the HogQL or the API request.
     var query: String?

@@ -82,7 +82,7 @@ struct StoreListingTests {
     }
 
     @Test func keepsListingsAndCountsNewRatings() throws {
-        let project = Project(name: "Clawket", tint: .coral, appStore: AppStoreLink(accountId: nil, appId: "1", appName: "Clawket", bundleId: "a", countries: ["us"]))
+        let project = Project(name: "Clawket", tint: .coral, appStore: AppStoreLink(connectionId: nil, appId: "1", appName: "Clawket", bundleId: "a", countries: ["us"]))
         var cache = RefreshCache()
         let first = StoreListings(appStore: StoreListing(rating: 4.4, ratingCount: 8), googlePlay: StoreListing(rating: 5, ratingCount: 3))
         #expect(cache.land(first, for: project).isEmpty, "nothing to compare the first read with")

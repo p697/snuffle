@@ -59,7 +59,7 @@ private struct LibraryRow: View {
 /// "这个项目还没连 RevenueCat": numbers a source would add, and the way to connect it.
 private struct MissingSourceRow: View {
     var titles: String
-    var platform: Platform
+    var platform: ConnectorID
     /// Why it cannot be read yet, when the source is connected but not the way this number needs.
     var reason: String?
     var connect: () -> Void
@@ -101,7 +101,7 @@ struct CardMetricPicker: View {
     @State private var chosen: Choice?
     @State private var name = ""
     @State private var loading: Set<Metric> = []
-    @State private var connecting: Platform?
+    @State private var connecting: ConnectorID?
     @State private var dashboards: [DashboardSummary]?
     @State private var boardError: String?
     @State private var board: DashboardRef?

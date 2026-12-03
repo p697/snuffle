@@ -120,7 +120,7 @@ enum Analytics {
     }
 
     /// One attempt to sign in to or verify a platform account: a tap that reached the platform, and how it ended.
-    static func sourceConnectResolved(_ platform: Platform, method: ConnectMethod, newProject: Bool, outcome: ConnectOutcome) {
+    static func sourceConnectResolved(_ platform: ConnectorID, method: ConnectMethod, newProject: Bool, outcome: ConnectOutcome) {
         var properties: [String: Any] = [
             "platform": platform.analyticsName,
             "method": method.rawValue,
@@ -247,7 +247,7 @@ enum Analytics {
         capture("project_deleted", ["source_count": project.sourceCount, "project_count": projectCount])
     }
 
-    static func accountRemoved(_ platform: Platform) {
+    static func accountRemoved(_ platform: ConnectorID) {
         capture("account_removed", ["platform": platform.analyticsName])
     }
 
@@ -275,7 +275,7 @@ enum Analytics {
 
     /// One source that could not be read in a refresh; one event per failing source per refresh.
     static func refreshSourceFailed(_ failure: SourceFailure) {
-        capture("refresh_source_failed", ["platform": failure.platform.analyticsName, "error_kind": (failure.kind ?? .other).rawValue])
+        capture("refresh_source_failed", ["platform": failure.connector.analyticsName, "error_kind": (failure.kind ?? .other).rawValue])
     }
 
     static func paywallViewed(_ reason: PaywallReason) {
@@ -404,7 +404,7 @@ enum Analytics {
         capture("ask_quota_reached", ["state": state.rawValue, "plan": plan.rawValue])
     }
 
-    static func reviewReplyResolved(_ platform: Platform, translated: Bool, drafted: Bool, error: Error?) {
+    static func reviewReplyResolved(_ platform: ConnectorID, translated: Bool, drafted: Bool, error: Error?) {
         var properties: [String: Any] = [
             "platform": platform.analyticsName, "translated": translated, "drafted": drafted, "outcome": error == nil ? "succeeded" : "failed"
         ]
@@ -423,20 +423,13 @@ enum Analytics {
         case none
     }
 
-    static func orderOpened(_ platform: Platform, payer: PayerOutcome) {
+    static func orderOpened(_ platform: ConnectorID, payer: PayerOutcome) {
         capture("order_opened", ["platform": platform.analyticsName, "payer": payer.rawValue])
     }
 }
 
-extension Platform {
-    var analyticsName: String {
-        switch self {
-        case .posthog: "posthog"
-        case .revenueCat: "revenuecat"
-        case .appStore: "app_store"
-        case .googlePlay: "google_play"
-        }
-    }
+extension ConnectorID {
+    var analyticsName: String { connector?.wireName ?? rawValue }
 }
 
 extension Tab {
@@ -451,7 +444,5 @@ extension Tab {
 }
 
 extension Project {
-    var sourceCount: Int {
-        [posthog != nil, revenueCat != nil, appStore != nil, googlePlay != nil].filter { $0 }.count
-    }
+    var sourceCount: Int { connectors.count }
 }

@@ -4,54 +4,32 @@ import SwiftUI
 // Shared controls for the connect flow, project pages and settings, so they match the home screen instead of
 // looking like system settings: paper background, white rounded cards, ink capsules and one accent.
 
-extension Platform {
-    /// What a project gets from this platform, in a few words.
-    var purpose: String {
-        switch self {
-        case .posthog: String(localized: "用户数、活跃和新增")
-        case .revenueCat: String(localized: "收入、订阅和 MRR")
-        case .appStore: String(localized: "评分和评论")
-        case .googlePlay: String(localized: "安卓评论和回复")
-        }
-    }
-}
-
-/// The platform's official mark. Logos that are not a square icon sit on a white tile.
+/// The service's official mark. Marks that are not a square icon sit on a white tile; a service this build has no
+/// mark for shows its initial.
 struct PlatformLogo: View {
-    var platform: Platform
+    var platform: ConnectorID
     var size: CGFloat = 36
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-        Image(asset)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size * inset, height: size * inset)
-            .frame(width: size, height: size)
-            .background(isSquareIcon ? Color.clear : Color.white, in: shape)
-            .overlay { if !isSquareIcon { shape.strokeBorder(Palette.line) } }
-            .clipShape(shape)
-            .accessibilityHidden(true)
-    }
-
-    private var asset: String {
-        switch platform {
-        case .posthog: "logo-posthog"
-        case .revenueCat: "logo-revenuecat"
-        case .appStore: "logo-appstore"
-        case .googlePlay: "logo-googleplay"
+        let logo = platform.connector?.logo
+        Group {
+            if let logo {
+                Image(logo.asset)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size * logo.scale, height: size * logo.scale)
+            } else {
+                Text(String(platform.displayName.prefix(1)).uppercased())
+                    .font(.system(size: size * 0.45, weight: .bold, design: .rounded))
+                    .foregroundStyle(Palette.ink)
+            }
         }
-    }
-
-    /// RevenueCat's and the App Store's marks are already rounded squares.
-    private var isSquareIcon: Bool { platform == .revenueCat || platform == .appStore }
-
-    private var inset: CGFloat {
-        switch platform {
-        case .posthog: 0.74
-        case .googlePlay: 0.56
-        case .revenueCat, .appStore: 1
-        }
+        .frame(width: size, height: size)
+        .background(logo?.isSquare == true ? Color.clear : Color.white, in: shape)
+        .overlay { if logo?.isSquare != true { shape.strokeBorder(Palette.line) } }
+        .clipShape(shape)
+        .accessibilityHidden(true)
     }
 }
 
