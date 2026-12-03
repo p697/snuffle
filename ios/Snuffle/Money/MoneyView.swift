@@ -16,6 +16,7 @@ struct MoneyView: View {
     @State private var picked: UUID?
     @State private var split: RevenueDetail.Split = .country
     @State private var allOrders = false
+    @State private var opened: MoneyPage.OrderGroup.Row?
 
     /// Orders listed before "再看 N 笔".
     private static let ordersShown = 8
@@ -60,6 +61,7 @@ struct MoneyView: View {
                 await model.readRevenueDetails()
             }
             .refreshable { await model.refreshAll() }
+            .sheet(item: $opened) { row in OrderSheet(project: row.project, order: row.order) }
         }
     }
 
@@ -231,11 +233,15 @@ struct MoneyView: View {
                     .padding(.bottom, 2)
                     .accessibilityElement(children: .combine)
                     ForEach(group.orders) { row in
-                        MoneyOrderRow(
-                            order: row.order,
-                            project: page.shown.count > 1 ? row.project : nil,
-                            fresh: model.newOrders.contains(row.order.id) && !model.marksFading
-                        )
+                        Button { opened = row } label: {
+                            MoneyOrderRow(
+                                order: row.order,
+                                project: page.shown.count > 1 ? row.project : nil,
+                                fresh: model.newOrders.contains(row.order.id) && !model.marksFading
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("order")
                     }
                 }
                 if listed > Self.ordersShown {

@@ -83,6 +83,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   RevenueCat's subscriptions (MRR, set to renew or not, new and churned). RevenueCat gives a secret key no list of
   transactions, so `OrderMatching` works out a day's orders from its splits and keeps them only when exactly one set
   fits; otherwise the day stays one row. PostHog's orders are its payment events, 20 a day at most.
+  Opening an order (`OrderSheet`) shows who paid a RevenueCat one when the key may read customers (RevenueCat's
+  "Customers Configuration" read): the customer list has no filter and no useful order, so it is read in full (up to
+  20,000 customers, about 35 seconds for 6,000; kept half an hour with the events read), the customers the order could
+  be are ranked (`RevenueCatClient.candidates`) and checked against their own events, at most 300 and under the rate
+  limit, until one per order fits, and nothing about them is stored. On a project of 6,000 customers that finds the
+  payer of every sale made in the app and of most renewals.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.

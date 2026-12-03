@@ -445,7 +445,7 @@ struct RevenueCatConnectPage: View {
     private var steps: some View {
         VStack(alignment: .leading, spacing: 14) {
             NumberedStep(number: 1, text: "在 RevenueCat 后台切到这个产品对应的 **RevenueCat 项目**，打开 **项目设置 → API keys**，新建一把 **V2 密钥**。")
-            NumberedStep(number: 2, text: "权限只开 **Charts metrics** 和 **Project configuration: projects** 的读取，其他保持关闭。")
+            NumberedStep(number: 2, text: "**Charts metrics** 和 **Project configuration** 选 **Read only**；展开 **Customer information**，把 **Customers Configuration** 选 **Read only**。其他保持 **No access**。")
             NumberedStep(number: 3, text: "复制密钥，回到这里粘贴。")
             OutLink(title: String(localized: "打开 RevenueCat"), url: URL(string: "https://app.revenuecat.com")!)
                 .padding(.leading, 38)

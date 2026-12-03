@@ -147,10 +147,19 @@ final class SnuffleUITests: XCTestCase {
         refresh(app)
         app.buttons["tab-money"].tap()
         // The last 30 days by default: a day often has no sale.
-        XCTAssertTrue(app.staticTexts["近 30 天的订单"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["30 天"].waitForExistence(timeout: 5) && app.buttons["30 天"].isSelected)
+        XCTAssertTrue(app.staticTexts["订单"].exists)
         attach(app, name: "money")
+        // A RevenueCat order opens to the customer who paid it.
+        app.buttons["moneyScope-Pocket Ferry"].tap()
+        let order = app.buttons.matching(NSPredicate(format: "identifier == 'order' AND NOT label CONTAINS '笔'")).firstMatch
+        XCTAssertTrue(order.waitForExistence(timeout: 5))
+        order.tap()
+        XCTAssertTrue(app.staticTexts["累计付款"].waitForExistence(timeout: 10))
+        attach(app, name: "order")
+        app.buttons["完成"].tap()
         app.buttons["今天"].tap()
-        XCTAssertTrue(app.staticTexts["今天的订单"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["今天"].isSelected)
         app.buttons["tab-store"].tap()
         let reply = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reply-'")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 5))

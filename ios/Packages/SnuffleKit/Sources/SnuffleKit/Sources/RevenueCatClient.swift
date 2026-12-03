@@ -304,7 +304,7 @@ public struct RevenueCatClient: Sendable {
         }
     }
 
-    private func request(_ path: String, query: [URLQueryItem]) -> URLRequest {
+    func request(_ path: String, query: [URLQueryItem]) -> URLRequest {
         var request = URLRequest(url: Self.base.appending(path: path).appendingQuery(query))
         request.setValue("Bearer \(secretKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")

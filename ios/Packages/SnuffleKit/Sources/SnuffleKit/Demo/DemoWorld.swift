@@ -538,6 +538,68 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         return RevenueDetail.Subscriptions(active: 47, renewing: 31, cancelling: 15, billingIssue: 1, mrr: mrr, started: started, churned: churned, readAt: now)
     }
 
+    /// A made-up customer for one of Pocket Ferry's orders, the same each time it is opened: when they arrived, what
+    /// they paid before and where. A row of orders that could not be told apart finds no one, as with RevenueCat.
+    static func payers(of order: Order, now: Date = Date()) -> Payer.Lookup {
+        guard order.count == nil else { return .notFound }
+        var seed: UInt64 = 0xCBF2_9CE4_8422_2325
+        for byte in order.id.utf8 { seed = (seed ^ UInt64(byte)) &* 0x100_0000_01B3 }
+        var random = SplitMix64(seed: seed)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let store = order.store ?? "app_store", plan = order.plan ?? "P1M"
+        let product = "ferry." + (plan == "P1Y" ? "yearly" : plan == "lifetime" ? "lifetime" : "monthly")
+        let rates: [String: (Double, String)] = [
+            "DE": (0.92, "EUR"), "FR": (0.92, "EUR"), "ES": (0.92, "EUR"), "FI": (0.92, "EUR"), "GB": (0.79, "GBP"),
+            "JP": (150, "JPY"), "KR": (1330, "KRW"), "BR": (5.1, "BRL"), "IN": (83, "INR")
+        ]
+        let (rate, currency) = rates[order.country ?? ""] ?? (1, "USD")
+        let paidAt = min(now, order.date.addingTimeInterval(.random(in: 7 * 3600...22 * 3600, using: &random)))
+        func expiry(_ date: Date) -> Date? {
+            plan == "lifetime" ? nil : calendar.date(byAdding: plan == "P1Y" ? .year : .month, value: 1, to: date)
+        }
+        func payment(_ index: Int, _ kind: Payer.Payment.Kind, _ date: Date, _ amount: Double) -> Payer.Payment {
+            let local = ["JPY", "KRW"].contains(currency) ? (amount * rate).rounded() : (amount * rate * 100).rounded() / 100
+            return Payer.Payment(
+                id: "\(order.id):\(index)", kind: kind, date: date, amount: amount, local: local, currency: currency, product: product,
+                store: store, country: order.country, expires: kind == .refund ? nil : expiry(date)
+            )
+        }
+        let kind: Payer.Payment.Kind = switch order.kind {
+        case _ where order.isRefund: .refund
+        case .renewal: .renewal
+        case .purchase: .purchase
+        default: .first
+        }
+        let paid = payment(0, kind, paidAt, order.amount)
+        var payments = [paid]
+        switch kind {
+        case .renewal:
+            let months = Int.random(in: 1...7, using: &random)
+            for month in 1...months {
+                let date = calendar.date(byAdding: plan == "P1Y" ? .year : .month, value: -month, to: paidAt)!
+                payments.append(payment(month, month == months ? .first : .renewal, date, order.amount))
+            }
+        case .refund:
+            payments.append(payment(1, .first, paidAt.addingTimeInterval(-.random(in: 2...9, using: &random) * 86_400), -order.amount))
+        default:
+            break
+        }
+        if plan != "lifetime", Bool.random(using: &random), let first = payments.last {
+            payments.append(payment(payments.count, .trial, first.date.addingTimeInterval(-3 * 86_400), 0))
+        }
+        let firstSeen = payments.last!.date.addingTimeInterval(-.random(in: 600...(18 * 86_400), using: &random))
+        let payer = Payer(
+            id: "$RCAnonymousID:" + String(format: "%016llx", random.next()),
+            email: Bool.random(using: &random) ? "rider\(Int.random(in: 100...999, using: &random))@example.com" : nil,
+            firstSeen: firstSeen, lastSeen: min(now, paidAt.addingTimeInterval(.random(in: 0...(2 * 86_400), using: &random))),
+            country: order.country, platform: store == "play_store" ? "android" : "iOS", appVersion: "2.4.1",
+            payments: payments, order: paid,
+            renewing: kind == .purchase ? nil : kind == .refund ? false : Double.random(in: 0...1, using: &random) < 0.8
+        )
+        return .found([payer])
+    }
+
     /// One of Pocket Ferry's sales as RevenueCat shows them: known by its day, with the store's cut taken off.
     static func ferryOrder(id: String, at date: Date, plan: String, kind: Order.Kind, amount: Double, country: String, store: String) -> Order {
         let kept = store == "play_store" ? 0.85 : 0.7

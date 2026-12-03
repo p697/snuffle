@@ -56,6 +56,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
 | `restore_resolved` | "恢复购买" finishes | `source` (paywall, settings), `outcome` (restored, not_found) |
 | `review_reply_resolved` | A reply is published or fails | `platform`, `translated` (sent in the reviewer's language), `outcome`, `error_kind` on failure |
+| `order_opened` | An order opened on the 收入 tab has looked for who paid it | `platform` (revenuecat, posthog), `payer` (found, not_allowed: the key may not read customers, too_many: over 20,000 customers, not_found, failed, none: PostHog or a day's orders that could not be told apart). Never the order or the customer |
 
 `platform` is `posthog`, `revenuecat`, `app_store` or `google_play`. `error_kind` is a `FailureKind`:
 `unauthorized`, `forbidden`, `rate_limited`, `client_error`, `server_error`, `network`, `invalid_response`,
@@ -76,6 +77,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | Counting trust | Share of PostHog projects with `counting_changed` from `dashboard` (read automatically or chosen) versus left on Snuffle's own. |
 | Surfaces | `project_saved` with `counted_surface_count` ≥ 2 (cards that can show a row per surface); `surfaces_changed` per such project, and which parts people touch (`renamed`, `merged`, `conditions`, `counted`, `alone`), to see whether the detected surfaces hold up. |
 | Dashboards on the page | Installs with `dashboard_opened` per week, by `entry` and `charts`: whether people read their dashboards in Snuffle and how large; `view` shows whether the one-row view is used; `dashboard_starred` shows whether the starting chips fit; `chart_pinned` by `place` and `pick` shows which of their numbers people want on the card. |
+| Who paid | `order_opened` with `platform = revenuecat` by `payer`: how often the customer is found, and how many keys still lack the customer permission. |
 | Paywall conversion | Installs with `purchase_resolved` purchased / installs with `paywall_viewed`, by `reason` and `plan`. |
 | Retention | D1 / D7 / D30 return with `app_opened` after the first `app_opened`; hide periods not yet complete. |
 

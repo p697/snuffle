@@ -494,6 +494,11 @@ public struct LiveProvider: DataProvider {
         return RevenueDetail(projectId: project.id, days: days, subscriptions: await subscriptions)
     }
 
+    public func payers(of order: Order, in project: Project, progress: @escaping @Sendable (Payer.Progress) -> Void) async throws -> Payer.Lookup? {
+        guard project.metrics.revenue == .revenueCat, let link = project.revenueCat, order.dayOnly == true else { return nil }
+        return try await revenueCat(link.accountId).payers(of: order, projectId: link.projectId, progress: progress)
+    }
+
     /// The days of `RevenueDetail` from the project's revenue source: five RevenueCat charts, or two PostHog queries.
     private func salesDays(for project: Project, now: Date) async throws -> [RevenueDetail.Day] {
         switch project.metrics.revenue {
