@@ -87,7 +87,7 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
     var isRunning: Bool { turns.contains(where: \.isRunning) }
 }
 
-/// 问问: the conversations on this phone, the credits left, and the questions running. Each runs on the phone
+/// 问问: the conversations on this phone, the allowance left, and the questions running. Each runs on the phone
 /// (`AskEngine`): the model through snuffle.ai's relay or straight to the person's own provider, the tools against
 /// their sources, until an answer comes back.
 @MainActor
@@ -231,10 +231,7 @@ final class AskStore {
 
     /// What the paywall promises, as the server last said; the policy's starting values before it said anything.
     var proTerms: ProTerms {
-        ProTerms(
-            multiple: proMultiple, freeAllowance: account?.freeAllowance, proAllowance: account?.proAllowance, cycleDays: account?.cycleDays,
-            freeTasks: account?.freeTasks ?? 1, proTasks: account?.proTasks ?? 10
-        )
+        ProTerms(multiple: proMultiple, freeTasks: account?.freeTasks ?? 1, proTasks: account?.proTasks ?? 10)
     }
 
     /// The own model questions go to now; nil for the official one.
@@ -799,7 +796,7 @@ final class AskStore {
     private func remember(_ account: AskAccount) {
         self.account = account
         UserDefaults.standard.set(try? AskClient.encoder.encode(account), forKey: Self.accountKey)
-        // Credits running low or out, once per cycle and state.
+        // The allowance running low or out, once per cycle and state.
         guard account.state != .ok, ownModel == nil else { return }
         let key = "\(account.state.rawValue) \(Int(account.resetsAt.timeIntervalSince1970))"
         guard UserDefaults.standard.string(forKey: Self.quotaReportedKey) != key else { return }

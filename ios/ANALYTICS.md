@@ -53,7 +53,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `refresh_completed` | A refresh finishes revealing every card | `trigger` (manual, open, connect, retry), `projects`, `failed_projects`, `went_up`, `sale`, `duration_ms` |
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |
 | `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, ask, tasks, general |
-| `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime, ask_pack: extra 问问 credits), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
+| `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime, ask_pack: extra 问问 allowance), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
 | `restore_resolved` | "恢复购买" finishes | `source` (paywall, settings), `outcome` (restored, not_found) |
 | `ask_consented` | The person agrees, once, that questions go to the model | — |
 | `ask_started` | A question is sent to 问问 | `entry` (typed, suggestion: one of 值得问, why: 「为什么？」 on 总览, project: a project's page, store: the low reviews on 商店, quote: a number held down on 总览 (问问这个数), shortcut: Siri, Spotlight, the Shortcuts app or the Action button (`AskIntent`), follow_up), `scoped` (about one project rather than all), `own_key` (asked with the person's own model key). Never the question |
@@ -62,7 +62,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `ask_reported` | The person sends an answer as feedback | `note` (whether they wrote one). Never the note or the transcript |
 | `ask_rated` | 👍 or 👎 on an official answer, or taken back | `rating` (up, down, cleared). Never the question or the answer |
 | `ask_memory` | What 问问 keeps in mind changes | `action` (saved, forgotten: 问问 kept or dropped a note from what the person said; undone: taken back under that answer; added, deleted: in 问问记得的事; cleared: 全部忘掉), `notes` (how many it holds now). Never a note's text |
-| `ask_quota_reached` | 问问's credits run low (under a fifth of the allowance left, packs included) or out, once per cycle and state | `state` (low, out), `plan` (free, trial, pro, lifetime). Never the numbers |
+| `ask_quota_reached` | 问问's allowance runs low (under a fifth left, packs included) or out, once per cycle and state | `state` (low, out), `plan` (free, trial, pro, lifetime). Never the shares |
 | `task_created` | A scheduled task is made | `kind` (brief: yesterday's numbers each morning, ask: a question asked again, reminder), `via` (chat: 问问 made it from what the person asked, template: a template on 问问 or in 定时). Never its text, times or projects |
 | `task_ran` | A scheduled task's brief or question runs (reminders are only a notification) | `kind`, `outcome` (on_time: within half an hour of its time, late: caught up when the app was next opened, manual: 现在试一次, failed). Never its text or what it found |
 | `task_deleted` | A scheduled task is deleted, from its page, the list or the undo under the answer that made it | `kind` |

@@ -399,7 +399,7 @@ enum Analytics {
         capture("ask_memory", ["action": action.rawValue, "notes": notes])
     }
 
-    /// 问问's credits ran low (under a fifth of the allowance left) or out, once per cycle and state. Never the numbers.
+    /// 问问's allowance ran low (under a fifth left) or out, once per cycle and state. Never the shares.
     static func askQuotaReached(_ state: AskAccount.State, plan: AskAccount.Plan) {
         capture("ask_quota_reached", ["state": state.rawValue, "plan": plan.rawValue])
     }

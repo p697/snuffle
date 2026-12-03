@@ -484,7 +484,7 @@ struct NumberTile: View {
             }
             HStack(spacing: 6) {
                 Odometer(text: text, size: NumberSize.fit(text, base: compact ? 30 : 40))
-                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 13).fixedSize()
+                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 13)
             }
             .frame(height: compact ? 32 : 42, alignment: .leading)
             Text(reference?.text ?? (compact ? metric.explanation(in: project) : " "))

@@ -156,21 +156,26 @@ struct ProjectCard: View {
         if layout.big.count > 1 {
             HStack(alignment: .bottom, spacing: editing == nil ? 12 : 8) {
                 ForEach(Array(layout.big.enumerated()), id: \.offset) { index, metric in
-                    slot(.big(index), metric: metric) { hero(metric, base: 44) }
+                    slot(.big(index), metric: metric) { hero(metric, base: 44, paired: true) }
                 }
             }
         } else if let metric = layout.big.first {
             HStack(alignment: .bottom, spacing: 12) {
-                slot(.big(0), metric: metric) { hero(metric, base: 54) }
+                slot(.big(0), metric: metric) { hero(metric, base: 54, paired: false) }
                 if layout.trend {
                     VStack(alignment: .trailing, spacing: 4) {
                         DayBars(values: snapshot?.dailyActive ?? [], hot: mark?[.activeToday] != nil)
-                            .frame(width: 118, height: 42)
+                            .frame(height: 42)
                         Text("近 14 天活跃")
                             .font(.system(size: 11))
                             .foregroundStyle(Palette.ink2)
                             .lineLimit(1)
                     }
+                    // Laid out before the number: it keeps its full width unless the number and its rise need some,
+                    // never for the caption above the number, which shortens instead.
+                    .frame(minWidth: 80, maxWidth: 118)
+                    .layoutPriority(1)
+                    .animation(.spring(response: 0.3, dampingFraction: 0.8), value: heroRise(metric) != nil)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text("近 14 天活跃"))
                 }
@@ -178,24 +183,35 @@ struct ProjectCard: View {
         }
     }
 
-    private func hero(_ metric: Metric, base: CGFloat) -> some View {
+    /// The big number's "+48", or "+0" when the refresh read nothing new on the card.
+    private func heroRise(_ metric: Metric) -> String? {
+        if let rise = mark?[metric] { return metric.delta(rise) }
+        return unchanged && !model.marksFading ? metric.delta(0) : nil
+    }
+
+    /// One big number. Beside the 14 days its rise follows it; two side by side have no room for that, so each rise
+    /// sits after its name, as on the small numbers.
+    private func hero(_ metric: Metric, base: CGFloat, paired: Bool) -> some View {
         let text = metric.text(snapshot?[metric])
         let rise = mark?[metric]
         // Nothing new on the card: the same marks as a rise where the eye already is, in grey and ink, "+0".
         let zero = unchanged && !model.marksFading
         let stale = staleMark(metric)
+        let chip = DeltaChip(text: heroRise(metric), visible: rise != nil || zero, size: paired ? 11 : 14, flat: unchanged, collapses: true)
         return VStack(alignment: .leading, spacing: 4) {
-            caption(metric)
-                .font(.system(size: 12))
-                .frame(height: 16, alignment: .leading)
+            HStack(spacing: 6) {
+                caption(metric)
+                if paired { chip }
+            }
+            .font(.system(size: 12))
+            .frame(height: 16, alignment: .leading)
             HStack(alignment: .center, spacing: 8) {
                 Odometer(text: text, size: NumberSize.fit(text, base: base), color: numberColor(rise: rise != nil, stale: stale != nil), nudge: zero)
                     .padding(.horizontal, 2)
                     .background(alignment: .bottomLeading) {
                         Highlighter(on: rise != nil || zero, fading: model.marksFading, height: base * 0.36, flat: unchanged)
                     }
-                    .layoutPriority(1)
-                DeltaChip(text: rise.map(metric.delta) ?? (zero ? metric.delta(0) : nil), visible: rise != nil || zero, size: 14, flat: unchanged)
+                if !paired { chip }
             }
             .frame(height: base, alignment: .leading)
         }
@@ -362,7 +378,6 @@ struct ProjectCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 10)
-                    .fixedSize()
                     .layoutPriority(1)
             }
             .frame(height: 16, alignment: .leading)
@@ -618,13 +633,18 @@ private struct SurfaceRow: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Palette.ink)
                 .frame(width: 22, height: 22)
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    name
-                    if !detail.isEmpty { Text(verbatim: detail).font(.system(size: 11)).foregroundStyle(Palette.ink2).lineLimit(1) }
+            // The rise follows the name, as on the small numbers, so the numbers keep one right edge. Short of room the
+            // systems' counts go first, then the name's end; the rise and the number keep their size.
+            HStack(spacing: 6) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        name
+                        if !detail.isEmpty { Text(verbatim: detail).font(.system(size: 11)).foregroundStyle(Palette.ink2).lineLimit(1) }
+                    }
+                    .fixedSize()
+                    name.lineLimit(1)
                 }
-                .fixedSize()
-                name.lineLimit(1)
+                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 11, collapses: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             DayBars(values: numbers?.days ?? [], hot: rise != nil && !fading, spacing: 1)
@@ -634,8 +654,6 @@ private struct SurfaceRow: View {
                 .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: fading, height: 9) }
                 .frame(minWidth: 62, alignment: .trailing)
                 .fixedSize()
-            DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 11)
-                .frame(width: 38, alignment: .trailing)
         }
         .frame(height: 38)
         .accessibilityElement(children: .ignore)
@@ -781,13 +799,16 @@ struct Pill: View {
     }
 }
 
-/// "+48" in a slot that always takes its space, so showing it never moves anything.
+/// "+48" on one line at its full size. It keeps its place while hidden, so showing it never moves anything, unless it
+/// `collapses`.
 struct DeltaChip: View {
     var text: String?
     var visible: Bool
     var size: CGFloat
     /// Ink instead of the accent: "+0", nothing new. It keeps the colour it was shown in while it leaves.
     var flat = false
+    /// Takes no room while hidden: what it shortens beside it (a name, the 14 days) gets its room back when it leaves.
+    var collapses = false
     @Environment(\.accent) private var accent
     @State private var lastText = ""
     @State private var shownFlat = false
@@ -801,8 +822,10 @@ struct DeltaChip: View {
             .padding(.horizontal, size * 0.55)
             .padding(.vertical, 2)
             .background(ink ? Palette.ink : accent, in: Capsule())
+            .fixedSize()
             .scaleEffect(shown ? 1 : 0.6)
             .opacity(shown ? 1 : 0)
+            .frame(width: collapses && !shown ? 0 : nil, alignment: .leading)
             .animation(visible ? .spring(response: 0.22, dampingFraction: 0.5) : .easeIn(duration: 0.4), value: visible)
             .onChange(of: text) { _, new in if let new { lastText = new } }
             .onChange(of: shown, initial: true) { _, now in if now { shownFlat = flat } }

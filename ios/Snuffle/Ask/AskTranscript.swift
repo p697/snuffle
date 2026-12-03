@@ -729,7 +729,7 @@ private struct AskFailureView: View {
         case "unavailable", "paused": return String(localized: "问问暂时不可用，稍后再试")
         case "region": return String(localized: "问问暂不支持你所在的地区")
         case "upgrade": return String(localized: "更新 Snuffle 后才能接着问")
-        case "quota": return String(localized: "积分用完了")
+        case "quota": return String(localized: "额度用完了")
         case "plan": return String(localized: "开通 Pro 后才能用")
         case "blocked": return String(localized: "这个账户暂时不能用问问")
         case "attest": return String(localized: "这台设备没通过校验")
