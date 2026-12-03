@@ -2,7 +2,7 @@
 // runs, accounts, feedback and settings; a cron for retention and alert emails.
 import { ACTION_DONE, accountAction, accountPage, accountsPage } from "./accounts.ts";
 import { canSignIn, createLink, endSession, sameOrigin, signedIn, startSession, useLink } from "./auth.ts";
-import { configPage, deleteModel, saveModel, saveValve } from "./config.ts";
+import { configPage, deleteModel, saveModel, saveMultiplier, saveValve } from "./config.ts";
 import { maintain, sendMail } from "./cron.ts";
 import { deleteFeedback, feedbackDetail, feedbackList } from "./feedback.ts";
 import { html, page, redirect } from "./html.ts";
@@ -78,7 +78,8 @@ async function signedInRoute(request: Request, env: AdminEnv, url: URL, now: Dat
     redirect(error ? `${to}?${new URLSearchParams({ error })}` : saved ? `${to}?${new URLSearchParams({ saved })}` : to);
   if (path === "/config") return back("/config", await saveValve(db, form, now), String(form.get("key") ?? ""));
   if (path === "/models") return back("/config", await saveModel(db, form, now), String(form.get("id") ?? ""));
-  if (path === "/models/delete") return back("/config", await deleteModel(db, form, now));
+  if (path === "/models/delete") return back("/config", await deleteModel(db, form));
+  if (path === "/models/multiplier") return back("/config", await saveMultiplier(db, form), `${String(form.get("id") ?? "")} 倍率`);
   if (path === "/alerts/test") {
     const sent = await sendMail(env, { subject: "问问：测试邮件", text: `后台的告警邮件能收到。\n\n${env.ADMIN_ORIGIN}/config` });
     return back("/config", sent ? null : "邮件没发出去，看 Worker 日志", "测试邮件");

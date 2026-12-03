@@ -1,5 +1,5 @@
 // Accounts: who used how much of their week, and one account's weeks, runs, point movements, purchases and the
-// owner's actions on it (a grant, a fresh week, a weekly override, a block), each with a reason.
+// owner's actions on it (a grant, a fresh cycle, an allowance override, a block), each with a reason.
 import { count, html, money, page, percent, short, table, time } from "./html.ts";
 import { LIMIT_OF_PERIOD } from "./rules.ts";
 import { KIND, RUN_HEAD, type Run, runRow } from "./runs.ts";
@@ -9,7 +9,7 @@ const PAGE = 100;
 interface Listed {
   id: string;
   plan: string;
-  weekly_override: number | null;
+  allowance_override: number | null;
   blocked_at: string | null;
   seen_at: string;
   used_points: number | null;
@@ -18,7 +18,7 @@ interface Listed {
   bonus: number;
 }
 
-const FILTERS: Record<string, string> = { spent: "用完这一周的", bonus: "有加油包的", override: "改过额度的", blocked: "封禁的" };
+const FILTERS: Record<string, string> = { spent: "用完这一期的", bonus: "有加油包的", override: "改过额度的", blocked: "封禁的" };
 
 export async function accountsPage(db: D1Database, url: URL, now: Date) {
   const q = (url.searchParams.get("q") ?? "").trim();
@@ -32,11 +32,11 @@ export async function accountsPage(db: D1Database, url: URL, now: Date) {
   if (/^(free|trial|pro|lifetime)$/.test(plan)) where.push(`a.plan = ?${params.push(plan)}`);
   if (filter === "spent") where.push("p.used_points >= p.limit_points");
   if (filter === "bonus") where.push("w.bonus > 0");
-  if (filter === "override") where.push("a.weekly_override IS NOT NULL");
+  if (filter === "override") where.push("a.allowance_override IS NOT NULL");
   if (filter === "blocked") where.push("a.blocked_at IS NOT NULL");
   if (/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(before)) where.push(`a.seen_at < ?${params.push(before)}`);
   const { results } = await db.prepare(
-    `SELECT a.id, a.plan, a.weekly_override, a.blocked_at, a.seen_at, p.used_points, p.limit_points, p.end_ms, w.bonus
+    `SELECT a.id, a.plan, a.allowance_override, a.blocked_at, a.seen_at, p.used_points, p.limit_points, p.end_ms, w.bonus
        FROM accounts a JOIN wallets w ON w.id = a.wallet_id
        LEFT JOIN periods p ON p.wallet_id = a.wallet_id AND p.start_ms <= ?1 AND p.end_ms > ?1
       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
@@ -44,9 +44,9 @@ export async function accountsPage(db: D1Database, url: URL, now: Date) {
   ).bind(...params).all<Listed>();
   const rows = results.map((row) => [
     html`<a href="/accounts/${encodeURIComponent(row.id)}">${short(row.id)}</a>`,
-    html`${row.plan}${row.weekly_override !== null ? html` <span class="muted">（每周 ${count(row.weekly_override)}）</span>` : ""}`,
+    html`${row.plan}${row.allowance_override !== null ? html` <span class="muted">（每期 ${count(row.allowance_override)}）</span>` : ""}`,
     row.limit_points === null
-      ? html`<span class="muted">这周没用</span>`
+      ? html`<span class="muted">这期没用</span>`
       : html`<span class="${(row.used_points ?? 0) >= row.limit_points ? "bad" : ""}">${percent(row.used_points ?? 0, row.limit_points)}</span>
           <span class="muted">${(row.used_points ?? 0).toFixed(0)} / ${count(row.limit_points)}</span>`,
     html`${row.bonus > 0 ? row.bonus.toFixed(0) : ""}`,
@@ -65,7 +65,7 @@ export async function accountsPage(db: D1Database, url: URL, now: Date) {
       ${select("plan", { free: "free", trial: "trial", pro: "pro", lifetime: "lifetime" }, plan, "全部套餐")}
       ${select("filter", FILTERS, filter, "全部")}
       <button>筛选</button></form>
-    ${table(["账户", "套餐", "这一周", "加油包点数", "最近", ""], rows, "没有账户")}
+    ${table(["账户", "套餐", "这一期", "加油包积分", "最近", ""], rows, "没有账户")}
     ${more}
     <p class="muted">按最近一次使用排列；账户是 Apple 账户的 AppTransaction id。</p>`, "/accounts");
 }
@@ -74,7 +74,7 @@ interface Account {
   id: string;
   wallet_id: string;
   plan: string;
-  weekly_override: number | null;
+  allowance_override: number | null;
   blocked_at: string | null;
   created_at: string;
   seen_at: string;
@@ -108,12 +108,12 @@ export async function accountPage(db: D1Database, id: string, url: URL, now: Dat
 
   const weekRows = periods.map((row) => [
     html`${time(new Date(row.start_ms).toISOString())} → ${time(new Date(row.end_ms).toISOString())}`,
-    html`${row.plan}`, html`<a href="/rules">v${row.policy_version}</a>`,
+    html`${row.plan}`,
     html`<span class="${row.used_points >= row.limit_points ? "bad" : ""}">${row.used_points.toFixed(1)} / ${count(row.limit_points)}</span>`,
   ]);
   const moveRows = (moves.results as any[]).map((move) => [
     html`${time(move.at)}`, html`${KIND[move.kind] ?? move.kind}`,
-    html`${move.weekly ? (-move.weekly).toFixed(1) : ""}`, html`${move.bonus ? (-move.bonus).toFixed(1) : ""}`,
+    html`${move.allowance ? (-move.allowance).toFixed(1) : ""}`, html`${move.bonus ? (-move.bonus).toFixed(1) : ""}`,
     move.run_id ? html`<a href="/runs/${move.run_id}">${short(move.run_id)}</a>` : html``,
     html`<div class="wrap">${move.kind === "grant" || move.kind === "reset" ? move.note ?? "" : ""}</div>`,
   ]);
@@ -140,24 +140,24 @@ export async function accountPage(db: D1Database, id: string, url: URL, now: Dat
     ${error ? html`<div class="note">没做成：${error}</div>` : saved ? html`<p class="good">${saved}</p>` : ""}
     <p class="muted">${id} · 首次 ${time(account.created_at)} · 最近 ${time(account.seen_at)}</p>
     <div class="cards">
-      <div class="card">套餐<b>${account.plan}</b><span class="muted">${account.weekly_override !== null ? `额度改成每周 ${count(account.weekly_override)}` : "按规则"}</span></div>
-      <div class="card">这一周<b>${week ? percent(week.limit_points - week.used_points, week.limit_points) : "–"}</b>
-        <span class="muted">${week ? `剩下 · 用了 ${week.used_points.toFixed(1)} / ${count(week.limit_points)} · ${time(new Date(week.end_ms).toISOString())} 恢复` : "这周还没用"}</span></div>
-      <div class="card">加油包<b>${account.bonus.toFixed(0)}</b><span class="muted">点</span></div>
+      <div class="card">套餐<b>${account.plan}</b><span class="muted">${account.allowance_override !== null ? `额度改成每期 ${count(account.allowance_override)}` : "按规则"}</span></div>
+      <div class="card">这一期<b>${week ? percent(week.limit_points - week.used_points, week.limit_points) : "–"}</b>
+        <span class="muted">${week ? `剩下 · 用了 ${week.used_points.toFixed(1)} / ${count(week.limit_points)} · ${time(new Date(week.end_ms).toISOString())} 恢复` : "这期还没用"}</span></div>
+      <div class="card">加油包<b>${account.bonus.toFixed(0)}</b><span class="muted">积分</span></div>
       <div class="card">今天<b>${count(day.runs)} 次</b><span class="muted">${money(day.cost, 3)} · 自带模型联网 ${count(day.byok)}</span></div>
       ${account.blocked_at ? html`<div class="card">已封禁<b class="bad">${time(account.blocked_at)}</b></div>` : ""}
     </div>
     <h2>操作</h2>
-    ${action("grant", "赠送点数", html`<input name="points" type="number" min="1" max="100000" step="1" placeholder="点数" required>`)}
-    ${action("reset", "重置这一周", html``)}
-    ${action("override", "改每周额度", html`<input name="weekly" type="number" min="0" max="10000000" step="1" placeholder="留空恢复按规则" value="${account.weekly_override ?? ""}">`)}
+    ${action("grant", "赠送积分", html`<input name="points" type="number" min="1" max="100000" step="1" placeholder="积分" required>`)}
+    ${action("reset", "重置这一期", html``)}
+    ${action("override", "改每期额度", html`<input name="allowance" type="number" min="0" max="10000000" step="1" placeholder="留空恢复按规则" value="${account.allowance_override ?? ""}">`)}
     ${account.blocked_at ? action("unblock", "解除封禁", html``) : action("block", "封禁", html``, true)}
-    <p class="muted">赠送的点数进加油包，这一周用完后再用；重置把这一周用掉的退回；封禁后不能开始新的运行和联网。</p>
-    <h2>每周</h2>${table(["这一周", "套餐", "规则", "用了 / 额度"], weekRows, "还没有")}
-    <h2>点数调整</h2>${table(["时间", "种类", "这一周 ±", "加油包 ±", "运行", "原因"], moveRows, "没有")}
+    <p class="muted">赠送的积分进加油包，这一期用完后再用；重置把这一期用掉的退回；封禁后不能开始新的运行和联网。</p>
+    <h2>每期</h2>${table(["这一期", "套餐", "用了 / 额度"], weekRows, "还没有")}
+    <h2>积分调整</h2>${table(["时间", "种类", "这一期 ±", "加油包 ±", "运行", "原因"], moveRows, "没有")}
     ${changeRows.length ? html`<h2>改动</h2>${table(["时间", "改动", "原因"], changeRows)}` : ""}
     <h2>Pro 购买</h2>${table(["产品", "环境", "购买", "到期", "", "原始交易"], purchaseRows, "没有")}
-    <h2>加油包</h2>${table(["兑换", "种类", "点数", "", "交易"], packRows, "没有")}
+    <h2>加油包</h2>${table(["兑换", "种类", "积分", "", "交易"], packRows, "没有")}
     <h2>反馈</h2>${table(["时间", "备注"], reports, "没有")}
     <h2>最近的运行</h2>${table(RUN_HEAD.filter((h) => h !== "账户"), (runs.results as unknown as Run[]).map((row) => runRow(row, false)))}`, "/accounts");
 }
@@ -166,7 +166,7 @@ export async function accountPage(db: D1Database, id: string, url: URL, now: Dat
 export async function accountAction(db: D1Database, id: string, action: string, form: FormData, now: Date): Promise<string | null> {
   const note = String(form.get("note") ?? "").trim().slice(0, 300);
   if (!note) return "要写原因";
-  const account = await db.prepare("SELECT * FROM accounts WHERE id = ?1").bind(id).first<{ wallet_id: string; weekly_override: number | null; blocked_at: string | null }>();
+  const account = await db.prepare("SELECT * FROM accounts WHERE id = ?1").bind(id).first<{ wallet_id: string; allowance_override: number | null; blocked_at: string | null }>();
   if (!account) return "没有这个账户";
   const at = now.toISOString();
   const nowMs = now.getTime();
@@ -176,29 +176,29 @@ export async function accountAction(db: D1Database, id: string, action: string, 
 
   if (action === "grant") {
     const points = Number(form.get("points"));
-    if (!Number.isInteger(points) || points < 1 || points > 100_000) return "点数要是 1 到 100000 的整数";
+    if (!Number.isInteger(points) || points < 1 || points > 100_000) return "积分要是 1 到 100000 的整数";
     await db.prepare("INSERT INTO adjust (wallet_id, kind, bonus, note, at) VALUES (?1, 'grant', ?2, ?3, ?4)")
       .bind(account.wallet_id, -points, note, at).run();
     return null;
   }
   if (action === "reset") {
     const row = await db.prepare(
-      `INSERT INTO adjust (wallet_id, period_id, kind, weekly, note, at)
+      `INSERT INTO adjust (wallet_id, period_id, kind, allowance, note, at)
        SELECT wallet_id, id, 'reset', -used_points, ?2, ?3 FROM periods
         WHERE wallet_id = ?1 AND start_ms <= ?4 AND end_ms > ?4 AND used_points > 0
        RETURNING id`,
     ).bind(account.wallet_id, note, at, nowMs).first();
-    return row ? null : "这一周还没用过点数";
+    return row ? null : "这一期还没用过积分";
   }
   if (action === "override") {
-    const text = String(form.get("weekly") ?? "").trim();
-    const weekly = text === "" ? null : Number(text);
-    if (weekly !== null && (!Number.isInteger(weekly) || weekly < 0 || weekly > 10_000_000)) return "每周额度要是非负整数，或留空";
-    if (weekly === account.weekly_override) return null;
+    const text = String(form.get("allowance") ?? "").trim();
+    const allowance = text === "" ? null : Number(text);
+    if (allowance !== null && (!Number.isInteger(allowance) || allowance < 0 || allowance > 10_000_000)) return "每期额度要是非负整数，或留空";
+    if (allowance === account.allowance_override) return null;
     await db.batch([
-      db.prepare("UPDATE accounts SET weekly_override = ?2 WHERE id = ?1").bind(id, weekly),
+      db.prepare("UPDATE accounts SET allowance_override = ?2 WHERE id = ?1").bind(id, allowance),
       db.prepare(`UPDATE periods SET limit_points = ${LIMIT_OF_PERIOD} WHERE wallet_id = ?1 AND end_ms > ?2`).bind(account.wallet_id, nowMs),
-      log(account.weekly_override === null ? "按规则" : `每周 ${account.weekly_override}`, weekly === null ? "按规则" : `每周 ${weekly}`),
+      log(account.allowance_override === null ? "按规则" : `每期 ${account.allowance_override}`, allowance === null ? "按规则" : `每期 ${allowance}`),
     ]);
     return null;
   }
@@ -215,5 +215,5 @@ export async function accountAction(db: D1Database, id: string, action: string, 
 }
 
 export const ACTION_DONE: Record<string, string> = {
-  grant: "已赠送", reset: "这一周已重置", override: "每周额度已改", block: "已封禁", unblock: "已解除封禁",
+  grant: "已赠送", reset: "这一期已重置", override: "每期额度已改", block: "已封禁", unblock: "已解除封禁",
 };

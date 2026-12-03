@@ -1,6 +1,7 @@
 // POST /api/v1/ask/model end to end against scripted providers: what is relayed, and what is charged and booked.
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { pointsFor } from "../src/policy.ts";
 import { refusalReason } from "../src/relay/handler.ts";
 import { route } from "../src/routes.ts";
 import {
@@ -71,10 +72,10 @@ async function asked(h: Harness, runId: string, request: Record<string, unknown>
 const run = (runId: string) => env.DB.prepare("SELECT * FROM runs WHERE id = ?").bind(runId).first<any>();
 const calls = (runId: string) =>
   env.DB.prepare("SELECT * FROM calls WHERE run_id = ? AND kind = 'model' ORDER BY n").bind(runId).all<any>().then((result) => result.results);
-const week = () => env.DB.prepare("SELECT * FROM periods").first<any>();
+const cycle = () => env.DB.prepare("SELECT * FROM periods").first<any>();
 const spend = () => env.DB.prepare("SELECT pool, cost_usd FROM spend").all<any>().then((result) => result.results);
-/** 1000 × $1 + 1000 × $0.05 + 300 × $5 per million tokens (the scripted usage) is $0.00255: 25.5 points. */
-const ANSWER_POINTS = 25.5;
+/** 1000 × $1 + 1000 × $0.05 + 300 × $5 per million tokens (the scripted usage) is $0.00255: × 1,000 × 1.5, 3.83 credits. */
+const ANSWER_POINTS = 3.83;
 
 beforeEach(resetDb);
 
@@ -95,7 +96,7 @@ describe("Responses", () => {
     expect(name).toBe("snuffle.done");
     expect(data).toMatchObject({
       outcome: "answered",
-      account: { plan: "free", week: { left: 0.83, today: 0.17 }, bonus: { weeks: 0 }, state: "ok", features: { ask: { protocol: "responses", searches: 2 } } },
+      account: { plan: "free", credits: { left: 196, allowance: 200, today: 4, bonus: 0 }, state: "ok", features: { ask: { protocol: "responses", searches: 2 } } },
     });
 
     const [sent] = h.sent;
@@ -115,11 +116,11 @@ describe("Responses", () => {
       account_id: `install:${INSTALL}`, feature: "ask", route: "*/ask", arm: "default", plan: "free", pool: "free",
       status: "answered", calls: 1, input_tokens: 1000, cached_tokens: 1000, output_tokens: 300, reasoning_tokens: 200,
       build: 300, model: "gpt-6.1-terra", effort: "low", conversation_id: conversationId, points: ANSWER_POINTS,
-      weekly: ANSWER_POINTS, bonus: 0, policy_version: 1,
+      allowance: ANSWER_POINTS, bonus: 0, policy_version: 2,
     });
     expect((await run(runId)).cost_usd).toBeCloseTo(0.00255, 8);
     expect(await calls(runId)).toMatchObject([{ n: 1, outcome: "answered", estimated: 0, error: null, points: ANSWER_POINTS }]);
-    expect(await week()).toMatchObject({ plan: "free", limit_points: 150, used_points: ANSWER_POINTS, policy_version: 1 });
+    expect(await cycle()).toMatchObject({ plan: "free", limit_points: 200, used_points: ANSWER_POINTS });
     expect(await spend()).toEqual([{ pool: "free", cost_usd: expect.closeTo(0.00255, 8) }]);
     expect(h.logs.find((log) => log.event === "model_call")).toMatchObject({ outcome: "answered", call: 1, points: ANSWER_POINTS });
     expect(JSON.stringify(h.logs)).not.toContain("58 人");
@@ -133,13 +134,12 @@ describe("Responses", () => {
     for (let call = 1; call <= 5; call++) {
       expect(await asked(h, runId, responsesRequest())).toEqual(["snuffle.done", expect.objectContaining({ outcome: "tools" })]);
     }
-    // Past the free week's 150 points by now: a run under way finishes.
     const last = await asked(h, runId, responsesRequest());
     expect(h.sent.map((sent) => sent.body.tool_choice)).toEqual(["auto", "auto", "auto", "auto", "auto", "none"]);
     expect(last[1].outcome).toBe("answered");
     expect(await run(runId)).toMatchObject({
       status: "answered", calls: 6, tool_calls: 5, tools: "metric_window,metric_window,metric_window,metric_window,metric_window",
-      points: ANSWER_POINTS * 6,
+      points: expect.closeTo(ANSWER_POINTS * 6, 8),
     });
 
     const seventh = await ask(h, runId, responsesRequest());
@@ -147,9 +147,9 @@ describe("Responses", () => {
     expect(await seventh.json()).toMatchObject({ code: "state" });
   });
 
-  it("forces an answer once a run reaches the rules' most points", async () => {
+  it("forces an answer once a run reaches the rules' most credits", async () => {
     await publishRules((rules) => {
-      rules.prices.runMax = 40;
+      rules.runMax = 6;
     });
     const h = harness((sent) =>
       sse(sent.body.tool_choice === "none" ? answerEvents('{"answer":"done"}') : toolCallEvents([{ id: "c1", name: "metric_window", arguments: {} }]))
@@ -219,16 +219,16 @@ describe("Responses", () => {
     await asked(h, runId, responsesRequest());
     broken = true;
     expect(await asked(h, runId, responsesRequest())).toEqual(["snuffle.error", { code: "model", message: expect.any(String) }]);
-    expect(await run(runId)).toMatchObject({ status: "failed", error: "stream", points: 0, weekly: 0, bonus: 0 });
+    expect(await run(runId)).toMatchObject({ status: "failed", error: "stream", points: 0, allowance: 0, bonus: 0 });
     const [, call] = await calls(runId);
     expect(call).toMatchObject({ outcome: "failed", estimated: 1 });
     expect(call.output_tokens).toBeGreaterThan(1000);
     expect(call.cost_usd).toBeGreaterThan(0);
-    expect(await week()).toMatchObject({ used_points: 0 });
+    expect(await cycle()).toMatchObject({ used_points: 0 });
     expect((await spend())[0].cost_usd).toBeGreaterThan(0.00255);
     const refund = await env.DB.prepare("SELECT * FROM adjust WHERE run_id = ?").bind(runId).first<any>();
     expect(refund).toMatchObject({ kind: "refund" });
-    expect(refund.weekly).toBeLessThan(-ANSWER_POINTS);
+    expect(refund.allowance).toBeLessThan(-ANSWER_POINTS);
 
     // The app may try the run again: it goes on, and pays for what comes after.
     broken = false;
@@ -300,7 +300,7 @@ describe("Messages", () => {
     expect(await run(runId)).toMatchObject({ status: "answered", input_tokens: 500, cached_tokens: 1500, written_tokens: 200, output_tokens: 420 });
     // 500 × $2 + 1500 × $0.1 + 200 × $2.5 + 420 × $10, per million tokens.
     expect((await run(runId)).cost_usd).toBeCloseTo(0.00585, 8);
-    expect((await run(runId)).points).toBeCloseTo(58.5, 8);
+    expect((await run(runId)).points).toBeCloseTo(8.78, 8);
   });
 
   it("goes on after tool use, forces the last call to answer, and fails what was cut short", async () => {
@@ -324,10 +324,10 @@ describe("Messages", () => {
   });
 });
 
-describe("the week", () => {
+describe("the cycle", () => {
   it("follows the AppTransaction across installs; without one production refuses", async () => {
     await publishRules((rules) => {
-      rules.plans.free.weekly = 20;
+      rules.plans.free.allowance = 3;
     });
     const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
     const account = await appTransaction("705000000000009");
@@ -339,7 +339,7 @@ describe("the week", () => {
     const body = await other.json<any>();
     expect(body).toMatchObject({ code: "quota" });
     expect(Date.parse(body.resetsAt) - Date.parse((await env.DB.prepare("SELECT created_at FROM wallets").first<any>()).created_at))
-      .toBeCloseTo(7 * 86_400_000, -4);
+      .toBeCloseTo(30 * 86_400_000, -4);
 
     const strict = harness(undefined, { installAccounts: false });
     const refused = await ask(strict, nextId(), responsesRequest());
@@ -349,7 +349,7 @@ describe("the week", () => {
 
   it("lets a run under way finish past the limit, then starts nothing new", async () => {
     await publishRules((rules) => {
-      rules.plans.free.weekly = 30;
+      rules.plans.free.allowance = 5;
     });
     const h = harness((sent) =>
       sse(sent.body.tool_choice === "none" ? answerEvents('{"answer":"done"}') : toolCallEvents([{ id: "c1", name: "events", arguments: {} }]))
@@ -357,26 +357,26 @@ describe("the week", () => {
     const runId = nextId();
     await asked(h, runId, responsesRequest());
     const second = await asked(h, runId, responsesRequest());
-    expect(second[1].account).toMatchObject({ week: { left: 0 }, state: "out" });
-    expect(await week()).toMatchObject({ used_points: ANSWER_POINTS * 2 });
+    expect(second[1].account).toMatchObject({ credits: { left: 0 }, state: "out" });
+    expect(await cycle()).toMatchObject({ used_points: ANSWER_POINTS * 2 });
     const refused = await ask(h, nextId(), responsesRequest());
     expect(await refused.json()).toMatchObject({ code: "quota" });
   });
 
-  it("takes points past the week from packs, and gives Pro the bigger week at once", async () => {
+  it("takes credits past the cycle from packs, and gives Pro the bigger allowance at once", async () => {
     await publishRules((rules) => {
-      rules.plans.free.weekly = 10;
+      rules.plans.free.allowance = 2;
     });
     const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
     await post(h, "/api/v1/ask/account", { appTransaction: null, entitlement: null, packs: [await pack("4000000000000001")] });
     const runId = nextId();
     const done = await asked(h, runId, responsesRequest());
-    expect(await run(runId)).toMatchObject({ points: ANSWER_POINTS, weekly: 10, bonus: ANSWER_POINTS - 10 });
-    expect(done[1].account).toMatchObject({ week: { left: 0 }, bonus: { weeks: 78.45 }, state: "ok" });
+    expect(await run(runId)).toMatchObject({ points: ANSWER_POINTS, allowance: 2, bonus: expect.closeTo(ANSWER_POINTS - 2, 8) });
+    expect(done[1].account).toMatchObject({ credits: { left: 0, bonus: 998 }, state: "ok" });
 
     const pro = await asked(h, nextId(), responsesRequest(), { entitlement: await proYearly() });
-    expect(pro[1].account).toMatchObject({ plan: "pro", week: { left: expect.closeTo((1500 - 10 - ANSWER_POINTS) / 1500, 3) } });
-    expect(await week()).toMatchObject({ plan: "pro", limit_points: 1500 });
+    expect(pro[1].account).toMatchObject({ plan: "pro", credits: { left: 1994, allowance: 2000 } });
+    expect(await cycle()).toMatchObject({ plan: "pro", limit_points: 2000 });
     const lifetime = await asked(h, nextId(), responsesRequest(), { entitlement: await proLifetime() });
     expect(lifetime[1].account.plan).toBe("lifetime");
   });
@@ -400,7 +400,7 @@ describe("the week", () => {
 });
 
 describe("routes and valves", () => {
-  it("prices a feature with its multiplier, and keeps features to the plans that have them", async () => {
+  it("prices every feature by its model's multiplier, read on every call, and keeps features to the plans that have them", async () => {
     const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
     const free = await ask(h, nextId(), responsesRequest(), { feature: "task_ask" });
     expect(free.status).toBe(402);
@@ -409,7 +409,12 @@ describe("routes and valves", () => {
 
     const runId = nextId();
     await asked(h, runId, responsesRequest(), { feature: "task_ask", entitlement: await proYearly() });
-    expect(await run(runId)).toMatchObject({ feature: "task_ask", route: "*/task_ask", points: ANSWER_POINTS * 1.5 });
+    expect(await run(runId)).toMatchObject({ feature: "task_ask", route: "*/task_ask", points: ANSWER_POINTS });
+    // A new multiplier prices the next call.
+    await env.DB.prepare("UPDATE models SET multiplier = 0.5 WHERE id = 'gpt-6.1-terra'").run();
+    const cheaper = nextId();
+    await asked(h, cheaper, responsesRequest(), { entitlement: await proYearly() });
+    expect((await run(cheaper)).points).toBe(pointsFor(0.00255, 0.5));
   });
 
   it("splits a route's arms by wallet, the same arm every time", async () => {

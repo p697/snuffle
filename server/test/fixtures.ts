@@ -427,14 +427,15 @@ const TABLES = [
 export async function resetDb() {
   await env.DB.batch([
     ...TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
-    env.DB.prepare("DELETE FROM policies WHERE version > 1"),
+    env.DB.prepare("DELETE FROM policies WHERE version > 2"),
     env.DB.prepare("DELETE FROM models WHERE id LIKE 'test-%'"),
+    env.DB.prepare("UPDATE models SET multiplier = 1.5"),
     env.DB.prepare(
       `UPDATE valves SET value = CASE key
          WHEN 'paused' THEN '' WHEN 'pool_free_usd' THEN 5 WHEN 'pool_paid_usd' THEN 20 WHEN 'promised_multiple' THEN 10
          WHEN 'search_provider' THEN 'parallel' WHEN 'search_usd_parallel' THEN 0.001 WHEN 'search_usd_brave' THEN 0.005
-         WHEN 'byok_daily_searches' THEN 30 WHEN 'feedback_daily' THEN 20 WHEN 'test_packs_per_month' THEN 3
-         WHEN 'min_build' THEN 1 END`,
+         WHEN 'search_multiplier' THEN 1 WHEN 'byok_daily_searches' THEN 30 WHEN 'feedback_daily' THEN 20
+         WHEN 'test_packs_per_month' THEN 3 WHEN 'min_build' THEN 1 END`,
     ),
   ]);
 }
@@ -443,24 +444,21 @@ export async function setValve(key: string, value: number | string) {
   await env.DB.prepare("UPDATE valves SET value = ?2 WHERE key = ?1").bind(key, value).run();
 }
 
-/** The starting rules (version 1), as JSON to edit. */
+/** The starting rules (version 2, the first in credits), as JSON to edit. */
 export async function startingRules(): Promise<any> {
-  const row = await env.DB.prepare("SELECT body FROM policies WHERE version = 1").first<{ body: string }>();
+  const row = await env.DB.prepare("SELECT body FROM policies WHERE version = 2").first<{ body: string }>();
   return JSON.parse(row!.body);
 }
 
 // Versions are cached per isolate once read, so every test publishes under a version no other test used.
-let nextVersion = 2 + Math.floor(Math.random() * 1_000) * 1_000;
+let nextVersion = 3 + Math.floor(Math.random() * 1_000) * 1_000;
 
-/** Publishes the starting rules changed by `edit` as the current version, for everyone at once; returns the version. */
+/** Publishes the starting rules changed by `edit` as the current version; returns the version. */
 export async function publishRules(edit: (rules: any) => void): Promise<number> {
   const rules = await startingRules();
   edit(rules);
   const body = JSON.stringify(parsePolicy(rules));
   const version = nextVersion++;
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO policies (version, body, rule, published_at) VALUES (?1, ?2, 'now', ?3)").bind(version, body, new Date().toISOString()),
-    env.DB.prepare("UPDATE periods SET policy_version = ?1").bind(version),
-  ]);
+  await env.DB.prepare("INSERT INTO policies (version, body, published_at) VALUES (?1, ?2, ?3)").bind(version, body, new Date().toISOString()).run();
   return version;
 }

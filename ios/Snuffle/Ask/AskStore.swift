@@ -87,7 +87,7 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
     var isRunning: Bool { turns.contains(where: \.isRunning) }
 }
 
-/// 问问: the conversations on this phone, what is left of the week, and the questions running. Each runs on the phone
+/// 问问: the conversations on this phone, the credits left, and the questions running. Each runs on the phone
 /// (`AskEngine`): the model through snuffle.ai's relay or straight to the person's own provider, the tools against
 /// their sources, until an answer comes back.
 @MainActor
@@ -95,7 +95,7 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
 final class AskStore {
     private static let consentKey = "askConsent"
     private static let accountKey = "askAccount"
-    /// The week whose low notice the person closed, and the last week and state reported to analytics.
+    /// The cycle whose low notice the person closed, and the last cycle and state reported to analytics.
     private static let lowClosedKey = "askLowClosed"
     private static let quotaReportedKey = "askQuotaReported"
     /// Conversations kept on the phone; the oldest go first.
@@ -213,25 +213,28 @@ final class AskStore {
     /// Nothing left to ask with, as of the last account read, and no own key to ask with instead.
     var isOut: Bool { account?.state == .out && ownModel == nil }
 
-    /// Under a fifth of a week left, and the person has not closed the notice this week.
+    /// Under a fifth of the allowance left, and the person has not closed the notice this cycle.
     var showsLow: Bool {
         guard let account, account.state == .low, ownModel == nil else { return false }
-        return lowClosed != account.week.resetsAt
+        return lowClosed != account.resetsAt
     }
 
     private var lowClosed = UserDefaults.standard.object(forKey: AskStore.lowClosedKey) as? Date
 
     func closeLow() {
-        lowClosed = account?.week.resetsAt
+        lowClosed = account?.resetsAt
         UserDefaults.standard.set(lowClosed, forKey: Self.lowClosedKey)
     }
 
-    /// What the paywall may promise: Pro's week against the free one.
+    /// What the paywall may promise: Pro's allowance against the free one.
     var proMultiple: Double { account?.proMultiple ?? AskAccount.defaultProMultiple }
 
     /// What the paywall promises, as the server last said; the policy's starting values before it said anything.
     var proTerms: ProTerms {
-        ProTerms(multiple: proMultiple, freeTasks: account?.freeTasks ?? 1, proTasks: account?.proTasks ?? 10)
+        ProTerms(
+            multiple: proMultiple, freeAllowance: account?.freeAllowance, proAllowance: account?.proAllowance, cycleDays: account?.cycleDays,
+            freeTasks: account?.freeTasks ?? 1, proTasks: account?.proTasks ?? 10
+        )
     }
 
     /// The own model questions go to now; nil for the official one.
@@ -796,9 +799,9 @@ final class AskStore {
     private func remember(_ account: AskAccount) {
         self.account = account
         UserDefaults.standard.set(try? AskClient.encoder.encode(account), forKey: Self.accountKey)
-        // A week running low or out, once per week and state.
+        // Credits running low or out, once per cycle and state.
         guard account.state != .ok, ownModel == nil else { return }
-        let key = "\(account.state.rawValue) \(Int(account.week.resetsAt.timeIntervalSince1970))"
+        let key = "\(account.state.rawValue) \(Int(account.resetsAt.timeIntervalSince1970))"
         guard UserDefaults.standard.string(forKey: Self.quotaReportedKey) != key else { return }
         UserDefaults.standard.set(key, forKey: Self.quotaReportedKey)
         Analytics.askQuotaReached(account.state, plan: account.plan)

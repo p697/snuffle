@@ -1,10 +1,10 @@
 // Bookkeeping in D1. D1 runs one statement at a time per database and each batch as a transaction, so every decision
-// below is a single conditional write: parallel requests cannot both slip under a limit. Points and dollars are booked
-// by triggers (migrations/0002_quota.sql) from the rows written here.
+// below is a single conditional write: parallel requests cannot both slip under a limit. Credits and dollars are booked
+// by triggers (migrations/0003_credits.sql) from the rows written here.
 import { parsePolicy, type PlanName, type Policy } from "./policy.ts";
 import type { SignedTransaction } from "./storekit.ts";
 
-/** A row of `models`: a model official runs may use and what it costs, USD per million tokens. */
+/** A row of `models`: a model official runs may use, what it costs (USD per million tokens) and its multiplier. */
 export interface ModelRow {
   id: string;
   provider: "openai" | "anthropic";
@@ -13,6 +13,8 @@ export interface ModelRow {
   written_usd: number;
   output_usd: number;
   efforts: string;
+  /** Credits per call = cost × 1,000 × this: above 1 earns, below 1 subsidizes. */
+  multiplier: number;
 }
 
 /** `valves` (see migrations/0002_quota.sql). */
@@ -24,6 +26,8 @@ export interface Valves {
   search_provider: "parallel" | "brave";
   search_usd_parallel: number;
   search_usd_brave: number;
+  /** Credits per search = its cost × 1,000 × this. */
+  search_multiplier: number;
   byok_daily_searches: number;
   feedback_daily: number;
   test_packs_per_month: number;
@@ -54,21 +58,19 @@ export interface Tokens {
   reasoning: number;
 }
 
-/** A wallet's current week as an account sees it. */
+/** A wallet's current cycle as an account sees it. */
 export interface WalletState {
   walletId: string;
   periodId: number;
   endMs: number;
-  /** The rules version the week keeps. */
-  version: number;
-  /** As stored for the week; the caller updates them when the plan or rules give another limit. */
+  /** As stored for the cycle; the caller updates them when the plan or rules give another limit. */
   plan: string;
   limit: number;
   used: number;
   bonus: number;
-  /** Points used since the start of the person's day. */
+  /** Credits used since the start of the person's day. */
   today: number;
-  weeklyOverride: number | null;
+  allowanceOverride: number | null;
   blocked: boolean;
   /** Test packs the account took this UTC month. */
   testPacks: number;
@@ -132,20 +134,18 @@ export interface SearchClaim {
   id: number;
   walletId: string;
   periodId: number;
-  /** The rules version its points come from: its run's, or the week's. */
-  version: number;
 }
 
 const RUN_COLUMNS = `id, account_id, wallet_id, period_id, policy_version, pool, feature, model, effort, searches_max, status,
   calls, points`;
 
 /**
- * Of `?pts` points, how many come from the bonus: what the week (period ?pid) no longer covers, as far as the bonus
- * (wallet ?wid) reaches. The rest is taken from the week, even past its limit (a run already under way finishes).
+ * Of `?pts` credits, how many come from the bonus: what the cycle (period ?pid) no longer covers, as far as the bonus
+ * (wallet ?wid) reaches. The rest is taken from the cycle, even past its limit (a run already under way finishes).
  */
 const fromBonus = (pts: string, pid: string, wid: string) => `(SELECT min(max(${pts} - max(p.limit_points - p.used_points, 0), 0),
   max(w.bonus, 0)) FROM periods p, wallets w WHERE p.id = ${pid} AND w.id = ${wid})`;
-/** The wallet ?wid with week ?pid has points left. */
+/** The wallet ?wid with cycle ?pid has credits left. */
 const hasPoints = (pid: string, wid: string) => `((SELECT limit_points - used_points FROM periods WHERE id = ${pid}) > 0
   OR (SELECT bonus FROM wallets WHERE id = ${wid}) > 0)`;
 
@@ -159,7 +159,7 @@ export class Store {
     const [values, current, models] = await this.db.batch([
       this.db.prepare("SELECT key, value FROM valves"),
       this.db.prepare("SELECT version FROM policies ORDER BY version DESC LIMIT 1"),
-      this.db.prepare("SELECT id, provider, input_usd, cached_usd, written_usd, output_usd, efforts FROM models"),
+      this.db.prepare("SELECT id, provider, input_usd, cached_usd, written_usd, output_usd, efforts, multiplier FROM models"),
     ]);
     const valves = Object.fromEntries((values.results as { key: string; value: unknown }[]).map((row) => [row.key, row.value]));
     const version = (current.results[0] as { version: number }).version;
@@ -210,27 +210,28 @@ export class Store {
   }
 
   // ------------------------------------------------------------------------------------------------------------
-  // Accounts, wallets and weeks
+  // Accounts, wallets and cycles
 
   /**
-   * The account's wallet and current week, created on first use: the account (noting its plan), its wallet (whose
-   * first use anchors its weeks) and the week `now` falls in, which keeps the current rules `version` and opens with
-   * `limit` points. Also the points used since `dayStart`, and the run `runId` if it exists.
+   * The account's wallet and current cycle, created on first use: the account (noting its plan), its wallet (whose
+   * first use anchors its cycles) and the cycle `now` falls in, `cycleMs` long from where the last one ended (so a new
+   * length starts cleanly) and opening with `limit` credits. Also the credits used since `dayStart`, and the run
+   * `runId` if it exists.
    */
   async open(input: {
     accountId: string;
     plan: PlanName;
     now: Date;
     dayStart: Date;
-    version: number;
+    cycleMs: number;
     limit: number;
     runId?: string;
   }): Promise<WalletState> {
     const { accountId, plan, now } = input;
     const nowMs = now.getTime();
     const iso = now.toISOString();
-    // ?1 account, ?2 plan, ?3 now (ms), ?4 now, ?5 seen before this is stale, ?6 version, ?7 limit
-    const params = [accountId, plan, nowMs, iso, new Date(nowMs - 3_600_000).toISOString(), input.version, input.limit];
+    // ?1 account, ?2 plan, ?3 now (ms), ?4 now, ?5 seen before this is stale, ?6 cycle (ms), ?7 limit
+    const params = [accountId, plan, nowMs, iso, new Date(nowMs - 3_600_000).toISOString(), input.cycleMs, input.limit];
     const [, , , state, run] = await this.db.batch([
       this.db.prepare(
         `INSERT INTO wallets (id, anchor_ms, created_at) SELECT ?1, ?3, ?4
@@ -242,21 +243,24 @@ export class Store {
          ON CONFLICT (id) DO UPDATE SET plan = excluded.plan, seen_at = excluded.seen_at
           WHERE accounts.plan <> excluded.plan OR accounts.seen_at < ?5`,
       ).bind(...params.slice(0, 5)),
-      // Integer arithmetic on milliseconds (604,800,000 a week), so every request computes the same start for a week.
+      // Whole cycles on from the end of the last one (or the first use), in integer milliseconds, so every request
+      // computes the same start; nothing is inserted while the last cycle still runs.
       this.db.prepare(
-        `INSERT INTO periods (wallet_id, start_ms, end_ms, policy_version, plan, limit_points)
-         SELECT id, start, start + 604800000, ?6, ?2, ?7
-           FROM (SELECT w.id, w.anchor_ms + ((max(CAST(?3 AS INTEGER), w.anchor_ms) - w.anchor_ms) / 604800000) * 604800000 AS start
-                   FROM accounts a JOIN wallets w ON w.id = a.wallet_id WHERE a.id = ?1)
+        `INSERT INTO periods (wallet_id, start_ms, end_ms, plan, limit_points)
+         SELECT id, start, start + ?6, ?2, ?7
+           FROM (SELECT id, base + ((CAST(?3 AS INTEGER) - base) / CAST(?6 AS INTEGER)) * CAST(?6 AS INTEGER) AS start
+                   FROM (SELECT w.id, coalesce((SELECT max(end_ms) FROM periods WHERE wallet_id = w.id), w.anchor_ms) AS base
+                           FROM accounts a JOIN wallets w ON w.id = a.wallet_id WHERE a.id = ?1)
+                  WHERE CAST(?3 AS INTEGER) >= base)
           WHERE true
          ON CONFLICT (wallet_id, start_ms) DO NOTHING`,
       ).bind(...params),
       this.db.prepare(
-        `SELECT a.wallet_id, a.weekly_override, a.blocked_at, w.bonus, p.id AS period_id, p.end_ms, p.policy_version,
+        `SELECT a.wallet_id, a.allowance_override, a.blocked_at, w.bonus, p.id AS period_id, p.end_ms,
                 p.plan, p.limit_points, p.used_points,
                 coalesce((SELECT sum(points) FROM calls WHERE wallet_id = a.wallet_id AND started_at >= ?3), 0)
-                  + coalesce((SELECT sum(weekly + bonus) FROM adjust
-                               WHERE wallet_id = a.wallet_id AND at >= ?3 AND kind IN ('run_fee', 'refund')), 0) AS today,
+                  + coalesce((SELECT sum(allowance + bonus) FROM adjust
+                               WHERE wallet_id = a.wallet_id AND at >= ?3 AND kind = 'refund'), 0) AS today,
                 (SELECT count(*) FROM packs WHERE account_id = ?1 AND environment = 'test' AND redeemed_at >= ?4) AS test_packs
            FROM accounts a JOIN wallets w ON w.id = a.wallet_id
            JOIN periods p ON p.wallet_id = w.id AND p.start_ms <= ?2 AND p.end_ms > ?2
@@ -266,12 +270,11 @@ export class Store {
     ]);
     const row = state.results[0] as {
       wallet_id: string;
-      weekly_override: number | null;
+      allowance_override: number | null;
       blocked_at: string | null;
       bonus: number;
       period_id: number;
       end_ms: number;
-      policy_version: number;
       plan: string;
       limit_points: number;
       used_points: number;
@@ -282,20 +285,19 @@ export class Store {
       walletId: row.wallet_id,
       periodId: row.period_id,
       endMs: row.end_ms,
-      version: row.policy_version,
       plan: row.plan,
       limit: row.limit_points,
       used: row.used_points,
       bonus: row.bonus,
       today: Math.max(0, row.today),
-      weeklyOverride: row.weekly_override,
+      allowanceOverride: row.allowance_override,
       blocked: row.blocked_at !== null,
       testPacks: row.test_packs,
       run: (run.results[0] as RunRow | undefined) ?? null,
     };
   }
 
-  /** Brings a week's plan and limit up to date (an upgrade, an expiry, the admin's override, newer rules). */
+  /** Brings a cycle's plan and limit up to date (an upgrade, an expiry, the admin's override, newer rules). */
   setLimit(periodId: number, plan: PlanName, limit: number) {
     return this.db.prepare("UPDATE periods SET plan = ?2, limit_points = ?3 WHERE id = ?1").bind(periodId, plan, limit);
   }
@@ -309,7 +311,7 @@ export class Store {
 
   /**
    * Claims a model call, or says why not. A run that exists goes on (unless it answered, is another account's or
-   * used its calls), whatever is left: a run under way finishes. A new run needs points left, the account's runs of
+   * used its calls), whatever is left: a run under way finishes. A new run needs credits left, the account's runs of
    * the day and its pool's spend of the day under their limits.
    */
   async claimCall(input: {
@@ -317,8 +319,10 @@ export class Store {
     accountId: string;
     installId: string;
     wallet: WalletState;
-    /** Set when the week's plan or limit changed. */
+    /** Set when the cycle's plan or limit changed. */
     limit: { plan: PlanName; points: number } | null;
+    /** The rules version the run starts under, for the record. */
+    version: number;
     plan: PlanName;
     feature: string;
     route: { key: string; arm: string; model: string; effort: string; searches: number };
@@ -355,7 +359,7 @@ export class Store {
         input.accountId,
         input.installId,
         wallet.periodId,
-        wallet.version,
+        input.version,
         input.plan,
         pool,
         input.feature,
@@ -389,7 +393,7 @@ export class Store {
   }
 
   /**
-   * Books one model call: its row (the trigger charges its points to the week, then the bonus, and its cost to the
+   * Books one model call: its row (the trigger charges its credits to the cycle, then the bonus, and its cost to the
    * pool), and its tokens and tools on the run. `finish` ends the run in the same transaction; a run that failed on
    * our side gets everything it was charged back.
    */
@@ -400,7 +404,7 @@ export class Store {
       this.db.prepare(
         `INSERT INTO calls (kind, run_id, n, wallet_id, account_id, period_id, pool, day, started_at, model, effort,
                             outcome, tools, input_tokens, cached_tokens, written_tokens, output_tokens, reasoning_tokens,
-                            estimated, ms, first_byte_ms, cost_usd, points, weekly, bonus, error)
+                            estimated, ms, first_byte_ms, cost_usd, points, allowance, bonus, error)
          SELECT 'model', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
                 ?22, ?22 - b, b, ?23
            FROM (SELECT ${fromBonus("?22", "?5", "?3")} AS b)
@@ -468,12 +472,12 @@ export class Store {
     await this.db.batch(statements);
   }
 
-  /** Gives a failed run back everything it was charged, to the week and the bonus it came from. */
+  /** Gives a failed run back everything it was charged, to the cycle and the bonus it came from. */
   private refund(runId: string, now: Date) {
     return this.db.prepare(
-      `INSERT INTO adjust (wallet_id, period_id, run_id, kind, weekly, bonus, at)
-       SELECT wallet_id, period_id, id, 'refund', -weekly, -bonus, ?2 FROM runs
-        WHERE id = ?1 AND status = 'failed' AND (weekly <> 0 OR bonus <> 0)`,
+      `INSERT INTO adjust (wallet_id, period_id, run_id, kind, allowance, bonus, at)
+       SELECT wallet_id, period_id, id, 'refund', -allowance, -bonus, ?2 FROM runs
+        WHERE id = ?1 AND status = 'failed' AND (allowance <> 0 OR bonus <> 0)`,
     ).bind(runId, now.toISOString());
   }
 
@@ -508,15 +512,14 @@ export class Store {
           WHERE id = ?1 AND ${running} AND NOT ${usedUp}
          RETURNING id, wallet_id, period_id`,
       ).bind(...params),
-      this.db.prepare(`SELECT ${running} AS running, (SELECT policy_version FROM runs WHERE id = ?1) AS version`).bind(...params),
+      this.db.prepare(`SELECT ${running} AS running`).bind(...params),
     ]);
     const row = inserted.results[0] as { id: number; wallet_id: string; period_id: number } | undefined;
-    const state = why.results[0] as { running: number; version: number | null };
-    if (row) return { id: row.id, walletId: row.wallet_id, periodId: row.period_id, version: state.version! };
-    return state.running ? "busy" : "state";
+    if (row) return { id: row.id, walletId: row.wallet_id, periodId: row.period_id };
+    return (why.results[0] as { running: number }).running ? "busy" : "state";
   }
 
-  /** Claims a search for a question asked with the person's own key: within the day's searches, points and pool. */
+  /** Claims a search for a question asked with the person's own key: within the day's searches, credits and pool. */
   async claimByokSearch(input: {
     accountId: string;
     wallet: WalletState;
@@ -527,7 +530,7 @@ export class Store {
   }): Promise<SearchClaim | "busy" | "quota" | "pool"> {
     const { wallet, now } = input;
     const day = utcDay(now);
-    // ?1 account, ?2 wallet, ?3 week, ?4 pool, ?5 day, ?6 now, ?7 daily searches, ?8 pool ceiling
+    // ?1 account, ?2 wallet, ?3 cycle, ?4 pool, ?5 day, ?6 now, ?7 daily searches, ?8 pool ceiling
     const params = [input.accountId, wallet.walletId, wallet.periodId, input.pool, day, now.toISOString(), input.daily, input.poolUsd];
     const usedUp = `((SELECT count(*) FROM calls WHERE account_id = ?1 AND day = ?5 AND kind = 'search' AND run_id IS NULL) >= ?7)`;
     const overPool = `(coalesce((SELECT cost_usd FROM spend WHERE day = ?5 AND pool = ?4), 0) >= ?8)`;
@@ -541,18 +544,18 @@ export class Store {
       this.db.prepare(`SELECT ${usedUp} AS used_up, ${hasPoints("?3", "?2")} AS has_points`).bind(...params.slice(0, 7)),
     ]);
     const id = (inserted.results[0] as { id: number } | undefined)?.id;
-    if (id !== undefined) return { id, walletId: wallet.walletId, periodId: wallet.periodId, version: wallet.version };
+    if (id !== undefined) return { id, walletId: wallet.walletId, periodId: wallet.periodId };
     const state = why.results[0] as { used_up: number; has_points: number };
     return state.used_up ? "busy" : !state.has_points ? "quota" : "pool";
   }
 
-  /** Books a search's outcome, cost and points (a failed one takes none); an official one counts on its run. */
+  /** Books a search's outcome, cost and credits (a failed one takes none); an official one counts on its run. */
   async finishSearch(claim: SearchClaim, runId: string | null, record: SearchRecord): Promise<void> {
     const points = record.outcome === "failed" ? 0 : record.points;
     const statements = [
       this.db.prepare(
         `UPDATE calls SET model = ?2, fallback = ?3, outcome = ?4, results = ?5, ms = ?6, cost_usd = ?7, error = ?8,
-                          points = ?9, weekly = ?9 - b, bonus = b
+                          points = ?9, allowance = ?9 - b, bonus = b
            FROM (SELECT ${fromBonus("?9", "?10", "?11")} AS b)
           WHERE calls.id = ?1`,
       ).bind(
@@ -600,8 +603,8 @@ export class Store {
   }
 
   /**
-   * Credits pack transactions once each, `points` apiece, to the wallet of the account that sends them first; a
-   * refunded one takes its points back. Returns the transaction ids now on record, so the app can finish them.
+   * Credits pack transactions once each, `points` credits apiece, to the wallet of the account that sends them first;
+   * a refunded one takes its credits back. Returns the transaction ids now on record, so the app can finish them.
    */
   async redeemPacks(accountId: string, walletId: string, packs: SignedTransaction[], points: number, now: Date): Promise<string[]> {
     if (packs.length === 0) return [];

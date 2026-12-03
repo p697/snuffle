@@ -1,10 +1,10 @@
 // The bookkeeping against a real (local) D1 with the production migrations applied.
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { WEEK_MS } from "../src/policy.ts";
+import { DAY_MS } from "../src/policy.ts";
 import { type CallRecord, type RunRow, Store, sweepIdle, type WalletState } from "../src/store.ts";
 import type { SignedTransaction } from "../src/storekit.ts";
-import { resetDb, setValve, startingRules } from "./fixtures.ts";
+import { resetDb, setValve } from "./fixtures.ts";
 
 const store = new Store(env.DB);
 const alice = "705000000000001";
@@ -17,8 +17,10 @@ const midnight = (at: Date) => new Date(`${at.toISOString().slice(0, 10)}T00:00:
 let counter = 0;
 const nextId = () => `10000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
 
+const CYCLE_MS = 30 * DAY_MS;
+
 function open(at = t0, overrides: Partial<Parameters<Store["open"]>[0]> = {}) {
-  return store.open({ accountId: alice, plan: "free", now: at, dayStart: midnight(at), version: 1, limit: 150, ...overrides });
+  return store.open({ accountId: alice, plan: "free", now: at, dayStart: midnight(at), cycleMs: CYCLE_MS, limit: 200, ...overrides });
 }
 
 async function claim(wallet: WalletState, overrides: Partial<Parameters<Store["claimCall"]>[0]> = {}) {
@@ -28,6 +30,7 @@ async function claim(wallet: WalletState, overrides: Partial<Parameters<Store["c
     installId: install,
     wallet,
     limit: null,
+    version: 2,
     plan: "free",
     feature: "ask",
     route: { key: "*/ask", arm: "default", model: "gpt-6.1-terra", effort: "low", searches: 2 },
@@ -80,21 +83,23 @@ const pack = (transactionId: string, overrides: Partial<SignedTransaction> = {})
 
 beforeEach(resetDb);
 
-describe("weeks", () => {
-  it("run in 7-day steps from the wallet's first use, each with its own points", async () => {
+describe("cycles", () => {
+  it("run in steps of the cycle from the wallet's first use, each with its own credits", async () => {
     await answered(25);
-    expect(await open(later(7 * 24 * 60 - 1))).toMatchObject({ used: 25, endMs: t0.getTime() + WEEK_MS });
-    expect(await open(later(7 * 24 * 60))).toMatchObject({ used: 0, endMs: t0.getTime() + 2 * WEEK_MS });
-    // Away for weeks: the next week still starts on the wallet's step.
-    expect(await open(later(20 * 24 * 60))).toMatchObject({ used: 0, endMs: t0.getTime() + 3 * WEEK_MS });
+    expect(await open(later(30 * 24 * 60 - 1))).toMatchObject({ used: 25, endMs: t0.getTime() + CYCLE_MS });
+    expect(await open(later(30 * 24 * 60))).toMatchObject({ used: 0, endMs: t0.getTime() + 2 * CYCLE_MS });
+    // Away for months: the next cycle still starts on the wallet's step.
+    expect(await open(later(100 * 24 * 60))).toMatchObject({ used: 0, endMs: t0.getTime() + 4 * CYCLE_MS });
     const periods = await env.DB.prepare("SELECT count(*) AS n FROM periods").first<{ n: number }>();
     expect(periods!.n).toBe(3);
   });
 
-  it("keep the rules version they opened with; a new week takes the current one", async () => {
+  it("take a new length from where the last cycle ended, and only then", async () => {
     await open();
-    expect(await open(later(60), { version: 7, limit: 300 })).toMatchObject({ version: 1, limit: 150 });
-    expect(await open(later(7 * 24 * 60), { version: 7, limit: 300 })).toMatchObject({ version: 7, limit: 300 });
+    const week = 7 * DAY_MS;
+    expect(await open(later(60), { cycleMs: week })).toMatchObject({ endMs: t0.getTime() + CYCLE_MS });
+    expect(await open(new Date(t0.getTime() + CYCLE_MS + 8 * DAY_MS), { cycleMs: week }))
+      .toMatchObject({ endMs: t0.getTime() + CYCLE_MS + 2 * week });
   });
 
   it("belong to the wallet, shared by every install of the account", async () => {
@@ -105,13 +110,13 @@ describe("weeks", () => {
 
   it("change their plan and limit when told", async () => {
     const wallet = await open();
-    await store.saveLimit(wallet.periodId, "pro", 1500);
-    expect(await open(later(1), { plan: "pro" })).toMatchObject({ plan: "pro", limit: 1500 });
+    await store.saveLimit(wallet.periodId, "pro", 2000);
+    expect(await open(later(1), { plan: "pro" })).toMatchObject({ plan: "pro", limit: 2000 });
   });
 });
 
-describe("points", () => {
-  it("come from the week, then the bonus; only past both does the week run over", async () => {
+describe("credits", () => {
+  it("come from the cycle, then the bonus; only past both does the cycle run over", async () => {
     const wallet = await open(t0, { limit: 30 });
     await store.redeemPacks(alice, alice, [pack("4000000000000001")], 20, t0);
     const claimed = await claim(wallet);
@@ -121,8 +126,8 @@ describe("points", () => {
     expect(await open()).toMatchObject({ used: 30, bonus: 10 });
     await store.recordCall(claimed.run, record(3, { points: 25 }), t0, { status: "answered" });
     expect(await open()).toMatchObject({ used: 45, bonus: 0 });
-    const run = await env.DB.prepare("SELECT points, weekly, bonus FROM runs").first();
-    expect(run).toEqual({ points: 65, weekly: 45, bonus: 20 });
+    const run = await env.DB.prepare("SELECT points, allowance, bonus FROM runs").first();
+    expect(run).toEqual({ points: 65, allowance: 45, bonus: 20 });
   });
 
   it("come back to where they came from when a run fails on our side", async () => {
@@ -175,7 +180,7 @@ describe("runs", () => {
     expect(await claim(wallet, { runId })).toBe("state");
   });
 
-  it("start only with points left, within the day's runs and the pool's spend", async () => {
+  it("start only with credits left, within the day's runs and the pool's spend", async () => {
     let wallet = await open(t0, { limit: 20 });
     expect(await claim(wallet, { dailyRuns: 1 })).toMatchObject({ call: 1 });
     expect(await claim(wallet, { dailyRuns: 1 })).toBe("busy");
@@ -211,29 +216,29 @@ describe("packs", () => {
   it("credit each once, to the account that sends it first, and take a refunded one back once", async () => {
     await open();
     await open(t0, { accountId: bob });
-    expect(await store.redeemPacks(alice, alice, [pack("4000000000000001"), pack("4000000000000001")], 800, t0)).toEqual(["4000000000000001"]);
-    await store.redeemPacks(bob, bob, [pack("4000000000000001")], 800, t0);
-    expect(await open()).toMatchObject({ bonus: 800 });
+    expect(await store.redeemPacks(alice, alice, [pack("4000000000000001"), pack("4000000000000001")], 1000, t0)).toEqual(["4000000000000001"]);
+    await store.redeemPacks(bob, bob, [pack("4000000000000001")], 1000, t0);
+    expect(await open()).toMatchObject({ bonus: 1000 });
     expect(await open(t0, { accountId: bob })).toMatchObject({ bonus: 0 });
     const refunded = pack("4000000000000001", { revocationDate: later(5) });
-    await store.redeemPacks(alice, alice, [refunded], 800, later(6));
-    await store.redeemPacks(alice, alice, [refunded], 800, later(7));
+    await store.redeemPacks(alice, alice, [refunded], 1000, later(6));
+    await store.redeemPacks(alice, alice, [refunded], 1000, later(7));
     expect(await open()).toMatchObject({ bonus: 0 });
-    await store.redeemPacks(alice, alice, [pack("4000000000000002", { revocationDate: t0 })], 800, t0);
+    await store.redeemPacks(alice, alice, [pack("4000000000000002", { revocationDate: t0 })], 1000, t0);
     expect(await open()).toMatchObject({ bonus: 0 });
   });
 
   it("give test packs up to the month's limit", async () => {
     await open();
-    for (let index = 0; index < 3; index++) expect(await store.grantTestPack(alice, alice, 800, 3, t0)).toBe(true);
-    expect(await store.grantTestPack(alice, alice, 800, 3, t0)).toBe(false);
-    expect(await open()).toMatchObject({ bonus: 2400, testPacks: 3 });
-    expect(await store.grantTestPack(alice, alice, 800, 3, new Date("2026-12-01T00:00:00Z"))).toBe(true);
+    for (let index = 0; index < 3; index++) expect(await store.grantTestPack(alice, alice, 1000, 3, t0)).toBe(true);
+    expect(await store.grantTestPack(alice, alice, 1000, 3, t0)).toBe(false);
+    expect(await open()).toMatchObject({ bonus: 3000, testPacks: 3 });
+    expect(await store.grantTestPack(alice, alice, 1000, 3, new Date("2026-12-01T00:00:00Z"))).toBe(true);
   });
 });
 
 describe("web searches", () => {
-  it("allow the run's searches while it runs; failed ones do not count and take no points", async () => {
+  it("allow the run's searches while it runs; failed ones do not count and take no credits", async () => {
     const claimed = await claim(await open(), { route: { key: "*/ask", arm: "default", model: "gpt-6.1-terra", effort: "low", searches: 2 } });
     if (typeof claimed === "string") throw new Error(claimed);
     const runId = claimed.run.id;
@@ -246,7 +251,6 @@ describe("web searches", () => {
     for (let index = 0; index < 2; index++) {
       const search = await store.claimSearch(runId, alice, t0);
       if (typeof search === "string") throw new Error(search);
-      expect(search.version).toBe(1);
       await store.finishSearch(search, runId, outcome("ok"));
     }
     expect(await store.claimSearch(runId, alice, t0)).toBe("busy");
@@ -256,7 +260,7 @@ describe("web searches", () => {
     expect(await open()).toMatchObject({ used: 30 });
   });
 
-  it("allow own-key searches within the day's searches and points", async () => {
+  it("allow own-key searches within the day's searches and credits", async () => {
     const wallet = await open(t0, { limit: 20 });
     const input = { accountId: alice, wallet, pool: "free" as const, now: t0, daily: 2, poolUsd: 5 };
     const first = await store.claimByokSearch(input);
@@ -285,10 +289,11 @@ describe("config", () => {
   it("reads every valve with its type, the current rules and the models", async () => {
     await setValve("paused", "brief");
     const config = await store.config();
-    expect(config).toMatchObject({ paused: "brief", pool_free_usd: 5, promised_multiple: 10, search_provider: "parallel", version: 1 });
-    expect(config.policy.plans.pro.weekly).toBe(1500);
+    expect(config).toMatchObject({ paused: "brief", pool_free_usd: 5, promised_multiple: 10, search_provider: "parallel", search_multiplier: 1, version: 2 });
+    expect(config.policy).toMatchObject({ cycleDays: 30, pack: 1000, runMax: 60, callsMax: 6 });
+    expect(config.policy.plans.free.allowance).toBe(200);
+    expect(config.policy.plans.pro.allowance).toBe(2000);
     expect(config.policy.routes["*/ask"]).toEqual([{ name: "default", weight: 1, model: "gpt-6.1-terra", effort: "low", searches: 2 }]);
-    expect(config.models.get("gpt-6.1-terra")).toMatchObject({ provider: "openai", input_usd: 1 });
-    expect(await startingRules()).toMatchObject({ prices: { pack: 800, runMax: 400, callsMax: 6 } });
+    expect(config.models.get("gpt-6.1-terra")).toMatchObject({ provider: "openai", input_usd: 1, multiplier: 1.5 });
   });
 });

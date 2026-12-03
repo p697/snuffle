@@ -6,14 +6,14 @@ answer. Platform credentials never leave the phone.
 
 The model is called one of two ways:
 
-- **Official** (charged in points against the person's week): through snuffle.ai, which checks the request, puts in
+- **Official** (charged in credits against the person's allowance): through snuffle.ai, which checks the request, puts in
   the key, model and reasoning effort the rules route it to, and relays the provider's event stream back as it
   arrives.
 - **Own key** (never charged): straight from the phone to the provider the person configured, with their key from the
   Keychain. snuffle.ai never sees these calls.
 
 Web search is a tool like the others; the phone runs it through snuffle.ai either way, so search keys stay on the
-server. snuffle.ai stores metadata only (counts, tokens, cost, points, timing, error codes), never question, context,
+server. snuffle.ai stores metadata only (counts, tokens, cost, credits, timing, error codes), never question, context,
 tool output, search or answer text, except a transcript the person chooses to send with feedback (kept 30 days).
 
 ## Requests
@@ -41,7 +41,7 @@ Errors are JSON `{ "code", "message" }` with an HTTP status:
 | Code | Status | |
 | --- | --- | --- |
 | `invalid` | 400 | The body breaks this protocol. |
-| `quota` | 402 | No points left this week. Carries `resetsAt`, when the next week starts. |
+| `quota` | 402 | No credits left this cycle. Carries `resetsAt`, when the allowance comes back. |
 | `plan` | 402 | The plan does not have this: a feature, or web search for own-key questions. |
 | `attest`, `account` | 403 | Attest again and retry once; no usable `appTransaction`. |
 | `blocked` | 403 | The account may not start runs or searches. |
@@ -69,31 +69,33 @@ Assertions must carry a counter above the stored one.
 
 ## Quota
 
-What the person may use is a week of **points**. The app never shows points: it shows the share of the week left,
-what went today, and when the week comes back.
+What the person may use is **credits** (积分), as in YouMind: $1 of what a model or search costs us is 1,000
+credits, and each model's multiplier sets our margin (above 1 we earn, below 1 we subsidize).
 
-- Weeks run in 7-day steps from the account's first use, not calendar weeks.
-- A model call takes `cost × 10,000 × model multiplier × feature multiplier` points, to 0.01, where `cost` is its
-  token usage at the model's prices in USD; at multipliers of 1 a point is $0.0001. An official web search takes
-  `prices.search` points, and a scheduled task's run a run fee (`prices.runFee`, booked when its alarm sends it).
-- Points come from the week first, then from the bonus (packs and the owner's grants). A run already under way
-  finishes even past the week's limit; a new run needs points left.
+- A model call takes `cost × 1,000 × the model's multiplier` credits, to 0.01, where `cost` is its token usage at the
+  model's prices in USD. An official web search takes `cost × 1,000 × search_multiplier`. Multipliers live with the
+  models and valves in the admin, not in the rules, and apply to the next call.
+- Each plan has an allowance per cycle of `cycleDays` days (30 to start), counted from the account's first use, not
+  calendar months. A cycle's unused credits do not carry over.
+- Credits come from the cycle first, then from the bonus (packs and the owner's grants, which never expire). A run
+  already under way finishes even past the limit; a new run needs credits left.
 - A run that fails on our side (the provider failed or its stream broke) gets everything it was charged back. A run
   the person stops, or leaves without a model call for 10 minutes, keeps what it used.
 
-The rules (plans, routes and prices) are one versioned document the owner publishes in the admin. Each week keeps the
-version it started with: a version that takes nothing away moves every open week at once, a tighter one reaches each
-account at its next week (or at once as an emergency, with a reason recorded). A run is priced by the version it
-started with.
+The rules (plans, routes and limits) are one document the owner edits in the admin. Publishing a version applies it to
+everyone at once: open cycles take the new allowance (more or less), and a new cycle length moves their ends (one
+already past it ends now). Versions are kept as history; each run records the version it started under.
 
 - Plans: `free`, `trial` (a subscription in its free introductory offer), `pro` (monthly or yearly) and `lifetime`.
-  Each has its weekly points, runs per UTC day, how many scheduled tasks it may keep, whether own-key questions may
-  search the web, and its features.
+  Each has its allowance per cycle, runs per UTC day, how many scheduled tasks it may keep, whether own-key questions
+  may search the web, and its features. Every paid plan's allowance is at least `promised_multiple` times the free
+  plan's, the paywall's promise.
 - Features: `ask` (a question), `task_ask` (a scheduled question), `brief` (the morning brief), `weekly` (the weekly
-  review), `watch` (a watch). Each has a multiplier at least `ask`'s, so a run labelled as another feature never costs
-  less.
+  review), `watch` (a watch). They are priced alike: by what their model calls and searches cost.
 - Routes: a plan's feature goes to a model and effort, or to one of several arms by weight, fixed per account, for
   experiments. An arm without a model is built by rules on the phone and calls none.
+- `pack`: what a pack adds. `runMax`: past this many credits a run's next call is its last. `callsMax`: model calls
+  per run.
 
 Outside the rules, the owner can pause a feature, and each pool (`free`, and `paid` for the other plans) has a daily
 spending ceiling past which its new runs are refused (503 `paused`).
@@ -105,11 +107,13 @@ spending ceiling past which its new runs are refused (503 `paused`).
 ```json
 {
   "plan": "pro",
-  "week": { "left": 0.62, "today": 0.08, "resetsAt": "2026-12-08T03:12:00Z" },
-  "bonus": { "weeks": 0.53 },
-  "pack": { "weeks": 0.53 },
+  "credits": { "left": 1240, "allowance": 2000, "today": 35, "bonus": 1000, "pack": 1000 },
+  "resetsAt": "2026-12-28T03:12:00Z",
+  "cycleDays": 30,
   "state": "ok",
   "proMultiple": 10,
+  "freeAllowance": 200,
+  "proAllowance": 2000,
   "features": {
     "ask": { "protocol": "responses", "arm": "default", "searches": 2 },
     "brief": { "protocol": null, "arm": "rules", "searches": 0 }
@@ -123,28 +127,28 @@ spending ceiling past which its new runs are refused (503 `paused`).
 }
 ```
 
-- `week.left`: the share of the week's points left, 0–1. `week.today`: points used since `dayStart`, as a share of
-  the week (bonus points included, so it can pass 1). `week.resetsAt`: when the next week starts.
-- `bonus.weeks`: points from packs and grants not yet used, in weeks of the current plan (0.53: about half a week).
-  `pack.weeks`: what one pack adds, in the same weeks.
-- `state`: `out` when the week is used up and there is no bonus, `low` when `week.left + bonus.weeks` is under 0.2,
-  else `ok`.
-- `proMultiple`: what the paywall may promise: a paid week is at least this many free weeks.
+- `credits`, in whole credits: `left` of the cycle's `allowance` (0 once it is used, even when a run went past it);
+  `today`, used since `dayStart` (bonus included); `bonus`, from packs and grants, used once the cycle's are gone;
+  `pack`, what one pack adds. `resetsAt`: when the allowance comes back; `cycleDays`: how long a cycle is.
+- `state`: `out` when the cycle is used up and there is no bonus, `low` when `left + bonus` is under a fifth of the
+  allowance, else `ok`.
+- `proMultiple`: what the paywall may promise: Pro's allowance is at least this many times the free plan's.
+  `freeAllowance` and `proAllowance`: the two allowances, for the paywall.
 - `features`: the plan's features, each with the protocol its official model speaks (`responses` for OpenAI
   Responses, `messages` for Anthropic Messages, null when it is built without a model), its arm, and the official
   web searches one run may make.
 - `tasks`: the scheduled tasks the plan may keep; `freeTasks` and `proTasks`, what the free plan and Pro keep, for
   the paywall. `byok`: whether own-key questions may search the web.
-- `packs`: JWS of pack transactions (consumable `ai.snuffle.ask.pack`). Each adds `prices.pack` points once per
+- `packs`: JWS of pack transactions (consumable `ai.snuffle.ask.pack`). Each adds the rules' `pack` credits once per
   transaction id, to the account that sends it first, and is listed in `redeemed` so the app can finish it. A refunded
-  pack takes its points back.
+  pack takes its credits back.
 - `testPacks`: while packs are not on sale, how many free test packs the account can still take this UTC month; null
   when they are off. See Test packs.
 
 ### Test packs
 
 `POST /api/v1/ask/test-pack` `{ "appTransaction", "entitlement", "dayStart" }` → the account, with one more pack's
-points. The app offers it in place of buying a pack only when `testPacks` is not null and the build is not from the
+credits. The app offers it in place of buying a pack only when `testPacks` is not null and the build is not from the
 App Store (TestFlight, development and simulator builds). 429 `busy` when this month's are used up, 404 `not_found`
 while they are off (`test_packs_per_month` is 0).
 
@@ -178,7 +182,7 @@ the rest:
 | `messages` | `system`, `messages`, `tools` (custom tools only), `tool_choice` (`auto` or `none`), `output_config.format`, `cache_control` | `model`, `output_config.effort`, `max_tokens` 16,000, `stream: true` |
 
 The model and effort are the route's when the run starts and stay the run's. A run's last allowed call (its
-`prices.callsMax`th, 6, or the first after it has taken `prices.runMax` points) has `tool_choice` set to `none`. A
+`callsMax`th, 6, or the first after it has taken `runMax` credits) has `tool_choice` set to `none`. A
 `protocol` other than the run's model speaks is 409 `model_changed`: the app reads the account again and starts the
 run's conversation again in the new protocol, under the same run id.
 
@@ -192,10 +196,10 @@ server's own:
 
 ### Limits
 
-- A new run needs points left (402 `quota`), fewer than the plan's `dailyRuns` runs started this UTC day, whatever
+- A new run needs credits left (402 `quota`), fewer than the plan's `dailyRuns` runs started this UTC day, whatever
   became of them (429 `busy`), its feature not paused and its pool under the day's ceiling (503 `paused`), and an
   account that is not blocked (403 `blocked`).
-- `prices.callsMax` model calls per run; the route's `searches` official web searches per run.
+- `callsMax` model calls per run; the route's `searches` official web searches per run.
 - Body ≤ 2 MiB.
 
 `POST /api/v1/ask/stop` `{ "runId", "appTransaction", "entitlement" }` → the account. Between calls, while the phone
@@ -216,10 +220,10 @@ it.
 
 - `query`: 2–300 characters. Up to 3 results with at most 4,000 characters of text each, public http(s) pages only.
 - Official (`byok: false`): the run must be running for this account, and has at most its route's `searches` (429
-  `busy` past them). Each takes `prices.search` points on the run.
+  `busy` past them). Each takes its cost in credits (Quota) on the run.
 - Own key (`byok: true`, `runId` may be null): the plan must allow it (402 `plan`), at most `byok_daily_searches` per
-  account and UTC day (429 `busy`). Each takes `prices.search` points from the week (402 `quota` when none are left).
-- A failed search takes no points. The provider is `search_provider` (Parallel or Brave); a failed Parallel search is
+  account and UTC day (429 `busy`). Each takes its cost in credits from the allowance (402 `quota` when none are left).
+- A failed search takes no credits. The provider is `search_provider` (Parallel or Brave); a failed Parallel search is
   tried once on Brave. Neither answering is 503 `unavailable`.
 
 ## Feedback
@@ -239,7 +243,7 @@ blocks or Chat Completions messages) and appends every model output and tool res
 Own-key calls use the provider's adapter for its protocol: OpenAI Responses, Anthropic Messages, or OpenAI-compatible
 Chat Completions for Gemini, DeepSeek, OpenRouter and custom endpoints.
 
-- At most `prices.callsMax` (6) model calls; the last, or any call once the conversation passes 200,000 characters,
+- At most `callsMax` (6) model calls; the last, or any call once the conversation passes 200,000 characters,
   may not call tools.
 - At most 8 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
   output without running anything.

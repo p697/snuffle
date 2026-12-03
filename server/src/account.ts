@@ -1,9 +1,9 @@
 // Who is asking (the Apple Account behind the AppTransaction), which plan they are on, and the account the app shows:
-// how much of the week is left, how much went today, when the week comes back, and what the plan can do. The app
-// shows shares of the week, never points (PROTOCOL.md, "Account").
+// the credits left of the cycle, what went today, when the cycle comes back, the packs held, and what the plan can do
+// (PROTOCOL.md, "Account").
 import type { Deps } from "./deps.ts";
 import { ApiError } from "./http.ts";
-import { type PlanName, type Policy, routeFor } from "./policy.ts";
+import { DAY_MS, type PlanName, type Policy, routeFor } from "./policy.ts";
 import { PROTOCOL_OF } from "./relay/providers.ts";
 import type { AccountRequest, Caller, Protocol, RateRequest, RunRequest, Signed } from "./request.ts";
 import type { Config, WalletState } from "./store.ts";
@@ -18,20 +18,28 @@ import {
 
 export interface Account {
   plan: PlanName;
-  week: {
-    /** Share of the week's points left, 0–1. */
+  /** Credits, as whole numbers. */
+  credits: {
+    /** Left of the cycle's allowance (0 once it is used, even when a run went past it). */
     left: number;
-    /** Points used since the person's midnight, as a share of the week (can pass 1). */
+    /** The cycle's allowance. */
+    allowance: number;
+    /** Used since the person's midnight, packs included. */
     today: number;
-    resetsAt: string;
+    /** From packs and grants, used once the cycle's are gone; they never expire. */
+    bonus: number;
+    /** What one pack adds. */
+    pack: number;
   };
-  /** Points from packs and grants, in weeks of the current plan. */
-  bonus: { weeks: number };
-  /** What one pack adds, in weeks of the current plan. */
-  pack: { weeks: number };
+  /** When the cycle's allowance comes back, and how many days a cycle lasts. */
+  resetsAt: string;
+  cycleDays: number;
   state: "ok" | "low" | "out";
-  /** What the paywall promises: Pro's week is this many free weeks. */
+  /** What the paywall promises: Pro's allowance is this many times the free plan's. */
   proMultiple: number;
+  /** The allowances of the free plan and of Pro, for the paywall. */
+  freeAllowance: number;
+  proAllowance: number;
   /** The features the plan has, and how each talks to the model (null: it runs without one). */
   features: Record<string, { protocol: Protocol | null; arm: string; searches: number }>;
   tasks: number;
@@ -106,32 +114,32 @@ async function verifyPacks(packs: string[], deps: Deps): Promise<SignedTransacti
   return verified;
 }
 
-/** The account's wallet and week, the rules the week keeps, and the limit its plan gives now. */
+/** The account's wallet and cycle, the current rules, and the limit its plan gives now. */
 export interface Wallet {
   state: WalletState;
   policy: Policy;
   limit: number;
-  /** The stored week has another plan or limit (an upgrade, an expiry, the admin's override, newer rules). */
+  /** The stored cycle has another plan or limit (an upgrade, an expiry, the admin's override, newer rules). */
   changed: boolean;
 }
 
 export async function openWallet(asker: Asker, signed: Signed, config: Config, deps: Deps, runId?: string): Promise<Wallet> {
   const now = deps.now();
+  const { policy } = config;
   const state = await deps.store.open({
     accountId: asker.accountId,
     plan: asker.plan,
     now,
     dayStart: dayStartOf(signed, now),
-    version: config.version,
-    limit: config.policy.plans[asker.plan].weekly,
+    cycleMs: policy.cycleDays * DAY_MS,
+    limit: policy.plans[asker.plan].allowance,
     runId,
   });
-  const policy = state.version === config.version ? config.policy : await deps.store.policy(state.version);
-  const limit = state.weeklyOverride ?? policy.plans[asker.plan].weekly;
+  const limit = state.allowanceOverride ?? policy.plans[asker.plan].allowance;
   return { state, policy, limit, changed: limit !== state.limit || state.plan !== asker.plan };
 }
 
-/** Stores the week's plan and limit when they changed, so every later check counts against them. */
+/** Stores the cycle's plan and limit when they changed, so every later check counts against them. */
 export async function settle(wallet: Wallet, asker: Asker, deps: Deps): Promise<void> {
   if (!wallet.changed) return;
   await deps.store.saveLimit(wallet.state.periodId, asker.plan, wallet.limit);
@@ -148,14 +156,12 @@ function dayStartOf(signed: Signed, now: Date): Date {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
-const share = (value: number) => Math.round(value * 1000) / 1000;
 
 export function accountOf(asker: Asker, wallet: Wallet, config: Config, redeemed: string[] = []): Account {
   const { state, policy, limit } = wallet;
   const plan = policy.plans[asker.plan];
-  const weekLeft = limit - state.used;
-  const left = limit > 0 ? Math.min(1, Math.max(0, weekLeft / limit)) : 0;
-  const bonusWeeks = limit > 0 ? Math.max(0, state.bonus) / limit : 0;
+  const left = Math.max(0, limit - state.used);
+  const bonus = Math.max(0, state.bonus);
   const features: Account["features"] = {};
   for (const feature of plan.features) {
     const route = routeFor(policy, asker.plan, feature, state.walletId);
@@ -165,11 +171,20 @@ export function accountOf(asker: Asker, wallet: Wallet, config: Config, redeemed
   }
   return {
     plan: asker.plan,
-    week: { left: share(left), today: share(limit > 0 ? state.today / limit : 0), resetsAt: iso(state.endMs) },
-    bonus: { weeks: share(bonusWeeks) },
-    pack: { weeks: share(limit > 0 ? policy.prices.pack / limit : 0) },
-    state: weekLeft <= 0 && state.bonus <= 0 ? "out" : left + bonusWeeks < 0.2 ? "low" : "ok",
+    // Whole credits, rounded down: the app never shows a credit that is not there.
+    credits: {
+      left: Math.floor(left),
+      allowance: limit,
+      today: Math.round(state.today),
+      bonus: Math.floor(bonus),
+      pack: policy.pack,
+    },
+    resetsAt: iso(state.endMs),
+    cycleDays: policy.cycleDays,
+    state: left <= 0 && bonus <= 0 ? "out" : left + bonus < limit * 0.2 ? "low" : "ok",
     proMultiple: config.promised_multiple,
+    freeAllowance: policy.plans.free.allowance,
+    proAllowance: policy.plans.pro.allowance,
     features,
     tasks: plan.tasks,
     freeTasks: policy.plans.free.tasks,
@@ -195,7 +210,7 @@ export async function handleAccount(caller: Caller, request: AccountRequest, con
   await settle(wallet, asker, deps);
   const packs = await verifyPacks(request.packs, deps);
   if (packs.length === 0) return accountOf(asker, wallet, config);
-  const redeemed = await deps.store.redeemPacks(asker.accountId, wallet.state.walletId, packs, config.policy.prices.pack, deps.now());
+  const redeemed = await deps.store.redeemPacks(asker.accountId, wallet.state.walletId, packs, config.policy.pack, deps.now());
   return currentAccount(asker, request, config, deps, redeemed);
 }
 
@@ -210,7 +225,7 @@ export async function handleTestPack(caller: Caller, request: Signed, config: Co
   const granted = await deps.store.grantTestPack(
     asker.accountId,
     wallet.state.walletId,
-    config.policy.prices.pack,
+    config.policy.pack,
     config.test_packs_per_month,
     deps.now(),
   );

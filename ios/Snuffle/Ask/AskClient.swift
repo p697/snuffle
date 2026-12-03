@@ -8,15 +8,18 @@ import StoreKit
 nonisolated struct AskAccount: Codable, Hashable, Sendable {
     enum Plan: String, Codable { case free, trial, pro, lifetime }
     enum State: String, Codable { case ok, low, out }
-    struct Week: Codable, Hashable, Sendable {
-        /// The share of the week left, 0–1.
-        var left: Double
-        /// Used since this morning, as a share of the week (bonus included, so it can pass 1).
-        var today: Double
-        var resetsAt: Date
+    /// Credits (积分), whole numbers: $1 of what a question costs us is 1,000, times the model's multiplier.
+    struct Credits: Codable, Hashable, Sendable {
+        /// Left of the cycle's allowance.
+        var left: Int
+        var allowance: Int
+        /// Used since this morning, packs included.
+        var today: Int
+        /// Packs and grants not used yet, spent once the cycle's are gone; they never expire.
+        var bonus: Int
+        /// What one pack adds.
+        var pack: Int
     }
-    /// An amount in weeks of the current plan.
-    struct Weeks: Codable, Hashable, Sendable { var weeks: Double }
     struct Feature: Codable, Hashable, Sendable {
         /// The API its official model speaks; nil when it runs without one.
         var `protocol`: String?
@@ -26,14 +29,16 @@ nonisolated struct AskAccount: Codable, Hashable, Sendable {
     struct Packs: Codable, Hashable, Sendable { var left: Int }
 
     var plan: Plan
-    var week: Week
-    /// Packs and grants not used yet.
-    var bonus: Weeks
-    /// What one pack adds.
-    var pack: Weeks
+    var credits: Credits
+    /// When the allowance comes back, and how many days a cycle lasts.
+    var resetsAt: Date
+    var cycleDays: Int
     var state: State
-    /// What the paywall promises: a paid week is at least this many free weeks.
+    /// What the paywall promises: Pro's allowance is at least this many times the free plan's.
     var proMultiple: Double
+    /// The two allowances, for the paywall.
+    var freeAllowance: Int
+    var proAllowance: Int
     var features: [String: Feature]
     var tasks: Int
     /// What the free plan and Pro keep, for the paywall; nil from a server before them.
@@ -58,7 +63,7 @@ nonisolated struct AskAccount: Codable, Hashable, Sendable {
 nonisolated struct AskFailure: Error, Codable, Hashable, Sendable {
     var code: String
     var message: String?
-    /// For `quota`: when the next week starts.
+    /// For `quota`: when the allowance comes back.
     var resetsAt: Date?
 
     static let offline = AskFailure(code: "offline")
