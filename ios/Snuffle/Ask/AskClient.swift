@@ -238,11 +238,8 @@ final class AskClient {
         return data
     }
 
-    /// The build number as the server compares it: a preview build's "273.40" (`scripts/ios-build.sh`) is main's 273.
-    static var build: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
-        return version.split(separator: ".").first.map(String.init) ?? "0"
-    }
+    /// The build number the server compares with `min_build`: commits on main (`scripts/ios-build.sh`).
+    static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0" }
 
     /// Sorted keys: a conversation sent again is the same bytes, which the providers' prompt caches key on.
     nonisolated static let encoder: JSONEncoder = {

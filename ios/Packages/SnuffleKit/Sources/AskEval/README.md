@@ -16,7 +16,7 @@ time and seed, and every model sees the same numbers.
 cd ios/Packages/SnuffleKit
 OPENAI_API_KEY=$(security find-generic-password -s snuffle-openai-eval-key -w) \
 ANTHROPIC_API_KEY=$(security find-generic-password -s snuffle-anthropic-key -w) \
-PARALLEL_API_KEY=$(security find-generic-password -s snuffle-parallel-preview-key -w) \
+PARALLEL_API_KEY=$(security find-generic-password -s snuffle-parallel-key -w) \
   swift run AskEval --configs=openai/gpt-6.1-terra:low,anthropic/claude-sonnet-5-5:low --out=<dir>
 ```
 

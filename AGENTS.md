@@ -32,8 +32,7 @@ folder's README. Product and architecture follow the code; fix docs you find sta
 - Anything installed on the owner's iPhone or uploaded to TestFlight is built by `scripts/ios-build.sh device` or
   `scripts/ios-build.sh testflight`. Both sync the primary checkout and build it at the latest main, so a build
   always maps to a merged commit. Unmerged work is checked in its worktree (simulator or tests), not packaged,
-  unless the owner asks to preview it: then run the Deploy workflow on the branch (it deploys to preview.snuffle.ai,
-  never snuffle.ai) and `scripts/ios-build.sh device --preview` (or `testflight --preview`) from its worktree.
+  unless the owner asks to preview it.
 - TestFlight uploads, App Store submissions and anything public need the owner's explicit go-ahead each time.
 - snuffle.ai and admin.snuffle.ai (the owner's view of 问问, `server/admin/`) deploy only through
   `.github/workflows/deploy.yml` on merge to main. Do not run `wrangler deploy` locally.

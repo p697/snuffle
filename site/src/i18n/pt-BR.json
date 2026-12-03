@@ -2,7 +2,7 @@
   "name": "Português (Brasil)",
   "meta": {
     "title": "Snuffle — Usuários, receita e avaliações de cada projeto",
-    "description": "Novos usuários do PostHog, receita do RevenueCat, notas e avaliações da App Store e do Google Play. Todos os projetos em um app. Código aberto, sem servidores."
+    "description": "Novos usuários do PostHog, receita do RevenueCat, notas e avaliações da App Store e do Google Play. Todos os projetos em um app. Código aberto; contas e chaves ficam no seu celular."
   },
   "nav": { "language": "Idioma" },
   "hero": {
@@ -10,7 +10,7 @@
     "sub": "PostHog, RevenueCat, App Store e Google Play. Todos os projetos, atualizados com um toque."
   },
   "download": { "soon": "Em breve" },
-  "trust": ["Código aberto", "Sem servidores", "Fica no celular"],
+  "trust": ["Código aberto", "Conexão direta", "Chaves no celular"],
   "refresh": {
     "title": ["Um toque.", "Veja [o que subiu]."],
     "sub": "Novos usuários, novas vendas. Cada alta se acende.",
@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Suas chaves ficam", "no seu celular."],
-    "sub": "Suas contas e dados nunca passam pelos nossos servidores.",
+    "sub": "Suas contas e chaves nunca passam pelos nossos servidores.",
     "rows": [
       ["Direto", "Os dados vêm direto de cada plataforma"],
       ["No celular", "Contas e chaves ficam no seu celular"],
@@ -49,7 +49,7 @@
       },
       {
         "q": "Meus dados estão seguros?",
-        "a": "O Snuffle não tem servidor. As contas e chaves que você conecta ficam no seu celular, e o app pede seus dados diretamente a cada plataforma. Só coletamos estatísticas de uso anônimas, nunca suas contas, chaves, números ou avaliações. O código é aberto e está no GitHub."
+        "a": "As contas e chaves que você conecta ficam no seu celular, e o app pede seus dados diretamente a cada plataforma. Quando você faz uma pergunta à IA, a pergunta e os totais de que ela precisa passam pelo nosso servidor até a OpenAI ou a Anthropic; a menos que você denuncie uma resposta, não os guardamos. Nossas estatísticas de uso anônimas nunca incluem suas contas, chaves, números ou avaliações. O código é aberto e está no GitHub."
       },
       {
         "q": "É grátis?",

@@ -18,7 +18,7 @@ export interface Deps {
   /** Team id + bundle id: the App ID App Attest keys belong to. */
   appId: string;
   requireAttest: boolean;
-  /** Preview and tests: a request without a usable AppTransaction counts its install as the account. */
+  /** Local runs and tests: a request without a usable AppTransaction counts its install as the account. */
   installAccounts: boolean;
   /** StoreKit verification options at a given time. */
   storeKit(now: Date): VerifyOptions;

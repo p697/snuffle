@@ -22,12 +22,12 @@ JSON over HTTPS, `POST` only. Every request carries:
 | Header | Value |
 | --- | --- |
 | `X-Snuffle-Install` | Install id: a random UUID the app keeps in its Keychain (survives reinstalls). |
-| `X-Snuffle-Build` | The app's build number (`CFBundleVersion`), an integer; a preview build's "273.40" sends 273. Below `min_build` → 426 `upgrade`. |
+| `X-Snuffle-Build` | The app's build number (`CFBundleVersion`), an integer. Below `min_build` → 426 `upgrade`. |
 | `X-Snuffle-Key-Id`, `X-Snuffle-Assertion` | App Attest key id and an assertion (both base64) whose client data is the exact request body bytes. Required on every `/api/v1/ask/*` request when the server runs with `ASK_REQUIRE_ATTEST=true`. |
 
 Every `/api/v1/ask/*` body carries `appTransaction`: the JWS of StoreKit's `AppTransaction.shared`. Its
 `appTransactionId` is the **account**: one per Apple Account, the same on every device. Without one the server answers
-403 `account`, unless it runs with `ASK_INSTALL_ACCOUNTS=true` (preview, tests), where the install is the account.
+403 `account`, unless it runs with `ASK_INSTALL_ACCOUNTS=true` (local runs, tests), where the install is the account.
 
 Bodies that need the plan also carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the newest verified
 Pro transaction (`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`), or null. One the server cannot use (invalid or

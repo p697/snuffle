@@ -284,13 +284,6 @@ describe("cron", () => {
     expect(a.sent.map((mail) => mail.subject).slice(5)).toEqual(["问问：1 条新的回答反馈"]);
   });
 
-  it("marks preview's emails", async () => {
-    const a = admin();
-    await addFeedback("n", minutes(-1).toISOString());
-    await alert({ ...a.env, ADMIN_ORIGIN: "https://admin-preview.snuffle.ai" }, "https://admin-preview.snuffle.ai", NOW);
-    expect(a.sent.map((mail) => mail.subject)).toEqual(["[preview] 问问：1 条新的回答反馈"]);
-  });
-
   it("tries again next time when the email does not go out", async () => {
     await env.DB.prepare("INSERT INTO daily_spend (day, cost_usd) VALUES ('2026-12-03', 11)").run();
     await addFeedback("n", minutes(-1).toISOString());

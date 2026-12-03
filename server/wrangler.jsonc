@@ -29,8 +29,8 @@
     "APPLE_APP_ID": "C8TM82D73W.ai.snuffle.app",
     // Every /api/v1/ask/* request must carry a valid App Attest assertion. Local runs and tests set "false".
     "ASK_REQUIRE_ATTEST": "true",
-    // Without a usable AppTransaction a request is refused (403 account); preview and tests count the install as the
-    // account instead. Never "true" in production.
+    // Without a usable AppTransaction a request is refused (403 account); local runs and tests count the install as
+    // the account instead. Never "true" in production.
     "ASK_INSTALL_ACCOUNTS": "false",
     // Local StoreKit testing signs with a certificate that does not chain to Apple. Never "true" in production.
     "SNUFFLE_ALLOW_XCODE_TRANSACTIONS": "false"
@@ -48,38 +48,5 @@
     ]
   },
   // Cloudflare's per-request logs would keep URLs and headers; the Worker logs one metadata line per request instead.
-  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
-  "env": {
-    // The same Worker as `snuffle-preview` at preview.snuffle.ai, with its own D1 and secrets, for a branch tried
-    // before it is merged: a manual deploy run on the branch puts it there, and `scripts/ios-build.sh device --preview`
-    // builds the app to ask it (README, Preview). Routes are inherited, so this must name its own; vars, D1 and secrets
-    // are not, so they are repeated.
-    "preview": {
-      "routes": [{ "pattern": "preview.snuffle.ai", "custom_domain": true }],
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "snuffle-preview",
-          // Placeholder: the deploy workflow puts in the id from the SNUFFLE_PREVIEW_D1_DATABASE_ID secret.
-          "database_id": "00000000-0000-0000-0000-000000000001",
-          "migrations_dir": "migrations"
-        }
-      ],
-      "vars": {
-        "APPLE_APP_ID": "C8TM82D73W.ai.snuffle.app",
-        "ASK_REQUIRE_ATTEST": "true",
-        "ASK_INSTALL_ACCOUNTS": "true",
-        "SNUFFLE_ALLOW_XCODE_TRANSACTIONS": "false"
-      },
-      "secrets": {
-        "required": [
-          "ASK_CHALLENGE_KEY",
-          "SNUFFLE_OPENAI_API_KEY",
-          "SNUFFLE_ANTHROPIC_API_KEY",
-          "SNUFFLE_PARALLEL_API_KEY",
-          "SNUFFLE_BRAVE_API_KEY"
-        ]
-      }
-    }
-  }
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

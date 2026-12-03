@@ -2,9 +2,7 @@ name: Deploy
 
 # snuffle.ai: one Worker (server/) serves the site built from site/ and runs the ask API under /api, so both ship
 # together: build the site, apply D1 migrations, deploy the Worker, then the admin Worker (admin.snuffle.ai) on the same
-# D1. Only main reaches snuffle.ai; a manual run on any other branch deploys them as `snuffle-preview` at
-# preview.snuffle.ai and `snuffle-admin-preview` at admin-preview.snuffle.ai, with their own D1, for trying the branch
-# before it is merged (server/README.md, Preview).
+# D1. There is one environment, and only main deploys to it; a manual run redeploys main.
 on:
   push:
     branches: [main]
@@ -17,6 +15,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -35,19 +34,17 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      # The repository is public: the D1 ids live in secrets and replace the placeholders only here.
+      # The repository is public: the D1 id lives in a secret and replaces the placeholder only here.
       - name: Point the Workers at their D1 database
         if: steps.configured.outputs.ready == 'true'
         env:
-          D1_ID: ${{ github.ref == 'refs/heads/main' && secrets.SNUFFLE_D1_DATABASE_ID || secrets.SNUFFLE_PREVIEW_D1_DATABASE_ID }}
-          SECRET: ${{ github.ref == 'refs/heads/main' && 'SNUFFLE_D1_DATABASE_ID' || 'SNUFFLE_PREVIEW_D1_DATABASE_ID' }}
-          PLACEHOLDER: ${{ github.ref == 'refs/heads/main' && '00000000-0000-0000-0000-000000000000' || '00000000-0000-0000-0000-000000000001' }}
+          D1_ID: ${{ secrets.SNUFFLE_D1_DATABASE_ID }}
         run: |
           if [ -z "$D1_ID" ]; then
-            echo "::error::Set the $SECRET secret to the D1 database's id (server/README.md, Deploy)."
+            echo "::error::Set the SNUFFLE_D1_DATABASE_ID secret to the D1 database's id (server/README.md, Deploy)."
             exit 1
           fi
-          sed -i "s/$PLACEHOLDER/$D1_ID/" wrangler.jsonc wrangler.admin.jsonc
+          sed -i "s/00000000-0000-0000-0000-000000000000/$D1_ID/" wrangler.jsonc wrangler.admin.jsonc
       - uses: pnpm/action-setup@v4
         if: steps.configured.outputs.ready == 'true'
         with:
@@ -60,9 +57,6 @@ jobs:
           cache-dependency-path: server/pnpm-lock.yaml
       - if: steps.configured.outputs.ready == 'true'
         run: pnpm install --frozen-lockfile
-      - name: Build the site, migrate the preview D1, deploy to preview.snuffle.ai
-        if: steps.configured.outputs.ready == 'true' && github.ref != 'refs/heads/main'
-        run: pnpm run deploy:preview
-      - name: Build the site, migrate D1, deploy the Worker
-        if: steps.configured.outputs.ready == 'true' && github.ref == 'refs/heads/main'
+      - name: Build the site, migrate D1, deploy the Workers
+        if: steps.configured.outputs.ready == 'true'
         run: pnpm run deploy

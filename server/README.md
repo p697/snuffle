@@ -36,8 +36,9 @@ migrations/           D1 schema and default settings
 
 With `ASK_REQUIRE_ATTEST` `"true"` (production), every ask endpoint needs a fresh App Attest assertion over the exact
 body. Every ask body carries the AppTransaction: its id is the account, so the trial and packs follow the Apple
-Account across devices. Preview runs with `ASK_INSTALL_ACCOUNTS` `"true"`, where a request without one counts its
-install as the account.
+Account across devices. TestFlight and development builds carry a sandbox AppTransaction, signed by Apple like the App
+Store's, so they ask snuffle.ai as accounts of their own. Local runs set `ASK_INSTALL_ACCOUNTS` `"true"`, where a
+request without one counts its install as the account.
 
 ## What is stored
 
@@ -112,8 +113,8 @@ To run it against the providers, put the secrets in `server/.dev.vars` (ignored 
   printf 'ASK_CHALLENGE_KEY=%s\nASK_REQUIRE_ATTEST=false\nASK_INSTALL_ACCOUNTS=true\n' "$(openssl rand -base64 32)"
   printf 'SNUFFLE_OPENAI_API_KEY=%s\n' "$(security find-generic-password -s snuffle-openai-eval-key -w)"
   printf 'SNUFFLE_ANTHROPIC_API_KEY=%s\n' "$(security find-generic-password -s snuffle-anthropic-key -w)"
-  printf 'SNUFFLE_PARALLEL_API_KEY=%s\n' "$(security find-generic-password -s snuffle-parallel-preview-key -w)"
-  printf 'SNUFFLE_BRAVE_API_KEY=%s\n' "$(security find-generic-password -s snuffle-brave-preview-key -w)"
+  printf 'SNUFFLE_PARALLEL_API_KEY=%s\n' "$(security find-generic-password -s snuffle-parallel-key -w)"
+  printf 'SNUFFLE_BRAVE_API_KEY=%s\n' "$(security find-generic-password -s snuffle-brave-key -w)"
 } > .dev.vars
 pnpm dev                        # builds the site, migrates the local D1, serves http://localhost:8787
 ```
@@ -163,16 +164,8 @@ Before the first deploy, once:
    without the secret).
 2. Set the secrets with `npx wrangler secret put`, the admin's with `-c wrangler.admin.jsonc`.
 
-### Preview
-
-`preview.snuffle.ai` is the same Worker deployed as `snuffle-preview`, with its own D1 `snuffle-preview` and its own
-secrets, for trying a branch on a phone before it is merged. Running the Deploy workflow by hand on a branch other
-than main deploys that branch there (`pnpm run deploy:preview`); `scripts/ios-build.sh device --preview` (or
-`testflight --preview`) then builds the branch's app pointed at it, and `snuffle-admin-preview` at
-admin-preview.snuffle.ai shows its D1. Nothing reaches snuffle.ai or its D1. Its one-time setup mirrors the above: the D1 id is the GitHub secret `SNUFFLE_PREVIEW_D1_DATABASE_ID`, and the secrets are set with
-`npx wrangler secret put <NAME> --env preview` (Parallel and Brave with their preview keys; the admin's with
-`-c wrangler.admin.jsonc --env preview`). Its usage, packs and
-test packs are its own; test packs stay on.
+There is one environment. A change is tried locally (Local above, with the app's `SNUFFLE_API_URL` pointed at
+`pnpm dev`) before it merges.
 
 The account is on the Workers Paid plan: relaying and metering a model call's stream takes more CPU than the free
 plan's 10 ms, and stays far under Paid's 30 s. The `enable_request_signal` compatibility flag lets a model call stop,

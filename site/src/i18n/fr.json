@@ -2,7 +2,7 @@
   "name": "Français",
   "meta": {
     "title": "Snuffle — Utilisateurs, revenus et avis de tous vos projets",
-    "description": "Nouveaux utilisateurs PostHog, revenus RevenueCat, notes et avis de l’App Store et de Google Play. Tous vos projets dans une app. Open source, aucun serveur."
+    "description": "Nouveaux utilisateurs PostHog, revenus RevenueCat, notes et avis de l’App Store et de Google Play. Tous vos projets dans une app. Open source ; comptes et clés restent sur votre téléphone."
   },
   "nav": { "language": "Langue" },
   "hero": {
@@ -10,7 +10,7 @@
     "sub": "PostHog, RevenueCat, App Store et Google Play. Tous vos projets, actualisés d’un toucher."
   },
   "download": { "soon": "Bientôt disponible" },
-  "trust": ["Open source", "Aucun serveur", "Reste sur l’appareil"],
+  "trust": ["Open source", "Accès direct", "Clés sur l’appareil"],
   "refresh": {
     "title": ["Un toucher.", "Voyez [ce qui monte]."],
     "sub": "Nouveaux utilisateurs, nouvelles ventes. Chaque hausse s’allume.",
@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Vos clés restent", "sur votre téléphone."],
-    "sub": "Vos comptes et vos données ne passent jamais par nos serveurs.",
+    "sub": "Vos comptes et vos clés ne passent jamais par nos serveurs.",
     "rows": [
       ["Direct", "Les données viennent directement de chaque plateforme"],
       ["Sur l’appareil", "Comptes et clés restent sur votre téléphone"],
@@ -49,7 +49,7 @@
       },
       {
         "q": "Mes données sont-elles en sécurité ?",
-        "a": "Snuffle n’a pas de serveur. Les comptes et clés que vous connectez restent sur votre téléphone, et l’app demande vos données directement à chaque plateforme. Nous ne collectons que des statistiques d’utilisation anonymes, jamais vos comptes, clés, chiffres ou avis. Le code est open source sur GitHub."
+        "a": "Les comptes et clés que vous connectez restent sur votre téléphone, et l’app demande vos données directement à chaque plateforme. Quand vous posez une question à l’IA, la question et les totaux nécessaires passent par notre serveur vers OpenAI ou Anthropic ; sauf si vous signalez une réponse, nous ne les conservons pas. Nos statistiques d’utilisation anonymes n’incluent jamais vos comptes, clés, chiffres ou avis. Le code est open source sur GitHub."
       },
       {
         "q": "Est-ce gratuit ?",

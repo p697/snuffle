@@ -2,7 +2,7 @@
   "name": "Türkçe",
   "meta": {
     "title": "Snuffle — Kullanıcılar, gelir ve yorumlar tek uygulamada",
-    "description": "PostHog’dan yeni kullanıcılar, RevenueCat’ten gelir, App Store ve Google Play’den puanlar ve yorumlar. Tüm projelerin tek uygulamada. Açık kaynak, sunucu yok."
+    "description": "PostHog’dan yeni kullanıcılar, RevenueCat’ten gelir, App Store ve Google Play’den puanlar ve yorumlar. Tüm projelerin tek uygulamada. Açık kaynak; hesaplar ve anahtarlar telefonunda kalır."
   },
   "nav": { "language": "Dil" },
   "hero": {
@@ -10,7 +10,7 @@
     "sub": "PostHog, RevenueCat, App Store ve Google Play. Tüm projelerin tek dokunuşla yenilenir."
   },
   "download": { "soon": "Çok yakında" },
-  "trust": ["Açık kaynak", "Sunucu yok", "Veriler cihazda"],
+  "trust": ["Açık kaynak", "Doğrudan bağlantı", "Anahtarlar cihazda"],
   "refresh": {
     "title": ["Tek dokunuş.", "[Neyin arttığını] gör."],
     "sub": "Yeni kullanıcılar, yeni satışlar. Her artış parlar.",
@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Anahtarların", "telefonunda kalır."],
-    "sub": "Hesapların ve verilerin sunucularımızdan geçmez.",
+    "sub": "Hesapların ve anahtarların sunucularımızdan geçmez.",
     "rows": [
       ["Doğrudan", "Veriler doğrudan her platformdan gelir"],
       ["Cihazda", "Hesaplar ve anahtarlar telefonunda kalır"],
@@ -49,7 +49,7 @@
       },
       {
         "q": "Verilerim güvende mi?",
-        "a": "Snuffle’ın sunucusu yok. Bağladığın hesaplar ve anahtarlar telefonunda kalır; uygulama verileri doğrudan her platformdan ister. Yalnızca anonim kullanım istatistikleri toplarız; hesaplarını, anahtarlarını, sayılarını ya da yorumlarını asla toplamayız. Kod GitHub’da açık kaynak."
+        "a": "Bağladığın hesaplar ve anahtarlar telefonunda kalır; uygulama verileri doğrudan her platformdan ister. Yapay zekâya soru sorduğunda, soru ve yanıt için gereken toplamlar sunucumuz üzerinden OpenAI veya Anthropic’e gider; bir yanıtı bildirmedikçe bunları saklamayız. Anonim kullanım istatistiklerimiz hesaplarını, anahtarlarını, sayılarını ya da yorumlarını asla içermez. Kod GitHub’da açık kaynak."
       },
       {
         "q": "Ücretsiz mi?",

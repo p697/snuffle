@@ -1,5 +1,4 @@
-// admin.snuffle.ai (admin-preview.snuffle.ai for the preview D1): the owner's view of 问问 on the same D1 as the ask
-// Worker. Signed-in pages for usage, questions, feedback and settings; a cron for retention and alert emails.
+// admin.snuffle.ai: the owner's view of 问问 on the same D1 as the ask Worker. Signed-in pages for usage, questions, feedback and settings; a cron for retention and alert emails.
 import { canSignIn, createLink, endSession, sameOrigin, signedIn, startSession, useLink } from "./auth.ts";
 import { configPage, deleteModel, saveModel, saveSetting } from "./config.ts";
 import { maintain, sendMail } from "./cron.ts";
