@@ -101,8 +101,11 @@ struct TasksView: View {
         }
     }
 
+    /// A template the plan does not allow is a way to Pro, and so is every one once a free plan's task is made; at
+    /// Pro's limit they are only dimmed.
     private func template(_ kind: ScheduledTask.Kind, _ title: String) -> some View {
-        let locked = !tasks.kinds.contains(kind)
+        let full = !tasks.canAdd
+        let locked = !tasks.kinds.contains(kind) || (full && ask.account?.isFree != false)
         return Button {
             if locked { paywall = true; return }
             var task = kind == .brief ? TaskStore.briefTemplate() : ScheduledTask(kind: kind, schedule: TaskSchedule(repeats: kind == .ask ? .weekly : .once, hour: 9, weekday: 1))
@@ -121,8 +124,8 @@ struct TasksView: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         }
         .buttonStyle(.plain)
-        .disabled(!tasks.canAdd && !locked)
-        .opacity(!tasks.canAdd && !locked ? 0.5 : 1)
+        .disabled(full && !locked)
+        .opacity(full && !locked ? 0.5 : 1)
         .accessibilityIdentifier("taskTemplate-\(kind.rawValue)")
     }
 

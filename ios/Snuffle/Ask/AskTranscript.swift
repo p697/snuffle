@@ -101,9 +101,15 @@ struct AskTranscript: View {
             withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
         }
         .onChange(of: last?.status) { _, status in
-            // Ended without an answer: what to do next is at the turn's foot.
-            if status == .stopped || status == .failed, following {
+            guard following else { return }
+            switch status {
+            case .stopped, .failed:
+                // Ended without an answer: what to do next is at the turn's foot.
                 withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
+            case .done:
+                settle()
+            default:
+                break
             }
         }
         .sensoryFeedback(trigger: last?.status) { old, new in
@@ -123,6 +129,17 @@ struct AskTranscript: View {
         if animated { glidingSince = .now }
         Task { @MainActor in
             withAnimation(glide ? .easeOut(duration: 0.32) : nil) { position.scrollTo(edge: .bottom) }
+        }
+    }
+
+    /// An answer done: its charts, cards and actions land under the text. Just under the screen (the actions half
+    /// behind the input), the end comes into view; further down, `jump` offers it rather than moving what is read.
+    private func settle() {
+        Task { @MainActor in
+            // A frame or two for them to be laid out and `geometry` measured.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard following, phase == .idle, !geometry.far else { return }
+            withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
         }
     }
 
