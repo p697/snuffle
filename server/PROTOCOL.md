@@ -304,7 +304,7 @@ email or any single user's row. Optional arguments a provider sends as null coun
 | `funnel` | `project`, `steps` (2–4 event names), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion. |
 | `traffic_sources` | `project`, `from`, `to` (default the last 7 days), `breakdown` (`referring_domain`, `utm_source`, `country`) | Web visitors and sessions by the source of each session's first page view (≤ 15 rows); PostHog web page views only. |
 | `revenue` | `project`, `from`, `to` (default the last 28 UTC days) | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. |
-| `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key). Never the author. |
+| `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author. |
 | `web_search` | `query` | Web search results (Web search above): title, URL and text of up to 3 pages, for outside facts only. |
 
 The phone's own tools change what is kept on it rather than read a source; a scheduled task's own question may call
@@ -348,6 +348,7 @@ whole object:
     "callId": "call_abc"
   }],
   "charts": ["r2"],
+  "reviews": [{ "review": "r3.2", "reply": "Thanks for the report! 2.4.2 fixes the crash on launch…" }],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
   "links": [{ "title": "…", "url": "https://…" }]
 }
@@ -365,6 +366,11 @@ whole object:
   `"chart": "rN"`, N being the call's place in the run; the model names those (a call id works too). The app draws
   them from the result it read, so none of a chart's numbers come from the model; a name with nothing to draw is
   dropped.
+- `reviews` (≤ 3): reviews to show under the answer. A `reviews` output starts with `"ref": "rN"` and numbers each
+  review (`"n"`); the model names one as `"r3.2"` (or the call id and `n`). `reply` is a draft for an unanswered
+  review in the reviewer's language (≤ 350 characters), else null. The app shows the review as the phone holds it,
+  with the draft to edit and publish; nothing is published without the person sending it, and a name that is not a
+  listed review is dropped.
 - `followUps`: up to 3 short questions the person might ask next, in their language.
 - `links` (≤ 5): pages a web search answer relied on. The app keeps only URLs a `web_search` output returned, without
   `utm_*` parameters.

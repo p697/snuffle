@@ -104,7 +104,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in); the transcript
   follows the answer until the person scrolls up. Under the text it draws up to two of the results the answer points
   at (`AskChartView`: days as bars, a split ranked against the window before), straight from what the phone read, so
-  no number in a chart passes through the model (`AskVisual`, `server/PROTOCOL.md` "Answer"). An answer that lands
+  no number in a chart passes through the model (`AskVisual`, `server/PROTOCOL.md` "Answer"). An answer about what
+  reviewers say shows up to three of them as the store's cards, each unanswered one with a reply 问问 drafted in the
+  reviewer's language that opens the reply editor filled in; nothing is published until the person sends it. An answer that lands
   while another tab is in front says 回答好了 above the tab bar. Holding a card on 总览 offers 问问这个数: the number
   rides along with the next question. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
   only, demo mode apart): every question carries the notes (`<memory>`), 问问 saves and drops them with its memory

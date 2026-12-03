@@ -374,6 +374,7 @@ struct AskToolsTests {
         let object = try Self.object(text)
         let shown = try #require(object["reviews"] as? [[String: Any]])
         #expect(shown.count == 1 && shown[0]["text"] as? String == "Crashes on launch" && shown[0]["answered"] as? Bool == false)
+        #expect(shown[0]["n"] as? Int == 1 && outcome.reviews == [reviews[0].id], "numbered, so an answer can show it")
         let held = try #require(object["held"] as? [String: Any])
         #expect(held["inDays"] as? Int == 2 && held["matching"] as? Int == 1 && held["byStars"] as? [Int] == [1, 0, 0, 0, 1])
         let ratings = try #require(object["ratings"] as? [[String: Any]])

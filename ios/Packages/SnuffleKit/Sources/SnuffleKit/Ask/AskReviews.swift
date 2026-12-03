@@ -41,9 +41,9 @@ enum AskReviews {
             "unanswered": .int(matching.filter(\.needsReply).count),
             "oldest": held.map(\.createdAt).min().map { .string(AskDay($0, in: zone).description) }
         ])))
-        fields.append(AskJSON.Field(key: "reviews", value: .array(shown.map { review($0, zone: zone) })))
+        fields.append(AskJSON.Field(key: "reviews", value: .array(shown.enumerated().map { review($1, n: $0 + 1, zone: zone) })))
         let source: Platform? = wanted.count == 1 ? wanted[0] : nil
-        return AskOutcome(json: .object(fields), detail: String(localized: "\(matching.count) 条评论", bundle: .module), source: source)
+        return AskOutcome(json: .object(fields), detail: String(localized: "\(matching.count) 条评论", bundle: .module), source: source, reviews: shown.map(\.id))
     }
 
     static func rating(_ platform: Platform, listing: StoreListing?, zone: TimeZone) -> AskJSON {
@@ -69,9 +69,11 @@ enum AskReviews {
         ])
     }
 
-    static func review(_ review: Review, zone: TimeZone) -> AskJSON {
+    /// A review as the model reads it; `n` is how an answer points at it ("r3.2").
+    static func review(_ review: Review, n: Int, zone: TimeZone) -> AskJSON {
         let text = review.body.count > textLimit ? String(review.body.prefix(textLimit)) + "…" : review.body
         return .obj([
+            "n": .int(n),
             "store": .string(AskRun.sourceName(review.platform)),
             "stars": .int(review.rating),
             "date": .string(AskDay(review.createdAt, in: zone).description),

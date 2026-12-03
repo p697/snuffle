@@ -440,12 +440,16 @@ struct AskTimeline: View {
 }
 
 /// An answer: its text with cited numbers linked to their cards, the notes it kept and tasks it made, the results it
-/// drew, the cards, the pages a web search relied on, and what can be done with it.
+/// drew, the reviews it shows with the replies it drafted, the cards, the pages a web search relied on, and what can
+/// be done with it.
 private struct AskAnswerView: View {
     var turn: AskTurn
     var answer: AskAnswer
     var showCard: (Int) -> Void
     @Environment(AskStore.self) private var ask
+    @Environment(AppModel.self) private var model
+    @Environment(RootSheets.self) private var sheets
+    @State private var replying: ShownReview?
     @State private var reporting = false
     @State private var copied = false
 
@@ -465,6 +469,15 @@ private struct AskAnswerView: View {
             ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
             ForEach(charts) { step in
                 if let visual = step.visual { AskChartView(visual: visual, title: step.title, source: step.source) }
+            }
+            ForEach(reviews) { shown in
+                ReviewCard(review: shown.review, project: shown.project, showsProject: model.projects.count > 1, draft: shown.draft) {
+                    if shown.review.canReply {
+                        replying = shown
+                    } else if let project = shown.project, !model.settings.demoMode {
+                        sheets.openSignIn(to: .appStore, of: project)
+                    }
+                }
             }
             if !answer.cards.isEmpty {
                 // Two to a row, the pair the same height.
@@ -496,11 +509,32 @@ private struct AskAnswerView: View {
             actions
         }
         .sheet(isPresented: $reporting) { AskReportSheet(turnId: turn.id) }
+        .sheet(item: $replying) { ReplyView(review: $0.review, draft: $0.draft) }
     }
 
     /// The results the answer points at that can be drawn, in its order.
     private var charts: [AskStep] {
         answer.charts.compactMap { id in turn.steps.first { $0.id == id && $0.visual != nil } }
+    }
+
+    private struct ShownReview: Identifiable {
+        var review: Review
+        var project: Project?
+        var draft: String?
+        var id: String { review.id }
+    }
+
+    /// The reviews the answer shows, as the phone holds them now (answered since, or gone with a refresh, they follow).
+    private var reviews: [ShownReview] {
+        guard !answer.reviews.isEmpty else { return [] }
+        return answer.reviews.compactMap { pick in
+            for (projectId, held) in model.cache.reviews {
+                if let review = held.first(where: { $0.id == pick.review }) {
+                    return ShownReview(review: review, project: model.projects.first { $0.id == projectId }, draft: pick.reply)
+                }
+            }
+            return nil
+        }
     }
 
     /// Copy; 👍👎 on an official answer; and reporting it. A brief written by rules has only the copy.

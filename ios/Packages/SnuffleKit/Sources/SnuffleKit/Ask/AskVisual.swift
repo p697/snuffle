@@ -43,10 +43,10 @@ public struct AskVisual: Codable, Hashable, Sendable {
     static let maxBars = 8
     static let maxDays = 92
 
-    /// A result's JSON with `"chart": name` first, so the model can point at it.
-    static func named(_ output: String, _ name: String) -> String {
+    /// A result's JSON with `"chart": name` (or another `key`) first, so the model can point at it.
+    static func named(_ output: String, _ name: String, key: String = "chart") -> String {
         guard output.hasPrefix("{"), output.count > 2 else { return output }
-        return #"{"chart":"\#(name)","# + output.dropFirst()
+        return #"{"\#(key)":"\#(name)","# + output.dropFirst()
     }
 
     /// A number as the chart's labels show it.

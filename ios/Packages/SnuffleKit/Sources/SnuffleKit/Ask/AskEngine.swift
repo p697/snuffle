@@ -35,6 +35,8 @@ public struct AskThread: Codable, Sendable {
         public var output: String
         /// What the app can draw of the result, so the answer may point at it.
         public var visual: AskVisual?
+        /// The reviews the result lists (`Review.id`), so the answer may show them.
+        public var reviews: [String]?
     }
 
     public var api: AskAPI
@@ -84,13 +86,27 @@ public struct AskThread: Codable, Sendable {
     public var charts: [String: String] {
         var names: [String: String] = [:]
         for (index, step) in steps.enumerated() where step.visual != nil {
-            names[Self.chartName(index)] = step.callId
+            names[Self.resultName(index)] = step.callId
             names[step.callId] = step.callId
         }
         return names
     }
 
-    static func chartName(_ index: Int) -> String { "r\(index + 1)" }
+    /// The reviews results list, by the names an answer may show them with: "r3.2" (the result's name and the
+    /// review's `n`) and the same with the call id.
+    public var reviews: [String: String] {
+        var names: [String: String] = [:]
+        for (index, step) in steps.enumerated() {
+            for (n, id) in (step.reviews ?? []).enumerated() {
+                names["\(Self.resultName(index)).\(n + 1)"] = id
+                names["\(step.callId).\(n + 1)"] = id
+            }
+        }
+        return names
+    }
+
+    /// How an answer names the result of the run's step at `index`: "r1" for the first.
+    static func resultName(_ index: Int) -> String { "r\(index + 1)" }
 
     var characters: Int { items.reduce(0) { $0 + $1.wireData.count } }
 }
@@ -157,16 +173,19 @@ public struct AskEngine {
             thread.items += reply.items
             guard !reply.calls.isEmpty, !final else {
                 guard let answer = AskAnswer.read(reply.message, pages: thread.pages) else { throw AskModelError("no answer") }
-                return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts)
+                return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts, reviews: thread.reviews)
             }
             progress(.tools(reply.calls))
             let results = await tools(reply.calls, progress: progress)
             try Task.checkCancellation()
             var outputs: [(String, String)] = []
             for (call, result) in zip(reply.calls, results) {
-                // A result the app can draw carries the name an answer points at it by.
-                let output = result.visual == nil ? result.output : AskVisual.named(result.output, AskThread.chartName(thread.steps.count))
-                thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: output, visual: result.visual))
+                // A result the app can draw, or whose reviews it can show, carries the name an answer points at it by.
+                let name = AskThread.resultName(thread.steps.count)
+                let output = result.visual != nil ? AskVisual.named(result.output, name, key: "chart")
+                    : result.reviews?.isEmpty == false ? AskVisual.named(result.output, name, key: "ref")
+                    : result.output
+                thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: output, visual: result.visual, reviews: result.reviews))
                 outputs.append((call.id, output))
                 if call.name == AskPrompt.webSearch, let pages = Self.pages(in: result.output) {
                     for page in pages { thread.pages[page.url] = page.title }

@@ -6,24 +6,28 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     public var cards: [AskCard]
     /// Function calls to draw under the answer (`AskVisual`), by id.
     public var charts: [String]
+    /// Reviews to show under the answer, each with a reply 问问 drafted for it.
+    public var reviews: [AskReviewPick]
     public var followUps: [String]
     public var links: [AskLink]
 
-    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], followUps: [String] = [], links: [AskLink] = []) {
+    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], reviews: [AskReviewPick] = [], followUps: [String] = [], links: [AskLink] = []) {
         self.answer = answer
         self.cards = cards
         self.charts = charts
+        self.reviews = reviews
         self.followUps = followUps
         self.links = links
     }
 
-    enum CodingKeys: String, CodingKey { case answer, cards, charts, followUps, links }
+    enum CodingKeys: String, CodingKey { case answer, cards, charts, reviews, followUps, links }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         answer = try container.decodeIfPresent(String.self, forKey: .answer) ?? ""
         cards = (try? container.decodeIfPresent([AskCard].self, forKey: .cards)) ?? []
         charts = (try? container.decodeIfPresent([String].self, forKey: .charts)) ?? []
+        reviews = (try? container.decodeIfPresent([AskReviewPick].self, forKey: .reviews)) ?? []
         followUps = (try? container.decodeIfPresent([String].self, forKey: .followUps)) ?? []
         links = (try? container.decodeIfPresent([AskLink].self, forKey: .links)) ?? []
     }
@@ -73,6 +77,12 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         for id in (raw["charts"]?.items ?? []).compactMap({ $0.string?.trimmingCharacters(in: .whitespaces) }) where !id.isEmpty && !charts.contains(id) {
             charts.append(id)
         }
+        var reviews: [AskReviewPick] = []
+        for item in raw["reviews"]?.items ?? [] {
+            guard let ref = item["review"]?.string?.trimmingCharacters(in: .whitespaces), !ref.isEmpty, !reviews.contains(where: { $0.review == ref }) else { continue }
+            let reply = item["reply"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+            reviews.append(AskReviewPick(review: ref, reply: reply.flatMap { $0.isEmpty ? nil : String($0.prefix(AskReviewPick.maxReply)) }))
+        }
         let followUps = (raw["followUps"]?.items ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         var links: [AskLink] = []
         for item in raw["links"]?.items ?? [] {
@@ -80,7 +90,10 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             let title = item["title"]?.string ?? (found.isEmpty ? URL(string: url)?.host() ?? url : found)
             links.append(AskLink(title: title, url: url))
         }
-        return AskAnswer(answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(2)), followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)))
+        return AskAnswer(
+            answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(2)), reviews: Array(reviews.prefix(AskReviewPick.limit)),
+            followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5))
+        )
     }
 
     /// The answer object a Chat Completions model wrote after some text of its own.
@@ -116,8 +129,9 @@ public struct AskAnswer: Codable, Hashable, Sendable {
 
     /// The answer with only the cards whose numbers are where they came from: `outputs` by tool call id, and the context
     /// sent with the question. Markers of dropped cards go, the rest are renumbered. Charts are kept for the calls the
-    /// app can draw, `charts` by the names the answer may use, and turned into call ids.
-    public func verified(outputs: [String: String], context: String, charts names: [String: String] = [:]) -> AskAnswer {
+    /// app can draw, `charts` by the names the answer may use, and turned into call ids; reviews for those a result
+    /// listed, `reviews` by their names, and turned into review ids.
+    public func verified(outputs: [String: String], context: String, charts names: [String: String] = [:], reviews listed: [String: String] = [:]) -> AskAnswer {
         var kept: [AskCard] = []
         var renumber: [Int: Int] = [:]
         for (index, var card) in cards.enumerated() {
@@ -143,9 +157,29 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         var result = self
         result.cards = kept
         result.charts = charts.compactMap { names[$0] }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        result.reviews = reviews.reduce(into: []) { kept, pick in
+            guard let id = listed[pick.review], !kept.contains(where: { $0.review == id }) else { return }
+            kept.append(AskReviewPick(review: id, reply: pick.reply))
+        }
         result.answer = AskText.renumber(answer, renumber)
         return result
     }
+}
+
+/// A review an answer shows (`Review.id` once checked; "r3.2" as the model names it), with the reply 问问 drafted
+/// for the person to change and publish themselves.
+public struct AskReviewPick: Codable, Hashable, Sendable {
+    public var review: String
+    public var reply: String?
+
+    public init(review: String, reply: String? = nil) {
+        self.review = review
+        self.reply = reply
+    }
+
+    /// At most this many under an answer, and a draft no longer than Google Play takes.
+    static let limit = 3
+    static let maxReply = 350
 }
 
 public struct AskCard: Codable, Hashable, Sendable {
