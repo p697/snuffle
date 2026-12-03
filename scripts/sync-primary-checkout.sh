@@ -15,9 +15,17 @@ guard() {
   fi
 }
 
+# An Xcode build of the primary checkout. Builds in other worktrees that live inside it (as under .claude/worktrees/)
+# are not its own.
+building() {
+  local nested
+  nested=$(git worktree list --porcelain | awk -v p="$primary/" 'sub(/^worktree /, "") && index($0, p) == 1 { print $0 "/" }')
+  pgrep -fl "xcodebuild.*$primary/" | grep -vF "${nested:-$primary/.no-nested-worktree/}" >/dev/null
+}
+
 guard
 waited=0
-while pgrep -f "xcodebuild.*$primary/" >/dev/null; do
+while building; do
   if [ "$waited" -ge "$wait_seconds" ]; then
     echo "An Xcode build in $primary is still running after ${waited}s; run this again later." >&2
     exit 3
