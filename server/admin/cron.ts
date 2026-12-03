@@ -37,7 +37,10 @@ export async function sendMail(env: AdminEnv, mail: Mail): Promise<boolean> {
     return false;
   }
   try {
-    await env.EMAIL.send({ from: { name: "Snuffle", email: "admin@snuffle.ai" }, to: env.ADMIN_EMAIL, ...mail });
+    // Preview's emails say so: they reach the same inbox as production's.
+    const preview = new URL(env.ADMIN_ORIGIN).hostname !== "admin.snuffle.ai";
+    const subject = preview ? `[preview] ${mail.subject}` : mail.subject;
+    await env.EMAIL.send({ from: { name: "Snuffle", email: "admin@snuffle.ai" }, to: env.ADMIN_EMAIL, subject, text: mail.text });
     return true;
   } catch (error) {
     console.error(JSON.stringify({ event: "mail", result: "failed", detail: String(error).slice(0, 200) }));
