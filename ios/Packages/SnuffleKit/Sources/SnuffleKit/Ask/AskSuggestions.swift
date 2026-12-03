@@ -44,23 +44,24 @@ public enum AskSuggestions {
         return Suggestion(projectId: nil, text: text, highlight: share, kind: value < previous ? .drop : .rise)
     }
 
-    /// The one "为什么？" a card shows among `metrics`, which it calls by `title`: beside the number that fell furthest
-    /// against a comparable window, or, with none falling far enough, the one that rose furthest. A fall comes first
-    /// whatever its size, as the red mark is where the eye goes and what people want explained.
-    public static func why(among metrics: [Metric], in snapshot: ProjectSnapshot?, title: (Metric) -> String) -> (metric: Metric, suggestion: Suggestion)? {
-        guard let snapshot else { return nil }
-        let moves = metrics.compactMap { metric -> (metric: Metric, value: Double, previous: Double)? in
-            guard compared.contains(metric.reference), let value = snapshot.values[metric], let previous = snapshot.previous[metric],
-                  isAnomaly(value, previous: previous) else { return nil }
-            return (metric, value, previous)
+    /// The "为什么？" a card shows among `metrics`, which it calls by `title`: beside the number that fell furthest
+    /// against a comparable window and the one that rose furthest, the fall first. Numbers moving the same way mostly
+    /// share a reason, so one question asks it; a fall and a rise are different questions.
+    public static func why(among metrics: [Metric], in snapshot: ProjectSnapshot?, title: (Metric) -> String) -> [(metric: Metric, suggestion: Suggestion)] {
+        guard let snapshot else { return [] }
+        // The furthest move each way, keyed by whether it is a fall; the first on the card wins a tie.
+        var furthest: [Bool: (metric: Metric, value: Double, previous: Double, share: Double)] = [:]
+        for metric in metrics where compared.contains(metric.reference) {
+            guard let value = snapshot.values[metric], let previous = snapshot.previous[metric], isAnomaly(value, previous: previous) else { continue }
+            let share = abs(value - previous) / previous
+            let falls = value < previous
+            if share > furthest[falls]?.share ?? 0 { furthest[falls] = (metric, value, previous, share) }
         }
-        func rank(_ move: (metric: Metric, value: Double, previous: Double)) -> (Int, Double) {
-            (move.value < move.previous ? 1 : 0, abs(move.value - move.previous) / move.previous)
+        return [true, false].compactMap { furthest[$0] }.map { move in
+            var suggestion = why(title(move.metric), value: move.value, previous: move.previous)
+            suggestion.projectId = snapshot.projectId
+            return (move.metric, suggestion)
         }
-        guard let top = moves.max(by: { rank($0) < rank($1) }) else { return nil }
-        var suggestion = why(title(top.metric), value: top.value, previous: top.previous)
-        suggestion.projectId = snapshot.projectId
-        return (top.metric, suggestion)
     }
 
     /// Up to `limit` suggestions for `projects` (one project when the scope is one), most telling first. `name` is what
