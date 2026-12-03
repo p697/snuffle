@@ -22,10 +22,12 @@ struct AskView: View {
 struct AskHomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
+    @Environment(TaskStore.self) private var tasks
     @Environment(\.tabBarClearance) private var clearance
     @Environment(\.pageShown) private var shown
     @State private var text = ""
     @State private var quota = false
+    @AppStorage("briefOfferHidden") private var briefOfferHidden = false
     @FocusState private var focused: Bool
 
     private var scope: UUID? { ask.scope.flatMap { id in model.projects.contains { $0.id == id } ? id : nil } }
@@ -40,6 +42,7 @@ struct AskHomeView: View {
                 }
                 if model.projects.count > 1 { scopes }
                 suggestions
+                briefOffer
                 recent
             }
             .padding(.horizontal, 16)
@@ -95,8 +98,42 @@ struct AskHomeView: View {
             }
             Spacer()
             AskQuotaButton(quota: $quota)
+            RoundIconButton(systemName: tasks.tasks.contains { !$0.paused } ? "alarm.fill" : "alarm", label: String(localized: "定时")) {
+                tasks.listShown = true
+            }
+            .accessibilityIdentifier("askTasks")
         }
         .padding(.horizontal, 4)
+    }
+
+    /// The brief, offered until the person has a task or waves it off.
+    @ViewBuilder
+    private var briefOffer: some View {
+        if tasks.tasks.isEmpty, !briefOfferHidden, tasks.canAdd {
+            Button {
+                tasks.add(TaskStore.briefTemplate(), via: .template)
+                tasks.listShown = true
+            } label: {
+                HStack(spacing: 12) {
+                    TaskBadge(kind: .brief)
+                    Text("每天 8 点给我发早报")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "plus").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.mute)
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 52)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button("不再显示", systemImage: "eye.slash") { briefOfferHidden = true }
+            }
+            .accessibilityIdentifier("askBriefOffer")
+        }
     }
 
     /// 全部项目, then each project the free plan opens.
@@ -227,13 +264,17 @@ private struct SuggestionRow: View {
 }
 
 private struct RecentRow: View {
+    @Environment(TaskStore.self) private var tasks
     var conversation: AskConversation
     var project: Project?
 
     var body: some View {
         HStack(spacing: 12) {
+            if let id = conversation.taskId {
+                TaskBadge(kind: tasks.task(id)?.kind ?? .brief)
+            }
             VStack(alignment: .leading, spacing: 3) {
-                Text(conversation.title)
+                Text(title)
                     .font(.system(size: 15, weight: conversation.unread ? .bold : .semibold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
@@ -258,6 +299,11 @@ private struct RecentRow: View {
         }
         .frame(minHeight: 56)
         .contentShape(Rectangle())
+    }
+
+    /// A task's conversation goes by the task's name; one whose task was deleted keeps its first run's title.
+    private var title: String {
+        conversation.taskId.flatMap { tasks.task($0) }.map(TaskText.name) ?? conversation.title
     }
 }
 

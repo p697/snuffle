@@ -90,6 +90,15 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   be are ranked (`RevenueCatClient.candidates`) and checked against their own events, at most 300 and under the rate
   limit, until one per order fits, and nothing about them is stored. On a project of 6,000 customers that finds the
   payer of every sale made in the app and of most renewals.
+  定时 (`Tasks/`, and `Tasks/` in SnuffleKit) keeps scheduled tasks on the phone (`TaskStore`, a file of its own in
+  demo mode): a morning brief, a question asked again, or a reminder. Each task's next times are one-off
+  notifications (`TaskNotifications`: 8 per task, 60 in all, redone when tasks change and when the app comes back).
+  Nothing wakes the app yet: a brief or a question runs when its notification is opened or the app is next opened
+  (`TaskStore.catchUp`, only the latest missed time; within half an hour of it counts as on time) and lands in the
+  task's own conversation in 问问, which keeps its last 30 runs. The brief (`Brief`) is written on the phone from 问问's
+  own tools, without a model: yesterday against the same weekday a week before, led by one finding (a drop of 20% or
+  more, a 30-day high, new 1–2 star reviews, a rise of 30% or more, Google Play past its bad-behavior thresholds).
+  问问 makes, changes and deletes tasks from what the person asks (`TaskTools`); a task's own question may not.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.

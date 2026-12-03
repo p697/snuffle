@@ -116,21 +116,30 @@ private struct AskTurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(turn.question)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Palette.paper)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 11)
-                .background(Palette.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.leading, 40)
-                .textSelection(.enabled)
+            if turn.fromTask == true {
+                // Asked by a task at its time, not typed: when, above what it found.
+                Label(turn.question, systemImage: "alarm")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(maxWidth: .infinity)
+            } else {
+                Text(turn.question)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Palette.paper)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .background(Palette.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.leading, 40)
+                    .textSelection(.enabled)
+            }
             switch turn.status {
             case .running:
                 AskRunningView(turn: turn)
             case .done:
                 if let answer = turn.answer {
                     AskAnswerView(answer: answer, showCard: showCard)
+                    ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
                     footer
                     if stepsOpen { AskSteps(steps: turn.steps) }
                     if isLast, !answer.followUps.isEmpty { followUps(answer.followUps) }
@@ -162,20 +171,22 @@ private struct AskTurnView: View {
             .buttonStyle(.plain)
             .disabled(turn.steps.isEmpty)
             Spacer(minLength: 8)
-            if turn.ownKey != true {
+            if turn.ownKey != true, turn.byRules != true {
                 rate(1, systemImage: "hand.thumbsup", label: String(localized: "有用"))
                 rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))
             }
-            Button { reporting = true } label: {
-                Image(systemName: turn.reported == true ? "flag.fill" : "flag")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.ink2)
-                    .frame(width: 44, height: 32)
+            if turn.byRules != true {
+                Button { reporting = true } label: {
+                    Image(systemName: turn.reported == true ? "flag.fill" : "flag")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.ink2)
+                        .frame(width: 44, height: 32)
+                }
+                .buttonStyle(.plain)
+                .disabled(turn.reported == true)
+                .accessibilityLabel(turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答"))
+                .accessibilityIdentifier("askReport")
             }
-            .buttonStyle(.plain)
-            .disabled(turn.reported == true)
-            .accessibilityLabel(turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答"))
-            .accessibilityIdentifier("askReport")
         }
         .sheet(isPresented: $reporting) { AskReportSheet(turnId: turn.id) }
     }

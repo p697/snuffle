@@ -11,6 +11,7 @@ enum Tab: String, Hashable {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
+    @Environment(TaskStore.self) private var tasks
     @Environment(ReviewTranslator.self) private var translator
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = Self.launchTab
@@ -62,13 +63,20 @@ struct RootView: View {
         .sheet(item: $sheets.paywall) { reason in PaywallView(reason: reason) }
         .sheet(item: $sheets.sources) { request in SourcesSheet(projectId: request.id) }
         .sheet(item: $sheets.signIn) { request in ReconnectSheet(project: request.project, platform: request.platform) }
+        .sheet(isPresented: Binding(get: { tasks.listShown }, set: { shown in
+            tasks.listShown = shown
+            if !shown { tasks.editing = nil }
+        })) { TasksView() }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task { await model.refreshOnOpenIfNeeded() }
             ask.resumeInterrupted()
+            tasks.catchUp()
             // Back on screen, maybe on another network: reviews Google missed try again.
             translator.resume()
         }
+        // Demo mode keeps its own tasks.
+        .onChange(of: model.settings.demoMode) { tasks.followMode() }
         // Asked from another tab: 问问 comes to the front on the conversation.
         .onChange(of: ask.showToken) { tab = .ask }
         .onChange(of: tab == .ask && scenePhase == .active, initial: true) { _, visible in ask.isVisible = visible }

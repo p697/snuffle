@@ -132,12 +132,12 @@ final class AskClient {
     /// reports the account (`onAccount`) or the failure, which ends the stream with that `AskFailure`. Every call of
     /// one run (a question) sends its `runId`; follow-ups share their `conversationId`.
     func model(
-        runId: String, conversationId: String, entitlement: String?, api: AskAPI, request: JSONValue,
+        runId: String, feature: String, conversationId: String, entitlement: String?, api: AskAPI, request: JSONValue,
         onAccount: @escaping (AskAccount) -> Void
     ) -> AsyncThrowingStream<AskEvent, Error> {
         struct Body: Encodable {
             var runId: String
-            var feature = "ask"
+            var feature: String
             var conversationId: String
             var appTransaction: String?
             var entitlement: String?
@@ -147,7 +147,7 @@ final class AskClient {
         }
         return Self.events {
             try await self.open("api/v1/ask/model", Body(
-                runId: runId, conversationId: conversationId, appTransaction: await self.account(), entitlement: entitlement,
+                runId: runId, feature: feature, conversationId: conversationId, appTransaction: await self.account(), entitlement: entitlement,
                 dayStart: Self.dayStart, protocol: api.rawValue, request: request
             ))
         } keep: { event in

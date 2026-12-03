@@ -1,11 +1,14 @@
 import SnuffleKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct SnuffleApp: App {
     @State private var model: AppModel
     @State private var ask: AskStore
     @State private var translator = ReviewTranslator()
+    @State private var tasks: TaskStore
+    @State private var notifications = TaskNotificationDelegate()
 
     init() {
         Analytics.start()
@@ -16,7 +19,15 @@ struct SnuffleApp: App {
             pro: ProStore()
         )
         _model = State(initialValue: model)
-        _ask = State(initialValue: AskStore(model: model))
+        let ask = AskStore(model: model)
+        let tasks = TaskStore(model: model, ask: ask)
+        ask.tasks = tasks
+        _ask = State(initialValue: ask)
+        _tasks = State(initialValue: tasks)
+        let notifications = TaskNotificationDelegate()
+        notifications.tasks = tasks
+        UNUserNotificationCenter.current().delegate = notifications
+        _notifications = State(initialValue: notifications)
     }
 
     var body: some Scene {
@@ -24,6 +35,7 @@ struct SnuffleApp: App {
             RootView()
                 .environment(model)
                 .environment(ask)
+                .environment(tasks)
                 .environment(translator)
                 .environment(\.accent, model.settings.accent.color)
                 .preferredColorScheme(model.settings.theme.colorScheme)
