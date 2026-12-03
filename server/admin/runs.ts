@@ -32,7 +32,7 @@ export interface Run {
   reasoning_tokens: number;
   cost_usd: number;
   points: number;
-  weekly: number;
+  allowance: number;
   bonus: number;
   first_byte_ms: number | null;
   latency_ms: number | null;
@@ -71,7 +71,7 @@ export function runRow(row: Run, withAccount = true): Html[] {
   ];
 }
 
-export const RUN_HEAD = ["时间", "账户", "套餐", "功能", "分组", "状态", "调用", "工具", "联网", "点数", "成本", "耗时", "评价", "错误"];
+export const RUN_HEAD = ["时间", "账户", "套餐", "功能", "分组", "状态", "调用", "工具", "联网", "积分", "成本", "耗时", "评价", "错误"];
 
 interface Quality {
   route: string;
@@ -130,7 +130,7 @@ async function quality(db: D1Database, now: Date): Promise<Html> {
     ];
   });
   return html`<h2>近 7 天各路由</h2>
-    ${table(["路由", "分组", "次数", "答完 / 失败 / 中止", "耗时 p50 / p90", "每次点数", "每次成本", "👍 占评价", "有追问"], rows, "近 7 天没有运行")}`;
+    ${table(["路由", "分组", "次数", "答完 / 失败 / 中止", "耗时 p50 / p90", "每次积分", "每次成本", "👍 占评价", "有追问"], rows, "近 7 天没有运行")}`;
 }
 
 export async function runsPage(db: D1Database, url: URL, now: Date) {
@@ -197,7 +197,7 @@ export async function runPage(db: D1Database, id: string) {
     ["工具", row.tools ?? "–"],
     ["Token 输入/缓存读/缓存写/输出（推理）",
       `${count(row.input_tokens)} / ${count(row.cached_tokens)} / ${count(row.written_tokens)} / ${count(row.output_tokens)}（${count(row.reasoning_tokens)}）`],
-    ["点数", html`${row.points.toFixed(2)}（这一周 ${row.weekly.toFixed(2)} · 加油包 ${row.bonus.toFixed(2)}）`],
+    ["积分", html`${row.points.toFixed(2)}（这一期 ${row.allowance.toFixed(2)} · 加油包 ${row.bonus.toFixed(2)}）`],
     ["成本", money(row.cost_usd)],
     ["错误", row.error ?? "–"],
   ];
@@ -211,7 +211,7 @@ export async function runPage(db: D1Database, id: string) {
     html`${call.points.toFixed(2)}`, html`${money(call.cost_usd)}`, html`<span class="bad">${call.error ?? ""}</span>`,
   ]);
   const moveRows = (moves.results as any[]).map((move) => [
-    html`${time(move.at)}`, html`${KIND[move.kind] ?? move.kind}`, html`${(-move.weekly).toFixed(2)}`, html`${(-move.bonus).toFixed(2)}`,
+    html`${time(move.at)}`, html`${KIND[move.kind] ?? move.kind}`, html`${(-move.allowance).toFixed(2)}`, html`${(-move.bonus).toFixed(2)}`,
   ]);
   const reports = (feedback.results as { id: number; created_at: string }[])
     .map((report) => html`<a href="/feedback/${report.id}">反馈 #${report.id}（${time(report.created_at)}）</a> `);
@@ -219,12 +219,12 @@ export async function runPage(db: D1Database, id: string) {
     ${table(["", ""], facts.map(([label, value]) => [html`${label}`, html`${value}`]))}
     ${reports.length ? html`<p>${reports}</p>` : ""}
     <h2>调用和联网</h2>
-    ${table(["#", "开始", "用时", "首字节", "模型或服务", "结果", "工具", "输入/缓存读/缓存写/输出", "点数", "成本", "错误"], callRows, "明细已过 30 天")}
-    ${moveRows.length ? html`<h2>点数调整</h2>${table(["时间", "种类", "这一周", "加油包"], moveRows)}` : ""}
+    ${table(["#", "开始", "用时", "首字节", "模型或服务", "结果", "工具", "输入/缓存读/缓存写/输出", "积分", "成本", "错误"], callRows, "明细已过 30 天")}
+    ${moveRows.length ? html`<h2>积分调整</h2>${table(["时间", "种类", "这一期", "加油包"], moveRows)}` : ""}
     ${conversation.length > 1 ? html`<h2>同一段对话</h2>${table(RUN_HEAD.filter((h) => h !== "账户"), conversation.map((run) => runRow(run, false)))}` : ""}`, "/runs");
 }
 
 /** Kinds of `adjust` rows; amounts are shown as points given (positive) or taken (negative). */
 export const KIND: Record<string, string> = {
-  run_fee: "运行费", refund: "失败退回", pack: "加油包", pack_revoked: "加油包退款", grant: "赠送", reset: "重置这一周",
+  run_fee: "运行费", refund: "失败退回", pack: "加油包", pack_revoked: "加油包退款", grant: "赠送", reset: "重置这一期",
 };

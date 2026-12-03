@@ -128,15 +128,15 @@ export async function overview(db: D1Database, now: Date) {
     .map((row) => [html`${row.test ? "测试包（免费）" : "ai.snuffle.ask.pack"}`, html`${count(row.n)}`, html`${count(row.recent)}`, html`${count(row.points)}`]);
 
   return page("概览", html`${cards}
-    <h2>这一周</h2>
-    ${table(["套餐", "用过的账户", "平均用掉", "用完的"], weekRows, "这一周还没人用")}
+    <h2>这一期</h2>
+    ${table(["套餐", "用过的账户", "平均用掉", "用完的"], weekRows, "这一期还没人用")}
     <h2>近 7 天按功能</h2>
-    ${table(["套餐", "功能", "运行", "人数", "答完", "每次点数", "每次成本"], featureRows, "近 7 天没有运行")}
+    ${table(["套餐", "功能", "运行", "人数", "答完", "每次积分", "每次成本"], featureRows, "近 7 天没有运行")}
     <h2>最近 ${DAYS} 天（UTC）</h2>
-    ${table(["日期", "运行", "答完", "失败", "中止", "人数", "点数", "花费 免费池/付费池", "联网 官方/自带", "换 Brave/失败", "反馈"], rows)}
+    ${table(["日期", "运行", "答完", "失败", "中止", "人数", "积分", "花费 免费池/付费池", "联网 官方/自带", "换 Brave/失败", "反馈"], rows)}
     <h2>Pro 购买</h2>
     ${table(["产品", "见过", "有效"], bought, "还没有人买")}
     <h2>加油包</h2>
-    ${table(["种类", "兑换", "近 7 天", "点数"], packRows, "还没有兑换")}
+    ${table(["种类", "兑换", "近 7 天", "积分"], packRows, "还没有兑换")}
     <p class="muted">花费含官方模型调用和所有网页搜索；自带模型的提问不经过服务器，只有它们的联网记在这里。</p>`, "/");
 }

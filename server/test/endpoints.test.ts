@@ -70,7 +70,7 @@ const signed = { appTransaction: null, entitlement: null };
 beforeEach(resetDb);
 
 describe("account", () => {
-  it("notes the Pro purchase, redeems packs and reports the week as shares", async () => {
+  it("notes the Pro purchase, redeems packs and reports the cycle in credits", async () => {
     const h = harness(undefined, { now: () => new Date("2026-11-20T12:00:00Z") });
     const response = await post(h, "/api/v1/ask/account", {
       appTransaction: await appTransaction("705000000000003"),
@@ -81,11 +81,13 @@ describe("account", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       plan: "lifetime",
-      week: { left: 1, today: 0, resetsAt: "2026-11-27T12:00:00Z" },
-      bonus: { weeks: 0.533 },
-      pack: { weeks: 0.533 },
+      credits: { left: 2000, allowance: 2000, today: 0, bonus: 1000, pack: 1000 },
+      resetsAt: "2026-12-20T12:00:00Z",
+      cycleDays: 30,
       state: "ok",
       proMultiple: 10,
+      freeAllowance: 200,
+      proAllowance: 2000,
       features: {
         ask: { protocol: "responses", arm: "default", searches: 2 },
         brief: { protocol: expect.toBeOneOf(["responses", null]), arm: expect.toBeOneOf(["rules", "luna"]), searches: 0 },
@@ -111,11 +113,11 @@ describe("account", () => {
     expect(Object.keys(account.features).sort()).toEqual(["ask", "brief"]);
   });
 
-  it("follows the admin's override of the week", async () => {
+  it("follows the admin's override of the allowance", async () => {
     const h = harness();
     await post(h, "/api/v1/ask/account", signed);
-    await env.DB.prepare("UPDATE accounts SET weekly_override = 0").run();
-    expect(await (await post(h, "/api/v1/ask/account", signed)).json()).toMatchObject({ week: { left: 0 }, state: "out" });
+    await env.DB.prepare("UPDATE accounts SET allowance_override = 0").run();
+    expect(await (await post(h, "/api/v1/ask/account", signed)).json()).toMatchObject({ credits: { left: 0, allowance: 0 }, state: "out" });
     expect(await env.DB.prepare("SELECT limit_points FROM periods").first()).toEqual({ limit_points: 0 });
   });
 
@@ -123,7 +125,7 @@ describe("account", () => {
     const h = harness();
     await setValve("test_packs_per_month", 1);
     const first = await post(h, "/api/v1/ask/test-pack", signed);
-    expect(await first.json()).toMatchObject({ bonus: { weeks: 5.333 }, testPacks: { left: 0 } });
+    expect(await first.json()).toMatchObject({ credits: { bonus: 1000 }, testPacks: { left: 0 } });
     expect((await post(h, "/api/v1/ask/test-pack", signed)).status).toBe(429);
     await setValve("test_packs_per_month", 0);
     expect((await post(h, "/api/v1/ask/test-pack", signed)).status).toBe(404);
@@ -133,7 +135,7 @@ describe("account", () => {
     const h = providers();
     const runId = await running(h);
     const response = await post(h, "/api/v1/ask/stop", { runId, ...signed });
-    expect(await response.json()).toMatchObject({ week: { left: 0.83 } });
+    expect(await response.json()).toMatchObject({ credits: { left: 196 } });
     expect(await env.DB.prepare("SELECT status FROM runs").first()).toEqual({ status: "stopped" });
   });
 
@@ -161,13 +163,13 @@ describe("web search", () => {
     const sent = h.sent.find((request) => request.url.includes("parallel.ai"))!;
     expect(sent.headers["x-api-key"]).toBe("test-parallel");
     expect(sent.body).toMatchObject({ mode: "fast", objective: "saas benchmarks", search_queries: ["saas benchmarks"] });
-    expect(await searches()).toMatchObject([{ run_id: runId, model: "parallel", fallback: 0, outcome: "ok", results: 2, cost_usd: 0.001, points: 15 }]);
+    expect(await searches()).toMatchObject([{ run_id: runId, model: "parallel", fallback: 0, outcome: "ok", results: 2, cost_usd: 0.001, points: 1 }]);
     const run = await env.DB.prepare("SELECT web_searches, points FROM runs WHERE id = ?").bind(runId).first<any>();
-    expect(run).toEqual({ web_searches: 1, points: 25.5 + 15 });
+    expect(run).toEqual({ web_searches: 1, points: expect.closeTo(3.83 + 1, 8) });
     expect(JSON.stringify(h.logs)).not.toContain("saas");
   });
 
-  it("falls back to Brave once, and is unavailable when both fail, taking no points", async () => {
+  it("falls back to Brave once, at Brave's price, and is unavailable when both fail, taking no credits", async () => {
     const h = providers({ parallel: 500 });
     const runId = await running(h);
     const response = await post(h, "/api/v1/ask/search", { runId, ...signed, query: "benchmarks", byok: false });
@@ -178,18 +180,19 @@ describe("web search", () => {
     const failed = await post(down, "/api/v1/ask/search", { runId: other, ...signed, query: "benchmarks", byok: false });
     expect(failed.status).toBe(503);
     expect((await searches()).map((row) => [row.model, row.fallback, row.outcome, row.error, row.points])).toEqual([
-      ["brave", 1, "ok", "parallel_500", 15],
+      ["brave", 1, "ok", "parallel_500", 5],
       ["brave", 0, "failed", "parallel_500,brave_502", 0],
     ]);
   });
 
-  it("uses Brave alone when it is the search provider", async () => {
+  it("uses Brave alone when it is the search provider, at the search multiplier", async () => {
     await setValve("search_provider", "brave");
+    await setValve("search_multiplier", 2);
     const h = providers();
     const runId = await running(h);
     await post(h, "/api/v1/ask/search", { runId, ...signed, query: "benchmarks", byok: false });
     expect(h.sent.some((request) => request.url.includes("parallel.ai"))).toBe(false);
-    expect((await searches())[0]).toMatchObject({ model: "brave", cost_usd: 0.005 });
+    expect((await searches())[0]).toMatchObject({ model: "brave", cost_usd: 0.005, points: 10 });
   });
 
   it("allows the route's searches per run", async () => {
@@ -211,7 +214,7 @@ describe("web search", () => {
     expect(await free.json()).toMatchObject({ code: "plan" });
     const pro = await post(h, "/api/v1/ask/search", { appTransaction: null, entitlement: await proLifetime(), query: "benchmarks", byok: true });
     expect(pro.status).toBe(200);
-    expect((await searches()).at(-1)).toMatchObject({ run_id: null, points: 15, pool: "paid" });
+    expect((await searches()).at(-1)).toMatchObject({ run_id: null, points: 1, pool: "paid" });
   });
 
   it("keeps public http(s) pages only", () => {
@@ -264,5 +267,5 @@ it("an answered run reports the account in snuffle.done", async () => {
   });
   const events = await readEvents(response);
   await h.settle();
-  expect(events.at(-1)![1].account.week.left).toBe(0.83);
+  expect(events.at(-1)![1].account.credits.left).toBe(196);
 });

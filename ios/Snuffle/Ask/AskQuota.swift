@@ -1,29 +1,17 @@
 import SnuffleKit
 import SwiftUI
 
-/// 问问's week in words: shares of a week, never points (`server/PROTOCOL.md`, "Quota").
+/// 问问's credits in words (`server/PROTOCOL.md`, "Quota").
 enum AskQuota {
-    /// Under this a share or a bonus is nothing worth showing.
-    static let sliver = 0.005
-
-    /// "76%" to the whole percent, or "不到 1%" for a sliver above nothing.
-    static func share(_ value: Double) -> String {
-        if value > 0, value < sliver { return String(localized: "不到 \(Format.percent(0.01))", comment: "Less than 1% of the week.") }
-        return Format.percent(max(0, (value * 100).rounded()) / 100)
-    }
-
-    /// What packs hold or add, in weeks of the plan: "+53%" of a week, or "约 5 周".
-    static func weeks(_ weeks: Double) -> String {
-        if weeks < 1 { return "+" + share(weeks) }
-        return String(localized: "约 \(Int(weeks.rounded())) 周", comment: "About this many weeks of Ask's quota, from packs.")
-    }
-
-    /// "周一 09:00 恢复": when the week comes back.
+    /// "12月28日 09:00 恢复": when the allowance comes back.
     static func reset(_ date: Date) -> String {
-        String(localized: "\(Format.weekday(date)) 恢复", comment: "When Ask's weekly quota comes back: a weekday and a time.")
+        String(localized: "\(Format.weekday(date)) 恢复", comment: "When Ask's credits come back: a day or weekday and a time.")
     }
 
-    /// "10" in "×10": a paid week against a free one.
+    /// "+1,000": credits a pack holds or adds.
+    static func plus(_ credits: Int) -> String { "+" + Format.number(credits) }
+
+    /// "10" in "×10": Pro's allowance against the free one.
     static func multiple(_ value: Double) -> String { Format.decimal(value) }
 
     static func plan(_ plan: AskAccount.Plan) -> String {
@@ -37,16 +25,19 @@ enum AskQuota {
 }
 
 extension AskAccount {
-    /// Packs go on once the week is used up.
-    var onBonus: Bool { week.left <= 0 && bonus.weeks >= AskQuota.sliver }
-    /// The gauge: the week left, or the bonus once the week is used up.
-    var gauge: Double { onBonus ? min(1, bonus.weeks) : week.left }
-    /// The gauge's figure: "76%", or the bonus ("+53%") once the week is used up.
-    var gaugeText: String { onBonus ? AskQuota.weeks(bonus.weeks) : AskQuota.share(week.left) }
+    /// Packs go on once the cycle's credits are used up.
+    var onBonus: Bool { credits.left <= 0 && credits.bonus > 0 }
+    /// The gauge: the share of the allowance left, or the packs against an allowance once it is used up.
+    var gauge: Double {
+        let allowance = Double(max(1, credits.allowance))
+        return min(1, Double(onBonus ? credits.bonus : credits.left) / allowance)
+    }
+    /// The gauge's figure: "1,240" left, or the packs ("+1,000") once the allowance is used up.
+    var gaugeText: String { onBonus ? AskQuota.plus(credits.bonus) : Format.number(credits.left) }
 }
 
-/// What questions count against, at the top of 问问: the week (opening it), or the person's own model, which counts
-/// nothing.
+/// What questions count against, at the top of 问问: the credits (opening them), or the person's own model, which
+/// counts nothing.
 struct AskQuotaButton: View {
     @Environment(AskStore.self) private var ask
     @Binding var quota: Bool
@@ -84,7 +75,7 @@ struct AskQuotaBadge: View {
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .fixedSize()
-                .contentTransition(.numericText(value: account.gauge))
+                .contentTransition(.numericText(value: Double(account.onBonus ? account.credits.bonus : account.credits.left)))
         }
         .animation(.snappy, value: account.gauge)
         .padding(.horizontal, 12)
@@ -94,7 +85,7 @@ struct AskQuotaBadge: View {
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("本周额度还剩 \(account.gaugeText)", comment: "The share of Ask's week left."))
+        .accessibilityLabel(Text("积分还剩 \(account.gaugeText)", comment: "Ask's credits left: a number."))
     }
 }
 
@@ -122,7 +113,7 @@ struct AskLevelBar: View {
     }
 }
 
-/// Over the input: the week running low (once a week, closable) or out, and what brings it back. Nothing while there is
+/// Over the input: credits running low (once a cycle, closable) or out, and what brings them back. Nothing while there is
 /// enough, or while the person asks with their own model.
 struct AskQuotaNotice: View {
     @Environment(AskStore.self) private var ask
@@ -146,10 +137,10 @@ struct AskQuotaNotice: View {
     private func low(_ account: AskAccount) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("本周额度还剩 \(account.gaugeText)", comment: "The share of Ask's week left.")
+                Text("积分还剩 \(account.gaugeText)", comment: "Ask's credits left: a number.")
                     .font(.system(size: 14, weight: .heavy))
                     .foregroundStyle(Palette.ink)
-                Text(verbatim: AskQuota.reset(account.week.resetsAt)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                Text(verbatim: AskQuota.reset(account.resetsAt)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
             }
             Spacer(minLength: 8)
             action(account, filled: false)
@@ -173,8 +164,8 @@ struct AskQuotaNotice: View {
     private func out(_ account: AskAccount) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("本周额度用完了").font(.system(size: 15, weight: .heavy)).foregroundStyle(Palette.ink)
-                Text(verbatim: AskQuota.reset(account.week.resetsAt)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                Text("积分用完了").font(.system(size: 15, weight: .heavy)).foregroundStyle(Palette.ink)
+                Text(verbatim: AskQuota.reset(account.resetsAt)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
             }
             HStack(spacing: 8) {
                 if account.isFree {
@@ -212,7 +203,8 @@ struct AskQuotaNotice: View {
     }
 }
 
-/// The week: what is left, what went today, when it comes back, the packs held; and Pro or a pack for more.
+/// The credits: what is left of the allowance, what went today, when it comes back, the packs held; and Pro or a pack
+/// for more.
 struct AskQuotaSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
@@ -226,7 +218,7 @@ struct AskQuotaSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("本周额度").font(Typeface.title(28)).foregroundStyle(Palette.ink)
+                Text("积分").font(Typeface.title(28)).foregroundStyle(Palette.ink)
                 if let account = ask.account {
                     Text(verbatim: AskQuota.plan(account.plan)).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink2)
                 }
@@ -237,12 +229,12 @@ struct AskQuotaSheet: View {
                 CardGroup {
                     gauge(account).padding(.vertical, 14)
                     RowDivider()
-                    row(String(localized: "今天用了"), AskQuota.share(account.week.today))
+                    row(String(localized: "今天用了"), Format.number(account.credits.today))
                     RowDivider()
-                    row(String(localized: "恢复"), Format.weekday(account.week.resetsAt))
-                    if account.bonus.weeks >= AskQuota.sliver {
+                    row(String(localized: "恢复"), Format.weekday(account.resetsAt))
+                    if account.credits.bonus > 0 {
                         RowDivider()
-                        row(String(localized: "加油包"), String(localized: "\(AskQuota.weeks(account.bonus.weeks)) · 不过期", comment: "Packs held, in weeks of the plan, which never expire."))
+                        row(String(localized: "加油包"), String(localized: "\(Format.number(account.credits.bonus)) · 不过期", comment: "Credits from packs held, which never expire."))
                     }
                 }
                 if account.isFree {
@@ -288,13 +280,16 @@ struct AskQuotaSheet: View {
     private func gauge(_ account: AskAccount) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: AskQuota.share(account.week.left))
+                Text(verbatim: Format.number(account.credits.left))
                     .font(Typeface.number(52))
                     .foregroundStyle(Palette.ink)
-                    .contentTransition(.numericText(value: account.week.left))
-                Text("还剩").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink2)
+                    .contentTransition(.numericText(value: Double(account.credits.left)))
+                Text(verbatim: "/ " + Format.number(account.credits.allowance))
+                    .font(.system(size: 17, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink2)
             }
-            .animation(.snappy, value: account.week.left)
+            .animation(.snappy, value: account.credits.left)
             .accessibilityElement(children: .combine)
             AskLevelBar(account: account, height: 10)
         }
@@ -334,11 +329,11 @@ struct AskQuotaSheet: View {
         ask.offersTestPacks && ask.account?.testPacks?.left == 0 ? String(localized: "这个月的测试加油包领完了") : nil
     }
 
-    /// "买加油包 · +53% · $0.99": what a pack adds to this plan's week, and its price.
+    /// "买加油包 · +1,000 · $0.99": the credits a pack adds, and its price.
     private var packTitle: String {
-        guard let adds = ask.account.map({ AskQuota.weeks($0.pack.weeks) }) else { return String(localized: "买加油包") }
+        guard let adds = ask.account.map({ AskQuota.plus($0.credits.pack) }) else { return String(localized: "买加油包") }
         if ask.offersTestPacks { return String(localized: "领测试加油包 · \(adds)") }
         guard let price = model.pro.product(ProStore.askPack)?.displayPrice else { return String(localized: "买加油包 · \(adds)") }
-        return String(localized: "买加油包 · \(adds) · \(price)", comment: "Buy a pack: what it adds to the week, and its price.")
+        return String(localized: "买加油包 · \(adds) · \(price)", comment: "Buy a pack: the credits it adds, and its price.")
     }
 }

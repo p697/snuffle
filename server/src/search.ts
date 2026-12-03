@@ -1,10 +1,11 @@
 // POST /api/v1/ask/search: the web_search tool, run by the phone through the server so the search keys stay here.
 // Parallel answers by default and a failed Parallel search is tried once on Brave; `search_provider` = brave uses
-// Brave alone. A search that answers takes the rules' search points, whichever provider it was. Queries and results
-// are never stored.
+// Brave alone. A search that answers takes credits for what it cost (its provider's price × 1,000 × the
+// `search_multiplier` valve); a failed one takes none. Queries and results are never stored.
 import { identify, openWallet, settle } from "./account.ts";
 import type { Deps } from "./deps.ts";
 import { ApiError, json } from "./http.ts";
+import { pointsFor } from "./policy.ts";
 import { type Caller, parseJson, parseSearch } from "./request.ts";
 import { type Config, poolOf, type SearchClaim } from "./store.ts";
 
@@ -44,7 +45,7 @@ export async function handleSearch(caller: Caller, body: Uint8Array, config: Con
     });
     if (claimed === "busy") throw new ApiError("busy", "no web searches left today");
     if (claimed === "quota") {
-      throw new ApiError("quota", "no points left this week", { resetsAt: new Date(wallet.state.endMs).toISOString().replace(/\.\d{3}Z$/, "Z") });
+      throw new ApiError("quota", "no credits left this cycle", { resetsAt: new Date(wallet.state.endMs).toISOString().replace(/\.\d{3}Z$/, "Z") });
     }
     if (claimed === "pool") throw new ApiError("paused", "web search is paused for today");
     claim = claimed;
@@ -54,7 +55,6 @@ export async function handleSearch(caller: Caller, body: Uint8Array, config: Con
     if (claimed === "busy") throw new ApiError("busy", "no web searches left for this run");
     claim = claimed;
   }
-  const points = (await deps.store.policy(claim.version)).prices.search;
 
   const started = Date.now();
   let costUsd = 0;
@@ -80,7 +80,7 @@ export async function handleSearch(caller: Caller, body: Uint8Array, config: Con
     results: results.length,
     ms: Date.now() - started,
     costUsd,
-    points,
+    points: pointsFor(costUsd, config.search_multiplier),
     error: errors.join(",") || null,
   };
   await deps.store.finishSearch(claim, request.byok ? null : request.runId, record);

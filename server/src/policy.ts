@@ -1,18 +1,22 @@
-// The rule document (policy): what each plan gets, which model each plan and feature use, and what things cost in
-// points. Every publish is a new version in `policies`; each wallet's week keeps the version it opened with, so a
-// tighter rule reaches people at their next week (PROTOCOL.md, "Quota"). Messages are for the admin, in Chinese.
+// The rule document (policy): what each plan gets, how often it comes back, and which model each plan and feature use.
+// Every publish is a new version in `policies` and applies to everyone at once (PROTOCOL.md, "Quota"). What a call
+// costs is not in it: credits follow each model's price and multiplier in `models`, so a margin changes with the next
+// call. Messages are for the admin, in Chinese.
 import type { ModelRow } from "./store.ts";
 
 export const PLANS = ["free", "trial", "pro", "lifetime"] as const;
 export type PlanName = (typeof PLANS)[number];
 
-/** At multipliers of 1 a point is $0.0001, so points stay close to what things really cost. */
-export const POINTS_PER_USD = 10_000;
-export const WEEK_MS = 7 * 86_400_000;
+/** What the app runs: a question, a scheduled question, the morning brief, the weekly review, a watch. */
+export const FEATURES = ["ask", "task_ask", "brief", "weekly", "watch"] as const;
+
+/** Credits (积分) per dollar of model or search price: at a multiplier of 1 a credit is $0.001. */
+export const POINTS_PER_USD = 1_000;
+export const DAY_MS = 86_400_000;
 
 export interface PlanRules {
-  /** Points per week. */
-  weekly: number;
+  /** Credits per cycle. */
+  allowance: number;
   /** Runs an account may start per UTC day, whatever becomes of them. */
   dailyRuns: number;
   /** Scheduled tasks the plan may keep. */
@@ -32,28 +36,18 @@ export interface Arm {
   searches: number;
 }
 
-export interface Prices {
-  /** Multiplier per model id. */
-  models: Record<string, number>;
-  /** Multiplier per feature; `ask` is the lowest, so a run labelled as another feature never costs less. */
-  features: Record<string, number>;
-  /** Points per web search, whichever provider answers. */
-  search: number;
-  /** Points per run of a scheduled feature, booked when the alarm sends it. */
-  runFee: Record<string, number>;
-  /** Points a question pack adds. */
-  pack: number;
-  /** A run stops gathering at this many points: its next call has to answer. */
-  runMax: number;
-  /** Model calls per run; the last may not call tools. */
-  callsMax: number;
-}
-
 export interface Policy {
+  /** Days until an allowance comes back, counted from the account's first use. */
+  cycleDays: number;
   plans: Record<PlanName, PlanRules>;
   /** `plan/feature`, or `*\/feature` for every plan without its own. */
   routes: Record<string, Arm[]>;
-  prices: Prices;
+  /** Credits a pack adds. */
+  pack: number;
+  /** A run stops gathering at this many credits: its next call has to answer. */
+  runMax: number;
+  /** Model calls per run; the last may not call tools. */
+  callsMax: number;
 }
 
 export class PolicyError extends Error {
@@ -62,20 +56,18 @@ export class PolicyError extends Error {
   }
 }
 
-const NAME = /^[a-z][a-z0-9_]{0,23}$/;
 const ARM = /^[a-z0-9_-]{1,24}$/;
+const isFeature = (name: string) => (FEATURES as readonly string[]).includes(name);
 
 /**
  * Reads a rule document, normalizing the short route form `{ model, effort, searches }` to one arm. With `models`, it
  * also checks every routed model and effort exists; with `promisedMultiple`, that every paid plan gets at least that
- * many times the free plan's week (the paywall's promise). Throws PolicyError listing every problem.
+ * many times the free plan's allowance (the paywall's promise). Throws PolicyError listing every problem.
  */
 export function parsePolicy(input: unknown, options: { models?: Map<string, ModelRow>; promisedMultiple?: number } = {}): Policy {
   const problems: string[] = [];
   const problem = (text: string) => problems.push(text);
   const body = isRecord(input) ? input : (problem("规则要是一个 JSON 对象"), {});
-  const prices = readPrices(body.prices, problem);
-  const features = new Set(Object.keys(prices.features));
 
   const plans = {} as Record<PlanName, PlanRules>;
   const rawPlans = isRecord(body.plans) ? body.plans : (problem("缺少 plans"), {});
@@ -89,14 +81,14 @@ export function parsePolicy(input: unknown, options: { models?: Map<string, Mode
       continue;
     }
     const plan: PlanRules = {
-      weekly: count(raw.weekly, `${name}.weekly`, problem, 10_000_000),
+      allowance: count(raw.allowance, `${name}.allowance`, problem, 10_000_000),
       dailyRuns: count(raw.dailyRuns, `${name}.dailyRuns`, problem, 10_000, 1),
       tasks: count(raw.tasks, `${name}.tasks`, problem, 100),
       byok: raw.byok === true,
       features: Array.isArray(raw.features) ? [...new Set(raw.features.map(String))] : (problem(`${name}.features 要是列表`), []),
     };
     if (raw.byok !== undefined && typeof raw.byok !== "boolean") problem(`${name}.byok 要是 true 或 false`);
-    for (const feature of plan.features) if (!features.has(feature)) problem(`${name} 用到的功能 ${feature} 在 prices.features 里没有倍率`);
+    for (const feature of plan.features) if (!isFeature(feature)) problem(`${name} 用到的功能 ${feature} 不存在，可用：${FEATURES.join("、")}`);
     plans[name] = plan;
   }
 
@@ -104,8 +96,8 @@ export function parsePolicy(input: unknown, options: { models?: Map<string, Mode
   const rawRoutes = isRecord(body.routes) ? body.routes : (problem("缺少 routes"), {});
   for (const [key, raw] of Object.entries(rawRoutes)) {
     const [plan, feature, extra] = key.split("/");
-    if (extra !== undefined || !(plan === "*" || (PLANS as readonly string[]).includes(plan)) || !features.has(feature ?? "")) {
-      problem(`路由 ${key} 要写成 套餐/功能 或 */功能，功能要在 prices.features 里`);
+    if (extra !== undefined || !(plan === "*" || (PLANS as readonly string[]).includes(plan)) || !isFeature(feature ?? "")) {
+      problem(`路由 ${key} 要写成 套餐/功能 或 */功能`);
       continue;
     }
     routes[key] = readArms(raw, key, problem, options.models);
@@ -115,62 +107,25 @@ export function parsePolicy(input: unknown, options: { models?: Map<string, Mode
       if (!routes[`${name}/${feature}`] && !routes[`*/${feature}`]) problem(`${name} 的 ${feature} 没有路由`);
     }
   }
-  for (const arms of Object.values(routes)) {
-    for (const arm of arms) {
-      if (arm.model && !(arm.model in prices.models)) problem(`模型 ${arm.model} 在 prices.models 里没有倍率`);
-    }
-  }
 
   if (options.promisedMultiple !== undefined && plans.free) {
     for (const name of ["trial", "pro", "lifetime"] as const) {
       const plan = plans[name];
-      if (plan && plan.weekly < plans.free.weekly * options.promisedMultiple) {
-        problem(`${name} 每周 ${plan.weekly} 点，不到免费版的 ${options.promisedMultiple} 倍（付费墙的承诺）`);
+      if (plan && plan.allowance < plans.free.allowance * options.promisedMultiple) {
+        problem(`${name} 每期 ${plan.allowance} 积分，不到免费版的 ${options.promisedMultiple} 倍（付费墙的承诺）`);
       }
     }
   }
+  const policy: Policy = {
+    cycleDays: count(body.cycleDays, "cycleDays", problem, 366, 1),
+    plans,
+    routes,
+    pack: count(body.pack, "pack", problem, 10_000_000),
+    runMax: count(body.runMax, "runMax", problem, 1_000_000, 1),
+    callsMax: count(body.callsMax, "callsMax", problem, 10, 1),
+  };
   if (problems.length > 0) throw new PolicyError(problems);
-  return { plans, routes, prices };
-}
-
-function readPrices(raw: unknown, problem: (text: string) => void): Prices {
-  if (!isRecord(raw)) {
-    problem("缺少 prices");
-    return { models: {}, features: {}, search: 0, runFee: {}, pack: 0, runMax: 1, callsMax: 1 };
-  }
-  const multipliers = (value: unknown, field: string, names: RegExp) => {
-    const out: Record<string, number> = {};
-    if (!isRecord(value)) {
-      problem(`prices.${field} 要是对象`);
-      return out;
-    }
-    for (const [name, multiplier] of Object.entries(value)) {
-      if (!names.test(name)) problem(`prices.${field} 里的 ${name} 名字不对`);
-      if (typeof multiplier !== "number" || !(multiplier > 0) || multiplier > 100) problem(`prices.${field}.${name} 要是 0 到 100 之间的正数`);
-      else out[name] = multiplier;
-    }
-    return out;
-  };
-  const features = multipliers(raw.features, "features", NAME);
-  if (!("ask" in features)) problem("prices.features 里要有 ask");
-  for (const [feature, multiplier] of Object.entries(features)) {
-    if (multiplier < (features.ask ?? 0)) problem(`功能 ${feature} 的倍率低于 ask，改过的 App 能借它少扣`);
-  }
-  const runFee: Record<string, number> = {};
-  if (raw.runFee !== undefined && !isRecord(raw.runFee)) problem("prices.runFee 要是对象");
-  for (const [feature, fee] of Object.entries(isRecord(raw.runFee) ? raw.runFee : {})) {
-    if (!(feature in features)) problem(`prices.runFee 里的 ${feature} 不是功能`);
-    runFee[feature] = count(fee, `prices.runFee.${feature}`, problem, 10_000);
-  }
-  return {
-    models: multipliers(raw.models, "models", /^[A-Za-z0-9._:-]{1,100}$/),
-    features,
-    search: count(raw.search, "prices.search", problem, 10_000),
-    runFee,
-    pack: count(raw.pack, "prices.pack", problem, 1_000_000),
-    runMax: count(raw.runMax, "prices.runMax", problem, 1_000_000, 1),
-    callsMax: count(raw.callsMax, "prices.callsMax", problem, 10, 1),
-  };
+  return policy;
 }
 
 function readArms(raw: unknown, key: string, problem: (text: string) => void, models?: Map<string, ModelRow>): Arm[] {
@@ -255,26 +210,18 @@ function fnv1a(text: string): number {
   return hash;
 }
 
-/** Points for what a model call cost: cost × 10,000 × the model's and the feature's multipliers, to 0.01. */
-export function pointsFor(costUsd: number, policy: Policy, model: string, feature: string): number {
-  const multiplier = (policy.prices.models[model] ?? 1) * (policy.prices.features[feature] ?? 1);
+/** Credits for what a call or search cost: cost × 1,000 × its multiplier, to 0.01. */
+export function pointsFor(costUsd: number, multiplier: number): number {
   return Math.round(costUsd * POINTS_PER_USD * multiplier * 100) / 100;
-}
-
-/** The week of a wallet that `nowMs` falls in: 7-day steps from the wallet's first use. */
-export function weekOf(anchorMs: number, nowMs: number): { startMs: number; endMs: number } {
-  const startMs = anchorMs + Math.floor((nowMs - anchorMs) / WEEK_MS) * WEEK_MS;
-  return { startMs, endMs: startMs + WEEK_MS };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Comparing versions
 
 /**
- * What a new version takes away from people (tighter) and what it gives (looser), as lines for the admin. Without
- * anything tighter it may apply to everyone at once; otherwise each wallet moves to it at its next week, unless the
- * admin publishes it as an emergency. Route changes (which model answers) are quality, not quota: the admin's preview
- * shows what they do to points per run from real usage.
+ * What a new version takes away from people (tighter) and what it gives (looser), as lines for the admin to read
+ * before publishing; either way it applies to everyone at once. Route changes (which model answers) are quality, not
+ * quota: the admin's preview shows what they do to credits per run from real usage.
  */
 export function compare(old: Policy, next: Policy): { tighter: string[]; looser: string[] } {
   const tighter: string[] = [];
@@ -283,32 +230,19 @@ export function compare(old: Policy, next: Policy): { tighter: string[]; looser:
     if (before === after) return;
     ((after > before) === higherIsLooser ? looser : tighter).push(`${label} ${before} → ${after}`);
   };
+  more("每期天数", old.cycleDays, next.cycleDays, false);
   for (const name of PLANS) {
     const a = old.plans[name];
     const b = next.plans[name];
-    more(`${name} 每周点数`, a.weekly, b.weekly);
+    more(`${name} 每期积分`, a.allowance, b.allowance);
     more(`${name} 每天次数`, a.dailyRuns, b.dailyRuns);
     more(`${name} 定时任务`, a.tasks, b.tasks);
     if (a.byok !== b.byok) (b.byok ? looser : tighter).push(`${name} 自带模型联网 ${a.byok ? "有" : "无"} → ${b.byok ? "有" : "无"}`);
     for (const feature of a.features) if (!b.features.includes(feature)) tighter.push(`${name} 去掉 ${feature}`);
     for (const feature of b.features) if (!a.features.includes(feature)) looser.push(`${name} 加上 ${feature}`);
   }
-  const p = old.prices;
-  const q = next.prices;
-  for (const model of new Set([...Object.keys(p.models), ...Object.keys(q.models)])) {
-    if (p.models[model] !== undefined && q.models[model] !== undefined) more(`模型 ${model} 倍率`, p.models[model], q.models[model], false);
-  }
-  for (const feature of new Set([...Object.keys(p.features), ...Object.keys(q.features)])) {
-    if (p.features[feature] !== undefined && q.features[feature] !== undefined) {
-      more(`功能 ${feature} 倍率`, p.features[feature], q.features[feature], false);
-    }
-  }
-  for (const feature of new Set([...Object.keys(p.runFee), ...Object.keys(q.runFee)])) {
-    more(`${feature} 运行费`, p.runFee[feature] ?? 0, q.runFee[feature] ?? 0, false);
-  }
-  more("联网每次", p.search, q.search, false);
-  more("加油包点数", p.pack, q.pack);
-  more("每次运行最多点数", p.runMax, q.runMax);
-  more("每次运行最多调用", p.callsMax, q.callsMax);
+  more("加油包积分", old.pack, next.pack);
+  more("每次运行最多积分", old.runMax, next.runMax);
+  more("每次运行最多调用", old.callsMax, next.callsMax);
   return { tighter, looser };
 }

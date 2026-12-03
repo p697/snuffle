@@ -6,7 +6,7 @@
 import { type Asker, currentAccount, identify, openWallet } from "../account.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError, type ErrorCode } from "../http.ts";
-import { type Policy, pointsFor, type Route, routeFor } from "../policy.ts";
+import { FEATURES, pointsFor, type Route, routeFor } from "../policy.ts";
 import { type Caller, type ModelRequest, parseJson, parseModel } from "../request.ts";
 import type { CallRecord, Claim, ClaimRefusal, Config, Finish, WalletState } from "../store.ts";
 import {
@@ -33,7 +33,7 @@ export const isPaused = (paused: string, feature: string) =>
 
 export async function handleModel(caller: Caller, body: Uint8Array, config: Config, deps: Deps): Promise<Response> {
   const request = parseModel(parseJson(body));
-  if (!(request.feature in config.policy.prices.features)) throw new ApiError("invalid", `no feature ${request.feature}`);
+  if (!(FEATURES as readonly string[]).includes(request.feature)) throw new ApiError("invalid", `no feature ${request.feature}`);
   const asker = await identify(request, caller, deps);
   const wallet = await openWallet(asker, request, config, deps, request.runId);
   const { state, policy } = wallet;
@@ -70,22 +70,20 @@ export async function handleModel(caller: Caller, body: Uint8Array, config: Conf
     conversationId: request.conversationId,
     build: caller.build,
     now: deps.now(),
-    callsMax: policy.prices.callsMax,
+    version: config.version,
+    callsMax: policy.callsMax,
     dailyRuns: policy.plans[asker.plan].dailyRuns,
     poolUsd: asker.plan === "free" ? config.pool_free_usd : config.pool_paid_usd,
   });
   if (typeof claim === "string") throw refusal(claim, state);
 
-  // The run's own rules price it, even when its week moved to newer ones since it started.
-  const runPolicy = claim.run.policy_version === state.version ? policy : await deps.store.policy(claim.run.policy_version);
-  const final = claim.call >= runPolicy.prices.callsMax || claim.run.points >= runPolicy.prices.runMax;
+  const final = claim.call >= policy.callsMax || claim.run.points >= policy.runMax;
   const call: Call = {
     deps,
     config,
     request,
     asker,
     claim,
-    policy: runPolicy,
     official,
     upstream: upstreamRequest(protocol, request.request, official, final),
     startedAt: deps.now(),
@@ -111,7 +109,7 @@ function refusal(reason: ClaimRefusal, wallet: WalletState): ApiError {
     case "busy":
       return new ApiError("busy", "too many runs today");
     case "quota":
-      return new ApiError("quota", "no points left this week", { resetsAt: new Date(wallet.endMs).toISOString().replace(/\.\d{3}Z$/, "Z") });
+      return new ApiError("quota", "no credits left this cycle", { resetsAt: new Date(wallet.endMs).toISOString().replace(/\.\d{3}Z$/, "Z") });
     case "pool":
       return new ApiError("paused", "questions are paused for today");
   }
@@ -123,8 +121,6 @@ interface Call {
   request: ModelRequest;
   asker: Asker;
   claim: Claim;
-  /** The rules the run keeps. */
-  policy: Policy;
   official: Official;
   upstream: Upstream;
   startedAt: Date;
@@ -346,7 +342,7 @@ async function book(
     tokens: ending.tokens,
     estimated: ending.estimated,
     costUsd: cost,
-    points: pointsFor(cost, call.policy, official.model.id, claim.run.feature),
+    points: pointsFor(cost, official.model.multiplier),
     error: metered.error,
   };
   await deps.store.recordCall(claim.run, record, deps.now(), ending.status ? { status: ending.status, error: metered.error } : undefined);
