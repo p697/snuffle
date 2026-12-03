@@ -532,3 +532,32 @@ struct TaskCard: View {
         }
     }
 }
+
+/// A task a question asked for that the plan refused, under its answer: what Pro allows, and the way there.
+struct ProOfferRow: View {
+    @Environment(RootSheets.self) private var sheets
+    var refusal: TaskBook.Refusal
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .frame(width: 28, height: 28)
+                .background(Palette.pill, in: Circle())
+            Text(refusal == .plan ? String(localized: "定时提问是 Pro 功能") : String(localized: "Pro 能建更多定时任务"))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("看看 Pro") { sheets.openPaywall(.ask) }
+                .font(.system(size: 13, weight: .semibold))
+                .buttonStyle(.borderedProminent)
+                .tint(Palette.ink)
+                .accessibilityIdentifier("askProOffer")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line))
+    }
+}

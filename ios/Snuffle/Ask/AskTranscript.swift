@@ -467,6 +467,7 @@ private struct AskAnswerView: View {
                 .accessibilityIdentifier("askAnswer")
             ForEach(turn.memory ?? [], id: \.self) { change in MemoryChangeRow(change: change) }
             ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
+            if let refusal = turn.needsPro, !model.pro.isPro { ProOfferRow(refusal: refusal) }
             ForEach(charts) { step in
                 if let visual = step.visual { AskChartView(visual: visual, title: step.title, source: step.source) }
             }

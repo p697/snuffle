@@ -75,10 +75,17 @@ public struct TaskBook: Sendable {
         self.kinds = kinds
     }
 
-    /// What a task tool did: the result for the model and the step, and the task it created or changed.
+    /// A task the plan does not allow: a kind it lacks, or one more than it holds.
+    public enum Refusal: String, Codable, Sendable {
+        case plan, limit
+    }
+
+    /// What a task tool did: the result for the model and the step, the task it created or changed, and what the
+    /// plan refused.
     public struct Outcome: Sendable {
         public var result: AskToolResult
         public var changed: UUID?
+        public var refusal: Refusal?
     }
 
     /// Runs a task tool for a question about `scope` (one project, or nil for all of them). `fromTask` is true while
@@ -87,8 +94,8 @@ public struct TaskBook: Sendable {
         _ call: AskToolCall, projects: [Project], scope: UUID?, fromTask: Bool, now: Date = .now, calendar: Calendar = .current
     ) -> Outcome {
         let title = Self.title(call.name)
-        func done(_ json: AskJSON, detail: String? = nil, changed: UUID? = nil) -> Outcome {
-            Outcome(result: AskToolResult(callId: call.id, output: json.fitted(), title: title, detail: detail), changed: changed)
+        func done(_ json: AskJSON, detail: String? = nil, changed: UUID? = nil, refusal: Refusal? = nil) -> Outcome {
+            Outcome(result: AskToolResult(callId: call.id, output: json.fitted(), title: title, detail: detail), changed: changed, refusal: refusal)
         }
         func refused(_ code: String, _ detail: String) -> Outcome { done(.obj(["error": .string(code), "detail": .string(detail)])) }
 
@@ -104,14 +111,18 @@ public struct TaskBook: Sendable {
                 return refused("invalid", "kind must be brief, ask or reminder.")
             }
             guard kinds.contains(kind) else {
-                return refused("plan", kind == .ask ? "Asking on a schedule needs Pro." : "This plan cannot schedule \(kind.rawValue).")
+                let allowed = ScheduledTask.Kind.allCases.filter(kinds.contains).map(\.rawValue).joined(separator: ", ")
+                return done(.obj([
+                    "error": "plan",
+                    "detail": .string("\(kind == .ask ? "Asking on a schedule" : "Scheduling a \(kind.rawValue)") needs Pro; the app offers it under the answer. This plan can schedule: \(allowed). Offer one of those that fits (a reminder at that time to ask), and make it only if the person says so.")
+                ]), refusal: .plan)
             }
             guard tasks.count < limit else {
                 let oldest = tasks.min { ($0.runs.first?.ran ?? $0.created) < ($1.runs.first?.ran ?? $1.created) }
                 return done(.obj([
                     "error": "limit", "detail": .string("This plan allows \(limit) task\(limit == 1 ? "" : "s"); delete or replace one first."),
                     "leastUsed": oldest.map { describe($0, projects: projects, now: now, calendar: calendar) }
-                ]))
+                ]), refusal: .limit)
             }
             var task = ScheduledTask(kind: kind, schedule: .morning, created: now)
             if let problem = apply(arguments, to: &task, projects: projects, scope: scope, creating: true) { return refused("invalid", problem) }
