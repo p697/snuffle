@@ -260,7 +260,7 @@ and event-based new users count from any surface, and split by platform by the p
 ## Answer
 
 The model's final message is JSON of this shape (structured output where the provider has it; Chat Completions
-providers get JSON mode and the shape in the instructions). The app shows `answer` as it streams in, then checks the
+providers get the shape in the instructions, and a fenced or plain-text reply is still read). The app shows `answer` as it streams in, then checks the
 whole object:
 
 ```json

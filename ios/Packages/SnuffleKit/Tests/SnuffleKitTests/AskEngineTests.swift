@@ -29,7 +29,7 @@ struct AskEngineTests {
         var fenced = AskAnswerText()
         #expect(["```json\n{\"answer\":\"hi", "\"}"].map { fenced.push($0) }.joined() == "hi")
         var plain = AskAnswerText()
-        #expect(["  Users are ", "up."].map { plain.push($0) }.joined() == "Users are up.")
+        #expect(["  Users are ", "up.", "\n\n{\"answer\":\"Users"].map { plain.push($0) }.joined() == "Users are up.\n\n")
     }
 
     // MARK: Answers
@@ -59,6 +59,10 @@ struct AskEngineTests {
         #expect(AskAnswer.read(#"{"answer":"cut o"#, pages: [:]) == nil)
         #expect(AskAnswer.read(#"{"answer":""}"#, pages: [:]) == nil)
         #expect(AskAnswer.read("  ", pages: [:]) == nil)
+        // Text of its own, then the object.
+        let both = AskAnswer.read("Mostly Android.\n\n{\"answer\":\"Android fell 29[1].\",\"cards\":[{\"label\":\"Android\",\"value\":29,\"format\":\"count\",\"source\":\"posthog\",\"callId\":\"c\"}],\"followUps\":[],\"links\":[]}", pages: [:])
+        #expect(both?.answer == "Android fell 29[1].")
+        #expect(both?.cards.count == 1)
     }
 
     // MARK: Requests

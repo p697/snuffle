@@ -33,7 +33,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             body = String(body.drop { $0 != "\n" }).trimmingCharacters(in: .whitespacesAndNewlines)
             if body.hasSuffix("```") { body = String(body.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines) }
         }
-        guard let raw = JSONValue.parse(body), raw.fields != nil else {
+        guard let raw = JSONValue.parse(body)?.fields != nil ? JSONValue.parse(body) : embedded(in: body) else {
             // Cut-off JSON is not an answer; plain text from a model that ignored the shape is.
             guard !body.hasPrefix("{") else { return nil }
             let text = plain(body)
@@ -73,6 +73,14 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             links.append(AskLink(title: title, url: url))
         }
         return AskAnswer(answer: AskText.renumber(answer, renumber), cards: cards, followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)))
+    }
+
+    /// The answer object a Chat Completions model wrote after some text of its own.
+    static func embedded(in text: String) -> JSONValue? {
+        guard let start = text.firstMatch(of: /\{\s*"answer"\s*:/)?.range.lowerBound,
+              let end = text.lastIndex(of: "}"), start < end,
+              let raw = JSONValue.parse(String(text[start...end])), raw.fields != nil else { return nil }
+        return raw
     }
 
     static let formats: Set = ["count", "money", "percent", "rating", "number"]

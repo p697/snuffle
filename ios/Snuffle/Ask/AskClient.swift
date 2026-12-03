@@ -2,6 +2,7 @@ import CryptoKit
 import DeviceCheck
 import Foundation
 import SnuffleKit
+import StoreKit
 
 /// What the person may still ask (`server/PROTOCOL.md`, "Account").
 nonisolated struct AskAccount: Codable, Hashable, Sendable {
@@ -10,6 +11,7 @@ nonisolated struct AskAccount: Codable, Hashable, Sendable {
     struct Trial: Codable, Hashable, Sendable { var used: Int; var limit: Int }
     struct Allowance: Codable, Hashable, Sendable { var used: Int; var limit: Int; var resetsAt: Date? }
     struct Packs: Codable, Hashable, Sendable { var left: Int }
+    struct Official: Codable, Hashable, Sendable { var `protocol`: String }
 
     var plan: Plan
     var trial: Trial
@@ -20,14 +22,19 @@ nonisolated struct AskAccount: Codable, Hashable, Sendable {
     var state: State
     var level: Double
     var redeemed: [String]?
+    /// How official questions talk to the model now; nil while none is configured.
+    var official: Official?
 
     var trialLeft: Int { max(0, trial.limit - trial.used) }
     /// Free and still trying: the dots instead of the bar.
     var onTrial: Bool { plan == .free && packs.left == 0 }
+    /// The API official questions use; nil when the server names one this build does not speak.
+    var officialAPI: AskAPI? { official.flatMap { AskAPI(rawValue: $0.protocol) } }
 }
 
-/// Why a question stopped without an answer. Server codes (`PROTOCOL.md`) plus the app's own `offline` and
-/// `interrupted`.
+/// Why a question stopped without an answer. Server codes (`PROTOCOL.md`), the app's own `offline` and
+/// `interrupted`, and an own key's `key` (refused), `limit` (rate or credit) and `provider` (anything else, with the
+/// provider's message).
 nonisolated struct AskFailure: Error, Codable, Hashable, Sendable {
     var code: String
     var message: String?
@@ -37,24 +44,14 @@ nonisolated struct AskFailure: Error, Codable, Hashable, Sendable {
     static let model = AskFailure(code: "model")
 }
 
-nonisolated enum AskEvent: Sendable {
-    case progress(kind: String, query: String?)
-    case delta(String)
-    case tools([AskToolCall], state: String)
-    case answer(AskAnswer)
-    case done(AskAccount?)
-    case failed(AskFailure)
-}
-
-/// Talks to snuffle.ai's ask endpoints. Every request names this install and, where App Attest works (not in the
-/// simulator), proves it comes from the real app.
+/// Talks to snuffle.ai's ask endpoints. Every request names this install and the Apple Account (its AppTransaction),
+/// and where App Attest works (not in the simulator) proves it comes from the real app.
 @MainActor
 final class AskClient {
     let base: URL
     private let identity = AskIdentity()
     private let session: URLSession
-
-    nonisolated static let toolset = 1
+    private var appTransaction: String?
 
     init(base: URL = AskClient.defaultBase) {
         self.base = base
@@ -73,81 +70,85 @@ final class AskClient {
         return value.flatMap(URL.init(string:)) ?? URL(string: "https://snuffle.ai")!
     }
 
-    var installId: UUID { identity.installId }
+    /// The JWS of this Apple Account's AppTransaction, read once; nil where StoreKit has none to give.
+    private func account() async -> String? {
+        if let appTransaction { return appTransaction }
+        appTransaction = try? await AppTransaction.shared.jwsRepresentation
+        return appTransaction
+    }
 
     // MARK: Account
 
     func account(entitlement: String?, packs: [String]) async throws -> AskAccount {
-        struct Body: Encodable { var entitlement: String?; var packs: [String] }
-        let data = try await send("api/v1/ask/account", Body(entitlement: entitlement, packs: packs))
+        struct Body: Encodable { var appTransaction: String?; var entitlement: String?; var packs: [String] }
+        let data = try await send("api/v1/ask/account", Body(appTransaction: await account(), entitlement: entitlement, packs: packs))
         return try Self.decoder.decode(AskAccount.self, from: data)
     }
 
-    /// Stops a question on the server, which gives its unit back now. Between steps, while the phone runs tools, no
+    /// Stops a question on the server, which gives its unit back now. Between calls, while the phone runs tools, no
     /// stream is open for the server to see close.
     func stop(questionId: String, entitlement: String?) async throws -> AskAccount {
-        struct Body: Encodable { var questionId: String; var entitlement: String? }
-        let data = try await send("api/v1/ask/stop", Body(questionId: questionId, entitlement: entitlement))
+        struct Body: Encodable { var questionId: String; var appTransaction: String?; var entitlement: String? }
+        let data = try await send("api/v1/ask/stop", Body(questionId: questionId, appTransaction: await account(), entitlement: entitlement))
         return try Self.decoder.decode(AskAccount.self, from: data)
     }
 
     /// Takes a free test pack (`PROTOCOL.md`, "Test packs"): only while the server offers them and only from a build
     /// that is not from the App Store.
     func testPack(entitlement: String?) async throws -> AskAccount {
-        struct Body: Encodable { var entitlement: String? }
-        let data = try await send("api/v1/ask/test-pack", Body(entitlement: entitlement))
+        struct Body: Encodable { var appTransaction: String?; var entitlement: String? }
+        let data = try await send("api/v1/ask/test-pack", Body(appTransaction: await account(), entitlement: entitlement))
         return try Self.decoder.decode(AskAccount.self, from: data)
     }
 
     // MARK: Asking
 
-    nonisolated struct Turn: Encodable, Sendable {
-        var question: String
-        var answer: String
+    /// One official model call through the relay: the provider's events as they come. The relay's own last event
+    /// reports the account (`onAccount`) or the failure, which ends the stream with that `AskFailure`.
+    func model(
+        questionId: String, entitlement: String?, api: AskAPI, request: JSONValue,
+        onAccount: @escaping (AskAccount) -> Void
+    ) -> AsyncThrowingStream<AskEvent, Error> {
+        struct Body: Encodable {
+            var questionId: String
+            var appTransaction: String?
+            var entitlement: String?
+            var `protocol`: String
+            var request: JSONValue
+        }
+        return Self.events {
+            try await self.open("api/v1/ask/model", Body(questionId: questionId, appTransaction: await self.account(), entitlement: entitlement, protocol: api.rawValue, request: request))
+        } keep: { event in
+            switch event.name {
+            case "snuffle.error":
+                throw (try? Self.decoder.decode(AskFailure.self, from: Data(event.data.utf8))) ?? AskFailure.model
+            case "snuffle.done":
+                struct Done: Decodable { var account: AskAccount? }
+                if let account = (try? Self.decoder.decode(Done.self, from: Data(event.data.utf8)))?.account { onAccount(account) }
+                return nil
+            default:
+                return event
+            }
+        }
     }
 
-    nonisolated struct Start: Encodable, Sendable {
-        var questionId: String
-        var entitlement: String?
-        var toolset = AskClient.toolset
-        var question: String
-        var history: [Turn]
-        var context: String
-        var locale: String
-        var timeZone: String
-    }
-
-    nonisolated struct Output: Codable, Hashable, Sendable {
-        var callId: String
-        var output: String
-    }
-
-    nonisolated struct Continue: Encodable, Sendable {
-        var questionId: String
-        var entitlement: String?
-        var toolset = AskClient.toolset
-        var state: String
-        var outputs: [Output]
-    }
-
-    /// The events of one step of a question: a start or a continue. The stream ends after `tools`, `done` or
-    /// `failed`; cancelling the consuming task closes the connection, which the server takes as a stop.
-    func ask(_ body: some Encodable) -> AsyncThrowingStream<AskEvent, Error> {
+    /// Events read from a response as they arrive. `open` runs inside the stream, so a refusal ends it with its
+    /// failure; `keep` drops or replaces events, or throws to end the stream.
+    static func events(
+        open: @escaping () async throws -> URLSession.AsyncBytes,
+        keep: @escaping (AskEvent) throws -> AskEvent? = { $0 }
+    ) -> AsyncThrowingStream<AskEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task { @MainActor in
                 do {
-                    let bytes = try await self.open("api/v1/ask", body)
-                    var event: String?
-                    for try await line in bytes.lines {
-                        if line.hasPrefix("event:") {
-                            event = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
-                        } else if line.hasPrefix("data:") {
-                            let data = Data(line.dropFirst(5).trimmingCharacters(in: .whitespaces).utf8)
-                            if let parsed = Self.event(event ?? "message", data) { continuation.yield(parsed) }
-                            event = nil
-                        }
+                    var parser = AskEventParser()
+                    for try await byte in try await open() {
+                        if let event = parser.push(byte), let kept = try keep(event) { continuation.yield(kept) }
                     }
+                    if let event = parser.finish(), let kept = try keep(event) { continuation.yield(kept) }
                     continuation.finish()
+                } catch let error as URLError where error.code != .cancelled {
+                    continuation.finish(throwing: AskFailure.offline)
                 } catch {
                     continuation.finish(throwing: error)
                 }
@@ -156,26 +157,30 @@ final class AskClient {
         }
     }
 
-    static func event(_ name: String, _ data: Data) -> AskEvent? {
-        let json = try? decoder.decode(JSONValue.self, from: data)
-        switch name {
-        case "progress":
-            return .progress(kind: json?["kind"]?.string ?? "thinking", query: json?["query"]?.string)
-        case "delta":
-            return json?["text"]?.string.map { .delta($0) } ?? .delta("")
-        case "tools":
-            struct Tools: Decodable { var calls: [AskToolCall]; var state: String }
-            return (try? decoder.decode(Tools.self, from: data)).map { .tools($0.calls, state: $0.state) }
-        case "answer":
-            return (try? decoder.decode(AskAnswer.self, from: data)).map { .answer($0) }
-        case "done":
-            struct Done: Decodable { var account: AskAccount? }
-            return .done((try? decoder.decode(Done.self, from: data))?.account)
-        case "error":
-            return .failed((try? decoder.decode(AskFailure.self, from: data)) ?? .model)
-        default:
-            return nil
+    /// A web search through snuffle.ai, which holds the search keys: for the official model under the question's
+    /// limit, for an own key (Pro) under a daily one.
+    func search(questionId: String, entitlement: String?, query: String, ownKey: Bool) async throws -> [AskWebPage] {
+        struct Body: Encodable {
+            var questionId: String
+            var appTransaction: String?
+            var entitlement: String?
+            var query: String
+            var byok: Bool
         }
+        struct Found: Decodable { var results: [AskWebPage] }
+        let data = try await send("api/v1/ask/search", Body(questionId: questionId, appTransaction: await account(), entitlement: entitlement, query: query, byok: ownKey))
+        return try Self.decoder.decode(Found.self, from: data).results
+    }
+
+    /// Sends one answer the person chose to report, with what the phone had for it (`PROTOCOL.md`, "Feedback").
+    func feedback(questionId: String, note: String?, transcript: JSONValue) async throws {
+        struct Body: Encodable {
+            var appTransaction: String?
+            var questionId: String
+            var note: String?
+            var transcript: JSONValue
+        }
+        _ = try await send("api/v1/ask/feedback", Body(appTransaction: await account(), questionId: questionId, note: note, transcript: transcript))
     }
 
     // MARK: Transport
@@ -187,7 +192,7 @@ final class AskClient {
         return data
     }
 
-    /// Posts `body` and returns the response once it is a 200. App Attest is set up on first use and again when the
+    /// Posts `body` and returns the response once it succeeds. App Attest is set up on first use and again when the
     /// server asks for it; other refusals throw their `AskFailure`.
     private func open(_ path: String, _ body: some Encodable, attested: Bool = false) async throws -> URLSession.AsyncBytes {
         let data = try Self.encoder.encode(body)
@@ -208,7 +213,7 @@ final class AskClient {
             throw AskFailure.offline
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status != 200 else { return bytes }
+        guard !(200..<300).contains(status) else { return bytes }
         var refusal = Data()
         for try await byte in bytes { refusal.append(byte) }
         let failure = (try? Self.decoder.decode(AskFailure.self, from: refusal)) ?? AskFailure(code: "unavailable")
@@ -239,13 +244,14 @@ final class AskClient {
         return version.split(separator: ".").first.map(String.init) ?? "0"
     }
 
-    static let encoder: JSONEncoder = {
+    /// Sorted keys: a conversation sent again is the same bytes, which the providers' prompt caches key on.
+    nonisolated static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.withoutEscapingSlashes]
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return encoder
     }()
 
-    static let decoder: JSONDecoder = {
+    nonisolated static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let text = try decoder.singleValueContainer().decode(String.self)
@@ -309,28 +315,7 @@ final class AskIdentity {
         }
     }
 
-    private static func read(_ account: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true
-        ]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
+    private static func read(_ account: String) -> String? { AskKeychain.read(service: service, account: account) }
 
-    private static func write(_ account: String, _ value: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        SecItemDelete(query as CFDictionary)
-        var item = query
-        item[kSecValueData as String] = Data(value.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
-    }
+    private static func write(_ account: String, _ value: String) { AskKeychain.write(service: service, account: account, value: value) }
 }

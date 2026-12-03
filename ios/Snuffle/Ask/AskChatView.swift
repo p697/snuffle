@@ -115,6 +115,7 @@ private struct AskTurnView: View {
     var showCard: (Int) -> Void
     @Environment(AskStore.self) private var ask
     @State private var stepsOpen = false
+    @State private var reporting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -146,22 +147,36 @@ private struct AskTurnView: View {
         }
     }
 
-    /// "查了 3 处 · 18 秒", opening the steps.
+    /// "查了 3 处 · 18 秒", opening the steps; and reporting the answer.
     private var footer: some View {
-        Button {
-            withAnimation(.snappy) { stepsOpen.toggle() }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.up)
-                Text(summary)
-                Image(systemName: stepsOpen ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .bold))
+        HStack {
+            Button {
+                withAnimation(.snappy) { stepsOpen.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.up)
+                    Text(summary)
+                    Image(systemName: stepsOpen ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .bold))
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.ink2)
+                .frame(minHeight: 32)
             }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Palette.ink2)
-            .frame(minHeight: 32)
+            .buttonStyle(.plain)
+            .disabled(turn.steps.isEmpty)
+            Spacer(minLength: 8)
+            Button { reporting = true } label: {
+                Image(systemName: turn.reported == true ? "flag.fill" : "flag")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(width: 44, height: 32)
+            }
+            .buttonStyle(.plain)
+            .disabled(turn.reported == true)
+            .accessibilityLabel(turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答"))
+            .accessibilityIdentifier("askReport")
         }
-        .buttonStyle(.plain)
-        .disabled(turn.steps.isEmpty)
+        .sheet(isPresented: $reporting) { AskReportSheet(turnId: turn.id) }
     }
 
     private var summary: String {
@@ -428,7 +443,13 @@ private struct AskFailureView: View {
                     .foregroundStyle(turn.status == .stopped ? Palette.ink2 : Palette.warn)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
-                    Text("没扣次数").font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                    if turn.ownKey == true {
+                        if let message = turn.failure?.message {
+                            Text(verbatim: message).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(3)
+                        }
+                    } else {
+                        Text("没扣次数").font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                    }
                 }
             }
             HStack(spacing: 8) {
@@ -474,6 +495,9 @@ private struct AskFailureView: View {
         case "quota", "trial_over": return String(localized: "问问次数用完了")
         case "attest": return String(localized: "这台设备没通过校验")
         case "invalid": return String(localized: "这个问题发不出去，换个说法试试")
+        case "key": return String(localized: "模型服务商不认这个 Key")
+        case "limit": return String(localized: "你的 Key 额度用完了，或请求太频繁")
+        case "provider": return String(localized: "模型服务出错了")
         default: return String(localized: "回答时出了点问题")
         }
     }

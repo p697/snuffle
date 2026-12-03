@@ -2,11 +2,13 @@ import SnuffleKit
 import SwiftUI
 
 /// Pages pushed inside 设置.
-enum SettingsRoute: Hashable { case projects, project(UUID), accounts }
+enum SettingsRoute: Hashable { case projects, project(UUID), accounts, askModel }
 
-/// 设置: Pro, the projects and the accounts signed in to, how the app looks and refreshes, and demo mode.
+/// 设置: Pro, the projects, the accounts signed in to and 问问's model, how the app looks and refreshes, and demo
+/// mode.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @State private var paywall = false
@@ -30,6 +32,8 @@ struct SettingsView: View {
                         if let project = model.projects.first(where: { $0.id == id }) { ProjectDetailView(project: project) }
                     case .accounts:
                         AccountsView()
+                    case .askModel:
+                        AskModelView()
                     }
                 }
         }
@@ -157,6 +161,11 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("accounts")
             }
+            RowDivider()
+            NavigationLink(value: SettingsRoute.askModel) {
+                placeRow(String(localized: "问问的模型"), symbol: "sparkles", value: ask.ownModel?.model.provider.name ?? String(localized: "官方"))
+            }
+            .accessibilityIdentifier("settingsAskModel")
         }
         .buttonStyle(.plain)
     }

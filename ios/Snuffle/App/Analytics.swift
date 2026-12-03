@@ -320,8 +320,8 @@ enum Analytics {
         case followUp = "follow_up"
     }
 
-    static func askStarted(_ entry: AskEntry, scoped: Bool) {
-        capture("ask_started", ["entry": entry.rawValue, "scoped": scoped])
+    static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool) {
+        capture("ask_started", ["entry": entry.rawValue, "scoped": scoped, "own_key": ownKey])
     }
 
     enum AskOutcome {
@@ -331,8 +331,8 @@ enum Analytics {
 
     /// How a question ended: answered, stopped by the person, or failed with a protocol error code
     /// (`server/PROTOCOL.md`; never the message).
-    static func askResolved(_ outcome: AskOutcome, steps: Int, searches: Int, cards: Int = 0, seconds: Double? = nil) {
-        var properties: [String: Any] = ["steps": steps, "searches": searches, "cards": cards]
+    static func askResolved(_ outcome: AskOutcome, steps: Int, searches: Int, cards: Int = 0, seconds: Double? = nil, ownKey: Bool) {
+        var properties: [String: Any] = ["steps": steps, "searches": searches, "cards": cards, "own_key": ownKey]
         switch outcome {
         case .answered: properties["outcome"] = "answered"
         case .stopped: properties["outcome"] = "stopped"
@@ -342,6 +342,17 @@ enum Analytics {
         }
         if let seconds { properties["duration_s"] = Int(seconds.rounded()) }
         capture("ask_resolved", properties)
+    }
+
+    /// The person picked the model 问问 asks: the official one or a provider for their own key. Never the key or
+    /// the model id.
+    static func askModelSet(_ provider: String) {
+        capture("ask_model_set", ["provider": provider])
+    }
+
+    /// The person sent an answer as feedback, with or without a note of their own.
+    static func askReported(note: Bool) {
+        capture("ask_reported", ["note": note])
     }
 
     static func reviewReplyResolved(_ platform: Platform, translated: Bool, error: Error?) {

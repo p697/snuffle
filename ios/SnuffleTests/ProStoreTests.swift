@@ -74,16 +74,14 @@ final class ProStoreTests: XCTestCase {
     func testPackIsLeftForTheServerToRedeem() async throws {
         let store = ProStore()
         await store.loadProducts()
-        XCTAssertEqual(store.product(ProStore.askPack)?.displayPrice, "$4.99")
-        let install = UUID()
-        let outcome = try await store.purchasePack(for: install)
+        XCTAssertEqual(store.product(ProStore.askPack)?.displayPrice, "$0.99")
+        let outcome = try await store.purchasePack()
         XCTAssertEqual(outcome, .purchased)
         var unfinished: [StoreKit.Transaction] = []
         for await result in StoreKit.Transaction.unfinished {
             if case .verified(let transaction) = result, transaction.productID == ProStore.askPack { unfinished.append(transaction) }
         }
         XCTAssertEqual(unfinished.count, 1)
-        XCTAssertEqual(unfinished.first?.appAccountToken, install)
         await store.refreshEntitlements()
         XCTAssertFalse(store.isPro)
         XCTAssertNil(store.entitlement)

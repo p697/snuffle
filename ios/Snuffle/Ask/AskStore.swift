@@ -20,13 +20,6 @@ nonisolated struct AskStep: Codable, Hashable, Identifiable {
 nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     enum Status: String, Codable { case running, done, failed, stopped }
 
-    /// The server's state and the tool outputs of the step a question is on, so it can continue after an
-    /// interruption without asking the model again.
-    struct Pending: Codable, Hashable {
-        var state: String
-        var outputs: [AskClient.Output]
-    }
-
     var id = UUID()
     var question: String
     var askedAt = Date.now
@@ -39,10 +32,10 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var answer: AskAnswer?
     var failure: AskFailure?
     var seconds: Double?
-    var pending: Pending?
-    /// Kept while the question runs, so a continued question can still check its cards; dropped when it ends.
-    var context: String?
-    var outputs: [String: String] = [:]
+    /// Answered with the person's own key rather than the official model.
+    var ownKey: Bool?
+    /// The person sent this answer as feedback.
+    var reported: Bool?
 
     var isRunning: Bool { status == .running }
     var searches: Int { steps.count(where: \.searching) }
@@ -65,8 +58,9 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
     var isRunning: Bool { turns.contains(where: \.isRunning) }
 }
 
-/// 问问: the conversations on this phone, the questions left, and the loop that answers a question: the server streams
-/// the model's work, the phone runs the tools it asks for, until an answer comes back.
+/// 问问: the conversations on this phone, the questions left, and the questions running. Each runs on the phone
+/// (`AskEngine`): the model through snuffle.ai's relay or straight to the person's own provider, the tools against
+/// their sources, until an answer comes back.
 @MainActor
 @Observable
 final class AskStore {
@@ -78,8 +72,7 @@ final class AskStore {
     /// What the server gives (`server/PROTOCOL.md`), for the paywall before an account was read.
     static let monthlyQuestions = 50
     static let trialQuestions = 5
-    static let packQuestions = 100
-    static let lifetimeQuestions = 100
+    static let packQuestions = 20
 
     let model: AppModel
     private(set) var all: [AskConversation]
@@ -111,8 +104,10 @@ final class AskStore {
         var entry: Analytics.AskEntry
     }
 
+    /// The own-key setup (Pro).
+    let own = AskOwnModels()
     @ObservationIgnored private let client = AskClient()
-    @ObservationIgnored private let store = FileStore<[AskConversation]>(directory: URL.applicationSupportDirectory.appending(path: "Ask"), name: "conversations.json")
+    @ObservationIgnored private let store = FileStore<[AskConversation]>(directory: AskStore.directory, name: "conversations.json")
     @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var backgroundTasks: [UUID: UIBackgroundTaskIdentifier] = [:]
     @ObservationIgnored private var accountRead: Date?
@@ -165,8 +160,11 @@ final class AskStore {
 
     func project(_ id: UUID?) -> Project? { id.flatMap { id in model.projects.first { $0.id == id } } }
 
-    /// Nothing left to ask with, as of the last account read.
-    var isOut: Bool { account?.state == .out }
+    /// Nothing left to ask with, as of the last account read, and no own key to ask with instead.
+    var isOut: Bool { account?.state == .out && ownModel == nil }
+
+    /// The own model questions go to now; nil for the official one.
+    var ownModel: (model: AskOwnModel, key: String)? { own.active(isPro: model.pro.isPro) }
 
     // MARK: Asking
 
@@ -196,7 +194,7 @@ final class AskStore {
         openId = id
         showToken += 1
         save()
-        Analytics.askStarted(entry, scoped: projectId != nil)
+        Analytics.askStarted(entry, scoped: projectId != nil, ownKey: ownModel != nil)
         run(turn.id, in: id)
     }
 
@@ -225,15 +223,12 @@ final class AskStore {
         runs[turnId]?.cancel()
         runs[turnId] = nil
         release(all[c].turns[t].questionId)
-        update(turnId) { turn in
-            turn.status = .stopped
-            turn.pending = nil
-            turn.context = nil
-            turn.outputs = [:]
-        }
+        // Asked again, it starts over.
+        thread(turnId).remove()
+        update(turnId) { $0.status = .stopped }
         // Left saved as running, it would come back after a relaunch as cut off, and be asked again.
         save()
-        Analytics.askResolved(.stopped, steps: all[c].turns[t].steps.count, searches: all[c].turns[t].searches)
+        Analytics.askResolved(.stopped, steps: all[c].turns[t].steps.count, searches: all[c].turns[t].searches, ownKey: all[c].turns[t].ownKey == true)
     }
 
     /// Tells the server a question stopped or was given up, so its unit is back at once and the dots show it.
@@ -245,19 +240,20 @@ final class AskStore {
         }
     }
 
-    /// Asks a question that stopped or failed again: where its tools had run, from that step on; otherwise from the
-    /// start under a new id (the server took the old one).
+    /// Asks a question that stopped or failed again: from its last finished step when it has one with the same
+    /// model; otherwise from the start under a new id (the server took the old one).
     func retry(_ turnId: UUID) {
         guard let (c, _) = locate(turnId) else { return }
         var abandoned: UUID?
+        let kept = thread(turnId).load()
+        let model = ownModel?.model.transcriptName ?? "official"
         update(turnId) { turn in
-            if turn.pending == nil || turn.failure?.code == "state" || turn.failure?.code == "duplicate" {
+            if kept == nil || kept?.model != model || turn.failure?.code == "state" {
                 // A stopped question was released already; any other may still hold a unit on the server.
                 if turn.status != .stopped { abandoned = turn.questionId }
-                turn.pending = nil
+                thread(turnId).remove()
                 turn.questionId = UUID()
                 turn.steps = []
-                turn.outputs = [:]
             }
             turn.status = .running
             turn.failure = nil
@@ -282,9 +278,12 @@ final class AskStore {
     func delete(_ conversationId: UUID) {
         guard let conversation = conversation(conversationId) else { return }
         // Running, or cut off in the background and waiting to go on: either still holds a question on the server.
-        for turn in conversation.turns where turn.isRunning || turn.failure == .interrupted {
-            runs[turn.id]?.cancel()
-            release(turn.questionId)
+        for turn in conversation.turns {
+            if turn.isRunning || turn.failure == .interrupted {
+                runs[turn.id]?.cancel()
+                release(turn.questionId)
+            }
+            thread(turn.id).remove()
         }
         all.removeAll { $0.id == conversationId }
         if openId == conversationId { openId = nil }
@@ -312,150 +311,138 @@ final class AskStore {
     private func drive(_ turnId: UUID, _ conversationId: UUID) async {
         guard let conversation = conversation(conversationId), let turn = conversation.turns.first(where: { $0.id == turnId }) else { return }
         let projects = projects(for: conversation.projectId)
-        let context = turn.context ?? AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) }
+        let own = ownModel
+        let file = thread(turnId)
+        var thread = file.load() ?? AskThread(
+            api: own?.model.provider.api ?? account?.officialAPI ?? .responses,
+            model: own?.model.transcriptName ?? "official",
+            question: turn.question,
+            context: AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) },
+            history: history(before: turnId, in: conversation),
+            locale: Bundle.main.preferredLocalizations.first,
+            timeZone: TimeZone.current.identifier
+        )
         let started = Date.now
-        update(turnId) { $0.context = context }
+        update(turnId) { $0.ownKey = own != nil }
         beginBackground(turnId)
         defer { endBackground(turnId) }
 
-        let questionId = turn.questionId.uuidString.lowercased()
-        var outputs = turn.outputs
-        var next: any Encodable = if let pending = turn.pending {
-            AskClient.Continue(questionId: questionId, entitlement: model.pro.entitlement, state: pending.state, outputs: pending.outputs)
-        } else {
-            AskClient.Start(
-                questionId: questionId,
-                entitlement: model.pro.entitlement,
-                question: turn.question,
-                history: history(before: turnId, in: conversation),
-                context: context,
-                locale: Bundle.main.preferredLocalizations.first ?? "en",
-                timeZone: TimeZone.current.identifier
-            )
+        let engine = engine(questionId: turn.questionId.uuidString.lowercased(), own: own, projects: projects)
+        let progress: (AskEngine.Progress) -> Void = { [weak self] event in
+            self?.show(event, turnId: turnId, projects: projects)
         }
-        var searches = 0
         do {
-            while true {
-                var calls: [AskToolCall] = []
-                var state: String?
-                var answered = false
-                // The server repeats the last progress to keep a quiet stream open: one search is one step.
-                var searching: String??
-                update(turnId) { $0.draft = "" }
-                for try await event in client.ask(next) {
-                    switch event {
-                    case .progress(let kind, let query):
-                        guard kind == "searching", searching != .some(query) else { continue }
-                        searching = .some(query)
-                        searches += 1
-                        let id = "search-\(searches)"
-                        update(turnId) { turn in
-                            for index in turn.steps.indices where turn.steps[index].searching { turn.steps[index].done = true }
-                            turn.steps.append(AskStep(id: id, title: String(localized: "上网搜"), detail: query, searching: true))
-                        }
-                    case .delta(let text):
-                        update(turnId) { $0.draft += text }
-                    case .tools(let list, let nextState):
-                        calls = list
-                        state = nextState
-                    case .answer(let answer):
-                        answered = true
-                        update(turnId) { turn in
-                            turn.answer = answer.verified(outputs: outputs, context: context)
-                            for index in turn.steps.indices { turn.steps[index].done = true }
-                        }
-                    case .done(let account):
-                        answered = true
-                        if let account { remember(account) }
-                    case .failed(let failure):
-                        throw failure
-                    }
-                }
-                try Task.checkCancellation()
-                if let state, !calls.isEmpty {
-                    let results = await runTools(calls, turnId: turnId, projects: projects)
-                    try Task.checkCancellation()
-                    for result in results { outputs[result.callId] = result.output }
-                    let sent = results.map { AskClient.Output(callId: $0.callId, output: $0.output) }
-                    update(turnId) { turn in
-                        turn.outputs = outputs
-                        turn.pending = AskTurn.Pending(state: state, outputs: sent)
-                    }
-                    // Kept on disk, a question the app was closed in goes on from here, under the unit it holds.
-                    save()
-                    next = AskClient.Continue(questionId: questionId, entitlement: model.pro.entitlement, state: state, outputs: sent)
-                    continue
-                }
-                guard answered else { throw AskFailure.model }
-                break
+            let answer: AskAnswer
+            do {
+                answer = try await engine.answer(&thread) { progress($0) }
+            } catch let failure as AskFailure where failure.code == "model_changed" && own == nil {
+                // The official model moved to the other API while this question ran: begin it again there.
+                await refreshAccount(force: true)
+                let api = account?.officialAPI.flatMap { $0 == thread.api ? nil : $0 } ?? (thread.api == .responses ? .messages : .responses)
+                thread = thread.restarted(in: api)
+                update(turnId) { $0.steps = [] }
+                answer = try await engine.answer(&thread) { progress($0) }
             }
+            file.save(thread)
             let seconds = Date.now.timeIntervalSince(started)
             finish(turnId, in: conversationId) { turn in
+                turn.answer = answer
+                for index in turn.steps.indices { turn.steps[index].done = true }
                 turn.status = .done
                 turn.seconds = seconds
             }
             if let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }) {
-                Analytics.askResolved(.answered, steps: turn.steps.count, searches: turn.searches, cards: turn.answer?.cards.count ?? 0, seconds: seconds)
+                Analytics.askResolved(.answered, steps: turn.steps.count, searches: turn.searches, cards: answer.cards.count, seconds: seconds, ownKey: own != nil)
             }
-        } catch is CancellationError {
-            // Stopped by the person or cut off in the background: whoever cancelled has set the turn already.
         } catch {
-            let failure = (error as? AskFailure) ?? (error is URLError ? .offline : .model)
-            guard !Task.isCancelled else { return }
+            // What finished is kept, so asking again goes on from there.
+            if thread.calls > 0 { file.save(thread) }
+            guard !(error is CancellationError), !Task.isCancelled else { return }
+            let failure: AskFailure = switch error {
+            case let failure as AskFailure: failure
+            case let model as AskModelError: AskFailure(code: own == nil ? "model" : "provider", message: model.message)
+            case is URLError: .offline
+            default: .model
+            }
             finish(turnId, in: conversationId) { turn in
                 turn.status = .failed
                 turn.failure = failure
             }
             if ["quota", "trial_over"].contains(failure.code) { await refreshAccount(force: true) }
-            if failure != .interrupted {
-                Analytics.askResolved(.failed(failure.code), steps: locate(turnId).map { all[$0.0].turns[$0.1].steps.count } ?? 0, searches: searches)
+            if failure != .interrupted, let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }) {
+                Analytics.askResolved(.failed(failure.code), steps: turn.steps.count, searches: turn.searches, ownKey: own != nil)
             }
         }
     }
 
-    /// The tool calls of one step, at the same time, each shown as a step that ticks off when it returns.
-    private func runTools(_ calls: [AskToolCall], turnId: UUID, projects: [Project]) async -> [AskToolResult] {
-        update(turnId) { turn in
-            for index in turn.steps.indices { turn.steps[index].done = true }
-            for call in calls where !turn.steps.contains(where: { $0.id == call.id }) {
-                turn.steps.append(AskStep(id: call.id, title: call.title(in: projects), source: call.source(in: projects)))
-            }
-        }
+    /// The engine for one question: model calls through the relay or to the own provider, tools on the phone, web
+    /// searches through snuffle.ai.
+    private func engine(questionId: String, own: (model: AskOwnModel, key: String)?, projects: [Project]) -> AskEngine {
+        let client = client
+        let entitlement = model.pro.entitlement
         let provider = model.provider
         let cache = model.cache
-        return await withTaskGroup(of: AskToolResult.self) { group in
-            for call in calls {
-                group.addTask { await provider.ask(call, projects: projects, cache: cache) }
-            }
-            var results: [AskToolResult] = []
-            for await result in group {
-                var result = result
-                if result.output.count > AskToolResult.maxOutput {
-                    result.output = String(result.output.prefix(AskToolResult.maxOutput))
+        let ownKey = own != nil
+        return AskEngine(
+            send: { [weak self] api, request in
+                guard let self else { throw CancellationError() }
+                if let own { return self.own.send(own.model, key: own.key, request: request) }
+                return client.model(questionId: questionId, entitlement: entitlement, api: api, request: request) { [weak self] account in
+                    self?.remember(account)
                 }
-                results.append(result)
-                update(turnId) { turn in
-                    guard let index = turn.steps.firstIndex(where: { $0.id == result.callId }) else { return }
+            },
+            run: { call in await provider.ask(call, projects: projects, cache: cache) },
+            search: { query in
+                do {
+                    return try await client.search(questionId: questionId, entitlement: entitlement, query: query, ownKey: ownKey)
+                } catch let failure as AskFailure where failure.code == "busy" {
+                    throw AskSearchLimit(ownKey ? "No more web searches today." : "No more web searches for this question.")
+                }
+            }
+        )
+    }
+
+    /// A question's progress on screen: the answer as it streams, and a step per source read or search, ticked off
+    /// as it returns.
+    private func show(_ event: AskEngine.Progress, turnId: UUID, projects: [Project]) {
+        switch event {
+        case .calling:
+            update(turnId) { $0.draft = "" }
+        case .text(let text):
+            update(turnId) { $0.draft += text }
+        case .tools(let calls):
+            update(turnId) { turn in
+                for index in turn.steps.indices { turn.steps[index].done = true }
+                for call in calls where !turn.steps.contains(where: { $0.id == call.id }) {
+                    turn.steps.append(call.name == AskPrompt.webSearch
+                        ? AskStep(id: call.id, title: String(localized: "上网搜"), detail: call.arguments["query"]?.string, searching: true)
+                        : AskStep(id: call.id, title: call.title(in: projects), source: call.source(in: projects)))
+                }
+            }
+        case .result(let result):
+            update(turnId) { turn in
+                guard let index = turn.steps.firstIndex(where: { $0.id == result.callId }) else { return }
+                if !turn.steps[index].searching {
                     turn.steps[index].title = result.title
                     turn.steps[index].detail = result.detail
                     turn.steps[index].source = result.source
                     turn.steps[index].projectId = result.projectId
                     turn.steps[index].query = result.query
                     turn.steps[index].failure = result.failure
-                    turn.steps[index].done = true
                 }
+                turn.steps[index].done = true
             }
-            // In the order the model asked, so a continued question sends the same outputs.
-            return calls.compactMap { call in results.first { $0.callId == call.id } }
+        case .stepped:
+            save()
         }
     }
 
     /// The last four answered turns before `turnId`, for a follow-up.
-    private func history(before turnId: UUID, in conversation: AskConversation) -> [AskClient.Turn] {
+    private func history(before turnId: UUID, in conversation: AskConversation) -> [AskHistoryTurn] {
         let earlier = conversation.turns.prefix { $0.id != turnId }
         return earlier.compactMap { turn in
             guard turn.status == .done, let answer = turn.answer else { return nil }
-            return AskClient.Turn(question: turn.question, answer: String(AskText.plain(answer.answer).prefix(2_000)))
+            return AskHistoryTurn(question: turn.question, answer: String(AskText.plain(answer.answer).prefix(2_000)))
         }
         .suffix(4)
     }
@@ -465,9 +452,6 @@ final class AskStore {
         update(turnId) { turn in
             change(&turn)
             turn.draft = turn.status == .done ? "" : turn.draft
-            turn.context = nil
-            turn.outputs = [:]
-            if turn.status == .done { turn.pending = nil }
         }
         if let index = all.firstIndex(where: { $0.id == conversationId }) {
             all[index].updatedAt = .now
@@ -531,7 +515,7 @@ final class AskStore {
 
     /// Buys a pack of questions; it is credited on the next account read.
     func buyPack() async -> Analytics.PurchaseOutcome {
-        let outcome = (try? await model.pro.purchasePack(for: client.installId)) ?? .failed
+        let outcome = (try? await model.pro.purchasePack()) ?? .failed
         Analytics.purchaseResolved(productId: ProStore.askPack, reason: .ask, trial: false, outcome: outcome)
         if outcome == .purchased { await refreshAccount(force: true) }
         return outcome
@@ -548,6 +532,33 @@ final class AskStore {
             await refreshAccount(force: true)
             return false
         }
+    }
+
+    // MARK: Feedback
+
+    /// Sends one answer the person chose to report: the question, the context and every step as the phone had them,
+    /// the model and the answer, with their note. False when it did not go out.
+    func report(_ turnId: UUID, note: String) async -> Bool {
+        guard let (c, t) = locate(turnId), let thread = thread(turnId).load() else { return false }
+        let turn = all[c].turns[t]
+        let answer: JSONValue = turn.answer.flatMap { try? JSONValue.parse(AskClient.encoder.encode($0)) } ?? .null
+        let transcript: JSONValue = [
+            "question": .string(thread.question),
+            "context": .string(thread.context),
+            "model": .string(thread.model),
+            "steps": .array(thread.steps.map { ["name": .string($0.name), "arguments": $0.arguments, "output": .string($0.output)] }),
+            "answer": answer
+        ]
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try await client.feedback(questionId: turn.questionId.uuidString.lowercased(), note: trimmed.isEmpty ? nil : String(trimmed.prefix(1_000)), transcript: transcript)
+        } catch {
+            return false
+        }
+        update(turnId) { $0.reported = true }
+        save()
+        Analytics.askReported(note: !trimmed.isEmpty)
+        return true
     }
 
     private func remember(_ account: AskAccount) {
@@ -572,7 +583,18 @@ final class AskStore {
     private func trim() {
         guard all.count > Self.keep else { return }
         let keep = Set(all.sorted { $0.updatedAt > $1.updatedAt }.prefix(Self.keep).map(\.id))
+        for conversation in all where !keep.contains(conversation.id) && !conversation.isRunning {
+            for turn in conversation.turns { thread(turn.id).remove() }
+        }
         all.removeAll { !keep.contains($0.id) && !$0.isRunning }
+    }
+
+    private static let directory = URL.applicationSupportDirectory.appending(path: "Ask")
+
+    /// Where a turn's thread is kept: the model's conversation, the context and every step's output. It stays on
+    /// the phone, for going on after an interruption and for feedback, and goes with its conversation.
+    private func thread(_ turnId: UUID) -> FileStore<AskThread> {
+        FileStore(directory: Self.directory.appending(path: "threads"), name: "\(turnId.uuidString).json")
     }
 
     private func save() {

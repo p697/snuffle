@@ -74,8 +74,8 @@ public struct AskEventParser: Sendable {
 /// The `answer` field of the final JSON as the model writes it, so the answer shows while it streams. Its schema
 /// puts `answer` first, so the message opens with `{"answer":"`; the JSON string is decoded piece by piece, holding
 /// back an escape or half a surrogate pair until it is whole. A message that opens with neither `{` nor a code fence
-/// is plain text (a Chat Completions model that ignored the shape) and streams as it is. Anything unexpected stops
-/// the deltas; the whole answer is still read at the end.
+/// is plain text (a Chat Completions model that ignored the shape) and streams as it is, up to a `{`. Anything
+/// unexpected stops the deltas; the whole answer is still read at the end.
 public struct AskAnswerText: Sendable {
     private enum Phase { case opening, string, plain, closed }
     private var phase = Phase.opening
@@ -89,7 +89,11 @@ public struct AskAnswerText: Sendable {
     public mutating func push(_ chunk: String) -> String {
         switch phase {
         case .closed: return ""
-        case .plain: return chunk
+        case .plain:
+            // The answer object such a model may write after its text repeats it: the deltas stop there.
+            guard let brace = chunk.firstIndex(of: "{") else { return chunk }
+            phase = .closed
+            return String(chunk[..<brace])
         case .string: return decode(tail + chunk)
         case .opening:
             head += chunk
@@ -97,7 +101,8 @@ public struct AskAnswerText: Sendable {
             guard let first = trimmed.first else { return "" }
             if first != "{" && first != "`" {
                 phase = .plain
-                return String(trimmed)
+                head = ""
+                return push(String(trimmed))
             }
             guard let match = head.firstMatch(of: Self.opening) else {
                 if head.count > 200 { phase = .closed }

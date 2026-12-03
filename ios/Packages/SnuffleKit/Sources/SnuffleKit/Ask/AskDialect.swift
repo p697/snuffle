@@ -33,7 +33,7 @@ protocol AskReader {
 }
 
 /// Builds requests and reads replies in each API's own format.
-enum AskDialect {
+public enum AskDialect {
     /// Responses and Anthropic carry it on the request; it keys their prompt cache on the shared prefix.
     static let cacheKey = "snuffle-ask"
 
@@ -91,7 +91,7 @@ enum AskDialect {
 
     /// What an own-key call adds to `request`: the model and streaming, and for OpenAI the reasoning that carries
     /// from call to call without storing anything there.
-    static func direct(_ api: AskAPI, _ request: JSONValue, model: String) -> JSONValue {
+    public static func direct(_ api: AskAPI, _ request: JSONValue, model: String) -> JSONValue {
         var body = request
         body.set("model", .string(model))
         body.set("stream", true)

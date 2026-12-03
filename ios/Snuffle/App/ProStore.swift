@@ -122,11 +122,11 @@ final class ProStore {
         }
     }
 
-    /// Buys a pack of questions for this install (`appAccountToken`). The transaction is left unfinished for 问问 to
-    /// redeem.
-    func purchasePack(for install: UUID) async throws -> Analytics.PurchaseOutcome {
+    /// Buys a pack of questions. The transaction is left unfinished until 问问's server has credited it to the Apple
+    /// Account.
+    func purchasePack() async throws -> Analytics.PurchaseOutcome {
         guard let product = product(Self.askPack) else { return .failed }
-        switch try await product.purchase(options: [.appAccountToken(install)]) {
+        switch try await product.purchase() {
         case .success(let verification):
             guard case .verified = verification else { return .failed }
             return .purchased

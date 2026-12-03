@@ -198,7 +198,7 @@ struct AskQuotaSheet: View {
             } else if account.allowance != nil {
                 AskLevelBar(account: account)
             }
-            if account.plan == .subscription, let date = account.allowance?.resetsAt {
+            if account.plan != .free, let date = account.allowance?.resetsAt {
                 Text("\(date.formatted(.dateTime.month().day())) 恢复", comment: "When a subscriber's monthly questions come back.")
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.ink2)
@@ -210,7 +210,61 @@ struct AskQuotaSheet: View {
         switch account.plan {
         case .free: String(localized: "试问")
         case .subscription: String(localized: "Pro 每月 \(AskStore.monthlyQuestions) 次")
-        case .lifetime: String(localized: "买断赠送 \(AskStore.lifetimeQuestions) 次")
+        case .lifetime: String(localized: "买断每月 \(AskStore.monthlyQuestions) 次")
         }
+    }
+}
+
+/// Reporting one answer: a note of their own, and what goes with it.
+struct AskReportSheet: View {
+    var turnId: UUID
+    @Environment(AskStore.self) private var ask
+    @Environment(\.dismiss) private var dismiss
+    @State private var note = ""
+    @State private var sending = false
+    @State private var failed = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("反馈这条回答").font(Typeface.title(28)).foregroundStyle(Palette.ink)
+                Spacer()
+                RoundIconButton(systemName: "xmark", label: String(localized: "取消")) { dismiss() }
+            }
+            TextField(String(localized: "哪里不对？"), text: $note, axis: .vertical)
+                .lineLimit(3...6)
+                .focused($focused)
+                .font(.system(size: 16))
+                .padding(14)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            Label("会发送这次的问题、读到的数据和回答，保存 30 天", systemImage: "lock")
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink2)
+            if failed {
+                Text("没发出去，稍后再试").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.warn)
+            }
+            Button {
+                sending = true
+                Task {
+                    if await ask.report(turnId, note: note) {
+                        dismiss()
+                    } else {
+                        failed = true
+                    }
+                    sending = false
+                }
+            } label: {
+                Text("发送").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryButtonStyle(filled: true))
+            .disabled(sending)
+            .accessibilityIdentifier("askReportSend")
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(Palette.paper.ignoresSafeArea())
+        .presentationDetents([.medium])
+        .onAppear { focused = true }
     }
 }
