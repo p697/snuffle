@@ -4,10 +4,10 @@ import { html, page, pretty, short, table, time } from "./html.ts";
 
 export async function feedbackList(db: D1Database) {
   const { results } = await db.prepare(
-    `SELECT id, account_id, question_id, note, created_at, json_extract(transcript, '$.model') AS model,
+    `SELECT id, account_id, run_id, note, created_at, json_extract(transcript, '$.model') AS model,
             substr(json_extract(transcript, '$.question'), 1, 140) AS question
        FROM feedback ORDER BY id DESC LIMIT 200`,
-  ).all<{ id: number; account_id: string; question_id: string; note: string | null; created_at: string; model: string | null; question: string | null }>();
+  ).all<{ id: number; account_id: string; run_id: string; note: string | null; created_at: string; model: string | null; question: string | null }>();
   const rows = results.map((row) => [
     html`<a href="/feedback/${row.id}">${time(row.created_at)}</a>`,
     html`<a href="/accounts/${encodeURIComponent(row.account_id)}">${short(row.account_id)}</a>`,
@@ -30,7 +30,7 @@ interface Transcript {
 
 export async function feedbackDetail(db: D1Database, id: number) {
   const row = await db.prepare("SELECT * FROM feedback WHERE id = ?1").bind(id)
-    .first<{ id: number; account_id: string; question_id: string; note: string | null; transcript: string; created_at: string }>();
+    .first<{ id: number; account_id: string; run_id: string; note: string | null; transcript: string; created_at: string }>();
   if (!row) return null;
   let transcript: Transcript = {};
   try {
@@ -46,7 +46,7 @@ export async function feedbackDetail(db: D1Database, id: number) {
   return page(`反馈 #${row.id}`, html`
     ${row.note ? html`<div class="note">${row.note}</div>` : ""}
     <p class="muted">${time(row.created_at)} UTC · <a href="/accounts/${encodeURIComponent(row.account_id)}">${short(row.account_id)}</a>
-      · ${transcript.model ?? "?"}${official ? html` · <a href="/questions/${row.question_id}">这次提问的调用</a>` : ""}</p>
+      · ${transcript.model ?? "?"}${official ? html` · <a href="/runs/${row.run_id}">这次运行</a>` : ""}</p>
     <h2>问题</h2><pre>${transcript.question ?? ""}</pre>
     <details><summary>上下文（App 给模型的项目和口径）</summary><pre>${pretty(transcript.context)}</pre></details>
     <h2>步骤</h2>${steps.length ? steps : html`<p class="muted">没有调用工具</p>`}

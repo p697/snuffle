@@ -35,9 +35,11 @@ const HEADERS = {
 
 const NAV: [path: string, label: string][] = [
   ["/", "概览"],
-  ["/questions", "提问"],
+  ["/rules", "规则"],
+  ["/runs", "运行"],
+  ["/accounts", "账户"],
   ["/feedback", "反馈"],
-  ["/config", "配置"],
+  ["/config", "设置"],
 ];
 
 /** A page; `nav` is the current section, or null for the signed-out pages. */
@@ -101,5 +103,7 @@ details{margin:6px 0}summary{cursor:pointer;font-weight:600}
 form.inline{display:flex;gap:6px;align-items:center;margin:0}input,select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 input[type=number]{width:110px}button{font:inherit;font-weight:600;padding:6px 14px;border-radius:99px;border:0;background:var(--ink);color:var(--bg);cursor:pointer}
 button.link{background:none;color:var(--muted);padding:6px 8px}button.danger{background:var(--bad)}.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+textarea{width:100%;min-height:460px;font:12.5px/1.45 ui-monospace,Menlo,monospace;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+ul{margin:6px 0;padding-left:20px}.note ul{margin:6px 0 0}
 .note{background:var(--accent);color:#141414;border-radius:12px;padding:10px 14px;margin-bottom:14px}.step{border-left:3px solid var(--line);padding-left:12px;margin:12px 0}
 `;

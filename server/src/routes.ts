@@ -1,13 +1,13 @@
 // The API under /api: every endpoint is a POST carrying the install and build headers; the ask endpoints also
 // carry an App Attest assertion when ASK_REQUIRE_ATTEST is on. Each request is logged as one line of metadata
 // (Cloudflare's own invocation logs are off, so URLs and headers are not kept).
-import { handleAccount, handleStop, handleTestPack } from "./account.ts";
+import { handleAccount, handleRate, handleStop, handleTestPack } from "./account.ts";
 import { checkAssertion, handleAttest, handleChallenge } from "./attest/handler.ts";
 import type { Deps } from "./deps.ts";
 import { handleFeedback } from "./feedback.ts";
 import { ApiError, fail, json } from "./http.ts";
 import { handleModel } from "./relay/handler.ts";
-import { type Caller, parseAccount, parseJson, parseSigned, parseStop, readBody, readCaller } from "./request.ts";
+import { type Caller, parseAccount, parseJson, parseRate, parseRun, parseSigned, readBody, readCaller } from "./request.ts";
 import { handleSearch } from "./search.ts";
 import type { Config } from "./store.ts";
 
@@ -21,9 +21,10 @@ const ASK: Record<string, Handler> = {
     json(200, await handleTestPack(caller, parseSigned(parseJson(body)), config, deps)),
   "/api/v1/ask/model": handleModel,
   "/api/v1/ask/stop": async (caller, body, config, deps) =>
-    json(200, await handleStop(caller, parseStop(parseJson(body)), config, deps)),
+    json(200, await handleStop(caller, parseRun(parseJson(body)), config, deps)),
+  "/api/v1/ask/rate": (caller, body, _config, deps) => handleRate(caller, parseRate(parseJson(body)), deps),
   "/api/v1/ask/search": handleSearch,
-  "/api/v1/ask/feedback": (caller, body, _config, deps) => handleFeedback(caller, body, deps),
+  "/api/v1/ask/feedback": handleFeedback,
 };
 
 const ROUTES: Record<string, Handler> = {
@@ -54,7 +55,7 @@ export async function route(request: Request, deps: Deps): Promise<Response> {
       if (caller.build < config.min_build) throw new ApiError("upgrade", "this build is too old");
       response = await handler(caller, await readBody(request), config, deps);
     } catch (error) {
-      if (error instanceof ApiError) response = fail(error.code, error.message);
+      if (error instanceof ApiError) response = fail(error.code, error.message, error.extra);
       else {
         console.error(`api: ${error instanceof Error ? error.stack : error}`);
         response = fail("unavailable", "something went wrong; try again later");

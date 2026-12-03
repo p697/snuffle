@@ -17,6 +17,8 @@ export interface SignedTransaction {
   purchaseDate: Date;
   expiresDate: Date | null;
   revocationDate: Date | null;
+  /** A subscription's free trial: an introductory offer (offerType 1) that is free. */
+  trial: boolean;
 }
 
 export class InvalidTransaction extends Error {}
@@ -119,10 +121,13 @@ export async function verifySignedTransaction(jws: string, options: VerifyOption
     purchaseDate: new Date(Number(payload.purchaseDate ?? 0)),
     expiresDate: payload.expiresDate ? new Date(Number(payload.expiresDate)) : null,
     revocationDate: payload.revocationDate ? new Date(Number(payload.revocationDate)) : null,
+    // offerDiscountType names the kind of introductory offer (iOS 17.2+); older payloads only say the price was 0.
+    trial: Number(payload.offerType) === 1
+      && (payload.offerDiscountType === "FREE_TRIAL" || (payload.offerDiscountType === undefined && Number(payload.price) === 0)),
   };
 }
 
-/** The consumable that adds questions (`pack_questions` in app_config). */
+/** The consumable that adds points (`prices.pack` in the rules). */
 export const PACK_PRODUCT = "ai.snuffle.ask.pack";
 
 export const PRO_PRODUCTS = new Set(["ai.snuffle.pro.monthly", "ai.snuffle.pro.yearly", "ai.snuffle.pro.lifetime"]);

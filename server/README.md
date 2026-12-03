@@ -12,13 +12,14 @@ src/index.ts          /api/* → routes.ts, everything else → the site
 src/routes.ts         endpoints, App Attest gate, min build, JSON errors, one log line per request
 src/attest/           App Attest: CBOR, attestation and assertion checks, stateless challenges
 src/storekit.ts       StoreKit 2 JWS verification (Apple Root CA G3): AppTransaction, Pro and pack transactions
-src/account.ts        the account (AppTransaction id), the plan, packs, the account answer, stop
-src/relay/            official model calls: request filtering per protocol, the relayed stream, metering
+src/account.ts        the account (AppTransaction id), the plan, the wallet's week, packs, the account answer, stop, rate
+src/policy.ts         the rules: parsing and checking a version, routes and arms, points, comparing versions
+src/relay/            official model calls: routing, request filtering per protocol, the relayed stream, metering
 src/search.ts         web search: Parallel, then Brave once
 src/feedback.ts       feedback transcripts
-src/store.ts          D1: units, model calls, searches, feedback, settings
-admin/                the admin Worker (wrangler.admin.jsonc): sign-in, pages, settings, retention and alert cron
-migrations/           D1 schema and default settings
+src/store.ts          D1: wallets, weeks, runs, calls and searches, packs, feedback, valves; every limit one conditional write
+admin/                the admin Worker (wrangler.admin.jsonc): sign-in, pages, rules, settings, retention and alert cron
+migrations/           D1 schema, the starting rules and default valves
 ```
 
 ## Endpoints
@@ -27,57 +28,63 @@ migrations/           D1 schema and default settings
 | --- | --- |
 | `POST /api/v1/attest/challenge` | A challenge for App Attest, valid 5 minutes. |
 | `POST /api/v1/attest` | Registers the install's App Attest key. |
-| `POST /api/v1/ask/account` | Plan, questions left, the official protocol; redeems question packs. |
-| `POST /api/v1/ask/model` | One official model call, relayed as the provider's event stream. |
-| `POST /api/v1/ask/stop` | Stops a question between model calls, giving its unit back. |
+| `POST /api/v1/ask/account` | The plan, the share of the week left, its features; redeems packs. |
+| `POST /api/v1/ask/model` | One official model call of a run, relayed as the provider's event stream. |
+| `POST /api/v1/ask/stop` | Stops a run between model calls. |
+| `POST /api/v1/ask/rate` | 👍 or 👎 on a run. |
 | `POST /api/v1/ask/search` | A web search, official or for an own-key question. |
 | `POST /api/v1/ask/feedback` | An answer the person chose to send, kept 30 days. |
 | `POST /api/v1/ask/test-pack` | A free pack for test builds while packs are not on sale (Test packs below). |
 
 With `ASK_REQUIRE_ATTEST` `"true"` (production), every ask endpoint needs a fresh App Attest assertion over the exact
-body. Every ask body carries the AppTransaction: its id is the account, so the trial and packs follow the Apple
-Account across devices. TestFlight and development builds carry a sandbox AppTransaction, signed by Apple like the App
+body. Every ask body carries the AppTransaction: its id is the account, so the week and packs follow the Apple Account
+across devices. TestFlight and development builds carry a sandbox AppTransaction, signed by Apple like the App
 Store's, so they ask snuffle.ai as accounts of their own. Local runs set `ASK_INSTALL_ACCOUNTS` `"true"`, where a
 request without one counts its install as the account.
 
 ## What is stored
 
 D1 holds App Attest public keys and counters, Pro purchases (original transaction id, product, dates, the account
-that presented it last), redeemed pack transactions, one metadata row per official question (account, source of the
-unit, status, calls, tool names, search count, tokens, cost, latency, error code), one row per model call and per
-web search (tokens, cost, timing, outcome; never the query), the daily spend and feedback. Question, answer, context,
-tool output and search text are never stored or logged, except a transcript the person sends as feedback. Logs are
-one metadata line per request and per model call; Cloudflare's invocation logs are off. OpenAI is called with
+that presented it last), redeemed pack transactions, each account's wallet (its bonus points and when its weeks start)
+and weeks (the rules version, the limit, the points used), one metadata row per official run (account, plan, feature,
+route and arm, status, calls, tool names, search count, tokens, cost, points, latency, 👍 or 👎, error code), one row
+per model call and per web search (tokens, cost, points, timing, outcome; never the query), point adjustments (run
+fees, refunds, packs, the owner's grants), the daily spend per pool and feedback. Question, answer, context, tool
+output and search text are never stored or logged, except a transcript the person sends as feedback. Logs are one
+metadata line per request and per model call; Cloudflare's invocation logs are off. OpenAI is called with
 `store: false`.
 
-The admin Worker's cron deletes feedback after 30 days and the per-call and per-search rows after 90. Question rows
-stay: they are what the trial, the month and packs are counted from.
+The admin Worker's cron deletes feedback and the per-call and per-search rows after 30 days, and runs, weeks, point
+adjustments and daily spend after 13 months.
 
-## Limits and costs
+## Quota and rules
 
-Every official question takes one unit: Pro's month (subscription or lifetime, per purchase, months counted from the
-purchase date), the free trial (free plan only, once per Apple Account), then packs. A failed or stopped question
-gives its unit back; one left without a model call for 10 minutes no longer holds it and is marked stopped by the next
-claim or the admin cron. Each model call
-is priced from its token usage and each search at its provider's price, and added to the UTC day's spend; no call or
-search starts once the day reaches `daily_usd_ceiling`. Own-key questions take no unit; their searches count on the
-day's spend.
+Official runs are charged in points against a weekly allowance (PROTOCOL.md, "Quota"): cost × 10,000 × the model's
+and the feature's multipliers, plus `prices.search` per web search and a run fee for scheduled features. Points come
+from the week, then from packs and grants; a run that fails on our side is given back whole. Weeks run in 7-day steps
+from the account's first use.
 
-Settings live in `app_config` and take effect on the next request; `models` lists the official models with their
-prices (USD per million tokens) and the efforts they may run at. A model missing there, or without its provider's
-key, turns official questions off (503) rather than running them unmetered. Change both at admin.snuffle.ai › 配置,
-which validates each value and logs it in `config_changes`.
+The rules are a versioned JSON document in `policies` (`src/policy.ts` checks it): per plan the weekly points, runs per
+UTC day, scheduled tasks, own-key web search and features; per plan and feature the route (model, effort, searches, or
+weighted arms for experiments); and the prices. Each week keeps the version it started with. The owner edits a draft
+at admin.snuffle.ai › 规则, sees what it takes away or gives and what it does to points per run on the last 7 days of
+real runs, then publishes it now (only when it takes nothing away), from each account's next week, or now as an
+emergency with a reason. Published versions never change; every publish is logged in `admin_changes`.
 
-Keys: `official_model`, `official_effort`, `search_provider` (`parallel` or `brave`), `daily_usd_ceiling`,
-`trial_questions`, `monthly_questions`, `pack_questions`, `test_packs_per_month`, `account_daily_questions`,
-`question_searches`, `byok_daily_searches`, `feedback_daily`, `search_usd_parallel`, `search_usd_brave`, `min_build`.
+Outside the rules, `valves` take effect on the next request: `paused` (features that start no new runs, or `*`),
+`pool_free_usd` and `pool_paid_usd` (each pool's daily spend ceiling; past it the pool's new runs are refused, runs
+under way finish), `promised_multiple` (the paywall's promise: every paid week is at least this many free weeks; a rule
+version that breaks it cannot be published), `search_provider` (`parallel` or `brave`), `search_usd_parallel`,
+`search_usd_brave`, `byok_daily_searches`, `feedback_daily`, `test_packs_per_month` and `min_build`. `models` lists the
+models the rules may route to, with their prices (USD per million tokens), efforts and AskEval results. A model missing
+there, or without its provider's key, turns its runs off (503) rather than running them unmetered.
 
 ### Test packs
 
 Until `ai.snuffle.ask.pack` is on sale in App Store Connect, TestFlight, development and simulator builds "buy" a
 pack for free: the app calls `/api/v1/ask/test-pack` instead of StoreKit, and the server credits a pack row with
 environment `test`. App Store builds never offer it. Each account may take `test_packs_per_month` (3) per UTC
-month, every request needs App Attest, and the questions still count against `daily_usd_ceiling`.
+month, every request needs App Attest, and the runs still count against the pool's ceiling.
 
 Before the App Store release, or once packs are on sale, set `test_packs_per_month` to 0 in the admin; the app then
 sells packs through StoreKit.
@@ -134,19 +141,24 @@ curl "http://localhost:8793/__scheduled?cron=*/10+*+*+*+*"    # runs the cron on
 `snuffle-admin` (`admin/`, `wrangler.admin.jsonc`) serves admin.snuffle.ai from the same D1. Pages are server-rendered
 HTML without script, every value escaped, posts accepted only from its own origin.
 
-- 概览: today against the daily ceiling, the last 14 UTC days (questions by outcome and source, people, spend,
-  searches, feedback), answer latency, Pro purchases and packs.
-- 提问: official questions with filters; each with its model calls and searches; an account's questions, purchases,
-  packs and feedback. Own-model questions never reach the server.
+- 概览: today against each pool's ceiling, how this week is being used per plan, the last 7 days per plan and feature,
+  the last 14 UTC days (runs by outcome, people, points, spend, searches, feedback), latency, Pro purchases and packs.
+- 规则: the draft editor, its problems, what it tightens or loosens, points per run and runs per week before and after
+  on real usage, the worst monthly cost per plan, publishing, and every version.
+- 运行: each route and arm over 7 days (answered, failed and stopped shares, latency, points, cost, 👍 share, follow-up
+  share); runs with filters; a run with its calls, searches, point adjustments and conversation.
+- 账户: accounts by last use with filters; one account's weeks, point adjustments, runs, purchases, packs and
+  feedback, and the owner's actions on it, each with a reason: grant points, give the week back, override its weekly
+  points, block.
 - 反馈: the transcripts people sent, readable step by step; delete one sooner than 30 days.
-- 配置: `app_config` and `models`, the change log, the alerts sent, a test email.
+- 设置: the valves and the model catalogue with their change log, the alerts sent, a test email.
 
 Signing in: the page emails a single-use link to `ADMIN_EMAIL`, valid 15 minutes (at most 3 per 15 minutes and 20 a
 day, since anyone can ask); opening it shows a button, so mail scanners cannot spend it. The session is an HMAC-signed
 cookie for 14 days.
 
-Every 10 minutes the cron applies the retention above, finishes idle questions and emails the owner once per hour
-(or day) of each: spend at 80% and 100% of the ceiling, model calls failing (3+ and 30%+ in 30 minutes, with their
+Every 10 minutes the cron applies the retention above, finishes idle runs and emails the owner once per hour (or
+day) of each: a pool's spend at 80% and 100% of its ceiling, model calls failing (3+ and 30%+ in 30 minutes, with their
 error codes), web search failing or falling back to Brave (with codes like `parallel_402`, an empty balance), and new
 feedback. Emails carry counts, codes and links, never question text or account ids. They go out through the
 `send_email` binding from admin@snuffle.ai, which needs Email Routing on snuffle.ai.

@@ -4,6 +4,7 @@ import { env } from "cloudflare:test";
 import * as x509 from "@peculiar/x509";
 import { concat, sha256, toBase64, utf8 } from "../src/bytes.ts";
 import { type Deps, liveDeps } from "../src/deps.ts";
+import { parsePolicy } from "../src/policy.ts";
 
 x509.cryptoProvider.set(crypto);
 export const alg = { name: "ECDSA", namedCurve: "P-256", hash: "SHA-256" } as const;
@@ -96,6 +97,8 @@ export async function xcode(payload: Record<string, unknown>): Promise<string> {
 }
 
 export const proYearly = (overrides: Record<string, unknown> = {}) => xcode({ ...yearly, environment: "Xcode", ...overrides });
+/** A yearly subscription in its free trial. */
+export const trialYearly = () => proYearly({ offerType: 1, offerDiscountType: "FREE_TRIAL" });
 export const proLifetime = (overrides: Record<string, unknown> = {}) =>
   xcode({
     productId: "ai.snuffle.pro.lifetime",
@@ -416,21 +419,48 @@ export async function readEvents(response: Response): Promise<[string, any][]> {
   });
 }
 
+const TABLES = [
+  "runs", "calls", "adjust", "periods", "wallets", "accounts", "feedback", "spend", "packs", "purchases", "installs",
+  "admin_changes", "admin_links", "alerts", "policy_draft",
+];
+
 export async function resetDb() {
   await env.DB.batch([
-    ...["questions", "model_calls", "searches", "feedback", "daily_spend", "packs", "purchases", "installs", "config_changes", "admin_links", "alerts"]
-      .map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
+    ...TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
+    env.DB.prepare("DELETE FROM policies WHERE version > 1"),
+    env.DB.prepare("DELETE FROM models WHERE id LIKE 'test-%'"),
     env.DB.prepare(
-      `UPDATE app_config SET value = CASE key
-         WHEN 'official_model' THEN 'gpt-6.1-terra' WHEN 'official_effort' THEN 'low' WHEN 'search_provider' THEN 'parallel'
-         WHEN 'daily_usd_ceiling' THEN 10 WHEN 'trial_questions' THEN 5 WHEN 'monthly_questions' THEN 50
-         WHEN 'pack_questions' THEN 20 WHEN 'test_packs_per_month' THEN 3 WHEN 'account_daily_questions' THEN 60
-         WHEN 'question_searches' THEN 2 WHEN 'byok_daily_searches' THEN 30 WHEN 'feedback_daily' THEN 20
-         WHEN 'search_usd_parallel' THEN 0.001 WHEN 'search_usd_brave' THEN 0.005 WHEN 'min_build' THEN 1 END`,
+      `UPDATE valves SET value = CASE key
+         WHEN 'paused' THEN '' WHEN 'pool_free_usd' THEN 5 WHEN 'pool_paid_usd' THEN 20 WHEN 'promised_multiple' THEN 10
+         WHEN 'search_provider' THEN 'parallel' WHEN 'search_usd_parallel' THEN 0.001 WHEN 'search_usd_brave' THEN 0.005
+         WHEN 'byok_daily_searches' THEN 30 WHEN 'feedback_daily' THEN 20 WHEN 'test_packs_per_month' THEN 3
+         WHEN 'min_build' THEN 1 END`,
     ),
   ]);
 }
 
-export async function setConfig(key: string, value: number | string) {
-  await env.DB.prepare("UPDATE app_config SET value = ?2 WHERE key = ?1").bind(key, value).run();
+export async function setValve(key: string, value: number | string) {
+  await env.DB.prepare("UPDATE valves SET value = ?2 WHERE key = ?1").bind(key, value).run();
+}
+
+/** The starting rules (version 1), as JSON to edit. */
+export async function startingRules(): Promise<any> {
+  const row = await env.DB.prepare("SELECT body FROM policies WHERE version = 1").first<{ body: string }>();
+  return JSON.parse(row!.body);
+}
+
+// Versions are cached per isolate once read, so every test publishes under a version no other test used.
+let nextVersion = 2 + Math.floor(Math.random() * 1_000) * 1_000;
+
+/** Publishes the starting rules changed by `edit` as the current version, for everyone at once; returns the version. */
+export async function publishRules(edit: (rules: any) => void): Promise<number> {
+  const rules = await startingRules();
+  edit(rules);
+  const body = JSON.stringify(parsePolicy(rules));
+  const version = nextVersion++;
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO policies (version, body, rule, published_at) VALUES (?1, ?2, 'now', ?3)").bind(version, body, new Date().toISOString()),
+    env.DB.prepare("UPDATE periods SET policy_version = ?1").bind(version),
+  ]);
+  return version;
 }

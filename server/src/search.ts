@@ -1,11 +1,12 @@
 // POST /api/v1/ask/search: the web_search tool, run by the phone through the server so the search keys stay here.
 // Parallel answers by default and a failed Parallel search is tried once on Brave; `search_provider` = brave uses
-// Brave alone. Queries and results are never stored.
-import { identify } from "./account.ts";
+// Brave alone. A search that answers takes the rules' search points, whichever provider it was. Queries and results
+// are never stored.
+import { identify, openWallet, settle } from "./account.ts";
 import type { Deps } from "./deps.ts";
 import { ApiError, json } from "./http.ts";
 import { type Caller, parseJson, parseSearch } from "./request.ts";
-import type { Config } from "./store.ts";
+import { type Config, poolOf, type SearchClaim } from "./store.ts";
 
 export type SearchProvider = "parallel" | "brave";
 
@@ -27,20 +28,33 @@ export async function handleSearch(caller: Caller, body: Uint8Array, config: Con
   const asker = await identify(request, caller, deps);
   const now = deps.now();
 
-  let id: number;
+  let claim: SearchClaim;
   if (request.byok) {
-    if (asker.plan.kind === "free") throw new ApiError("pro", "web search with your own key needs Pro");
-    const claimed = await deps.store.claimByokSearch(asker.accountId, now);
+    const wallet = await openWallet(asker, request, config, deps);
+    if (wallet.state.blocked) throw new ApiError("blocked", "this account cannot search");
+    if (!wallet.policy.plans[asker.plan].byok) throw new ApiError("plan", "web search with your own key needs Pro");
+    await settle(wallet, asker, deps);
+    const claimed = await deps.store.claimByokSearch({
+      accountId: asker.accountId,
+      wallet: wallet.state,
+      pool: poolOf(asker.plan),
+      now,
+      daily: config.byok_daily_searches,
+      poolUsd: asker.plan === "free" ? config.pool_free_usd : config.pool_paid_usd,
+    });
     if (claimed === "busy") throw new ApiError("busy", "no web searches left today");
-    if (claimed === "ceiling") throw new ApiError("unavailable", "web search is paused for today");
-    id = claimed;
+    if (claimed === "quota") {
+      throw new ApiError("quota", "no points left this week", { resetsAt: new Date(wallet.state.endMs).toISOString().replace(/\.\d{3}Z$/, "Z") });
+    }
+    if (claimed === "pool") throw new ApiError("paused", "web search is paused for today");
+    claim = claimed;
   } else {
-    const claimed = await deps.store.claimSearch(request.questionId, asker.accountId, now);
-    if (claimed === "state") throw new ApiError("state", "the question is not running");
-    if (claimed === "busy") throw new ApiError("busy", "no web searches left for this question");
-    if (claimed === "ceiling") throw new ApiError("unavailable", "web search is paused for today");
-    id = claimed;
+    const claimed = await deps.store.claimSearch(request.runId!, asker.accountId, now);
+    if (claimed === "state") throw new ApiError("state", "the run is not running");
+    if (claimed === "busy") throw new ApiError("busy", "no web searches left for this run");
+    claim = claimed;
   }
+  const points = (await deps.store.policy(claim.version)).prices.search;
 
   const started = Date.now();
   let costUsd = 0;
@@ -66,9 +80,10 @@ export async function handleSearch(caller: Caller, body: Uint8Array, config: Con
     results: results.length,
     ms: Date.now() - started,
     costUsd,
+    points,
     error: errors.join(",") || null,
   };
-  await deps.store.finishSearch(id, request.byok ? null : request.questionId, record);
+  await deps.store.finishSearch(claim, request.byok ? null : request.runId, record);
   deps.log({ event: "search", byok: request.byok, ...record });
   if (!found) throw new ApiError("unavailable", "web search failed; try again later");
   return json(200, { results });

@@ -1,9 +1,11 @@
-// Every 10 minutes: keep the retention promises, finish idle questions, and email the owner when something needs them.
+// Every 10 minutes: keep the retention promises, finish idle runs, and email the owner when something needs them.
 // Emails carry counts, codes and links only: never question, answer or feedback text, and never account ids.
 import { sweepIdle, utcDay } from "../src/store.ts";
 import type { AdminEnv } from "./index.ts";
 
 const DAY_MS = 86_400_000;
+/** Runs, weeks, point movements and daily spend are kept 13 months. */
+const HISTORY_DAYS = 395;
 /** Failures are judged over this window, and an alert of a kind goes out at most once an hour. */
 const WINDOW_MS = 30 * 60_000;
 
@@ -12,13 +14,19 @@ export async function maintain(env: AdminEnv, origin: string, now: Date) {
   await alert(env, origin, now);
 }
 
-/** Feedback transcripts after 30 days (the privacy promise); per-call and per-search detail after 90. */
+/**
+ * Feedback transcripts after 30 days (the privacy promise) and per-call detail after 30; runs, weeks, point movements
+ * and daily spend after 13 months. Balances live in wallet and week rows, so removing history never changes them.
+ */
 export async function purge(db: D1Database, now: Date) {
   const ago = (days: number) => new Date(now.getTime() - days * DAY_MS).toISOString();
   await db.batch([
     db.prepare("DELETE FROM feedback WHERE created_at < ?1").bind(ago(30)),
-    db.prepare("DELETE FROM model_calls WHERE started_at < ?1").bind(ago(90)),
-    db.prepare("DELETE FROM searches WHERE created_at < ?1").bind(ago(90)),
+    db.prepare("DELETE FROM calls WHERE started_at < ?1").bind(ago(30)),
+    db.prepare("DELETE FROM runs WHERE created_at < ?1").bind(ago(HISTORY_DAYS)),
+    db.prepare("DELETE FROM periods WHERE end_ms < ?1").bind(now.getTime() - HISTORY_DAYS * DAY_MS),
+    db.prepare("DELETE FROM adjust WHERE at < ?1").bind(ago(HISTORY_DAYS)),
+    db.prepare("DELETE FROM spend WHERE day < ?1").bind(ago(HISTORY_DAYS).slice(0, 10)),
     db.prepare("DELETE FROM admin_links WHERE expires_at < ?1").bind(ago(1)),
     db.prepare("DELETE FROM alerts WHERE sent_at < ?1").bind(ago(90)),
     sweepIdle(db, now),
@@ -65,38 +73,42 @@ export async function alert(env: AdminEnv, origin: string, now: Date) {
   const hour = now.toISOString().slice(0, 13);
   const since = new Date(now.getTime() - WINDOW_MS).toISOString();
 
-  // Spend against the daily ceiling (model calls and searches of everyone, booked by triggers).
-  const spend = await db.prepare(
-    `SELECT coalesce((SELECT cost_usd FROM daily_spend WHERE day = ?1), 0) AS spent,
-            (SELECT value FROM app_config WHERE key = 'daily_usd_ceiling') AS ceiling`,
-  ).bind(day).first<{ spent: number; ceiling: number }>();
-  if (spend && spend.ceiling > 0 && spend.spent >= spend.ceiling * 0.8) {
-    const full = spend.spent >= spend.ceiling;
-    await once(env, `spend_${full ? 100 : 80}:${day}`, now, () => ({
-      subject: full ? "问问：今天的花费到上限了" : "问问：今天的花费过了上限的 80%",
-      text: `UTC ${day} 已花 $${spend.spent.toFixed(2)}，每日上限 $${spend.ceiling}。\n\n`
-        + (full ? "新的官方提问和搜索会被拒绝，到 UTC 0 点恢复。" : "到上限后新的官方提问和搜索会被拒绝。")
+  // Each pool's spend against its ceiling (model calls and searches, booked by triggers).
+  const pools = await db.prepare(
+    `SELECT substr(v.key, 6, 4) AS pool, v.value AS ceiling, coalesce(s.cost_usd, 0) AS spent
+       FROM valves v LEFT JOIN spend s ON s.day = ?1 AND s.pool = substr(v.key, 6, 4)
+      WHERE v.key IN ('pool_free_usd', 'pool_paid_usd') ORDER BY v.key`,
+  ).bind(day).all<{ pool: "free" | "paid"; ceiling: number; spent: number }>();
+  for (const pool of pools.results) {
+    if (!(pool.ceiling > 0) || pool.spent < pool.ceiling * 0.8) continue;
+    const name = pool.pool === "free" ? "免费池" : "付费池";
+    const who = pool.pool === "free" ? "免费版" : "试用、Pro 和买断";
+    const full = pool.spent >= pool.ceiling;
+    await once(env, `pool_${pool.pool}_${full ? 100 : 80}:${day}`, now, () => ({
+      subject: full ? `问问：${name}今天到上限了` : `问问：${name}今天过了上限的 80%`,
+      text: `UTC ${day} ${name}已花 $${pool.spent.toFixed(2)}，每日上限 $${pool.ceiling}。\n\n`
+        + `${full ? "" : "到上限后"}${who}不开始新的运行，进行中的会答完；UTC 0 点恢复。`
         + `\n\n调整上限：${origin}/config`,
     }));
   }
 
-  // The official model failing. A provider refusing the asker's region (`openai_region`) is not a failure to fix.
+  // Official models failing. A provider refusing the asker's region (`openai_region`) is not a failure to fix.
   const calls = await db.prepare(
-    `SELECT count(*) AS calls, coalesce(sum(outcome = 'failed'), 0) AS failed FROM model_calls
-      WHERE started_at >= ?1 AND coalesce(error, '') NOT LIKE '%_region'`,
+    `SELECT count(*) AS calls, coalesce(sum(outcome = 'failed'), 0) AS failed FROM calls
+      WHERE started_at >= ?1 AND kind = 'model' AND coalesce(error, '') NOT LIKE '%_region'`,
   ).bind(since).first<{ calls: number; failed: number }>();
   if (calls && calls.failed >= 3 && calls.failed >= calls.calls * 0.3) {
     await once(env, `model:${hour}`, now, async () => {
       const { results } = await db.prepare(
-        `SELECT error AS code, count(*) AS n FROM model_calls
-          WHERE started_at >= ?1 AND outcome = 'failed' AND coalesce(error, '') NOT LIKE '%_region'
-          GROUP BY error ORDER BY n DESC LIMIT 5`,
+        `SELECT model || ' ' || coalesce(error, '未知') AS code, count(*) AS n FROM calls
+          WHERE started_at >= ?1 AND kind = 'model' AND outcome = 'failed' AND coalesce(error, '') NOT LIKE '%_region'
+          GROUP BY model, error ORDER BY n DESC LIMIT 5`,
       ).bind(since).all<{ code: string | null; n: number }>();
       return {
         subject: "问问：官方模型调用在失败",
         text: `最近 30 分钟 ${calls.calls} 次调用里失败 ${calls.failed} 次：${codes(results)}。\n\n`
-          + "401/403 是密钥问题，429 是限流或额度，5xx 是服务商故障。可以在后台换官方模型。"
-          + `\n\n${origin}/config`,
+          + "401/403 是密钥问题，429 是限流或额度，5xx 是服务商故障。可以在规则里把路由换到别的模型，或在设置里暂停功能。"
+          + `\n\n${origin}/rules`,
       };
     });
   }
@@ -104,13 +116,13 @@ export async function alert(env: AdminEnv, origin: string, now: Date) {
   // Web search failing, or Parallel failing and Brave (five times the price) answering instead.
   const searches = await db.prepare(
     `SELECT count(*) AS total, coalesce(sum(fallback), 0) AS fallbacks, coalesce(sum(outcome = 'failed'), 0) AS failed
-       FROM searches WHERE created_at >= ?1 AND outcome <> 'running'`,
+       FROM calls WHERE started_at >= ?1 AND kind = 'search' AND outcome <> 'running'`,
   ).bind(since).first<{ total: number; fallbacks: number; failed: number }>();
   if (searches && (searches.failed >= 3 || searches.fallbacks >= 3)) {
     const down = searches.failed >= 3;
     await once(env, `${down ? "search" : "search_fallback"}:${hour}`, now, async () => {
       const { results } = await db.prepare(
-        `SELECT error AS code, count(*) AS n FROM searches WHERE created_at >= ?1 AND error IS NOT NULL
+        `SELECT error AS code, count(*) AS n FROM calls WHERE started_at >= ?1 AND kind = 'search' AND error IS NOT NULL
           GROUP BY error ORDER BY n DESC LIMIT 5`,
       ).bind(since).all<{ code: string | null; n: number }>();
       return {

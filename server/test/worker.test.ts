@@ -1,8 +1,11 @@
 // The deployed shape: requests through the Worker's fetch handler, with the built site's assets and the local D1.
 import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { resetDb } from "./fixtures.ts";
 
 const headers = { "content-type": "application/json", "x-snuffle-install": "0f1e2d3c-4b5a-4968-8776-655443322110", "x-snuffle-build": "1" };
+
+beforeEach(resetDb);
 
 describe("site", () => {
   it("serves the static pages and the PostHog client metadata", async () => {
@@ -38,7 +41,7 @@ describe("API", () => {
       method: "POST",
       headers,
       body: JSON.stringify({
-        questionId: "6b2b6e8a-0b4e-4f7a-9c1d-5e0b6b5d1a09", appTransaction: null, entitlement: null, protocol: "responses",
+        runId: "6b2b6e8a-0b4e-4f7a-9c1d-5e0b6b5d1a09", appTransaction: null, entitlement: null, protocol: "responses",
         request: { input: [] },
       }),
     });

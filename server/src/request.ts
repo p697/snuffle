@@ -6,8 +6,6 @@ export const LIMITS = {
   body: 2 * 1024 * 1024,
   jws: 16_000,
   packs: 20,
-  /** Model calls per question; the last may not call tools. */
-  modelCalls: 6,
   query: 300,
   note: 1_000,
   /** A feedback transcript, as JSON bytes. */
@@ -99,14 +97,26 @@ function jws(value: unknown, field: string): string | null {
   return token;
 }
 
-/** The account (AppTransaction) and plan (newest Pro transaction) every ask request carries. */
+/**
+ * What every ask request carries: the account (AppTransaction), the plan (newest Pro transaction), and when the
+ * person's day began, for what they used today.
+ */
 export interface Signed {
   appTransaction: string | null;
   entitlement: string | null;
+  /** Local midnight as the phone has it; null when absent or not within the last 36 hours. */
+  dayStart: Date | null;
 }
 
 export function parseSigned(body: Record<string, unknown>): Signed {
-  return { appTransaction: jws(body.appTransaction, "appTransaction"), entitlement: jws(body.entitlement, "entitlement") };
+  let dayStart: Date | null = null;
+  if (body.dayStart != null) {
+    const text = String(body.dayStart);
+    const date = new Date(text);
+    if (typeof body.dayStart !== "string" || text.length > 40 || Number.isNaN(date.getTime())) throw invalid("dayStart must be an ISO date");
+    dayStart = date;
+  }
+  return { appTransaction: jws(body.appTransaction, "appTransaction"), entitlement: jws(body.entitlement, "entitlement"), dayStart };
 }
 
 export interface AccountRequest extends Signed {
@@ -122,17 +132,21 @@ export function parseAccount(body: Record<string, unknown>): AccountRequest {
   };
 }
 
-export interface StopRequest extends Signed {
-  questionId: string;
+export interface RunRequest extends Signed {
+  runId: string;
 }
 
-export function parseStop(body: Record<string, unknown>): StopRequest {
-  return { questionId: uuid(body.questionId, "questionId"), ...parseSigned(body) };
+export function parseRun(body: Record<string, unknown>): RunRequest {
+  return { runId: uuid(body.runId, "runId"), ...parseSigned(body) };
 }
 
 export type Protocol = "responses" | "messages";
 
-export interface ModelRequest extends StopRequest {
+export interface ModelRequest extends RunRequest {
+  /** What the run is for: `ask` unless the app says otherwise. A name of the rules' features. */
+  feature: string;
+  /** Runs of one conversation share it, so follow-ups can be counted. */
+  conversationId: string | null;
   protocol: Protocol;
   /** The provider's request body, filtered by the relay. */
   request: Record<string, unknown>;
@@ -141,10 +155,20 @@ export interface ModelRequest extends StopRequest {
 export function parseModel(body: Record<string, unknown>): ModelRequest {
   if (body.protocol !== "responses" && body.protocol !== "messages") throw invalid("protocol must be responses or messages");
   if (!isObject(body.request)) throw invalid("request must be an object");
-  return { ...parseStop(body), protocol: body.protocol, request: body.request };
+  const feature = body.feature ?? "ask";
+  if (typeof feature !== "string" || !/^[a-z][a-z0-9_]{0,23}$/.test(feature)) throw invalid("feature must be a feature name");
+  return {
+    ...parseRun(body),
+    feature,
+    conversationId: body.conversationId == null ? null : uuid(body.conversationId, "conversationId"),
+    protocol: body.protocol,
+    request: body.request,
+  };
 }
 
-export interface SearchRequest extends StopRequest {
+export interface SearchRequest extends Signed {
+  /** The run the search is for; questions asked with the person's own key have none on the server. */
+  runId: string | null;
   query: string;
   byok: boolean;
 }
@@ -153,11 +177,21 @@ export function parseSearch(body: Record<string, unknown>): SearchRequest {
   const query = text(body.query, "query", LIMITS.query)!.trim();
   if (query.length < 2) throw invalid("query must be at least 2 characters");
   if (typeof body.byok !== "boolean") throw invalid("byok must be a boolean");
-  return { ...parseStop(body), query, byok: body.byok };
+  const runId = body.byok && body.runId == null ? null : uuid(body.runId, "runId");
+  return { ...parseSigned(body), runId, query, byok: body.byok };
 }
 
-export interface FeedbackRequest extends Signed {
-  questionId: string;
+export interface RateRequest extends RunRequest {
+  /** 1 👍, -1 👎, 0 takes the rating back. */
+  rating: -1 | 0 | 1;
+}
+
+export function parseRate(body: Record<string, unknown>): RateRequest {
+  if (body.rating !== 1 && body.rating !== -1 && body.rating !== 0) throw invalid("rating must be 1, -1 or 0");
+  return { ...parseRun(body), rating: body.rating };
+}
+
+export interface FeedbackRequest extends RunRequest {
   note: string | null;
   /** The transcript as JSON text, as it is stored. */
   transcript: string;
@@ -168,7 +202,7 @@ export function parseFeedback(body: Record<string, unknown>): FeedbackRequest {
   const transcript = JSON.stringify(body.transcript);
   if (new TextEncoder().encode(transcript).length > LIMITS.transcript) throw invalid("transcript is too large");
   const note = text(body.note, "note", LIMITS.note, false)?.trim() || null;
-  return { ...parseStop(body), note, transcript };
+  return { ...parseRun(body), note, transcript };
 }
 
 export interface AttestRequest {

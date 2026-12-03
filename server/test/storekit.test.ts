@@ -40,6 +40,17 @@ it("tampering, foreign roots, missing markers and other apps are refused", async
   await expect(verifySignedTransaction(jws, { ...options, now: new Date("2031-01-01T00:00:00Z") })).rejects.toThrow(/validity/);
 });
 
+it("a free introductory offer is a trial; a paid one or a plain renewal is not", async () => {
+  const chain = await makeChain();
+  const options = { bundleId: "ai.snuffle.app", now, allowXcode: false, root: chain.root };
+  const read = async (fields: Record<string, unknown>) => (await verifySignedTransaction(await sign({ ...yearly, ...fields }, chain), options)).trial;
+  expect(await read({ offerType: 1, offerDiscountType: "FREE_TRIAL" })).toBe(true);
+  expect(await read({ offerType: 1, price: 0 })).toBe(true);
+  expect(await read({ offerType: 1, offerDiscountType: "PAY_AS_YOU_GO", price: 990 })).toBe(false);
+  expect(await read({ offerType: 2, offerDiscountType: "FREE_TRIAL" })).toBe(false);
+  expect(await read({})).toBe(false);
+});
+
 it("Xcode test transactions only pass where explicitly allowed", async () => {
   const chain = await makeChain(false);
   const jws = await sign({ ...yearly, environment: "Xcode" }, chain);
@@ -57,6 +68,7 @@ it("revoked or unknown products never grant Pro", () => {
     purchaseDate: now,
     expiresDate: null,
     revocationDate: null,
+    trial: false,
   };
   expect(grantsPro({ ...base, productId: "ai.snuffle.pro.lifetime" }, now)).toBe(true);
   expect(grantsPro({ ...base, productId: "ai.snuffle.pro.lifetime", revocationDate: now }, now)).toBe(false);

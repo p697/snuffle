@@ -1,11 +1,14 @@
-// POST /api/v1/ask/model: one official model call. The server checks the question can take it, sends the app's
-// request to the provider with its own key, model and effort, and relays the provider's event stream unchanged,
-// metering it on the way; then it books the call and ends with `snuffle.done` or `snuffle.error`.
-import { type Asker, currentAccount, identify } from "../account.ts";
+// POST /api/v1/ask/model: one official model call of a run. The first call of a new run id starts the run on the
+// route the rules give the plan and feature; later calls go on with the run's model. The server checks the run can
+// take the call, sends the app's request to the provider with its own key, model and effort, and relays the
+// provider's event stream unchanged, metering it on the way; then it books the call's cost and points and ends with
+// `snuffle.done` or `snuffle.error`.
+import { type Asker, currentAccount, identify, openWallet } from "../account.ts";
 import type { Deps } from "../deps.ts";
 import { ApiError, type ErrorCode } from "../http.ts";
+import { type Policy, pointsFor, type Route, routeFor } from "../policy.ts";
 import { type Caller, type ModelRequest, parseJson, parseModel } from "../request.ts";
-import { type CallRecord, type Claim, type ClaimRefusal, type Config, type Finish, MAX_CALLS, type Plan } from "../store.ts";
+import type { CallRecord, Claim, ClaimRefusal, Config, Finish, WalletState } from "../store.ts";
 import {
   bookedTokens,
   costUsd,
@@ -24,38 +27,67 @@ export const FIRST_BYTE_MS = 60_000;
 export const STALL_MS = 90_000;
 const RETRY_MS = 1_000;
 
+/** Whether the `paused` valve stops new runs of a feature. */
+export const isPaused = (paused: string, feature: string) =>
+  paused.split(",").map((name) => name.trim()).some((name) => name === "*" || name === feature);
+
 export async function handleModel(caller: Caller, body: Uint8Array, config: Config, deps: Deps): Promise<Response> {
   const request = parseModel(parseJson(body));
-  const model = config.model;
+  if (!(request.feature in config.policy.prices.features)) throw new ApiError("invalid", `no feature ${request.feature}`);
+  const asker = await identify(request, caller, deps);
+  const wallet = await openWallet(asker, request, config, deps, request.runId);
+  const { state, policy } = wallet;
+  const existing = state.run;
+  if (existing && existing.account_id !== asker.accountId) throw new ApiError("state", "this run is another account's");
+  let route: Route | null = null;
+  if (!existing) {
+    if (state.blocked) throw new ApiError("blocked", "this account cannot start new runs");
+    if (isPaused(config.paused, request.feature)) throw new ApiError("paused", "this feature is paused");
+    route = routeFor(policy, asker.plan, request.feature, state.walletId);
+    if (!route) throw new ApiError("plan", `${request.feature} is not part of this plan`);
+  }
+  const modelId = existing ? existing.model : route!.arm.model;
+  const effort = existing ? existing.effort : route!.arm.effort;
+  if (!modelId || !effort) throw new ApiError("state", "this run does not call a model");
+  const model = config.models.get(modelId);
   const apiKey = model ? deps.providerKeys[model.provider] : undefined;
   if (!model || !apiKey) throw new ApiError("unavailable", "questions are not available now");
   const protocol = PROTOCOL_OF[model.provider];
-  if (request.protocol !== protocol) throw new ApiError("model_changed", `official questions now use ${protocol}`);
-  const official: Official = { model, effort: config.official_effort, apiKey };
+  if (request.protocol !== protocol) throw new ApiError("model_changed", `this run now uses ${protocol}`);
+  const official: Official = { model, effort, apiKey };
   // Checked before anything is claimed; the last call's tool choice is set once the claim says which call it is.
   upstreamRequest(protocol, request.request, official, false);
 
-  const asker = await identify(request, caller, deps);
   const claim = await deps.store.claimCall({
-    questionId: request.questionId,
+    runId: request.runId,
     accountId: asker.accountId,
     installId: caller.installId,
+    wallet: state,
+    limit: wallet.changed ? { plan: asker.plan, points: wallet.limit } : null,
     plan: asker.plan,
-    now: deps.now(),
+    feature: request.feature,
+    route: { key: route?.key ?? "", arm: route?.arm.name ?? "", model: modelId, effort, searches: route?.arm.searches ?? 0 },
+    conversationId: request.conversationId,
     build: caller.build,
-    model: model.id,
-    effort: official.effort,
+    now: deps.now(),
+    callsMax: policy.prices.callsMax,
+    dailyRuns: policy.plans[asker.plan].dailyRuns,
+    poolUsd: asker.plan === "free" ? config.pool_free_usd : config.pool_paid_usd,
   });
-  if (typeof claim === "string") throw refusal(claim, asker.plan);
+  if (typeof claim === "string") throw refusal(claim, state);
 
+  // The run's own rules price it, even when its week moved to newer ones since it started.
+  const runPolicy = claim.run.policy_version === state.version ? policy : await deps.store.policy(claim.run.policy_version);
+  const final = claim.call >= runPolicy.prices.callsMax || claim.run.points >= runPolicy.prices.runMax;
   const call: Call = {
     deps,
     config,
     request,
     asker,
     claim,
+    policy: runPolicy,
     official,
-    upstream: upstreamRequest(protocol, request.request, official, claim.call >= MAX_CALLS),
+    upstream: upstreamRequest(protocol, request.request, official, final),
     startedAt: deps.now(),
     started: Date.now(),
   };
@@ -72,18 +104,16 @@ export async function handleModel(caller: Caller, body: Uint8Array, config: Conf
   return relay(call, opened, caller.signal);
 }
 
-function refusal(reason: ClaimRefusal, plan: Plan): ApiError {
+function refusal(reason: ClaimRefusal, wallet: WalletState): ApiError {
   switch (reason) {
     case "state":
-      return new ApiError("state", "this question cannot take another model call");
+      return new ApiError("state", "this run cannot take another model call");
     case "busy":
-      return new ApiError("busy", "too many questions today");
-    case "ceiling":
-      return new ApiError("unavailable", "questions are paused for today");
-    case "out":
-      return plan.kind === "free"
-        ? new ApiError("trial_over", "the free questions are used up")
-        : new ApiError("quota", "no questions left");
+      return new ApiError("busy", "too many runs today");
+    case "quota":
+      return new ApiError("quota", "no points left this week", { resetsAt: new Date(wallet.endMs).toISOString().replace(/\.\d{3}Z$/, "Z") });
+    case "pool":
+      return new ApiError("paused", "questions are paused for today");
   }
 }
 
@@ -93,6 +123,8 @@ interface Call {
   request: ModelRequest;
   asker: Asker;
   claim: Claim;
+  /** The rules the run keeps. */
+  policy: Policy;
   official: Official;
   upstream: Upstream;
   startedAt: Date;
@@ -272,7 +304,7 @@ function relay(call: Call, opened: Opened, disconnect: AbortSignal): Response {
       if (metered.outcome === "failed") {
         send(sseEvent("snuffle.error", { code: "model", message: "the model call failed; try again" }));
       } else {
-        const account = await currentAccount(call.asker, call.config, deps);
+        const account = await currentAccount(call.asker, call.request, call.config, deps);
         send(sseEvent("snuffle.done", { outcome: metered.outcome, account }));
       }
     } catch (error) {
@@ -296,7 +328,7 @@ function relay(call: Call, opened: Opened, disconnect: AbortSignal): Response {
   });
 }
 
-/** Books the call (and ends the question unless it goes on with tools), and logs it. */
+/** Books the call (and ends the run unless it goes on with tools), and logs it. */
 async function book(
   call: Call,
   metered: Metered,
@@ -314,19 +346,15 @@ async function book(
     tokens: ending.tokens,
     estimated: ending.estimated,
     costUsd: cost,
+    points: pointsFor(cost, call.policy, official.model.id, claim.run.feature),
     error: metered.error,
   };
-  await deps.store.recordCall(
-    call.request.questionId,
-    record,
-    deps.now(),
-    ending.status ? { status: ending.status, error: metered.error } : undefined,
-  );
+  await deps.store.recordCall(claim.run, record, deps.now(), ending.status ? { status: ending.status, error: metered.error } : undefined);
   deps.log({
     event: "model_call",
-    question: call.request.questionId,
+    run: claim.run.id,
     call: claim.call,
-    source: claim.source,
+    feature: claim.run.feature,
     model: official.model.id,
     effort: official.effort,
     outcome: record.outcome,
@@ -337,5 +365,6 @@ async function book(
     ...ending.tokens,
     estimated: ending.estimated,
     costUsd: Number(cost.toFixed(6)),
+    points: record.points,
   });
 }

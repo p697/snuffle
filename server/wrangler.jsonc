@@ -37,7 +37,7 @@
   },
   // Set with `wrangler secret put` (locally in .dev.vars); a deploy fails while one is missing. ASK_CHALLENGE_KEY is
   // base64 of 32 random bytes and keys the App Attest challenges; the others are the official model providers' and
-  // web search's API keys. The official model, effort and search provider are app_config rows (the admin Worker).
+  // web search's API keys. Models, efforts and the search provider are set in D1 (rules and valves, the admin Worker).
   "secrets": {
     "required": [
       "ASK_CHALLENGE_KEY",
