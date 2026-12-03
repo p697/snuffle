@@ -20,7 +20,12 @@ final class ProStore {
     /// Until StoreKit answers, what it said last time (`sharedFlag`), so a Pro person's projects never show locked
     /// while the app starts, and a refresh reads them without waiting for StoreKit.
     private(set) var isPro = UserDefaults(suiteName: SharedContainer.appGroup)?.bool(forKey: sharedFlag) ?? false
+    /// Lifetime when it was bought, even on top of a subscription; otherwise the subscription.
     private(set) var activeProductId: String?
+    /// The subscription among the purchases, and whether it renews: someone who bought lifetime on top of one keeps
+    /// paying for it until they cancel it.
+    private(set) var subscriptionId: String?
+    private(set) var subscriptionRenews = false
     /// The signed transaction behind Pro, which 问问's server checks to give a subscriber their questions.
     private(set) var entitlement: String?
     /// Called when what 问问 may ask with changes: Pro bought, restored, renewed or ended, or a pack bought on another
@@ -162,18 +167,22 @@ final class ProStore {
     }
 
     func refreshEntitlements() async {
-        var active: String?
-        var newest: (date: Date, jws: String)?
+        var lifetime: String?
+        var subscription: (transaction: Transaction, jws: String)?
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result,
                   Self.productIds.contains(transaction.productID),
                   transaction.revocationDate == nil else { continue }
-            active = transaction.productID
-            if newest.map({ transaction.purchaseDate > $0.date }) ?? true {
-                newest = (transaction.purchaseDate, result.jwsRepresentation)
+            if transaction.productID == Self.lifetime {
+                lifetime = result.jwsRepresentation
+            } else {
+                subscription = (transaction, result.jwsRepresentation)
             }
         }
-        entitlement = newest?.jws
+        // Lifetime outranks a subscription, however recently that renewed, so 问问's server counts the lifetime plan.
+        entitlement = lifetime ?? subscription?.jws
+        var active = lifetime != nil ? Self.lifetime : subscription?.transaction.productID
+        subscriptionId = subscription?.transaction.productID
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-forcePro") { active = active ?? Self.lifetime }
         #endif
@@ -181,7 +190,15 @@ final class ProStore {
         isPro = active != nil
         Analytics.setPro(isPro)
         UserDefaults(suiteName: SharedContainer.appGroup)?.set(isPro, forKey: Self.sharedFlag)
+        // Read after the plan is set, so a refresh running at the same time never writes back an older plan.
+        var renews = false
+        if let subscription { renews = await Self.renews(subscription.transaction) }
+        subscriptionRenews = renews
         await refreshTrialEligibility()
     }
 
+    private static func renews(_ transaction: Transaction) async -> Bool {
+        guard case .verified(let info)? = await transaction.subscriptionStatus?.renewalInfo else { return false }
+        return info.willAutoRenew
+    }
 }

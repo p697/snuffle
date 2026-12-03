@@ -70,6 +70,26 @@ final class ProStoreTests: XCTestCase {
         XCTAssertNotNil(store.entitlement, "问问's server reads Pro from the signed transaction")
     }
 
+    /// A subscriber who buys lifetime is on lifetime, for 问问's server too, even after the subscription renews.
+    func testLifetimeOverSubscriptionOutranksIt() async throws {
+        let store = ProStore()
+        await store.loadProducts()
+        _ = try await store.purchase(try XCTUnwrap(store.product(ProStore.monthly)))
+        XCTAssertEqual(store.activeProductId, ProStore.monthly)
+        XCTAssertEqual(store.subscriptionId, ProStore.monthly)
+        XCTAssertTrue(store.subscriptionRenews)
+
+        _ = try await store.purchase(try XCTUnwrap(store.product(ProStore.lifetime)))
+        try session.forceRenewalOfSubscription(productIdentifier: ProStore.monthly)
+        try? await Task.sleep(for: .milliseconds(500))
+        await store.refreshEntitlements()
+        XCTAssertEqual(store.activeProductId, ProStore.lifetime)
+        XCTAssertEqual(store.subscriptionId, ProStore.monthly, "the subscription keeps renewing until it is cancelled")
+        let latest = await StoreKit.Transaction.latest(for: ProStore.lifetime)
+        let lifetime = try XCTUnwrap(latest)
+        XCTAssertEqual(store.entitlement, lifetime.jwsRepresentation, "问问's server counts the lifetime plan")
+    }
+
     /// A pack of questions stays unfinished until 问问's server has credited it; it never makes anyone Pro.
     func testPackIsLeftForTheServerToRedeem() async throws {
         let store = ProStore()

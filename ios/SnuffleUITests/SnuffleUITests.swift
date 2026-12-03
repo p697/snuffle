@@ -241,6 +241,44 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "paywall-history")
     }
 
+    /// A monthly subscriber opens the paywall from settings: their plan is marked and not sold again, lifetime is
+    /// picked, and the subscription is managed from there. Buying lifetime makes lifetime the current plan.
+    func testSubscriberSwitchesToLifetime() async throws {
+        #if targetEnvironment(simulator)
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        try XCTSkipIf(os.majorVersion == 26 && os.minorVersion == 5,
+                      "StoreKitTest fails on the iOS 26.5 simulator (SKInternalErrorDomain 3); run on iOS 18 or 26.6+.")
+        #endif
+        let session = try SKTestSession(configurationFileNamed: "Products")
+        session.resetToDefaultState()
+        session.disableDialogs = true
+        session.clearTransactions()
+        _ = try await session.buyProduct(identifier: "ai.snuffle.pro.monthly", options: [])
+
+        let app = launch()
+        app.buttons["settings"].tap()
+        XCTAssertTrue(app.staticTexts["按月订阅中"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settingsManageSubscription"].exists)
+        app.buttons["upgradePro"].tap()
+
+        let purchase = app.buttons["purchase"]
+        XCTAssertTrue(purchase.waitForExistence(timeout: 5))
+        let lifetime = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '买断 · $29.99'"), object: purchase)
+        XCTAssertEqual(XCTWaiter.wait(for: [lifetime], timeout: 10), .completed, "button says \(purchase.label)")
+        XCTAssertFalse(app.buttons["plan-ai.snuffle.pro.monthly"].isEnabled, "the current plan is not sold again")
+        XCTAssertTrue(app.staticTexts["当前"].exists)
+        XCTAssertTrue(app.buttons["manageSubscription"].exists)
+        XCTAssertFalse(app.buttons["restorePurchases"].exists)
+        attach(app, name: "paywall-subscriber")
+
+        purchase.tap()
+        // Lifetime is now the current plan. The monthly plan still renews, so Apple's sheet to cancel it opens over
+        // the paywall, which closes after it.
+        let owned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: app.buttons["plan-ai.snuffle.pro.lifetime"])
+        XCTAssertEqual(XCTWaiter.wait(for: [owned], timeout: 15), .completed)
+        attach(app, name: "paywall-lifetime")
+    }
+
     /// Imports a real App Store Connect key through the UI, picks an app and refreshes. Runs only when
     /// `TEST_RUNNER_SNUFFLE_LIVE_ASC_*` variables are passed to xcodebuild; values are typed, never logged.
     func testLiveAppStoreKeyImport() throws {
