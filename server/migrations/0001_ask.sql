@@ -159,6 +159,7 @@ CREATE TABLE searches (
   results INTEGER NOT NULL DEFAULT 0,
   ms INTEGER,
   cost_usd REAL NOT NULL DEFAULT 0,
+  error TEXT,                          -- the providers that failed: 'parallel_402' (balance), 'brave_timeout', ...
   created_at TEXT NOT NULL
 );
 CREATE INDEX searches_account_day ON searches (account_id, day) WHERE byok = 1;

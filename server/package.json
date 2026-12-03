@@ -5,12 +5,13 @@
   "scripts": {
     "site": "node ../site/build.mjs",
     "dev": "node ../site/build.mjs && wrangler d1 migrations apply snuffle --local && wrangler dev",
+    "dev:admin": "wrangler dev -c wrangler.admin.jsonc --port 8793 --local-upstream localhost:8793",
     "types": "wrangler types --strict-vars=false",
     "typecheck": "wrangler types --strict-vars=false --check && tsc --noEmit",
     "test": "node ../site/build.mjs && vitest run",
-    "check": "node ../site/build.mjs && wrangler deploy --dry-run --outdir .wrangler/bundle",
-    "deploy": "node ../site/build.mjs && wrangler d1 migrations apply snuffle --remote && wrangler deploy",
-    "deploy:preview": "node ../site/build.mjs && wrangler d1 migrations apply snuffle-preview --remote --env preview && wrangler deploy --env preview"
+    "check": "node ../site/build.mjs && wrangler deploy --dry-run --outdir .wrangler/bundle && wrangler deploy -c wrangler.admin.jsonc --dry-run --outdir .wrangler/admin-bundle",
+    "deploy": "node ../site/build.mjs && wrangler d1 migrations apply snuffle --remote && wrangler deploy && wrangler deploy -c wrangler.admin.jsonc",
+    "deploy:preview": "node ../site/build.mjs && wrangler d1 migrations apply snuffle-preview --remote --env preview && wrangler deploy --env preview && wrangler deploy -c wrangler.admin.jsonc --env preview"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.6.0",

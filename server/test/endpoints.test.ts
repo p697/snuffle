@@ -123,7 +123,10 @@ describe("web search", () => {
     const other = await running(down);
     const failed = await post(down, "/api/v1/ask/search", { questionId: other, appTransaction: null, entitlement: null, query: "benchmarks", byok: false });
     expect(failed.status).toBe(503);
-    expect((await searches()).map((row) => [row.provider, row.fallback, row.outcome])).toEqual([["brave", 1, "ok"], ["brave", 0, "failed"]]);
+    expect((await searches()).map((row) => [row.provider, row.fallback, row.outcome, row.error])).toEqual([
+      ["brave", 1, "ok", "parallel_500"],
+      ["brave", 0, "failed", "parallel_500,brave_502"],
+    ]);
   });
 
   it("uses Brave alone when it is the search provider", async () => {

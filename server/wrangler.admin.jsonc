@@ -1,0 +1,46 @@
+{
+  // admin.snuffle.ai: the owner's view of 问问 (admin/index.ts), on the ask Worker's D1. Deployed with it by
+  // .github/workflows/deploy.yml; `--env preview` is admin-preview.snuffle.ai on the preview D1. See README.md, Admin.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "snuffle-admin",
+  "main": "admin/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "admin.snuffle.ai", "custom_domain": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "snuffle",
+      // Placeholder, as in wrangler.jsonc: the deploy workflow puts in the id from the SNUFFLE_D1_DATABASE_ID secret.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Sign-in links and alerts go to ADMIN_EMAIL, which must be a verified destination address of the Cloudflare account.
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": { "ADMIN_ORIGIN": "https://admin.snuffle.ai" },
+  // ADMIN_EMAIL: the owner's address (a secret: the repository is public). ADMIN_SESSION_KEY: 32+ random characters;
+  // changing it signs out every session.
+  "secrets": { "required": ["ADMIN_EMAIL", "ADMIN_SESSION_KEY"] },
+  // Retention and alerts (admin/cron.ts).
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  "env": {
+    "preview": {
+      "routes": [{ "pattern": "admin-preview.snuffle.ai", "custom_domain": true }],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "snuffle-preview",
+          "database_id": "00000000-0000-0000-0000-000000000001",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "send_email": [{ "name": "EMAIL" }],
+      "vars": { "ADMIN_ORIGIN": "https://admin-preview.snuffle.ai" },
+      "secrets": { "required": ["ADMIN_EMAIL", "ADMIN_SESSION_KEY"] },
+      "triggers": { "crons": ["*/10 * * * *"] }
+    }
+  }
+}

@@ -1,9 +1,10 @@
 name: Deploy
 
 # snuffle.ai: one Worker (server/) serves the site built from site/ and runs the ask API under /api, so both ship
-# together: build the site, apply D1 migrations, deploy the Worker. Only main reaches snuffle.ai; a manual run on any
-# other branch deploys it as `snuffle-preview` at preview.snuffle.ai, with its own D1, for trying the branch before it
-# is merged (server/README.md, Preview).
+# together: build the site, apply D1 migrations, deploy the Worker, then the admin Worker (admin.snuffle.ai) on the same
+# D1. Only main reaches snuffle.ai; a manual run on any other branch deploys them as `snuffle-preview` at
+# preview.snuffle.ai and `snuffle-admin-preview` at admin-preview.snuffle.ai, with their own D1, for trying the branch
+# before it is merged (server/README.md, Preview).
 on:
   push:
     branches: [main]
@@ -35,7 +36,7 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       # The repository is public: the D1 ids live in secrets and replace the placeholders only here.
-      - name: Point the Worker at its D1 database
+      - name: Point the Workers at their D1 database
         if: steps.configured.outputs.ready == 'true'
         env:
           D1_ID: ${{ github.ref == 'refs/heads/main' && secrets.SNUFFLE_D1_DATABASE_ID || secrets.SNUFFLE_PREVIEW_D1_DATABASE_ID }}
@@ -46,7 +47,7 @@ jobs:
             echo "::error::Set the $SECRET secret to the D1 database's id (server/README.md, Deploy)."
             exit 1
           fi
-          sed -i "s/$PLACEHOLDER/$D1_ID/" wrangler.jsonc
+          sed -i "s/$PLACEHOLDER/$D1_ID/" wrangler.jsonc wrangler.admin.jsonc
       - uses: pnpm/action-setup@v4
         if: steps.configured.outputs.ready == 'true'
         with:

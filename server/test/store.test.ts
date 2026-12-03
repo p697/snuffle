@@ -219,9 +219,9 @@ describe("web searches", () => {
     expect(await store.claimSearch(questionId, bob, t0)).toBe("state");
     const first = await store.claimSearch(questionId, alice, t0);
     expect(first).toBeTypeOf("number");
-    await store.finishSearch(first as number, questionId, { provider: null, fallback: false, outcome: "failed", results: 0, ms: 100, costUsd: 0 });
+    await store.finishSearch(first as number, questionId, { provider: null, fallback: false, outcome: "failed", results: 0, ms: 100, costUsd: 0, error: "parallel_402,brave_timeout" });
     const second = await store.claimSearch(questionId, alice, t0);
-    await store.finishSearch(second as number, questionId, { provider: "brave", fallback: true, outcome: "ok", results: 3, ms: 900, costUsd: 0.005 });
+    await store.finishSearch(second as number, questionId, { provider: "brave", fallback: true, outcome: "ok", results: 3, ms: 900, costUsd: 0.005, error: "parallel_500" });
     expect(await store.claimSearch(questionId, alice, t0)).toBeTypeOf("number");
     expect(await store.claimSearch(questionId, alice, t0)).toBe("busy");
     expect(await row(questionId)).toMatchObject({ web_searches: 1, cost_usd: 0.005 });
@@ -234,7 +234,7 @@ describe("web searches", () => {
   it("allow byok_daily_searches own-key searches per account and day, booked on the day", async () => {
     await setConfig("byok_daily_searches", 1);
     const id = await store.claimByokSearch(alice, t0);
-    await store.finishSearch(id as number, null, { provider: "parallel", fallback: false, outcome: "ok", results: 2, ms: 600, costUsd: 0.001 });
+    await store.finishSearch(id as number, null, { provider: "parallel", fallback: false, outcome: "ok", results: 2, ms: 600, costUsd: 0.001, error: null });
     expect(await store.claimByokSearch(alice, t0)).toBe("busy");
     expect(await store.claimByokSearch(bob, t0)).toBeTypeOf("number");
     expect(await spend()).toBeCloseTo(0.001);

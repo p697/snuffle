@@ -13,7 +13,7 @@ export interface ModelRow {
   efforts: string;
 }
 
-/** `app_config` (see migrations/0003_ask_v2.sql), with the official model's row. */
+/** `app_config` (see migrations/0001_ask.sql), with the official model's row. */
 export interface Config {
   official_model: string;
   official_effort: string;
@@ -96,6 +96,8 @@ export interface SearchRecord {
   results: number;
   ms: number;
   costUsd: number;
+  /** The providers that failed, e.g. `parallel_402,brave_timeout`. */
+  error: string | null;
 }
 
 // Every plan-dependent statement binds the same first six parameters (see planParams):
@@ -250,7 +252,7 @@ export class Store {
     // In this order at most one of the three writes matches: a running question goes on, a failed or stopped one
     // resumes, a new one starts.
     const [, running, resumed, inserted, why] = await this.db.batch([
-      this.sweep(now),
+      sweepIdle(this.db, now),
       this.db.prepare(
         `UPDATE questions SET calls = calls + 1, active_at = ?8
           WHERE question_id = ?7 AND account_id = ?1 AND status = 'running' AND active_at > ?6 AND calls < ?10
@@ -373,13 +375,6 @@ export class Store {
     ).bind(questionId, accountId, now.toISOString()).run();
   }
 
-  private sweep(now: Date) {
-    // Lazily marks questions nobody continued as stopped. The partial index keeps this to the running rows.
-    return this.db.prepare(
-      `UPDATE questions SET status = 'stopped', error = coalesce(error, 'idle'), finished_at = ?2
-        WHERE status = 'running' AND active_at <= ?1`,
-    ).bind(new Date(now.getTime() - IDLE_MS).toISOString(), now.toISOString());
-  }
 
   // ------------------------------------------------------------------------------------------------------------
   // Web search
@@ -430,9 +425,9 @@ export class Store {
   async finishSearch(id: number, questionId: string | null, record: SearchRecord): Promise<void> {
     const statements = [
       this.db.prepare(
-        `UPDATE searches SET provider = ?2, fallback = ?3, outcome = ?4, results = ?5, ms = ?6, cost_usd = ?7
+        `UPDATE searches SET provider = ?2, fallback = ?3, outcome = ?4, results = ?5, ms = ?6, cost_usd = ?7, error = ?8
           WHERE id = ?1`,
-      ).bind(id, record.provider, record.fallback ? 1 : 0, record.outcome, record.results, record.ms, record.costUsd),
+      ).bind(id, record.provider, record.fallback ? 1 : 0, record.outcome, record.results, record.ms, record.costUsd, record.error),
     ];
     if (questionId && record.outcome !== "failed") {
       statements.push(
@@ -463,6 +458,17 @@ export class Store {
     ).first();
     return row !== null;
   }
+}
+
+/**
+ * Marks questions nobody continued as stopped: lazily before each claim, and by the admin Worker's cron so its numbers
+ * are current. The partial index keeps this to the running rows.
+ */
+export function sweepIdle(db: D1Database, now: Date) {
+  return db.prepare(
+    `UPDATE questions SET status = 'stopped', error = coalesce(error, 'idle'), finished_at = ?2
+      WHERE status = 'running' AND active_at <= ?1`,
+  ).bind(new Date(now.getTime() - IDLE_MS).toISOString(), now.toISOString());
 }
 
 interface Explanation {

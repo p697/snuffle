@@ -45,6 +45,7 @@ export async function handleSearch(caller: Caller, body: Uint8Array, config: Con
   const started = Date.now();
   let costUsd = 0;
   let found: { provider: SearchProvider; results: SearchResult[] } | null = null;
+  const errors: string[] = [];
   for (const provider of order) {
     try {
       const outcome = await SEARCH[provider](request.query, deps.providerKeys[provider]!, deps.fetch);
@@ -53,6 +54,7 @@ export async function handleSearch(caller: Caller, body: Uint8Array, config: Con
       found = { provider, results: outcome };
       break;
     } catch (error) {
+      errors.push(`${provider}_${failure(error)}`);
       deps.log({ event: "search_provider", provider, result: "failed", detail: String(error).slice(0, 200) });
     }
   }
@@ -64,6 +66,7 @@ export async function handleSearch(caller: Caller, body: Uint8Array, config: Con
     results: results.length,
     ms: Date.now() - started,
     costUsd,
+    error: errors.join(",") || null,
   };
   await deps.store.finishSearch(id, request.byok ? null : request.questionId, record);
   deps.log({ event: "search", byok: request.byok, ...record });
@@ -107,8 +110,20 @@ async function post(fetcher: typeof fetch, url: string, auth: Record<string, str
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) throw new ProviderError(response.status);
   return response.json();
+}
+
+class ProviderError extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+/** A failed provider's code for the ledger: its HTTP status (402 is an empty balance), `timeout` or `error`. */
+function failure(error: unknown): string {
+  if (error instanceof ProviderError) return String(error.status);
+  return error instanceof DOMException && error.name === "TimeoutError" ? "timeout" : "error";
 }
 
 /** Up to three public http(s) pages, each once, with their text cut to 4,000 characters. */

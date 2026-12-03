@@ -418,7 +418,7 @@ export async function readEvents(response: Response): Promise<[string, any][]> {
 
 export async function resetDb() {
   await env.DB.batch([
-    ...["questions", "model_calls", "searches", "feedback", "daily_spend", "packs", "purchases", "installs", "config_changes"]
+    ...["questions", "model_calls", "searches", "feedback", "daily_spend", "packs", "purchases", "installs", "config_changes", "admin_links", "alerts"]
       .map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
     env.DB.prepare(
       `UPDATE app_config SET value = CASE key
