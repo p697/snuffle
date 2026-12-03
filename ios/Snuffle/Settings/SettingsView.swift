@@ -12,6 +12,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @State private var paywall = false
+    @State private var manage = false
     @State private var scenario = DemoWorld.Scenario.natural
     @State private var path: [SettingsRoute]
 
@@ -73,6 +74,7 @@ struct SettingsView: View {
         }
         .background(Palette.paper.ignoresSafeArea())
         .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
+        .manageSubscriptionsSheet(isPresented: $manage)
     }
 
     private var leaveDemo: some View {
@@ -98,10 +100,14 @@ struct SettingsView: View {
         .accessibilityIdentifier("settingsLeaveDemo")
     }
 
+    /// Free and subscribed people open the paywall from the card: a subscriber to switch to lifetime or manage the
+    /// subscription. Lifetime has nothing left to sell.
+    private var opensPaywall: Bool { model.pro.activeProductId != ProStore.lifetime }
+
     private var pro: some View {
         VStack(alignment: .trailing, spacing: 4) {
             Button {
-                if !model.pro.isPro { paywall = true }
+                if opensPaywall { paywall = true }
             } label: {
                 HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -126,6 +132,8 @@ struct SettingsView: View {
                             .padding(.horizontal, 14)
                             .frame(minHeight: 36)
                             .background(accent, in: Capsule())
+                    } else if opensPaywall {
+                        Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.stripMuted)
                     }
                 }
                 .foregroundStyle(Palette.stripText)
@@ -134,16 +142,23 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("upgradePro")
-            Button("恢复购买") {
-                Task {
-                    await model.pro.restore()
-                    Analytics.restoreResolved(.settings, restored: model.pro.isPro)
+            HStack(spacing: 18) {
+                // Also the way out of a subscription kept after buying lifetime.
+                if model.pro.subscriptionId != nil {
+                    Button("管理订阅") { manage = true }
+                        .accessibilityIdentifier("settingsManageSubscription")
+                }
+                Button("恢复购买") {
+                    Task {
+                        await model.pro.restore()
+                        Analytics.restoreResolved(.settings, restored: model.pro.isPro)
+                    }
                 }
             }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.ink2)
-                .frame(minHeight: 36)
-                .padding(.horizontal, 4)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Palette.ink2)
+            .frame(minHeight: 36)
+            .padding(.horizontal, 4)
         }
     }
 

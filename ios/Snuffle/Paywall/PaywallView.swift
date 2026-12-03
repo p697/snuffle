@@ -4,12 +4,18 @@ import SwiftUI
 
 /// Snuffle Pro. Refreshing stays free; Pro adds 问问 every month, unlimited projects, 30-day history and widgets. A
 /// poster of the four in giant figures, the one that brought the person here first and inverted, over a panel with the plans.
+/// A subscriber sees their plan marked as current, can switch to lifetime and manages the subscription from here.
 struct PaywallView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
-    @State private var selected = ProStore.yearly
+    /// Until the person picks one: yearly, or lifetime for a subscriber.
+    @State private var picked: String?
+    @State private var manage = false
+    /// Set when lifetime was bought over a subscription that still renews: Apple's sheet to cancel it opens, and the
+    /// paywall closes after it.
+    @State private var closeAfterManage = false
     @State private var buying = false
     @State private var message: String?
     @State private var cat = CatState()
@@ -39,6 +45,10 @@ struct PaywallView: View {
         .background(colors.fill.ignoresSafeArea())
         .presentationDragIndicator(.visible)
         .onAppear { Analytics.paywallViewed(reason) }
+        .manageSubscriptionsSheet(isPresented: $manage)
+        .onChange(of: manage) { _, open in
+            if !open, closeAfterManage { dismiss() }
+        }
         .task {
             if model.pro.products.isEmpty { await model.pro.loadProducts() }
         }
@@ -130,14 +140,22 @@ struct PaywallView: View {
 
     // MARK: Panel
 
+    /// The plan this person is on, marked on its card and not sold again.
+    private var current: String? { model.pro.activeProductId }
+
+    private var selected: String { picked ?? (current == nil ? ProStore.yearly : ProStore.lifetime) }
+
     private var panel: some View {
         VStack(spacing: 0) {
-            Text("刷新永远免费。上面这些，开了 Pro 就有。")
-                .font(.system(size: 14))
-                .foregroundStyle(Palette.ink2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
-            plans.padding(.top, 22)
+            if current == nil {
+                Text("刷新永远免费。上面这些，开了 Pro 就有。")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 22)
+            }
+            plans
             purchaseButton.padding(.top, 14)
             footnote.padding(.top, 8)
             links
@@ -158,8 +176,10 @@ struct PaywallView: View {
 
     private func plan(_ id: String, title: String, unit: String, badge: String? = nil) -> some View {
         let isSelected = selected == id
+        let isCurrent = current == id
+        let badge = isCurrent ? String(localized: "当前", comment: "Badge on the paywall's card of the plan the person is subscribed to.") : badge
         return Button {
-            selected = id
+            picked = id
             message = nil
         } label: {
             VStack(spacing: 4) {
@@ -175,21 +195,23 @@ struct PaywallView: View {
             .frame(maxWidth: .infinity, minHeight: 92)
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(isSelected ? Palette.ink : Palette.line, lineWidth: isSelected ? 2 : 1))
-            .overlay(alignment: .top) {
-                if let badge {
-                    Text(badge)
-                        .font(.system(size: 11, weight: .heavy))
-                        .foregroundStyle(colors.fill)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 2)
-                        .background(colors.ink, in: Capsule())
-                        .offset(y: -10)
-                }
-            }
         }
         .buttonStyle(.plain)
+        .disabled(isCurrent)
+        // Outside the button, so the badge stays sharp on the dimmed current plan.
+        .overlay(alignment: .top) {
+            if let badge {
+                Text(badge)
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(colors.fill)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 2)
+                    .background(colors.ink, in: Capsule())
+                    .offset(y: -10)
+            }
+        }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("plan-\(id)")
     }
@@ -201,8 +223,8 @@ struct PaywallView: View {
     private var purchaseButton: some View {
         Button(buying ? String(localized: "处理中…") : callToAction) { Task { await buy() } }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(buying || selectedProduct == nil)
-            .opacity(selectedProduct == nil ? 0.35 : 1)
+            .disabled(buying || selectedProduct == nil || selected == current)
+            .opacity(selectedProduct == nil || selected == current ? 0.35 : 1)
             .accessibilityIdentifier("purchase")
     }
 
@@ -260,8 +282,13 @@ struct PaywallView: View {
 
     private var links: some View {
         HStack(spacing: 18) {
-            Button("恢复购买") { Task { await restore() } }
-                .accessibilityIdentifier("restorePurchases")
+            if model.pro.subscriptionId != nil {
+                Button("管理订阅") { manage = true }
+                    .accessibilityIdentifier("manageSubscription")
+            } else {
+                Button("恢复购买") { Task { await restore() } }
+                    .accessibilityIdentifier("restorePurchases")
+            }
             Link("使用条款", destination: URL(string: "https://snuffle.ai/terms")!)
             Link("隐私政策", destination: URL(string: "https://snuffle.ai/privacy")!)
         }
@@ -279,7 +306,13 @@ struct PaywallView: View {
         do {
             let outcome = try await model.pro.purchase(product)
             Analytics.purchaseResolved(productId: product.id, reason: reason, trial: trial, outcome: outcome)
-            if outcome == .purchased { dismiss() }
+            guard outcome == .purchased else { return }
+            if product.id == ProStore.lifetime, model.pro.subscriptionRenews {
+                closeAfterManage = true
+                manage = true
+            } else {
+                dismiss()
+            }
         } catch {
             Analytics.purchaseResolved(productId: product.id, reason: reason, trial: trial, outcome: .failed)
             message = String(localized: "没能完成购买：\(error.localizedDescription)")

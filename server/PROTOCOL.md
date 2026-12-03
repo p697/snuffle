@@ -30,10 +30,11 @@ Every `/api/v1/ask/*` body carries `appTransaction`: the JWS of StoreKit's `AppT
 `appTransactionId` is the **account**: one per Apple Account, the same on every device. Without one the server answers
 403 `account`, unless it runs with `ASK_INSTALL_ACCOUNTS=true` (local runs, tests), where the install is the account.
 
-Bodies also carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the newest verified Pro transaction
-(`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`), or null. One the server cannot use (invalid or expired) counts as
-the free plan, not an error. And `dayStart`: the start of the person's day (local midnight) as an ISO 8601 time, which
-the account's `today` counts from; optional, and one more than 36 hours old or in the future counts as UTC midnight.
+Bodies also carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the verified Pro transaction in effect
+(`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`; lifetime when it was bought, even over a subscription that still
+renews), or null. One the server cannot use (invalid or expired) counts as the free plan, not an error. And
+`dayStart`: the start of the person's day (local midnight) as an ISO 8601 time, which the account's `today` counts
+from; optional, and one more than 36 hours old or in the future counts as UTC midnight.
 
 Errors are JSON `{ "code", "message" }` with an HTTP status:
 
