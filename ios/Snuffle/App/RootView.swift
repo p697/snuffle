@@ -304,19 +304,30 @@ struct SectionLabel: View {
     }
 }
 
-/// Large screen title used by every tab.
-struct ScreenTitle: View {
+/// Large screen title used by every tab, with an optional control on the right of the title line.
+struct ScreenTitle<Trailing: View>: View {
     var title: String
     var subtitle: String?
+    @ViewBuilder var trailing: Trailing
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(Typeface.title(34)).foregroundStyle(Palette.ink)
+            HStack(spacing: 12) {
+                Text(title).font(Typeface.title(34)).foregroundStyle(Palette.ink).layoutPriority(1)
+                Spacer(minLength: 0)
+                trailing
+            }
             if let subtitle {
                 Text(subtitle).font(.system(size: 13)).foregroundStyle(Palette.ink2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)
+    }
+}
+
+extension ScreenTitle where Trailing == EmptyView {
+    init(title: String, subtitle: String? = nil) {
+        self.init(title: title, subtitle: subtitle) { EmptyView() }
     }
 }
