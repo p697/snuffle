@@ -1,22 +1,53 @@
-# Ask protocol (toolset 1)
+# Ask protocol
 
-问问 answers questions about the person's own products. The app asks, snuffle.ai relays to the model, and every
-data tool runs on the phone: credentials never leave it, and the server only ever sees the question, the aggregates
-the tools return and the answer. Nothing but metadata (counts, tokens, cost, timing, error codes) is stored.
+问问 answers questions about the person's own products. The app runs the whole question on the phone: it builds the
+model's input, reads the person's sources when the model calls a tool, and checks the answer. Platform credentials
+never leave the phone.
+
+The model is called one of two ways:
+
+- **Official** (counts against the person's questions): through snuffle.ai, which checks the request, puts in the key,
+  model and reasoning effort it is configured with, and relays the provider's event stream back as it arrives.
+- **Own key** (Pro only, never counts): straight from the phone to the provider the person configured, with their key
+  from the Keychain. snuffle.ai never sees these calls.
+
+Web search is a tool like the others; the phone runs it through snuffle.ai either way, so search keys stay on the
+server. snuffle.ai stores metadata only (counts, tokens, cost, timing, error codes), never question, context, tool
+output, search or answer text, except a transcript the person chooses to send with feedback (kept 30 days).
 
 ## Requests
 
-JSON over HTTPS. Every request carries:
+JSON over HTTPS, `POST` only. Every request carries:
 
 | Header | Value |
 | --- | --- |
 | `X-Snuffle-Install` | Install id: a random UUID the app keeps in its Keychain (survives reinstalls). |
 | `X-Snuffle-Build` | The app's build number (`CFBundleVersion`), an integer; a preview build's "273.40" sends 273. Below `min_build` → 426 `upgrade`. |
-| `X-Snuffle-Key-Id`, `X-Snuffle-Assertion` | App Attest key id and an assertion (both base64) whose client data is the exact request body bytes. Required when the server runs with `ASK_REQUIRE_ATTEST=true`; ignored otherwise. |
+| `X-Snuffle-Key-Id`, `X-Snuffle-Assertion` | App Attest key id and an assertion (both base64) whose client data is the exact request body bytes. Required on every `/api/v1/ask/*` request when the server runs with `ASK_REQUIRE_ATTEST=true`. |
 
-Bodies may carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the newest verified Pro transaction
-(`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`), or null. One the server cannot use (invalid, expired, or shared
-by too many installs) counts as the free plan, not an error.
+Every `/api/v1/ask/*` body carries `appTransaction`: the JWS of StoreKit's `AppTransaction.shared`. Its
+`appTransactionId` is the **account**: one per Apple Account, the same on every device. Without one the server answers
+403 `account`, unless it runs with `ASK_INSTALL_ACCOUNTS=true` (preview, tests), where the install is the account.
+
+Bodies that need the plan also carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the newest verified
+Pro transaction (`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`), or null. One the server cannot use (invalid or
+expired) counts as the free plan, not an error.
+
+Errors are JSON `{ "code", "message" }` with an HTTP status:
+
+| Code | Status | |
+| --- | --- | --- |
+| `invalid` | 400 | The body breaks this protocol. |
+| `trial_over`, `quota` | 402 | No questions left (free plan, Pro). |
+| `pro` | 402 | Own-key search without Pro. |
+| `attest`, `account` | 403 | Attest again and retry once; no usable `appTransaction`. |
+| `not_found` | 404 | No such endpoint, or test packs are off. |
+| `state` | 409 | The question cannot take another model call (answered, out of calls, or another account's). |
+| `model_changed` | 409 | The request is for another protocol than the official model now uses. |
+| `upgrade` | 426 | This build is too old. |
+| `busy` | 429 | A daily or per-question limit. |
+| `model` | 502 | The provider failed; the same call may be sent again. |
+| `unavailable` | 503 | The day's spending ceiling, the model or search is not configured, or both search providers failed. |
 
 ### App Attest
 
@@ -28,127 +59,141 @@ by too many installs) counts as the free plan, not an error.
    attestation (Apple App Attestation Root CA, nonce, App ID `<team>.ai.snuffle.app`, counter 0, key id) and stores
    the key for the install, replacing any earlier one.
 
-Any later request answered with 403 `{ "code": "attest" }` makes the app attest again and retry once. Assertions
-must carry a counter above the stored one.
+Assertions must carry a counter above the stored one.
 
 ## Account
 
-`POST /api/v1/ask/account` `{ "entitlement", "packs": ["<JWS>", …] }` →
+`POST /api/v1/ask/account` `{ "appTransaction", "entitlement", "packs": ["<JWS>", …] }` →
 
 ```json
 {
-  "plan": "free",
-  "trial": { "used": 2, "limit": 5 },
+  "plan": "subscription",
+  "trial": { "used": 5, "limit": 5 },
   "allowance": { "used": 12, "limit": 50, "resetsAt": "2026-12-28T03:12:00Z" },
-  "packs": { "left": 0 },
+  "packs": { "left": 20 },
   "testPacks": { "left": 3 },
   "state": "ok",
   "level": 0.76,
-  "redeemed": ["2000000123456789"]
+  "redeemed": ["2000000123456789"],
+  "official": { "protocol": "responses" }
 }
 ```
 
 - `plan`: `free`, `subscription` (monthly or yearly Pro) or `lifetime`.
-- `trial`: always present; only the free plan asks with it.
-- `allowance`: the subscription's questions for the current month of the subscription (months counted from the
-  transaction's purchase date, so they follow the billing day), or the lifetime purchase's one-time grant
-  (`resetsAt` null). Null on the free plan.
-- `packs`: questions bought as packs (consumable `ai.snuffle.ask.pack`) and not yet used. `packs` in the request are
-  JWS of pack transactions; each is credited once per transaction id, to the install that sends it first, and listed
-  in `redeemed` so the app can finish it.
-- `testPacks`: while packs are not on sale, how many free test packs the install can still take this UTC month;
-  null when they are off. See Test packs.
+- `trial`: the account's free questions, once per Apple Account; only the free plan asks with them.
+- `allowance`: Pro's questions for the current month of the purchase: months count from its purchase date, so a
+  subscription's follow its billing day and lifetime's go on forever. Counted per purchase, whichever accounts share
+  it. Null on the free plan.
+- `packs`: questions bought as packs (consumable `ai.snuffle.ask.pack`, `pack_questions` each) and not yet used.
+  `packs` in the request are JWS of pack transactions; each is credited once per transaction id, to the account that
+  sends it first, and listed in `redeemed` so the app can finish it.
+- `testPacks`: while packs are not on sale, how many free test packs the account can still take this UTC month; null
+  when they are off. See Test packs.
 - `level`: `min(1, (plan left + packs left) / plan limit)`, rounded to 2 decimals, for the bar the app shows
   instead of counts.
 - `state`: `out` when nothing is left to ask with, `low` when `level` is under 0.2, else `ok`.
+- `official.protocol`: how official questions talk to the model now: `responses` (OpenAI Responses) or `messages`
+  (Anthropic Messages).
 
-Questions are taken from: the subscription allowance, then the lifetime grant, then the trial (free plan only),
-then packs.
+Questions are taken from the Pro allowance, then the trial (free plan only), then packs.
 
 ### Test packs
 
-`POST /api/v1/ask/test-pack` `{ "entitlement" }` → the account, with one more pack of `pack_questions` questions.
-Attested like every ask endpoint. The app offers it in place of buying a pack only when `testPacks` is not null and
-the build is not from the App Store (TestFlight, development and simulator builds). `429 busy` when this month's
-`testPacks` are used up, `404 not_found` while they are off (`test_packs_per_month` is 0).
+`POST /api/v1/ask/test-pack` `{ "appTransaction", "entitlement" }` → the account, with one more pack. The app offers
+it in place of buying a pack only when `testPacks` is not null and the build is not from the App Store (TestFlight,
+development and simulator builds). 429 `busy` when this month's are used up, 404 `not_found` while they are off
+(`test_packs_per_month` is 0).
 
-## Asking
+## Official model calls
 
-`POST /api/v1/ask` answers with `text/event-stream` once the request is admitted. Before that, errors are JSON
-`{ "code", "message" }` with an HTTP status.
-
-Start a question:
+`POST /api/v1/ask/model`:
 
 ```json
 {
   "questionId": "uuid",
+  "appTransaction": "<JWS>",
   "entitlement": null,
-  "toolset": 1,
-  "question": "Clawket 7 日新增为什么跌了 38%？",
-  "history": [{ "question": "…", "answer": "…" }],
-  "context": "{…}",
-  "locale": "zh-Hans",
-  "timeZone": "Asia/Shanghai"
+  "protocol": "responses",
+  "request": { "instructions": "…", "input": […], "tools": […], "tool_choice": "auto", "text": { "format": {…} } }
 }
 ```
 
-Continue it after running tools:
+`request` is the provider's own request body for one model call. The server keeps only these fields of it, and sets
+the rest:
 
-```json
-{
-  "questionId": "uuid",
-  "entitlement": null,
-  "toolset": 1,
-  "state": "<opaque>",
-  "outputs": [{ "callId": "call_abc", "output": "{…}" }]
-}
-```
+| `protocol` | Kept from the app | Set by the server |
+| --- | --- | --- |
+| `responses` | `instructions`, `input`, `tools` (`function` tools only), `tool_choice` (`auto` or `none`), `text`, `parallel_tool_calls`, `prompt_cache_key` | `model`, `reasoning.effort`, `max_output_tokens` 8,000, `store: false`, `include: ["reasoning.encrypted_content"]`, `stream: true` |
+| `messages` | `system`, `messages`, `tools` (custom tools only), `tool_choice` (`auto` or `none`), `output_config.format`, `cache_control` | `model`, `output_config.effort`, `max_tokens` 16,000, `stream: true` |
 
-`state` is opaque to the app: the server encrypts the conversation so far (AES-GCM, bound to the question and
-install) and the app sends it back unchanged. There is no server-side session.
+A question's last allowed call has `tool_choice` set to `none`. A `protocol` other than `official.protocol` is 409
+`model_changed`: the app starts the question's conversation again in the new protocol, under the same question id.
 
-Stop it: `POST /api/v1/ask/stop` `{ "questionId", "entitlement" }` → the account, as from `/api/v1/ask/account`.
-Closing a step's stream stops the question too, but between steps, while the phone runs tools, no stream is open:
-without this call its unit would come back only after 10 minutes. Only a running question of this install stops;
-anything else is left as it is.
-
-### Events
-
-Each event is `event: <name>` and `data: <json>`.
+Once admitted, the answer is `text/event-stream`: the provider's events exactly as it sends them, then one of the
+server's own:
 
 | Event | Data | |
 | --- | --- | --- |
-| `progress` | `{ "kind": "thinking" }` or `{ "kind": "searching", "query": "…" }` | Optional, any number. The last one repeats after 15 s without an event, to keep the stream open. |
-| `delta` | `{ "text": "…" }` | The next piece of the answer text, as the model writes it. |
-| `tools` | `{ "calls": [{ "id", "name", "arguments": {…} }], "state": "…" }` | Run these on the phone and continue. Ends the stream; any `delta` before it is dropped. Optional arguments are absent, never null. |
-| `answer` | `{ "answer", "cards", "followUps", "links" }` | The finished answer (below). Its text replaces the deltas: markers are renumbered, Markdown removed, links lose `utm_*`. |
-| `done` | `{ "account": {…} }` | The question was charged; the account as it now stands. Ends the stream. |
-| `error` | `{ "code", "message" }` | Ends the stream; the question is not charged. |
-
-Error codes (HTTP status before the stream, or an `error` event): `invalid` (400), `trial_over` and `quota` (402),
-`attest` (403), `duplicate` and `state` (409: a started question id reused, or a state that does not match),
-`upgrade` (426: toolset or build too old), `busy` (429: too many questions from this install today), `unavailable`
-(503: the day's spending ceiling, or the model is not configured), `model` (the model call failed; sending the same
-request again, a Start with the same `questionId` or the same Continue, picks the question up where it was).
+| `snuffle.done` | `{ "outcome": "tools" \| "answered", "account": {…} }` | The call finished. `answered` (it called no tools) charged the question. |
+| `snuffle.error` | `{ "code", "message" }` | The provider failed or the stream broke; the question is not charged. `model` may be retried. |
 
 ### Charging and limits
 
-- One question costs one unit. It is reserved at start, charged when `done` is sent, and returned on `error`, when
-  the app stops the question (closes the stream before `done`, or calls Stop), or when a question is not continued
-  for 10 minutes.
-- 6 model calls per question (the last may not call tools), at most 8 tool calls per step, 2 web searches per
-  question.
-- An install starts at most a set number of questions a day, whatever became of them (429 `busy`); past the day's
-  spending ceiling no question starts (503 `unavailable`).
-- Characters are counted as Swift's `String.count`. Body ≤ 2 MiB; question ≤ 800 characters; history ≤ 4 turns,
-  each answer ≤ 2,000 characters; context ≤ 40,000 characters; at most 20 packs of ≤ 16,000 characters each; a
-  Continue carries 1–8 outputs of ≤ 24,000 characters (the app truncates), answering exactly the pending call ids
-  (else 409 `state`); state ≤ 400 KB.
+- One question costs one unit. Its first model call reserves it; the call that ends without calling a tool answers
+  the question and charges it. A failed call, the app closing the stream, `POST /api/v1/ask/stop`, or 10 minutes
+  without a model call give it back; a later call takes a unit again.
+- 6 model calls per question; `question_searches` (2) official web searches per question.
+- An account starts at most `account_daily_questions` questions a UTC day, whatever became of them (429 `busy`);
+  past the day's spending ceiling (`daily_usd_ceiling`, model and search spend together) no model call starts (503
+  `unavailable`).
+- Body ≤ 2 MiB.
+
+`POST /api/v1/ask/stop` `{ "questionId", "appTransaction", "entitlement" }` → the account. Between calls, while the
+phone runs tools, no stream is open for the server to see close; without this call the unit would come back only
+after 10 minutes. Only a running question of this account stops.
+
+## Web search
+
+`POST /api/v1/ask/search` `{ "questionId", "appTransaction", "entitlement", "query", "byok" }` →
+
+```json
+{ "results": [{ "title": "…", "url": "https://…", "text": "…" }] }
+```
+
+- `query`: 2–300 characters. Up to 3 results with at most 4,000 characters of text each, public http(s) pages only.
+- Official (`byok: false`): the question must be running for this account, and has at most `question_searches`
+  (429 `busy` past them). Its cost joins the question's.
+- Own key (`byok: true`): Pro only (402 `pro`), at most `byok_daily_searches` per account and UTC day (429 `busy`).
+- The provider is `search_provider` (Parallel or Brave); a failed Parallel search is tried once on Brave. Neither
+  answering is 503 `unavailable`.
+
+## Feedback
+
+`POST /api/v1/ask/feedback` `{ "appTransaction", "questionId", "note", "transcript" }` → 204.
+
+The person chose to send one answer: `transcript` is `{ "question", "context", "model", "steps": [{ "name",
+"arguments", "output" }], "answer" }` as the phone had it (`model`: `official` or `<provider>:<model id>` for an own
+key), at most 256 KB of JSON; `note` is their own words, at most 1,000 characters, or null. Kept 30 days, then
+deleted. At most `feedback_daily` per account and UTC day (429 `busy`).
+
+## The question on the phone
+
+The app keeps one conversation per question in the provider's own format (Responses input items, Messages content
+blocks or Chat Completions messages) and appends every model output and tool result to it unchanged, so reasoning
+(OpenAI's encrypted items, Anthropic's thinking blocks, DeepSeek's `reasoning_content`) carries from call to call.
+Own-key calls use the provider's adapter for its protocol: OpenAI Responses, Anthropic Messages, or OpenAI-compatible
+Chat Completions for Gemini, DeepSeek, OpenRouter and custom endpoints.
+
+- At most 6 model calls; the last, or any call once the conversation passes 200,000 characters, may not call tools.
+- At most 8 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
+  output without running anything.
+- History: up to 4 earlier turns of the conversation, each answer cut to 2,000 characters. Question ≤ 800
+  characters, context ≤ 40,000, a tool output ≤ 24,000.
 
 ## Context
 
-`context` is JSON text the app builds from its last refresh, so simple questions need no tool call. It holds only
-the projects in scope (one, or all when the person asks about every project):
+The first user message holds `<context>`: JSON the app builds from its last refresh, so simple questions need no
+tool call. It holds only the projects in scope (one, or all when the person asks about every project):
 
 ```json
 {
@@ -179,15 +224,15 @@ users, and a tool kept to one of them (`platform`) counts that surface alone.
 
 ## Tools
 
-Function tools the model may call; the server sends their schemas, the phone runs them. Arguments are JSON;
-outputs are compact JSON text of at most 24,000 characters (a longer list keeps its first rows and the output says
-`"truncated": true`). Dates are `YYYY-MM-DD` in the project's time zone (RevenueCat: UTC); a range is at most 92
-days, `to` defaults to today and is held there. Today is partial and says so (`"partialDay"`; today's window says
-`"until"` with the time it was read to). Every output says what it counted (`"definition"`). A tool that cannot
-answer returns `{ "error": "not_available" | "sign_in" | "failed", "source", "detail" }` instead of throwing;
-arguments the protocol does not allow return `{ "error": "invalid", "detail" }` (an unknown or shared project id
-also lists the valid ids in `"projects"`). `project` may be left out when only one project is in scope. Outputs
-never hold a person's id, name, email or any single user's row.
+Function tools the model may call, run by the phone. Arguments are JSON; outputs are compact JSON text of at most
+24,000 characters (a longer list keeps its first rows and the output says `"truncated": true`). Dates are
+`YYYY-MM-DD` in the project's time zone (RevenueCat: UTC); a range is at most 92 days, `to` defaults to today and is
+held there. Today is partial and says so (`"partialDay"`; today's window says `"until"` with the time it was read
+to). Every output says what it counted (`"definition"`). A tool that cannot answer returns `{ "error":
+"not_available" | "sign_in" | "failed" | "limit", "source", "detail" }` instead of throwing; arguments the protocol
+does not allow return `{ "error": "invalid", "detail" }` (an unknown or shared project id also lists the valid ids in
+`"projects"`). `project` may be left out when only one project is in scope. Outputs never hold a person's id, name,
+email or any single user's row. Optional arguments a provider sends as null count as absent.
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
@@ -199,6 +244,7 @@ never hold a person's id, name, email or any single user's row.
 | `traffic_sources` | `project`, `from`, `to` (default the last 7 days), `breakdown` (`referring_domain`, `utm_source`, `country`) | Web visitors and sessions by the source of each session's first page view (≤ 15 rows); PostHog web page views only. |
 | `revenue` | `project`, `from`, `to` (default the last 28 UTC days) | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. |
 | `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key). Never the author. |
+| `web_search` | `query` | Web search results (Web search above): title, URL and text of up to 3 pages, for outside facts only. |
 
 `metric` is one of `active_users`, `new_users`, `pageviews`, `event` (needs `event`; `count` is `people` or
 `times`, default `people`), `revenue` and `orders` (a PostHog event that carries revenue; for revenue counted by
@@ -211,13 +257,11 @@ as the card names it (`ios`, `android`, `web`, a surface id or a value of the pr
 Every metric counts the way the project's card does (its people unit, activity event and surfaces); event metrics
 and event-based new users count from any surface, and split by platform by the platform of that event.
 
-The server also gives the model a hosted web search (at most 2 per question) for outside facts: benchmarks,
-competitors, platform news.
-
 ## Answer
 
-The model's final message is JSON with this shape; the server streams `answer` as `delta` events while it is
-written, then sends the whole object as the `answer` event.
+The model's final message is JSON of this shape (structured output where the provider has it; Chat Completions
+providers get JSON mode and the shape in the instructions). The app shows `answer` as it streams in, then checks the
+whole object:
 
 ```json
 {
@@ -240,13 +284,13 @@ written, then sends the whole object as the `answer` event.
 
 - `answer`: plain text in the language of the question, conclusion first, short paragraphs or `- ` bullets, no
   headings or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
-  a short unit, "21 人[1]"; the app cites the number with its unit).
-- `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number` (a count or number with a
-  `currency` arrives as `money`); `source` is `posthog`,
-  `revenuecat`, `app_store`, `google_play`, `web` or `context`; `callId` is the tool call the number came from
-  (null for `context` and `web`).
+  a short unit, "21 人[1]"; the app cites the number with its unit). Markdown links and bold are removed.
+- `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number` (a count or number with a `currency`
+  becomes `money`); `source` is `posthog`, `revenuecat`, `app_store`, `google_play`, `web` or `context`; `callId` is
+  the tool call the number came from (null for `context` and `web`). The app keeps a card only when its `value`
+  appears in that call's output (or in the context), and drops its `[n]` marker otherwise.
 - `followUps`: up to 3 short questions the person might ask next, in their language.
-- `links`: the pages a web search answer relied on (from the search's citations), else empty.
+- `links` (≤ 5): pages a web search answer relied on. The app keeps only URLs a `web_search` output returned, without
+  `utm_*` parameters.
 
-The app shows a card only when its `value` appears in the output of `callId` (or in the context), and drops its
-`[n]` marker otherwise.
+A final message that is not this JSON is shown as a plain answer without cards.
