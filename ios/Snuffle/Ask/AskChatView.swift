@@ -76,10 +76,7 @@ struct AskChatView: View {
             .foregroundStyle(Palette.ink)
             .lineLimit(1)
             Spacer(minLength: 8)
-            if let account = ask.account {
-                Button { quota = true } label: { AskQuotaBadge(account: account) }
-                    .buttonStyle(.plain)
-            }
+            AskQuotaButton(quota: $quota)
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)

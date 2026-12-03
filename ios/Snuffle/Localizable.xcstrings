@@ -34358,114 +34358,226 @@
         }
       }
     },
-    "回答时，问题和要用到的汇总数字会经 snuffle.ai 发给 OpenAI，不含任何用户的个人信息。账号和密钥一直留在这台 iPhone 上。" : {
+    "回答时，问题和要用到的汇总数字会从这台 iPhone 直接发给你设置的模型，不含任何用户的个人信息。" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "للإجابة، يُرسَل سؤالك والأرقام المجمّعة اللازمة إلى OpenAI عبر snuffle.ai، دون أي معلومات شخصية لأي مستخدم. تبقى حساباتك ومفاتيحك على هذا الـ iPhone."
+            "value" : "للإجابة، يُرسَل سؤالك والأرقام المجمّعة اللازمة مباشرةً من هذا الـ iPhone إلى النموذج الذي أعددته، دون أي معلومات شخصية لأي مستخدم."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zum Antworten gehen deine Frage und die nötigen Summenwerte über snuffle.ai an OpenAI – ohne persönliche Daten irgendeines Nutzers. Accounts und Schlüssel bleiben auf diesem iPhone."
+            "value" : "Zum Antworten gehen deine Frage und die nötigen Summenwerte direkt von diesem iPhone an das Modell, das du eingerichtet hast – ohne persönliche Daten irgendeines Nutzers."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To answer, your question and the summary numbers it needs go to OpenAI through snuffle.ai, never any user's personal information. Your accounts and keys stay on this iPhone."
+            "value" : "To answer, your question and the summary numbers it needs go straight from this iPhone to the model you set up, never any user's personal information."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para responder, tu pregunta y las cifras agregadas que necesita se envían a OpenAI a través de snuffle.ai, sin datos personales de ningún usuario. Tus cuentas y claves se quedan en este iPhone."
+            "value" : "Para responder, tu pregunta y las cifras agregadas que necesita se envían directamente desde este iPhone al modelo que configuraste, sin datos personales de ningún usuario."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para responder, tu pregunta y las cifras agregadas que necesita se envían a OpenAI a través de snuffle.ai, sin datos personales de ningún usuario. Tus cuentas y claves se quedan en este iPhone."
+            "value" : "Para responder, tu pregunta y las cifras agregadas que necesita se envían directamente desde este iPhone al modelo que configuraste, sin datos personales de ningún usuario."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour répondre, votre question et les chiffres agrégés nécessaires sont envoyés à OpenAI via snuffle.ai, sans aucune donnée personnelle d'utilisateur. Vos comptes et clés restent sur cet iPhone."
+            "value" : "Pour répondre, votre question et les chiffres agrégés nécessaires sont envoyés directement depuis cet iPhone au modèle que vous avez configuré, sans aucune donnée personnelle d'utilisateur."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "जवाब देने के लिए आपका सवाल और ज़रूरी कुल आँकड़े snuffle.ai के ज़रिए OpenAI को भेजे जाते हैं, किसी भी यूज़र की निजी जानकारी नहीं। खाते और कुंजियाँ हमेशा इसी iPhone पर रहती हैं।"
+            "value" : "जवाब देने के लिए आपका सवाल और ज़रूरी कुल आँकड़े सीधे इसी iPhone से आपके सेट किए मॉडल को भेजे जाते हैं, किसी भी यूज़र की निजी जानकारी नहीं।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per rispondere, la tua domanda e i numeri aggregati necessari vengono inviati a OpenAI tramite snuffle.ai, senza dati personali di alcun utente. Account e chiavi restano su questo iPhone."
+            "value" : "Per rispondere, la tua domanda e i numeri aggregati necessari vengono inviati direttamente da questo iPhone al modello che hai impostato, senza dati personali di alcun utente."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "回答するとき、質問と必要な集計値が snuffle.ai を経由して OpenAI に送信されます。ユーザーの個人情報は一切含まれません。アカウントとキーはこのiPhoneに残ります。"
+            "value" : "回答するとき、質問と必要な集計値はこのiPhoneから設定したモデルに直接送信されます。ユーザーの個人情報は一切含まれません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "답변할 때 질문과 필요한 집계 수치가 snuffle.ai를 거쳐 OpenAI로 전송되며, 사용자 개인정보는 전혀 포함되지 않아요. 계정과 키는 계속 이 iPhone에만 있어요."
+            "value" : "답변할 때 질문과 필요한 집계 수치가 이 iPhone에서 설정한 모델로 바로 전송되며, 사용자 개인정보는 전혀 포함되지 않아요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para responder, sua pergunta e os números agregados necessários são enviados à OpenAI via snuffle.ai, sem nenhum dado pessoal de usuários. Suas contas e chaves ficam neste iPhone."
+            "value" : "Para responder, sua pergunta e os números agregados necessários são enviados direto deste iPhone para o modelo que você configurou, sem nenhum dado pessoal de usuários."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para responder, a tua pergunta e os números agregados necessários são enviados à OpenAI através de snuffle.ai, sem quaisquer dados pessoais de utilizadores. As tuas contas e chaves ficam neste iPhone."
+            "value" : "Para responder, a tua pergunta e os números agregados necessários são enviados diretamente deste iPhone para o modelo que configuraste, sem quaisquer dados pessoais de utilizadores."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для ответа ваш вопрос и нужные сводные цифры отправляются в OpenAI через snuffle.ai — без личных данных пользователей. Аккаунты и ключи остаются на этом iPhone."
+            "value" : "Для ответа ваш вопрос и нужные сводные цифры отправляются прямо с этого iPhone в модель, которую вы настроили, — без личных данных пользователей."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "เมื่อตอบ คำถามและตัวเลขสรุปที่ต้องใช้จะส่งไปยัง OpenAI ผ่าน snuffle.ai โดยไม่มีข้อมูลส่วนตัวของผู้ใช้คนใด บัญชีและคีย์อยู่บน iPhone เครื่องนี้เสมอ"
+            "value" : "เมื่อตอบ คำถามและตัวเลขสรุปที่ต้องใช้จะส่งจาก iPhone เครื่องนี้ไปยังโมเดลที่คุณตั้งค่าไว้โดยตรง โดยไม่มีข้อมูลส่วนตัวของผู้ใช้คนใด"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yanıt için sorunuz ve gereken özet sayılar snuffle.ai üzerinden OpenAI’ye gönderilir; hiçbir kullanıcının kişisel bilgisi yer almaz. Hesaplarınız ve anahtarlarınız bu iPhone’da kalır."
+            "value" : "Yanıt için sorunuz ve gereken özet sayılar doğrudan bu iPhone’dan ayarladığınız modele gönderilir; hiçbir kullanıcının kişisel bilgisi yer almaz."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для відповіді ваше запитання й потрібні зведені цифри надсилаються в OpenAI через snuffle.ai — без особистих даних користувачів. Акаунти й ключі залишаються на цьому iPhone."
+            "value" : "Для відповіді ваше запитання й потрібні зведені цифри надсилаються прямо з цього iPhone у модель, яку ви налаштували, — без особистих даних користувачів."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Khi trả lời, câu hỏi và các số liệu tổng hợp cần dùng sẽ được gửi tới OpenAI qua snuffle.ai, không kèm thông tin cá nhân của bất kỳ người dùng nào. Tài khoản và khóa luôn ở trên iPhone này."
+            "value" : "Khi trả lời, câu hỏi và các số liệu tổng hợp cần dùng sẽ được gửi thẳng từ iPhone này tới mô hình bạn đã thiết lập, không kèm thông tin cá nhân của bất kỳ người dùng nào."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "回答時，問題和要用到的彙總數字會經 snuffle.ai 傳送給 OpenAI，不含任何使用者的個人資訊。帳號和密鑰一直留在這部 iPhone 上。"
+            "value" : "回答時，問題和要用到的彙總數字會從這部 iPhone 直接傳送給你設定的模型，不含任何使用者的個人資訊。"
+          }
+        }
+      }
+    },
+    "回答时，问题和要用到的汇总数字会经 snuffle.ai 发给 OpenAI 或 Anthropic，不含任何用户的个人信息。账号和密钥一直留在这台 iPhone 上。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "للإجابة، يُرسَل سؤالك والأرقام المجمّعة اللازمة إلى OpenAI أو Anthropic عبر snuffle.ai، دون أي معلومات شخصية لأي مستخدم. تبقى حساباتك ومفاتيحك على هذا الـ iPhone."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Antworten gehen deine Frage und die nötigen Summenwerte über snuffle.ai an OpenAI oder Anthropic – ohne persönliche Daten irgendeines Nutzers. Accounts und Schlüssel bleiben auf diesem iPhone."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To answer, your question and the summary numbers it needs go to OpenAI or Anthropic through snuffle.ai, never any user's personal information. Your accounts and keys stay on this iPhone."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para responder, tu pregunta y las cifras agregadas que necesita se envían a OpenAI o Anthropic a través de snuffle.ai, sin datos personales de ningún usuario. Tus cuentas y claves se quedan en este iPhone."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para responder, tu pregunta y las cifras agregadas que necesita se envían a OpenAI o Anthropic a través de snuffle.ai, sin datos personales de ningún usuario. Tus cuentas y claves se quedan en este iPhone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour répondre, votre question et les chiffres agrégés nécessaires sont envoyés à OpenAI ou Anthropic via snuffle.ai, sans aucune donnée personnelle d'utilisateur. Vos comptes et clés restent sur cet iPhone."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जवाब देने के लिए आपका सवाल और ज़रूरी कुल आँकड़े snuffle.ai के ज़रिए OpenAI या Anthropic को भेजे जाते हैं, किसी भी यूज़र की निजी जानकारी नहीं। खाते और कुंजियाँ हमेशा इसी iPhone पर रहती हैं।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per rispondere, la tua domanda e i numeri aggregati necessari vengono inviati a OpenAI o Anthropic tramite snuffle.ai, senza dati personali di alcun utente. Account e chiavi restano su questo iPhone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答するとき、質問と必要な集計値が snuffle.ai を経由して OpenAI または Anthropic に送信されます。ユーザーの個人情報は一切含まれません。アカウントとキーはこのiPhoneに残ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답변할 때 질문과 필요한 집계 수치가 snuffle.ai를 거쳐 OpenAI 또는 Anthropic으로 전송되며, 사용자 개인정보는 전혀 포함되지 않아요. 계정과 키는 계속 이 iPhone에만 있어요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para responder, sua pergunta e os números agregados necessários são enviados à OpenAI ou à Anthropic via snuffle.ai, sem nenhum dado pessoal de usuários. Suas contas e chaves ficam neste iPhone."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para responder, a tua pergunta e os números agregados necessários são enviados à OpenAI ou à Anthropic através de snuffle.ai, sem quaisquer dados pessoais de utilizadores. As tuas contas e chaves ficam neste iPhone."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для ответа ваш вопрос и нужные сводные цифры отправляются в OpenAI или Anthropic через snuffle.ai — без личных данных пользователей. Аккаунты и ключи остаются на этом iPhone."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เมื่อตอบ คำถามและตัวเลขสรุปที่ต้องใช้จะส่งไปยัง OpenAI หรือ Anthropic ผ่าน snuffle.ai โดยไม่มีข้อมูลส่วนตัวของผู้ใช้คนใด บัญชีและคีย์อยู่บน iPhone เครื่องนี้เสมอ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıt için sorunuz ve gereken özet sayılar snuffle.ai üzerinden OpenAI’ye veya Anthropic’e gönderilir; hiçbir kullanıcının kişisel bilgisi yer almaz. Hesaplarınız ve anahtarlarınız bu iPhone’da kalır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для відповіді ваше запитання й потрібні зведені цифри надсилаються в OpenAI або Anthropic через snuffle.ai — без особистих даних користувачів. Акаунти й ключі залишаються на цьому iPhone."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khi trả lời, câu hỏi và các số liệu tổng hợp cần dùng sẽ được gửi tới OpenAI hoặc Anthropic qua snuffle.ai, không kèm thông tin cá nhân của bất kỳ người dùng nào. Tài khoản và khóa luôn ở trên iPhone này."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答時，問題和要用到的彙總數字會經 snuffle.ai 傳送給 OpenAI 或 Anthropic，不含任何使用者的個人資訊。帳號和密鑰一直留在這部 iPhone 上。"
           }
         }
       }
@@ -70632,6 +70744,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用能開啟 Google Play 管理中心的那個 Google 帳號登入。只要求讀取 App 列表、讀取和回覆評論的權限。"
+          }
+        }
+      }
+    },
+    "用自己的模型：%@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نموذجك الخاص: %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigenes Modell: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Using your own model: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usando tu propio modelo: %@"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usando tu propio modelo: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre propre modèle : %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आपका अपना मॉडल: %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo modello: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分のモデルを使用中：%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 모델 사용 중: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usando seu próprio modelo: %@"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A usar o teu próprio modelo: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Своя модель: %@"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้โมเดลของคุณเอง: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kendi modeliniz: %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Власна модель: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang dùng mô hình của bạn: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用自己的模型：%@"
           }
         }
       }

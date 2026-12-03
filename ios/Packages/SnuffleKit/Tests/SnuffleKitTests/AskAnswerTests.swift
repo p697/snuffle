@@ -39,6 +39,11 @@ struct AskAnswerTests {
         #expect(AskText.runs("105,424 total users[1]").map(\.card) == [nil])
         #expect(AskText.runs("12[1][2] 人").map(\.text) == ["12", " 人"])
         #expect(AskText.plain("12[1] 和 38%[2]") == "12 和 38%")
+        // The space a model puts before a marker goes with it.
+        #expect(AskText.runs("than the previous seven days [1]. Next").map(\.text) == ["than the previous seven days", ". Next"])
+        #expect(AskText.runs("28,001 [1] people").map(\.card) == [1, nil])
+        #expect(AskText.plain("is 42% [2] —that") == "is 42% —that")
+        #expect(AskText.plain("line\n[1]") == "line\n")
     }
 
     @Test func markersAreRenumberedAndDroppedOnesGo() {

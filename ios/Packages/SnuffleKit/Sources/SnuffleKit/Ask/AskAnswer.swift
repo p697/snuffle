@@ -244,7 +244,8 @@ public enum AskText {
         public var card: Int?
     }
 
-    static var marker: Regex<(Substring, Substring)> { /\[(\d{1,2})\]/ }
+    /// A space before the marker belongs to it: "seven days [1]." loses both, and "58 [1]" still cites 58.
+    static var marker: Regex<(Substring, Substring)> { /\ ?\[(\d{1,2})\]/ }
 
     /// The text as runs: plain text, and each cited number with its card. The marker itself is not in any run.
     public static func runs(_ text: String) -> [Run] {

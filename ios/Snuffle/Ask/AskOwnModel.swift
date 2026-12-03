@@ -90,13 +90,26 @@ final class AskOwnModels {
         session = URLSession(configuration: configuration)
     }
 
+    /// Keys read from the Keychain once per provider: views ask for the active model on every render.
+    @ObservationIgnored private var keys: [AskOwnModel.Provider: String?] = [:]
+    /// Bumped when a key changes, so whatever read one updates.
+    private var keysChanged = 0
+
     func key(_ provider: AskOwnModel.Provider) -> String? {
-        AskKeychain.read(service: Self.keychain, account: provider.rawValue)
+        _ = keysChanged
+        if let cached = keys[provider] { return cached }
+        let read = AskKeychain.read(service: Self.keychain, account: provider.rawValue)
+        keys[provider] = .some(read)
+        return read
     }
 
     func setKey(_ key: String, for provider: AskOwnModel.Provider) {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        AskKeychain.write(service: Self.keychain, account: provider.rawValue, value: trimmed.isEmpty ? nil : trimmed)
+        let value = trimmed.isEmpty ? nil : trimmed
+        guard keys[provider] != .some(value) else { return }
+        AskKeychain.write(service: Self.keychain, account: provider.rawValue, value: value)
+        keys[provider] = .some(value)
+        keysChanged += 1
     }
 
     /// The own model to ask with now: Pro, a key, a model and an endpoint. Nil asks the official model.

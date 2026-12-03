@@ -162,6 +162,9 @@ public struct AskEngine {
         let search = search
         var results: [String: AskToolResult] = [:]
         await withTaskGroup(of: AskToolResult.self) { group in
+            // The body runs on the caller's actor (where `progress` must be called) only when it captures the
+            // isolated parameter (SE-0420); without this it resumes off the actor after each `for await`.
+            _ = isolation
             for (index, call) in calls.enumerated() {
                 group.addTask {
                     guard index < Self.maxToolCalls else {

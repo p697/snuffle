@@ -195,6 +195,18 @@ struct AskEngineTests {
         #expect(thread.steps[8].output.contains("At most 8"))
     }
 
+    /// The app updates its UI from `progress`, so it must come on the caller's actor, tool results included.
+    @MainActor @Test func progressComesOnTheCallersActor() async throws {
+        let calls = (1...3).map { Responses.call(id: "c\($0)", name: $0 == 3 ? "web_search" : "events", arguments: $0 == 3 ? #"{"query":"bench"}"# : "{}") }
+        let model = ScriptedModel([Responses.completed(calls), Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])])
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+        var offMain: [String] = []
+        _ = try await engine(model).answer(&thread) { event in
+            if !Thread.isMainThread { offMain.append("\(event)") }
+        }
+        #expect(offMain.isEmpty)
+    }
+
     @Test func theLastCallMayNotCallTools() async throws {
         let model = ScriptedModel([Responses.toolCall(id: "c1", name: "events", arguments: "{}")])
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)

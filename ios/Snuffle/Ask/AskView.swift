@@ -76,11 +76,7 @@ struct AskHomeView: View {
                 Text("示例").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2)
             }
             Spacer()
-            if ask.consented, let account = ask.account {
-                Button { quota = true } label: { AskQuotaBadge(account: account) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("askQuota")
-            }
+            AskQuotaButton(quota: $quota)
         }
         .padding(.horizontal, 4)
     }
@@ -307,8 +303,15 @@ struct AskConsentCard: View {
                     .padding(.top, 4)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("问问你的数据").font(.system(size: 19, weight: .heavy))
-                    Text("回答时，问题和要用到的汇总数字会经 snuffle.ai 发给 OpenAI，不含任何用户的个人信息。账号和密钥一直留在这台 iPhone 上。")
-                        .font(.system(size: 14))
+                    // Where questions go: the official models through snuffle.ai, or the person's own one directly.
+                    Group {
+                        if ask.ownModel == nil {
+                            Text("回答时，问题和要用到的汇总数字会经 snuffle.ai 发给 OpenAI 或 Anthropic，不含任何用户的个人信息。账号和密钥一直留在这台 iPhone 上。")
+                        } else {
+                            Text("回答时，问题和要用到的汇总数字会从这台 iPhone 直接发给你设置的模型，不含任何用户的个人信息。")
+                        }
+                    }
+                    .font(.system(size: 14))
                         .foregroundStyle(Palette.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -355,6 +358,32 @@ struct AskConsentCard: View {
 }
 
 /// What is left: dots while trying (one per question), otherwise a short bar.
+/// What questions count against, at the top of 问问: the questions left (opening them), or the person's own model,
+/// which counts nothing.
+struct AskQuotaButton: View {
+    @Environment(AskStore.self) private var ask
+    @Binding var quota: Bool
+
+    var body: some View {
+        if let own = ask.ownModel {
+            Label(own.model.provider.name, systemImage: "key.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 32)
+                .background(Palette.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(Palette.line))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("用自己的模型：\(own.model.provider.name)"))
+        } else if ask.consented, let account = ask.account {
+            Button { quota = true } label: { AskQuotaBadge(account: account) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("askQuota")
+        }
+    }
+}
+
 struct AskQuotaBadge: View {
     var account: AskAccount
 
