@@ -216,7 +216,7 @@ final class SnuffleUITests: XCTestCase {
         let trial = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '免费试用 7 天'"), object: purchase)
         XCTAssertEqual(XCTWaiter.wait(for: [trial], timeout: 10), .completed, "button says \(purchase.label)")
         XCTAssertTrue(app.staticTexts["先免费 7 天"].exists)
-        for perk in ["ask", "projects", "history", "widgets"] {
+        for perk in ["ask", "tasks", "projects", "history", "widgets"] {
             let row = app.descendants(matching: .any)["perk-\(perk)"]
             XCTAssertTrue(row.exists, perk)
             XCTAssertFalse(row.isSelected, perk)

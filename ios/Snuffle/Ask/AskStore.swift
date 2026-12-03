@@ -225,6 +225,11 @@ final class AskStore {
     /// What the paywall may promise: Pro's week against the free one.
     var proMultiple: Double { account?.proMultiple ?? AskAccount.defaultProMultiple }
 
+    /// What the paywall promises, as the server last said; the policy's starting values before it said anything.
+    var proTerms: ProTerms {
+        ProTerms(multiple: proMultiple, freeTasks: account?.freeTasks ?? 1, proTasks: account?.proTasks ?? 10)
+    }
+
     /// The own model questions go to now; nil for the official one.
     var ownModel: (model: AskOwnModel, key: String)? { own.active(isPro: model.pro.isPro) }
 

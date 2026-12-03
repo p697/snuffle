@@ -42,7 +42,7 @@ struct TasksView: View {
                 TaskEditView(id: id).toolbar(.hidden, for: .navigationBar)
             }
         }
-        .sheet(isPresented: $paywall) { PaywallView(reason: .ask) }
+        .sheet(isPresented: $paywall) { PaywallView(reason: .tasks) }
         // Again when back from Settings.
         .task(id: scenePhase) { muted = await TaskNotifications.denied() }
     }
