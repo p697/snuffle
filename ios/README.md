@@ -98,7 +98,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   task's own conversation in 问问, which keeps its last 30 runs. The brief (`Brief`) is written on the phone from 问问's
   own tools, without a model: yesterday against the same weekday a week before, led by one finding (a drop of 20% or
   more, a 30-day high, new 1–2 star reviews, a rise of 30% or more, Google Play past its bad-behavior thresholds).
-  问问 makes, changes and deletes tasks from what the person asks (`TaskTools`); a task's own question may not.
+  问问 makes, changes and deletes tasks from what the person asks (`TaskTools`); a task's own question may not. A
+  task the plan does not allow gets what the plan can do instead (a reminder at that time) and, under the answer, the
+  way to Pro.
   问问 (`Ask/`) shows one conversation at a time: 对话记录 lists the rest (kept on the phone only) and 新对话 goes
   back to its home of questions worth asking. A sent question flies from the input to the top of the screen and the
   answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in); the transcript
