@@ -91,6 +91,12 @@ struct AskAnswerTests {
         #expect(verified.answer == "Android 12[1]，Web 58[2]，没有的 7。")
     }
 
+    @Test func chartsPointOnlyAtResultsTheAppCanDraw() throws {
+        let answer = try #require(AskAnswer.read(#"{"answer":"涨了。","cards":[],"charts":["call_a"," call_a","call_b","call_c"],"followUps":[],"links":[]}"#, pages: [:]))
+        #expect(answer.charts == ["call_a", "call_b"], "two at most, once each")
+        #expect(answer.verified(outputs: [:], context: "{}", charts: ["call_b": "call_b", "call_c": "call_c"]).charts == ["call_b"])
+    }
+
     @Test func anAnswerMissingPartsStillDecodes() throws {
         let answer = try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"好","cards":[{"label":"x"}]}"#.utf8))
         #expect(answer.answer == "好")

@@ -425,6 +425,26 @@ struct AskToolsTests {
         #expect(name == "reviews" || first.query != nil, "the query live would run")
     }
 
+    /// What the app may draw of a result: a trend of the days it read, or a split largest first, never a single number.
+    @Test func drawsTrendsAndSplitsFromWhatWasRead() async throws {
+        let lumen = DemoWorld.projects[0]
+        let daily = await Self.demo("metric_daily", #"{"metric":"active_users"}"#, project: lumen)
+        let trend = try #require(daily.visual)
+        let rows = try #require(try Self.object(daily.output)["rows"] as? [[Any]])
+        #expect(trend.kind == .trend && !trend.money)
+        #expect(trend.points.map(\.label) == rows.map { $0[0] as? String ?? "" })
+        #expect(trend.points.map(\.value) == rows.map { ($0[1] as? NSNumber)?.doubleValue ?? -1 })
+        #expect(trend.partialLast, "today is not over")
+
+        let split = await Self.demo("metric_window", #"{"metric":"active_users","breakdown":"platform"}"#, project: lumen)
+        let bars = try #require(split.visual)
+        #expect(bars.kind == .bars && bars.points.count >= 2 && bars.points.allSatisfy { $0.previous != nil })
+        #expect(bars.points.map(\.value) == bars.points.map(\.value).sorted(by: >))
+
+        #expect(await Self.demo("metric_window", #"{"metric":"active_users"}"#, project: lumen).visual == nil, "one number is a card")
+        #expect(await Self.demo("reviews", "{}", project: lumen).visual == nil)
+    }
+
     @Test func demoMatchesTheCardAndItsOwnNumbers() async throws {
         let lumen = DemoWorld.projects[0]
         let snapshot = try #require(Self.world.snapshot(for: lumen))

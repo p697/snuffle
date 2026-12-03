@@ -1,0 +1,77 @@
+import Foundation
+
+/// A function result the app can draw under an answer (`server/PROTOCOL.md`, "Answer"). The model names it by call id
+/// in `charts`; the chart is drawn from what the function read on the phone, so none of its numbers pass through the
+/// model and it cannot draw one that was not read.
+public struct AskVisual: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        /// One value a day, oldest first.
+        case trend
+        /// A breakdown's values, largest first, each with the window before when there was one.
+        case bars
+    }
+
+    public struct Point: Codable, Hashable, Sendable {
+        /// A day ("2026-12-01") for a trend; the value's name for bars.
+        public var label: String
+        public var value: Double
+        public var previous: Double?
+
+        public init(label: String, value: Double, previous: Double? = nil) {
+            self.label = label
+            self.value = value
+            self.previous = previous
+        }
+    }
+
+    public var kind: Kind
+    public var points: [Point]
+    /// Drawn as money rather than a count.
+    public var money = false
+    /// A trend's last day is today, not over.
+    public var partialLast = false
+
+    public init(kind: Kind, points: [Point], money: Bool = false, partialLast: Bool = false) {
+        self.kind = kind
+        self.points = points
+        self.money = money
+        self.partialLast = partialLast
+    }
+
+    /// The most a chart shows: bars past the eighth are too thin to read, and a trend is never longer than a function
+    /// reads at once.
+    static let maxBars = 8
+    static let maxDays = 92
+
+    /// A result's JSON with `"chart": name` first, so the model can point at it.
+    static func named(_ output: String, _ name: String) -> String {
+        guard output.hasPrefix("{"), output.count > 2 else { return output }
+        return #"{"chart":"\#(name)","# + output.dropFirst()
+    }
+
+    /// A number as the chart's labels show it.
+    public func text(_ value: Double) -> String {
+        money ? Format.money(value) : Format.number(Int(value.rounded()))
+    }
+
+    /// A trend that is worth drawing: at least three days, not all zero.
+    static func trend(_ points: [Point], money: Bool, partialLast: Bool) -> AskVisual? {
+        let points = rounded(points, money: money)
+        guard points.count >= 3, points.contains(where: { $0.value != 0 }) else { return nil }
+        return AskVisual(kind: .trend, points: Array(points.suffix(maxDays)), money: money, partialLast: partialLast)
+    }
+
+    /// Bars worth drawing: at least two values, not all zero.
+    static func bars(_ points: [Point], money: Bool) -> AskVisual? {
+        let shown = rounded(points, money: money).filter { $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
+        guard shown.count >= 2 else { return nil }
+        return AskVisual(kind: .bars, points: Array(shown), money: money)
+    }
+
+    /// Cents and whole counts, as the model reads them: the same chart every time, whatever order the values were
+    /// added up in.
+    private static func rounded(_ points: [Point], money: Bool) -> [Point] {
+        let round = { (value: Double) in money ? (value * 100).rounded() / 100 : value.rounded() }
+        return points.map { Point(label: $0.label, value: round($0.value), previous: $0.previous.map(round)) }
+    }
+}

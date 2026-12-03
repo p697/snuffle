@@ -4,22 +4,26 @@ import Foundation
 public struct AskAnswer: Codable, Hashable, Sendable {
     public var answer: String
     public var cards: [AskCard]
+    /// Function calls to draw under the answer (`AskVisual`), by id.
+    public var charts: [String]
     public var followUps: [String]
     public var links: [AskLink]
 
-    public init(answer: String, cards: [AskCard] = [], followUps: [String] = [], links: [AskLink] = []) {
+    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], followUps: [String] = [], links: [AskLink] = []) {
         self.answer = answer
         self.cards = cards
+        self.charts = charts
         self.followUps = followUps
         self.links = links
     }
 
-    enum CodingKeys: String, CodingKey { case answer, cards, followUps, links }
+    enum CodingKeys: String, CodingKey { case answer, cards, charts, followUps, links }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         answer = try container.decodeIfPresent(String.self, forKey: .answer) ?? ""
         cards = (try? container.decodeIfPresent([AskCard].self, forKey: .cards)) ?? []
+        charts = (try? container.decodeIfPresent([String].self, forKey: .charts)) ?? []
         followUps = (try? container.decodeIfPresent([String].self, forKey: .followUps)) ?? []
         links = (try? container.decodeIfPresent([AskLink].self, forKey: .links)) ?? []
     }
@@ -65,6 +69,10 @@ public struct AskAnswer: Codable, Hashable, Sendable {
                 callId: source == "context" || source == "web" ? nil : item["callId"]?.string
             ))
         }
+        var charts: [String] = []
+        for id in (raw["charts"]?.items ?? []).compactMap({ $0.string?.trimmingCharacters(in: .whitespaces) }) where !id.isEmpty && !charts.contains(id) {
+            charts.append(id)
+        }
         let followUps = (raw["followUps"]?.items ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         var links: [AskLink] = []
         for item in raw["links"]?.items ?? [] {
@@ -72,7 +80,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             let title = item["title"]?.string ?? (found.isEmpty ? URL(string: url)?.host() ?? url : found)
             links.append(AskLink(title: title, url: url))
         }
-        return AskAnswer(answer: AskText.renumber(answer, renumber), cards: cards, followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)))
+        return AskAnswer(answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(2)), followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)))
     }
 
     /// The answer object a Chat Completions model wrote after some text of its own.
@@ -107,8 +115,9 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     }
 
     /// The answer with only the cards whose numbers are where they came from: `outputs` by tool call id, and the context
-    /// sent with the question. Markers of dropped cards go, the rest are renumbered.
-    public func verified(outputs: [String: String], context: String) -> AskAnswer {
+    /// sent with the question. Markers of dropped cards go, the rest are renumbered. Charts are kept for the calls the
+    /// app can draw, `charts` by the names the answer may use, and turned into call ids.
+    public func verified(outputs: [String: String], context: String, charts names: [String: String] = [:]) -> AskAnswer {
         var kept: [AskCard] = []
         var renumber: [Int: Int] = [:]
         for (index, var card) in cards.enumerated() {
@@ -133,6 +142,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         }
         var result = self
         result.cards = kept
+        result.charts = charts.compactMap { names[$0] }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         result.answer = AskText.renumber(answer, renumber)
         return result
     }

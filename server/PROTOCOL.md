@@ -330,6 +330,7 @@ whole object:
     "source": "posthog",
     "callId": "call_abc"
   }],
+  "charts": ["r2"],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
   "links": [{ "title": "…", "url": "https://…" }]
 }
@@ -342,6 +343,11 @@ whole object:
   becomes `money`); `source` is `posthog`, `revenuecat`, `app_store`, `google_play`, `web` or `context`; `callId` is
   the tool call the number came from (null for `context` and `web`). The app keeps a card only when its `value`
   appears in that call's output (or in the context), and drops its `[n]` marker otherwise.
+- `charts` (≤ 2): results to draw under the answer. A tool output the app can draw (a day-by-day trend from
+  `metric_daily` or `revenue`, a breakdown from `metric_window` with one or `traffic_sources`) starts with
+  `"chart": "rN"`, N being the call's place in the run; the model names those (a call id works too). The app draws
+  them from the result it read, so none of a chart's numbers come from the model; a name with nothing to draw is
+  dropped.
 - `followUps`: up to 3 short questions the person might ask next, in their language.
 - `links` (≤ 5): pages a web search answer relied on. The app keeps only URLs a `web_search` output returned, without
   `utm_*` parameters.

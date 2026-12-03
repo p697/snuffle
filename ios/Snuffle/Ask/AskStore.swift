@@ -13,6 +13,8 @@ nonisolated struct AskStep: Codable, Hashable, Identifiable {
     /// What was run, for a card's 口径: the HogQL or the API request.
     var query: String?
     var failure: SourceFailure?
+    /// What the result can be drawn as, should the answer point at it (`AskVisual`).
+    var visual: AskVisual?
     var searching = false
     var done = false
 }
@@ -506,6 +508,7 @@ final class AskStore {
                     turn.steps[index].projectId = result.projectId
                     turn.steps[index].query = result.query
                     turn.steps[index].failure = result.failure
+                    turn.steps[index].visual = result.visual
                 }
                 turn.steps[index].done = true
             }

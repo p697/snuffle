@@ -439,8 +439,8 @@ struct AskTimeline: View {
     }
 }
 
-/// An answer: its text with cited numbers linked to their cards, the tasks it made, the cards, the pages a web search
-/// relied on, and what can be done with it.
+/// An answer: its text with cited numbers linked to their cards, the tasks it made, the results it drew, the cards, the
+/// pages a web search relied on, and what can be done with it.
 private struct AskAnswerView: View {
     var turn: AskTurn
     var answer: AskAnswer
@@ -462,6 +462,9 @@ private struct AskAnswerView: View {
                 .accessibilityLabel(AskText.plain(answer.answer))
                 .accessibilityIdentifier("askAnswer")
             ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
+            ForEach(charts) { step in
+                if let visual = step.visual { AskChartView(visual: visual, title: step.title, source: step.source) }
+            }
             if !answer.cards.isEmpty {
                 // Two to a row, the pair the same height.
                 Grid(horizontalSpacing: 10, verticalSpacing: 10) {
@@ -492,6 +495,11 @@ private struct AskAnswerView: View {
             actions
         }
         .sheet(isPresented: $reporting) { AskReportSheet(turnId: turn.id) }
+    }
+
+    /// The results the answer points at that can be drawn, in its order.
+    private var charts: [AskStep] {
+        answer.charts.compactMap { id in turn.steps.first { $0.id == id && $0.visual != nil } }
     }
 
     /// Copy; 👍👎 on an official answer; and reporting it. A brief written by rules has only the copy.
