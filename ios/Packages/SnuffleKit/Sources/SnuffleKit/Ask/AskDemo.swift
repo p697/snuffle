@@ -23,8 +23,8 @@ struct AskDemo: Sendable {
             switch request.kind {
             case .reviews(let store, let stars, let days, let limit):
                 return AskReviews.run(project: project, store: store, stars: stars, days: days, limit: limit, cache: held(project, cache: cache), now: now)
-            case .revenue(let range):
-                return try revenue(range, project: project)
+            case .revenue(let range, let chart):
+                return try revenue(range, chart: chart, project: project)
             case .sales(let days, let split):
                 return AskSales.run(world.revenueDetail(for: project)?.days ?? [], project: project, range: days, split: split, zone: .current, now: now)
             case .events(let days):
@@ -333,7 +333,7 @@ struct AskDemo: Sendable {
 
     // MARK: RevenueCat
 
-    private func revenue(_ range: AskRange, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+    private func revenue(_ range: AskRange, chart: AskRevenueChart, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
         guard let link = project.revenueCat, let pace = pace(project) else { return AskRun.noRevenueCat() }
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: TimeZone(identifier: "UTC")!)
         let query = AskRun.revenueQuery(projectId: link.projectId, span: span)
@@ -369,7 +369,7 @@ struct AskDemo: Sendable {
                 "refunded revenue": refunded ? pace.averageOrder : 0
             ]
         }
-        return AskOutput.revenue(read, project: project, span: span, query: query)
+        return AskOutput.revenue(read, project: project, span: span, chart: chart, query: query)
     }
 
     // MARK: Stores

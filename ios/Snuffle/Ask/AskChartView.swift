@@ -61,13 +61,15 @@ struct AskChartView: View {
         let points = Array(visual.points.enumerated())
         let last = visual.points.count - 1
         let peak = peak
+        // The last day is labelled too, unless it sits so close to the peak that the two labels would run together.
+        let lastLabelled = peak.map { $0 == last || Double(last - $0) >= Double(visual.points.count) * 0.12 } ?? true
         // Days as categories, so each bar takes its share of the width.
         return Chart(points, id: \.offset) { index, point in
             BarMark(x: .value("日", point.label), y: .value("数", grown ? point.value : 0), width: .ratio(0.72))
                 .cornerRadius(3)
                 .foregroundStyle(index == peak ? accent : Palette.ink.opacity(visual.partialLast && index == last ? 0.1 : 0.2))
                 .annotation(position: .top, spacing: 4) {
-                    if index == peak || index == last {
+                    if index == peak || (index == last && lastLabelled) {
                         Text(verbatim: visual.text(point.value))
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(index == peak ? Palette.ink : Palette.ink2)

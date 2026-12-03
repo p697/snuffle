@@ -175,7 +175,10 @@ public enum AskPrompt {
         Tool(
             name: "revenue",
             description: "RevenueCat, in USD, across every store it sells in (a store not connected here is still counted): the overview (MRR, active subscriptions and trials now; 28-day revenue, new customers and active users) and per UTC day revenue, transactions, new customers, active subscriptions, MRR and refunds. Default: the last 28 UTC days.",
-            parameters: [project, day("from", "First UTC day"), day("to", "Last UTC day")]
+            parameters: [
+                project, day("from", "First UTC day"), day("to", "Last UTC day"),
+                Parameter(name: "chart", schema: string("The line drawn under the answer; default revenue.", values: AskRevenueChart.allCases.map(\.rawValue)))
+            ]
         ),
         Tool(
             name: "revenue_breakdown",

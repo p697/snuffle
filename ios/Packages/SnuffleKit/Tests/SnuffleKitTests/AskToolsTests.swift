@@ -351,6 +351,7 @@ struct AskToolsTests {
         #expect(title("funnel", #"{"steps":["paywall_viewed","purchase"]}"#) == local("\("paywall_viewed") 到 \("purchase") 的转化"))
         #expect(title("traffic_sources", #"{"breakdown":"utm_source"}"#) == local("访客的 UTM 来源"))
         #expect(title("revenue") == local("RevenueCat 收入和订阅"))
+        #expect(title("revenue", #"{"chart":"mrr"}"#) == local("RevenueCat 每天的 MRR"))
         #expect(title("reviews", #"{"stars":[1,2],"days":7}"#) == local("近 \(7) 天的差评"))
         #expect(title("reviews", #"{"stars":[5]}"#) == local("近 \(30) 天的好评"))
         #expect(Self.call("reviews").source(in: [ferry]) == .appStore, "the only store connected")
@@ -490,6 +491,17 @@ struct AskToolsTests {
         let revenue = try Self.object(await Self.demo("revenue", "{}", project: ferry).output)
         #expect((revenue["overview"] as? [String: Any])?["mrr"] as? Double == 87)
         #expect((revenue["rows"] as? [[Any]])?.count == 28)
+        // Revenue a day is drawn unless another line is asked for; each is its own column, money or a count.
+        let drawn = await Self.demo("revenue", "{}", project: ferry).visual
+        #expect(drawn?.kind == .trend && drawn?.money == true && drawn?.points.count == 28 && drawn?.partialLast == true)
+        let mrr = await Self.demo("revenue", #"{"chart":"mrr"}"#, project: ferry)
+        let columns = try #require(try Self.object(mrr.output)["columns"] as? [String])
+        let last = try #require((try Self.object(mrr.output)["rows"] as? [[Any]])?.last?[columns.firstIndex(of: "mrr") ?? 0] as? Double)
+        #expect(mrr.visual?.money == true && abs((mrr.visual?.points.last?.value ?? 0) - last) < 0.01, "the MRR column, not revenue")
+        #expect(mrr.visual?.partialLast == false, "MRR today is as it stands, not a day's sum so far")
+        let actives = await Self.demo("revenue", #"{"chart":"active_subscriptions"}"#, project: ferry).visual
+        #expect(actives?.kind == .trend && actives?.money == false)
+        #expect(Self.refusal("revenue", #"{"chart":"refunds"}"#) != nil)
         var failing = Self.world
         failing.scenario = .failure
         let failed = await DemoProvider(world: failing, latency: .zero) { _ in }.ask(Self.call("revenue"), projects: [ferry], cache: RefreshCache())

@@ -192,8 +192,13 @@ extension AskRequest {
             case .utmSource: return String(localized: "访客的 UTM 来源", bundle: .module)
             case .country: return String(localized: "访客来自哪些国家", bundle: .module)
             }
-        case .revenue:
-            return String(localized: "RevenueCat 收入和订阅", bundle: .module)
+        case .revenue(_, let chart):
+            switch chart {
+            case .revenue: return String(localized: "RevenueCat 收入和订阅", bundle: .module)
+            case .mrr: return String(localized: "RevenueCat 每天的 MRR", bundle: .module)
+            case .activeSubscriptions: return String(localized: "RevenueCat 每天的有效订阅", bundle: .module)
+            case .newCustomers: return String(localized: "RevenueCat 每天的新客户", bundle: .module)
+            }
         case .sales(let days, _):
             return String(localized: "近 \(days) 天的钱从哪来", bundle: .module)
         case .reviews(_, let stars, let days, _):

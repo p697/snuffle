@@ -25,6 +25,24 @@ enum AskMetric: String, CaseIterable, Sendable {
     var isRevenue: Bool { self == .revenue || self == .orders }
 }
 
+/// The line `revenue` draws under an answer, one value a day.
+enum AskRevenueChart: String, CaseIterable, Sendable {
+    case revenue
+    case mrr
+    case activeSubscriptions = "active_subscriptions"
+    case newCustomers = "new_customers"
+
+    /// Its key in `AskOutput.revenueColumns`.
+    var column: String {
+        switch self {
+        case .revenue: "revenue"
+        case .mrr: "mrr"
+        case .activeSubscriptions: "activeSubscriptions"
+        case .newCustomers: "newCustomers"
+        }
+    }
+}
+
 /// What a metric tool counts: a metric, its event, and for an event whether people or times.
 struct AskMeasure: Equatable, Sendable {
     var metric: AskMetric
@@ -157,7 +175,7 @@ struct AskRequest: Equatable, Sendable {
         case retention(weeks: Int)
         case funnel(steps: [String], range: AskRange, windowDays: Int, byWeek: Bool)
         case traffic(range: AskRange, breakdown: AskTrafficBreakdown)
-        case revenue(range: AskRange)
+        case revenue(range: AskRange, chart: AskRevenueChart)
         /// The last `days` through today against as many before, split; `split` is the one to chart.
         case sales(days: Int, split: RevenueDetail.Split?)
         case reviews(store: AskStore, stars: Set<Int>, days: Int, limit: Int)
@@ -219,7 +237,7 @@ struct AskRequest: Equatable, Sendable {
         case .trafficSources:
             kind = .traffic(range: try arguments.range(), breakdown: try arguments.choice("breakdown", AskTrafficBreakdown.self, default: .referringDomain))
         case .revenue:
-            kind = .revenue(range: try arguments.range())
+            kind = .revenue(range: try arguments.range(), chart: try arguments.choice("chart", AskRevenueChart.self, default: .revenue))
         case .revenueBreakdown:
             kind = .sales(
                 days: try arguments.int("days", in: 1...AskSales.maxDays, default: 7),

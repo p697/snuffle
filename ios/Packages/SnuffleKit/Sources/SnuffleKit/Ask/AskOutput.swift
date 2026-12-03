@@ -433,7 +433,7 @@ enum AskOutput {
         ("refundedRevenue", "refunded revenue", .refunds, true, true)
     ]
 
-    static func revenue(_ read: Revenue, project: Project, span: AskSpan, query: String?) -> AskOutcome {
+    static func revenue(_ read: Revenue, project: Project, span: AskSpan, chart: AskRevenueChart, query: String?) -> AskOutcome {
         let utc = TimeZone(identifier: "UTC")!
         let days = span.dayList(in: utc)
         let columns = revenueColumns.filter { !read.missing.contains($0.chart.rawValue) }
@@ -460,10 +460,13 @@ enum AskOutput {
         fields.append(AskJSON.Field(key: "sums", value: .object(sums)))
         if !read.missing.isEmpty { fields.append(AskJSON.Field(key: "unavailable", value: .array(read.missing.map { .string($0) }))) }
         let detail = read.overview["mrr"].map { String(localized: "MRR \(Format.money($0))", bundle: .module) }
-        // Revenue a day, in USD like the rest of RevenueCat's numbers.
-        let trend = read.missing.contains(RevenueCatClient.ChartName.revenue.rawValue) ? nil
-            : AskVisual.trend(days.map { AskVisual.Point(label: $0.description, value: read.days[$0.description]?["revenue"] ?? 0) },
-                              money: true, partialLast: span.partialDay == days.last)
+        // The line asked for, a value a day; money in USD like the rest of RevenueCat's numbers. Only a sum (revenue, new
+        // customers) has a day not over yet; MRR and subscriptions are as they stand.
+        let line = columns.first { $0.key == chart.column }
+        let trend = line.flatMap { line in
+            AskVisual.trend(days.map { AskVisual.Point(label: $0.description, value: read.days[$0.description]?[line.measure] ?? 0) },
+                            money: line.money, partialLast: line.additive && span.partialDay == days.last)
+        }
         return AskOutcome(json: .object(fields), detail: detail, source: .revenueCat, query: query, visual: trend)
     }
 }

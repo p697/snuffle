@@ -13,8 +13,8 @@ extension LiveProvider {
             switch request.kind {
             case .reviews(let store, let stars, let days, let limit):
                 return AskReviews.run(project: project, store: store, stars: stars, days: days, limit: limit, cache: cache, now: now)
-            case .revenue(let range):
-                return try await askRevenue(range, project: project, now: now)
+            case .revenue(let range, let chart):
+                return try await askRevenue(range, chart: chart, project: project, now: now)
             case .sales(let days, let split):
                 return await askSales(days, split: split, project: project, now: now)
             case .events(let days):
@@ -220,7 +220,7 @@ extension LiveProvider {
 
     /// The overview and the five daily charts, read together (RevenueCat allows 25 chart requests a minute). The
     /// revenue chart must answer; another that fails only leaves its columns out.
-    private func askRevenue(_ range: AskRange, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
+    private func askRevenue(_ range: AskRange, chart: AskRevenueChart, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
         guard let link = project.revenueCat else { return AskRun.noRevenueCat() }
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: TimeZone(identifier: "UTC")!)
         let from = span.first.description, to = span.last.description
@@ -254,7 +254,7 @@ extension LiveProvider {
                 read.missing.append(name.rawValue)
             }
         }
-        return AskOutput.revenue(read, project: project, span: span, query: query)
+        return AskOutput.revenue(read, project: project, span: span, chart: chart, query: query)
     }
 }
 
