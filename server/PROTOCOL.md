@@ -69,8 +69,10 @@ Assertions must carry a counter above the stored one.
 
 ## Quota
 
-What the person may use is **credits** (积分), as in YouMind: $1 of what a model or search costs us is 1,000
-credits, and each model's multiplier sets our margin (above 1 we earn, below 1 we subsidize).
+What the person may use is an allowance of **credits**: $1 of what a model or search costs us is 1,000 credits, as in
+YouMind, and each model's multiplier sets our margin (above 1 we earn, below 1 we subsidize). The app never shows
+credits: it shows shares of the allowance (left, used today, what packs add) and when it comes back, so prices and
+multipliers can change without the person doing sums.
 
 - A model call takes `cost × 1,000 × the model's multiplier` credits, to 0.01, where `cost` is its token usage at the
   model's prices in USD. An official web search takes `cost × 1,000 × search_multiplier`. Multipliers live with the
@@ -133,7 +135,8 @@ spending ceiling past which its new runs are refused (503 `paused`).
 - `state`: `out` when the cycle is used up and there is no bonus, `low` when `left + bonus` is under a fifth of the
   allowance, else `ok`.
 - `proMultiple`: what the paywall may promise: Pro's allowance is at least this many times the free plan's.
-  `freeAllowance` and `proAllowance`: the two allowances, for the paywall.
+  `cycleDays`, `freeAllowance` and `proAllowance` are read only by build 407, which showed credits; drop them once
+  `min_build` is past 407.
 - `features`: the plan's features, each with the protocol its official model speaks (`responses` for OpenAI
   Responses, `messages` for Anthropic Messages, null when it is built without a model), its arm, and the official
   web searches one run may make.

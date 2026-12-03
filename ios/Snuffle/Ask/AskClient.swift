@@ -8,7 +8,8 @@ import StoreKit
 nonisolated struct AskAccount: Codable, Hashable, Sendable {
     enum Plan: String, Codable { case free, trial, pro, lifetime }
     enum State: String, Codable { case ok, low, out }
-    /// Credits (积分), whole numbers: $1 of what a question costs us is 1,000, times the model's multiplier.
+    /// Credits, whole numbers: $1 of what a question costs us is 1,000, times the model's multiplier. The app shows
+    /// them as shares of the allowance, never as numbers (`AskQuota`).
     struct Credits: Codable, Hashable, Sendable {
         /// Left of the cycle's allowance.
         var left: Int
@@ -30,15 +31,11 @@ nonisolated struct AskAccount: Codable, Hashable, Sendable {
 
     var plan: Plan
     var credits: Credits
-    /// When the allowance comes back, and how many days a cycle lasts.
+    /// When the allowance comes back.
     var resetsAt: Date
-    var cycleDays: Int
     var state: State
     /// What the paywall promises: Pro's allowance is at least this many times the free plan's.
     var proMultiple: Double
-    /// The two allowances, for the paywall.
-    var freeAllowance: Int
-    var proAllowance: Int
     var features: [String: Feature]
     var tasks: Int
     /// What the free plan and Pro keep, for the paywall; nil from a server before them.
