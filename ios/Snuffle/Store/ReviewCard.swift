@@ -2,15 +2,19 @@ import SnuffleKit
 import SwiftUI
 
 /// One store review with its reply, or a button to write one. A review read without an App Store key has the same
-/// button: answering is what asks for the key.
+/// button: answering is what asks for the key. Under an answer it may carry the reply 问问 drafted, which the button
+/// opens to edit and publish.
 struct ReviewCard: View {
     var review: Review
     var project: Project?
     /// Off when the list shows one project, whose badge and name would repeat on every card.
     var showsProject = true
+    var draft: String?
     var onReply: () -> Void
     @Environment(ReviewTranslator.self) private var translator
     @Environment(AppModel.self) private var model
+    /// The draft in the reader's language, while the review is shown translated; it is published as written.
+    @State private var draftShown: String?
 
     var body: some View {
         let shown = translator.shown(review)
@@ -57,8 +61,9 @@ struct ReviewCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
+                if let draft { drafted(draftShown ?? draft) }
                 Button(action: onReply) {
-                    Text("回复")
+                    Text(draft != nil && review.canReply ? "用这段回复" : "回复")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(review.canReply ? Palette.paper : Palette.ink)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -74,6 +79,32 @@ struct ReviewCard: View {
         .padding(16)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .task(id: review) { translator.appeared(review) }
+        .task(id: draft == nil ? nil : shown.body) {
+            guard let draft, shown.body != review.body, let source = translator.language(of: review) else {
+                draftShown = nil
+                return
+            }
+            draftShown = try? await translator.translate(draft, from: source, to: translator.reader)
+        }
+    }
+
+    /// 问问's draft: dashed, since nothing is published until the person sends it.
+    private func drafted(_ draft: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("问问起草的回复", systemImage: "pencil.line")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Palette.ink2)
+            Text(verbatim: draft)
+                .font(.system(size: 14))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(6)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("replyDraft-\(review.storeId)")
     }
 
     private var meta: String {

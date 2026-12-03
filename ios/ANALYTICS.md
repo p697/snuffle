@@ -66,7 +66,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `task_created` | A scheduled task is made | `kind` (brief: yesterday's numbers each morning, ask: a question asked again, reminder), `via` (chat: 问问 made it from what the person asked, template: a template on 问问 or in 定时). Never its text, times or projects |
 | `task_ran` | A scheduled task's brief or question runs (reminders are only a notification) | `kind`, `outcome` (on_time: within half an hour of its time, late: caught up when the app was next opened, manual: 现在试一次, failed). Never its text or what it found |
 | `task_deleted` | A scheduled task is deleted, from its page, the list or the undo under the answer that made it | `kind` |
-| `review_reply_resolved` | A reply is published or fails | `platform`, `translated` (sent in the reviewer's language), `outcome`, `error_kind` on failure |
+| `review_reply_resolved` | A reply is published or fails | `platform`, `translated` (sent in the reviewer's language), `drafted` (started from 问问's draft), `outcome`, `error_kind` on failure |
 | `order_opened` | An order opened on the 收入 tab has looked for who paid it | `platform` (revenuecat, posthog), `payer` (found, not_allowed: the key may not read customers, too_many: over 20,000 customers, not_found, failed, none: PostHog or a day's orders that could not be told apart). Never the order or the customer |
 
 `platform` is `posthog`, `revenuecat`, `app_store` or `google_play`. `error_kind` is a `FailureKind`:

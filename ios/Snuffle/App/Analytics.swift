@@ -402,9 +402,9 @@ enum Analytics {
         capture("ask_quota_reached", ["state": state.rawValue, "plan": plan.rawValue])
     }
 
-    static func reviewReplyResolved(_ platform: Platform, translated: Bool, error: Error?) {
+    static func reviewReplyResolved(_ platform: Platform, translated: Bool, drafted: Bool, error: Error?) {
         var properties: [String: Any] = [
-            "platform": platform.analyticsName, "translated": translated, "outcome": error == nil ? "succeeded" : "failed"
+            "platform": platform.analyticsName, "translated": translated, "drafted": drafted, "outcome": error == nil ? "succeeded" : "failed"
         ]
         if let error { properties["error_kind"] = FailureKind(error).rawValue }
         capture("review_reply_resolved", properties)

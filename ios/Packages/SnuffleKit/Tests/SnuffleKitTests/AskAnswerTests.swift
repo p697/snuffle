@@ -97,6 +97,16 @@ struct AskAnswerTests {
         #expect(answer.verified(outputs: [:], context: "{}", charts: ["call_b": "call_b", "call_c": "call_c"]).charts == ["call_b"])
     }
 
+    @Test func reviewsAreShownOnceWithAShortDraft() throws {
+        let long = String(repeating: "谢谢反馈。", count: 100)
+        let answer = try #require(AskAnswer.read(#"{"answer":"有两条。","cards":[],"charts":[],"reviews":[{"review":"r1.1","reply":"  "},{"review":"r1.1","reply":"again"},{"review":"r1.2","reply":"\#(long)"},{"review":"r1.3"},{"review":"r1.4"}],"followUps":[],"links":[]}"#, pages: [:]))
+        #expect(answer.reviews.map(\.review) == ["r1.1", "r1.2", "r1.3"], "three at most, once each")
+        #expect(answer.reviews[0].reply == nil, "a blank draft is none")
+        #expect(answer.reviews[1].reply?.count == AskReviewPick.maxReply)
+        let verified = answer.verified(outputs: [:], context: "{}", reviews: ["r1.1": "app_store:1", "call_a.1": "app_store:1", "r1.3": "google_play:3"])
+        #expect(verified.reviews == [AskReviewPick(review: "app_store:1"), AskReviewPick(review: "google_play:3")])
+    }
+
     @Test func anAnswerMissingPartsStillDecodes() throws {
         let answer = try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"好","cards":[{"label":"x"}]}"#.utf8))
         #expect(answer.answer == "好")

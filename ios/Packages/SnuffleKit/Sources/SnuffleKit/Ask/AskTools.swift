@@ -33,10 +33,12 @@ public struct AskToolResult: Codable, Hashable, Sendable {
     public var failure: SourceFailure?
     /// What the app may draw of the result under the answer, when the model points at it.
     public var visual: AskVisual?
+    /// The reviews the result lists, by `Review.id`, in the order it numbers them: the answer may show them.
+    public var reviews: [String]?
 
     public static let maxOutput = 24_000
 
-    public init(callId: String, output: String, title: String, detail: String? = nil, source: Platform? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil) {
+    public init(callId: String, output: String, title: String, detail: String? = nil, source: Platform? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, reviews: [String]? = nil) {
         self.callId = callId
         self.output = output
         self.title = title
@@ -46,5 +48,6 @@ public struct AskToolResult: Codable, Hashable, Sendable {
         self.query = query
         self.failure = failure
         self.visual = visual
+        self.reviews = reviews
     }
 }

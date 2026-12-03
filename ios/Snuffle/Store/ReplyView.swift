@@ -1,9 +1,11 @@
 import SnuffleKit
 import SwiftUI
 
-/// Writing a public reply to a store review.
+/// Writing a public reply to a store review, from scratch or from the draft 问问 wrote.
 struct ReplyView: View {
     var review: Review
+    /// 问问's draft, already in the reviewer's language: it fills the editor, and goes as typed.
+    var draft: String?
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -69,7 +71,11 @@ struct ReplyView: View {
                 Text("发布后所有人都能在商店里看到。")
             }
             .onAppear {
-                if case .translated = translator.status(review) { translates = true }
+                if let draft {
+                    if text.isEmpty { text = draft }
+                } else if case .translated = translator.status(review) {
+                    translates = true
+                }
             }
             .task(id: needsTranslation ? typed : nil) {
                 guard needsTranslation, translated?.text != typed, let target = reviewerLanguage else { return }
@@ -174,10 +180,10 @@ struct ReplyView: View {
         let reply = outgoing ?? typed
         do {
             try await model.reply(to: review, text: reply)
-            Analytics.reviewReplyResolved(review.platform, translated: reply != typed, error: nil)
+            Analytics.reviewReplyResolved(review.platform, translated: reply != typed, drafted: draft != nil, error: nil)
             dismiss()
         } catch {
-            Analytics.reviewReplyResolved(review.platform, translated: reply != typed, error: error)
+            Analytics.reviewReplyResolved(review.platform, translated: reply != typed, drafted: draft != nil, error: error)
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }

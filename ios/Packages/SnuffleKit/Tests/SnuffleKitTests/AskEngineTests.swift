@@ -146,6 +146,23 @@ struct AskEngineTests {
         #expect(thread.steps.first?.visual == trend)
     }
 
+    @Test func reviewsAResultListsAreNamedAndTheAnswerShowsThem() async throws {
+        let model = ScriptedModel([
+            Responses.toolCall(id: "call_1", name: "reviews", arguments: #"{"stars":[1]}"#),
+            Responses.answer([#"{"answer":"都在说闪退。","cards":[],"charts":[],"reviews":[{"review":"r1.2","reply":"Sorry, 2.4.2 fixes it."},{"review":"call_1.1","reply":null},{"review":"r1.9","reply":null}],"followUps":[],"links":[]}"#])
+        ])
+        let engine = AskEngine(
+            send: { _, request in model.send(request) },
+            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, reviews: ["app_store:7", "google_play:8"]) },
+            search: { _ in [] }
+        )
+        var thread = AskThread(api: .responses, model: "official", question: "差评说什么", context: "{}", history: [], locale: nil, timeZone: nil)
+        let answer = try await engine.answer(&thread) { _ in }
+        #expect(answer.reviews == [AskReviewPick(review: "google_play:8", reply: "Sorry, 2.4.2 fixes it."), AskReviewPick(review: "app_store:7")], "r1.9 names no review")
+        let output = model.requests[1]["input"]?.items?.first { $0["type"] == "function_call_output" }?["output"]?.text
+        #expect(output?.hasPrefix(#"{"ref":"r1","#) == true)
+    }
+
     @Test func messagesKeepsThinkingAndSearchesTheWeb() async throws {
         let model = ScriptedModel([
             Messages.toolUse(id: "toolu_1", name: "web_search", json: [#"{"query": "app"#, #" benchmarks"}"#]),
