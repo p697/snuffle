@@ -312,7 +312,7 @@ final class AskStore {
     private func drive(_ turnId: UUID, _ conversationId: UUID) async {
         guard let conversation = conversation(conversationId), let turn = conversation.turns.first(where: { $0.id == turnId }) else { return }
         let projects = projects(for: conversation.projectId)
-        let context = turn.context ?? AskContext.make(projects: projects, cache: model.cache, now: .now)
+        let context = turn.context ?? AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) }
         let started = Date.now
         update(turnId) { $0.context = context }
         beginBackground(turnId)

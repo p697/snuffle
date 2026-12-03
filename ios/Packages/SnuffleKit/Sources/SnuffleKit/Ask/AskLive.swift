@@ -66,6 +66,8 @@ extension LiveProvider {
     }
 
     private func askDaily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
+        var project = project
+        project.metrics = AskQueries.counting(project.metrics, platform: platform)
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         guard let link = project.posthog, let scan = AskQueries.scan(measure, settings: project.metrics) else { return AskRun.noPostHog() }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
@@ -95,6 +97,8 @@ extension LiveProvider {
     }
 
     private func askWindow(_ measure: AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
+        var project = project
+        project.metrics = AskQueries.counting(project.metrics, platform: platform)
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         guard let link = project.posthog, let scan = AskQueries.scan(measure, settings: project.metrics) else { return AskRun.noPostHog() }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)

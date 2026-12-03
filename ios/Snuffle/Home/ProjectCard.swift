@@ -89,7 +89,7 @@ struct ProjectCard: View {
     /// "为什么？" beside a number that moved far against what it is set against, on 总览 only.
     private func why(_ metric: Metric) -> AskSuggestions.Suggestion? {
         guard !isPreview, ask != nil, !model.isLocked(project), stage != .loading, staleMark(metric) == nil else { return nil }
-        return AskSuggestions.why(metric, in: snapshot)
+        return AskSuggestions.why(metric, named: metric.title(in: project), in: snapshot)
     }
 
     private func askWhy(_ suggestion: AskSuggestions.Suggestion) {

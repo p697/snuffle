@@ -120,7 +120,7 @@ struct AskHomeView: View {
 
     @ViewBuilder
     private var suggestions: some View {
-        let list = AskSuggestions.make(projects: projects, cache: model.cache, now: .now)
+        let list = AskSuggestions.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) }
         if !list.isEmpty {
             SectionLabel(String(localized: "值得问")).padding(.top, 4)
             CardGroup {
@@ -486,7 +486,7 @@ struct AskProjectSection: View {
     @Environment(AskStore.self) private var ask
 
     var body: some View {
-        let list = AskSuggestions.make(projects: [project], cache: model.cache, now: .now, limit: 3)
+        let list = AskSuggestions.make(projects: [project], cache: model.cache, now: .now, limit: 3) { $0.title(in: $1) }
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(String(localized: "问一问"))
             CardGroup {

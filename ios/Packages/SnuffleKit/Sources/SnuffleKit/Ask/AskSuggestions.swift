@@ -34,26 +34,28 @@ public enum AskSuggestions {
         return abs(value - previous) >= anomalyAmount && abs(value - previous) / previous >= anomalyShare
     }
 
-    /// The question "为什么？" asks about a number on a project's card.
-    public static func why(_ metric: Metric, value: Double, previous: Double) -> Suggestion {
+    /// The question "为什么？" asks about a number on a project's card, which calls it `title`.
+    public static func why(_ title: String, value: Double, previous: Double) -> Suggestion {
         let share = Format.percent(abs(value - previous) / previous)
         let text = value < previous
-            ? String(localized: "\(metric.title)为什么跌了 \(share)？", bundle: .module)
-            : String(localized: "\(metric.title)涨了 \(share)，从哪来的？", bundle: .module)
+            ? String(localized: "\(title)为什么跌了 \(share)？", bundle: .module)
+            : String(localized: "\(title)涨了 \(share)，从哪来的？", bundle: .module)
         return Suggestion(projectId: nil, text: text, highlight: share, kind: value < previous ? .drop : .rise)
     }
 
-    /// "为什么？" for `metric` on a card, when it moved far enough against a comparable window.
-    public static func why(_ metric: Metric, in snapshot: ProjectSnapshot?) -> Suggestion? {
+    /// "为什么？" for `metric` on a card that calls it `title`, when it moved far enough against a comparable window.
+    public static func why(_ metric: Metric, named title: String, in snapshot: ProjectSnapshot?) -> Suggestion? {
         guard compared.contains(metric.reference), let value = snapshot?.values[metric], let previous = snapshot?.previous[metric],
               isAnomaly(value, previous: previous) else { return nil }
-        var suggestion = why(metric, value: value, previous: previous)
+        var suggestion = why(title, value: value, previous: previous)
         suggestion.projectId = snapshot?.projectId
         return suggestion
     }
 
-    /// Up to `limit` suggestions for `projects` (one project when the scope is one), most telling first.
-    public static func make(projects: [Project], cache: RefreshCache, now: Date, limit: Int = 4) -> [Suggestion] {
+    /// Up to `limit` suggestions for `projects` (one project when the scope is one), most telling first. `name` is what
+    /// a project's card calls a number.
+    public static func make(projects: [Project], cache: RefreshCache, now: Date, limit: Int = 4,
+                            name: (Metric, Project) -> String = { metric, _ in metric.title }) -> [Suggestion] {
         var moves: [(score: Double, suggestion: Suggestion)] = []
         var reviews: [(count: Int, suggestion: Suggestion)] = []
         for project in projects {
@@ -62,7 +64,7 @@ public enum AskSuggestions {
                     guard let previous = snapshot.previous[metric], previous > 0, abs(value - previous) >= anomalyAmount else { continue }
                     let share = abs(value - previous) / previous
                     guard share >= 0.1 else { continue }
-                    var suggestion = why(metric, value: value, previous: previous)
+                    var suggestion = why(name(metric, project), value: value, previous: previous)
                     suggestion.projectId = project.id
                     moves.append((share, suggestion))
                 }

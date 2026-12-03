@@ -160,16 +160,22 @@ the projects in scope (one, or all when the person asks about every project):
     "currency": "USD",
     "sources": ["posthog", "googlePlay"],
     "notConnected": ["revenueCat", "appStore"],
-    "counting": { "people": "person", "active": "any event", "newUsers": "first seen", "revenue": "none", "platforms": ["ios", "android"] },
+    "counting": { "people": "person", "active": "any event", "newUsers": "first seen", "revenue": "none", "platforms": ["ios", "android"], "watchedAlone": ["site"] },
     "refreshedAt": "2026-12-02T07:58:00Z",
-    "numbers": [{ "metric": "new_users_7d", "label": "7 日新增", "value": 58, "previous": 94, "against": "previous 7 days" }],
+    "numbers": [
+      { "metric": "new_users_7d", "label": "7 日新增", "value": 58, "previous": 94, "against": "previous 7 days" },
+      { "metric": "surface:week:site", "label": "官网 7 日活跃", "surface": "site", "value": 310, "previous": 280, "against": "the window just before" }
+    ],
     "stores": [{ "store": "googlePlay", "rating": 4.6, "ratings": 120, "toAnswer": 2 }],
     "failing": [{ "source": "googlePlay", "signIn": true }]
   }]
 }
 ```
 
-Project ids are the last 8 hex characters of the project's UUID, lowercase.
+Project ids are the last 8 hex characters of the project's UUID, lowercase. A number's `label` is what the card
+calls it (the person may have renamed it); a surface's own number names its `surface`. `counting.platforms` are the
+surfaces whose people are the users; `counting.watchedAlone` are shown with their own numbers but never counted as
+users, and a tool kept to one of them (`platform`) counts that surface alone.
 
 ## Tools
 

@@ -116,13 +116,13 @@ struct AskAnswerTests {
         let snapshot = ProjectSnapshot(projectId: project.id, fetchedAt: .now, dayStart: .now,
                                        values: [.newWeek: 58, .totalUsers: 900, .revenueWeek: 300],
                                        previous: [.newWeek: 94, .totalUsers: 400, .revenueWeek: 290])
-        let why = AskSuggestions.why(.newWeek, in: snapshot)
+        let why = AskSuggestions.why(.newWeek, named: Metric.newWeek.title, in: snapshot)
         #expect(why?.kind == .drop)
         #expect(why?.projectId == project.id)
         #expect(why?.highlight == Format.percent(36.0 / 94))
         // A total is set against today's start, not a window: never "why".
-        #expect(AskSuggestions.why(.totalUsers, in: snapshot) == nil)
-        #expect(AskSuggestions.why(.revenueWeek, in: snapshot) == nil)
+        #expect(AskSuggestions.why(.totalUsers, named: "", in: snapshot) == nil)
+        #expect(AskSuggestions.why(.revenueWeek, named: "", in: snapshot) == nil)
     }
 
     @Test func suggestionsLeadWithTheBiggestDropAndRise() throws {
@@ -192,6 +192,32 @@ struct AskAnswerTests {
         #expect(store?["lowReviewsLast7Days"]?.double == 1)
         // Sorted keys: the same refresh gives the same text, which the server can cache.
         #expect(json == AskContext.make(projects: [project], cache: cache, now: now))
+    }
+
+    @Test func aSurfacesNumberCarriesTheCardsNameAndItsSurfaceCanBeAskedAbout() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var project = Project(name: "Acme", tint: .ink)
+        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Acme", timeZone: "UTC")
+        project.metrics.surfaces = [
+            ProjectSurface(id: "ios", rule: .app(library: "posthog-ios", systems: ["iOS"])),
+            ProjectSurface(id: "site", rule: .web(hosts: ["acme.com"], visitors: true), role: .alone)
+        ]
+        let week = Metric.surface("site", .week)
+        let cache = RefreshCache(snapshots: [project.id: ProjectSnapshot(projectId: project.id, fetchedAt: now, dayStart: now, values: [week: 40], previous: [week: 60])])
+        let name: (Metric, Project) -> String = { metric, _ in metric == week ? "官网活跃" : metric.title }
+
+        let json = AskContext.make(projects: [project], cache: cache, now: now, name: name)
+        let described = try #require(try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))["projects"]?.items?.first)
+        #expect(described["counting"]?["watchedAlone"]?.items?.compactMap(\.string) == ["site"])
+        let number = described["numbers"]?.items?.first
+        #expect(number?["label"]?.string == "官网活跃")
+        #expect(number?["surface"]?.string == "site")
+        #expect(AskSuggestions.make(projects: [project], cache: cache, now: now, name: name).first?.text.hasPrefix("官网活跃") == true)
+
+        // Its people are counted nowhere else, so a question kept to it counts it.
+        #expect(AskQueries.counting(project.metrics, platform: "site").surfaces?.counted.map(\.id) == ["ios", "site"])
+        #expect(AskQueries.counting(project.metrics, platform: "ios") == project.metrics)
+        #expect(AskQueries.counting(project.metrics, platform: nil) == project.metrics)
     }
 }
 

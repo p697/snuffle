@@ -37,6 +37,15 @@ public enum AskQueries {
         var firstSeen: PeopleScope?
     }
 
+    /// The counting a question kept to `platform` reads: the project's, with that surface counted when it is watched
+    /// alone (`SurfaceRole.alone`), whose people no other counting holds.
+    public static func counting(_ settings: MetricSettings, platform: String?) -> MetricSettings {
+        guard let platform, let index = settings.surfaces?.firstIndex(where: { $0.id == platform && $0.role == .alone }) else { return settings }
+        var kept = settings
+        kept.surfaces?[index].role = .user
+        return kept
+    }
+
     /// The count `measure` makes for a project counted under `settings`; nil for revenue that no PostHog event carries.
     static func scan(_ measure: AskMeasure, settings: MetricSettings) -> Scan? {
         let scope = PeopleScope(settings)

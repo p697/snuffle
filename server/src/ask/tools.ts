@@ -28,8 +28,8 @@ const breakdowns = ["none", "platform", "app_version", "country"];
 const breakdownNote = "A value an event does not carry is \"(none)\".";
 const platform: Schema = nullable({
   type: "string",
-  description: "Keep one platform as the card names it: ios, android, web, a surface id from counting.platforms, or a "
-    + "value of the project's platform property.",
+  description: "Keep one platform as the card names it: ios, android, web, a surface id from counting.platforms or "
+    + "counting.watchedAlone, or a value of the project's platform property.",
 });
 
 function tool(name: string, description: string, properties: Record<string, Schema>) {

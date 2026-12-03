@@ -17,16 +17,16 @@ public enum AskContext {
         return matching.count == 1 ? matching[0] : nil
     }
 
-    /// The context JSON for `projects`, from what `cache` holds.
-    public static func make(projects: [Project], cache: RefreshCache, now: Date) -> String {
+    /// The context JSON for `projects`, from what `cache` holds. `name` is what a project's card calls a number.
+    public static func make(projects: [Project], cache: RefreshCache, now: Date, name: (Metric, Project) -> String = { metric, _ in metric.title }) -> String {
         let body: JSONValue = .object([
             "now": .string(stamp(now)),
-            "projects": .array(projects.map { describe($0, cache: cache, now: now) })
+            "projects": .array(projects.map { describe($0, cache: cache, now: now, name: name) })
         ])
         return encode(body)
     }
 
-    static func describe(_ project: Project, cache: RefreshCache, now: Date) -> JSONValue {
+    static func describe(_ project: Project, cache: RefreshCache, now: Date, name: (Metric, Project) -> String) -> JSONValue {
         var fields: [String: JSONValue] = [
             "id": .string(id(project)),
             "name": .string(project.name),
@@ -42,7 +42,7 @@ public enum AskContext {
         }
         if let snapshot = cache.snapshots[project.id] {
             fields["refreshedAt"] = .string(stamp(snapshot.fetchedAt))
-            fields["numbers"] = .array(numbers(snapshot, project: project))
+            fields["numbers"] = .array(numbers(snapshot, project: project) { name($0, project) })
             if !snapshot.dailyActive.isEmpty {
                 // Oldest first, today (partial) last.
                 fields["activeLast14Days"] = .array(snapshot.dailyActive.map { .number(Double($0)) })
@@ -73,6 +73,9 @@ public enum AskContext {
             }
             if let surfaces = settings.surfaces {
                 fields["platforms"] = .array(surfaces.counted.map { .string($0.id) })
+                // Shown on the card with their own numbers but never counted as users (`SurfaceRole.alone`).
+                let alone = surfaces.filter { $0.role == .alone }
+                if !alone.isEmpty { fields["watchedAlone"] = .array(alone.map { .string($0.id) }) }
             }
         }
         switch settings.revenue {
@@ -83,17 +86,18 @@ public enum AskContext {
         return .object(fields)
     }
 
-    /// The numbers the last refresh read, each with what it is set against.
-    static func numbers(_ snapshot: ProjectSnapshot, project: Project) -> [JSONValue] {
+    /// The numbers the last refresh read, each named as the card names it and with what it is set against.
+    static func numbers(_ snapshot: ProjectSnapshot, project: Project, name: (Metric) -> String) -> [JSONValue] {
         snapshot.values
             .filter { $0.key.isAvailable(in: project) && $0.key != .online }
             .sorted { $0.key.id < $1.key.id }
             .map { metric, value in
                 var fields: [String: JSONValue] = [
                     "metric": .string(metric.id),
-                    "label": .string(metric.title),
+                    "label": .string(name(metric)),
                     "value": .number(rounded(value))
                 ]
+                if case .surface(let id, _) = metric { fields["surface"] = .string(id) }
                 if let previous = snapshot.previous[metric], let against = against(metric) {
                     fields["previous"] = .number(rounded(previous))
                     fields["against"] = .string(against)
