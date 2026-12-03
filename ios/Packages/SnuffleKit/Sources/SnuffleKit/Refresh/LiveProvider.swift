@@ -500,7 +500,7 @@ public struct LiveProvider: DataProvider {
     }
 
     /// The days of `RevenueDetail` from the project's revenue source: five RevenueCat charts, or two PostHog queries.
-    private func salesDays(for project: Project, now: Date) async throws -> [RevenueDetail.Day] {
+    func salesDays(for project: Project, now: Date) async throws -> [RevenueDetail.Day] {
         switch project.metrics.revenue {
         case .none:
             return []

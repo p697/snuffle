@@ -76,6 +76,10 @@ enum AskRun {
         notAvailable(.posthog, "This project has no PostHog connected; connect PostHog to read its events.")
     }
 
+    static func noRevenue() -> AskOutcome {
+        notAvailable(.revenueCat, "This project counts no revenue: connect RevenueCat, or pick the PostHog event that carries revenue in the project's counting settings.")
+    }
+
     static func noRevenueCat() -> AskOutcome {
         notAvailable(.revenueCat, "This project has no RevenueCat connected; connect RevenueCat to read subscriptions and store revenue.")
     }
@@ -148,6 +152,12 @@ extension AskToolCall {
         switch request.kind {
         case .events, .daily, .window, .retention, .funnel, .traffic: return .posthog
         case .revenue: return .revenueCat
+        case .sales:
+            switch AskRun.project(request.project, in: projects)?.metrics.revenue {
+            case .posthogEvent?: return .posthog
+            case .revenueCat?: return .revenueCat
+            default: return nil
+            }
         case .reviews(let store, _, _, _):
             switch store {
             case .appStore: return .appStore
@@ -184,6 +194,8 @@ extension AskRequest {
             }
         case .revenue:
             return String(localized: "RevenueCat 收入和订阅", bundle: .module)
+        case .sales(let days, _):
+            return String(localized: "近 \(days) 天的钱从哪来", bundle: .module)
         case .reviews(_, let stars, let days, _):
             if !stars.isEmpty, stars.isSubset(of: [1, 2]) { return String(localized: "近 \(days) 天的差评", bundle: .module) }
             if !stars.isEmpty, stars.isSubset(of: [4, 5]) { return String(localized: "近 \(days) 天的好评", bundle: .module) }

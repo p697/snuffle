@@ -9,6 +9,7 @@ enum AskTool: String, CaseIterable, Sendable {
     case funnel
     case trafficSources = "traffic_sources"
     case revenue
+    case revenueBreakdown = "revenue_breakdown"
     case reviews
 }
 
@@ -157,6 +158,8 @@ struct AskRequest: Equatable, Sendable {
         case funnel(steps: [String], range: AskRange, windowDays: Int, byWeek: Bool)
         case traffic(range: AskRange, breakdown: AskTrafficBreakdown)
         case revenue(range: AskRange)
+        /// The last `days` through today against as many before, split; `split` is the one to chart.
+        case sales(days: Int, split: RevenueDetail.Split?)
         case reviews(store: AskStore, stars: Set<Int>, days: Int, limit: Int)
     }
 
@@ -217,6 +220,11 @@ struct AskRequest: Equatable, Sendable {
             kind = .traffic(range: try arguments.range(), breakdown: try arguments.choice("breakdown", AskTrafficBreakdown.self, default: .referringDomain))
         case .revenue:
             kind = .revenue(range: try arguments.range())
+        case .revenueBreakdown:
+            kind = .sales(
+                days: try arguments.int("days", in: 1...AskSales.maxDays, default: 7),
+                split: arguments.has("by") ? try arguments.choice("by", RevenueDetail.Split.self, default: nil) : nil
+            )
         case .reviews:
             let stars = try arguments.ints("stars")
             guard stars.allSatisfy((1...5).contains) else { throw Invalid(detail: "\"stars\" takes numbers from 1 to 5.") }
