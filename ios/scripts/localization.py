@@ -2,6 +2,7 @@
 """String catalogs for the app, the widgets and SnuffleKit.
 
 Source strings are Simplified Chinese, written in the Swift code; every other language lives in the catalogs.
+App Shortcut phrases (`SnuffleShortcuts`) are translated by hand in `Snuffle/AppShortcuts.xcstrings`.
 Run after building the app (any destination), with the derived data the build used:
 
     python3 scripts/localization.py sync  --derived-data build/dd   # add new keys, drop removed ones
@@ -36,6 +37,9 @@ CATALOGS = {
         ("SnuffleKit.build/*/SnuffleKit*.build", ["Packages/SnuffleKit/Sources"]),
 }
 INFO_PLIST = "Snuffle/InfoPlist.xcstrings"
+# Siri phrases: keys are the Chinese phrases with `\(.applicationName)` written as ${applicationName}.
+APP_SHORTCUTS = "Snuffle/AppShortcuts.xcstrings"
+APP_NAME = "${applicationName}"
 PLURAL_CATEGORIES = {"zero", "one", "two", "few", "many", "other"}
 CJK = re.compile(r"[㐀-鿿]")
 SPECIFIER = re.compile(r"%(?:(\d+)\$)?(lld|ld|d|@|f|\.\d+f)")
@@ -193,12 +197,18 @@ def unescape(literal):
     return re.sub(r"\\(.)", lambda m: escapes.get(m.group(1), m.group(1)), literal)
 
 
+def phrase_pattern(key):
+    """An App Shortcut phrase key as `literals` reads it in the code."""
+    return key.replace(APP_NAME, "\0")
+
+
 def unlocalized_literals():
     errors = []
+    phrases = {phrase_pattern(key) for key in load(APP_SHORTCUTS)["strings"]}
     for path, (_, folders) in CATALOGS.items():
         strings = load(path)["strings"]
-        # Keys, and source values of keys like "strip.revenue" written with `defaultValue:`.
-        keys = {key_pattern(key) for key in strings} | {
+        # Keys, source values of keys like "strip.revenue" written with `defaultValue:`, and Siri phrases.
+        keys = phrases | {key_pattern(key) for key in strings} | {
             key_pattern(unit["value"]) for entry in strings.values()
             for unit in [entry.get("localizations", {}).get(SOURCE, {}).get("stringUnit", {})] if "value" in unit}
         for folder in folders:
@@ -210,6 +220,20 @@ def unlocalized_literals():
                         continue
                     if unescape(content) not in keys:
                         errors.append(f"{swift.relative_to(IOS)}:{number}: not localizable: \"{content.replace(chr(0), '…')}\"")
+    return errors
+
+
+def app_shortcut_problems():
+    """Each phrase in the catalog is in the code, and each translation names the app once."""
+    errors = []
+    code = {content for swift in (IOS / "Snuffle").rglob("*.swift") for _, content in literals(swift.read_text())}
+    for key, entry in load(APP_SHORTCUTS)["strings"].items():
+        if phrase_pattern(key) not in code:
+            errors.append(f"{APP_SHORTCUTS}: {key!r} is not a phrase in the code")
+        for language, localization in entry.get("localizations", {}).items():
+            for _, unit in units(localization):
+                if unit.get("value", "").count(APP_NAME) != 1:
+                    errors.append(f"{APP_SHORTCUTS}: {language} must name {APP_NAME} once in {key!r}")
     return errors
 
 
@@ -241,12 +265,13 @@ def cmd_check(args):
             errors += [f"{path}: new string, run sync: {k!r}" for k in sorted(after - before)]
             errors += [f"{path}: no longer in the code, run sync: {k!r}" for k in sorted(before - after)]
     counted = 0
-    for path in [*CATALOGS, INFO_PLIST]:
+    for path in [*CATALOGS, INFO_PLIST, APP_SHORTCUTS]:
         catalog = load(path)
         counted += len(catalog["strings"])
         errors += [f"{path}: missing {language} for {key!r}" for key, language in missing(catalog)]
         errors += problems(catalog, path)
     errors += unlocalized_literals()
+    errors += app_shortcut_problems()
     errors += info_plist_problems()
     if errors:
         print("\n".join(errors))
@@ -256,7 +281,7 @@ def cmd_check(args):
 
 def cmd_todo(_):
     todo = {}
-    for path in [*CATALOGS, INFO_PLIST]:
+    for path in [*CATALOGS, INFO_PLIST, APP_SHORTCUTS]:
         catalog = load(path)
         for key, language in missing(catalog):
             item = todo.setdefault(key, {"comment": catalog["strings"][key].get("comment", ""), "languages": []})
@@ -269,7 +294,7 @@ def cmd_apply(args):
     """Merges {key: {language: value or {plural form: value}}} into whichever catalogs hold the key."""
     translations = json.loads(Path(args.file).read_text())
     unknown = set(translations)
-    for path in [*CATALOGS, INFO_PLIST]:
+    for path in [*CATALOGS, INFO_PLIST, APP_SHORTCUTS]:
         catalog = load(path)
         for key, languages in translations.items():
             if key not in catalog["strings"]:

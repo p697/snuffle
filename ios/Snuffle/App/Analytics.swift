@@ -320,6 +320,8 @@ enum Analytics {
         case followUp = "follow_up"
         /// A question about a number held down on another tab (「问问这个数」 on 总览).
         case quote
+        /// A shortcut's question: Siri, Spotlight, the Shortcuts app or the Action button (`AskIntent`).
+        case shortcut
     }
 
     static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool) {

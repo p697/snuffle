@@ -85,8 +85,10 @@ struct RootView: View {
             tasks.followMode()
             ask.memory.followMode()
         }
-        // Asked from another tab: 问问 comes to the front on the conversation.
-        .onChange(of: ask.showToken) { tab = .ask }
+        // Asked from another tab, or by a shortcut that launched the app: 问问 comes to the front on the conversation.
+        .onChange(of: ask.showToken, initial: true) { _, token in
+            if token > 0 { tab = .ask }
+        }
         .onChange(of: tab == .ask && scenePhase == .active, initial: true) { _, visible in ask.isVisible = visible }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { Analytics.appOpened() }

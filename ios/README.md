@@ -116,6 +116,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   rides along with the next question. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
   only, demo mode apart): every question carries the notes (`<memory>`), 问问 saves and drops them with its memory
   tools (`MemoryTools`, shown under the answer with an undo), and 问问记得的事 on its home and in 设置 lists them.
+  Outside the app, 问问 is an App Shortcut (`AskIntent`: Spotlight, Siri, the Shortcuts app, the Action button) that
+  asks the question it carries about every project, or opens 问问 ready to type; its phrases are in
+  `AppShortcuts.xcstrings`, checked like the rest by `scripts/localization.py`.
 - `SnuffleWidgets/` — home and lock screen widgets with an in-widget refresh button.
 - `SnuffleUITests/` — end-to-end tests in demo mode.
 - `ANALYTICS.md` — the PostHog events, their properties and the metrics built on them.
@@ -158,6 +161,8 @@ Writing strings:
   `Format.number` / `Format.money` (Latin digits, local separators, US dollars).
 - User content and brand names are not keys: use `Text(verbatim:)` or a `String` variable for them.
 - `// l10n-ignore` on a line exempts a literal that must stay as written (demo reviews in Japanese).
+- App Shortcut phrases (what people say to Siri) are in `Snuffle/AppShortcuts.xcstrings`, keyed by the phrase with
+  `${applicationName}`, which every translation keeps once. A shipped phrase is a promise: add new ones, don't reword.
 
 Translating, after building the app:
 
