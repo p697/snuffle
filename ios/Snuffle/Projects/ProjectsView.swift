@@ -2,47 +2,32 @@ import SnuffleKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 项目: the person's projects in one card, in the order the home screen shows them. Accounts have their own page.
+/// 设置 › 项目: the person's projects in one card, in the order the home screen shows them; drag to reorder.
 struct ProjectsView: View {
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
     @State private var adding = false
     @State private var dragging: UUID?
 
-    enum Route: Hashable { case project(UUID), accounts }
-
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    header
-                    projects
-                    footnote
-                    // Nothing signed in yet (a store found without a key): nothing to show there.
-                    if !model.settings.demoMode, !model.workspace.accounts.isEmpty { accountsLink.padding(.top, 20) }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                BackButton()
+                header
+                projects
+                footnote
             }
-            .scrollIndicators(.hidden)
-            .clearsTabBar()
-            .background(Palette.paper)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Route.self) { route in
-                switch route {
-                case .project(let id):
-                    if let project = model.projects.first(where: { $0.id == id }) { ProjectDetailView(project: project) }
-                case .accounts:
-                    AccountsView()
-                }
-            }
-            .sheet(isPresented: $adding) { AddProjectFlow() }
+            .padding(16)
         }
+        .scrollIndicators(.hidden)
+        .background(Palette.paper)
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $adding) { AddProjectFlow() }
     }
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("项目").font(Typeface.title(40)).foregroundStyle(Palette.ink)
+            Text("项目").font(Typeface.title(34)).foregroundStyle(Palette.ink)
             if model.marksDemo {
                 Text("示例").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2)
             }
@@ -83,7 +68,7 @@ struct ProjectsView: View {
             CardGroup {
                 ForEach(Array(model.projects.enumerated()), id: \.element.id) { index, project in
                     if index > 0 { RowDivider() }
-                    NavigationLink(value: Route.project(project.id)) {
+                    NavigationLink(value: SettingsRoute.project(project.id)) {
                         ProjectRow(project: project)
                             .refreshLift(model.stage(project.id), cornerRadius: 16, bleed: 10)
                     }
@@ -109,30 +94,6 @@ struct ProjectsView: View {
                 .foregroundStyle(Palette.ink2)
                 .padding(.horizontal, 4)
         }
-    }
-
-    private var accountsLink: some View {
-        NavigationLink(value: Route.accounts) {
-            HStack(spacing: 14) {
-                Image(systemName: "key")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .frame(width: 44, height: 44)
-                    .background(Palette.card, in: Circle())
-                    .overlay(Circle().strokeBorder(Palette.line))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("已登录的账号").font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink)
-                    Text(String(localized: "\(model.workspace.accounts.count) 个 · 只存在这台 iPhone 上", comment: "Number of signed-in accounts.")).font(.system(size: 13)).foregroundStyle(Palette.ink2)
-                }
-                Spacer()
-                Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.faint)
-            }
-            .padding(16)
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.line))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("accounts")
     }
 }
 
@@ -256,7 +217,6 @@ struct AccountsView: View {
             }
             .padding(16)
         }
-        .clearsTabBar()
         .background(Palette.paper)
         .toolbar(.hidden, for: .navigationBar)
         .confirmationDialog("移除这个账号？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { account in

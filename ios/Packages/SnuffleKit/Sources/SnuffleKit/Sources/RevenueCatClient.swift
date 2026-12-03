@@ -41,12 +41,7 @@ public struct RevenueCatClient: Sendable {
     /// Revenue and transactions per UTC calendar date from the Charts API, keyed "yyyy-MM-dd". One request for the
     /// whole range; today, still incomplete, holds its running total, as the revenue metric does.
     public func dailySales(projectId: String, from: String, to: String) async throws -> [String: DaySales] {
-        let chart: Chart = try await http.decode(Chart.self, request("projects/\(projectId)/charts/revenue", query: [
-            URLQueryItem(name: "start_date", value: from),
-            URLQueryItem(name: "end_date", value: to),
-            URLQueryItem(name: "resolution", value: "0"),
-            URLQueryItem(name: "currency", value: "USD")
-        ]), platform: .revenueCat)
+        let chart: Chart = try await http.decode(Chart.self, request(Self.chartPath(.revenue, projectId: projectId), query: Self.chartQuery(from: from, to: to)), platform: .revenueCat)
         return Self.dailySales(from: chart)
     }
 
@@ -93,14 +88,69 @@ public struct RevenueCatClient: Sendable {
     }
 
     public func overview(projectId: String) async throws -> SubscriptionOverview {
+        Self.overview(from: try await overviewMetrics(projectId: projectId))
+    }
+
+    /// Every number of the overview by its id, in USD: `mrr`, `active_subscriptions`, `active_trials`, `revenue` (28
+    /// days), `new_customers` (28 days), `active_users` (28 days), as RevenueCat lists them.
+    public func overviewMetrics(projectId: String) async throws -> [(id: String, value: Double)] {
         struct Response: Decodable {
             struct Metric: Decodable { let id: String; let value: Double }
             let metrics: [Metric]
         }
-        let response: Response = try await http.decode(Response.self, request("projects/\(projectId)/metrics/overview", query: [
+        let response: Response = try await http.decode(Response.self, request(Self.overviewPath(projectId), query: [
             URLQueryItem(name: "currency", value: "USD")
         ]), platform: .revenueCat)
-        return Self.overview(from: response.metrics.map { ($0.id, $0.value) })
+        return response.metrics.map { ($0.id, $0.value) }
+    }
+
+    static func overviewPath(_ projectId: String) -> String { "projects/\(projectId)/metrics/overview" }
+
+    /// The Charts API's charts 问问 reads, by their API name.
+    public enum ChartName: String, CaseIterable, Sendable {
+        /// Revenue and transactions.
+        case revenue
+        case customersNew = "customers_new"
+        /// Active subscriptions.
+        case actives
+        case mrr
+        /// Refunded revenue and refunded transactions.
+        case refunds
+    }
+
+    /// One chart per UTC calendar date from `from` through `to` (days, `resolution` 0), each day's value of every
+    /// measure by its lowercased display name ("revenue", "transactions", "refunded revenue").
+    public func chart(_ name: ChartName, projectId: String, from: String, to: String) async throws -> [String: [String: Double]] {
+        let chart: Chart = try await http.decode(Chart.self, request(Self.chartPath(name, projectId: projectId), query: Self.chartQuery(from: from, to: to)), platform: .revenueCat)
+        return Self.measures(from: chart)
+    }
+
+    static func chartPath(_ name: ChartName, projectId: String) -> String { "projects/\(projectId)/charts/\(name.rawValue)" }
+
+    static func chartQuery(from: String, to: String) -> [URLQueryItem] {
+        [
+            URLQueryItem(name: "start_date", value: from),
+            URLQueryItem(name: "end_date", value: to),
+            URLQueryItem(name: "resolution", value: "0"),
+            URLQueryItem(name: "currency", value: "USD")
+        ]
+    }
+
+    /// The request as 问问 shows it under "口径": path and query, never the key.
+    static func described(_ path: String, query: [URLQueryItem] = [URLQueryItem(name: "currency", value: "USD")]) -> String {
+        "GET " + base.appending(path: path).appendingQuery(query).absoluteString
+    }
+
+    static func measures(from chart: Chart) -> [String: [String: Double]] {
+        let names = chart.measures?.map { $0.display_name.lowercased() } ?? []
+        var byDay: [String: [String: Double]] = [:]
+        for value in chart.values {
+            guard let cohort = value.cohort, let number = value.value, names.indices.contains(value.measure) else { continue }
+            // A segmented chart also lists each day's total, which the segments already add up to.
+            if let index = value.segment, chart.segments?.indices.contains(index) == true, chart.segments?[index].is_total == true { continue }
+            byDay[utcDate(Date(timeIntervalSince1970: cohort)), default: [:]][names[value.measure], default: 0] += number
+        }
+        return byDay
     }
 
     static func overview(from metrics: [(String, Double)]) -> SubscriptionOverview {

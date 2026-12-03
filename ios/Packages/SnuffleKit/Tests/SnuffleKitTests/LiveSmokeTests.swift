@@ -110,6 +110,17 @@ struct LiveSmokeTests {
         #expect(abs((subscriptions.mrr.first ?? 0) - (overview.mrr ?? 0)) < 1)
         print("[live]   sales \(Metric.sales.map { "\($0.id) \(windows.values[$0] ?? -1)" }), before \(windows.previous.map { "\($0.key.id) \($0.value)" }.sorted())")
         print("[live]   mrr \(overview.mrr ?? -1), active \(overview.activeSubscriptions ?? -1), 28 days \(overview.revenueLast28Days ?? -1)")
+
+        // 问问's revenue tool: the overview and every chart it reads, through the provider the app uses.
+        let account = UUID()
+        let http = HTTPClient()
+        let provider = LiveProvider(tokens: TokenBroker(store: MemoryCredentialStore([account: .revenueCat(secretKey: env["SNUFFLE_LIVE_RC_KEY"]!)]), http: http), http: http)
+        let project = Project(name: "Smoke", tint: .coral, revenueCat: RevenueCatLink(accountId: account, projectId: projectId, projectName: "Smoke"))
+        let ask = await provider.ask(AskToolCall(id: "smoke", name: "revenue", arguments: .object([:])), projects: [project], cache: RefreshCache())
+        let output = try #require(try JSONSerialization.jsonObject(with: Data(ask.output.utf8)) as? [String: Any])
+        print("[live]   ask revenue: \(ask.detail ?? "-"); overview \(output["overview"] ?? "none"); 28-day sums \(output["sums"] ?? "none"); unavailable \(output["unavailable"] ?? "none")")
+        #expect(output["error"] == nil && output["unavailable"] == nil, "every chart answers")
+        #expect((output["rows"] as? [[Any]])?.count == 28)
     }
 
     /// The customers behind the last 30 days' orders, with a key that may read customers

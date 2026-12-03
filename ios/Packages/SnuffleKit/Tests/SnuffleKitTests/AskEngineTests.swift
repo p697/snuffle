@@ -1,0 +1,335 @@
+import Foundation
+import Testing
+@testable import SnuffleKit
+
+@Suite("问问: the question loop on the phone")
+struct AskEngineTests {
+    // MARK: Streams
+
+    @Test func readsServerSentEvents() {
+        let text = ": keepalive\r\nevent: response.output_text.delta\r\ndata: {\"delta\":\"a\"}\r\n\r\ndata: one\ndata: two\n\nevent: snuffle.done\ndata: {}"
+        let events = AskEventParser.events(in: Array(text.utf8))
+        #expect(events == [
+            AskEvent(name: "response.output_text.delta", data: #"{"delta":"a"}"#),
+            AskEvent(data: "one\ntwo"),
+            AskEvent(name: "snuffle.done", data: "{}")
+        ])
+    }
+
+    @Test func streamsTheAnswerFieldAsItIsWritten() {
+        var text = AskAnswerText()
+        let pieces = [#"{"ans"#, #"wer": "新增 58[1]\n"#, #"- 主要是 \"Andr"#, #"oid\" \ud83d"#, #"\ude00 中"#, #"\"#, #"n完", "cards":[{"label":"x"}]}"#]
+        let shown = pieces.map { text.push($0) }
+        #expect(shown.joined() == "新增 58[1]\n- 主要是 \"Android\" 😀 中\n完")
+        // Nothing past the closing quote.
+        #expect(shown.last == "\n完")
+    }
+
+    @Test func streamsAFencedOrPlainAnswerToo() {
+        var fenced = AskAnswerText()
+        #expect(["```json\n{\"answer\":\"hi", "\"}"].map { fenced.push($0) }.joined() == "hi")
+        var plain = AskAnswerText()
+        #expect(["  Users are ", "up.", "\n\n{\"answer\":\"Users"].map { plain.push($0) }.joined() == "Users are up.\n\n")
+    }
+
+    // MARK: Answers
+
+    @Test func readsTheFinalMessage() throws {
+        let message = """
+        ```json
+        {"answer":"新增 **58**[1]，见 [这里](https://a.com)，另 77[2]，收入 12[3]。","cards":[
+          {"label":"新增","value":58,"format":"count","currency":null,"previous":94,"previousLabel":"上 7 天","note":null,"source":"posthog","callId":"c1"},
+          {"label":"","value":77,"format":"count","source":"posthog"},
+          {"label":"收入","value":12,"format":"number","currency":"USD","source":"context","callId":"c9"}],
+         "followUps":["a","","b","c","d"],
+         "links":[{"title":"A","url":"https://a.com/x?utm_source=openai&id=1"},{"title":"B","url":"https://b.com"}]}
+        ```
+        """
+        let answer = try #require(AskAnswer.read(message, pages: ["https://a.com/x?id=1": "Page A"]))
+        #expect(answer.answer == "新增 58[1]，见 这里，另 77，收入 12[2]。")
+        #expect(answer.cards.map(\.label) == ["新增", "收入"])
+        #expect(answer.cards[1].format == "money")
+        #expect(answer.cards[1].callId == nil)
+        #expect(answer.followUps == ["a", "b", "c"])
+        #expect(answer.links == [AskLink(title: "A", url: "https://a.com/x?id=1")])
+    }
+
+    @Test func aMessageThatIsNotTheShapeIsAPlainAnswerOrNone() {
+        #expect(AskAnswer.read("Users are up 12%.", pages: [:])?.answer == "Users are up 12%.")
+        #expect(AskAnswer.read(#"{"answer":"cut o"#, pages: [:]) == nil)
+        #expect(AskAnswer.read(#"{"answer":""}"#, pages: [:]) == nil)
+        #expect(AskAnswer.read("  ", pages: [:]) == nil)
+        // Text of its own, then the object.
+        let both = AskAnswer.read("Mostly Android.\n\n{\"answer\":\"Android fell 29[1].\",\"cards\":[{\"label\":\"Android\",\"value\":29,\"format\":\"count\",\"source\":\"posthog\",\"callId\":\"c\"}],\"followUps\":[],\"links\":[]}", pages: [:])
+        #expect(both?.answer == "Android fell 29[1].")
+        #expect(both?.cards.count == 1)
+    }
+
+    // MARK: Requests
+
+    @Test func eachAPIGetsItsOwnRequest() throws {
+        let thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [AskHistoryTurn(question: "q0", answer: "a0")], locale: "zh-Hans", timeZone: "Asia/Tokyo")
+        let responses = AskDialect.request(.responses, items: thread.items, final: false)
+        #expect(responses["tool_choice"] == "auto")
+        #expect(responses["input"]?.items?.count == 3)
+        #expect(responses["input"]?.items?.last?["content"]?.items?.map { $0["text"]?.text ?? "" } == ["<context>\n{}\n</context>", "Locale zh-Hans. Time zone Asia/Tokyo.", "Q"])
+        let window = try #require(responses["tools"]?.items?.first { $0["name"] == "metric_window" })
+        #expect(window["strict"] == true)
+        #expect(window["parameters"]?["properties"]?["project"]?["type"] == ["string", "null"])
+        #expect(window["parameters"]?["properties"]?["metric"]?["type"] == "string")
+        #expect(window["parameters"]?["required"]?.items?.count == 9)
+        #expect(window["parameters"]?["properties"]?["breakdown"]?["enum"]?.items?.last == .null)
+
+        let messages = AskDialect.request(.messages, items: [], final: true)
+        #expect(messages["tool_choice"] == ["type": "none"])
+        let search = try #require(messages["tools"]?.items?.first { $0["name"] == "web_search" })
+        #expect(search["input_schema"]?["required"] == ["query"])
+        #expect(messages["output_config"]?["format"]?["schema"]?["properties"]?["answer"] != nil)
+
+        let chat = AskDialect.request(.chat, items: [["role": "user", "content": "Q"]], final: false)
+        #expect(chat["messages"]?.items?.first?["role"] == "system")
+        #expect(chat["messages"]?.items?.first?["content"]?.text?.contains("\"answer\" first") == true)
+        #expect(chat["tools"]?.items?.first?["function"]?["parameters"]?["required"] == [])
+
+        let direct = AskDialect.direct(.responses, responses, model: "gpt-x")
+        #expect(direct["model"] == "gpt-x" && direct["store"] == false && direct["stream"] == true)
+        #expect(AskDialect.direct(.messages, messages, model: "claude-x")["max_tokens"] == 16_000)
+        // Sorted keys: the same conversation is the same bytes.
+        #expect(responses.json == AskDialect.request(.responses, items: thread.items, final: false).json)
+    }
+
+    // MARK: The loop
+
+    @Test func responsesCallsAToolThenAnswersWithCheckedCards() async throws {
+        let model = ScriptedModel([
+            Responses.toolCall(id: "call_1", name: "metric_window", arguments: #"{"metric":"new_users","project":null,"window":"last_7_days"}"#),
+            Responses.answer([#"{"answer":"新增 58[1]，"#, #"另 77[2]。","cards":["#, card(58, callId: "call_1") + "," + card(77, callId: "call_1"), #"],"followUps":[],"links":[]}"#])
+        ])
+        var thread = AskThread(api: .responses, model: "official", question: "新增怎么样", context: "{}", history: [], locale: nil, timeZone: nil)
+        var progress: [String] = []
+        let answer = try await engine(model).answer(&thread) { event in
+            switch event {
+            case .calling: progress.append("call")
+            case .text(let text): progress.append("text:\(text)")
+            case .tools(let calls): progress.append("tools:\(calls.map(\.name).joined())")
+            case .result(let result): progress.append("result:\(result.callId)")
+            case .stepped: progress.append("stepped")
+            }
+        }
+        #expect(answer.answer == "新增 58[1]，另 77。")
+        #expect(answer.cards.map(\.value) == [58])
+        #expect(progress == ["call", "tools:metric_window", "result:call_1", "stepped", "call", "text:新增 58[1]，", "text:另 77[2]。"])
+        #expect(thread.calls == 2)
+        #expect(thread.steps.map(\.arguments) == [["metric": "new_users", "window": "last_7_days"]])
+        #expect(thread.items.compactMap { $0["type"]?.text } == ["reasoning", "function_call", "function_call_output", "message"])
+        let second = model.requests[1]
+        #expect(second["input"]?.items?.contains { $0["type"] == "reasoning" && $0["encrypted_content"] == "enc" } == true)
+        #expect(second["input"]?.items?.first { $0["type"] == "function_call_output" }?["output"] == .string(Self.output))
+    }
+
+    @Test func messagesKeepsThinkingAndSearchesTheWeb() async throws {
+        let model = ScriptedModel([
+            Messages.toolUse(id: "toolu_1", name: "web_search", json: [#"{"query": "app"#, #" benchmarks"}"#]),
+            Messages.answer(#"{"answer":"Median 40%[1].","cards":[{"label":"Median","value":40,"format":"percent","source":"web"}],"followUps":[],"links":[{"title":"Bench","url":"https://example.com/a?id=1&utm_medium=x"},{"title":"Other","url":"https://other.com"}]}"#)
+        ])
+        let searched = SearchLog()
+        var thread = AskThread(api: .messages, model: "official", question: "benchmarks?", context: "{}", history: [], locale: nil, timeZone: nil)
+        let answer = try await engine(model, search: { query in
+            await searched.add(query)
+            return [AskWebPage(title: "Bench", url: "https://example.com/a?utm_source=x&id=1", text: "Median retention 40%.")]
+        }).answer(&thread) { _ in }
+        #expect(await searched.queries == ["app benchmarks"])
+        #expect(answer.links == [AskLink(title: "Bench", url: "https://example.com/a?id=1")])
+        #expect(answer.cards.count == 1)
+        let assistant = try #require(thread.items[1]["content"]?.items)
+        #expect(assistant.map { $0["type"]?.text } == ["thinking", "tool_use"])
+        #expect(assistant[0]["signature"] == "sig1sig2" && assistant[0]["thinking"] == "hmm")
+        #expect(assistant[1]["input"] == ["query": "app benchmarks"])
+        let result = try #require(thread.items[2]["content"]?.items?.first)
+        #expect(result["type"] == "tool_result" && result["tool_use_id"] == "toolu_1")
+        #expect(result["content"]?.text?.contains("Median retention 40%.") == true)
+    }
+
+    @Test func aSearchPastTheLimitTellsTheModel() async {
+        let result = await AskEngine.searched(AskToolCall(id: "s", name: "web_search", arguments: ["query": "x benchmarks"]), search: { _ in
+            throw AskSearchLimit("No more web searches for this question.")
+        })
+        #expect(result.output == #"{"error":"limit","detail":"No more web searches for this question."}"#)
+        let short = await AskEngine.searched(AskToolCall(id: "s", name: "web_search", arguments: ["query": "x"]), search: { _ in [] })
+        #expect(short.output.contains("invalid"))
+    }
+
+    @Test func chatAssemblesToolCallsAndKeepsReasoning() async throws {
+        let model = ScriptedModel([
+            [
+                AskEvent(data: #"{"choices":[{"delta":{"reasoning_content":"think "}}]}"#),
+                AskEvent(data: #"{"choices":[{"delta":{"reasoning_content":"more","tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"events","arguments":"{\"da"}}]}}]}"#),
+                AskEvent(data: #"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ys\":3}"}}]},"finish_reason":"tool_calls"}]}"#),
+                AskEvent(data: "[DONE]")
+            ],
+            [
+                AskEvent(data: #"{"choices":[{"delta":{"content":"Mostly "}}]}"#),
+                AskEvent(data: #"{"choices":[{"delta":{"content":"signups."},"finish_reason":"stop"}]}"#),
+                AskEvent(data: "[DONE]")
+            ]
+        ])
+        var thread = AskThread(api: .chat, model: "deepseek:deepseek-chat", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+        var text = ""
+        let answer = try await engine(model).answer(&thread) { if case .text(let piece) = $0 { text += piece } }
+        #expect(answer.answer == "Mostly signups.")
+        #expect(text == "Mostly signups.")
+        let assistant = thread.items[1]
+        #expect(assistant["reasoning_content"] == "think more")
+        #expect(assistant["tool_calls"]?.items?.first?["function"]?["arguments"] == #"{"days":3}"#)
+        #expect(thread.steps.first?.arguments == ["days": 3])
+        #expect(thread.items[2] == ["role": "tool", "tool_call_id": "c1", "content": .string(Self.output)])
+    }
+
+    @Test func atMostEightToolsRunAtOnce() async throws {
+        let calls = (1...9).map { Responses.call(id: "c\($0)", name: "events", arguments: "{}") }
+        let model = ScriptedModel([Responses.completed(calls), Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])])
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+        _ = try await engine(model).answer(&thread) { _ in }
+        #expect(thread.steps.count == 9)
+        #expect(thread.steps.prefix(8).allSatisfy { $0.output == Self.output })
+        #expect(thread.steps[8].output.contains("At most 8"))
+    }
+
+    /// The app updates its UI from `progress`, so it must come on the caller's actor, tool results included.
+    @MainActor @Test func progressComesOnTheCallersActor() async throws {
+        let calls = (1...3).map { Responses.call(id: "c\($0)", name: $0 == 3 ? "web_search" : "events", arguments: $0 == 3 ? #"{"query":"bench"}"# : "{}") }
+        let model = ScriptedModel([Responses.completed(calls), Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])])
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+        var offMain: [String] = []
+        _ = try await engine(model).answer(&thread) { event in
+            if !Thread.isMainThread { offMain.append("\(event)") }
+        }
+        #expect(offMain.isEmpty)
+    }
+
+    @Test func theLastCallMayNotCallTools() async throws {
+        let model = ScriptedModel([Responses.toolCall(id: "c1", name: "events", arguments: "{}")])
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+        thread.calls = AskEngine.maxCalls - 1
+        await #expect(throws: AskModelError.self) { try await engine(model).answer(&thread) { _ in } }
+        #expect(model.requests.first?["tool_choice"] == "none")
+    }
+
+    @Test func aStreamThatEndsEarlyOrFailsIsAnError() async throws {
+        for events in [
+            [AskEvent(data: #"{"type":"response.output_text.delta","delta":"x"}"#)],
+            [AskEvent(data: #"{"type":"response.failed","response":{"error":{"message":"boom"}}}"#)],
+            [AskEvent(data: #"{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}"#)]
+        ] {
+            var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+            await #expect(throws: AskModelError.self) { try await engine(ScriptedModel([events])).answer(&thread) { _ in } }
+            #expect(thread.calls == 0)
+        }
+        let messages = AskEvent(name: "message_delta", data: #"{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"#)
+        var reader = MessagesReader()
+        _ = try reader.read(messages)
+        _ = try reader.read(AskEvent(data: #"{"type":"message_stop"}"#))
+        #expect(throws: AskModelError("stopped: max_tokens")) { try reader.reply() }
+    }
+
+    @Test func restartingInAnotherAPIKeepsTheCallsMade() {
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: "en", timeZone: nil)
+        thread.calls = 2
+        thread.steps = [.init(callId: "c", name: "events", arguments: [:], output: "{}")]
+        let restarted = thread.restarted(in: .messages)
+        #expect(restarted.api == .messages && restarted.calls == 2 && restarted.steps.isEmpty)
+        #expect(restarted.items.first?["content"]?.items?.first?["type"] == "text")
+    }
+
+    // MARK: Helpers
+
+    static let output = #"{"current":{"total":58},"previous":{"total":94}}"#
+
+    private func engine(_ model: ScriptedModel, search: @escaping AskEngine.Search = { _ in [] }) -> AskEngine {
+        AskEngine(
+            send: { _, request in model.send(request) },
+            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name) },
+            search: search
+        )
+    }
+
+    private func card(_ value: Int, callId: String) -> String {
+        #"{"label":"新增","value":\#(value),"format":"count","currency":null,"previous":null,"previousLabel":null,"note":null,"source":"posthog","callId":"\#(callId)"}"#
+    }
+}
+
+/// Answers each model call with the next scripted stream and keeps the requests.
+private final class ScriptedModel {
+    private var scripts: [[AskEvent]]
+    private(set) var requests: [JSONValue] = []
+
+    init(_ scripts: [[AskEvent]]) { self.scripts = scripts }
+
+    func send(_ request: JSONValue) -> AsyncThrowingStream<AskEvent, Error> {
+        requests.append(request)
+        let events = scripts.isEmpty ? [] : scripts.removeFirst()
+        return AsyncThrowingStream { continuation in
+            for event in events { continuation.yield(event) }
+            continuation.finish()
+        }
+    }
+}
+
+private actor SearchLog {
+    var queries: [String] = []
+    func add(_ query: String) { queries.append(query) }
+}
+
+private enum Responses {
+    static func call(id: String, name: String, arguments: String) -> JSONValue {
+        ["type": "function_call", "id": .string("fc_\(id)"), "call_id": .string(id), "name": .string(name), "arguments": .string(arguments), "status": "completed"]
+    }
+
+    static func completed(_ output: [JSONValue]) -> [AskEvent] {
+        let reasoning: JSONValue = ["type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "enc"]
+        let response: JSONValue = ["type": "response.completed", "response": ["status": "completed", "output": .array([reasoning] + output)]]
+        return [AskEvent(name: "response.created", data: #"{"type":"response.created"}"#), AskEvent(name: "response.completed", data: response.json)]
+    }
+
+    static func toolCall(id: String, name: String, arguments: String) -> [AskEvent] {
+        completed([call(id: id, name: name, arguments: arguments)])
+    }
+
+    static func answer(_ pieces: [String]) -> [AskEvent] {
+        let deltas = pieces.map { piece in
+            AskEvent(name: "response.output_text.delta", data: (["type": "response.output_text.delta", "delta": .string(piece)] as JSONValue).json)
+        }
+        let message: JSONValue = ["type": "message", "role": "assistant", "content": [["type": "output_text", "text": .string(pieces.joined())]]]
+        return deltas + [AskEvent(name: "response.completed", data: (["type": "response.completed", "response": ["output": [message]]] as JSONValue).json)]
+    }
+}
+
+private enum Messages {
+    static func event(_ data: JSONValue) -> AskEvent { AskEvent(name: data["type"]?.text, data: data.json) }
+
+    static func toolUse(id: String, name: String, json: [String]) -> [AskEvent] {
+        [
+            event(["type": "message_start", "message": ["usage": ["input_tokens": 10]]]),
+            event(["type": "content_block_start", "index": 0, "content_block": ["type": "thinking", "thinking": "", "signature": ""]]),
+            event(["type": "content_block_delta", "index": 0, "delta": ["type": "thinking_delta", "thinking": "hmm"]]),
+            event(["type": "content_block_delta", "index": 0, "delta": ["type": "signature_delta", "signature": "sig1"]]),
+            event(["type": "content_block_delta", "index": 0, "delta": ["type": "signature_delta", "signature": "sig2"]]),
+            event(["type": "content_block_stop", "index": 0]),
+            event(["type": "content_block_start", "index": 1, "content_block": ["type": "tool_use", "id": .string(id), "name": .string(name), "input": [:]]])
+        ] + json.map { event(["type": "content_block_delta", "index": 1, "delta": ["type": "input_json_delta", "partial_json": .string($0)]]) } + [
+            event(["type": "content_block_stop", "index": 1]),
+            event(["type": "message_delta", "delta": ["stop_reason": "tool_use"]]),
+            event(["type": "message_stop"])
+        ]
+    }
+
+    static func answer(_ text: String) -> [AskEvent] {
+        [
+            event(["type": "content_block_start", "index": 0, "content_block": ["type": "text", "text": ""]]),
+            event(["type": "content_block_delta", "index": 0, "delta": ["type": "text_delta", "text": .string(text)]]),
+            event(["type": "content_block_stop", "index": 0]),
+            event(["type": "message_delta", "delta": ["stop_reason": "end_turn"]]),
+            event(["type": "message_stop"])
+        ]
+    }
+}

@@ -2,8 +2,8 @@ import SnuffleKit
 import StoreKit
 import SwiftUI
 
-/// Snuffle Pro. Refreshing stays free; Pro adds unlimited projects, 30-day history and widgets. A poster of the
-/// three in giant figures, the one that brought the person here first and inverted, over a panel with the plans.
+/// Snuffle Pro. Refreshing stays free; Pro adds 问问 every month, unlimited projects, 30-day history and widgets. A
+/// poster of the four in giant figures, the one that brought the person here first and inverted, over a panel with the plans.
 struct PaywallView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -77,7 +77,7 @@ struct PaywallView: View {
         .padding(.top, 16)
     }
 
-    /// Three ruled rows, their figures as large as the height allows (96 pt on a 6.1" phone).
+    /// One ruled row per perk, their figures as large as the height allows.
     private func poster(height: CGFloat) -> some View {
         let perks = ProPerk.ordered(first: focus)
         let size = min(96, max(36, (height - 2) / CGFloat(perks.count) - 18))
@@ -132,7 +132,7 @@ struct PaywallView: View {
 
     private var panel: some View {
         VStack(spacing: 0) {
-            Text("刷新永远免费。上面三样，开了 Pro 就有。")
+            Text("刷新永远免费。上面这些，开了 Pro 就有。")
                 .font(.system(size: 14))
                 .foregroundStyle(Palette.ink2)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -296,10 +296,11 @@ struct PaywallView: View {
 
 /// What Pro adds, one poster row each.
 enum ProPerk: String, CaseIterable {
-    case projects, history, widgets
+    case ask, projects, history, widgets
 
     init?(_ reason: PaywallReason) {
         switch reason {
+        case .ask: self = .ask
         case .projects: self = .projects
         case .history: self = .history
         case .widgets: self = .widgets
@@ -316,6 +317,7 @@ enum ProPerk: String, CaseIterable {
     /// The giant figure; unlimited projects draw the infinity symbol instead.
     var figure: String? {
         switch self {
+        case .ask: "\(AskStore.monthlyQuestions)"
         case .projects: nil
         case .history: "30"
         // The widget families in SnuffleWidgets.swift: two on the home screen, two on the lock screen.
@@ -325,6 +327,7 @@ enum ProPerk: String, CaseIterable {
 
     var label: String {
         switch self {
+        case .ask: String(localized: "次问问每月", comment: "Paywall row after a big 50: 50 questions to the AI each month.")
         case .projects: String(localized: "个项目", comment: "Paywall row after an infinity sign: unlimited projects.")
         case .history: String(localized: "天走势", comment: "Paywall row after a big 30: 30 days of history charts.")
         case .widgets: String(localized: "款小组件", comment: "Paywall row after a big 4: four widgets.")
@@ -334,6 +337,7 @@ enum ProPerk: String, CaseIterable {
     /// What the free version gives instead.
     var note: String {
         switch self {
+        case .ask: String(localized: "免费版试问 \(AskStore.trialQuestions) 次", comment: "Questions to the AI in the free version.")
         case .projects: String(localized: "免费版最多 \(AppModel.freeProjectLimit) 个", comment: "Projects in the free version.")
         case .history: String(localized: "免费版看 7 天")
         case .widgets: String(localized: "桌面、锁屏各 2 款，免费版没有")
@@ -342,6 +346,7 @@ enum ProPerk: String, CaseIterable {
 
     var spoken: String {
         switch self {
+        case .ask: String(localized: "每月问问 \(AskStore.monthlyQuestions) 次")
         case .projects: String(localized: "项目不限")
         case .history: String(localized: "30 天走势")
         case .widgets: String(localized: "4 款小组件")

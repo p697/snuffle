@@ -3,18 +3,21 @@ import SwiftUI
 
 enum Tab: String, Hashable {
     // The 商店 tab keeps its old name in analytics and launch arguments.
-    case today, money, store = "reviews", projects
+    case today, money, store = "reviews", ask
 }
 
 /// Four tabs and the big refresh button between them. Tabs stay alive when hidden so their scroll position and
 /// navigation are kept.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
     @Environment(ReviewTranslator.self) private var translator
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = Self.launchTab
     @State private var sheets = RootSheets(paywall: Self.launchPaywall)
     @State private var barHeight: CGFloat = 0
+    /// The keyboard is up (`tabs`).
+    @State private var typing = false
     /// A connect flow opened by a key file from Files or AirDrop.
     @State private var keyFlow = false
 
@@ -62,9 +65,13 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task { await model.refreshOnOpenIfNeeded() }
+            ask.resumeInterrupted()
             // Back on screen, maybe on another network: reviews Google missed try again.
             translator.resume()
         }
+        // Asked from another tab: 问问 comes to the front on the conversation.
+        .onChange(of: ask.showToken) { tab = .ask }
+        .onChange(of: tab == .ask && scenePhase == .active, initial: true) { _, visible in ask.isVisible = visible }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { Analytics.appOpened() }
         }
@@ -95,19 +102,27 @@ struct RootView: View {
                 page(.today) { HomeView() }
                 page(.money) { MoneyView() }
                 page(.store) { StoreView() }
-                page(.projects) { ProjectsView() }
+                page(.ask) { AskView() }
             }
             .environment(\.tabBarClearance, barHeight)
-            TabBar(tab: $tab)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
-                .ignoresSafeArea(.keyboard)
-            // Clear of the cat's ears at rest; it only comes out further while a refresh runs.
-            RefreshNoticeBar()
-                .padding(.horizontal, 12)
-                .padding(.bottom, barHeight + 16)
-                .ignoresSafeArea(.keyboard)
+            // A conversation has the whole screen: its own way back and its own input where the bar was. The bar
+            // stays down while the keyboard is up, so the field being typed in sits right above the keys.
+            if !chatOpen, !typing {
+                TabBar(tab: $tab)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                    .transition(.move(edge: .bottom))
+                // Clear of the cat's ears at rest; it only comes out further while a refresh runs.
+                RefreshNoticeBar()
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, barHeight + 16)
+            }
         }
+        .animation(.snappy(duration: 0.25), value: chatOpen)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
     }
+
+    private var chatOpen: Bool { tab == .ask && ask.openId != nil }
 
     private func page(_ value: Tab, @ViewBuilder content: () -> some View) -> some View {
         content()
@@ -122,6 +137,7 @@ struct RootView: View {
 private struct TabBar: View {
     @Binding var tab: Tab
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -130,9 +146,9 @@ private struct TabBar: View {
             Color.clear.frame(width: 104, height: 50)
             // New reviews waiting for a reply, not every unanswered one: one left on purpose stops counting once seen.
             item(.store, String(localized: "商店"), "star", dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
-            // Stays until the source is signed in to again, after the note about it is closed.
-            item(.projects, String(localized: "项目"), "square.grid.2x2", dot: model.sourceProblem?.kind == .signIn ? Palette.warn : nil)
-                .accessibilityValue(model.sourceProblem?.kind == .signIn ? Text("要重新登录") : Text(verbatim: ""))
+            // An answer that landed while its conversation was not on screen.
+            item(.ask, String(localized: "问问"), "bubble.left.and.text.bubble.right", dot: ask.hasUnread ? Palette.ink : nil)
+                .accessibilityValue(ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)
@@ -224,7 +240,7 @@ struct SignInRequest: Identifiable {
 }
 
 enum PaywallReason: String, Identifiable {
-    case projects, history, widgets, general
+    case projects, history, widgets, ask, general
     var id: String { rawValue }
 }
 

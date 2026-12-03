@@ -1,0 +1,96 @@
+# AskEval
+
+Measures 问问 answers across models and prompt changes. Each question runs through the app's own `AskEngine`,
+`AskPrompt`, tools and answer check, so what is measured is what ships. The tools read a demo world made at a fixed
+time and seed, and every model sees the same numbers.
+
+- **Official models:** `openai/<model>:<effort>` and `anthropic/<model>:<effort>` are called the way the relay calls
+  them (`server/src/relay/providers.ts`).
+- **Own keys:** without an effort, and with `chat/<model>` for an OpenAI-compatible endpoint, the model is called the
+  way the app calls an own key.
+- **Web search:** goes straight to Parallel with the request `server/src/search.ts` sends. Without `PARALLEL_API_KEY`,
+  every search fails and the model is told so.
+- **Cost:** uses the prices seeded in `models`. Update them in `Model.swift` when the admin's change.
+
+```bash
+cd ios/Packages/SnuffleKit
+OPENAI_API_KEY=$(security find-generic-password -s snuffle-openai-eval-key -w) \
+ANTHROPIC_API_KEY=$(security find-generic-password -s snuffle-anthropic-key -w) \
+PARALLEL_API_KEY=$(security find-generic-password -s snuffle-parallel-key -w) \
+  swift run AskEval --configs=openai/gpt-6.1-terra:low,anthropic/claude-sonnet-5-5:low --out=<dir>
+```
+
+| Option | Use |
+| --- | --- |
+| `--only=L1,F2` | Runs only these questions. |
+| `--questions=<file>` | Reads another question file; the default is `questions.json` here. |
+| `--concurrency=4` | Sets how many questions run at once. |
+| `--zone=Asia/Shanghai` | Sets the demo's time zone. |
+| `--now=2026-12-02T15:30:00+08:00` | Sets the demo's time. |
+| `--context` | Prints each question's context and exits, which helps when writing a truth note. |
+| `chat/…` configurations | Take their key from `CHAT_API_KEY` and their base URL from `CHAT_BASE_URL` (OpenAI's by default). |
+
+Each question names its demo project (all three when it names none), and may carry `history` and a `locale`. Its
+`truth` says what a good answer contains.
+
+`<dir>/results.json` holds, for every question and configuration:
+
+- the checked answer and its cards
+- every tool call with its arguments and output
+- model calls, tokens, cost and seconds
+
+Grade the answers blind against the truth notes and the tool outputs. Check four things: every number matches where
+it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
+format.
+
+## Results, 2026-12-03
+
+13 demo questions on the v2 engine and prompt. One grader scored each answer 1–5 against the truth notes and the tool
+outputs, knowing the configuration. Times are wall time from a home connection, four questions at once. In a run,
+questions follow each other closely, so the providers' prompt caches stay warm. In production they stay warm only
+while questions keep arriving within a few minutes.
+
+| Configuration | Mean score | Mean cost | Median time |
+| --- | --- | --- | --- |
+| openai/gpt-6.1-terra:low | 4.46 | $0.0038 | 11.0 s |
+| openai/gpt-6-luna:low | 3.31 | $0.0003 | 3.6 s |
+| anthropic/claude-sonnet-5-5:low | 4.62 | $0.0151 | 7.9 s |
+| anthropic/claude-haiku-5-5:low | 4.31 | $0.0011 | 8.7 s |
+
+- **terra low stays the default.** It gave no wrong numbers. It is weakest when a question needs judgment across
+  projects: it picked "growing best" by rate alone.
+- **Sonnet answers best,** with causes, caveats and benchmarks, at four times terra's cost.
+- **Haiku comes close to terra** at under a third of the cost. It adds more filler and now and then over-claims.
+- **Luna is not fit to be the official model.** It skips tools it needs (the MRR trend, retention) and says there is
+  no data.
+- **Anthropic caching:** the instructions and tools are now cached on their own, so every question reads the shared
+  4,900-token prefix. Sonnet's mean cost fell from $0.0272 to $0.0151.
+- **Two demo bugs found and fixed:**
+  - A day read differently depending on the window it was read in, so the context and the tools disagreed.
+  - RevenueCat's 28-day revenue was fixed at 96.4, while the made-up days added up to 286.
+- **RevenueCat covers every store.** Haiku said Android revenue was missing because Google Play is not connected. The
+  revenue tool's description now says RevenueCat counts every store.
+
+## Earlier results, 2026-12-02
+
+These come from the v1 prompt and a TypeScript harness, since removed. They covered 19 questions on three real projects
+(private data), graded blind.
+
+| Configuration | Mean score | Mean cost |
+| --- | --- | --- |
+| gpt-6-luna low | 3.47 | $0.0021 |
+| gpt-6-luna medium | 3.84 | $0.0030 |
+| gpt-6.1-terra low | 4.26 | $0.0070 |
+| gpt-6.1-terra medium | 4.47 | $0.0097 |
+
+Costs here include OpenAI's hosted web search at $0.01 a call.
+
+What came out of them:
+
+- terra low was chosen as the default.
+- Web search moved behind a function tool that the server runs, with a cap per question.
+- The server got timeouts and one retry.
+- Every model shared some weak spots, and these real-data questions are worth asking again:
+  - too short a lookback ("are refunds high?")
+  - stopping before the related metric that explains a change
+  - refusing to pick a winner across projects

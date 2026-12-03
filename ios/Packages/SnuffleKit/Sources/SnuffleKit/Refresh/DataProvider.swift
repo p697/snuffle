@@ -86,4 +86,8 @@ public protocol DataProvider: Sendable {
     /// What the project's stores show besides reviews (`StoreListing`), reading only the parts due since `previous`;
     /// a part that fails keeps its last value.
     func listings(for project: Project, previous: StoreListings?) async -> StoreListings
+    /// Runs one of 问问's tools (`server/PROTOCOL.md`, "Tools") for the model: `projects` are the ones in the
+    /// question's scope, `cache` holds the reviews and store listings the phone kept. Never throws: a failure is in
+    /// the result.
+    func ask(_ call: AskToolCall, projects: [Project], cache: RefreshCache) async -> AskToolResult
 }

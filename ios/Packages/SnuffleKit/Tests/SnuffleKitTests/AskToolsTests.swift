@@ -1,0 +1,471 @@
+import Foundation
+import Testing
+@testable import SnuffleKit
+
+@Suite("Ask tools")
+struct AskToolsTests {
+    static let now = ISO8601.parse("2026-11-20T01:30:00Z")!
+    static let clock = ProjectClock(now: now, timeZoneIdentifier: "UTC")
+    static let account = UUID()
+
+    static func arguments(_ json: String) -> JSONValue {
+        try! JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+    }
+
+    static func call(_ name: String, _ json: String = "{}") -> AskToolCall {
+        AskToolCall(id: "call_1", name: name, arguments: arguments(json))
+    }
+
+    static func request(_ name: String, _ json: String = "{}") throws -> AskRequest {
+        try AskRequest(call(name, json))
+    }
+
+    /// Why the call is refused, or nil when it is not.
+    static func refusal(_ name: String, _ json: String = "{}") -> String? {
+        do {
+            _ = try AskRequest(call(name, json))
+            return nil
+        } catch {
+            return error.detail
+        }
+    }
+
+    static func project(
+        name: String = "Pocket Ferry",
+        id: UUID = UUID(uuidString: "5F2C9A1E-0000-4000-8000-000000000001")!,
+        posthog: Bool = true,
+        revenueCat: Bool = false,
+        appStore: Bool = false,
+        googlePlay: Bool = false,
+        metrics: MetricSettings = MetricSettings(newUsers: .event("user_signed_up"), revenue: .none, surfaces: LiveProviderTests.surfaces)
+    ) -> Project {
+        Project(
+            id: id, name: name, tint: .coral,
+            posthog: posthog ? PostHogLink(accountId: account, projectId: 42, projectName: name, timeZone: "UTC") : nil,
+            revenueCat: revenueCat ? RevenueCatLink(accountId: account, projectId: "proj1", projectName: name) : nil,
+            appStore: appStore ? AppStoreLink(accountId: account, appId: "1", appName: name, bundleId: "com.example.ferry") : nil,
+            googlePlay: googlePlay ? GooglePlayLink(accountId: account, packageName: "com.example.ferry") : nil,
+            metrics: metrics
+        )
+    }
+
+    static func object(_ text: String) throws -> [String: Any] {
+        try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+    }
+
+    // MARK: Arguments
+
+    @Test func refusesWhatTheProtocolDoesNotAllow() {
+        #expect(Self.refusal("sql")?.contains("metric_daily") == true, "lists the tools")
+        #expect(Self.refusal("metric_daily")?.contains("\"metric\" is required") == true)
+        #expect(Self.refusal("metric_daily", #"{"metric":"sessions"}"#)?.contains("must be one of") == true)
+        #expect(Self.refusal("metric_window", #"{"metric":"event"}"#)?.contains("needs \"event\"") == true)
+        #expect(Self.refusal("metric_daily", #"{"metric":"new_users","from":"2026-02-30"}"#)?.contains("YYYY-MM-DD") == true)
+        #expect(Self.refusal("metric_daily", #"{"metric":"new_users","from":"2026-1-05"}"#) != nil)
+        #expect(Self.refusal("metric_daily", #"{"metric":"new_users","from":"2026-11-10","to":"2026-11-01"}"#)?.contains("after") == true)
+        #expect(Self.refusal("metric_daily", #"{"metric":"revenue","breakdown":"product"}"#) != nil, "product is for metric_window")
+        #expect(Self.refusal("metric_window", #"{"metric":"active_users","breakdown":"product"}"#) != nil, "and only for money")
+        #expect(Self.refusal("metric_window", #"{"metric":"orders","breakdown":"product"}"#) == nil)
+        #expect(Self.refusal("metric_window", #"{"metric":"new_users","window":"custom","from":"2026-11-01"}"#)?.contains("needs \"from\" and \"to\"") == true)
+        #expect(Self.refusal("funnel", #"{"steps":["signup"]}"#) != nil)
+        #expect(Self.refusal("funnel", #"{"steps":["a","b","c","d","e"]}"#) != nil)
+        #expect(Self.refusal("reviews", #"{"stars":[0,5]}"#) != nil)
+        #expect(Self.refusal("events", #"{"days":"many"}"#) != nil)
+        #expect(Self.refusal("events", #"{"project":""}"#) != nil)
+    }
+
+    @Test func readsArgumentsLenientlyWherePlain() throws {
+        #expect(try Self.request("events", #"{"days":90}"#).kind == .events(days: 30), "clamped")
+        #expect(try Self.request("events", #"{"days":"3"}"#).kind == .events(days: 3), "a number sent as text")
+        #expect(try Self.request("retention", #"{"weeks":2}"#).kind == .retention(weeks: 4))
+        #expect(try Self.request("reviews", #"{"stars":1,"limit":100,"store":"Google_Play"}"#).kind == .reviews(store: .googlePlay, stars: [1], days: 30, limit: 40))
+        #expect(try Self.request("traffic_sources").kind == .traffic(range: AskRange(), breakdown: .referringDomain))
+        #expect(try Self.request("funnel", #"{"steps":["a","b"],"by":"none","windowDays":60}"#).kind == .funnel(steps: ["a", "b"], range: AskRange(), windowDays: 30, byWeek: false))
+        let event = try Self.request("metric_daily", #"{"metric":"event","event":"note_created","count":"times","platform":"ios","project":"5F2C9A1E"}"#)
+        #expect(event.kind == .daily(AskMeasure(.event, event: "note_created", people: false), range: AskRange(), breakdown: .none, platform: "ios"))
+        #expect(event.project == "5F2C9A1E")
+        // A window defaults to the last 7 days, or to the range given.
+        #expect(try Self.request("metric_window", #"{"metric":"new_users"}"#).kind == .window(AskMeasure(.newUsers), window: .last7, range: AskRange(), breakdown: .none, platform: nil))
+        let custom = try Self.request("metric_window", #"{"metric":"new_users","from":"2026-11-01","to":"2026-11-07"}"#)
+        #expect(custom.kind == .window(AskMeasure(.newUsers), window: .custom, range: AskRange(from: AskDay("2026-11-01"), to: AskDay("2026-11-07")), breakdown: .none, platform: nil))
+    }
+
+    @Test func settlesRangesOnTheProjectsClock() throws {
+        let zone = TimeZone(identifier: "UTC")!
+        let recent = try AskSpan.resolve(AskRange(), defaultDays: 14, now: Self.now, zone: zone)
+        #expect(recent.first.description == "2026-11-07" && recent.last.description == "2026-11-20" && recent.days == 14)
+        #expect(recent.partialDay?.description == "2026-11-20", "today is not over")
+        #expect(recent.start == ISO8601.parse("2026-11-07T00:00:00Z") && recent.end == ISO8601.parse("2026-11-21T00:00:00Z"))
+
+        let past = try AskSpan.resolve(AskRange(from: AskDay("2026-11-01"), to: AskDay("2026-11-05")), defaultDays: 14, now: Self.now, zone: zone)
+        #expect(past.days == 5 && past.partialDay == nil)
+        let held = try AskSpan.resolve(AskRange(from: AskDay("2026-11-18"), to: AskDay("2027-01-01")), defaultDays: 14, now: Self.now, zone: zone)
+        #expect(held.last.description == "2026-11-20", "held at today")
+
+        #expect(throws: AskRequest.Invalid.self) { try AskSpan.resolve(AskRange(from: AskDay("2026-11-21")), defaultDays: 7, now: Self.now, zone: zone) }
+        #expect(throws: AskRequest.Invalid.self) { try AskSpan.resolve(AskRange(from: AskDay("2026-08-01")), defaultDays: 7, now: Self.now, zone: zone) }
+        #expect(try AskSpan.resolve(AskRange(from: AskDay("2026-08-21")), defaultDays: 7, now: Self.now, zone: zone).days == 92)
+
+        // In Shanghai it is already 09:30 on the 20th; in Los Angeles still the 19th.
+        let shanghai = try AskSpan.resolve(AskRange(), defaultDays: 1, now: Self.now, zone: TimeZone(identifier: "Asia/Shanghai")!)
+        #expect(shanghai.first.description == "2026-11-20" && shanghai.start == ISO8601.parse("2026-11-19T16:00:00Z"))
+        let losAngeles = try AskSpan.resolve(AskRange(), defaultDays: 1, now: Self.now, zone: TimeZone(identifier: "America/Los_Angeles")!)
+        #expect(losAngeles.first.description == "2026-11-19")
+    }
+
+    @Test func setsEachWindowAgainstTheOneBefore() throws {
+        func pair(_ window: AskWindow, _ range: AskRange = AskRange(), now: Date = Self.now) throws -> (String, String, Bool) {
+            let pair = try AskWindowPair.resolve(window, range: range, clock: ProjectClock(now: now, timeZoneIdentifier: "UTC"))
+            return ("\(pair.current.first)…\(pair.current.last)", "\(pair.previous.first)…\(pair.previous.last)", pair.sameTime)
+        }
+        #expect(try pair(.today) == ("2026-11-20…2026-11-20", "2026-11-19…2026-11-19", true))
+        let today = try AskWindowPair.resolve(.today, range: AskRange(), clock: Self.clock)
+        #expect(today.current.end == Self.now && today.previous.end == Self.clock.sameTimeYesterday, "up to the same time")
+        #expect(try pair(.yesterday) == ("2026-11-19…2026-11-19", "2026-11-18…2026-11-18", false))
+        #expect(try pair(.last7) == ("2026-11-14…2026-11-20", "2026-11-07…2026-11-13", false))
+        #expect(try pair(.last28) == ("2026-10-24…2026-11-20", "2026-09-26…2026-10-23", false))
+        #expect(try pair(.thisMonth) == ("2026-11-01…2026-11-20", "2026-10-01…2026-10-20", false))
+        #expect(try pair(.lastMonth) == ("2026-10-01…2026-10-31", "2026-09-01…2026-09-30", false))
+        #expect(try pair(.custom, AskRange(from: AskDay("2026-11-01"), to: AskDay("2026-11-10"))) == ("2026-11-01…2026-11-10", "2026-10-22…2026-10-31", false))
+        // The 31st against a month of 28 days: all of February.
+        #expect(try pair(.thisMonth, now: ISO8601.parse("2026-03-31T12:00:00Z")!) == ("2026-03-01…2026-03-31", "2026-02-01…2026-02-28", false))
+    }
+
+    // MARK: Queries
+
+    static let settings = MetricSettings(newUsers: .event("user_signed_up"), revenue: .posthogEvent(event: "purchase", valueProperty: "value"), surfaces: LiveProviderTests.surfaces)
+
+    static func span(_ from: String, _ to: String) throws -> AskSpan {
+        try AskSpan.resolve(AskRange(from: AskDay(from), to: AskDay(to)), defaultDays: 7, now: now, zone: TimeZone(identifier: "UTC")!)
+    }
+
+    @Test func countsDailyLikeTheCard() throws {
+        let span = try Self.span("2026-11-14", "2026-11-20")
+        let scope = PeopleScope(Self.settings)
+        let active = try #require(AskQueries.scan(AskMeasure(.activeUsers), settings: Self.settings))
+        let sql = AskQueries.daily(active, settings: Self.settings, span: span, breakdown: .none, platform: nil, clock: Self.clock)
+        #expect(sql.contains("uniqExact(\(scope.unit)) AS value"))
+        #expect(sql.contains(try #require(scope.activeFilter)), "the card's surfaces")
+        #expect(sql.contains("timestamp >= \(PostHogQueries.at(span.start)) AND timestamp < \(PostHogQueries.at(span.end))"))
+        #expect(sql.contains("toTimeZone(timestamp, \(PostHogQueries.literal(Self.clock.timeZone.identifier)))"), "days in the project's zone")
+        #expect(sql.hasSuffix("GROUP BY day ORDER BY day LIMIT 93"))
+
+        let split = AskQueries.daily(active, settings: Self.settings, span: span, breakdown: .appVersion, platform: "android", clock: Self.clock)
+        #expect(split.contains("properties.$app_version") && split.contains("GROUP BY ROLLUP(day, b)"))
+        #expect(split.contains("position <= 8, b, '(other)'"), "the top 8, the rest added up")
+        #expect(split.contains("= 'android'"), "one platform")
+        #expect(split.contains(AskQueries.named(scope.platform)))
+        #expect(split.hasSuffix("LIMIT 930"))
+
+        let signups = try #require(AskQueries.scan(AskMeasure(.newUsers), settings: Self.settings))
+        let new = AskQueries.daily(signups, settings: Self.settings, span: span, breakdown: .platform, platform: nil, clock: Self.clock)
+        #expect(new.contains("uniqExact(person_id)") && new.contains("event = 'user_signed_up'"))
+        #expect(!new.contains(try #require(scope.filter)), "a signup counts from any surface")
+
+        let revenue = try #require(AskQueries.scan(AskMeasure(.revenue), settings: Self.settings))
+        #expect(revenue.value.plain == "sum(toFloat(properties['value']))" && revenue.filter == "event = 'purchase'")
+        #expect(AskQueries.scan(AskMeasure(.revenue), settings: MetricSettings(newUsers: .firstSeen, revenue: .revenueCat)) == nil, "RevenueCat's revenue is not in PostHog")
+        let times = try #require(AskQueries.scan(AskMeasure(.event, event: "it's", people: false), settings: Self.settings))
+        #expect(times.value.plain == "count()" && times.filter == #"event = 'it\'s'"#, "quoted")
+    }
+
+    @Test func countsFirstSeenPeopleFromTheirFirstUse() throws {
+        let settings = MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: LiveProviderTests.surfaces)
+        let scope = PeopleScope(settings)
+        let span = try Self.span("2026-11-14", "2026-11-20")
+        let scan = try #require(AskQueries.scan(AskMeasure(.newUsers), settings: settings))
+        let sql = AskQueries.daily(scan, settings: settings, span: span, breakdown: .country, platform: "ios", clock: Self.clock)
+        #expect(sql.contains("min(timestamp) AS first"))
+        #expect(sql.contains("timestamp >= \(PostHogQueries.at(scope.lookback(from: span.start)))"), "unseen for the card's lookback")
+        #expect(sql.contains("GROUP BY \(scope.unit))"))
+        #expect(sql.contains("argMin(\(AskQueries.named("properties.$geoip_country_code")), timestamp) AS dim"))
+        #expect(sql.contains("p = 'ios'"), "the platform of their first event")
+        #expect(sql.contains("first >= \(PostHogQueries.at(span.start)) AND first < \(PostHogQueries.at(span.end))"))
+    }
+
+    @Test func readsAWindowAndTheOneBeforeInOneScan() throws {
+        let pair = try AskWindowPair.resolve(.last7, range: AskRange(), clock: Self.clock)
+        let active = try #require(AskQueries.scan(AskMeasure(.activeUsers), settings: Self.settings))
+        let unit = PeopleScope(Self.settings).unit
+        let sql = AskQueries.window(active, settings: Self.settings, pair: pair, breakdown: .none, platform: nil)
+        #expect(sql.contains("uniqExactIf(\(unit), timestamp >= \(PostHogQueries.at(pair.current.start)) AND timestamp < \(PostHogQueries.at(pair.current.end))) AS current"))
+        #expect(sql.contains("uniqExactIf(\(unit), timestamp >= \(PostHogQueries.at(pair.previous.start)) AND timestamp < \(PostHogQueries.at(pair.previous.end))) AS previous"))
+        #expect(sql.contains("timestamp >= \(PostHogQueries.at(pair.previous.start)) AND timestamp < \(PostHogQueries.at(pair.current.end))"), "only the two windows")
+        #expect(!sql.contains("LIMIT"), "one row")
+
+        // This month so far against the same days of the last: the days in between are not read.
+        let month = try AskWindowPair.resolve(.thisMonth, range: AskRange(), clock: Self.clock)
+        let pageviews = AskQueries.window(try #require(AskQueries.scan(AskMeasure(.pageviews), settings: Self.settings)), settings: Self.settings, pair: month, breakdown: .none, platform: nil)
+        #expect(pageviews.contains("WHERE (timestamp >= \(PostHogQueries.at(month.previous.start)) AND timestamp < \(PostHogQueries.at(month.previous.end)) OR timestamp >= \(PostHogQueries.at(month.current.start))"))
+
+        let product = AskQueries.window(try #require(AskQueries.scan(AskMeasure(.revenue), settings: Self.settings)), settings: Self.settings, pair: pair, breakdown: .product, platform: nil)
+        #expect(product.contains("sumIf(toFloat(properties['value'])"))
+        #expect(product.contains("properties['product_name']") && product.contains("properties['plan_tier']"))
+        #expect(product.hasSuffix("GROUP BY ROLLUP(b) ORDER BY b = '' DESC, current DESC, previous DESC, b LIMIT 17"))
+    }
+
+    @Test func boundsTheOtherQueries() throws {
+        let events = AskQueries.events(days: 7, clock: Self.clock)
+        #expect(events.contains("timestamp >= \(PostHogQueries.at(Self.clock.historyStart(days: 7)))"))
+        #expect(events.contains("event NOT IN (") && events.hasSuffix("LIMIT 60"))
+
+        let firstWeek = LiveProvider.weekStarts(8, mondays: true, clock: Self.clock)[0]
+        #expect(firstWeek == ISO8601.parse("2026-09-28T00:00:00Z"), "8 Mondays back, this week's last")
+        let retention = AskQueries.retention(settings: Self.settings, firstWeek: firstWeek, mode: 1, clock: Self.clock)
+        #expect(retention.contains("toStartOfWeek(toTimeZone(timestamp, \(PostHogQueries.literal(Self.clock.timeZone.identifier))), 1)"))
+        #expect(retention.contains("minIf(week, joined) OVER (PARTITION BY u) AS fw"))
+        #expect(retention.contains("timestamp >= \(PostHogQueries.at(firstWeek))") && retention.contains("fw >= toDate('2026-09-28')"))
+        #expect(retention.hasSuffix("LIMIT 200"))
+        let firstSeen = AskQueries.retention(settings: MetricSettings(newUsers: .firstSeen, revenue: .none), firstWeek: firstWeek, mode: 0, clock: Self.clock)
+        #expect(firstSeen.contains("min(week) OVER (PARTITION BY u)") && firstSeen.contains(", 0)"))
+
+        let span = try Self.span("2026-11-01", "2026-11-07")
+        let funnel = AskQueries.funnel(steps: ["paywall_viewed", "purchase"], span: span, windowDays: 7, mode: 1, clock: Self.clock)
+        #expect(funnel.contains("windowFunnel(604800)(toDateTime(timestamp), event = 'paywall_viewed' AND timestamp < \(PostHogQueries.at(span.end)), event = 'purchase')"))
+        #expect(funnel.contains("event IN ('paywall_viewed', 'purchase')"))
+        let until = span.end.addingTimeInterval(7 * 86_400)
+        #expect(funnel.contains("timestamp >= \(PostHogQueries.at(span.start)) AND timestamp < \(PostHogQueries.at(until))"), "later steps up to a week on")
+        #expect(funnel.contains("countIf(level >= 2) AS step2") && funnel.hasSuffix("LIMIT 20"))
+        let recent = AskQueries.funnel(steps: ["a", "b"], span: try Self.span("2026-11-14", "2026-11-20"), windowDays: 7, mode: 1, clock: Self.clock)
+        #expect(recent.contains("timestamp < \(PostHogQueries.at(ISO8601.parse("2026-11-21T00:00:00Z")!)) AND event IN"), "never past the span when it reaches today")
+
+        for (breakdown, property) in [(AskTrafficBreakdown.referringDomain, "properties.$referring_domain"), (.utmSource, "properties.utm_source"), (.country, "properties.$geoip_country_code")] {
+            let traffic = AskQueries.traffic(breakdown, span: span)
+            #expect(traffic.contains(property))
+            #expect(traffic.contains("event = '$pageview'") && traffic.contains("= 'web'"), "web pages only")
+            #expect(traffic.hasSuffix("LIMIT 17"))
+        }
+    }
+
+    // MARK: Output
+
+    @Test func writesCompactDeterministicJSON() throws {
+        let json = AskJSON.obj([
+            "b": .number(2, digits: 0), "a": .amount(1.005), "c": .percent(0.38254), "d": .number(12.50, digits: 2),
+            "e": .string("He said \"hi\"\n\u{1}"), "f": nil, "g": [true, .null], "h": .number(-0.0001, digits: 0), "i": .number(.nan, digits: 1)
+        ])
+        #expect(json.text == #"{"b":2,"a":1,"c":38.3,"d":12.5,"e":"He said \"hi\"\n\u0001","g":[true,null],"h":0,"i":null}"#)
+        #expect(try Self.object(json.text)["e"] as? String == "He said \"hi\"\n\u{1}", "valid JSON")
+        #expect(AskJSON.change(58, from: 94) == .percent(58.0 / 94 - 1))
+        #expect(AskJSON.change(5, from: 0) == nil)
+    }
+
+    @Test func cutsLongResultsToTheLimit() throws {
+        let rows = (0..<5_000).map { AskJSON.array([.string("2026-11-\($0)"), .int($0)]) }
+        let json = AskJSON.obj(["project": "5f2c9a1e", "columns": ["day", "value"], "rows": .array(rows)])
+        let text = json.fitted()
+        #expect(text.utf16.count <= AskToolResult.maxOutput)
+        let object = try Self.object(text)
+        #expect(object["truncated"] as? Bool == true)
+        let kept = try #require(object["rows"] as? [[Any]])
+        #expect(kept.count > 1_000 && kept.count < 5_000, "as many rows as fit, the first ones")
+        #expect(kept.first?.first as? String == "2026-11-0")
+        #expect(AskJSON.obj(["rows": .array(Array(rows.prefix(3)))]).fitted() == #"{"rows":[["2026-11-0",0],["2026-11-1",1],["2026-11-2",2]]}"#, "short results untouched")
+        #expect(json.fitted(to: 40) == AskJSON.tooLarge)
+        #expect(AskJSON.obj(["text": .string(String(repeating: "x", count: 30_000))]).fitted() == AskJSON.tooLarge)
+    }
+
+    /// Text as the tests' language shows it (the source is Chinese; any other language reads its translation).
+    static func local(_ text: String.LocalizationValue) -> String { String(localized: text, bundle: .module) }
+
+    // MARK: Running
+
+    static func run(_ call: AskToolCall, _ projects: [Project], outcome: AskOutcome = AskOutcome(json: .obj(["ok": true]))) async -> AskToolResult {
+        await AskRun.result(call, projects: projects) { _, _ in outcome }
+    }
+
+    @Test func findsTheProjectByItsShortId() async throws {
+        let ferry = Self.project()
+        let atlas = Self.project(name: "Quiet Atlas", id: UUID(uuidString: "0A7B3C11-0000-4000-8000-000000000002")!)
+        #expect(AskRun.id(of: ferry) == "00000001")
+
+        let found = await Self.run(Self.call("events", #"{"project":" 00000001 "}"#), [ferry, atlas])
+        #expect(found.output == #"{"ok":true}"# && found.projectId == ferry.id)
+        #expect(found.title == "Pocket Ferry · " + Self.local("近 \(7) 天的事件"), "named when several projects are in scope")
+        #expect(found.source == .posthog)
+
+        let only = await Self.run(Self.call("events"), [ferry])
+        #expect(only.projectId == ferry.id && only.title == Self.local("近 \(7) 天的事件"), "the only project in scope")
+
+        let unknown = await Self.run(Self.call("events", #"{"project":"deadbeef"}"#), [ferry, atlas])
+        #expect(unknown.output == #"{"error":"invalid","detail":"Unknown project \"deadbeef\".","projects":["00000001","00000002"]}"#)
+        #expect(unknown.projectId == nil)
+        let unnamed = await Self.run(Self.call("events"), [ferry, atlas])
+        #expect(try Self.object(unnamed.output)["detail"] as? String == "Say which project.")
+
+        let refused = await Self.run(Self.call("metric_window", #"{"metric":"visits"}"#), [ferry])
+        #expect(try Self.object(refused.output)["error"] as? String == "invalid")
+        #expect(refused.title == "metric_window", "a call that cannot be read keeps its name")
+    }
+
+    @Test func saysWhatIsNotConnected() async throws {
+        let bare = Self.project(posthog: false)
+        let demo = AskDemo(world: Self.world)
+        let platforms: [String: Platform] = ["posthog": .posthog, "revenuecat": .revenueCat, "app_store": .appStore, "google_play": .googlePlay]
+        for (call, source) in [
+            (Self.call("metric_daily", #"{"metric":"active_users"}"#), "posthog"), (Self.call("events"), "posthog"),
+            (Self.call("retention"), "posthog"), (Self.call("funnel", #"{"steps":["a","b"]}"#), "posthog"),
+            (Self.call("traffic_sources"), "posthog"), (Self.call("revenue"), "revenuecat"), (Self.call("reviews"), "app_store"),
+            (Self.call("reviews", #"{"store":"google_play"}"#), "google_play")
+        ] {
+            let result = await AskRun.result(call, projects: [bare]) { request, project in demo.run(request, project: project, cache: RefreshCache()) }
+            let object = try Self.object(result.output)
+            #expect(object["error"] as? String == "not_available", "\(call.name)")
+            #expect(object["source"] as? String == source, "\(call.name)")
+            #expect(result.detail == platforms[source].map { Self.local("没有连接 \($0.displayName)") })
+        }
+        // Revenue counted by RevenueCat is not a PostHog metric: the model is sent to the revenue tool.
+        let counted = Self.project(revenueCat: true, metrics: MetricSettings(newUsers: .firstSeen, revenue: .revenueCat))
+        let revenue = await AskRun.result(Self.call("metric_window", #"{"metric":"revenue"}"#), projects: [counted]) { request, project in
+            demo.run(request, project: project, cache: RefreshCache())
+        }
+        #expect(try Self.object(revenue.output)["detail"] as? String == "This project counts revenue with RevenueCat, not a PostHog event: use the revenue tool.")
+    }
+
+    @Test func turnsSourceErrorsIntoSignInOrFailed() throws {
+        let signIn = AskRun.failed(.posthog, SourceError.unauthorized(.posthog), query: "SELECT 1")
+        #expect(signIn.json["error"] == "sign_in" && signIn.json["source"] == "posthog")
+        #expect(signIn.failure?.kind?.needsSignIn == true && signIn.query == "SELECT 1")
+        #expect(signIn.detail == Self.local("\(Platform.posthog.displayName) 要重新登录"))
+        let failed = AskRun.failed(.revenueCat, SourceError.http(.revenueCat, 503, "down"))
+        #expect(failed.json["error"] == "failed" && failed.failure?.kind?.needsSignIn != true)
+        #expect(failed.detail == Self.local("\(Platform.revenueCat.displayName) 没读到"))
+    }
+
+    // MARK: Titles
+
+    @Test func titlesEachStepInTheMetricsOwnWords() {
+        let ferry = Self.project(appStore: true)
+        func title(_ name: String, _ json: String = "{}") -> String { Self.call(name, json).title(in: [ferry]) }
+        let local = Self.local
+        let new = local("新增"), active = local("活跃")
+        let week = local("\(7) 日\(new)")
+        #expect(title("metric_window", #"{"metric":"new_users","window":"last_7_days"}"#) == local("\(week)，对比上 \(7) 天"))
+        #expect(title("metric_window", #"{"metric":"active_users","window":"today"}"#) == local("\(local("今日\(active)"))，对比昨天此时"))
+        #expect(title("metric_window", #"{"metric":"active_users","window":"this_month"}"#) == local("\(local("本月\(active)"))，对比上月同期"))
+        #expect(title("metric_window", #"{"metric":"new_users","from":"2026-11-01","to":"2026-11-10"}"#) == local("\(local("\(AskRequest.day(AskDay("2026-11-01")!))–\(AskRequest.day(AskDay("2026-11-10")!)) \(new)"))，对比上 \(10) 天"))
+        #expect(title("metric_window", #"{"metric":"new_users","breakdown":"platform"}"#) == local("\(week)，按平台拆"))
+        #expect(title("metric_daily", #"{"metric":"new_users","breakdown":"app_version","platform":"android"}"#) == local("\(local("\("Android") \(local("每天\(new)"))"))，按版本拆"))
+        #expect(title("metric_daily", #"{"metric":"event","event":"purchase","count":"times"}"#) == local("每天\(local("\("purchase") 次数"))"))
+        #expect(title("retention") == local("近 \(8) 周的留存"))
+        #expect(title("funnel", #"{"steps":["paywall_viewed","purchase"]}"#) == local("\("paywall_viewed") 到 \("purchase") 的转化"))
+        #expect(title("traffic_sources", #"{"breakdown":"utm_source"}"#) == local("访客的 UTM 来源"))
+        #expect(title("revenue") == local("RevenueCat 收入和订阅"))
+        #expect(title("reviews", #"{"stars":[1,2],"days":7}"#) == local("近 \(7) 天的差评"))
+        #expect(title("reviews", #"{"stars":[5]}"#) == local("近 \(30) 天的好评"))
+        #expect(Self.call("reviews").source(in: [ferry]) == .appStore, "the only store connected")
+        #expect(Self.call("revenue").source(in: [ferry]) == .revenueCat)
+    }
+
+    // MARK: Reviews
+
+    @Test func readsOnlyTheReviewsThePhoneKeeps() throws {
+        let ferry = Self.project(appStore: true, googlePlay: true)
+        let long = String(repeating: "很好用。", count: 200)
+        let reviews = [
+            Review(storeId: "1", platform: .appStore, projectId: ferry.id, rating: 1, title: "Crashes", body: "Crashes on launch", author: "Jane Doe", territory: "USA", createdAt: Self.now.addingTimeInterval(-86_400)),
+            Review(storeId: "2", platform: .googlePlay, projectId: ferry.id, rating: 5, body: long, author: "Someone", language: "zh_CN", createdAt: Self.now.addingTimeInterval(-3_600), reply: ReviewReply(text: "谢谢", date: Self.now, pending: false), appVersion: "2.4.1"),
+            Review(storeId: "3", platform: .appStore, projectId: ferry.id, rating: 2, body: "Old", createdAt: Self.now.addingTimeInterval(-40 * 86_400), keyless: true)
+        ]
+        let cache = RefreshCache(reviews: [ferry.id: reviews], listings: [ferry.id: StoreListings(appStore: StoreListing(rating: 4.31, ratingCount: 241, stars: [14, 7, 15, 52, 153]))])
+        let outcome = AskReviews.run(project: ferry, store: .all, stars: [1, 2], days: 30, limit: 20, cache: cache, now: Self.now)
+        let text = outcome.json.text
+        #expect(!text.contains("Jane") && !text.contains("Someone"), "never the author")
+        let object = try Self.object(text)
+        let shown = try #require(object["reviews"] as? [[String: Any]])
+        #expect(shown.count == 1 && shown[0]["text"] as? String == "Crashes on launch" && shown[0]["answered"] as? Bool == false)
+        let held = try #require(object["held"] as? [String: Any])
+        #expect(held["inDays"] as? Int == 2 && held["matching"] as? Int == 1 && held["byStars"] as? [Int] == [1, 0, 0, 0, 1])
+        let ratings = try #require(object["ratings"] as? [[String: Any]])
+        #expect(ratings.count == 2 && ratings[0]["rating"] as? Double == 4.31 && ratings[1]["read"] as? Bool == false)
+        #expect(outcome.detail == Self.local("\(1) 条评论"))
+
+        let all = AskReviews.run(project: ferry, store: .googlePlay, stars: [], days: 365, limit: 20, cache: cache, now: Self.now)
+        let kept = try #require(try Self.object(all.json.text)["reviews"] as? [[String: Any]])
+        #expect((kept[0]["text"] as? String)?.count == AskReviews.textLimit + 1, "cut to 600 characters and an ellipsis")
+        #expect(kept[0]["answered"] as? Bool == true && all.source == .googlePlay)
+    }
+
+    // MARK: Demo
+
+    static let world: DemoWorld = {
+        var random = SplitMix64(seed: 7)
+        return DemoWorld.make(now: now, lateInDay: true, random: &random)
+    }()
+
+    static func demo(_ name: String, _ json: String, project: Project? = nil) async -> AskToolResult {
+        let provider = DemoProvider(world: world, latency: .zero) { _ in }
+        return await provider.ask(call(name, json), projects: project.map { [$0] } ?? DemoWorld.projects, cache: RefreshCache())
+    }
+
+    @Test(arguments: [
+        ("events", #"{"project":"6b5d1a01"}"#),
+        ("metric_daily", #"{"metric":"new_users","breakdown":"platform"}"#),
+        ("metric_daily", #"{"metric":"active_users","breakdown":"country","from":"2026-08-21","to":"2026-11-20"}"#),
+        ("metric_daily", #"{"metric":"event","event":"note_created","count":"times","platform":"ios"}"#),
+        ("metric_window", #"{"metric":"active_users","window":"last_7_days"}"#),
+        ("metric_window", #"{"metric":"new_users","window":"this_month","breakdown":"app_version"}"#),
+        ("metric_window", #"{"metric":"revenue","window":"last_30_days","breakdown":"product"}"#),
+        ("metric_window", #"{"metric":"orders","window":"today"}"#),
+        ("retention", #"{"weeks":6}"#),
+        ("funnel", #"{"steps":["Application Opened","note_created","purchase"]}"#),
+        ("traffic_sources", #"{"breakdown":"referring_domain"}"#),
+        ("reviews", #"{"stars":[1,2]}"#)
+    ])
+    func demoAnswersEveryToolTheSameEveryTime(_ name: String, _ json: String) async throws {
+        let lumen = DemoWorld.projects[0]
+        let first = await Self.demo(name, json, project: lumen)
+        let again = await Self.demo(name, json, project: lumen)
+        #expect(first == again, "deterministic")
+        let object = try Self.object(first.output)
+        #expect(object["error"] == nil, "\(first.output.prefix(300))")
+        #expect(object["project"] as? String == AskRun.id(of: lumen))
+        #expect(first.output.utf16.count <= AskToolResult.maxOutput)
+        #expect(first.detail != nil && first.projectId == lumen.id)
+        #expect(name == "reviews" || first.query != nil, "the query live would run")
+    }
+
+    @Test func demoMatchesTheCardAndItsOwnNumbers() async throws {
+        let lumen = DemoWorld.projects[0]
+        let snapshot = try #require(Self.world.snapshot(for: lumen))
+        let week = try Self.object(await Self.demo("metric_window", #"{"metric":"active_users"}"#, project: lumen).output)
+        let total = try #require(week["total"] as? [String: Any])
+        #expect(total["current"] as? Double == snapshot.values[.activeWeek] && total["previous"] as? Double == snapshot.previous[.activeWeek])
+        // Split by platform or country, the window still adds up to the card; one platform is its share of it.
+        for (json, metric) in [(#"{"metric":"active_users","breakdown":"platform"}"#, Metric.activeWeek), (#"{"metric":"new_users","window":"today","breakdown":"country"}"#, .newUsers)] {
+            let split = try Self.object(await Self.demo("metric_window", json, project: lumen).output)
+            let splitTotal = try #require(split["total"] as? [String: Any])
+            #expect(splitTotal["current"] as? Double == snapshot.values[metric] && splitTotal["previous"] as? Double == snapshot.previous[metric], "\(json)")
+        }
+        let ios = try Self.object(await Self.demo("metric_window", #"{"metric":"active_users","platform":"ios"}"#, project: lumen).output)
+        let iosNow = try #require((ios["total"] as? [String: Any])?["current"] as? Double)
+        #expect(iosNow > 0 && iosNow < snapshot.values[.activeWeek]!)
+
+        // A day's platforms add up to its total, and the daily rows end today, partial.
+        let daily = try Self.object(await Self.demo("metric_daily", #"{"metric":"new_users","breakdown":"platform"}"#, project: lumen).output)
+        let rows = try #require(daily["rows"] as? [[Any]])
+        #expect(rows.count == 14 && daily["partialDay"] as? String == rows.last?.first as? String)
+        for row in rows {
+            let values = row.dropFirst().compactMap { $0 as? Double }
+            #expect(values[0] == values.dropFirst().reduce(0, +))
+        }
+        #expect((daily["labels"] as? [String: String])?["ios"] == "iOS")
+
+        // Pocket Ferry's revenue is RevenueCat's; in the failure scenario RevenueCat answers nothing.
+        let ferry = DemoWorld.projects[1]
+        let revenue = try Self.object(await Self.demo("revenue", "{}", project: ferry).output)
+        #expect((revenue["overview"] as? [String: Any])?["mrr"] as? Double == 87)
+        #expect((revenue["rows"] as? [[Any]])?.count == 28)
+        var failing = Self.world
+        failing.scenario = .failure
+        let failed = await DemoProvider(world: failing, latency: .zero) { _ in }.ask(Self.call("revenue"), projects: [ferry], cache: RefreshCache())
+        #expect(try Self.object(failed.output)["error"] as? String == "failed" && failed.failure != nil)
+        #expect(failed.query?.contains("api.revenuecat.com/v2/projects/demo/charts/revenue") == true)
+
+        let lumenRevenue = try Self.object(await Self.demo("revenue", "{}", project: lumen).output)
+        #expect(lumenRevenue["error"] as? String == "not_available", "Lumen counts revenue from a PostHog event")
+        let atlas = DemoWorld.projects[2]
+        let none = try Self.object(await Self.demo("metric_daily", #"{"metric":"orders"}"#, project: atlas).output)
+        #expect(none["error"] as? String == "not_available")
+    }
+}

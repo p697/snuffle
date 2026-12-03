@@ -1,0 +1,52 @@
+{
+  // snuffle.ai: one Worker serves the static site (built from ../site into ../site/dist) and runs code only for
+  // /api/* (问问: App Attest, the question account, the model relay, web search and feedback). See README.md.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "snuffle",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  // request.signal aborts when the client disconnects: a question the app stops mid-stream is not charged.
+  "compatibility_flags": ["enable_request_signal"],
+  "assets": {
+    "directory": "../site/dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"]
+  },
+  "routes": [{ "pattern": "snuffle.ai", "custom_domain": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "snuffle",
+      // Placeholder: the deploy workflow puts in the id from the SNUFFLE_D1_DATABASE_ID secret (README, Deploy).
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // The App ID App Attest keys must belong to (team id + bundle id). Not a secret: it is in every signed build.
+    "APPLE_APP_ID": "C8TM82D73W.ai.snuffle.app",
+    // Every /api/v1/ask/* request must carry a valid App Attest assertion. Local runs and tests set "false".
+    "ASK_REQUIRE_ATTEST": "true",
+    // Without a usable AppTransaction a request is refused (403 account); local runs and tests count the install as
+    // the account instead. Never "true" in production.
+    "ASK_INSTALL_ACCOUNTS": "false",
+    // Local StoreKit testing signs with a certificate that does not chain to Apple. Never "true" in production.
+    "SNUFFLE_ALLOW_XCODE_TRANSACTIONS": "false"
+  },
+  // Set with `wrangler secret put` (locally in .dev.vars); a deploy fails while one is missing. ASK_CHALLENGE_KEY is
+  // base64 of 32 random bytes and keys the App Attest challenges; the others are the official model providers' and
+  // web search's API keys. The official model, effort and search provider are app_config rows (the admin Worker).
+  "secrets": {
+    "required": [
+      "ASK_CHALLENGE_KEY",
+      "SNUFFLE_OPENAI_API_KEY",
+      "SNUFFLE_ANTHROPIC_API_KEY",
+      "SNUFFLE_PARALLEL_API_KEY",
+      "SNUFFLE_BRAVE_API_KEY"
+    ]
+  },
+  // Cloudflare's per-request logs would keep URLs and headers; the Worker logs one metadata line per request instead.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
+}

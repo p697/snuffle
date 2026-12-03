@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       site: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.site == 'true' || steps.filter.outputs.workflow == 'true' }}
+      server: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.server == 'true' || steps.filter.outputs.workflow == 'true' }}
       ios: ${{ github.event_name != 'pull_request' || steps.filter.outputs.ios == 'true' || steps.filter.outputs.workflow == 'true' }}
       kit: ${{ github.event_name != 'pull_request' || steps.filter.outputs.kit == 'true' || steps.filter.outputs.workflow == 'true' }}
     steps:
@@ -35,6 +36,7 @@ jobs:
           predicate-quantifier: every
           filters: |
             site: ["site/**", "!site/**/*.md"]
+            server: ["server/**", "!server/**/*.md"]
             ios: ["ios/**", "!ios/**/*.md"]
             kit: ["ios/Packages/SnuffleKit/**", "!ios/**/*.md"]
             workflow: [".github/workflows/ci.yml"]
@@ -59,6 +61,33 @@ jobs:
           cache-dependency-path: site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: Bundle the site
+        run: pnpm run check
+
+  # The snuffle.ai Worker: types, tests in the Workers runtime (local D1, real migrations), and a bundle with the
+  # site it serves. The site is plain Node, so `node ../site/build.mjs` needs no install of its own.
+  server:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: server/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: server/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - name: Tests in the Workers runtime
+        run: pnpm test
+      - name: Bundle the Worker and the site
         run: pnpm run check
 
   # One Mac for SnuffleKit's tests and the app: the Xcode 27 runners are few, and waiting for a second one
@@ -107,7 +136,7 @@ jobs:
         run: python3 scripts/localization.py check --derived-data build/dd
 
   ci:
-    needs: [changes, site, ios]
+    needs: [changes, site, server, ios]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 1

@@ -1,0 +1,225 @@
+import Foundation
+
+/// What the model is told: the instructions, the function tools it may call (`server/PROTOCOL.md`, "Tools") and the
+/// shape of its final answer. None of it varies per question, so with the tools it stays a cached prefix.
+public enum AskPrompt {
+    public static let instructions = """
+    You are Snuffle's analyst. The person runs their own apps and websites and asks about their numbers from the Snuffle iPhone app.
+
+    Data
+    - The question comes with <context>: the app's latest refresh as JSON. It has `now` and, per project in scope, its id, time zone, currency, connected sources, `notConnected`, how it counts, the card numbers with their previous period, store ratings and failing sources. Answer from it when it already holds what the question needs.
+    - The functions read more from the person's sources on their phone. Dates are YYYY-MM-DD in the project's time zone (RevenueCat: UTC). Today is partial.
+    - Every number you state must come from the context or a function result. Never estimate, extrapolate or recall one.
+    - When data is missing (a source not connected or failing, a function error), say so in one sentence and name the source to connect or sign in to again.
+    - A function error "invalid" says what to fix (with the valid project ids); call it again with valid arguments.
+    - Distinct people over several days come from metric_window; never add up daily distinct counts.
+    - Judge "up" or "down" against a comparable earlier period, and look at the whole history you have before calling something high, low or unusual.
+    - Never add a currency or unit the data does not state.
+
+    Analysis
+    - For "why" questions: compare with the period before, check related metrics (new users, signups, conversions, revenue, MRR, ratings), then break the change down by platform, app version, country or traffic source until it sits in one place. Say what the data shows and what it only suggests, and name one concrete next check.
+    - Product and growth questions are welcome; ground every suggestion in their numbers.
+    - Call web_search only for outside facts (benchmarks, competitors, platform or store news), never for the person's own numbers, and at most twice. Give a benchmark's number and name its source.
+
+    Answer
+    - answer: plain text in the language of the question, short. Start with the conclusion; commit to one when the data supports it and name the metric. Then short paragraphs or "- " bullets with the deciding numbers. No Markdown (bold, headings, tables, links), no preamble, no offers of more help.
+    - cards: one per number the conclusion rests on, usually 2–4 and at most 6: the headline change and the breakdown values that explain it, each exactly as its source gave it, with previous when the source compares it; callId is the function call it came from. Put [n] right after the number in the answer that cards[n-1] shows.
+    - links: the pages a web_search result your answer relied on, else empty. Never put URLs in the answer.
+    - followUps: up to 3 short questions they might ask next, in their language.
+    """
+
+    /// Chat Completions providers have no shared way to force a JSON shape, so it is spelled out.
+    static let answerShape = """
+    When you answer (no more function calls), reply with only this JSON object, "answer" first, no code fence:
+    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": "posthog" | "revenuecat" | "app_store" | "google_play" | "web" | "context", "callId": string | null}], "followUps": [string], "links": [{"title": string, "url": string}]}
+    format count is people, users or events; percent 12.5 means 12.5%; currency is an ISO code, only when the data states one.
+    """
+
+    /// The first user message: the context, where the person is, and the question.
+    static func opening(context: String, question: String, locale: String?, timeZone: String?) -> [String] {
+        let place = [locale.map { "Locale \($0)." }, timeZone.map { "Time zone \($0)." }].compactMap { $0 }.joined(separator: " ")
+        return ["<context>\n\(context)\n</context>", place, question].filter { !$0.isEmpty }
+    }
+
+    // MARK: Tools
+
+    struct Tool {
+        var name: String
+        var description: String
+        var parameters: [Parameter]
+    }
+
+    struct Parameter {
+        var name: String
+        var schema: JSONValue
+        var optional = true
+    }
+
+    /// The tools' parameters as a JSON schema. Strict (OpenAI Structured Outputs) lists every property as required
+    /// and lets optional ones be null, which the phone reads as absent; otherwise optional ones are left out of
+    /// `required`.
+    static func schema(_ tool: Tool, strict: Bool) -> JSONValue {
+        var properties: [String: JSONValue] = [:]
+        for parameter in tool.parameters {
+            properties[parameter.name] = strict && parameter.optional ? nullable(parameter.schema) : parameter.schema
+        }
+        let required = tool.parameters.filter { strict || !$0.optional }.map { JSONValue.string($0.name) }
+        return ["type": "object", "properties": .object(properties), "required": .array(required), "additionalProperties": false]
+    }
+
+    private static func nullable(_ schema: JSONValue) -> JSONValue {
+        var schema = schema
+        if let type = schema["type"] { schema.set("type", [type, "null"]) }
+        if let values = schema["enum"]?.items { schema.set("enum", .array(values + [.null])) }
+        return schema
+    }
+
+    private static func string(_ description: String? = nil, values: [String]? = nil) -> JSONValue {
+        var schema: JSONValue = ["type": "string"]
+        if let values { schema.set("enum", .array(values.map(JSONValue.string))) }
+        if let description { schema.set("description", .string(description)) }
+        return schema
+    }
+
+    private static func integer(_ description: String) -> JSONValue {
+        ["type": "integer", "description": .string(description)]
+    }
+
+    private static let project = Parameter(name: "project", schema: string("Project id from the context; not needed when only one project is in scope."))
+    private static func day(_ name: String, _ what: String) -> Parameter {
+        Parameter(name: name, schema: string("\(what), YYYY-MM-DD, inclusive. Ranges are at most 92 days; to is held at today."))
+    }
+    private static let metric = Parameter(
+        name: "metric",
+        schema: string(
+            "revenue and orders: the PostHog event that carries revenue (counting.revenue). RevenueCat revenue is the revenue function.",
+            values: ["active_users", "new_users", "pageviews", "event", "revenue", "orders"]
+        ),
+        optional: false
+    )
+    private static let event = Parameter(name: "event", schema: string("PostHog event name, for metric \"event\" only."))
+    private static let count = Parameter(name: "count", schema: string("For metric \"event\": distinct people (default) or times.", values: ["people", "times"]))
+    private static let breakdowns = ["none", "platform", "app_version", "country"]
+    private static let breakdownNote = "A value an event does not carry is \"(none)\"."
+    private static let platform = Parameter(
+        name: "platform",
+        schema: string("Keep one platform as the card names it: ios, android, web, a surface id from counting.platforms or counting.watchedAlone, or a value of the project's platform property.")
+    )
+
+    public static let webSearch = "web_search"
+
+    static let tools: [Tool] = [
+        Tool(
+            name: "events",
+            description: "The project's PostHog events in the last `days` days, most people first (up to 60): name, people, count. Use it to find event names for the other functions.",
+            parameters: [project, Parameter(name: "days", schema: integer("1–30, default 7."))]
+        ),
+        Tool(
+            name: "metric_daily",
+            description: "A metric per day, optionally one column per breakdown value (top 8 and \"(other)\"). Default: the last 14 days. Never add up daily distinct people: use metric_window for a period.",
+            parameters: [
+                project, metric, event, count, day("from", "First day"), day("to", "Last day"),
+                Parameter(name: "breakdown", schema: string(breakdownNote, values: breakdowns)), platform
+            ]
+        ),
+        Tool(
+            name: "metric_window",
+            description: "Distinct people (or totals) over a window and the one before it, in total and per breakdown value (top 15). today compares with yesterday up to the same time, this_month with the same days of last month, last_month with the month before, the others with as many days just before. The way to compare periods and find where a change sits.",
+            parameters: [
+                project, metric, event, count,
+                Parameter(name: "window", schema: string(
+                    "Default last_7_days, or custom when from and to are given.",
+                    values: ["today", "yesterday", "last_7_days", "last_14_days", "last_28_days", "last_30_days", "this_month", "last_month", "custom"]
+                )),
+                day("from", "For window \"custom\": first day"), day("to", "For window \"custom\": last day"),
+                Parameter(name: "breakdown", schema: string("product: for revenue and orders only. \(breakdownNote)", values: breakdowns + ["product"])),
+                platform
+            ]
+        ),
+        Tool(
+            name: "retention",
+            description: "Weekly cohorts of new people and how many came back in each later week; the current week is partial.",
+            parameters: [project, Parameter(name: "weeks", schema: integer("4–12, default 8."))]
+        ),
+        Tool(
+            name: "funnel",
+            description: "People who did the first step in the range and how many then did each later step in order, per week of the first step or overall, with conversion. Default: the last 28 days.",
+            parameters: [
+                project,
+                Parameter(name: "steps", schema: ["type": "array", "items": ["type": "string"], "description": "2–4 PostHog event names, in order."], optional: false),
+                day("from", "First day"), day("to", "Last day"),
+                Parameter(name: "windowDays", schema: integer("Days allowed from the first step to the last: 1–30, default 7.")),
+                Parameter(name: "by", schema: string(values: ["week", "none"]))
+            ]
+        ),
+        Tool(
+            name: "traffic_sources",
+            description: "Web visitors and sessions by the source of each session's first page view (up to 15 rows). PostHog web page views only. Default: the last 7 days.",
+            parameters: [
+                project, day("from", "First day"), day("to", "Last day"),
+                Parameter(name: "breakdown", schema: string(values: ["referring_domain", "utm_source", "country"]), optional: false)
+            ]
+        ),
+        Tool(
+            name: "revenue",
+            description: "RevenueCat, in USD, across every store it sells in (a store not connected here is still counted): the overview (MRR, active subscriptions and trials now; 28-day revenue, new customers and active users) and per UTC day revenue, transactions, new customers, active subscriptions, MRR and refunds. Default: the last 28 UTC days.",
+            parameters: [project, day("from", "First UTC day"), day("to", "Last UTC day")]
+        ),
+        Tool(
+            name: "reviews",
+            description: "Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text, whether answered.",
+            parameters: [
+                project,
+                Parameter(name: "store", schema: string("Default all.", values: ["all", "app_store", "google_play"])),
+                Parameter(name: "stars", schema: ["type": "array", "items": ["type": "integer", "enum": [1, 2, 3, 4, 5]]]),
+                Parameter(name: "days", schema: integer("1–365, default 30.")),
+                Parameter(name: "limit", schema: integer("1–40, default 20."))
+            ]
+        ),
+        Tool(
+            name: webSearch,
+            description: "Searches the web: title, URL and text of up to 3 pages. Outside facts only (benchmarks, competitors, platform or store news), never the person's own numbers.",
+            parameters: [Parameter(name: "query", schema: string("What to look for, as a search query."), optional: false)]
+        )
+    ]
+
+    // MARK: Answer
+
+    private static let card: JSONValue = [
+        "type": "object",
+        "properties": [
+            "label": ["type": "string"],
+            "value": ["type": "number"],
+            "format": ["type": "string", "enum": ["count", "money", "percent", "rating", "number"], "description": "count: people, users or events. percent: 12.5 means 12.5%."],
+            "currency": ["type": ["string", "null"], "description": "ISO code, only when the data states one."],
+            "previous": ["type": ["number", "null"]],
+            "previousLabel": ["type": ["string", "null"]],
+            "note": ["type": ["string", "null"]],
+            "source": ["type": "string", "enum": ["posthog", "revenuecat", "app_store", "google_play", "web", "context"]],
+            "callId": ["type": ["string", "null"], "description": "The function call the value came from; null for context and web."]
+        ],
+        "required": ["label", "value", "format", "currency", "previous", "previousLabel", "note", "source", "callId"],
+        "additionalProperties": false
+    ]
+
+    /// The final answer's JSON schema. `answer` sorts first, so it streams before the rest.
+    static let answerSchema: JSONValue = [
+        "type": "object",
+        "properties": [
+            "answer": ["type": "string"],
+            "cards": ["type": "array", "items": card, "description": "Up to 6."],
+            "followUps": ["type": "array", "items": ["type": "string"], "description": "Up to 3."],
+            "links": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "properties": ["title": ["type": "string"], "url": ["type": "string"]],
+                    "required": ["title", "url"],
+                    "additionalProperties": false
+                ]
+            ]
+        ],
+        "required": ["answer", "cards", "followUps", "links"],
+        "additionalProperties": false
+    ]
+}

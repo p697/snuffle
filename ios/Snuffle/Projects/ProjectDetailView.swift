@@ -112,6 +112,8 @@ struct ProjectDetailView: View {
     private var overview: some View {
         if dashboardsNeedAccess, !demo, !model.dismissedDashboardOffers.contains(project.id) { reconnectOffer }
         heroes
+        // Not inside 设置, where 问问 is behind the sheet.
+        if pageTab != nil, !model.isLocked(current) { AskProjectSection(project: current) }
         if thin { sources }
         if let platforms = snapshot?.platforms, !platforms.isEmpty {
             PlatformCard(platforms: platforms, style: PlatformStyle(current), edit: current.metrics.surfaces == nil || demo ? nil : { editingCounting = true })

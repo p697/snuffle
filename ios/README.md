@@ -7,6 +7,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 - `Packages/SnuffleKit` — models, the PostHog / RevenueCat / App Store Connect / Google Play clients, the public App
   Store (search, ratings and reviews without a key), OAuth (PKCE),
   Keychain storage, the demo world and the refresh logic. Builds for macOS too, so its tests run with `swift test`.
+  `Sources/AskEval` is 问问's evaluation, a macOS command that runs questions through the real engine (its README).
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
   into the refresh's count while it runs). The button and every pull to refresh mean the same: read every project,
@@ -189,5 +190,6 @@ scripts/ios-build.sh testflight   # archive and upload; the build number is the 
 Signing uses the Apple ID signed into Xcode. Bump `MARKETING_VERSION` in `project.yml` for a new version.
 `ExportOptions.plist` uses `method` `app-store-connect` and `destination` `upload`. `PrivacyInfo.xcprivacy` in each
 target declares the App Group defaults; the app's also declares the anonymous analytics (product interaction, other
-diagnostic data, a random install id and coarse location; not linked, not tracking). Keep it in step with the App
-Store privacy answers.
+diagnostic data, a random install id and coarse location) and what 问问's server keeps (the Apple Account's
+AppTransaction id, purchases, and reported answers as other user content); none linked or tracking. Keep it in step
+with the App Store privacy answers.

@@ -1,12 +1,12 @@
 {
-  // snuffle.ai: a Worker with static assets only. No code runs on the server. `pnpm run build` writes dist/.
+  // Local preview and bundle check of the static site only. snuffle.ai is served by the server Worker
+  // (../server/wrangler.jsonc), which carries these same asset settings; this config never deploys.
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "snuffle",
+  "name": "snuffle-site-preview",
   "compatibility_date": "2026-11-01",
   "assets": {
     "directory": "dist",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
-  },
-  "routes": [{ "pattern": "snuffle.ai", "custom_domain": true }]
+  }
 }

@@ -44,6 +44,23 @@ struct DemoTests {
         #expect(world.eventStats(for: DemoWorld.lumenId).first?.name == "$pageview")
     }
 
+    /// Today's new users are set against yesterday up to now counted the same way, whatever the counting: the change is
+    /// each project's own pace (Quiet Atlas a little down), never a jump from counting the two days differently.
+    @Test func newUsersAreSetAgainstYesterdayCountedTheSameWay() {
+        var random = SplitMix64(seed: 1)
+        let world = DemoWorld.make(now: afternoon, calendar: calendar, random: &random)
+        for project in DemoWorld.projects {
+            for counting in [project.metrics.newUsers, .firstSeen, .event(MetricSettings.signupEvent)] {
+                var counted = project
+                counted.metrics.newUsers = counting
+                let snapshot = world.snapshot(for: counted)!
+                // Whole people on each day: a small project's ratio moves by rounding, its count by a person or two.
+                let today = snapshot[.newUsers]!, expected = snapshot.previous[.newUsers]! * DemoWorld.paces[project.id]!.growth
+                #expect(abs(today - expected) <= max(2, today * 0.1), "\(project.name) \(counting): \(today) against \(expected)")
+            }
+        }
+    }
+
     @Test func lateInDayFillsTheDayButKeepsReviewsInThePast() {
         var random = SplitMix64(seed: 4)
         let night = ISO8601.parse("2026-11-20T01:30:00Z")!
@@ -121,6 +138,15 @@ struct DemoTests {
         #expect(first.days.last?.total == ["web": 900, "ios": 400])
         #expect((first.days[28].total["web"] ?? 0) == 900 - (first.days[29].new["web"] ?? 0))
         #expect(world.board(for: DemoWorld.atlasId, days: 7, total: nil, calendar: calendar).days.allSatisfy { $0.revenue == nil })
+    }
+
+    /// The cards' two weeks and 问问's longer reads tell the same days the same way.
+    @Test func boardDaysDoNotDependOnTheWindow() {
+        var random = SplitMix64(seed: 6)
+        let world = DemoWorld.make(now: afternoon, calendar: calendar, random: &random)
+        let short = world.board(for: DemoWorld.lumenId, days: 14, total: nil, calendar: calendar).days
+        let long = world.board(for: DemoWorld.lumenId, days: 60, total: nil, calendar: calendar).days
+        #expect(Array(long.suffix(14)) == short)
     }
 
     @Test func poissonStaysNearItsMean() {

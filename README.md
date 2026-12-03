@@ -14,10 +14,13 @@ Each folder has its own README with the commands to build, test and deploy it.
 
 ## Privacy by design
 
-There is no Snuffle server. The accounts you connect and the data they return stay on your iPhone: keys in the
-Keychain, numbers and reviews in the app's own container, and the app talks to each platform directly. The only thing
-that leaves the phone for us is anonymous usage analytics (which screens are used, never names, keys, numbers or
-review text; see `ios/ANALYTICS.md`).
+Credentials never leave the phone. The accounts you connect and the data they return stay on your iPhone: keys in the
+Keychain, numbers and reviews in the app's own container, and the app talks to each platform directly. Two things
+leave the phone for us: anonymous usage analytics (which screens are used, never names, keys, numbers or review text;
+see `ios/ANALYTICS.md`), and 问问 (Ask), where a question, the aggregates its tools compute on the phone and the
+answer pass through snuffle.ai's relay to OpenAI or Anthropic (or go straight to the person's own model, Pro). The
+relay keeps metadata per Apple Account (counts, usage, cost), and a transcript only when the person reports an answer,
+for 30 days (`server/PROTOCOL.md`).
 
 ## Contributing
 

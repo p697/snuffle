@@ -34,8 +34,8 @@ folder's README. Product and architecture follow the code; fix docs you find sta
   always maps to a merged commit. Unmerged work is checked in its worktree (simulator or tests), not packaged,
   unless the owner asks to preview it.
 - TestFlight uploads, App Store submissions and anything public need the owner's explicit go-ahead each time.
-- snuffle.ai deploys only through `.github/workflows/deploy.yml` on merge to main. Do not run
-  `wrangler deploy` locally.
+- snuffle.ai and admin.snuffle.ai (the owner's view of 问问, `server/admin/`) deploy only through
+  `.github/workflows/deploy.yml` on merge to main. Do not run `wrangler deploy` locally.
 
 ## Rules
 
@@ -52,9 +52,11 @@ folder's README. Product and architecture follow the code; fix docs you find sta
   (`ios/Snuffle/App/Analytics.swift`). A feature change updates its events, `ios/ANALYTICS.md`,
   `PrivacyInfo.xcprivacy` and the privacy page together, and checks that the events really arrive.
   Never send names, ids, keys, numbers read from a source or review text.
-- Snuffle has no backend: the app talks to each platform straight from the phone, and snuffle.ai only serves static
-  files. Anything that would send credentials, metrics or review text to a server of ours is a product decision for
-  the owner first; it ends the "no server" promise in the README, the App Store listing and the privacy page.
+- Credentials never leave the phone: the app talks to each platform straight from it. snuffle.ai serves static files
+  and 问问's relay (`server/`), which sees a question, the aggregates the phone's tools return and the answer, and
+  stores only metadata, plus the transcripts people choose to report for 30 days (`server/PROTOCOL.md`). Sending credentials, single users' rows or anything else to a server of
+  ours, or keeping questions or answers there, is a product decision for the owner first; it changes the promise in
+  the README, the App Store listing and the privacy page.
 - Test what the change touches:
   - site: `cd site && pnpm install --frozen-lockfile && pnpm run check`
   - SnuffleKit: `cd ios/Packages/SnuffleKit && swift test`

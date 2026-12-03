@@ -2,7 +2,7 @@ import Observation
 import SnuffleKit
 import StoreKit
 
-/// Snuffle Pro through StoreKit 2: monthly, yearly (7-day free trial) and lifetime.
+/// Snuffle Pro through StoreKit 2: monthly, yearly (7-day free trial) and lifetime; and packs of 问问 questions.
 @MainActor
 @Observable
 final class ProStore {
@@ -10,6 +10,9 @@ final class ProStore {
     static let yearly = "ai.snuffle.pro.yearly"
     static let lifetime = "ai.snuffle.pro.lifetime"
     static let productIds = [monthly, yearly, lifetime]
+    /// A consumable pack of questions for 问问. Its transaction stays unfinished until the server has credited it
+    /// (`AskStore.refreshAccount`).
+    static let askPack = "ai.snuffle.ask.pack"
     /// The widget extension reads this to decide whether to draw numbers or the upgrade note.
     static let sharedFlag = "isPro"
 
@@ -18,6 +21,10 @@ final class ProStore {
     /// while the app starts, and a refresh reads them without waiting for StoreKit.
     private(set) var isPro = UserDefaults(suiteName: SharedContainer.appGroup)?.bool(forKey: sharedFlag) ?? false
     private(set) var activeProductId: String?
+    /// The signed transaction behind Pro, which 问问's server checks to give a subscriber their questions.
+    private(set) var entitlement: String?
+    /// Called when a pack bought on another device, or approved later (Ask to Buy), arrives.
+    @ObservationIgnored var onPackBought: (() -> Void)?
     private(set) var loadError: String?
     /// Whether this Apple account can still start the yearly plan's free trial. Someone who already had it,
     /// or any subscription in the group, pays from day one.
@@ -31,7 +38,12 @@ final class ProStore {
         #endif
         updates = Task { [weak self] in
             for await result in Transaction.updates {
-                if case .verified(let transaction) = result { await transaction.finish() }
+                guard case .verified(let transaction) = result else { continue }
+                if transaction.productID == Self.askPack {
+                    self?.onPackBought?()
+                    continue
+                }
+                await transaction.finish()
                 await self?.refreshEntitlements()
             }
         }
@@ -48,6 +60,7 @@ final class ProStore {
         case monthly: "monthly"
         case yearly: "yearly"
         case lifetime: "lifetime"
+        case askPack: "ask_pack"
         default: "unknown"
         }
     }
@@ -79,8 +92,8 @@ final class ProStore {
     func loadProducts() async {
         loadError = nil
         do {
-            products = try await Product.products(for: Self.productIds)
-            loadError = products.isEmpty ? String(localized: "暂时拿不到价格，请稍后再试") : nil
+            products = try await Product.products(for: Self.productIds + [Self.askPack])
+            loadError = products.allSatisfy({ $0.id == Self.askPack }) ? String(localized: "暂时拿不到价格，请稍后再试") : nil
         } catch {
             loadError = String(localized: "暂时拿不到价格：\(error.localizedDescription)")
         }
@@ -109,6 +122,36 @@ final class ProStore {
         }
     }
 
+    /// Buys a pack of questions. The transaction is left unfinished until 问问's server has credited it to the Apple
+    /// Account.
+    func purchasePack() async throws -> Analytics.PurchaseOutcome {
+        guard let product = product(Self.askPack) else { return .failed }
+        switch try await product.purchase() {
+        case .success(let verification):
+            guard case .verified = verification else { return .failed }
+            return .purchased
+        case .pending:
+            return .pending
+        case .userCancelled:
+            return .cancelled
+        @unknown default:
+            return .failed
+        }
+    }
+
+    /// Whether this build is not from the App Store: TestFlight, Xcode or the simulator. Only those take 问问's free
+    /// test packs. A build whose origin cannot be read counts as one from the App Store.
+    nonisolated static func isTestBuild() async -> Bool {
+        #if DEBUG || targetEnvironment(simulator)
+        return true
+        #else
+        // Development builds carry their provisioning profile; App Store and TestFlight builds do not.
+        if Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") != nil { return true }
+        guard case .verified(let transaction)? = try? await AppTransaction.shared else { return false }
+        return transaction.environment != .production
+        #endif
+    }
+
     func restore() async {
         try? await AppStore.sync()
         await refreshEntitlements()
@@ -116,12 +159,17 @@ final class ProStore {
 
     func refreshEntitlements() async {
         var active: String?
+        var newest: (date: Date, jws: String)?
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result,
                   Self.productIds.contains(transaction.productID),
                   transaction.revocationDate == nil else { continue }
             active = transaction.productID
+            if newest.map({ transaction.purchaseDate > $0.date }) ?? true {
+                newest = (transaction.purchaseDate, result.jwsRepresentation)
+            }
         }
+        entitlement = newest?.jws
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-forcePro") { active = active ?? Self.lifetime }
         #endif

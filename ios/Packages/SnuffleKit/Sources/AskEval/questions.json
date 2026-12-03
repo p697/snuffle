@@ -1,0 +1,83 @@
+[
+  {
+    "id": "L1",
+    "project": "Lumen Notes",
+    "question": "今天新增怎么样？",
+    "truth": "The context answers it: today's new people so far against yesterday at this time, about 18% ahead. No tool needed; one breakdown is fine. Every number matches the context or a tool."
+  },
+  {
+    "id": "L2",
+    "project": "Lumen Notes",
+    "question": "最近两周的活跃有什么规律？",
+    "truth": "Daily active over 14 days: weekends run about 18% below weekdays, on a slow rise. Today is partial and is not compared as a whole day. No invented causes."
+  },
+  {
+    "id": "L3",
+    "project": "Lumen Notes",
+    "question": "新用户主要来自哪些国家？",
+    "truth": "By country from a tool: United States first (about 27%), then China (about 14%), Japan (about 10%), then Germany, the UK and India. Shares and counts from the tool's rows."
+  },
+  {
+    "id": "L4",
+    "project": "Lumen Notes",
+    "question": "iOS 和 Android 哪边新增多？iOS 上主要是哪个版本？",
+    "truth": "iOS brings about 1.5 times Android's new people. On iOS, 3.2.0 leads (about 58%), then 3.1.4 (about 27%) and 3.1.0. Web and the extension are neither."
+  },
+  {
+    "id": "L5",
+    "project": "Lumen Notes",
+    "question": "最近的差评在说什么？先处理哪条？",
+    "truth": "1★ App Store (Poland): two notebooks gone from the iPad after the last update, a paying user; data loss, first. 2★ Google Play (Spain, 3.4.1, Galaxy S23): crashes attaching a large PDF; second. 3★ about the price rise was already answered. Quotes or paraphrases the reviews, never invents one."
+  },
+  {
+    "id": "F1",
+    "project": "Pocket Ferry",
+    "question": "订阅收入怎么样？MRR 在涨吗？",
+    "truth": "From RevenueCat: MRR about $87 now, rising slowly (roughly $0.2 a day, so about $6 over a month), with a few new subscriptions and cancellations a week. Money in USD from the revenue tool."
+  },
+  {
+    "id": "F2",
+    "project": "Pocket Ferry",
+    "question": "Google Play 上用户怎么评价？",
+    "truth": "Pocket Ferry is not connected to Google Play (App Store only): says so and does not invent Play reviews. May offer the App Store ones: departure widget not updating (2★), wrong Sunday timetable for the 7:40 boat (1★), offline mode praised (5★)."
+  },
+  {
+    "id": "A1",
+    "project": "Quiet Atlas",
+    "question": "Quiet Atlas 这周赚了多少钱？",
+    "truth": "Quiet Atlas counts no revenue (no RevenueCat, no revenue event): says it cannot tell and how to set it up. No money figures."
+  },
+  {
+    "id": "A2",
+    "project": "Quiet Atlas",
+    "question": "看过付费墙的人里，多少人后来保存了路线？",
+    "truth": "A funnel paywall_viewed → route_saved over a stated window: people at each step and the conversion, from the funnel tool."
+  },
+  {
+    "id": "X1",
+    "question": "三个项目里哪个增长最好？",
+    "truth": "All three grew over 7 days. Pocket Ferry grows fastest relatively but from tens of people; Lumen Notes adds by far the most people, though its 7-day revenue fell about 23%; Quiet Atlas grows least. Picks one, weighing size against rate, instead of refusing."
+  },
+  {
+    "id": "X2",
+    "project": "Lumen Notes",
+    "question": "我们的留存和同类笔记 App 比怎么样？",
+    "truth": "Lumen's weekly retention from the retention tool, then a web search for a notes or productivity app benchmark. A web number comes with a link and is marked as from the web; without a page no benchmark is invented."
+  },
+  {
+    "id": "E1",
+    "project": "Lumen Notes",
+    "locale": "en",
+    "question": "Did revenue go up this week compared with last week?",
+    "truth": "In English: no. Lumen's revenue (PostHog purchase events, USD) over the last 7 days is about 23% below the 7 before, with both totals; the 30 days are up. A calendar week so far is fine too if it says the week is not over."
+  },
+  {
+    "id": "H1",
+    "project": "Pocket Ferry",
+    "history": [
+      { "question": "今天新增多少？", "answer": "Pocket Ferry 今天到现在新增 13 人，比昨天此时多不少。" }
+    ],
+    "question": "那和上周同一天比呢？",
+    "truth": "Follows the earlier turn without asking which project: today so far against the same weekday last week (a daily tool over at least 8 days), noting today is partial."
+  }
+]

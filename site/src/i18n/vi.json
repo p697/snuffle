@@ -2,7 +2,7 @@
   "name": "Tiếng Việt",
   "meta": {
     "title": "Snuffle — Người dùng, doanh thu, đánh giá của mọi dự án",
-    "description": "Người dùng mới từ PostHog, doanh thu từ RevenueCat, điểm và đánh giá từ App Store và Google Play. Mọi dự án trong một app. Mã nguồn mở, không máy chủ."
+    "description": "Người dùng mới từ PostHog, doanh thu từ RevenueCat, điểm và đánh giá từ App Store và Google Play. Mọi dự án trong một app. Mã nguồn mở; tài khoản và khóa chỉ nằm trên điện thoại."
   },
   "nav": { "language": "Ngôn ngữ" },
   "hero": {
@@ -10,7 +10,7 @@
     "sub": "PostHog, RevenueCat, App Store và Google Play. Mọi dự án, chạm một lần là làm mới."
   },
   "download": { "soon": "Sắp ra mắt" },
-  "trust": ["Mã nguồn mở", "Không máy chủ", "Dữ liệu trên máy"],
+  "trust": ["Mã nguồn mở", "Kết nối trực tiếp", "Khóa nằm trên máy"],
   "refresh": {
     "title": ["Chạm một lần.", "Xem [số nào tăng]."],
     "sub": "Người dùng mới, đơn hàng mới. Tăng bao nhiêu sáng bấy nhiêu.",
@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Khóa của bạn", "chỉ nằm trên điện thoại."],
-    "sub": "Tài khoản và dữ liệu không đi qua máy chủ của chúng tôi.",
+    "sub": "Tài khoản và khóa không đi qua máy chủ của chúng tôi.",
     "rows": [
       ["Trực tiếp", "Dữ liệu đến thẳng từ từng nền tảng"],
       ["Trên máy", "Tài khoản và khóa lưu ngay trên điện thoại của bạn"],
@@ -49,7 +49,7 @@
       },
       {
         "q": "Dữ liệu của tôi có an toàn không?",
-        "a": "Snuffle không có máy chủ. Tài khoản và khóa bạn kết nối nằm trên điện thoại của bạn, và app lấy dữ liệu trực tiếp từ từng nền tảng. Chúng tôi chỉ thu thập số liệu sử dụng ẩn danh, không bao giờ thu thập tài khoản, khóa, con số hay đánh giá của bạn. Mã nguồn được công khai trên GitHub."
+        "a": "Tài khoản và khóa bạn kết nối nằm trên điện thoại của bạn, và app lấy dữ liệu trực tiếp từ từng nền tảng. Khi bạn hỏi AI, câu hỏi và các số tổng hợp cần để trả lời sẽ đi qua máy chủ của chúng tôi tới OpenAI hoặc Anthropic; trừ khi bạn báo cáo một câu trả lời, chúng tôi không lưu chúng. Số liệu sử dụng ẩn danh của chúng tôi không bao giờ chứa tài khoản, khóa, con số hay đánh giá của bạn. Mã nguồn được công khai trên GitHub."
       },
       {
         "q": "Snuffle có miễn phí không?",

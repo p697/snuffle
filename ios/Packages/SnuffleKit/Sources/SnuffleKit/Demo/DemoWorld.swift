@@ -249,23 +249,27 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             values[metric] = values[metric].map { ($0 * scale).rounded() }
             previous[metric] = previous[metric].map { ($0 * scale).rounded() }
         }
-        // Counted another way than the demo project does (the counting page previews each choice).
+        // Counted another way than the demo project does (the counting page previews each choice). Yesterday is counted
+        // the same way, so the comparison stays the demo's own.
+        var counted = 1.0
         if project.metrics.newUsers != DemoWorld.projects.first(where: { $0.id == project.id })?.metrics.newUsers {
             switch project.metrics.newUsers {
-            case .firstSeen: values[.newUsers] = (Double(book.newUsers) * 2.4).rounded()
+            case .firstSeen: counted = 2.4
+            case .event(let name) where name == MetricSettings.signupEvent: counted = 0.45
             case .event(let name):
                 let share = DemoWorld.events[project.id]?.first { $0.name == name }?.peopleShare ?? 1
-                values[.newUsers] = name == MetricSettings.signupEvent ? (Double(book.newUsers) * 0.45).rounded() : (Double(book.events[name] ?? 0) * share).rounded()
+                counted = Double(book.events[name] ?? 0) * share / Double(max(1, book.newUsers))
             }
         }
-        if project.metrics.newUsers == .firstSeen { values[.newUsers] = values[.newUsers].map { ($0 * scale).rounded() } }
+        if project.metrics.newUsers == .firstSeen { counted *= scale }
+        values[.newUsers] = (Double(book.newUsers) * counted).rounded()
+        previous[.newUsers] = (Double(book.newUsersYesterday) * counted).rounded()
         for event in DemoWorld.events[project.id] ?? [] {
             let times = Double(book.events[event.name] ?? Int(event.perDay * fraction))
             values[.event(event.name, people: false)] = times
             values[.event(event.name, people: true)] = (times * event.peopleShare).rounded()
             if event.name == "$pageview" || event.name == "$screen" { values[.pageviews] = (times * scale).rounded() }
         }
-        if project.metrics.newUsers == .firstSeen { previous[.newUsers] = previous[.newUsers].map { ($0 * 2.4 * scale).rounded() } }
         let total = values[.totalUsers] ?? 0
         let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
         let recent = board(for: project.id, days: PostHogQueries.recentDays, total: nil).days
@@ -300,6 +304,8 @@ public struct DemoWorld: Codable, Sendable, Equatable {
                 snapshot.previous[.surface(surface.id, .total)] = ((previous[.totalUsers] ?? 0) * (shares[surface.id] ?? 0)).rounded()
             }
         }
+        // RevenueCat's 28 days add up the same made-up days as the windows, so the two never disagree.
+        var lastFourWeeks = 0.0
         if project.metrics.revenue != .none {
             // Today's own sales, then the made-up days before it that the 收入 tab lists (`history`).
             let days = (0..<SalesWindows.lookbackDays).map { offset -> (revenue: Double, orders: Double?) in
@@ -308,6 +314,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
                 return (orders.reduce(0) { $0 + $1.amount }, Double(orders.filter { !$0.isRefund }.count))
             }
             let windows = SalesWindows(newestFirst: days)
+            lastFourWeeks = days.prefix(28).reduce(0) { $0 + $1.revenue }
             snapshot.values.merge(windows.values) { $1 }
             snapshot.previous.merge(windows.previous) { $1 }
             snapshot.revenueSource = project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
@@ -316,7 +323,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             snapshot[.mrr] = 87
             snapshot[.activeSubscriptions] = 47
             snapshot[.activeTrials] = 3
-            snapshot[.revenueLast28Days] = 96.4
+            snapshot[.revenueLast28Days] = (lastFourWeeks * 100).rounded() / 100
         }
         if project.hasStore {
             snapshot[.reviewsToAnswer] = Double(reviews.filter { $0.projectId == project.id && $0.needsReply }.count)
@@ -423,11 +430,12 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     }
 
     /// Made-up history ending today, deterministic per project so the charts are stable: each day's active and new
-    /// people by platform, totals worked back from `total`, revenue, and 11 weeks of new and returning people.
+    /// people by platform, totals worked back from `total`, revenue, and 11 weeks of new and returning people. A day
+    /// reads the same in every window (the cards' two weeks, a chart's month, 问问's longer reads): its noise comes
+    /// from the date, and the last two weeks climb to today's pace from a flat level before them.
     public func board(for projectId: UUID, days: Int, total: [String: Int]?, calendar: Calendar = .current) -> ProjectBoard {
         guard let book = books.first(where: { $0.projectId == projectId }) else { return ProjectBoard(days: [], weeks: [], platforms: []) }
-        // Seeded from the id's bytes: `hashValue` changes on every launch.
-        var generator = SplitMix64(seed: UInt64(projectId.uuid.15) << 8 | UInt64(projectId.uuid.14))
+        let climb = Double(PostHogQueries.recentDays - 1)
         let project = DemoWorld.projects.first { $0.id == projectId }
         let hasRevenue = project?.metrics.revenue != MetricSettings.Revenue.none
         let shares = DemoWorld.shares(projectId, counting: project?.metrics.surfaces)
@@ -439,7 +447,10 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             }
             let weekday = calendar.component(.weekday, from: day)
             let weekend = weekday == 1 || weekday == 7 ? 0.82 : 1
-            let trend = 0.78 + 0.22 * Double(offset) / Double(max(1, days - 1))
+            let trend = 0.78 + 0.22 * max(0, climb - Double(days - 1 - offset)) / climb
+            // Seeded from the id's bytes and the date: `hashValue` changes on every launch.
+            let number = Int((day.timeIntervalSince1970 / 86_400).rounded())
+            var generator = SplitMix64(seed: UInt64(projectId.uuid.15) << 40 ^ UInt64(projectId.uuid.14) << 32 ^ UInt64(bitPattern: Int64(number)) ^ 0xB0A2D)
             let noise = Double.random(in: 0.9...1.1, using: &generator)
             let users = Int(book.pace.yesterdayTotal * trend * weekend * noise)
             let revenue = hasRevenue ? DemoWorld.history(projectId, day: day, pace: book.pace, calendar: calendar).reduce(0) { $0 + $1.amount } : nil

@@ -1,7 +1,8 @@
 # snuffle.ai
 
-A static site in the app's 19 languages, served by a Cloudflare Worker with no code (`wrangler.jsonc`). `build.mjs`
-(plain Node, no dependencies) writes it into `dist/`:
+A static site in the app's 19 languages, served on snuffle.ai by the server Worker (`../server`), which runs code
+only for `/api/*`; `wrangler.jsonc` here is for local preview and the bundle check. `build.mjs` (plain Node, no
+dependencies) writes it into `dist/`:
 
 - the home page, English at `/` and every other language at `/<code>/` (`/zh-hans/`, `/pt-br/`, …), each with its
   own social card, canonical and hreflang links, and JSON-LD; `/` sends first-time visitors to their browser's
@@ -19,10 +20,11 @@ A static site in the app's 19 languages, served by a Cloudflare Worker with no c
 cd site
 pnpm install
 pnpm run dev     # builds, then serves it at http://localhost:8787
-pnpm run check   # builds and bundles it the way a deploy would, without uploading
+pnpm run check   # builds it and bundles it with wrangler, without uploading
 ```
 
-Deploys go through CI (`.github/workflows/deploy.yml`) on merge to `main`.
+Deploys go through CI (`.github/workflows/deploy.yml`) on merge to `main`: it builds `dist/` and deploys the server
+Worker with it (see `../server/README.md`).
 
 ## Where things are
 

@@ -37,9 +37,9 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | Event | When | Properties |
 | --- | --- | --- |
 | `app_opened` | The app becomes active (launch or back from the background) | — |
-| `tab_viewed` | The person switches tab | `tab`: today, money, reviews (the 商店 tab), projects |
+| `tab_viewed` | The person switches tab | `tab`: today, money, reviews (the 商店 tab), ask (the 问问 tab; projects before it replaced 项目) |
 | `demo_mode_changed` | Demo mode turned on or off, from anywhere | `enabled` |
-| `add_project_opened` | The add-project flow opens | `source`: welcome, home, projects, key_file (a `.p8` opened in Snuffle) |
+| `add_project_opened` | The add-project flow opens | `source`: welcome, home, projects (设置 › 项目), key_file (a `.p8` opened in Snuffle) |
 | `source_connect_resolved` | A sign-in or key check against a platform ends, or an App Store app found without a key is picked (or its search fails) | `platform`, `method` (oauth, key, search, saved), `flow` (new_project, existing_project), `outcome` (succeeded, failed, cancelled), `error_kind` on failure |
 | `project_saved` | A project is created or edited | `is_new`, `source_count`, `has_posthog`, `has_revenuecat`, `has_app_store`, `has_google_play`, `project_count`, `surface_count` (how many surfaces the PostHog events split into: web, extension, each app…; 0 without PostHog), `counted_surface_count` (how many of them are users', counted in the people numbers) |
 | `project_deleted` | A project is deleted | `source_count`, `project_count` |
@@ -52,9 +52,14 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `account_removed` | A platform account is removed | `platform` |
 | `refresh_completed` | A refresh finishes revealing every card | `trigger` (manual, open, connect, retry), `projects`, `failed_projects`, `went_up`, `sale`, `duration_ms` |
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |
-| `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, general |
-| `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
+| `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, ask, general |
+| `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime, ask_pack: 20 questions for 问问), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
 | `restore_resolved` | "恢复购买" finishes | `source` (paywall, settings), `outcome` (restored, not_found) |
+| `ask_consented` | The person agrees, once, that questions go to the model | — |
+| `ask_started` | A question is sent to 问问 | `entry` (typed, suggestion: one of 值得问, why: 「为什么？」 on 总览, project: a project's page, store: the low reviews on 商店, follow_up), `scoped` (about one project rather than all), `own_key` (asked with the person's own model key). Never the question |
+| `ask_resolved` | A question ends | `outcome` (answered, stopped, failed), `error_code` on failure (a code from `server/PROTOCOL.md`: offline, model, quota, trial_over, busy, unavailable, upgrade, attest, state, model_changed, invalid; for an own key also key, limit, provider), `own_key`, `steps` (sources read and searches), `searches`, `cards` (numbers kept after checking), `duration_s` when answered. Never the question, the answer or a number in it. Not sent when a question is cut off in the background (it goes on later) |
+| `ask_model_set` | The person picks the model 问问 asks (设置 › 问问的模型) | `provider` (official, openai, anthropic, gemini, deepseek, openrouter, custom). Never the key or the model id |
+| `ask_reported` | The person sends an answer as feedback | `note` (whether they wrote one). Never the note or the transcript |
 | `review_reply_resolved` | A reply is published or fails | `platform`, `translated` (sent in the reviewer's language), `outcome`, `error_kind` on failure |
 | `order_opened` | An order opened on the 收入 tab has looked for who paid it | `platform` (revenuecat, posthog), `payer` (found, not_allowed: the key may not read customers, too_many: over 20,000 customers, not_found, failed, none: PostHog or a day's orders that could not be told apart). Never the order or the customer |
 
@@ -79,6 +84,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | Dashboards on the page | Installs with `dashboard_opened` per week, by `entry` and `charts`: whether people read their dashboards in Snuffle and how large; `view` shows whether the one-row view is used; `dashboard_starred` shows whether the starting chips fit; `chart_pinned` by `place` and `pick` shows which of their numbers people want on the card. |
 | Who paid | `order_opened` with `platform = revenuecat` by `payer`: how often the customer is found, and how many keys still lack the customer permission. |
 | Paywall conversion | Installs with `purchase_resolved` purchased / installs with `paywall_viewed`, by `reason` and `plan`. |
+| 问问 | Installs with `ask_consented` / installs with `tab_viewed` ask; `ask_started` per asking install per week, by `entry`; `ask_resolved` answered / all, and failures by `error_code`; median `duration_s`; `cards` = 0 shares (answers without checked numbers). The cost per question is on the server (`server/README.md`). |
 | Retention | D1 / D7 / D30 return with `app_opened` after the first `app_opened`; hide periods not yet complete. |
 
 `purchase_resolved` is what the phone saw. Revenue, trials converting, renewals and refunds come from App Store
