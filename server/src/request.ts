@@ -3,20 +3,15 @@
 import { ApiError } from "./http.ts";
 
 export const LIMITS = {
-  /** Whole request body, bytes: a full Continue (state + 8 outputs + entitlement) stays well under it. */
   body: 2 * 1024 * 1024,
-  question: 800,
-  historyTurns: 4,
-  historyAnswer: 2_000,
-  context: 40_000,
-  toolOutput: 24_000,
-  /** The encrypted state, in base64url characters (400 KB). */
-  state: 400 * 1024,
   jws: 16_000,
   packs: 20,
-  callsPerStep: 8,
+  /** Model calls per question; the last may not call tools. */
   modelCalls: 6,
-  webSearches: 2,
+  query: 300,
+  note: 1_000,
+  /** A feedback transcript, as JSON bytes. */
+  transcript: 256 * 1024,
 } as const;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,9 +58,12 @@ export function parseJson(bytes: Uint8Array): Record<string, unknown> {
   } catch {
     throw invalid("body is not JSON");
   }
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw invalid("body must be a JSON object");
-  return value as Record<string, unknown>;
+  if (!isObject(value)) throw invalid("body must be a JSON object");
+  return value;
 }
+
+export const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 // Lengths count characters as Swift's String.count does (grapheme clusters), so text the app trimmed to a limit
 // always passes. Most text is far below the limit in UTF-16 units already, which never undercounts.
@@ -101,8 +99,17 @@ function jws(value: unknown, field: string): string | null {
   return token;
 }
 
-export interface AccountRequest {
+/** The account (AppTransaction) and plan (newest Pro transaction) every ask request carries. */
+export interface Signed {
+  appTransaction: string | null;
   entitlement: string | null;
+}
+
+export function parseSigned(body: Record<string, unknown>): Signed {
+  return { appTransaction: jws(body.appTransaction, "appTransaction"), entitlement: jws(body.entitlement, "entitlement") };
+}
+
+export interface AccountRequest extends Signed {
   packs: string[];
 }
 
@@ -110,26 +117,58 @@ export function parseAccount(body: Record<string, unknown>): AccountRequest {
   const packs = body.packs ?? [];
   if (!Array.isArray(packs) || packs.length > LIMITS.packs) throw invalid(`packs must be a list of at most ${LIMITS.packs}`);
   return {
-    entitlement: jws(body.entitlement, "entitlement"),
+    ...parseSigned(body),
     packs: packs.map((pack, index) => jws(pack, `packs[${index}]`) ?? "").filter(Boolean),
   };
 }
 
-/** A request that carries only the Pro entitlement, for the account it answers with. */
-export interface EntitlementRequest {
-  entitlement: string | null;
-}
-
-export function parseEntitlement(body: Record<string, unknown>): EntitlementRequest {
-  return { entitlement: jws(body.entitlement, "entitlement") };
-}
-
-export interface StopRequest extends EntitlementRequest {
+export interface StopRequest extends Signed {
   questionId: string;
 }
 
 export function parseStop(body: Record<string, unknown>): StopRequest {
-  return { questionId: uuid(body.questionId, "questionId"), ...parseEntitlement(body) };
+  return { questionId: uuid(body.questionId, "questionId"), ...parseSigned(body) };
+}
+
+export type Protocol = "responses" | "messages";
+
+export interface ModelRequest extends StopRequest {
+  protocol: Protocol;
+  /** The provider's request body, filtered by the relay. */
+  request: Record<string, unknown>;
+}
+
+export function parseModel(body: Record<string, unknown>): ModelRequest {
+  if (body.protocol !== "responses" && body.protocol !== "messages") throw invalid("protocol must be responses or messages");
+  if (!isObject(body.request)) throw invalid("request must be an object");
+  return { ...parseStop(body), protocol: body.protocol, request: body.request };
+}
+
+export interface SearchRequest extends StopRequest {
+  query: string;
+  byok: boolean;
+}
+
+export function parseSearch(body: Record<string, unknown>): SearchRequest {
+  const query = text(body.query, "query", LIMITS.query)!.trim();
+  if (query.length < 2) throw invalid("query must be at least 2 characters");
+  if (typeof body.byok !== "boolean") throw invalid("byok must be a boolean");
+  return { ...parseStop(body), query, byok: body.byok };
+}
+
+export interface FeedbackRequest extends Signed {
+  questionId: string;
+  note: string | null;
+  /** The transcript as JSON text, as it is stored. */
+  transcript: string;
+}
+
+export function parseFeedback(body: Record<string, unknown>): FeedbackRequest {
+  if (!isObject(body.transcript)) throw invalid("transcript must be an object");
+  const transcript = JSON.stringify(body.transcript);
+  if (new TextEncoder().encode(transcript).length > LIMITS.transcript) throw invalid("transcript is too large");
+  const note = text(body.note, "note", LIMITS.note, false)?.trim() || null;
+  return { ...parseStop(body), note, transcript };
 }
 
 export interface AttestRequest {
@@ -143,105 +182,5 @@ export function parseAttest(body: Record<string, unknown>): AttestRequest {
     keyId: text(body.keyId, "keyId", 100)!,
     attestation: text(body.attestation, "attestation", 20_000)!,
     challenge: text(body.challenge, "challenge", 100)!,
-  };
-}
-
-export interface HistoryTurn {
-  question: string;
-  answer: string;
-}
-
-export interface StartRequest {
-  kind: "start";
-  questionId: string;
-  entitlement: string | null;
-  toolset: number;
-  question: string;
-  history: HistoryTurn[];
-  context: string;
-  locale: string | null;
-  timeZone: string | null;
-}
-
-export interface ToolOutput {
-  callId: string;
-  output: string;
-}
-
-export interface ContinueRequest {
-  kind: "continue";
-  questionId: string;
-  entitlement: string | null;
-  toolset: number;
-  state: string;
-  outputs: ToolOutput[];
-}
-
-export type AskRequest = StartRequest | ContinueRequest;
-
-export function parseAsk(body: Record<string, unknown>): AskRequest {
-  const questionId = uuid(body.questionId, "questionId");
-  const entitlement = jws(body.entitlement, "entitlement");
-  const toolset = body.toolset;
-  if (typeof toolset !== "number" || !Number.isInteger(toolset)) throw invalid("toolset must be an integer");
-
-  if (body.state !== undefined) {
-    const state = text(body.state, "state", LIMITS.state)!;
-    if (!/^[\w-]+$/.test(state)) throw invalid("state is not base64url");
-    const outputs = body.outputs;
-    if (!Array.isArray(outputs) || outputs.length === 0 || outputs.length > LIMITS.callsPerStep) {
-      throw invalid(`outputs must hold 1 to ${LIMITS.callsPerStep} items`);
-    }
-    return {
-      kind: "continue",
-      questionId,
-      entitlement,
-      toolset,
-      state,
-      outputs: outputs.map((item, index) => {
-        if (typeof item !== "object" || item === null) throw invalid(`outputs[${index}] must be an object`);
-        const { callId, output } = item as Record<string, unknown>;
-        return {
-          callId: text(callId, `outputs[${index}].callId`, 100)!,
-          output: text(output, `outputs[${index}].output`, LIMITS.toolOutput)!,
-        };
-      }),
-    };
-  }
-
-  const question = text(body.question, "question", LIMITS.question)!.trim();
-  if (!question) throw invalid("question is required");
-  const history = body.history ?? [];
-  if (!Array.isArray(history) || history.length > LIMITS.historyTurns) {
-    throw invalid(`history must hold at most ${LIMITS.historyTurns} turns`);
-  }
-  const context = text(body.context, "context", LIMITS.context)!;
-  try {
-    const parsed = JSON.parse(context);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error();
-  } catch {
-    throw invalid("context must be a JSON object");
-  }
-  const locale = text(body.locale, "locale", 35, false);
-  if (locale !== null && !/^[A-Za-z0-9_-]+$/.test(locale)) throw invalid("locale is not a locale identifier");
-  const timeZone = text(body.timeZone, "timeZone", 64, false);
-  if (timeZone !== null && !/^[A-Za-z0-9_+\-/]+$/.test(timeZone)) throw invalid("timeZone is not a time zone");
-  return {
-    kind: "start",
-    questionId,
-    entitlement,
-    toolset,
-    question,
-    history: history.map((turn, index) => {
-      if (typeof turn !== "object" || turn === null) throw invalid(`history[${index}] must be an object`);
-      const { question, answer } = turn as Record<string, unknown>;
-      return {
-        question: text(question, `history[${index}].question`, LIMITS.question)!,
-        answer: text(answer, `history[${index}].answer`, LIMITS.historyAnswer)!,
-      };
-    }),
-    context,
-    locale,
-    timeZone,
   };
 }

@@ -1,250 +1,266 @@
-// The bookkeeping against a real (local) D1 with the production migration applied.
+// The bookkeeping against a real (local) D1 with the production migrations applied.
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { type Plan, Store } from "../src/store.ts";
+import { type CallRecord, type Plan, Store } from "../src/store.ts";
 import type { SignedTransaction } from "../src/storekit.ts";
 import { resetDb, setConfig } from "./fixtures.ts";
 
 const store = new Store(env.DB);
-const installA = "00000000-0000-4000-8000-00000000000a";
-const installB = "00000000-0000-4000-8000-00000000000b";
+const alice = "705000000000001";
+const bob = "705000000000002";
+const install = "00000000-0000-4000-8000-00000000000a";
 const t0 = new Date("2026-11-21T10:00:00Z");
 const later = (minutes: number) => new Date(t0.getTime() + minutes * 60_000);
 const free: Plan = { kind: "free" };
-const monthly: Plan = {
+const yearly: Plan = {
   kind: "subscription",
   purchaseId: "2000000123",
   windowStart: new Date("2026-11-01T00:00:00Z"),
   windowEnd: new Date("2026-12-01T00:00:00Z"),
 };
-const lifetime: Plan = { kind: "lifetime", purchaseId: "3000000001" };
 
 let counter = 0;
 const nextId = () => `10000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
 
-function start(overrides: Partial<Parameters<Store["start"]>[0]> = {}) {
-  return store.start({
+function claim(overrides: Partial<Parameters<Store["claimCall"]>[0]> = {}) {
+  return store.claimCall({
     questionId: nextId(),
-    installId: installA,
+    accountId: alice,
+    installId: install,
     plan: free,
     now: t0,
-    toolset: 1,
-    locale: "zh-Hans",
+    build: 300,
     model: "gpt-6.1-terra",
     effort: "low",
-    maxSteps: 6,
     ...overrides,
   });
 }
 
-async function answered(overrides: Partial<Parameters<Store["start"]>[0]> = {}) {
-  const questionId = nextId();
-  const claim = await start({ questionId, ...overrides });
-  if (typeof claim === "string") throw new Error(claim);
-  await store.finish(questionId, "answered", overrides.now ?? t0);
-  return claim.source;
+const record = (call: number, overrides: Partial<CallRecord> = {}): CallRecord => ({
+  call,
+  startedAt: t0,
+  ms: 1200,
+  firstByteMs: 300,
+  outcome: "answered",
+  tools: [],
+  tokens: { input: 1000, cached: 500, written: 0, output: 200, reasoning: 100 },
+  estimated: false,
+  costUsd: 0.002,
+  error: null,
+  ...overrides,
+});
+
+/** A question that took its unit and was answered in one call. */
+async function answered(overrides: Partial<Parameters<Store["claimCall"]>[0]> = {}) {
+  const questionId = overrides.questionId ?? nextId();
+  const claimed = await claim({ ...overrides, questionId });
+  if (typeof claimed === "string") throw new Error(claimed);
+  await store.recordCall(questionId, record(claimed.call), overrides.now ?? t0, { status: "answered" });
+  return claimed.source;
 }
 
 const row = (questionId: string) => env.DB.prepare("SELECT * FROM questions WHERE question_id = ?").bind(questionId).first<any>();
 const spend = async (day = "2026-11-21") =>
-  (await env.DB.prepare("SELECT cost_usd FROM daily_spend WHERE day = ?").bind(day).first<{ cost_usd: number }>())?.cost_usd;
+  (await env.DB.prepare("SELECT cost_usd FROM daily_spend WHERE day = ?").bind(day).first<{ cost_usd: number }>())?.cost_usd ?? 0;
 
-const transaction = (overrides: Partial<SignedTransaction> = {}): SignedTransaction => ({
-  originalTransactionId: "2000000123",
-  transactionId: "2000000456",
-  productId: "ai.snuffle.pro.yearly",
+const pack = (transactionId: string, overrides: Partial<SignedTransaction> = {}): SignedTransaction => ({
+  originalTransactionId: transactionId,
+  transactionId,
+  productId: "ai.snuffle.ask.pack",
   bundleId: "ai.snuffle.app",
   environment: "Production",
-  purchaseDate: new Date("2026-11-01T00:00:00Z"),
-  expiresDate: new Date("2027-11-01T00:00:00Z"),
+  purchaseDate: t0,
+  expiresDate: null,
   revocationDate: null,
   ...overrides,
 });
 
 beforeEach(resetDb);
 
-describe("admission", () => {
-  it("takes the trial on the free plan, then packs, then refuses", async () => {
-    await setConfig("trial_questions", 2);
-    expect(await answered()).toBe("trial");
-    expect(await answered()).toBe("trial");
-    expect(await start()).toBe("out");
-    await store.redeemPacks(installA, [transaction({ transactionId: "p1", productId: "ai.snuffle.ask.pack" })], t0);
-    await setConfig("pack_questions", 1); // a pack keeps the size it had when it was redeemed
-    expect(await answered()).toBe("pack");
-    expect(await answered()).toBe("pack");
-    expect(await store.usage(installA, free, t0)).toEqual({ trialUsed: 2, allowanceUsed: 0, grantUsed: 0, packsLeft: 98, testPacks: 0 });
+describe("units", () => {
+  it("give the free plan five questions per Apple Account, whatever the install", async () => {
+    for (let index = 0; index < 5; index++) expect(await answered({ installId: nextId() })).toBe("trial");
+    expect(await claim()).toBe("out");
+    expect(await answered({ accountId: bob })).toBe("trial");
+    expect((await store.usage(alice, free, t0)).trialUsed).toBe(5);
   });
 
-  it("takes the subscription month first, shared by the purchase's installs, then packs", async () => {
-    await setConfig("monthly_questions", 2);
-    expect(await answered({ plan: monthly })).toBe("allowance");
-    expect(await answered({ plan: monthly, installId: installB })).toBe("allowance");
-    expect(await start({ plan: monthly })).toBe("out"); // Pro never falls back to the trial
-    await store.redeemPacks(installA, [transaction({ transactionId: "p2", productId: "ai.snuffle.ask.pack" })], t0);
-    expect(await answered({ plan: monthly })).toBe("pack");
-    // A new month starts fresh; questions are counted by when they started.
-    const december: Plan = { ...monthly, windowStart: monthly.windowEnd, windowEnd: new Date("2027-01-01T00:00:00Z") };
-    expect(await answered({ plan: december, now: new Date("2026-12-01T00:00:00Z") })).toBe("allowance");
-    expect((await store.usage(installA, monthly, t0)).allowanceUsed).toBe(2);
-    expect((await store.usage(installA, december, new Date("2026-12-02T00:00:00Z"))).allowanceUsed).toBe(1);
-  });
-
-  it("takes the lifetime grant once", async () => {
-    await setConfig("lifetime_grant", 1);
-    expect(await answered({ plan: lifetime })).toBe("grant");
-    expect(await start({ plan: lifetime, now: later(60 * 24 * 40) })).toBe("out");
-  });
-
-  it("gives the unit back when a question fails, stops, or is not continued for 10 minutes", async () => {
+  it("come back when a question fails, stops or idles for ten minutes", async () => {
     await setConfig("trial_questions", 1);
     const failed = nextId();
-    expect(await start({ questionId: failed })).toMatchObject({ source: "trial", steps: 1 });
-    expect(await start()).toBe("out"); // held while running
-    await store.finish(failed, "failed", t0, { error: "model" });
+    await claim({ questionId: failed });
+    expect(await claim()).toBe("out");
+    await store.recordCall(failed, record(1, { outcome: "failed", error: "openai_500" }), t0, { status: "failed", error: "openai_500" });
+    expect((await store.usage(alice, free, t0)).trialUsed).toBe(0);
+
     const stopped = nextId();
-    expect(await start({ questionId: stopped })).toMatchObject({ source: "trial" });
-    await store.finish(stopped, "stopped", t0);
+    expect(await claim({ questionId: stopped })).toEqual({ source: "trial", call: 1 });
+    await store.stop(stopped, bob, t0);
+    expect((await row(stopped)).status).toBe("running");
+    await store.stop(stopped, alice, t0);
+    expect((await row(stopped)).status).toBe("stopped");
+
     const idle = nextId();
-    expect(await start({ questionId: idle })).toMatchObject({ source: "trial" });
-    expect(await start({ now: later(9) })).toBe("out");
-    expect(await start({ now: later(11) })).toMatchObject({ source: "trial" });
-    expect((await row(idle)).status).toBe("stopped"); // marked lazily by the next admission
+    await claim({ questionId: idle });
+    expect(await claim({ now: later(9) })).toBe("out");
+    expect(await claim({ now: later(11) })).toEqual({ source: "trial", call: 1 });
+    expect(await row(idle)).toMatchObject({ status: "stopped", error: "idle" });
   });
 
-  it("is idempotent per question id; a failed question can be retried, others cannot reuse it", async () => {
-    const questionId = nextId();
-    expect(await start({ questionId })).toMatchObject({ steps: 1 });
-    expect(await start({ questionId })).toBe("duplicate"); // still running
-    await store.finish(questionId, "failed", t0, { error: "model" });
-    expect(await start({ questionId, installId: installB })).toBe("duplicate");
-    expect(await start({ questionId, now: later(1) })).toMatchObject({ source: "trial", steps: 2 });
-    expect((await row(questionId)).status).toBe("running");
-    await store.finish(questionId, "answered", later(1));
-    expect(await start({ questionId })).toBe("duplicate");
+  it("take Pro's month per purchase, then packs; the next month starts over", async () => {
+    await setConfig("monthly_questions", 2);
+    expect(await answered({ plan: yearly })).toBe("allowance");
+    // Another Apple Account presenting the same purchase shares its month.
+    expect(await answered({ plan: yearly, accountId: bob })).toBe("allowance");
+    expect(await claim({ plan: yearly })).toBe("out");
+    await store.redeemPacks(alice, [pack("9001")], t0);
+    expect(await answered({ plan: yearly })).toBe("pack");
+    expect(await store.usage(alice, yearly, t0)).toMatchObject({ allowanceUsed: 2, packsLeft: 19 });
+
+    const december: Plan = { ...yearly, windowStart: yearly.windowEnd, windowEnd: new Date("2027-01-01T00:00:00Z") };
+    expect(await answered({ plan: december, now: new Date("2026-12-01T10:00:00Z") })).toBe("allowance");
+    // The trial is the free plan's alone.
+    expect((await store.usage(alice, free, t0)).trialUsed).toBe(0);
   });
 
-  it("limits questions started per install per day, whatever became of them", async () => {
-    await setConfig("install_daily_questions", 2);
-    const first = nextId();
-    await start({ questionId: first });
-    await store.finish(first, "stopped", t0);
-    await start();
-    expect(await start()).toBe("busy");
-    expect(await start({ installId: installB })).toMatchObject({ source: "trial" });
-    expect(await start({ now: new Date("2026-11-22T00:00:00Z") })).toMatchObject({ source: "trial" });
+  it("credit each pack once, to the account that sends it first, and stop counting a refunded one", async () => {
+    expect(await store.redeemPacks(alice, [pack("9001"), pack("9001")], t0)).toEqual(["9001"]);
+    await store.redeemPacks(bob, [pack("9001")], t0);
+    expect((await store.usage(alice, free, t0)).packsLeft).toBe(20);
+    expect((await store.usage(bob, free, t0)).packsLeft).toBe(0);
+    await store.redeemPacks(alice, [pack("9001", { revocationDate: t0 })], t0);
+    expect((await store.usage(alice, free, t0)).packsLeft).toBe(0);
   });
 
-  it("holds the daily ceiling, counting what failed and stopped questions spent", async () => {
-    await setConfig("daily_usd_ceiling", 0.01);
-    const questionId = nextId();
-    await start({ questionId });
-    const step = { inputTokens: 1, cachedTokens: 0, outputTokens: 1, reasoningTokens: 0, webSearches: 0, toolCalls: 0 };
-    await store.recordStep(questionId, { ...step, costUsd: 0.004 });
-    await store.recordStep(questionId, { ...step, costUsd: 0.006 });
-    await store.finish(questionId, "stopped", t0);
-    expect(await spend()).toBeCloseTo(0.01);
-    expect(await start({ installId: installB })).toBe("ceiling");
-    expect(await start({ now: new Date("2026-11-22T00:00:00Z") })).toMatchObject({ source: "trial" });
-    expect(await row(questionId)).toMatchObject({ input_tokens: 2, output_tokens: 2, cost_usd: 0.01, status: "stopped" });
-  });
-
-  it("lets only one of many parallel questions through the last unit", async () => {
-    await setConfig("trial_questions", 1);
-    const results = await Promise.all(Array.from({ length: 8 }, () => start()));
-    expect(results.filter((result) => typeof result === "object")).toHaveLength(1);
-    expect(results.filter((result) => result === "out")).toHaveLength(7);
-  });
-});
-
-describe("continuing", () => {
-  it("claims the next step, up to the cap, and refuses other installs and finished questions", async () => {
-    const questionId = nextId();
-    await start({ questionId });
-    const next = (overrides = {}) => store.continue({ questionId, installId: installA, plan: free, now: later(1), maxSteps: 3, ...overrides });
-    expect(await next()).toMatchObject({ steps: 2, source: "trial" });
-    expect(await next({ installId: installB })).toBe("state");
-    expect(await next({ questionId: nextId() })).toBe("state");
-    expect(await next()).toMatchObject({ steps: 3 });
-    expect(await next()).toBe("state"); // the cap
-  });
-
-  it("takes a unit again after an error or a long pause", async () => {
-    await setConfig("trial_questions", 1);
-    const questionId = nextId();
-    await start({ questionId });
-    await store.finish(questionId, "failed", t0, { error: "model" });
-    const next = (now: Date) => store.continue({ questionId, installId: installA, plan: free, now, maxSteps: 6 });
-    expect(await next(later(1))).toMatchObject({ steps: 2 });
-    expect(await next(later(20))).toMatchObject({ steps: 3 }); // idled out, then resumed
-    await start({ now: later(40) }); // idled out again; another question takes the only unit
-    expect(await next(later(41))).toBe("out");
-  });
-
-  it("is refused when the ceiling is reached", async () => {
-    const questionId = nextId();
-    await start({ questionId });
-    await setConfig("daily_usd_ceiling", 0);
-    expect(await store.continue({ questionId, installId: installA, plan: free, now: later(1), maxSteps: 6 })).toBe("ceiling");
-  });
-});
-
-describe("purchases and packs", () => {
-  it("links up to the allowed number of installs per purchase", async () => {
-    await setConfig("max_installs_per_purchase", 2);
-    expect(await store.linkPurchase(transaction(), installA)).toBe("ok");
-    expect(await store.linkPurchase(transaction(), installA)).toBe("ok");
-    expect(await store.linkPurchase(transaction(), installB)).toBe("ok");
-    expect(await store.linkPurchase(transaction(), "00000000-0000-4000-8000-00000000000c")).toBe("shared");
-    const renewed = transaction({ purchaseDate: new Date("2026-12-01T00:00:00Z"), expiresDate: new Date("2027-12-01T00:00:00Z") });
-    await store.linkPurchase(renewed, installA);
-    const purchase = await env.DB.prepare("SELECT purchase_date, expires_at FROM purchases").first();
-    expect(purchase).toEqual({ purchase_date: "2026-12-01T00:00:00.000Z", expires_at: "2027-12-01T00:00:00.000Z" });
-  });
-
-  it("credits each pack once, to the install that sent it first, and stops counting a refunded one", async () => {
-    const packOf = (id: string, revoked = false) =>
-      transaction({ transactionId: id, productId: "ai.snuffle.ask.pack", revocationDate: revoked ? t0 : null });
-    expect(await store.redeemPacks(installA, [packOf("p1"), packOf("p1")], t0)).toEqual(["p1"]);
-    expect(await store.redeemPacks(installB, [packOf("p1"), packOf("p2")], t0)).toEqual(["p1", "p2"]);
-    expect((await store.usage(installA, free, t0)).packsLeft).toBe(100);
-    expect((await store.usage(installB, free, t0)).packsLeft).toBe(100);
-    await store.redeemPacks(installA, [packOf("p1", true)], t0);
-    expect((await store.usage(installA, free, t0)).packsLeft).toBe(0);
-    await store.redeemPacks(installA, [packOf("p1")], t0); // a refund is not undone by an older copy
-    expect((await store.usage(installA, free, t0)).packsLeft).toBe(0);
-  });
-
-  it("grants test packs up to the monthly limit per install, and none while they are off", async () => {
+  it("give test packs up to the month's limit, and none while they are off", async () => {
     await setConfig("test_packs_per_month", 2);
-    const results = await Promise.all([1, 2, 3].map(() => store.grantTestPack(installA, t0)));
-    expect(results.filter(Boolean)).toHaveLength(2);
-    expect(await store.usage(installA, free, t0)).toMatchObject({ packsLeft: 200, testPacks: 2 });
-    expect(await store.grantTestPack(installB, t0)).toBe(true);
-    // A new UTC month starts over; earlier test packs still count as packs.
-    const nextMonth = new Date("2026-12-01T00:00:00Z");
-    expect(await store.usage(installA, free, nextMonth)).toMatchObject({ packsLeft: 200, testPacks: 0 });
-    expect(await store.grantTestPack(installA, nextMonth)).toBe(true);
+    expect(await store.grantTestPack(alice, t0)).toBe(true);
+    expect(await store.grantTestPack(alice, t0)).toBe(true);
+    expect(await store.grantTestPack(alice, t0)).toBe(false);
+    expect(await store.grantTestPack(alice, new Date("2026-12-01T00:00:00Z"))).toBe(true);
+    expect(await store.usage(alice, free, new Date("2026-12-01T00:00:00Z"))).toMatchObject({ packsLeft: 60, testPacks: 1 });
     await setConfig("test_packs_per_month", 0);
-    expect(await store.grantTestPack(installB, t0)).toBe(false);
-    await env.DB.prepare("DELETE FROM app_config WHERE key = 'test_packs_per_month'").run();
-    expect(await store.grantTestPack(installB, t0)).toBe(false);
-    await env.DB.prepare("INSERT INTO app_config (key, value) VALUES ('test_packs_per_month', 3)").run();
+    expect(await store.grantTestPack(bob, t0)).toBe(false);
   });
 });
 
-describe("operator views", () => {
-  it("summarise usage by day without any text", async () => {
+describe("model calls", () => {
+  it("number a question's calls, up to six, for its own account only", async () => {
     const questionId = nextId();
-    await start({ questionId });
-    await store.recordStep(questionId, {
-      inputTokens: 400, cachedTokens: 100, outputTokens: 60, reasoningTokens: 20, webSearches: 1, toolCalls: 2, costUsd: 0.02,
+    for (let call = 1; call <= 6; call++) {
+      expect(await claim({ questionId, now: later(call) })).toEqual({ source: "trial", call });
+      if (call < 6) await store.recordCall(questionId, record(call, { outcome: "tools", tools: ["metric_window"] }), later(call));
+    }
+    expect(await claim({ questionId, now: later(7) })).toBe("state");
+    expect(await claim({ questionId, accountId: bob, now: later(7) })).toBe("state");
+    await store.recordCall(questionId, record(6), later(7), { status: "answered" });
+    expect(await claim({ questionId, now: later(8) })).toBe("state");
+    expect(await row(questionId)).toMatchObject({
+      status: "answered",
+      calls: 6,
+      tool_calls: 5,
+      tools: "metric_window,metric_window,metric_window,metric_window,metric_window",
+      input_tokens: 6000,
+      cached_tokens: 3000,
+      output_tokens: 1200,
+      reasoning_tokens: 600,
+      latency_ms: 6 * 60_000,
     });
-    await store.finish(questionId, "answered", t0, { latencyMs: 900 });
-    expect(await env.DB.prepare("SELECT * FROM usage_by_day WHERE day = '2026-11-21'").first()).toMatchObject({
-      questions: 1, answered: 1, installs: 1, model_calls: 1, tool_calls: 2, web_searches: 1, input_tokens: 400,
-      cost_usd: 0.02, avg_latency_ms: 900,
-    });
-    expect(await env.DB.prepare("SELECT * FROM usage_by_source").first()).toMatchObject({ source: "trial", questions: 1 });
+    const calls = await env.DB.prepare("SELECT count(*) AS n FROM model_calls WHERE question_id = ?").bind(questionId).first<{ n: number }>();
+    expect(calls!.n).toBe(6);
+  });
+
+  it("resume a failed question with a new unit, keeping its call count", async () => {
+    await setConfig("trial_questions", 1);
+    const questionId = nextId();
+    await claim({ questionId });
+    await store.recordCall(questionId, record(1, { outcome: "failed" }), t0, { status: "failed", error: "stream" });
+    expect(await claim({ questionId })).toEqual({ source: "trial", call: 2 });
+    expect(await row(questionId)).toMatchObject({ status: "running", error: null });
+    await store.recordCall(questionId, record(2, { outcome: "failed" }), t0, { status: "failed" });
+    await answered();
+    expect(await claim({ questionId })).toBe("out");
+  });
+
+  it("start at most account_daily_questions a UTC day, whatever became of them", async () => {
+    await setConfig("account_daily_questions", 2);
+    await store.redeemPacks(alice, [pack("9001")], t0);
+    const failed = nextId();
+    await claim({ questionId: failed });
+    await store.recordCall(failed, record(1), t0, { status: "failed" });
+    await answered();
+    expect(await claim()).toBe("busy");
+    expect(await answered({ now: new Date("2026-11-22T00:00:01Z") })).toBe("trial");
+  });
+
+  it("book what calls cost on the day, and start none past the ceiling", async () => {
+    await setConfig("daily_usd_ceiling", 0.005);
+    const questionId = nextId();
+    await claim({ questionId });
+    await store.recordCall(questionId, record(1, { outcome: "tools", costUsd: 0.003 }), t0);
+    expect(await spend()).toBeCloseTo(0.003);
+    await claim({ questionId });
+    await store.recordCall(questionId, record(2, { costUsd: 0.003 }), t0, { status: "answered" });
+    expect(await spend()).toBeCloseTo(0.006);
+    expect((await row(questionId)).cost_usd).toBeCloseTo(0.006);
+    expect(await claim()).toBe("ceiling");
+  });
+});
+
+describe("web searches", () => {
+  async function running() {
+    const questionId = nextId();
+    await claim({ questionId });
+    return questionId;
+  }
+
+  it("allow question_searches per running question of the account; failed ones do not count", async () => {
+    const questionId = await running();
+    expect(await store.claimSearch(questionId, bob, t0)).toBe("state");
+    const first = await store.claimSearch(questionId, alice, t0);
+    expect(first).toBeTypeOf("number");
+    await store.finishSearch(first as number, questionId, { provider: null, fallback: false, outcome: "failed", results: 0, ms: 100, costUsd: 0 });
+    const second = await store.claimSearch(questionId, alice, t0);
+    await store.finishSearch(second as number, questionId, { provider: "brave", fallback: true, outcome: "ok", results: 3, ms: 900, costUsd: 0.005 });
+    expect(await store.claimSearch(questionId, alice, t0)).toBeTypeOf("number");
+    expect(await store.claimSearch(questionId, alice, t0)).toBe("busy");
+    expect(await row(questionId)).toMatchObject({ web_searches: 1, cost_usd: 0.005 });
+    expect(await spend()).toBeCloseTo(0.005);
+
+    await store.stop(questionId, alice, t0);
+    expect(await store.claimSearch(questionId, alice, t0)).toBe("state");
+  });
+
+  it("allow byok_daily_searches own-key searches per account and day, booked on the day", async () => {
+    await setConfig("byok_daily_searches", 1);
+    const id = await store.claimByokSearch(alice, t0);
+    await store.finishSearch(id as number, null, { provider: "parallel", fallback: false, outcome: "ok", results: 2, ms: 600, costUsd: 0.001 });
+    expect(await store.claimByokSearch(alice, t0)).toBe("busy");
+    expect(await store.claimByokSearch(bob, t0)).toBeTypeOf("number");
+    expect(await spend()).toBeCloseTo(0.001);
+    await setConfig("daily_usd_ceiling", 0.001);
+    expect(await store.claimByokSearch("705000000000003", t0)).toBe("ceiling");
+  });
+});
+
+describe("feedback", () => {
+  it("keeps feedback_daily transcripts per account and day", async () => {
+    await setConfig("feedback_daily", 1);
+    const feedback = { accountId: alice, questionId: nextId(), note: null, transcript: "{}", now: t0 };
+    expect(await store.addFeedback(feedback)).toBe(true);
+    expect(await store.addFeedback(feedback)).toBe(false);
+    expect(await store.addFeedback({ ...feedback, now: new Date("2026-11-22T00:00:00Z") })).toBe(true);
+  });
+});
+
+describe("config", () => {
+  it("reads every setting with its type, and the official model's row", async () => {
+    const config = await store.config();
+    expect(config).toMatchObject({ official_model: "gpt-6.1-terra", search_provider: "parallel", trial_questions: 5, search_usd_parallel: 0.001 });
+    expect(config.model).toMatchObject({ id: "gpt-6.1-terra", provider: "openai", input_usd: 1 });
+    await setConfig("official_model", "claude-sonnet-5-5");
+    expect((await store.config()).model).toMatchObject({ provider: "anthropic", written_usd: 2.5 });
+    await setConfig("official_model", "no-such-model");
+    expect((await store.config()).model).toBeNull();
   });
 });

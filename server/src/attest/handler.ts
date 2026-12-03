@@ -10,9 +10,9 @@ import { checkChallenge, issueChallenge } from "./challenge.ts";
 const attestFailure = (message: string) => new ApiError("attest", message);
 
 async function challengeKey(deps: Deps): Promise<CryptoKey> {
-  const keys = await deps.keys();
-  if (!keys) throw new ApiError("unavailable", "the server is not configured");
-  return keys.challenge;
+  const key = await deps.challengeKey();
+  if (!key) throw new ApiError("unavailable", "the server is not configured");
+  return key;
 }
 
 export async function handleChallenge(caller: Caller, deps: Deps): Promise<Response> {

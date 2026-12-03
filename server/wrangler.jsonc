@@ -1,6 +1,6 @@
 {
   // snuffle.ai: one Worker serves the static site (built from ../site into ../site/dist) and runs code only for
-  // /api/* (问问: App Attest, the question account and the model relay). See README.md.
+  // /api/* (问问: App Attest, the question account, the model relay, web search and feedback). See README.md.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "snuffle",
   "main": "src/index.ts",
@@ -27,18 +27,28 @@
   "vars": {
     // The App ID App Attest keys must belong to (team id + bundle id). Not a secret: it is in every signed build.
     "APPLE_APP_ID": "C8TM82D73W.ai.snuffle.app",
-    // Every /api/v1/ask* request must carry a valid App Attest assertion. Local runs and tests set "false".
+    // Every /api/v1/ask/* request must carry a valid App Attest assertion. Local runs and tests set "false".
     "ASK_REQUIRE_ATTEST": "true",
-    // The model and reasoning effort for every question; prices per model are in src/ask/pricing.ts.
-    "ASK_MODEL": "gpt-6.1-terra",
-    "ASK_EFFORT": "low",
+    // Without a usable AppTransaction a request is refused (403 account); preview and tests count the install as the
+    // account instead. Never "true" in production.
+    "ASK_INSTALL_ACCOUNTS": "false",
     // Local StoreKit testing signs with a certificate that does not chain to Apple. Never "true" in production.
     "SNUFFLE_ALLOW_XCODE_TRANSACTIONS": "false"
   },
-  // Set with `wrangler secret put` (locally in .dev.vars). ASK_STATE_KEY is base64 of 32 random bytes; it keys the
-  // encrypted question state and the App Attest challenges. A deploy fails while either is missing.
-  "secrets": { "required": ["SNUFFLE_OPENAI_API_KEY", "ASK_STATE_KEY"] },
-  "observability": { "enabled": true },
+  // Set with `wrangler secret put` (locally in .dev.vars); a deploy fails while one is missing. ASK_CHALLENGE_KEY is
+  // base64 of 32 random bytes and keys the App Attest challenges; the others are the official model providers' and
+  // web search's API keys. The official model, effort and search provider are app_config rows (the admin Worker).
+  "secrets": {
+    "required": [
+      "ASK_CHALLENGE_KEY",
+      "SNUFFLE_OPENAI_API_KEY",
+      "SNUFFLE_ANTHROPIC_API_KEY",
+      "SNUFFLE_PARALLEL_API_KEY",
+      "SNUFFLE_BRAVE_API_KEY"
+    ]
+  },
+  // Cloudflare's per-request logs would keep URLs and headers; the Worker logs one metadata line per request instead.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
   "env": {
     // The same Worker as `snuffle-preview` at preview.snuffle.ai, with its own D1 and secrets, for a branch tried
     // before it is merged: a manual deploy run on the branch puts it there, and `scripts/ios-build.sh device --preview`
@@ -58,11 +68,18 @@
       "vars": {
         "APPLE_APP_ID": "C8TM82D73W.ai.snuffle.app",
         "ASK_REQUIRE_ATTEST": "true",
-        "ASK_MODEL": "gpt-6.1-terra",
-        "ASK_EFFORT": "low",
+        "ASK_INSTALL_ACCOUNTS": "true",
         "SNUFFLE_ALLOW_XCODE_TRANSACTIONS": "false"
       },
-      "secrets": { "required": ["SNUFFLE_OPENAI_API_KEY", "ASK_STATE_KEY"] }
+      "secrets": {
+        "required": [
+          "ASK_CHALLENGE_KEY",
+          "SNUFFLE_OPENAI_API_KEY",
+          "SNUFFLE_ANTHROPIC_API_KEY",
+          "SNUFFLE_PARALLEL_API_KEY",
+          "SNUFFLE_BRAVE_API_KEY"
+        ]
+      }
     }
   }
 }

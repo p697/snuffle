@@ -4,7 +4,7 @@ import { AttestError, derToRaw, verifyAssertion, verifyAttestation } from "../sr
 import { decodeCbor } from "../src/attest/cbor.ts";
 import { checkChallenge, issueChallenge } from "../src/attest/challenge.ts";
 import { utf8 } from "../src/bytes.ts";
-import { deriveKeys } from "../src/keys.ts";
+import { challengeKey } from "../src/keys.ts";
 import { APP_ID, assertion, attest, cbor, makeAttestChain, now } from "./fixtures.ts";
 
 const chain = await makeAttestChain();
@@ -88,7 +88,7 @@ describe("assertions", () => {
 
 describe("challenges", () => {
   it("are bound to the install and expire after five minutes", async () => {
-    const { challenge: key } = await deriveKeys("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
+    const key = await challengeKey("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
     const install = "0f1e2d3c-4b5a-4968-8776-655443322110";
     const issued = await issueChallenge(key, install, now.getTime());
     expect(await checkChallenge(key, issued, install, now.getTime() + 60_000)).toBe(true);

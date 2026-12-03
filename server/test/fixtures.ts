@@ -1,5 +1,5 @@
 // Test doubles: certificate chains shaped like Apple's (StoreKit and App Attest), signed transactions, attestations
-// and assertions, a tiny CBOR encoder, and Deps wired to the local D1 with a scripted OpenAI.
+// and assertions, a tiny CBOR encoder, and Deps wired to the local D1 with scripted providers.
 import { env } from "cloudflare:test";
 import * as x509 from "@peculiar/x509";
 import { concat, sha256, toBase64, utf8 } from "../src/bytes.ts";
@@ -104,6 +104,9 @@ export const proLifetime = (overrides: Record<string, unknown> = {}) =>
     purchaseDate: Date.parse("2026-10-01T00:00:00Z"),
     ...overrides,
   });
+/** The AppTransaction of an Apple Account: its id is the account. */
+export const appTransaction = (appTransactionId: string) =>
+  xcode({ appTransactionId, receiptType: "Xcode", originalApplicationVersion: "1" });
 export const pack = (transactionId: string, overrides: Record<string, unknown> = {}) =>
   xcode({
     productId: "ai.snuffle.ask.pack",
@@ -255,33 +258,39 @@ export async function assertion(credential: CryptoKeyPair, body: Uint8Array, cou
 export const b64 = (bytes: Uint8Array) => toBase64(bytes);
 
 // ---------------------------------------------------------------------------------------------------------------
-// Deps and a scripted OpenAI
+// Deps and scripted providers
+
+export interface Sent {
+  url: string;
+  headers: Record<string, string>;
+  body: any;
+}
 
 export interface Harness {
   deps: Deps;
-  /** Request bodies sent to OpenAI, parsed. */
-  calls: any[];
+  /** Requests sent to providers, parsed. */
+  sent: Sent[];
   /** Waits for stream work the handler left running (bookkeeping after the response). */
   settle(): Promise<void>;
   logs: Record<string, unknown>[];
 }
 
-export type Script = (body: any, attempt: number) => Response | Promise<Response>;
+export type Script = (sent: Sent, attempt: number) => Response | Promise<Response>;
 
-export function harness(script: Script = () => sse([]), overrides: Partial<Deps> = {}): Harness {
+export function harness(script: Script = () => new Response("{}", { status: 500 }), overrides: Partial<Deps> = {}): Harness {
   const pending: Promise<unknown>[] = [];
-  const calls: any[] = [];
+  const sent: Sent[] = [];
   const logs: Record<string, unknown>[] = [];
   const ctx = { waitUntil: (promise: Promise<unknown>) => pending.push(promise), passThroughOnException() {} };
   const base = liveDeps(env, ctx as unknown as ExecutionContext);
   const deps: Deps = {
     ...base,
     requireAttest: false,
-    model: { apiKey: "test-key", model: "gpt-6.1-terra", effort: "low", baseUrl: "https://openai.test/v1" },
-    fetch: async (_input, init) => {
-      const body = JSON.parse(String(init?.body));
-      calls.push(body);
-      return script(body, calls.length);
+    providerKeys: { openai: "test-openai", anthropic: "test-anthropic", parallel: "test-parallel", brave: "test-brave" },
+    fetch: async (input, init) => {
+      const request = { url: String(input), headers: Object.fromEntries(new Headers(init?.headers).entries()), body: JSON.parse(String(init?.body)) };
+      sent.push(request);
+      return script(request, sent.length);
     },
     log: (event) => logs.push(event),
     keepaliveMs: 60_000,
@@ -289,7 +298,7 @@ export function harness(script: Script = () => sse([]), overrides: Partial<Deps>
   };
   return {
     deps,
-    calls,
+    sent,
     logs,
     async settle() {
       while (pending.length) await Promise.allSettled(pending.splice(0));
@@ -299,25 +308,33 @@ export function harness(script: Script = () => sse([]), overrides: Partial<Deps>
 
 /** A text/event-stream response that delivers its bytes in small pieces, to exercise every parser boundary. */
 export function sse(events: Record<string, unknown>[], piece = 7): Response {
-  const bytes = utf8(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+  return new Response(chunked(sseText(events), piece), { headers: { "content-type": "text/event-stream" } });
+}
+
+export const sseText = (events: Record<string, unknown>[]) =>
+  events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+
+export function chunked(text: string, piece = 7): ReadableStream<Uint8Array> {
+  const bytes = utf8(text);
   let offset = 0;
-  const stream = new ReadableStream<Uint8Array>({
+  return new ReadableStream<Uint8Array>({
     pull(controller) {
       if (offset >= bytes.length) return controller.close();
       controller.enqueue(bytes.slice(offset, offset + piece));
       offset += piece;
     },
   });
-  return new Response(stream, { headers: { "content-type": "text/event-stream" } });
 }
+
+// OpenAI Responses
 
 export const usage = { input_tokens: 2000, input_tokens_details: { cached_tokens: 1000 }, output_tokens: 300, output_tokens_details: { reasoning_tokens: 200 } };
 
 const reasoning = (id: string) => ({ type: "reasoning", id, summary: [], encrypted_content: `enc-${id}` });
 
-/** A model call that asks for tools. */
-export function toolCallEvents(calls: { id: string; name: string; arguments: Record<string, unknown> }[], extra: any[] = []) {
-  const items = [reasoning("rs_tools"), ...extra, ...calls.map((call, index) => ({
+/** A Responses call that asks for tools. */
+export function toolCallEvents(calls: { id: string; name: string; arguments: Record<string, unknown> }[]) {
+  const items = [reasoning("rs_tools"), ...calls.map((call, index) => ({
     type: "function_call",
     id: `fc_${index}`,
     call_id: call.id,
@@ -335,38 +352,64 @@ export function toolCallEvents(calls: { id: string; name: string; arguments: Rec
   ];
 }
 
-/** A model call that answers: the JSON streamed in `chunks` (split anywhere), then completed. */
-export function answerEvents(answer: Record<string, unknown>, options: { piece?: number; extra?: any[]; annotations?: any[] } = {}) {
-  const text = JSON.stringify(answer);
-  const piece = options.piece ?? 5;
-  const chunks: string[] = [];
-  for (let index = 0; index < text.length; index += piece) chunks.push(text.slice(index, index + piece));
-  const before = [reasoning("rs_answer"), ...(options.extra ?? [])];
-  const message = {
-    type: "message",
-    id: "msg_1",
-    role: "assistant",
-    status: "completed",
-    content: [{ type: "output_text", text, annotations: options.annotations ?? [] }],
-  };
-  const index = before.length;
+/** A Responses call that answers with `text`, streamed in pieces. */
+export function answerEvents(text: string) {
+  const message = { type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] };
   return [
     { type: "response.created", response: { status: "in_progress" } },
-    ...before.flatMap((item, at) => [
-      { type: "response.output_item.added", output_index: at, item },
-      { type: "response.output_item.done", output_index: at, item },
-    ]),
-    { type: "response.output_item.added", output_index: index, item: { ...message, status: "in_progress", content: [] } },
-    ...chunks.map((delta) => ({ type: "response.output_text.delta", output_index: index, content_index: 0, item_id: "msg_1", delta })),
-    { type: "response.output_item.done", output_index: index, item: message },
-    { type: "response.completed", response: { status: "completed", output: [...before, message], usage } },
+    { type: "response.output_item.added", output_index: 0, item: { ...message, status: "in_progress", content: [] } },
+    ...pieces(text, 5).map((delta) => ({ type: "response.output_text.delta", output_index: 0, content_index: 0, item_id: "msg_1", delta })),
+    { type: "response.output_item.done", output_index: 0, item: message },
+    { type: "response.completed", response: { status: "completed", output: [reasoning("rs_answer"), message], usage } },
   ];
 }
 
-/** Reads a whole event stream into [name, data] pairs. */
+// Anthropic Messages
+
+export const messagesUsage = { input_tokens: 500, cache_read_input_tokens: 1500, cache_creation_input_tokens: 200, output_tokens: 1 };
+
+/** A Messages call that thinks, then calls tools (`stop` tool_use) or answers with `text` (`stop` end_turn). */
+export function messagesEvents(options: { tools?: { id: string; name: string; input: Record<string, unknown> }[]; text?: string; stop?: string }) {
+  const blocks: Record<string, unknown>[][] = [[
+    { type: "content_block_start", content_block: { type: "thinking", thinking: "", signature: "" } },
+    { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "Looking at the numbers." } },
+    { type: "content_block_delta", delta: { type: "signature_delta", signature: "sig" } },
+  ]];
+  if (options.text) {
+    blocks.push([
+      { type: "content_block_start", content_block: { type: "text", text: "" } },
+      ...pieces(options.text, 5).map((text) => ({ type: "content_block_delta", delta: { type: "text_delta", text } })),
+    ]);
+  }
+  for (const tool of options.tools ?? []) {
+    blocks.push([
+      { type: "content_block_start", content_block: { type: "tool_use", id: tool.id, name: tool.name, input: {} } },
+      { type: "content_block_delta", delta: { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } },
+    ]);
+  }
+  return [
+    { type: "message_start", message: { id: "msg_1", type: "message", role: "assistant", content: [], usage: messagesUsage } },
+    ...blocks.flatMap((events, index) => [
+      ...events.map((event) => ({ ...event, index })),
+      { type: "content_block_stop", index },
+    ]),
+    { type: "ping" },
+    { type: "message_delta", delta: { stop_reason: options.stop ?? (options.tools ? "tool_use" : "end_turn") }, usage: { output_tokens: 420 } },
+    { type: "message_stop" },
+  ];
+}
+
+function pieces(text: string, size: number): string[] {
+  const out: string[] = [];
+  for (let index = 0; index < text.length; index += size) out.push(text.slice(index, index + size));
+  return out;
+}
+
+/** Reads a whole event stream into [name, data] pairs; comments come back as [":", text]. */
 export async function readEvents(response: Response): Promise<[string, any][]> {
   const text = await response.text();
   return text.split("\n\n").filter(Boolean).map((block) => {
+    if (block.startsWith(":")) return [":", block.slice(1).trim()];
     const name = /^event: (.*)$/m.exec(block)?.[1] ?? "";
     const data = /^data: (.*)$/m.exec(block)?.[1] ?? "null";
     return [name, JSON.parse(data)];
@@ -375,21 +418,19 @@ export async function readEvents(response: Response): Promise<[string, any][]> {
 
 export async function resetDb() {
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM questions"),
-    env.DB.prepare("DELETE FROM daily_spend"),
-    env.DB.prepare("DELETE FROM packs"),
-    env.DB.prepare("DELETE FROM purchase_installs"),
-    env.DB.prepare("DELETE FROM purchases"),
-    env.DB.prepare("DELETE FROM installs"),
+    ...["questions", "model_calls", "searches", "feedback", "daily_spend", "packs", "purchases", "installs", "config_changes"]
+      .map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
     env.DB.prepare(
       `UPDATE app_config SET value = CASE key
+         WHEN 'official_model' THEN 'gpt-6.1-terra' WHEN 'official_effort' THEN 'low' WHEN 'search_provider' THEN 'parallel'
          WHEN 'daily_usd_ceiling' THEN 10 WHEN 'trial_questions' THEN 5 WHEN 'monthly_questions' THEN 50
-         WHEN 'lifetime_grant' THEN 100 WHEN 'pack_questions' THEN 100 WHEN 'max_installs_per_purchase' THEN 3
-         WHEN 'install_daily_questions' THEN 60 WHEN 'min_build' THEN 1 WHEN 'test_packs_per_month' THEN 3 END`,
+         WHEN 'pack_questions' THEN 20 WHEN 'test_packs_per_month' THEN 3 WHEN 'account_daily_questions' THEN 60
+         WHEN 'question_searches' THEN 2 WHEN 'byok_daily_searches' THEN 30 WHEN 'feedback_daily' THEN 20
+         WHEN 'search_usd_parallel' THEN 0.001 WHEN 'search_usd_brave' THEN 0.005 WHEN 'min_build' THEN 1 END`,
     ),
   ]);
 }
 
-export async function setConfig(key: string, value: number) {
+export async function setConfig(key: string, value: number | string) {
   await env.DB.prepare("UPDATE app_config SET value = ?2 WHERE key = ?1").bind(key, value).run();
 }

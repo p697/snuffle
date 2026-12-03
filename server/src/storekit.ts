@@ -1,4 +1,4 @@
-// Verifies a StoreKit 2 signed transaction (JWS) the app sends as proof of Pro or of a question pack.
+// Verifies the StoreKit 2 JWS the app sends: its AppTransaction (the account) and signed transactions (Pro, packs).
 // The certificate chain in the header must end in Apple Root CA - G3, each link must be signed by the next,
 // carry Apple's marker extensions and be valid now; then the JWS signature is checked with the leaf key.
 import { X509Certificate } from "@peculiar/x509";
@@ -34,7 +34,14 @@ function validAt(cert: X509Certificate, now: Date): boolean {
   return cert.notBefore.getTime() <= now.getTime() && now.getTime() <= cert.notAfter.getTime();
 }
 
-export async function verifySignedTransaction(jws: string, options: VerifyOptions): Promise<SignedTransaction> {
+/** The app's AppTransaction: one per Apple Account and app, the same on every device. */
+export interface AppTransaction {
+  appTransactionId: string;
+  environment: string;
+}
+
+/** Checks the JWS's chain and signature and that it is for this app; returns its payload. */
+async function verifiedPayload(jws: string, options: VerifyOptions): Promise<any> {
   const parts = jws.split(".");
   if (parts.length !== 3) throw new InvalidTransaction("not a JWS");
   let header: { alg?: string; x5c?: string[] };
@@ -56,7 +63,8 @@ export async function verifySignedTransaction(jws: string, options: VerifyOption
     throw new InvalidTransaction("unreadable certificate");
   }
   const leaf = chain[0];
-  const xcode = payload.environment === "Xcode";
+  // Transactions name their environment `environment`, the AppTransaction `receiptType`.
+  const xcode = (payload.environment ?? payload.receiptType) === "Xcode";
   if (xcode && !options.allowXcode) throw new InvalidTransaction("Xcode transactions are not accepted here");
   if (!xcode) {
     if (chain.length !== 3) throw new InvalidTransaction("expected a three-certificate chain");
@@ -85,6 +93,20 @@ export async function verifySignedTransaction(jws: string, options: VerifyOption
   if (!valid) throw new InvalidTransaction("bad signature");
 
   if (payload.bundleId !== options.bundleId) throw new InvalidTransaction("transaction is for another app");
+  return payload;
+}
+
+export async function verifyAppTransaction(jws: string, options: VerifyOptions): Promise<AppTransaction> {
+  const payload = await verifiedPayload(jws, options);
+  // Transactions carry the buyer's appTransactionId too; only the AppTransaction has a receiptType.
+  if (typeof payload.appTransactionId !== "string" || !payload.appTransactionId || typeof payload.receiptType !== "string") {
+    throw new InvalidTransaction("not an app transaction");
+  }
+  return { appTransactionId: payload.appTransactionId, environment: payload.receiptType };
+}
+
+export async function verifySignedTransaction(jws: string, options: VerifyOptions): Promise<SignedTransaction> {
+  const payload = await verifiedPayload(jws, options);
   if (typeof payload.originalTransactionId !== "string" || typeof payload.productId !== "string") {
     throw new InvalidTransaction("transaction is missing fields");
   }

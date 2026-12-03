@@ -2,30 +2,48 @@
 // decision below is a single conditional write: parallel requests cannot both slip under a limit.
 import type { SignedTransaction } from "./storekit.ts";
 
+/** A row of `models`: an official model and what it costs, USD per million tokens. */
+export interface ModelRow {
+  id: string;
+  provider: "openai" | "anthropic";
+  input_usd: number;
+  cached_usd: number;
+  written_usd: number;
+  output_usd: number;
+  efforts: string;
+}
+
+/** `app_config` (see migrations/0003_ask_v2.sql), with the official model's row. */
 export interface Config {
+  official_model: string;
+  official_effort: string;
+  search_provider: "parallel" | "brave";
   daily_usd_ceiling: number;
   trial_questions: number;
   monthly_questions: number;
-  lifetime_grant: number;
   pack_questions: number;
-  max_installs_per_purchase: number;
-  install_daily_questions: number;
-  min_build: number;
-  /** Free test packs per install and UTC month while packs are not on sale; 0 turns them off. */
   test_packs_per_month: number;
+  account_daily_questions: number;
+  question_searches: number;
+  byok_daily_searches: number;
+  feedback_daily: number;
+  search_usd_parallel: number;
+  search_usd_brave: number;
+  min_build: number;
+  /** Null when `official_model` names no row of `models`. */
+  model: ModelRow | null;
 }
 
+/** Pro (subscription or lifetime) counts its questions per purchase and month of the purchase. */
 export type Plan =
   | { kind: "free" }
-  | { kind: "subscription"; purchaseId: string; windowStart: Date; windowEnd: Date }
-  | { kind: "lifetime"; purchaseId: string };
+  | { kind: "subscription" | "lifetime"; purchaseId: string; windowStart: Date; windowEnd: Date };
 
-export type Source = "allowance" | "grant" | "trial" | "pack";
+export type Source = "allowance" | "trial" | "pack";
 
 export interface Usage {
   trialUsed: number;
   allowanceUsed: number;
-  grantUsed: number;
   packsLeft: number;
   /** Test packs taken this UTC month. */
   testPacks: number;
@@ -34,57 +52,85 @@ export interface Usage {
 /** A running question gives its unit back after this long without a model call (PROTOCOL: 10 minutes). */
 export const IDLE_MS = 10 * 60_000;
 
+/** Model calls per question (PROTOCOL: 6); the last may not call tools. */
+export const MAX_CALLS = 6;
+
 export interface Claim {
   source: Source;
-  /** Model calls started, including the one this claim is for. */
-  steps: number;
-  webSearches: number;
-  createdAt: string;
+  /** This call's number in the question, from 1. */
+  call: number;
 }
 
-export type ClaimRefusal = "duplicate" | "state" | "busy" | "ceiling" | "out";
+export type ClaimRefusal = "state" | "busy" | "ceiling" | "out";
 
-export interface StepRecord {
-  inputTokens: number;
-  cachedTokens: number;
-  outputTokens: number;
-  reasoningTokens: number;
-  webSearches: number;
-  toolCalls: number;
-  costUsd: number;
+export interface Tokens {
+  /** Uncached input. */
+  input: number;
+  cached: number;
+  /** Cache writes (Anthropic). */
+  written: number;
+  /** Reasoning included. */
+  output: number;
+  reasoning: number;
 }
 
 export type Finish = "answered" | "failed" | "stopped";
 
+export interface CallRecord {
+  call: number;
+  startedAt: Date;
+  ms: number;
+  firstByteMs: number | null;
+  outcome: "tools" | Finish;
+  tools: string[];
+  tokens: Tokens;
+  estimated: boolean;
+  costUsd: number;
+  error: string | null;
+}
+
+export interface SearchRecord {
+  provider: string | null;
+  fallback: boolean;
+  outcome: "ok" | "empty" | "failed";
+  results: number;
+  ms: number;
+  costUsd: number;
+}
+
 // Every plan-dependent statement binds the same first six parameters (see planParams):
-// ?1 install id, ?2 plan kind, ?3 purchase id, ?4/?5 subscription month, ?6 idle cutoff.
+// ?1 account id, ?2 plan kind, ?3 purchase id, ?4/?5 the purchase's current month, ?6 idle cutoff.
 const HOLDS = `(status = 'answered' OR (status = 'running' AND active_at > ?6))`;
-const TRIAL_USED = `(SELECT count(*) FROM questions WHERE install_id = ?1 AND source = 'trial' AND ${HOLDS})`;
+const TRIAL_USED = `(SELECT count(*) FROM questions WHERE account_id = ?1 AND source = 'trial' AND ${HOLDS})`;
 const ALLOWANCE_USED = `(SELECT count(*) FROM questions WHERE purchase_id = ?3 AND source = 'allowance'
   AND created_at >= ?4 AND created_at < ?5 AND ${HOLDS})`;
-const GRANT_USED = `(SELECT count(*) FROM questions WHERE purchase_id = ?3 AND source = 'grant' AND ${HOLDS})`;
-const PACKS_LEFT = `((SELECT coalesce(sum(questions), 0) FROM packs WHERE install_id = ?1 AND revoked_at IS NULL)
-  - (SELECT count(*) FROM questions WHERE install_id = ?1 AND source = 'pack' AND ${HOLDS}))`;
-/** Test packs the install (?1) took since `month`, the parameter holding the start of the UTC month. */
+const PACKS_LEFT = `((SELECT coalesce(sum(questions), 0) FROM packs WHERE account_id = ?1 AND revoked_at IS NULL)
+  - (SELECT count(*) FROM questions WHERE account_id = ?1 AND source = 'pack' AND ${HOLDS}))`;
+/** Test packs the account (?1) took since `month`, the parameter holding the start of the UTC month. */
 const testPacks = (month: string) =>
-  `(SELECT count(*) FROM packs WHERE install_id = ?1 AND environment = 'test' AND redeemed_at >= ${month})`;
+  `(SELECT count(*) FROM packs WHERE account_id = ?1 AND environment = 'test' AND redeemed_at >= ${month})`;
 const config = (key: keyof Config) => `(SELECT value FROM app_config WHERE key = '${key}')`;
-// The order of PROTOCOL.md: subscription allowance, lifetime grant, trial (free plan only), then packs.
+// The order of PROTOCOL.md: Pro allowance, the trial (free plan only), then packs.
 const PICK_SOURCE = `CASE
-  WHEN ?2 = 'subscription' AND ${ALLOWANCE_USED} < ${config("monthly_questions")} THEN 'allowance'
-  WHEN ?2 = 'lifetime' AND ${GRANT_USED} < ${config("lifetime_grant")} THEN 'grant'
+  WHEN ?2 <> 'free' AND ${ALLOWANCE_USED} < ${config("monthly_questions")} THEN 'allowance'
   WHEN ?2 = 'free' AND ${TRIAL_USED} < ${config("trial_questions")} THEN 'trial'
   WHEN ${PACKS_LEFT} > 0 THEN 'pack'
 END`;
-const UNDER_CEILING = `coalesce((SELECT cost_usd FROM daily_spend WHERE day = ?9), 0) < ${config("daily_usd_ceiling")}`;
-const CLAIMED = "RETURNING source, steps, web_searches, created_at";
+/** The spend of the day in parameter `day` is under the ceiling. */
+const underCeiling = (day: string) =>
+  `coalesce((SELECT cost_usd FROM daily_spend WHERE day = ${day}), 0) < ${config("daily_usd_ceiling")}`;
+const CLAIMED = "RETURNING source, calls";
 
 export class Store {
   constructor(private readonly db: D1Database) {}
 
   async config(): Promise<Config> {
-    const { results } = await this.db.prepare("SELECT key, value FROM app_config").all<{ key: string; value: number }>();
-    return Object.fromEntries(results.map((row) => [row.key, row.value])) as unknown as Config;
+    const [values, model] = await this.db.batch([
+      this.db.prepare("SELECT key, value FROM app_config"),
+      this.db.prepare(`SELECT * FROM models WHERE id = ${config("official_model")}`),
+    ]);
+    const settings = Object.fromEntries((values.results as { key: string; value: unknown }[]).map((row) => [row.key, row.value]));
+    return { ...settings, model: (model.results[0] as ModelRow | undefined) ?? null } as Config;
   }
 
   // ------------------------------------------------------------------------------------------------------------
@@ -118,201 +164,213 @@ export class Store {
   // ------------------------------------------------------------------------------------------------------------
   // Purchases and packs
 
-  /** Records a verified Pro purchase and links it to the presenting install, unless too many installs share it. */
-  async linkPurchase(transaction: SignedTransaction, installId: string): Promise<"ok" | "shared"> {
-    const id = transaction.originalTransactionId;
-    const [, , linked] = await this.db.batch([
-      this.db.prepare(
-        `INSERT INTO purchases (original_transaction_id, product_id, environment, purchase_date, expires_at, revoked_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT (original_transaction_id) DO UPDATE
-            SET product_id = excluded.product_id,
-                purchase_date = excluded.purchase_date,
-                expires_at = excluded.expires_at,
-                revoked_at = excluded.revoked_at,
-                last_verified_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-      ).bind(
-        id,
-        transaction.productId,
-        transaction.environment,
-        transaction.purchaseDate.toISOString(),
-        transaction.expiresDate?.toISOString() ?? null,
-        transaction.revocationDate?.toISOString() ?? null,
-      ),
-      this.db.prepare(
-        `INSERT INTO purchase_installs (original_transaction_id, install_id)
-         SELECT ?1, ?2
-          WHERE (SELECT count(*) FROM purchase_installs WHERE original_transaction_id = ?1)
-                < ${config("max_installs_per_purchase")}
-         ON CONFLICT DO NOTHING`,
-      ).bind(id, installId),
-      this.db.prepare("SELECT 1 AS linked FROM purchase_installs WHERE original_transaction_id = ?1 AND install_id = ?2")
-        .bind(id, installId),
-    ]);
-    return linked.results.length > 0 ? "ok" : "shared";
+  /** Records a verified Pro purchase for the admin's view, with the account that presented it last. */
+  async savePurchase(transaction: SignedTransaction, accountId: string): Promise<void> {
+    await this.db.prepare(
+      `INSERT INTO purchases (original_transaction_id, product_id, environment, purchase_date, expires_at, revoked_at,
+                              account_id)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+       ON CONFLICT (original_transaction_id) DO UPDATE
+          SET product_id = excluded.product_id, purchase_date = excluded.purchase_date,
+              expires_at = excluded.expires_at, revoked_at = excluded.revoked_at, account_id = excluded.account_id,
+              last_verified_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    ).bind(
+      transaction.originalTransactionId,
+      transaction.productId,
+      transaction.environment,
+      transaction.purchaseDate.toISOString(),
+      transaction.expiresDate?.toISOString() ?? null,
+      transaction.revocationDate?.toISOString() ?? null,
+      accountId,
+    ).run();
   }
 
   /**
-   * Credits pack transactions once each, to the install that sends them first; a refunded one stops counting.
+   * Credits pack transactions once each, to the account that sends them first; a refunded one stops counting.
    * Returns the transaction ids now on record, so the app can finish them.
    */
-  async redeemPacks(installId: string, packs: SignedTransaction[], now: Date): Promise<string[]> {
+  async redeemPacks(accountId: string, packs: SignedTransaction[], now: Date): Promise<string[]> {
     if (packs.length === 0) return [];
     await this.db.batch(packs.map((pack) =>
       this.db.prepare(
-        `INSERT INTO packs (transaction_id, install_id, environment, questions, revoked_at, redeemed_at)
+        `INSERT INTO packs (transaction_id, account_id, environment, questions, revoked_at, redeemed_at)
          VALUES (?1, ?2, ?3, ${config("pack_questions")}, ?4, ?5)
          ON CONFLICT (transaction_id) DO UPDATE SET revoked_at = coalesce(packs.revoked_at, excluded.revoked_at)`,
-      ).bind(pack.transactionId, installId, pack.environment, pack.revocationDate?.toISOString() ?? null, now.toISOString())
+      ).bind(pack.transactionId, accountId, pack.environment, pack.revocationDate?.toISOString() ?? null, now.toISOString())
     ));
     return [...new Set(packs.map((pack) => pack.transactionId))];
   }
 
-  /**
-   * Credits a free test pack, unless the install already took this month's (or test packs are off: a missing or
-   * zero limit grants nothing). Returns whether it did.
-   */
-  async grantTestPack(installId: string, now: Date): Promise<boolean> {
+  /** Credits a free test pack unless the account took this month's (or they are off). Returns whether it did. */
+  async grantTestPack(accountId: string, now: Date): Promise<boolean> {
     const row = await this.db.prepare(
-      `INSERT INTO packs (transaction_id, install_id, environment, questions, redeemed_at)
+      `INSERT INTO packs (transaction_id, account_id, environment, questions, redeemed_at)
        SELECT ?2, ?1, 'test', ${config("pack_questions")}, ?3
         WHERE ${testPacks("?4")} < ${config("test_packs_per_month")}
        RETURNING transaction_id`,
-    ).bind(installId, `test-${crypto.randomUUID()}`, now.toISOString(), utcMonth(now)).first();
+    ).bind(accountId, `test-${crypto.randomUUID()}`, now.toISOString(), utcMonth(now)).first();
     return row !== null;
   }
 
   // ------------------------------------------------------------------------------------------------------------
   // Questions
 
-  async usage(installId: string, plan: Plan, now: Date): Promise<Usage> {
+  async usage(accountId: string, plan: Plan, now: Date): Promise<Usage> {
     const row = await this.db.prepare(
-      `SELECT ${TRIAL_USED} AS trial_used, ${ALLOWANCE_USED} AS allowance_used, ${GRANT_USED} AS grant_used,
-              ${PACKS_LEFT} AS packs_left, ${testPacks("?7")} AS test_packs`,
-    ).bind(...planParams(installId, plan, now), utcMonth(now)).first<Record<string, number>>();
+      `SELECT ${TRIAL_USED} AS trial_used, ${ALLOWANCE_USED} AS allowance_used, ${PACKS_LEFT} AS packs_left,
+              ${testPacks("?7")} AS test_packs`,
+    ).bind(...planParams(accountId, plan, now), utcMonth(now)).first<Record<string, number>>();
     return {
       trialUsed: row?.trial_used ?? 0,
       allowanceUsed: row?.allowance_used ?? 0,
-      grantUsed: row?.grant_used ?? 0,
       packsLeft: row?.packs_left ?? 0,
       testPacks: row?.test_packs ?? 0,
     };
   }
 
   /**
-   * Admits a new question (or a retry of one that failed or stopped) and claims its first model call, choosing
-   * where its unit comes from; or says why not. Idempotent per question id.
+   * Claims a model call for a question, or says why not. The first call of a new question id takes a unit (Pro
+   * allowance, trial, then packs); a running question's next call takes nothing; a question that failed, stopped
+   * or idled out takes a unit again, as a new one would.
    */
-  async start(input: {
+  async claimCall(input: {
     questionId: string;
+    accountId: string;
     installId: string;
     plan: Plan;
     now: Date;
-    toolset: number;
-    locale: string | null;
+    build: number;
     model: string;
     effort: string;
-    maxSteps: number;
   }): Promise<Claim | ClaimRefusal> {
-    const { questionId, installId, plan, now, maxSteps } = input;
+    const { questionId, accountId, plan, now } = input;
     const day = utcDay(now);
-    const shared = [...planParams(installId, plan, now), questionId, now.toISOString(), day];
-    const [, inserted, resumed, why] = await this.db.batch([
+    // ?7 question id, ?8 now, ?9 day, ?10 calls per question
+    const shared = [...planParams(accountId, plan, now), questionId, now.toISOString(), day, MAX_CALLS];
+    // In this order at most one of the three writes matches: a running question goes on, a failed or stopped one
+    // resumes, a new one starts.
+    const [, running, resumed, inserted, why] = await this.db.batch([
       this.sweep(now),
       this.db.prepare(
-        `INSERT INTO questions (question_id, install_id, purchase_id, source, day, toolset, locale, model, effort,
-                                steps, created_at, active_at)
-         SELECT ?7, ?1, CASE WHEN pick_source IN ('allowance', 'grant') THEN ?3 END, pick_source, ?9, ?10, ?11, ?12,
-                ?13, 1, ?8, ?8
+        `UPDATE questions SET calls = calls + 1, active_at = ?8
+          WHERE question_id = ?7 AND account_id = ?1 AND status = 'running' AND active_at > ?6 AND calls < ?10
+            AND ${underCeiling("?9")}
+         ${CLAIMED}`,
+      ).bind(...shared),
+      this.db.prepare(
+        `UPDATE questions
+            SET source = pick_source, purchase_id = CASE WHEN pick_source = 'allowance' THEN ?3 END,
+                status = 'running', calls = calls + 1, active_at = ?8, error = NULL, finished_at = NULL
+           FROM (SELECT ${PICK_SOURCE} AS pick_source)
+          WHERE question_id = ?7 AND account_id = ?1 AND status IN ('failed', 'stopped') AND calls < ?10
+            AND pick_source IS NOT NULL AND ${underCeiling("?9")}
+         ${CLAIMED}`,
+      ).bind(...shared),
+      this.db.prepare(
+        `INSERT INTO questions (question_id, account_id, install_id, purchase_id, source, day, build, model, effort,
+                                calls, created_at, active_at)
+         SELECT ?7, ?1, ?11, CASE WHEN pick_source = 'allowance' THEN ?3 END, pick_source, ?9, ?12, ?13, ?14, 1, ?8, ?8
            FROM (SELECT ${PICK_SOURCE} AS pick_source)
           WHERE pick_source IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM questions WHERE question_id = ?7)
-            AND (SELECT count(*) FROM questions WHERE install_id = ?1 AND day = ?9) < ${config("install_daily_questions")}
-            AND ${UNDER_CEILING}
+            AND (SELECT count(*) FROM questions WHERE account_id = ?1 AND day = ?9) < ${config("account_daily_questions")}
+            AND ${underCeiling("?9")}
          ${CLAIMED}`,
-      ).bind(...shared, input.toolset, input.locale, input.model, input.effort),
-      this.resume(shared, maxSteps),
-      this.explain(installId, questionId, day),
+      ).bind(...shared, input.installId, input.build, input.model, input.effort),
+      // Read in the same transaction as the refused writes, so a refusal is explained by the state that caused it.
+      this.db.prepare(
+        `SELECT q.account_id AS owner, q.status, q.calls,
+                (SELECT count(*) FROM questions WHERE account_id = ?1 AND day = ?3) AS today,
+                ${config("account_daily_questions")} AS daily_limit,
+                NOT (${underCeiling("?3")}) AS over_ceiling
+           FROM (SELECT 1) LEFT JOIN questions q ON q.question_id = ?2`,
+      ).bind(accountId, questionId, day),
     ]);
-    const claim = claimFrom(inserted) ?? claimFrom(resumed);
-    if (claim) return claim;
+    const row = (running.results[0] ?? resumed.results[0] ?? inserted.results[0]) as
+      | { source: Source; calls: number }
+      | undefined;
+    if (row) return { source: row.source, call: row.calls };
     const state = why.results[0] as Explanation;
     if (state.owner !== null) {
-      const retriable = state.owner === installId && (state.status === "failed" || state.status === "stopped")
-        && state.steps < maxSteps;
-      if (!retriable) return "duplicate";
+      if (state.owner !== accountId || state.status === "answered" || state.calls >= MAX_CALLS) return "state";
     } else if (state.today >= state.daily_limit) {
       return "busy";
     }
-    return state.spent >= state.ceiling ? "ceiling" : "out";
+    return state.over_ceiling ? "ceiling" : "out";
   }
 
   /**
-   * Claims the next model call of a question after its tools ran. A question that failed, stopped or idled out
-   * first takes a unit again, as a new one would.
+   * Books one model call: its row, and its tokens, tools and cost on the question (a trigger adds the cost to the
+   * day's spend). `finish` ends the question in the same transaction: answered keeps its unit (the charge), failed
+   * and stopped give it back.
    */
-  async continue(input: { questionId: string; installId: string; plan: Plan; now: Date; maxSteps: number }): Promise<
-    Claim | ClaimRefusal
-  > {
-    const { questionId, installId, plan, now, maxSteps } = input;
-    const day = utcDay(now);
-    const shared = [...planParams(installId, plan, now), questionId, now.toISOString(), day];
-    const [, running, resumed, why] = await this.db.batch([
-      this.sweep(now),
+  async recordCall(questionId: string, record: CallRecord, now: Date, finish?: { status: Finish; error?: string | null }) {
+    const { tokens } = record;
+    const tools = record.tools.length > 0 ? record.tools.join(",") : null;
+    const statements = [
       this.db.prepare(
-        `UPDATE questions SET steps = steps + 1, active_at = ?8
-          WHERE question_id = ?7 AND install_id = ?1 AND status = 'running' AND active_at > ?6 AND steps < ?10
-            AND ${UNDER_CEILING}
-         ${CLAIMED}`,
-      ).bind(...shared, maxSteps),
-      this.resume(shared, maxSteps),
-      this.explain(installId, questionId, day),
-    ]);
-    const claim = claimFrom(running) ?? claimFrom(resumed);
-    if (claim) return claim;
-    const state = why.results[0] as Explanation;
-    if (state.owner !== installId || state.status === "answered" || state.steps >= maxSteps) return "state";
-    return state.spent >= state.ceiling ? "ceiling" : "out";
+        `INSERT INTO model_calls (question_id, call, started_at, ms, first_byte_ms, outcome, tools, input_tokens,
+                                  cached_tokens, written_tokens, output_tokens, reasoning_tokens, estimated, cost_usd,
+                                  error)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+         ON CONFLICT DO NOTHING`,
+      ).bind(
+        questionId,
+        record.call,
+        record.startedAt.toISOString(),
+        record.ms,
+        record.firstByteMs,
+        record.outcome,
+        tools,
+        tokens.input,
+        tokens.cached,
+        tokens.written,
+        tokens.output,
+        tokens.reasoning,
+        record.estimated ? 1 : 0,
+        record.costUsd,
+        record.error,
+      ),
+      this.db.prepare(
+        `UPDATE questions
+            SET tool_calls = tool_calls + ?2,
+                tools = CASE WHEN ?3 IS NULL THEN tools WHEN tools IS NULL THEN ?3 ELSE tools || ',' || ?3 END,
+                input_tokens = input_tokens + ?4, cached_tokens = cached_tokens + ?5,
+                written_tokens = written_tokens + ?6, output_tokens = output_tokens + ?7,
+                reasoning_tokens = reasoning_tokens + ?8, cost_usd = cost_usd + ?9,
+                active_at = CASE WHEN status = 'running' THEN ?10 ELSE active_at END
+          WHERE question_id = ?1`,
+      ).bind(
+        questionId,
+        record.tools.length,
+        tools,
+        tokens.input,
+        tokens.cached,
+        tokens.written,
+        tokens.output,
+        tokens.reasoning,
+        record.costUsd,
+        now.toISOString(),
+      ),
+    ];
+    if (finish) {
+      statements.push(this.db.prepare(
+        `UPDATE questions
+            SET status = ?2, error = ?3, finished_at = ?4,
+                latency_ms = CASE WHEN ?2 = 'answered'
+                  THEN CAST(round((julianday(?4) - julianday(created_at)) * 86400000) AS INTEGER) END
+          WHERE question_id = ?1 AND status = 'running'`,
+      ).bind(questionId, finish.status, finish.error ?? null, now.toISOString()));
+    }
+    await this.db.batch(statements);
   }
 
-  /** Books one model call's usage and cost; the trigger adds the cost to the day's spend. */
-  async recordStep(questionId: string, step: StepRecord): Promise<void> {
+  /** This account stopped one of its questions: if still running, it gives its unit back now. */
+  async stop(questionId: string, accountId: string, now: Date): Promise<void> {
     await this.db.prepare(
-      `UPDATE questions
-          SET input_tokens = input_tokens + ?2, cached_tokens = cached_tokens + ?3, output_tokens = output_tokens + ?4,
-              reasoning_tokens = reasoning_tokens + ?5, web_searches = web_searches + ?6, tool_calls = tool_calls + ?7,
-              cost_usd = cost_usd + ?8
-        WHERE question_id = ?1`,
-    ).bind(
-      questionId,
-      step.inputTokens,
-      step.cachedTokens,
-      step.outputTokens,
-      step.reasoningTokens,
-      step.webSearches,
-      step.toolCalls,
-      step.costUsd,
-    ).run();
-  }
-
-  /** Ends a running question: answered keeps its unit (the charge), failed and stopped give it back. */
-  async finish(questionId: string, status: Finish, now: Date, details: { error?: string; latencyMs?: number } = {}) {
-    const row = await this.db.prepare(
-      `UPDATE questions SET status = ?2, error = ?3, latency_ms = ?4, finished_at = ?5
-        WHERE question_id = ?1 AND status = 'running'
-       RETURNING status`,
-    ).bind(questionId, status, details.error ?? null, details.latencyMs ?? null, now.toISOString()).first();
-    return row !== null;
-  }
-
-  /** The app stopped one of this install's questions: if still running, it gives its unit back now. */
-  async stop(questionId: string, installId: string, now: Date): Promise<boolean> {
-    const row = await this.db.prepare(
       `UPDATE questions SET status = 'stopped', error = 'stopped', finished_at = ?3
-        WHERE question_id = ?1 AND install_id = ?2 AND status = 'running'
-       RETURNING status`,
-    ).bind(questionId, installId, now.toISOString()).first();
-    return row !== null;
+        WHERE question_id = ?1 AND account_id = ?2 AND status = 'running'`,
+    ).bind(questionId, accountId, now.toISOString()).run();
   }
 
   private sweep(now: Date) {
@@ -323,55 +381,106 @@ export class Store {
     ).bind(new Date(now.getTime() - IDLE_MS).toISOString(), now.toISOString());
   }
 
-  private resume(shared: unknown[], maxSteps: number) {
-    return this.db.prepare(
-      `UPDATE questions
-          SET source = pick_source, purchase_id = CASE WHEN pick_source IN ('allowance', 'grant') THEN ?3 END,
-              status = 'running', steps = steps + 1, active_at = ?8, error = NULL, finished_at = NULL
-         FROM (SELECT ${PICK_SOURCE} AS pick_source)
-        WHERE question_id = ?7 AND install_id = ?1 AND status IN ('failed', 'stopped') AND steps < ?10
-          AND pick_source IS NOT NULL
-          AND ${UNDER_CEILING}
-       ${CLAIMED}`,
-    ).bind(...shared, maxSteps);
+  // ------------------------------------------------------------------------------------------------------------
+  // Web search
+
+  /**
+   * Claims an official search for a running question of this account, within its searches and the day's ceiling;
+   * returns the search's id or why not.
+   */
+  async claimSearch(questionId: string, accountId: string, now: Date): Promise<number | "state" | "busy" | "ceiling"> {
+    const params = [questionId, accountId, now.toISOString(), utcDay(now), new Date(now.getTime() - IDLE_MS).toISOString()];
+    const running = `EXISTS (SELECT 1 FROM questions WHERE question_id = ?1 AND account_id = ?2 AND status = 'running'
+      AND active_at > ?5)`;
+    const usedUp = `((SELECT count(*) FROM searches WHERE question_id = ?1 AND outcome <> 'failed')
+      >= ${config("question_searches")})`;
+    const [inserted, why] = await this.db.batch([
+      this.db.prepare(
+        `INSERT INTO searches (day, account_id, question_id, byok, created_at)
+         SELECT ?4, ?2, ?1, 0, ?3 WHERE ${running} AND NOT ${usedUp} AND ${underCeiling("?4")}
+         RETURNING id`,
+      ).bind(...params),
+      this.db.prepare(`SELECT ${running} AS running, ${usedUp} AS used_up`).bind(...params),
+    ]);
+    const id = (inserted.results[0] as { id: number } | undefined)?.id;
+    if (id !== undefined) return id;
+    const state = why.results[0] as { running: number; used_up: number };
+    return !state.running ? "state" : state.used_up ? "busy" : "ceiling";
   }
 
-  private explain(installId: string, questionId: string, day: string) {
-    // Read in the same transaction as the refused write, so a refusal is explained by the state that caused it.
-    return this.db.prepare(
-      `SELECT (SELECT install_id FROM questions WHERE question_id = ?2) AS owner,
-              (SELECT status FROM questions WHERE question_id = ?2) AS status,
-              (SELECT steps FROM questions WHERE question_id = ?2) AS steps,
-              (SELECT count(*) FROM questions WHERE install_id = ?1 AND day = ?3) AS today,
-              ${config("install_daily_questions")} AS daily_limit,
-              coalesce((SELECT cost_usd FROM daily_spend WHERE day = ?3), 0) AS spent,
-              ${config("daily_usd_ceiling")} AS ceiling`,
-    ).bind(installId, questionId, day);
+  /** Claims an own-key search within the account's daily searches and the day's ceiling. */
+  async claimByokSearch(accountId: string, now: Date): Promise<number | "busy" | "ceiling"> {
+    const params = [accountId, now.toISOString(), utcDay(now)];
+    const usedUp = `((SELECT count(*) FROM searches WHERE account_id = ?1 AND day = ?3 AND byok = 1)
+      >= ${config("byok_daily_searches")})`;
+    const [inserted, why] = await this.db.batch([
+      this.db.prepare(
+        `INSERT INTO searches (day, account_id, byok, created_at)
+         SELECT ?3, ?1, 1, ?2 WHERE NOT ${usedUp} AND ${underCeiling("?3")}
+         RETURNING id`,
+      ).bind(...params),
+      this.db.prepare(`SELECT ${usedUp} AS used_up`).bind(...params),
+    ]);
+    const id = (inserted.results[0] as { id: number } | undefined)?.id;
+    if (id !== undefined) return id;
+    return (why.results[0] as { used_up: number }).used_up ? "busy" : "ceiling";
+  }
+
+  /** Books a search's outcome and cost: an official one on its question, an own-key one on the day (triggers). */
+  async finishSearch(id: number, questionId: string | null, record: SearchRecord): Promise<void> {
+    const statements = [
+      this.db.prepare(
+        `UPDATE searches SET provider = ?2, fallback = ?3, outcome = ?4, results = ?5, ms = ?6, cost_usd = ?7
+          WHERE id = ?1`,
+      ).bind(id, record.provider, record.fallback ? 1 : 0, record.outcome, record.results, record.ms, record.costUsd),
+    ];
+    if (questionId && record.outcome !== "failed") {
+      statements.push(
+        this.db.prepare("UPDATE questions SET web_searches = web_searches + 1, cost_usd = cost_usd + ?2 WHERE question_id = ?1")
+          .bind(questionId, record.costUsd),
+      );
+    }
+    await this.db.batch(statements);
+  }
+
+  // ------------------------------------------------------------------------------------------------------------
+  // Feedback
+
+  /** Keeps a transcript the person chose to send, within the account's daily limit. Returns whether it did. */
+  async addFeedback(input: { accountId: string; questionId: string; note: string | null; transcript: string; now: Date }) {
+    const row = await this.db.prepare(
+      `INSERT INTO feedback (account_id, question_id, note, transcript, created_at)
+       SELECT ?1, ?2, ?3, ?4, ?5
+        WHERE (SELECT count(*) FROM feedback WHERE account_id = ?1 AND created_at >= ?6) < ${config("feedback_daily")}
+       RETURNING id`,
+    ).bind(
+      input.accountId,
+      input.questionId,
+      input.note,
+      input.transcript,
+      input.now.toISOString(),
+      `${utcDay(input.now)}T00:00:00.000Z`,
+    ).first();
+    return row !== null;
   }
 }
 
 interface Explanation {
   owner: string | null;
   status: string | null;
-  steps: number;
+  calls: number;
   today: number;
   daily_limit: number;
-  spent: number;
-  ceiling: number;
+  over_ceiling: number;
 }
 
-function claimFrom(result: D1Result): Claim | null {
-  const row = result.results[0] as { source: Source; steps: number; web_searches: number; created_at: string } | undefined;
-  return row ? { source: row.source, steps: row.steps, webSearches: row.web_searches, createdAt: row.created_at } : null;
-}
-
-function planParams(installId: string, plan: Plan, now: Date): unknown[] {
+function planParams(accountId: string, plan: Plan, now: Date): unknown[] {
   return [
-    installId,
+    accountId,
     plan.kind,
     plan.kind === "free" ? null : plan.purchaseId,
-    plan.kind === "subscription" ? plan.windowStart.toISOString() : null,
-    plan.kind === "subscription" ? plan.windowEnd.toISOString() : null,
+    plan.kind === "free" ? null : plan.windowStart.toISOString(),
+    plan.kind === "free" ? null : plan.windowEnd.toISOString(),
     new Date(now.getTime() - IDLE_MS).toISOString(),
   ];
 }

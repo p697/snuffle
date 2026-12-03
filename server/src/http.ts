@@ -4,25 +4,29 @@ export type ErrorCode =
   | "invalid"
   | "trial_over"
   | "quota"
+  | "pro"
   | "attest"
-  | "duplicate"
+  | "account"
+  | "not_found"
+  | "method"
   | "state"
+  | "model_changed"
   | "upgrade"
   | "busy"
-  | "unavailable"
   | "model"
-  | "not_found"
-  | "method";
+  | "unavailable";
 
 const STATUS: Record<ErrorCode, number> = {
   invalid: 400,
   trial_over: 402,
   quota: 402,
+  pro: 402,
   attest: 403,
+  account: 403,
   not_found: 404,
   method: 405,
-  duplicate: 409,
   state: 409,
+  model_changed: 409,
   upgrade: 426,
   busy: 429,
   model: 502,

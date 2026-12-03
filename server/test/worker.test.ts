@@ -23,7 +23,7 @@ describe("API", () => {
     const unknown = await SELF.fetch("https://snuffle.ai/api/v2/anything");
     expect(unknown.status).toBe(404);
     expect(await unknown.json()).toMatchObject({ code: "not_found" });
-    const get = await SELF.fetch("https://snuffle.ai/api/v1/ask");
+    const get = await SELF.fetch("https://snuffle.ai/api/v1/ask/model");
     expect(get.status).toBe(405);
   });
 
@@ -33,12 +33,13 @@ describe("API", () => {
     expect((await response.json<{ challenge: string }>()).challenge).toMatch(/^[\w-]{54}$/);
   });
 
-  it("is unavailable for questions until the OpenAI key is set", async () => {
-    const response = await SELF.fetch("https://snuffle.ai/api/v1/ask", {
+  it("is unavailable for questions until the model's key is set", async () => {
+    const response = await SELF.fetch("https://snuffle.ai/api/v1/ask/model", {
       method: "POST",
       headers,
       body: JSON.stringify({
-        questionId: "6b2b6e8a-0b4e-4f7a-9c1d-5e0b6b5d1a09", entitlement: null, toolset: 1, question: "hi", context: "{}",
+        questionId: "6b2b6e8a-0b4e-4f7a-9c1d-5e0b6b5d1a09", appTransaction: null, entitlement: null, protocol: "responses",
+        request: { input: [] },
       }),
     });
     expect(response.status).toBe(503);

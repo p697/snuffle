@@ -1,6 +1,6 @@
 import * as x509 from "@peculiar/x509";
 import { expect, it } from "vitest";
-import { grantsPro, verifySignedTransaction } from "../src/storekit.ts";
+import { grantsPro, verifyAppTransaction, verifySignedTransaction } from "../src/storekit.ts";
 import { APPLE_ROOT_CA_G3 } from "../src/apple-roots.ts";
 import { b64url, makeChain, now, sign, yearly } from "./fixtures.ts";
 
@@ -62,4 +62,15 @@ it("revoked or unknown products never grant Pro", () => {
   expect(grantsPro({ ...base, productId: "ai.snuffle.pro.lifetime", revocationDate: now }, now)).toBe(false);
   expect(grantsPro({ ...base, productId: "ai.snuffle.coins" }, now)).toBe(false);
   expect(grantsPro({ ...base, productId: "ai.snuffle.pro.monthly" }, now)).toBe(false);
+});
+
+it("the AppTransaction names the account; a transaction cannot stand in for it", async () => {
+  const chain = await makeChain();
+  const options = { bundleId: "ai.snuffle.app", now, allowXcode: false, root: chain.root };
+  const app = await sign({ bundleId: "ai.snuffle.app", appTransactionId: "705000000000001", receiptType: "Production" }, chain);
+  expect(await verifyAppTransaction(app, options)).toEqual({ appTransactionId: "705000000000001", environment: "Production" });
+  const transaction = await sign({ ...yearly, appTransactionId: "705000000000001" }, chain);
+  await expect(verifyAppTransaction(transaction, options)).rejects.toThrow(/not an app transaction/);
+  const xcode = await sign({ bundleId: "ai.snuffle.app", appTransactionId: "1", receiptType: "Xcode" }, await makeChain(false));
+  await expect(verifyAppTransaction(xcode, options)).rejects.toThrow(/Xcode/);
 });

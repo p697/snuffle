@@ -1,40 +1,28 @@
-// One secret, ASK_STATE_KEY (base64 of 32 random bytes), keys both the encrypted question state and the App Attest
-// challenges, through HKDF with a different label each. Rotating it invalidates states and challenges in flight.
+// ASK_CHALLENGE_KEY (base64 of 32 random bytes) keys the App Attest challenges through HKDF. Rotating it only
+// invalidates challenges in flight.
 import { fromBase64, utf8 } from "./bytes.ts";
 
-export interface Keys {
-  state: CryptoKey;
-  challenge: CryptoKey;
-}
+const derived = new Map<string, Promise<CryptoKey>>();
 
-const derived = new Map<string, Promise<Keys>>();
-
-export function deriveKeys(secret: string): Promise<Keys> {
-  let keys = derived.get(secret);
-  if (!keys) {
-    keys = derive(secret);
-    derived.set(secret, keys);
-    keys.catch(() => derived.delete(secret));
+export function challengeKey(secret: string): Promise<CryptoKey> {
+  let key = derived.get(secret);
+  if (!key) {
+    key = derive(secret);
+    derived.set(secret, key);
+    key.catch(() => derived.delete(secret));
   }
-  return keys;
+  return key;
 }
 
-async function derive(secret: string): Promise<Keys> {
+async function derive(secret: string): Promise<CryptoKey> {
   const bytes = fromBase64(secret.trim());
-  if (bytes.length !== 32) throw new Error("ASK_STATE_KEY must be 32 bytes, base64");
+  if (bytes.length !== 32) throw new Error("ASK_CHALLENGE_KEY must be 32 bytes, base64");
   const master = await crypto.subtle.importKey("raw", bytes, "HKDF", false, ["deriveKey"]);
-  const label = (info: string) => ({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: utf8(info) });
-  return {
-    state: await crypto.subtle.deriveKey(label("snuffle ask state v1"), master, { name: "AES-GCM", length: 256 }, false, [
-      "encrypt",
-      "decrypt",
-    ]),
-    challenge: await crypto.subtle.deriveKey(
-      label("snuffle attest challenge v1"),
-      master,
-      { name: "HMAC", hash: "SHA-256", length: 256 },
-      false,
-      ["sign", "verify"],
-    ),
-  };
+  return crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: utf8("snuffle attest challenge v1") },
+    master,
+    { name: "HMAC", hash: "SHA-256", length: 256 },
+    false,
+    ["sign", "verify"],
+  );
 }

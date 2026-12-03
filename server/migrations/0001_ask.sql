@@ -1,22 +1,8 @@
--- Snuffle ask (问问) on D1: App Attest keys, Pro purchases and question packs, one metadata row per question and a
--- daily spend ledger. Question, answer, context and tool output text are never stored.
--- Only the Worker reaches this database; there is no client access to it.
-
--- Operator-tunable limits (wrangler d1 execute snuffle --remote --command "UPDATE app_config SET value = …").
-CREATE TABLE app_config (
-  key TEXT PRIMARY KEY,
-  value REAL NOT NULL,
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-);
-INSERT INTO app_config (key, value) VALUES
-  ('daily_usd_ceiling', 10),          -- model spend of all installs together per UTC day, checked before each model call
-  ('trial_questions', 5),             -- free plan: once per install
-  ('monthly_questions', 50),          -- monthly or yearly Pro: per purchase and subscription month
-  ('lifetime_grant', 100),            -- lifetime Pro: once per purchase
-  ('pack_questions', 100),            -- per ai.snuffle.ask.pack transaction, fixed when it is redeemed
-  ('max_installs_per_purchase', 3),   -- installs that may share one App Store purchase
-  ('install_daily_questions', 60),    -- questions started per install per UTC day, whatever became of them
-  ('min_build', 1);                   -- older app builds are told to update (426)
+-- Snuffle ask (问问) on D1 (PROTOCOL.md): the question runs on the phone, official model calls go through the relay,
+-- accounts follow the Apple Account (AppTransaction), and web search and feedback are endpoints. Only the Worker and
+-- the admin Worker reach this database.
+-- Question, context, tool output, search and answer text are never stored, except feedback transcripts the person
+-- chose to send (deleted after 30 days by the admin Worker's cron).
 
 -- The App Attest key of each install. Attesting again replaces it.
 CREATE TABLE installs (
@@ -29,129 +15,197 @@ CREATE TABLE installs (
   asserted_at TEXT
 );
 
--- Pro purchases seen by the server, keyed by the original transaction, and which installs presented them.
+-- Operator settings, changed in the admin Worker (each change is logged in config_changes). Values keep their type:
+-- numbers for limits, text for the official model, effort and search provider.
+CREATE TABLE app_config (
+  key TEXT PRIMARY KEY,
+  value NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+INSERT INTO app_config (key, value) VALUES
+  ('official_model', 'gpt-6.1-terra'), -- a row of `models`: its provider decides the protocol
+  ('official_effort', 'low'),          -- one of the model's `efforts`
+  ('search_provider', 'parallel'),     -- parallel (falls back to brave once) or brave
+  ('daily_usd_ceiling', 10),           -- model and search spend of everyone per UTC day, checked before each call
+  ('trial_questions', 5),              -- free plan: once per account
+  ('monthly_questions', 50),           -- Pro (subscription or lifetime): per purchase and month of the purchase
+  ('pack_questions', 20),              -- per ai.snuffle.ask.pack transaction, fixed when it is redeemed
+  ('test_packs_per_month', 3),         -- free test packs per account and UTC month; 0 before the App Store release
+  ('account_daily_questions', 60),     -- questions started per account and UTC day, whatever became of them
+  ('question_searches', 2),            -- official web searches per question
+  ('byok_daily_searches', 30),         -- own-key web searches per account and UTC day
+  ('feedback_daily', 20),              -- feedback transcripts per account and UTC day
+  ('search_usd_parallel', 0.001),      -- what one search costs, for the ledger
+  ('search_usd_brave', 0.005),
+  ('min_build', 1);                    -- older app builds are told to update (426)
+
+CREATE TABLE config_changes (
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL,
+  old_value,
+  new_value,
+  changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+-- The models official questions may use, with what they cost in USD per million tokens. A model missing here, or
+-- without a key for its provider, is refused (503) rather than run unmetered.
+CREATE TABLE models (
+  id TEXT PRIMARY KEY,                 -- the provider's model id
+  provider TEXT NOT NULL CHECK (provider IN ('openai', 'anthropic')),
+  input_usd REAL NOT NULL,             -- uncached input
+  cached_usd REAL NOT NULL,            -- cache reads
+  written_usd REAL NOT NULL,           -- cache writes (Anthropic)
+  output_usd REAL NOT NULL,            -- output, reasoning included
+  efforts TEXT NOT NULL                -- the efforts the admin may pick, comma-separated
+);
+INSERT INTO models (id, provider, input_usd, cached_usd, written_usd, output_usd, efforts) VALUES
+  ('gpt-6.1-terra', 'openai', 1, 0.05, 0, 5, 'low,medium,high'),
+  ('gpt-6-luna', 'openai', 0.1, 0.01, 0, 0.5, 'low,medium,high'),
+  ('claude-sonnet-5-5', 'anthropic', 2, 0.1, 2.5, 10, 'low,medium,high'),
+  ('claude-haiku-5-5', 'anthropic', 0.1, 0.01, 0.125, 0.5, 'low,medium,high');
+
+-- Pro purchases seen by the server, keyed by the original transaction. Their allowance is counted per purchase.
 CREATE TABLE purchases (
   original_transaction_id TEXT PRIMARY KEY,
   product_id TEXT NOT NULL,
   environment TEXT NOT NULL,
-  purchase_date TEXT NOT NULL,         -- of the newest transaction presented: subscription months count from it
+  purchase_date TEXT NOT NULL,         -- months of the allowance count from it
   expires_at TEXT,
   revoked_at TEXT,
+  account_id TEXT NOT NULL,            -- the account that presented it last
   first_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   last_verified_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
-CREATE TABLE purchase_installs (
-  original_transaction_id TEXT NOT NULL REFERENCES purchases ON DELETE CASCADE,
-  install_id TEXT NOT NULL,
-  linked_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  PRIMARY KEY (original_transaction_id, install_id)
-);
-
--- Question packs (consumable ai.snuffle.ask.pack), credited once per transaction to the install that sent it first.
+-- Question packs (consumable ai.snuffle.ask.pack, and test packs), credited once per transaction to the account that
+-- sent it first.
 CREATE TABLE packs (
   transaction_id TEXT PRIMARY KEY,
-  install_id TEXT NOT NULL,
-  environment TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  environment TEXT NOT NULL,           -- 'test' for a free test pack
   questions INTEGER NOT NULL CHECK (questions >= 0),
   revoked_at TEXT,                     -- refunded: its questions are no longer credited
   redeemed_at TEXT NOT NULL
 );
-CREATE INDEX packs_install ON packs (install_id);
+CREATE INDEX packs_account ON packs (account_id);
 
--- One row per question: the unit it took, its outcome and what it cost. Never its text.
--- A question holds its unit while it is running and active in the last 10 minutes, and keeps it once answered.
+-- One row per official question: the unit it took, its outcome and what it cost. A question holds its unit while it
+-- is running and had a model call in the last 10 minutes, and keeps it once answered.
 CREATE TABLE questions (
   question_id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,            -- AppTransaction id, or 'install:<id>' where installs are accounts
   install_id TEXT NOT NULL,
-  purchase_id TEXT,                    -- the purchase whose allowance or grant it used
-  source TEXT NOT NULL CHECK (source IN ('allowance', 'grant', 'trial', 'pack')),
+  purchase_id TEXT,                    -- the purchase whose allowance it used
+  source TEXT NOT NULL CHECK (source IN ('allowance', 'trial', 'pack')),
   status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'answered', 'failed', 'stopped')),
-  day TEXT NOT NULL,                   -- UTC day it started: daily limits and the spend ledger
-  toolset INTEGER NOT NULL,
-  locale TEXT,
+  day TEXT NOT NULL,                   -- UTC day it started
+  build INTEGER NOT NULL,
   model TEXT NOT NULL,
   effort TEXT NOT NULL,
-  steps INTEGER NOT NULL DEFAULT 0,          -- model calls started
-  tool_calls INTEGER NOT NULL DEFAULT 0,     -- function calls sent to the phone
+  calls INTEGER NOT NULL DEFAULT 0,          -- model calls started
+  tool_calls INTEGER NOT NULL DEFAULT 0,
+  tools TEXT,                                -- names of the tools the model called, in order, comma-separated
   web_searches INTEGER NOT NULL DEFAULT 0,
-  input_tokens INTEGER NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,   -- uncached
   cached_tokens INTEGER NOT NULL DEFAULT 0,
-  output_tokens INTEGER NOT NULL DEFAULT 0,  -- including reasoning
+  written_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,  -- reasoning included
   reasoning_tokens INTEGER NOT NULL DEFAULT 0,
-  cost_usd REAL NOT NULL DEFAULT 0,          -- booked after every model call, whatever the outcome
-  latency_ms INTEGER,                        -- first request to answer
+  cost_usd REAL NOT NULL DEFAULT 0,          -- model calls and web searches, booked as they finish
+  latency_ms INTEGER,                        -- first call started to answered
   error TEXT,                                -- an error code, never text from the model or the app
   created_at TEXT NOT NULL,
   active_at TEXT NOT NULL,                   -- last model call started
   finished_at TEXT
 );
-CREATE INDEX questions_install_day ON questions (install_id, day);
-CREATE INDEX questions_install_source ON questions (install_id, source);
-CREATE INDEX questions_purchase ON questions (purchase_id, source, created_at) WHERE purchase_id IS NOT NULL;
+CREATE INDEX questions_account_day ON questions (account_id, day);
+CREATE INDEX questions_account_source ON questions (account_id, source);
+CREATE INDEX questions_purchase ON questions (purchase_id, created_at) WHERE purchase_id IS NOT NULL;
 CREATE INDEX questions_running ON questions (active_at) WHERE status = 'running';
 CREATE INDEX questions_day ON questions (day);
+CREATE INDEX questions_created ON questions (created_at);
 
--- Model spend per UTC day, kept by the triggers below so no code path can spend without booking it.
+-- Every official model call, for the admin's question detail and latency.
+CREATE TABLE model_calls (
+  question_id TEXT NOT NULL,
+  call INTEGER NOT NULL,               -- 1 for the question's first call
+  started_at TEXT NOT NULL,
+  ms INTEGER NOT NULL,
+  first_byte_ms INTEGER,               -- until the provider's first byte
+  outcome TEXT NOT NULL CHECK (outcome IN ('tools', 'answered', 'failed', 'stopped')),
+  tools TEXT,
+  input_tokens INTEGER NOT NULL,
+  cached_tokens INTEGER NOT NULL,
+  written_tokens INTEGER NOT NULL,
+  output_tokens INTEGER NOT NULL,
+  reasoning_tokens INTEGER NOT NULL,
+  estimated INTEGER NOT NULL DEFAULT 0, -- 1 when the provider did not report usage and it was estimated
+  cost_usd REAL NOT NULL,
+  error TEXT,                          -- e.g. 'openai_429', 'stream', 'stopped'
+  PRIMARY KEY (question_id, call)
+);
+CREATE INDEX model_calls_started ON model_calls (started_at);
+
+-- Every web search, official or own-key. Never the query or results.
+CREATE TABLE searches (
+  id INTEGER PRIMARY KEY,
+  day TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  question_id TEXT,
+  byok INTEGER NOT NULL,
+  provider TEXT,                       -- the provider that answered, or the last one tried
+  fallback INTEGER NOT NULL DEFAULT 0, -- 1 when Parallel failed and Brave answered
+  outcome TEXT NOT NULL DEFAULT 'running' CHECK (outcome IN ('running', 'ok', 'empty', 'failed')),
+  results INTEGER NOT NULL DEFAULT 0,
+  ms INTEGER,
+  cost_usd REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX searches_account_day ON searches (account_id, day) WHERE byok = 1;
+CREATE INDEX searches_question ON searches (question_id) WHERE question_id IS NOT NULL;
+CREATE INDEX searches_created ON searches (created_at);
+
+-- Transcripts the person chose to send with feedback. Deleted after 30 days.
+CREATE TABLE feedback (
+  id INTEGER PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  note TEXT,
+  transcript TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX feedback_account ON feedback (account_id, created_at);
+CREATE INDEX feedback_created ON feedback (created_at);
+
+-- Spend per UTC day, kept by the triggers below so no code path can spend without booking it: question costs (model
+-- calls and official searches) and own-key searches.
 CREATE TABLE daily_spend (
   day TEXT PRIMARY KEY,
   cost_usd REAL NOT NULL DEFAULT 0
 );
 
-CREATE TRIGGER questions_open_day AFTER INSERT ON questions
-BEGIN
-  INSERT INTO daily_spend (day) VALUES (NEW.day) ON CONFLICT (day) DO NOTHING;
-END;
-
 CREATE TRIGGER questions_book_cost AFTER UPDATE OF cost_usd ON questions
 WHEN NEW.cost_usd <> OLD.cost_usd
 BEGIN
-  UPDATE daily_spend SET cost_usd = cost_usd + NEW.cost_usd - OLD.cost_usd WHERE day = NEW.day;
+  INSERT INTO daily_spend (day, cost_usd) VALUES (NEW.day, NEW.cost_usd - OLD.cost_usd)
+  ON CONFLICT (day) DO UPDATE SET cost_usd = cost_usd + excluded.cost_usd;
 END;
 
--- For operators (wrangler d1 execute snuffle --remote --command "SELECT * FROM usage_by_day LIMIT 7").
-CREATE VIEW usage_by_day AS
-SELECT q.day,
-       count(*) AS questions,
-       sum(q.status = 'answered') AS answered,
-       sum(q.status = 'failed') AS failed,
-       sum(q.status = 'stopped') AS stopped,
-       count(DISTINCT q.install_id) AS installs,
-       sum(q.steps) AS model_calls,
-       sum(q.tool_calls) AS tool_calls,
-       sum(q.web_searches) AS web_searches,
-       sum(q.input_tokens) AS input_tokens,
-       sum(q.cached_tokens) AS cached_tokens,
-       sum(q.output_tokens) AS output_tokens,
-       round(sum(q.cost_usd), 4) AS cost_usd,
-       round(sum(q.cost_usd) / max(1, sum(q.status = 'answered')), 5) AS usd_per_answer,
-       round(avg(CASE WHEN q.status = 'answered' THEN q.latency_ms END)) AS avg_latency_ms
-  FROM questions q
- GROUP BY q.day
- ORDER BY q.day DESC;
+CREATE TRIGGER searches_book_cost AFTER UPDATE OF cost_usd ON searches
+WHEN NEW.byok = 1 AND NEW.cost_usd <> OLD.cost_usd
+BEGIN
+  INSERT INTO daily_spend (day, cost_usd) VALUES (NEW.day, NEW.cost_usd - OLD.cost_usd)
+  ON CONFLICT (day) DO UPDATE SET cost_usd = cost_usd + excluded.cost_usd;
+END;
 
-CREATE VIEW usage_by_source AS
-SELECT day, source, count(*) AS questions, sum(status = 'answered') AS answered, round(sum(cost_usd), 4) AS cost_usd
-  FROM questions
- GROUP BY day, source
- ORDER BY day DESC, source;
+-- Admin Worker: single-use sign-in links and the alerts already sent (so each goes out once per period).
+CREATE TABLE admin_links (
+  id TEXT PRIMARY KEY,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
 
-CREATE VIEW usage_by_install_today AS
-SELECT install_id,
-       purchase_id,
-       count(*) AS questions,
-       sum(status = 'answered') AS answered,
-       sum(steps) AS model_calls,
-       round(sum(cost_usd), 4) AS cost_usd,
-       max(created_at) AS last_question
-  FROM questions
- WHERE day = strftime('%Y-%m-%d', 'now')
- GROUP BY install_id, purchase_id
- ORDER BY cost_usd DESC;
-
-CREATE VIEW errors_by_day AS
-SELECT day, error, count(*) AS questions
-  FROM questions
- WHERE error IS NOT NULL
- GROUP BY day, error
- ORDER BY day DESC, questions DESC;
+CREATE TABLE alerts (
+  key TEXT PRIMARY KEY,                -- e.g. 'ceiling_80:2026-12-03'
+  sent_at TEXT NOT NULL
+);
