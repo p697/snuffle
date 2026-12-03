@@ -29,8 +29,9 @@ Every `/api/v1/ask/*` body carries `appTransaction`: the JWS of StoreKit's `AppT
 `appTransactionId` is the **account**: one per Apple Account, the same on every device. Without one the server answers
 403 `account`, unless it runs with `ASK_INSTALL_ACCOUNTS=true` (local runs, tests), where the install is the account.
 
-Bodies that need the plan also carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the newest verified
-Pro transaction (`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`), or null. One the server cannot use (invalid or
+Bodies that need the plan also carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the verified Pro
+transaction in effect (`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`; lifetime when it was bought, even over a
+subscription that still renews), or null. One the server cannot use (invalid or
 expired) counts as the free plan, not an error.
 
 Errors are JSON `{ "code", "message" }` with an HTTP status:
