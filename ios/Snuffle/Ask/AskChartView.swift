@@ -129,8 +129,13 @@ struct AskChartView: View {
         return (point.value - previous) / previous
     }
 
-    /// A breakdown value as people read it.
+    /// A breakdown value as people read it: a part of revenue as the 收入 tab names it.
     private func name(_ label: String) -> String {
-        label == "$direct" ? String(localized: "直接访问") : PlatformStyle.name(label)
+        switch visual.split.flatMap(RevenueDetail.Split.init(rawValue:)) {
+        case .country?: [MoneyText.flag(label), MoneyText.part(label, of: .country)].compactMap { $0 }.joined(separator: " ")
+        case .kind?: MoneyText.kind(label)
+        case let split?: MoneyText.part(label, of: split)
+        case nil: label == "$direct" ? String(localized: "直接访问") : PlatformStyle.name(label)
+        }
     }
 }
