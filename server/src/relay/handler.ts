@@ -146,13 +146,29 @@ async function openUpstream(call: Call, disconnect: AbortSignal): Promise<Opened
   }
 }
 
+/** A short reason from a refusal body: the provider's error code and message, or an edge block page's title. */
+export function refusalReason(detail: string): string {
+  try {
+    const error = JSON.parse(detail)?.error;
+    if (error && typeof error === "object") {
+      return [error.code, error.type, error.message].filter((part) => typeof part === "string" && part).join(" · ").slice(0, 200);
+    }
+  } catch {
+    // not JSON: an HTML page from the provider's edge
+  }
+  const title = /<title>([^<]*)<\/title>/i.exec(detail)?.[1];
+  return (title ?? detail.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 200);
+}
+
 async function refusedBy(provider: string, response: Response): Promise<Refused> {
   const status = response.status;
   const error = `${provider}_${status}`;
   const detail = await response.text().catch(() => "");
   if (status === 429 || status >= 500) return { code: "model", message: "the model provider is busy; try again", error };
   if (status === 401 || status === 403) {
-    console.error(`relay: ${provider} refused the key (${status})`);
+    // The provider's own reason (a bad key, a region it does not serve, an edge block) decides the fix. It describes
+    // our request to the provider, never the question.
+    console.error(`relay: ${provider} refused the key (${status}): ${refusalReason(detail)}`);
     return { code: "unavailable", message: "questions are not available now", error };
   }
   // The request the app built (its conversation): the provider's reason helps fix it and holds nothing of ours.

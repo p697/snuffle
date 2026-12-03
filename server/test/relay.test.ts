@@ -1,6 +1,7 @@
 // POST /api/v1/ask/model end to end against scripted providers: what is relayed, what is charged and booked.
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { refusalReason } from "../src/relay/handler.ts";
 import { route } from "../src/routes.ts";
 import {
   answerEvents,
@@ -306,5 +307,14 @@ describe("the stream parser", () => {
     await (await ask(h, questionId, responsesRequest())).text();
     await h.settle();
     expect((await question(questionId)).status).toBe("answered");
+  });
+});
+
+describe("refusal reasons", () => {
+  it("names the provider's error code, or an edge page's title", () => {
+    const json = JSON.stringify({ error: { code: "unsupported_country_region_territory", type: "request_forbidden", message: "Country, region, or territory not supported" } });
+    expect(refusalReason(json)).toBe("unsupported_country_region_territory · request_forbidden · Country, region, or territory not supported");
+    expect(refusalReason("<html><head><title>Attention Required! | Cloudflare</title></head><body>blocked</body></html>")).toBe("Attention Required! | Cloudflare");
+    expect(refusalReason("")).toBe("");
   });
 });
