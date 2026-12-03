@@ -748,8 +748,9 @@ final class AppModel {
                 target = project
                 target.card = layout
             } else if everywhere {
-                // This project's own events keep their places where the shared layout leaves room.
-                var card = CardLayout(big: layout.big.filter(\.isShared), rows: layout.rows.map { $0.filter(\.isShared) }, trend: layout.trend, split: layout.split)
+                // This project's own events keep their places where the shared layout leaves room, and its numbers
+                // the names given them here.
+                var card = CardLayout(big: layout.big.filter(\.isShared), rows: layout.rows.map { $0.filter(\.isShared) }, trend: layout.trend, split: layout.split, perSurface: layout.perSurface, names: target.card.names)
                 for metric in target.card.metrics where !metric.isShared {
                     if let opening = card.openings.first { card = card.placing(metric, at: opening) }
                 }
@@ -994,38 +995,36 @@ final class AppModel {
         Analytics.dashboardStarred(on, count: refs.count)
     }
 
-    /// Counts a project's people another way and reads its numbers again under it.
-    func applyCounting(_ settings: MetricSettings, to project: Project, source: Analytics.CountingSource) {
-        guard var current = workspace.projects.first(where: { $0.id == project.id }), current.metrics != settings else { return }
-        current.metrics = settings
-        save(project: current)
-        boards[project.id] = nil
-        Analytics.countingChanged(source, settings: settings)
-        Task { await reread([current]) }
-    }
-
-    /// The surfaces page's 完成: keeps the surfaces and what each row shows, and reads the project again unless only
-    /// names and pictures changed.
-    func applySurfaces(_ surfaces: [ProjectSurface], perSurface: Metric, to project: Project) {
-        guard var current = workspace.projects.first(where: { $0.id == project.id }) else { return }
-        let before = current
-        current.metrics.surfaces = surfaces
-        current.metrics.excludedSurfaces = nil
-        current.card.perSurface = perSurface
-        guard current != before else { return }
-        // Counting other surfaces than a followed dashboard's is no longer counting by it.
-        let counting = current.metrics.inEffect != before.metrics.inEffect
-        if counting { current.metrics.dashboard = nil }
-        save(project: current)
-        Analytics.surfacesChanged(from: before.metrics.surfaces ?? [], to: surfaces, perSurface: perSurface)
-        // Rows only moved on the card keep their numbers; new rows, splits, charts or another number per row are read.
+    /// Keeps what the card editor, the counting page or project settings changed in a project: its card (on every
+    /// project when `everywhere`), its counting, its surfaces and the rest. The project is read again when its
+    /// counting, the surfaces its card reads one by one or its sources (`sourcesChanged`) changed; names, pictures and
+    /// rows only moved keep their numbers.
+    func saveEdits(_ edited: Project, from original: Project, source: Analytics.CountingSource, everywhere: Bool = false, dragged: Bool = false, measured: [Metric: Double] = [:], sourcesChanged: Bool = false) {
+        var project = edited
+        project.metrics.surfaces = project.metrics.surfaces?.map(\.tidied)
+        let counting = project.metrics.inEffect != original.metrics.inEffect
+        // New rows, splits, charts or another number per row are read; rows only moved keep their numbers.
         struct Row: Equatable { var split: Bool, chart: Int? }
         func rows(_ project: Project) -> [String: Row] {
             Dictionary(project.surfaceRows.map { ($0.id, Row(split: $0.splitBySystem, chart: $0.chart)) }, uniquingKeysWith: { first, _ in first })
         }
-        let reread = rows(current) != rows(before) || (!current.surfaceRows.isEmpty && perSurface != before.card.perSurface)
-        guard counting || reread else { return }
-        Task { await refreshRecounted(current) }
+        let rowsChanged = rows(project) != rows(original) || (!project.surfaceRows.isEmpty && project.card.perSurface != original.card.perSurface)
+        let rereads = counting || rowsChanged || sourcesChanged
+        var rest = project
+        rest.card = original.card
+        if rest != original { save(project: project) }
+        if counting {
+            boards[project.id] = nil
+            Analytics.countingChanged(source, settings: project.metrics)
+        }
+        if let surfaces = project.metrics.surfaces, surfaces != original.metrics.surfaces {
+            Analytics.surfacesChanged(from: original.metrics.surfaces ?? [], to: surfaces)
+        }
+        if project.card != original.card || everywhere {
+            saveCard(project.card, for: project, everywhere: everywhere, dragged: dragged, countingChanged: rereads, measured: measured)
+        } else if rereads {
+            Task { await reread([project]) }
+        }
     }
 
     func delete(project: Project) {

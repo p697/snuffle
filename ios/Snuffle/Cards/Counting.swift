@@ -6,7 +6,7 @@ enum CountingKind: Hashable {
     case newUsers, revenue
 }
 
-/// "新增用户怎么算" or "收入怎么算", pushed from the metric library.
+/// "新增用户怎么算" or "收入怎么算", pushed from the counting page (口径).
 struct CountingPage: View {
     var kind: CountingKind
     @Binding var project: Project

@@ -102,10 +102,11 @@ public struct LiveProvider: DataProvider {
         }
     }
 
-    public func measure(_ project: Project, metrics: Set<Metric>) async throws -> [Metric: Double] {
+    public func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double] {
         let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
         let wanted = metrics.filter { $0.isAvailable(in: project) }
-        let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: true, readMonth: true, reviews: wanted.contains(.reviewsToAnswer), publicReviews: true, lookUp: [], tally: nil)
+        let tally = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0.userTally : nil }
+        let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: true, readMonth: true, reviews: wanted.contains(.reviewsToAnswer), publicReviews: true, lookUp: [], tally: tally)
         let result = Self.assemble(parts, project: counted, wanted: wanted, clock: clock, readHourly: true)
         let values = result.snapshot.values.filter { wanted.contains($0.key) }
         if values.isEmpty, let failure = result.snapshot.failures.first { throw failure }
@@ -121,8 +122,7 @@ public struct LiveProvider: DataProvider {
         let rows = try await withPostHog(link.accountId) {
             try await $0.query(projectId: link.projectId, PostHogQueries.surfaceToday(project.metrics, surfaces: surfaces, clock: clock), name: "snuffle_surface_today")
         }
-        let today = PostHogParsing.surfaceToday(rows)
-        return SurfaceReading(surfaces: surfaces, today: today.bySurface, countedToday: today.counted)
+        return SurfaceReading(surfaces: surfaces, today: PostHogParsing.surfaceToday(rows))
     }
 
     /// The project's surfaces as its last 30 days of events show them (`SurfaceDetection.detect`), keeping what was

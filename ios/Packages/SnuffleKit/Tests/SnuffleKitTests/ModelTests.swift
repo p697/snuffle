@@ -124,6 +124,9 @@ struct ModelTests {
         // Visitors counted beside an app are watched alone; what was left out is hidden.
         let app = try saved([("android", android, true), ("visitors", visitors, true), ("other", .other, false)])
         #expect(app.metrics.surfaces?.map(\.role) == [.user, .alone, .hidden])
+        // Where people sign in on the website visitors started left out: counted ones were chosen and stay users.
+        let signedIn = SurfaceRule.web(hosts: [], visitors: false)
+        #expect(try saved([("web", signedIn, true), ("android", android, true), ("visitors", visitors, true)]).metrics.surfaces?.map(\.role) == [.user, .user, .user])
         // A website alone keeps its readers as users; visitors left out are watched alone.
         #expect(try saved([("visitors", visitors, true)]).metrics.surfaces?.map(\.role) == [.user])
         #expect(try saved([("android", android, true), ("visitors", visitors, false)]).metrics.surfaces?.map(\.role) == [.user, .alone])
@@ -132,6 +135,20 @@ struct ModelTests {
         counting.metrics.surfaces?[1].role = .user
         let again = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(counting))
         #expect(again.metrics.surfaces?.map(\.role) == [.user, .user])
+    }
+
+    @Test func onlyAChangeToTheNumbersStopsFollowingADashboard() {
+        var settings = MetricSettings.standard
+        settings.surfaces = [ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"])), ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), role: .alone)]
+        settings.dashboard = DashboardRef(id: 7, name: "Launch")
+        let moved = settings.edited { $0.surfaces?.reverse() }
+        #expect(moved.dashboard != nil, "the order of surfaces that never share events counts for nothing")
+        let named = settings.edited { $0.surfaces?[0].name = "App" }
+        #expect(named.dashboard != nil)
+        let counted = settings.edited { $0.surfaces?[1].role = .user }
+        #expect(counted.dashboard == nil)
+        let hidden = settings.edited { $0.surfaces?[1].role = .hidden }
+        #expect(hidden.dashboard != nil, "watched alone or hidden, the visitors are not counted either way")
     }
 
     @Test func aSurfacesNumberKeepsItsSurfaceInItsId() {
@@ -154,10 +171,6 @@ struct ModelTests {
         card = card.removing(.small(row: 0, index: 0)).naming(.activeToday, "今天", standard: Metric.activeToday.title)
         let decoded = try JSONDecoder().decode(CardLayout.self, from: JSONEncoder().encode(card))
         #expect(decoded.names == ["total_users": "累计玩家"], "a number taken off the card leaves its name behind")
-        var project = Project(name: "Codex", tint: .ink, card: decoded)
-        #expect(project.title(of: .totalUsers) == "累计玩家" && project.title(of: .activeWeek) == Metric.activeWeek.title)
-        project.metrics.surfaces = [ProjectSurface(id: "visitors", rule: .web(hosts: [], visitors: true), name: "访客", role: .alone)]
-        #expect(project.title(of: .surface("visitors", .week)).hasPrefix("访客"))
     }
 
     @Test func onlySurfacesSomebodyUsedGetARow() {

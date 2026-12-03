@@ -303,17 +303,15 @@ extension Array where Element == ProjectSurface {
     }
 }
 
-/// What the surfaces page shows: the project's surfaces with any newly seen ones added (`SurfaceDetection.updating`),
-/// each one's people today, and today's people of the counted ones, each counted once.
+/// What the counting page shows: the project's surfaces with any newly seen ones added (`SurfaceDetection.updating`),
+/// and each one's people today.
 public struct SurfaceReading: Hashable, Sendable {
     public var surfaces: [ProjectSurface]
     public var today: [String: Int]
-    public var countedToday: Int?
 
-    public init(surfaces: [ProjectSurface], today: [String: Int] = [:], countedToday: Int? = nil) {
+    public init(surfaces: [ProjectSurface], today: [String: Int] = [:]) {
         self.surfaces = surfaces
         self.today = today
-        self.countedToday = countedToday
     }
 }
 
@@ -553,18 +551,6 @@ extension Project {
         if metric == .totalUsers { return metrics.platformProperty == nil ? surfaces.counted : [] }
         return surfaces.shown
     }
-
-    /// What `metric` is called on this project's card: the person's name for it, else `standardTitle(of:)`.
-    public func title(of metric: Metric) -> String {
-        card.names[metric.id] ?? standardTitle(of: metric)
-    }
-
-    /// A number's own name: a surface's by that surface ("网站访客 7 日活跃"), the rest by `Metric.title`.
-    public func standardTitle(of metric: Metric) -> String {
-        guard case .surface(let id, let number) = metric else { return metric.title }
-        let surface = metrics.surfaces?[id: id]?.title ?? id
-        return String(localized: "\(surface) \(number.metric.title)", bundle: .module)
-    }
 }
 
 /// The fixed sources of earlier builds, kept only to carry a person's choices (`MetricSettings.excludedSurfaces`)
@@ -573,10 +559,13 @@ public enum Surface: String, Codable, CaseIterable, Sendable {
     case ios, android, web, visitors, other
 
     /// Earlier builds' sources as surfaces, users' unless `leftOut`: how a project counts until its own surfaces are
-    /// found (a first read that could not look at its events).
+    /// found (a first read that could not look at its events). Visitors left out are watched alone, as when surfaces
+    /// saved before roles are read.
     static func surfaces(leavingOut leftOut: Set<Surface>) -> [ProjectSurface] {
         [(Surface.web, "web", SurfaceRule.web(hosts: [], visitors: false)), (.visitors, "visitors", .web(hosts: [], visitors: true)),
          (.ios, "ios", .app(library: nil, systems: ["iOS", "iPadOS"])), (.android, "android", .app(library: nil, systems: ["Android"])), (.other, "other", .other)]
-            .map { ProjectSurface(id: $1, rule: $2, role: leftOut.contains($0) ? .hidden : .user) }
+            .map { source, id, rule in
+                ProjectSurface(id: id, rule: rule, role: !leftOut.contains(source) ? .user : source == .visitors ? .alone : .hidden)
+            }
     }
 }

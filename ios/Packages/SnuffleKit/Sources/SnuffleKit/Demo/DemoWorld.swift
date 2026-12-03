@@ -406,7 +406,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         let today = Dictionary(surfaces.map { surface -> (String, Int) in
             (surface.id, Int((counted * DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)).rounded()))
         }, uniquingKeysWith: +)
-        return SurfaceReading(surfaces: surfaces, today: today, countedToday: Int(counted))
+        return SurfaceReading(surfaces: surfaces, today: today)
     }
 
     /// The demo project's events, as the event picker lists them.

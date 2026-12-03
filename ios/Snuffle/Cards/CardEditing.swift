@@ -2,14 +2,22 @@ import SnuffleKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The card being edited: its layout, the number being changed and the number being dragged. While a dragged number
+/// The card being edited: its layout, the sheet open over it and the number being dragged. While a dragged number
 /// is held over another, the card shows the two already traded; letting go there keeps it, anywhere else puts
 /// everything back.
 @MainActor @Observable
 final class CardEditing {
     var layout: CardLayout
-    /// The slot whose library is open.
+    /// The slot whose library is open: an empty place, or a number being swapped for another.
     var picking: CardSlot?
+    /// The number whose sheet is open (`NumberSheet`).
+    var number: CardSlot?
+    /// The surface whose sheet is open (`SurfaceSheet`), by id.
+    var surface: String?
+    /// The counting page is open.
+    var counting = false
+    /// Surfaces whose role changed here: their rows show before their numbers are read.
+    var touched: Set<String> = []
     private(set) var drag: Drag?
     /// Numbers moved by dragging, for the drop's haptic and the saved event.
     private(set) var drops = 0
@@ -48,7 +56,7 @@ final class CardEditing {
     }
 
     func look(_ slot: CardSlot) -> Look {
-        if picking == slot { return .selected }
+        if picking == slot || number == slot { return .selected }
         guard let drag, drag.onCard else { return .plain }
         if slot == drag.from {
             guard let over = drag.over, over != slot else { return .lifted }
@@ -59,6 +67,12 @@ final class CardEditing {
 
     // MARK: Tapping
 
+    /// A number opens its sheet; an empty place, the library.
+    func open(_ slot: CardSlot) {
+        drag = nil
+        if layout[slot] == nil { picking = slot } else { number = slot }
+    }
+
     func pick(_ slot: CardSlot) {
         drag = nil
         picking = slot
@@ -66,6 +80,19 @@ final class CardEditing {
 
     func place(_ metric: Metric, at slot: CardSlot) {
         withAnimation(.snappy) { layout = layout.placing(metric, at: slot) }
+    }
+
+    /// A number from the library in `slot`, with the name given there and the dashboard chart it comes from kept in
+    /// `project`.
+    func place(_ pick: LibraryPick, at slot: CardSlot, in project: inout Project) {
+        if let tile = pick.chart, !project.cardCharts.contains(where: { $0.id == tile.id }) { project.cardCharts.append(tile) }
+        place(pick.metric, at: slot)
+        if let name = pick.name { layout = layout.naming(pick.metric, name, standard: pick.metric.standardTitle(in: project)) }
+    }
+
+    /// The person's name for `metric` on the card; empty or `standard` goes back to the standard one.
+    func name(_ metric: Metric, _ name: String, standard: String) {
+        layout = layout.naming(metric, name, standard: standard)
     }
 
     func remove(_ slot: CardSlot) {
@@ -84,7 +111,7 @@ final class CardEditing {
             if count < layout.big.count {
                 layout = layout.openings.lazy.compactMap { self.layout.moving(from: .big(1), to: $0) }.first ?? layout.removing(.big(1))
             } else if count > layout.big.count, let metric = candidates.first(where: { !layout.big.contains($0) }) {
-                layout = CardLayout(big: layout.big + [metric], rows: layout.rows.map { $0.filter { $0 != metric } }, trend: layout.trend, split: layout.split)
+                layout = CardLayout(big: layout.big + [metric], rows: layout.rows.map { $0.filter { $0 != metric } }, trend: layout.trend, split: layout.split, perSurface: layout.perSurface, names: layout.names)
             }
         }
     }

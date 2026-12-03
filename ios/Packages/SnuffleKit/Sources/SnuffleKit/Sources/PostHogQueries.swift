@@ -196,16 +196,13 @@ public enum PostHogQueries {
             + "WHERE timestamp >= \(at(clock.now.addingTimeInterval(-30 * 86_400))) GROUP BY k, d, sys, signed ORDER BY people DESC LIMIT 1000"
     }
 
-    /// Today's people on each surface (any surface, counted or not), and today's people of the counted ones each
-    /// counted once, as the last column of the total row (`s` empty). Keeps the counting's conditions and activity.
+    /// Today's people on each surface, whatever its role. Keeps the counting's conditions and activity.
     public static func surfaceToday(_ settings: MetricSettings, surfaces: [ProjectSurface], clock: ProjectClock) -> String {
         var scope = settings
         scope.surfaces = nil
         let people = PeopleScope(scope)
-        let counted = surfaces.counted.map(\.id).map(literal).joined(separator: ", ")
-        let countedPeople = counted.isEmpty ? "0" : "uniqExactIf(\(people.unit), s IN (\(counted)))"
-        return "SELECT \(surface(surfaces)) AS s, uniqExact(\(people.unit)) AS people, \(countedPeople) AS counted FROM events "
-            + "WHERE timestamp >= \(at(clock.todayStart))\(and(people.activeFilter)) GROUP BY ROLLUP(s)"
+        return "SELECT \(surface(surfaces)) AS s, uniqExact(\(people.unit)) AS people FROM events "
+            + "WHERE timestamp >= \(at(clock.todayStart))\(and(people.activeFilter)) GROUP BY s"
     }
 
     /// `s`, `o` and `g` of a query by surface: each shown surface, for those split by system each system ("-" for
@@ -603,16 +600,13 @@ public enum PostHogParsing {
         }
     }
 
-    /// The rows of `PostHogQueries.surfaceToday`: each surface's people, and the counted surfaces' people each counted
-    /// once.
-    public static func surfaceToday(_ rows: [[JSONValue]]) -> (bySurface: [String: Int], counted: Int?) {
+    /// The rows of `PostHogQueries.surfaceToday`: each surface's people.
+    public static func surfaceToday(_ rows: [[JSONValue]]) -> [String: Int] {
         var people: [String: Int] = [:]
-        var counted: Int?
-        for row in rows where row.count >= 3 {
-            let id = row[0].string ?? ""
-            if id.isEmpty { counted = row[2].int ?? 0 } else { people[id] = row[1].int ?? 0 }
+        for row in rows where row.count >= 2 {
+            if let id = row[0].string, !id.isEmpty { people[id] = row[1].int ?? 0 }
         }
-        return (people, counted)
+        return people
     }
 
     /// The rows of a query by surface (`PostHogQueries.bySurface`): the users' total's values, and each surface's and

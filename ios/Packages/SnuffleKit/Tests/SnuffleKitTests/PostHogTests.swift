@@ -410,10 +410,10 @@ struct PostHogTests {
         #expect(numbers[0].week == 70 && numbers[0].weekBefore == 60 && numbers[0].daily == (0..<14).map { $0 } && numbers[0].value(.activeToday) == 13)
 
         let today = PostHogQueries.surfaceToday(apps, surfaces: LiveProviderTests.surfaces, clock: clock)
-        #expect(today.contains("uniqExactIf(person_id, s IN ('ios', 'android')) AS counted"))
-        #expect(!today.contains(" IN ('ios', 'android') AND"), "every surface is read, counted or not")
-        let read = PostHogParsing.surfaceToday([[.string("ios"), .number(40), .number(40)], [.string("visitors"), .number(9), .number(0)], [.string(""), .number(48), .number(39)]])
-        #expect(read.bySurface == ["ios": 40, "visitors": 9] && read.counted == 39)
+        #expect(today.contains("uniqExact(person_id) AS people") && today.hasSuffix("GROUP BY s"))
+        #expect(!today.contains(" IN ('ios', 'android') AND"), "every surface is read, whatever its role")
+        let read = PostHogParsing.surfaceToday([[.string("ios"), .number(40)], [.string("visitors"), .number(9)]])
+        #expect(read == ["ios": 40, "visitors": 9])
 
         let sightings = PostHogParsing.sightings([[.string("web"), .string("example.com"), .string(""), .string("false"), .number(9)], [.string("app"), .string("posthog-ios"), .string("iOS"), .string(""), .number(3)], [.string("tv"), .string(""), .string(""), .string(""), .number(1)]])
         #expect(sightings == [SurfaceSighting(kind: .web, detail: "example.com", signedIn: false, people: 9), SurfaceSighting(kind: .app, detail: "posthog-ios", system: "iOS", people: 3)])

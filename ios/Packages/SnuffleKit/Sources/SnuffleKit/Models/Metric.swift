@@ -227,12 +227,6 @@ public enum Metric: Hashable, Sendable, Identifiable {
         return self
     }
 
-    /// The surface a per-surface number counts (`surface`).
-    public var surfaceId: String? {
-        if case .surface(let id, _) = self { return id }
-        return nil
-    }
-
     /// Whether this is some surface's `number`.
     public func isSurface(_ number: SurfaceNumber) -> Bool {
         if case .surface(_, number) = self { return true }
@@ -380,7 +374,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
     public var split: Bool
     /// What each surface's row shows: people active today, over 7 days or over 30 days.
     public var perSurface: Metric
-    /// The person's names for the numbers on the card, by metric id (`Project.title(of:)`).
+    /// The person's names for the numbers on the card, by metric id; a number without one shows its standard name.
     public var names: [String: String]
 
     public static let maxBig = 2

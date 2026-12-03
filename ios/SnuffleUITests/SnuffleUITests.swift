@@ -328,8 +328,8 @@ final class SnuffleUITests: XCTestCase {
         // Everything to change sits in one menu; sources missing from the project are connected on the page itself.
         XCTAssertTrue(app.buttons["addSource-revenueCat"].waitForExistence(timeout: 5))
         app.buttons["projectMenu"].tap()
-        XCTAssertTrue(app.buttons["调整总览里的卡片"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["数字怎么算"].exists)
+        XCTAssertTrue(app.buttons["编辑卡片"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["口径"].exists)
         attach(app, name: "project-menu")
         app.buttons["项目设置"].tap()
         XCTAssertTrue(app.buttons["projectIcon"].waitForExistence(timeout: 5))
@@ -459,18 +459,16 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(place.waitForNonExistence(timeout: 5))
 
         app.buttons["projectMenu"].tap()
-        app.buttons["editSurfaces"].tap()
+        app.buttons["editCounting"].tap()
         let row = app.buttons["surface-ios"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         let board = app.buttons["surfaceBoard"]
         XCTAssertTrue(board.waitForExistence(timeout: 5))
         XCTAssertTrue(board.isSelected)
-        XCTAssertTrue(app.staticTexts["全端去重仍按自动规则算"].exists)
         attach(app, name: "surface-board")
         app.buttons["surfaceAuto"].tap()
         XCTAssertTrue(app.buttons["surfaceAuto"].isSelected)
-        XCTAssertFalse(app.staticTexts["全端去重仍按自动规则算"].exists)
     }
 
     /// A card's menu moves it up or down; the first has no 向上移动 and the last no 向下移动.
@@ -509,7 +507,7 @@ final class SnuffleUITests: XCTestCase {
         let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         card.press(forDuration: 1.2)
-        app.buttons["调整卡片内容"].tap()
+        app.buttons["编辑卡片"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         let big = app.buttons["slot-big-0"]
         XCTAssertTrue(big.label.hasPrefix("累计用户"), big.label)
@@ -538,15 +536,18 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "home-two-rows")
     }
 
-    /// A card takes other numbers from the library, outside demo mode (its projects are fixed), and the library leads
-    /// to how they are counted.
+    /// The card editor, outside demo mode (its projects are fixed): a number counted on one surface, named in the
+    /// library; the big number renamed on the card; website visitors counted as users from their row; and the counting
+    /// page from the card, whose new rule reads the project again quietly once the card is saved.
     func testCardEditorAndCounting() {
         let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
+        // Read once, so the card knows which surfaces people used and gives them rows.
+        refresh(app)
         let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         card.press(forDuration: 1.2)
-        app.buttons["调整卡片内容"].tap()
+        app.buttons["编辑卡片"].tap()
         XCTAssertTrue(app.buttons["saveCard"].waitForExistence(timeout: 5))
         // Two big numbers: the first small one moves up, which frees a slot.
         app.buttons["两个大数"].tap()
@@ -559,14 +560,51 @@ final class SnuffleUITests: XCTestCase {
         opening.tap()
         XCTAssertTrue(app.staticTexts["加一个数"].waitForExistence(timeout: 5))
         attach(app, name: "metric-library")
-        // How people are counted is said under the numbers it changes, with the way to change it.
-        let countingLine = app.staticTexts["countingLine"]
-        XCTAssertTrue(countingLine.label.contains("Snuffle 默认"), countingLine.label)
+        // One surface's number, named before it goes on the card.
+        app.buttons["scope-visitors"].tap()
+        let visitorsWeek = app.buttons["metric-surface:week:visitors"]
+        XCTAssertTrue(visitorsWeek.waitForExistence(timeout: 5))
+        visitorsWeek.tap()
+        let name = app.textFields["libraryName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        // Return puts the keyboard away first: a test's tap while it goes down lands where the button was.
+        name.typeText("访客 7 日\n")
+        attach(app, name: "metric-library-scope")
+        app.buttons["placeNumber"].tap()
+        let placed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '访客 7 日'")).firstMatch
+        XCTAssertTrue(placed.waitForExistence(timeout: 5))
+
+        // The big number renamed on the card.
+        app.buttons["slot-big-0"].tap()
+        let numberName = app.textFields["numberName"]
+        XCTAssertTrue(numberName.waitForExistence(timeout: 5))
+        numberName.tap()
+        // The field starts from the number's name: clear it, then type the new one.
+        let current = numberName.value as? String ?? ""
+        numberName.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count) + "累计读者\n")
+        attach(app, name: "number-sheet")
+        app.buttons["numberDone"].tap()
+        XCTAssertTrue(numberName.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["slot-big-0"].label.hasPrefix("累计读者"), app.buttons["slot-big-0"].label)
+
+        // Website visitors, watched alone, counted as users from their row.
+        let visitors = app.buttons["row-visitors"]
+        XCTAssertTrue(visitors.waitForExistence(timeout: 5))
+        visitors.tap()
+        let role = app.buttons["surfaceDone"]
+        XCTAssertTrue(role.waitForExistence(timeout: 5))
+        app.buttons["用户"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["用户"].firstMatch.isSelected)
+        attach(app, name: "surface-sheet")
+        role.tap()
+        XCTAssertTrue(role.waitForNonExistence(timeout: 5))
+
+        // The counting page from the card.
         app.buttons["counting"].tap()
         XCTAssertTrue(app.buttons["readDashboard"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["activityEvent"].exists)
         attach(app, name: "counting")
-        // Counting by another rule reads the project again once the card is saved.
         app.buttons["addCondition"].tap()
         let condition = app.textViews["conditionField"].exists ? app.textViews["conditionField"] : app.textFields["conditionField"]
         XCTAssertTrue(condition.waitForExistence(timeout: 5))
@@ -577,17 +615,15 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         XCTAssertTrue(NSPredicate(format: "isEnabled == true").evaluate(with: add) || XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: add)], timeout: 5) == .completed)
         add.tap()
-        app.buttons["返回"].tap()
-        let monthly = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '30 日活跃'")).firstMatch
-        XCTAssertTrue(monthly.waitForExistence(timeout: 5))
-        monthly.tap()
+        app.buttons["countingDone"].tap()
         attach(app, name: "card-editor")
         app.buttons["saveCard"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        XCTAssertTrue(card.label.contains("30 日活跃"), card.label)
-        // The project is read again quietly: only the person starts a refresh, so none is counted.
+        XCTAssertTrue(card.label.contains("访客 7 日"), card.label)
+        XCTAssertTrue(card.label.contains("累计读者"), card.label)
+        // The project is read again quietly: only the person starts a refresh, so no second one is counted.
         let status = app.staticTexts["refreshStatus"]
-        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '第 1 次'"), object: status)
+        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '第 2 次'"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [counted], timeout: 5), .timedOut, "saving the card started a refresh: \(status.label)")
         attach(app, name: "home-customized")
     }

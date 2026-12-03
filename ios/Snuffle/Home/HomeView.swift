@@ -9,6 +9,7 @@ struct HomeView: View {
     @State private var showSettings = false
     @State private var adding = false
     @State private var editingCard: Project?
+    @State private var editingCounting: Project?
 
     var body: some View {
         NavigationStack {
@@ -23,7 +24,10 @@ struct HomeView: View {
                         .contextMenu {
                             // Demo projects are fixed; the person's own can be changed and put in another order.
                             if !model.settings.demoMode {
-                                Button("调整卡片内容", systemImage: "slider.horizontal.3") { editingCard = project }
+                                Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingCard = project }
+                                if project.posthog != nil {
+                                    Button("口径", systemImage: "function") { editingCounting = project }
+                                }
                                 if project.id != model.projects.first?.id {
                                     Button("向上移动", systemImage: "arrow.up") { move(project, by: -1) }
                                 }
@@ -54,6 +58,7 @@ struct HomeView: View {
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(isPresented: $adding) { AddProjectFlow() }
             .sheet(item: $editingCard) { project in CardEditor(project: project) }
+            .sheet(item: $editingCounting) { project in CountingEditor(project: project) }
             .toolbar(.hidden, for: .navigationBar)
         }
     }
