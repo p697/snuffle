@@ -80,6 +80,12 @@ public struct StoreListing: Codable, Sendable, Equatable {
         regions.first { $0.country == country }
     }
 
+    /// The App Store listing that the lookups of `apps` (storefront: app) give on their own.
+    public init(apps: [String: PublicApp], at now: Date) {
+        self.init()
+        take(apps, at: now)
+    }
+
     /// The App Store's lookups of `apps` (storefront: app) taken in: the storefronts with ratings, keeping the stars
     /// read before while their count holds, the total, and the version as the storefront with most ratings sells it.
     mutating func take(_ apps: [String: PublicApp], at now: Date) {

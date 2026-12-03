@@ -86,6 +86,8 @@ struct StoreDonePage: View {
     @State private var showAll = false
     /// The App Store app whose storefronts were looked for, so an app on none is not looked for again.
     @State private var probed: String?
+    /// The App Store as that look finds it, storefront by storefront, so the rating shows while the look goes on.
+    @State private var listing: StoreListing?
 
     var body: some View {
         ScrollView {
@@ -133,8 +135,9 @@ struct StoreDonePage: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if keyless {
-                    Odometer(text: result?.snapshot[.rating].map(Format.rating) ?? "–", size: 56)
-                        .opacity(loading && result == nil ? 0.35 : 1)
+                    let rating = listing?.rating ?? result?.snapshot[.rating]
+                    Odometer(text: rating.map(Format.rating) ?? "–", size: 56)
+                        .opacity(loading && rating == nil ? 0.35 : 1)
                     Text("App Store 评分").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                 } else {
                     Odometer(text: result?.snapshot.reviewsToAnswer.map(Format.number) ?? "–", size: 56)
@@ -142,7 +145,9 @@ struct StoreDonePage: View {
                     Text("条评论待回复").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                 }
                 Spacer(minLength: 4)
-                if !loading, !reviews.isEmpty {
+                if keyless, let count = listing?.ratingCount, count > 0 {
+                    Text("\(count) 个评分").font(.system(size: 13)).foregroundStyle(Palette.ink2)
+                } else if !loading, !reviews.isEmpty {
                     Text(platform == .googlePlay ? "近 7 天 \(reviews.count) 条" : "读到 \(reviews.count) 条")
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.ink2)
@@ -223,14 +228,19 @@ struct StoreDonePage: View {
         }
     }
 
-    /// An App Store app is first looked up in every storefront, once, to read it wherever it has ratings; the
-    /// storefronts found read it again.
+    /// An App Store app is first looked up in every storefront, once, to read it wherever it has ratings (the rating
+    /// and its count grow as storefronts answer); the storefronts found then read its reviews.
     private func load() async {
         loading = true
         defer { loading = false }
         if platform == .appStore, let link = session.project.appStore, link.countries.isEmpty, probed != link.appId {
             probed = link.appId
-            let found = await PublicAppStoreClient().storefronts(appId: link.appId, home: PublicAppStoreClient.home(region: Locale.current.region?.identifier))
+            listing = nil
+            let home = PublicAppStoreClient.home(region: Locale.current.region?.identifier)
+            let found = await PublicAppStoreClient().storefronts(appId: link.appId, home: home) { @MainActor apps in
+                guard !Task.isCancelled else { return }
+                listing = StoreListing(apps: apps, at: .now)
+            }
             guard !Task.isCancelled, session.project.appStore?.appId == link.appId else { return }
             if !found.isEmpty {
                 session.project.appStore?.countries = found
