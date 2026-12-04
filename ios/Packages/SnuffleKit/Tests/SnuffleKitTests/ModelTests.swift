@@ -490,28 +490,28 @@ struct ModelTests {
         func land(_ reviews: [Review]) {
             cache.land(RefreshResult(snapshot: ProjectSnapshot(projectId: project.id, fetchedAt: day, dayStart: day), reviews: [.googlePlay: reviews]), for: project)
         }
-        #expect(!cache.hasUnseenReviews)
+        #expect(!cache.hasUnseenReviews(at: day))
         land([review("g1"), review("g2", replied: true)])
-        #expect(cache.hasUnseenReviews)
+        #expect(cache.hasUnseenReviews(at: day))
 
         // Seen and left unanswered, it no longer lights the dot.
         let took = cache.markReviewsSeen()
         #expect(took)
-        #expect(!cache.hasUnseenReviews)
+        #expect(!cache.hasUnseenReviews(at: day))
         let tookAgain = cache.markReviewsSeen()
         #expect(!tookAgain, "nothing new to take")
 
         // A new answered review does not light it; a new unanswered one does.
         land([review("g3", replied: true)])
-        #expect(!cache.hasUnseenReviews)
+        #expect(!cache.hasUnseenReviews(at: day))
         land([review("g4")])
-        #expect(cache.hasUnseenReviews)
+        #expect(cache.hasUnseenReviews(at: day))
 
         // Kept across saves; caches from before have nothing seen.
         cache.markReviewsSeen()
         let decoded = try JSONDecoder().decode(RefreshCache.self, from: JSONEncoder().encode(cache))
         #expect(decoded.seenReviews == Set(cache.reviews[project.id]!.map(\.id)))
-        #expect(!decoded.hasUnseenReviews)
+        #expect(!decoded.hasUnseenReviews(at: day))
         let old = #"{"snapshots":[],"reviews":[],"refreshCountToday":0}"#
         #expect(try JSONDecoder().decode(RefreshCache.self, from: Data(old.utf8)).seenReviews.isEmpty)
     }

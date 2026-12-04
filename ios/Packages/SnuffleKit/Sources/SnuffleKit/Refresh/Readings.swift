@@ -138,6 +138,11 @@ public struct ReadingStore: Codable, Sendable, Equatable {
         return Reading(readings.map(\.value).reduce(0, +), previous: previous)
     }
 
+    /// Why the numbers read through `connection` failed on its last read; nil once it reads again.
+    public func failure(of connection: Connection) -> SourceFailure? {
+        failures[NumberRequest.key(connection.connector, connection.id)]
+    }
+
     /// The person's numbers read through `connection`.
     public func personal(_ connection: UUID) -> [String: Reading] {
         (personal[connection] ?? [:]).compactMapValues(\.reading)

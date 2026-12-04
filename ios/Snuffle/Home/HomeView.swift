@@ -14,10 +14,17 @@ struct HomeView: View {
     @State private var editingCounting: Project?
 
     var body: some View {
+        // Shown only while something waits (`ToDoCard`).
+        let todos = model.toDos
+        let waiting = todos.contains { !$0.isDone }
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
                     header
+                    if waiting {
+                        ToDoCard(todos: todos)
+                            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                    }
                     ForEach(model.projects) { project in
                         NavigationLink(value: project.id) {
                             ProjectCard(project: project)
@@ -54,6 +61,7 @@ struct HomeView: View {
                 .padding(.top, 8)
                 // Leave a gap above the floating refresh button at the end of the overview.
                 .padding(.bottom, 24)
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: waiting)
             }
             .scrollIndicators(.hidden)
             .clearsTabBar()

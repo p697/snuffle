@@ -10,6 +10,8 @@ public struct GooglePlayConnector: Connector, ReadsNumbers {
     public let name = "Google Play"
     public var purpose: String { String(localized: "安卓评论和回复", bundle: .module) }
     public let wireName = "google_play"
+    public var sendsToModel: String { String(localized: "评分、崩溃率和评论原文，不含作者", bundle: .module) }
+    public var writes: String? { String(localized: "回复评论", bundle: .module) }
     public let logo = ConnectorLogo(asset: "logo-googleplay", scale: 0.56)
 
     public static let crashRateId = "crash_rate"

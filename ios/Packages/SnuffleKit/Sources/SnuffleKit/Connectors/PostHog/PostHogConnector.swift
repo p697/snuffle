@@ -10,6 +10,7 @@ public struct PostHogConnector: Connector {
     public let name = "PostHog"
     public var purpose: String { String(localized: "用户数、活跃和新增", bundle: .module) }
     public let wireName = "posthog"
+    public var sendsToModel: String { String(localized: "人数和事件次数的汇总，不含任何一个用户", bundle: .module) }
     public let logo = ConnectorLogo(asset: "logo-posthog", scale: 0.74)
 
     public init() {}

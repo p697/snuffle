@@ -10,6 +10,7 @@ public struct RevenueCatConnector: Connector {
     public let name = "RevenueCat"
     public var purpose: String { String(localized: "收入、订阅和 MRR", bundle: .module) }
     public let wireName = "revenuecat"
+    public var sendsToModel: String { String(localized: "收入、订单和订阅的汇总，不含任何一个客户", bundle: .module) }
     public let logo = ConnectorLogo(asset: "logo-revenuecat", isSquare: true)
 
     public init() {}
