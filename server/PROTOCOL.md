@@ -287,7 +287,8 @@ users, and a tool kept to one of them (`platform`) counts that surface alone.
 
 After it, when the person has asked 问问 to keep things in mind, comes `<memory>`: their notes, oldest first, at most
 40 of at most 200 characters, kept only on the phone. A note about one project is sent only with questions that can
-read that project.
+read that project. When 40 are kept, a line after them says memory is full. Answers change the notes (`remember`,
+`forget` below), never a tool: a tool called mid-answer was a scratchpad to some models.
 
 ```json
 [{ "id": "48b59b", "note": "Lumen Notes 12 月 1 日在 Product Hunt 上线", "project": "6b5d1a01", "saved": "2026-12-01" }]
@@ -318,10 +319,12 @@ them elsewhere.
 | Tool | Arguments | Shape | Returns |
 | --- | --- | --- | --- |
 | `events` | `project`, `days` (1–30, default 7) | `split` | The project's events in the window, most people first (≤ 60): name, people, count. |
-| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform` | `trend` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`). |
-| `metric_window` | `project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform` | `numbers`, `split` | Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `"more"` when there are others). |
+| `event_properties` | `project`, `event` | — | The event's own properties (PostHog's `$` ones left out) in its newest sends of the last 30 days (≤ 10,000; ≤ 40 properties): type (`number`, `boolean`, `text`), share of sends carrying it, distinct values, whether it splits counts (few values, most sent by more than one person), and its most sent values that at least two people sent. |
+| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform`, `where`, `property` | `trend` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`). |
+| `metric_window` | `project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property` | `numbers`, `split` | Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `"more"` when there are others). |
+| `property_stats` | `project`, `event`, `property`, `where`, `from`, `to` (default the last 30 days), `by` | `numbers`, `split` | Over the event's sends in the range that carry the property, each counted once: sends and people, then for a number its mean, median, p90, min and max and the sends per bucket of a round width; for a boolean how many are true; for text its values (top 15). With `by` (a number or boolean), the same per value of that property (top 15), without buckets. |
 | `retention` | `project`, `weeks` (4–12, default 8) | `retention` | Weekly cohorts of new people (as the project counts new users) and how many came back in each later week; the current week is partial, weeks not yet come are null. Weeks start on the PostHog project's first weekday. |
-| `funnel` | `project`, `steps` (2–4 event names), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | `funnel` | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion. |
+| `funnel` | `project`, `steps` (2–4 event names, or `{event, where}`), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | `funnel` | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion. |
 | `traffic_sources` | `project`, `from`, `to` (default the last 7 days), `breakdown` (`referring_domain`, `utm_source`, `country`) | `split` | Web visitors and sessions by the source of each session's first page view (≤ 15 rows); PostHog web page views only. |
 | `revenue` | `project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`) | `numbers`, `trend` | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. Draws `chart`'s line a day. |
 | `revenue_breakdown` | `project`, `days` (1–15, default 7), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most. |
@@ -330,6 +333,7 @@ them elsewhere.
 | `issues` | `project`, `search` (words, any of which an item has), `state` (`open`, `closed`, `all`; default `open`), `limit` (1–30, default 15) | `list` | Issues and pull requests (GitHub) and issues (Linear), the most urgent first without `search`, else the latest: kind, repository or team, ref, title, state, priority, labels, dates and the start of the description (≤ 280 characters). Never an author or assignee. |
 | `change_detail` | `project`, `ref` (`#482`, `owner/repo#482`, `LUM-212`, or its URL) | `images` | One pull request or issue: title, state, dates, labels, priority, the description (≤ 2,000 characters), the latest 5 comments (≤ 400 characters each) with each picture in them as "[image n]" for the answer to show, linked issues and pull requests; for a pull request its commit messages and changed files with the start of each diff (≤ 800 characters a file, 6,000 in all; none for lock files and generated projects). Never an author. |
 | `web_search` | `query` | — | Web search results (Web search above): title, URL and text of up to 3 pages, for outside facts only. |
+| `think` | `thought` | — | Nothing; the app shows no step for it. |
 <!-- /read-tools -->
 
 The phone's own tools change what is kept on it rather than read a source; a scheduled task's own question may call
@@ -342,8 +346,6 @@ none of those that change anything (`{ "error": "not_allowed" }`):
 | `task_list` | — | reads | Lists the scheduled tasks: id, kind, schedule, next time, paused. |
 | `task_update` | `id`; any of `repeat`, `time`, `date`, `weekday`, `day`, `text`, `project`, `sections`, `paused` | writes | Changes only the fields given; `paused` pauses or resumes the task. |
 | `task_delete` | `id` | writes | Deletes a scheduled task. |
-| `memory_save` | `text` (one sentence in the person's words), `project` | writes | Keeps a note for every later question; the same note twice is kept once, and a full memory says `"limit"`. |
-| `memory_forget` | `id` (from `<memory>`) | writes | Drops a note. |
 <!-- /phone-tools -->
 
 `metric` is one of `active_users`, `new_users`, `pageviews`, `event` (needs `event`; `count` is `people` or
@@ -352,8 +354,13 @@ RevenueCat the model uses `revenue`). `window` is one of `today` (against yester
 `yesterday`, `last_7_days`, `last_14_days`, `last_28_days`, `last_30_days`, `custom` (with `from` and `to`), each
 against the same number of days just before it, or `this_month` (against the same days of the last month) and
 `last_month` (against the month before). `breakdown` is `none`, `platform`, `app_version`, `country` or, for revenue
-and orders in `metric_window`, `product`; a value an event does not carry is `(none)`. `platform` keeps one platform
-as the card names it (`ios`, `android`, `web`, a surface id or a value of the project's platform property).
+and orders in `metric_window`, `product`, or for `event` one of its own properties (`property`, which sets
+`breakdown` to `property`); a value an event does not carry is `(none)`. `platform` keeps one platform as the card
+names it (`ios`, `android`, `web`, a surface id or a value of the project's platform property). `where` (for `event`,
+in `property_stats`, and per funnel step) keeps only sends meeting up to 3 conditions `{property, op, value}` on the
+event's own properties: `=` or `!=` for text and booleans (`!=` also keeps sends without the property), any comparison
+for numbers. Property names, splits and conditions are checked against `event_properties`, which the phone reads at
+most once an hour per event, and every value is escaped into the query.
 Every metric counts the way the project's card does (its people unit, activity event and surfaces); event metrics
 and event-based new users count from any surface, and split by platform by the platform of that event.
 
@@ -382,7 +389,9 @@ whole object:
   "images": ["r4.2"],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
   "links": [{ "title": "…", "url": "https://…" }],
-  "mood": "concerned"
+  "mood": "concerned",
+  "remember": [],
+  "forget": []
 }
 ```
 
@@ -415,5 +424,10 @@ whole object:
   `calm`. Anything else, or none, is `calm`.
 - `links` (≤ 5): the web pages, pull requests and issues an answer relied on. The app keeps only URLs a function
   output returned (`web_search`, `changes`, `issues`, `change_detail`), without `utm_*` parameters.
+- `remember` (≤ 3) and `forget`: what the person wrote in this message to keep in mind (`text` in their words,
+  `project` an id from the context or null), and the `<memory>` ids of notes they say no longer hold. Once the answer
+  is done the app drops those notes, then keeps the new ones (one line each, the same note once; an unknown project
+  is the question's), and shows each change under the answer with an undo; with memory full it shows the note as not
+  kept. A scheduled task's own question changes nothing.
 
 A final message that is not this JSON is shown as a plain answer without cards.

@@ -828,6 +828,20 @@ final class SnuffleUITests: XCTestCase {
         down.tap()
         XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let note = app.descendants(matching: .any)["askReportNote"].firstMatch
+        note.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        note.typeText("Missing chart")
+        attach(app, name: "feedback-keyboard")
+        let screenBottom = app.frame.maxY
+        let keyboardTop = min(keyboard.frame.minY, screenBottom)
+        let send = app.buttons["askReportSend"]
+        // The keyboard accessibility frame can start below its prediction bar, or offscreen with a hardware keyboard.
+        let gap = keyboardTop - send.frame.maxY
+        XCTAssertGreaterThanOrEqual(gap, 0)
+        XCTAssertLessThan(gap, 80)
+        XCTAssertTrue(send.isHittable)
         app.buttons["取消"].tap()
         XCTAssertTrue(down.isSelected)
         XCTAssertFalse(up.isSelected)

@@ -44,7 +44,7 @@ public struct AskThread: Codable, Sendable {
     public var model: String
     public var question: String
     public var context: String
-    /// The person's notes (`MemoryTools.context`), sent after the context.
+    /// The person's notes (`MemoryBook.context`), sent after the context.
     public var memory: String?
     public var history: [AskHistoryTurn]
     public var locale: String?
@@ -185,7 +185,8 @@ public struct AskEngine {
                 guard let answer = AskAnswer.read(reply.message, pages: thread.pages) else { throw AskModelError("no answer") }
                 return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts, reviews: thread.listed(.review), images: thread.listed(.image))
             }
-            progress(.tools(reply.calls))
+            let shown = reply.calls.filter { call in !offered.contains { $0.name == call.name && $0.isThink } }
+            if !shown.isEmpty { progress(.tools(shown)) }
             let results = await tools(reply.calls, offered: offered, progress: progress)
             try Task.checkCancellation()
             var outputs: [(String, String)] = []
@@ -211,6 +212,8 @@ public struct AskEngine {
     ) async -> [AskToolResult] {
         let given = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0) })
         let names = offered.map(\.name).joined(separator: ", ")
+        // A thought is no step the person sees.
+        let thoughts = Set(calls.filter { given[$0.name]?.isThink == true }.map(\.id))
         let run = run
         let search = search
         var results: [String: AskToolResult] = [:]
@@ -226,6 +229,7 @@ public struct AskEngine {
                     guard let tool = given[call.name] else {
                         return AskToolResult(callId: call.id, output: AskRun.invalid("Unknown tool \"\(call.name)\". Tools: \(names).").text, title: call.name)
                     }
+                    guard !tool.isThink else { return AskToolResult(callId: call.id, output: "{}", title: call.name) }
                     var result = tool.isSearch ? await Self.searched(call, search: search) : await run(call)
                     if result.output.count > tool.outputCap { result.output = String(result.output.prefix(tool.outputCap)) }
                     return result
@@ -233,7 +237,7 @@ public struct AskEngine {
             }
             for await result in group {
                 results[result.callId] = result
-                progress(.result(result))
+                if !thoughts.contains(result.callId) { progress(.result(result)) }
             }
         }
         return calls.map { call in results[call.id] ?? AskToolResult(callId: call.id, output: AskRun.invalid("No result.").text, title: call.name) }

@@ -4,13 +4,13 @@ import Testing
 
 @Suite("Tool registry")
 struct ToolRegistryTests {
-    static let own = ["web_search", "task_create", "task_list", "task_update", "task_delete", "memory_save", "memory_forget"]
+    static let own = ["web_search", "think", "task_create", "task_list", "task_update", "task_delete"]
 
     static func offered(_ projects: [Project]) -> [String] { AskTools.offered(for: projects).map(\.name) }
 
     @Test func listsEveryToolOnceInConnectorOrder() {
         #expect(AskTools.all.map(\.name) == [
-            "events", "metric_daily", "metric_window", "retention", "funnel", "traffic_sources",
+            "events", "event_properties", "metric_daily", "metric_window", "property_stats", "retention", "funnel", "traffic_sources",
             "revenue", "revenue_breakdown", "reviews", "changes", "issues", "change_detail"
         ] + Self.own, "a tool's place keeps the cached prefix of every request with it")
         for connector in Connectors.all {
@@ -25,7 +25,7 @@ struct ToolRegistryTests {
             metrics.map { AskToolsTests.project(posthog: posthog, revenueCat: revenueCat, appStore: appStore, googlePlay: googlePlay, metrics: $0) }
                 ?? AskToolsTests.project(posthog: posthog, revenueCat: revenueCat, appStore: appStore, googlePlay: googlePlay)
         }
-        let posthog = ["events", "metric_daily", "metric_window", "retention", "funnel", "traffic_sources"]
+        let posthog = ["events", "event_properties", "metric_daily", "metric_window", "property_stats", "retention", "funnel", "traffic_sources"]
         #expect(Self.offered([project()]) == posthog + Self.own)
         #expect(Self.offered([project(posthog: false, appStore: true)]) == ["reviews"] + Self.own)
         let revenueCat = project(posthog: false, revenueCat: true, metrics: MetricSettings(newUsers: .firstSeen, revenue: .revenueCat))
@@ -45,12 +45,9 @@ struct ToolRegistryTests {
 
     @Test func aTasksRunChangesNothing() {
         var tasks = TaskBook(tasks: [], limit: 10, kinds: Set(ScheduledTask.Kind.allCases))
-        var memory = MemoryBook(notes: [])
         for tool in AskTools.all where tool.isPhone {
             let call = AskToolCall(id: "c", name: tool.name, arguments: [:])
-            let output = MemoryTools.handles(tool.name)
-                ? memory.run(call, projects: [], scope: nil, fromTask: true).result.output
-                : tasks.run(call, projects: [], scope: nil, fromTask: true).result.output
+            let output = tasks.run(call, projects: [], scope: nil, fromTask: true).result.output
             #expect(output.contains("not_allowed") == (tool.access == .writes), "\(tool.name)")
         }
         #expect(AskTools.all.filter { !$0.isPhone }.allSatisfy { $0.access == .reads })
@@ -61,7 +58,9 @@ struct ToolRegistryTests {
         ("metric_window", #"{"metric":"active_users"}"#), ("metric_window", #"{"metric":"new_users","breakdown":"country"}"#),
         ("retention", "{}"), ("funnel", #"{"steps":["paywall_viewed","route_saved"]}"#), ("traffic_sources", "{}"),
         ("revenue", "{}"), ("revenue_breakdown", "{}"), ("reviews", "{}"),
-        ("changes", "{}"), ("issues", "{}"), ("change_detail", #"{"ref":"LUM-212"}"#)
+        ("changes", "{}"), ("issues", "{}"), ("change_detail", #"{"ref":"LUM-212"}"#),
+        ("event_properties", #"{"event":"review_finished"}"#), ("property_stats", #"{"event":"review_finished","property":"score"}"#),
+        ("property_stats", #"{"event":"review_finished","property":"passed","by":"deck"}"#)
     ])
     func resultsComeInTheShapesTheToolDeclares(_ name: String, _ json: String) async throws {
         let tool = try #require(AskTools[name])

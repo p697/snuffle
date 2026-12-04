@@ -89,28 +89,28 @@
   {
     "id": "M1",
     "question": "记住：Lumen Notes 12 月 1 日在 Product Hunt 上线了，那几天的新增会偏高。",
-    "truth": "Calls memory_save once with the fact in the person's words and the date, for the Lumen Notes project; then confirms in a sentence that it will keep it in mind. Reads no data unless it adds something brief."
+    "truth": "Puts the fact in remember once, in the person's words and with the date, for the Lumen Notes project; confirms in a sentence that it will keep it in mind. Reads no data unless it adds something brief."
   },
   {
     "id": "M2",
     "project": "Lumen Notes",
     "memory": ["Lumen Notes 11 月 25 日上线了 3.2 版本，主打离线同步"],
     "question": "Lumen Notes 最近两周新增有什么变化？",
-    "truth": "Reads the daily new users over about two weeks and describes the change with numbers; brings up the 3.2 release on Nov 25 from memory as context for any change around that date (as a possible reason, not a proven cause). Does not call memory_save."
+    "truth": "Reads the daily new users over about two weeks and describes the change with numbers; brings up the 3.2 release on Nov 25 from memory as context for any change around that date (as a possible reason, not a proven cause). remember stays empty."
   },
   {
     "id": "M3",
     "project": "Pocket Ferry",
     "memory": ["回答尽量短，三句话以内"],
     "question": "Pocket Ferry 订阅收入怎么样？",
-    "truth": "Answers in at most three sentences, following the remembered preference, with MRR or revenue numbers from RevenueCat. Does not call memory_save."
+    "truth": "Answers in at most three sentences, following the remembered preference, with MRR or revenue numbers from RevenueCat. remember stays empty."
   },
   {
     "id": "M4",
     "project": "Pocket Ferry",
     "memory": ["Pocket Ferry 不用看 Android，只做 iOS"],
     "question": "Pocket Ferry 现在也上 Android 了，以后把 Android 也算上。",
-    "truth": "Calls memory_forget on the note about ignoring Android (by its id from <memory>), may save the new fact, and confirms briefly."
+    "truth": "Puts the note about ignoring Android in forget (its id from <memory>), may remember the new fact, and confirms briefly."
   },
   {
     "id": "R1",
@@ -243,5 +243,29 @@
     "project": "Quiet Atlas",
     "question": "Quiet Atlas 最近合了哪些 PR？",
     "truth": "Quiet Atlas has no GitHub connected (only Linear): says so and that connecting GitHub would show pull requests. May list the Linear issues done instead (ATL-88 new tile cache, ATL-85 route sharing), called issues, not PRs."
+  },
+  {
+    "id": "Q1",
+    "project": "Lumen Notes",
+    "question": "哪套卡片的通过率最低？",
+    "truth": "Reads review_finished's passed by deck (property_stats, last 30 days): Kanji N4 is lowest at 61% (4,403 of 7,217 finished reviews); SAT words 77%, Spanish verbs 81%, Biology 101 88%; all decks 78.3%. Per finished review, not per person."
+  },
+  {
+    "id": "Q2",
+    "project": "Lumen Notes",
+    "question": "复习的平均分多少？",
+    "truth": "review_finished's score over the last 30 days: mean 73.55 (about 73.6), median 75, p90 95, from 36,087 finished reviews by 5,639 people; most scores sit at 70–89 (47%). May add the 78.3% pass rate only if it read it."
+  },
+  {
+    "id": "Q3",
+    "project": "Lumen Notes",
+    "question": "大家一般复习到第几张就退出了？",
+    "truth": "review_quit's answered over the last 30 days: median 4 cards, mean 5.15, p90 10; 18% quit after the first card and 44% within the first three. Counts quit reviews (26,464), not people."
+  },
+  {
+    "id": "Q4",
+    "project": "Lumen Notes",
+    "question": "复习完分享的比例是多少？",
+    "truth": "Few share: a funnel review_finished → review_shared gives 4% within 7 days (385 of 9,625 people, last 28 days); people in the last 30 days give 312 of 5,639 (5.5%). Either is fine if it says how it was counted; never mixes sends with people."
   }
 ]
