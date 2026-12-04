@@ -131,6 +131,14 @@ final class AskStore {
     }
     /// The last answer that came back while its conversation was not on screen, for the note above the tab bar.
     private(set) var landed: Landed?
+    /// The last question that came back in any conversation, for the cat to take in (`CatDirector.answered`).
+    private(set) var finished: Finished?
+
+    struct Finished: Equatable {
+        var turn: UUID
+        /// How the answer's news lands; nil when it failed.
+        var mood: AskMood?
+    }
 
     struct Landed: Equatable {
         var conversationId: UUID
@@ -563,6 +571,9 @@ final class AskStore {
             change(&turn)
             turn.draft = turn.status == .done ? "" : turn.draft
         }
+        if let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }), turn.failure != .interrupted {
+            finished = Finished(turn: turnId, mood: turn.status == .done ? turn.answer?.mood ?? .calm : nil)
+        }
         if let index = all.firstIndex(where: { $0.id == conversationId }) {
             all[index].updatedAt = .now
             if !(isVisible && openId == conversationId) {
@@ -658,6 +669,7 @@ final class AskStore {
             AskStep(id: result.callId, title: result.title, detail: result.detail, source: result.source, projectId: result.projectId, query: result.query, failure: result.failure, done: true)
         }
         let id = append(turn, toTaskConversationOf: task)
+        finished = Finished(turn: turn.id, mood: brief.answer.mood)
         if !(isVisible && openId == id) { landed = Landed(conversationId: id, question: question) }
         save()
         return (id, turn.id)

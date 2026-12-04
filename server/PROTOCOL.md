@@ -379,7 +379,8 @@ whole object:
   "charts": ["r2"],
   "reviews": [{ "review": "r3.2", "reply": "Thanks for the report! 2.4.2 fixes the crash on launch…" }],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
-  "links": [{ "title": "…", "url": "https://…" }]
+  "links": [{ "title": "…", "url": "https://…" }],
+  "mood": "concerned"
 }
 ```
 
@@ -402,6 +403,9 @@ whole object:
   with the draft to edit and publish; nothing is published without the person sending it, and a name that is not a
   listed review is dropped.
 - `followUps`: up to 3 short questions the person might ask next, in their language.
+- `mood`: how the news lands for the person, which the app's cat shows as the answer comes back: `cheer` (a first
+  sale, a new high), `glad`, `concerned` (a drop, a bad review, a failure), `puzzled` (the data cannot answer it) or
+  `calm`. Anything else, or none, is `calm`.
 - `links` (≤ 5): the web pages, pull requests and issues an answer relied on. The app keeps only URLs a function
   output returned (`web_search`, `changes`, `issues`, `change_detail`), without `utm_*` parameters.
 

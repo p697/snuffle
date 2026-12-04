@@ -187,6 +187,18 @@ struct AskTranscript: View {
     }
 }
 
+extension AskTurn {
+    /// Shows a status line the cat can sit beside (`CatSlot`), as `AskTurnView` lays it out: while it is answered,
+    /// above the answer, and above what a failed or stopped one looked at.
+    var hasCatLine: Bool {
+        switch status {
+        case .running: true
+        case .done: answer != nil
+        case .failed, .stopped: !steps.isEmpty
+        }
+    }
+}
+
 /// One question and what came of it. Equal while its turn is, so a token arriving in the newest answer redraws only it.
 private struct AskTurnView: View, Equatable {
     var turn: AskTurn
@@ -269,7 +281,8 @@ struct AskQuestionBubble: View {
     }
 }
 
-/// While an answer is found: one line with the cat and what it is doing now, then the answer as it is written.
+/// While an answer is found: one line with what it is doing now, the cat beside it, then the answer as it is
+/// written.
 private struct AskRunningView: View {
     var turn: AskTurn
     @Binding var stepsOpen: Bool
@@ -283,7 +296,7 @@ private struct AskRunningView: View {
         let text = shown ?? AskProse.streamed(turn.draft)
         VStack(alignment: .leading, spacing: 12) {
             if text.isEmpty {
-                AskThinking(status: status, paused: !ask.isVisible)
+                AskThinking(turn: turn.id, status: status, searching: searching, paused: !ask.isVisible)
                     .transition(.opacity)
             } else {
                 // Shown before any step too, so nothing moves down when the answer is done.
@@ -309,6 +322,8 @@ private struct AskRunningView: View {
         .accessibilityIdentifier("askRunning")
     }
 
+    private var searching: Bool { turn.steps.last(where: { !$0.done })?.searching == true }
+
     private var status: String {
         if let step = turn.steps.last(where: { !$0.done }) {
             return step.searching ? String(localized: "正在上网搜…") : step.title
@@ -317,16 +332,18 @@ private struct AskRunningView: View {
     }
 }
 
-/// The cat sniffing and one line of what is happening, a light sweeping across it.
+/// One line of what is happening, a light sweeping across it, and the cat sniffing beside it when it came to watch.
 private struct AskThinking: View {
+    var turn: UUID
     var status: String
+    var searching = false
     /// 问问 is not on screen: the light stops.
     var paused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 8) {
-            SniffingCat(size: 22)
+        HStack(spacing: 0) {
+            CatSlot(turn: turn, sniffing: true, status: status, searching: searching)
             Group {
                 if reduceMotion {
                     Text(status).foregroundStyle(Palette.ink2)
@@ -363,34 +380,41 @@ private struct AskTrace: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(.snappy(duration: 0.25)) { open.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(turn.status == .done ? Palette.up : Palette.faint)
-                        .symbolEffect(.bounce, value: turn.status == .done)
-                    Text(summary)
-                    if !turn.steps.isEmpty {
-                        Image(systemName: "chevron.forward")
-                            .font(.system(size: 10, weight: .bold))
-                            .rotationEffect(.degrees(open ? 90 : 0))
-                    }
-                }
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Palette.ink2)
-                .frame(minHeight: 30)
-                .contentShape(Rectangle())
+            HStack(spacing: 0) {
+                CatSlot(turn: turn.id, reading: turn.status == .running)
+                summaryButton
             }
-            .buttonStyle(.plain)
-            .disabled(turn.steps.isEmpty)
-            .accessibilityIdentifier("askTrace")
             if open, !turn.steps.isEmpty {
                 AskTimeline(steps: turn.steps)
                     .transition(.opacity.combined(with: .offset(y: -4)))
             }
         }
         .padding(.top, -6)
+    }
+
+    private var summaryButton: some View {
+        Button {
+            withAnimation(.snappy(duration: 0.25)) { open.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(turn.status == .done ? Palette.up : Palette.faint)
+                    .symbolEffect(.bounce, value: turn.status == .done)
+                Text(summary)
+                if !turn.steps.isEmpty {
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 10, weight: .bold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+            }
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Palette.ink2)
+            .frame(minHeight: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(turn.steps.isEmpty)
+        .accessibilityIdentifier("askTrace")
     }
 
     private var summary: String {

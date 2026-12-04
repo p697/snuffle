@@ -10,17 +10,20 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     public var reviews: [AskReviewPick]
     public var followUps: [String]
     public var links: [AskLink]
+    /// How the news lands for the person, which the cat shows when the answer comes back.
+    public var mood: AskMood
 
-    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], reviews: [AskReviewPick] = [], followUps: [String] = [], links: [AskLink] = []) {
+    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], reviews: [AskReviewPick] = [], followUps: [String] = [], links: [AskLink] = [], mood: AskMood = .calm) {
         self.answer = answer
         self.cards = cards
         self.charts = charts
         self.reviews = reviews
         self.followUps = followUps
         self.links = links
+        self.mood = mood
     }
 
-    enum CodingKeys: String, CodingKey { case answer, cards, charts, reviews, followUps, links }
+    enum CodingKeys: String, CodingKey { case answer, cards, charts, reviews, followUps, links, mood }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -30,6 +33,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         reviews = (try? container.decodeIfPresent([AskReviewPick].self, forKey: .reviews)) ?? []
         followUps = (try? container.decodeIfPresent([String].self, forKey: .followUps)) ?? []
         links = (try? container.decodeIfPresent([AskLink].self, forKey: .links)) ?? []
+        mood = (try? container.decodeIfPresent(AskMood.self, forKey: .mood)) ?? .calm
     }
 
     /// The model's final message read as `server/PROTOCOL.md` ("Answer") describes it: unusable cards and those past
@@ -92,7 +96,8 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         }
         return AskAnswer(
             answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(2)), reviews: Array(reviews.prefix(AskReviewPick.limit)),
-            followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5))
+            followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)),
+            mood: raw["mood"]?.text.flatMap(AskMood.init(rawValue:)) ?? .calm
         )
     }
 
@@ -164,6 +169,12 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         result.answer = AskText.renumber(answer, renumber)
         return result
     }
+}
+
+/// How an answer's news lands for the person: a first sale or a new high (`cheer`), good news (`glad`), a drop, a bad
+/// review or a failure (`concerned`), a question the data cannot answer (`puzzled`), or none of these (`calm`).
+public enum AskMood: String, Codable, CaseIterable, Sendable {
+    case calm, glad, cheer, concerned, puzzled
 }
 
 /// A review an answer shows (`Review.id` once checked; "r3.2" as the model names it), with the reply 问问 drafted

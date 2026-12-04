@@ -23,6 +23,10 @@ struct RootView: View {
     @State private var keyFlow = false
     /// An answer that came back while 问问 was not in front, offered above the tab bar for a few seconds.
     @State private var landed: AskStore.Landed?
+    /// Its few seconds are up: the cat goes home before the bar does.
+    @State private var landedLeaving = false
+    /// The one cat: where it is and where it jumps to.
+    @State private var director = CatDirector()
 
     /// Debug builds launched with `-paywall history` open on the paywall for that reason, so UI tests reach
     /// the entries demo mode leaves unlocked.
@@ -109,8 +113,9 @@ struct RootView: View {
             #endif
             await model.refreshOnOpenIfNeeded()
         }
-        // Outermost, so the sheets presented here can read it too.
+        // Outermost, so the sheets presented here can read them too.
         .environment(sheets)
+        .environment(director)
     }
 
     /// The bar floats over the pages. A bottom safe-area inset does not reach the scroll views inside each tab's
@@ -138,6 +143,8 @@ struct RootView: View {
                     AnswerLandedBar(landed: landed) {
                         tab = .ask
                         ask.open(landed.conversationId)
+                        // The cat goes along, to the answer.
+                        if let turn = ask.conversation(landed.conversationId)?.turns.last { director.stay(with: turn.id) }
                         self.landed = nil
                     }
                     .padding(.horizontal, 16)
@@ -148,15 +155,25 @@ struct RootView: View {
             }
         }
         .animation(.snappy(duration: 0.3), value: landed)
+        .background { CatCues(tab: tab, typing: typing, landedShown: landed != nil && !landedLeaving) }
+        // Any touch wakes the cat from a doze.
+        .background { TouchWatch { director.touched() } }
+        // Over everything, for the cat in the air between two seats.
+        .overlayPreferenceValue(CatSpots.self) { CatStage(spots: $0) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
         // Kept for six seconds; going to 问问 by hand makes it moot.
         .onChange(of: ask.landed) { _, value in
             guard let value, tab != .ask else { return }
             landed = value
+            landedLeaving = false
             AccessibilityNotification.Announcement(String(localized: "回答好了")).post()
             Task {
                 try? await Task.sleep(for: .seconds(6))
+                guard landed == value else { return }
+                // The cat jumps home first, then the bar goes.
+                landedLeaving = true
+                try? await Task.sleep(for: .milliseconds(700))
                 if landed == value { landed = nil }
             }
         }
@@ -278,7 +295,7 @@ private struct SniffDots: View {
     }
 }
 
-/// 「回答好了」 above the tab bar, for an answer that came back while 问问 was not in front.
+/// 「回答好了」 above the tab bar, for an answer that came back while 问问 was not in front. The cat comes to sit on it.
 private struct AnswerLandedBar: View {
     var landed: AskStore.Landed
     var open: () -> Void
@@ -286,7 +303,6 @@ private struct AnswerLandedBar: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
-                SniffingCat(size: 26, sniffing: false)
                 Text("回答好了").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.ink).fixedSize()
                 Text(landed.question).font(.system(size: 14)).foregroundStyle(Palette.ink2).lineLimit(1)
                 Spacer(minLength: 4)
@@ -298,6 +314,7 @@ private struct AnswerLandedBar: View {
             .overlay(Capsule().strokeBorder(Palette.line))
             .shadow(color: Palette.shadow.opacity(0.14), radius: 16, y: 8)
             .contentShape(Capsule())
+            .catPerch(.landed, width: 36, x: 44, cat: CatState(out: true, watching: true), touchable: false)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("askLanded")

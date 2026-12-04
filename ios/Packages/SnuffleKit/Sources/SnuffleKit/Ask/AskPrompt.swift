@@ -55,12 +55,13 @@ public enum AskPrompt {
     - reviews: a reviews result with "ref": "r3" numbers its reviews ("n"), and the app can show them under the answer. When the answer is about what reviewers say, a complaint, or which reviews to answer, list up to 3 by "r3.2" (the result's ref, then the review's n), the most telling first, and summarize them in the answer rather than quote them. For one whose "answered" is false, reply is a draft the person will edit and publish: in the review's language, 2–4 sentences, thanks them, answers their exact point, and says what to try or that it is being looked into; no promised dates, prices or features. Else reply is null.
     - links: the pages from web_search, and the pull requests and issues (their url), your answer relied on, else empty. Never put URLs in the answer.
     - followUps: up to 3 short questions they might ask next, in their language.
+    - mood: how the news lands for them, which the cat shows: cheer for a first sale or a new high, glad for good news, concerned for a drop, a bad review or a failure, puzzled when the data cannot answer it, else calm.
     """
 
     /// Chat Completions providers have no shared way to force a JSON shape, so it is spelled out.
     static let answerShape = """
     When you answer (no more function calls), reply with only this JSON object, "answer" first, no code fence:
-    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null}], "charts": [string], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "links": [{"title": string, "url": string}]}
+    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null}], "charts": [string], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled"}
     format count is people, users or events; percent 12.5 means 12.5%; currency is an ISO code, only when the data states one.
     """
 
@@ -116,9 +117,10 @@ public enum AskPrompt {
                     "required": ["title", "url"],
                     "additionalProperties": false
                 ]
-            ]
+            ],
+            "mood": ["type": "string", "enum": .array(AskMood.allCases.map { .string($0.rawValue) })]
         ],
-        "required": ["answer", "cards", "charts", "reviews", "followUps", "links"],
+        "required": ["answer", "cards", "charts", "reviews", "followUps", "links", "mood"],
         "additionalProperties": false
     ]
 }
