@@ -116,6 +116,8 @@ final class AskStore {
     }
     /// The conversation on screen, or nil for 问问's home.
     var openId: UUID?
+    /// The answer whose optional feedback sheet is open.
+    var feedbackTurn: AskTurn?
     /// The project a new question on 问问's home is about; nil for every project.
     var scope: UUID?
     /// What the next new question is about, held down on another tab: shown in the input until sent or removed.
@@ -194,6 +196,8 @@ final class AskStore {
         if arguments.contains("-feedbackFixture") {
             let turn = AskTurn(question: "Test question", status: .done, answer: AskAnswer(answer: "Test answer"),
                                ownKey: arguments.contains("-ownKeyFixture"))
+            thread(turn.id).save(AskThread(api: .responses, model: "official", question: turn.question, context: "",
+                                           history: [], tools: [], locale: nil, timeZone: nil))
             let conversation = AskConversation(demo: true, turns: [turn])
             all = [conversation]
             openId = conversation.id

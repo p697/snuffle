@@ -20,6 +20,8 @@ struct AskView: View {
         return PhoneDictationSession()
     })
     @Environment(\.scenePhase) private var scenePhase
+    @State private var feedbackSent = false
+    @State private var receipt: UUID?
     @State private var quota = false
     @State private var history = false
     @State private var composerHeight: CGFloat = 0
@@ -32,6 +34,7 @@ struct AskView: View {
     private var scope: UUID? { ask.scope.flatMap { id in model.projects.contains { $0.id == id } ? id : nil } }
 
     var body: some View {
+        @Bindable var ask = ask
         VStack(spacing: 0) {
             header
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(AskFlight.space)).maxY } action: { flight.top = $0 }
@@ -46,6 +49,24 @@ struct AskView: View {
                 }
             }
             .frame(maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                if let receipt {
+                    Label("感谢反馈", systemImage: "checkmark")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .foregroundStyle(Palette.paper)
+                        .background(Palette.ink, in: Capsule())
+                        .padding(.top, 8)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("askFeedbackThanks")
+                        .task(id: receipt) {
+                            AccessibilityNotification.Announcement(String(localized: "感谢反馈")).post()
+                            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                            self.receipt = nil
+                        }
+                }
+            }
             .transition(.opacity)
         }
         .animation(.easeOut(duration: 0.2), value: conversation?.id)
@@ -75,10 +96,18 @@ struct AskView: View {
         .onChange(of: shown) { if !shown { dictation.cancel() } }
         .onChange(of: scenePhase) { if scenePhase == .background { dictation.cancel() } }
         .onChange(of: ask.openId) { dictation.cancel() }
-        .onChange(of: history || quota || tasks.listShown || ask.memory.listShown) { _, presented in
+        .onChange(of: history || quota || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil) { _, presented in
             if presented { dictation.cancel() }
         }
         .onDisappear { dictation.cancel() }
+        .sheet(item: $ask.feedbackTurn, onDismiss: {
+            if feedbackSent {
+                receipt = UUID()
+                feedbackSent = false
+            }
+        }) { turn in
+            AskReportSheet(turnId: turn.id) { feedbackSent = true }
+        }
         .sheet(isPresented: $quota) { AskQuotaSheet() }
         .sheet(isPresented: $history) { AskHistorySheet() }
     }
