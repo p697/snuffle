@@ -956,6 +956,40 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-quote-typing")
     }
 
+    func testAskSettingsFromHomeChatAndSettings() {
+        let app = launch(["-askConsented", "-askImageFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askQuota"].tap()
+        XCTAssertTrue(app.buttons["settingsAskModel"].waitForExistence(timeout: 5))
+        attach(app, name: "ask-settings")
+        app.buttons["askSettingsQuotaDetails"].tap()
+        XCTAssertTrue(app.buttons["askBuyPack"].waitForExistence(timeout: 5))
+        app.buttons["askQuotaDetailsClose"].tap()
+        app.buttons["settingsAskModel"].tap()
+        XCTAssertTrue(app.buttons["askProvider-official"].waitForExistence(timeout: 5))
+        for provider in ["openai", "anthropic", "gemini", "deepseek", "openrouter", "custom"] {
+            XCTAssertTrue(app.buttons["askProvider-" + provider].exists)
+        }
+        attach(app, name: "ask-providers")
+        app.buttons["返回"].tap()
+        app.buttons["settingsAskMemory"].tap()
+        XCTAssertTrue(app.buttons["memoryAdd"].waitForExistence(timeout: 5))
+        app.buttons["返回"].tap()
+        app.buttons["askSettingsClose"].tap()
+        app.buttons["askHistory"].tap()
+        app.buttons["askRecent-0"].tap()
+        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 5))
+        app.buttons["askQuota"].tap()
+        app.buttons["askSettingsClose"].tap()
+        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 5))
+        app.buttons["tab-today"].tap()
+        app.buttons["settings"].tap()
+        app.buttons["settingsAsk"].tap()
+        XCTAssertTrue(app.buttons["settingsAskModel"].waitForExistence(timeout: 5))
+        app.buttons["返回"].tap()
+        XCTAssertTrue(app.buttons["settingsAsk"].waitForExistence(timeout: 5))
+    }
+
     /// The first send opens consent; dismissing stays put, accepting resumes once and persists.
     func testAskWaitsForConsent() {
         let app = launch(["-askServer", "http://127.0.0.1:1"])
@@ -1207,19 +1241,23 @@ final class SnuffleUITests: XCTestCase {
             screens.append(app.debugDescription)
             attach(app, name: "\(language)-\(tab)")
         }
+        if language == "ar" {
+            // Right to left: the first tab sits on the right.
+            XCTAssertGreaterThan(app.buttons["tab-today"].frame.minX, app.buttons["tab-ask"].frame.minX)
+        }
         app.buttons["tab-today"].tap()
         app.buttons["settings"].tap()
         XCTAssertTrue(app.buttons["settingsLeaveDemo"].waitForExistence(timeout: 5))
         screens.append(app.debugDescription)
         attach(app, name: "\(language)-settings")
+        app.buttons["settingsAsk"].tap()
+        XCTAssertTrue(app.buttons["settingsAskMemory"].waitForExistence(timeout: 5))
+        screens.append(app.debugDescription)
+        attach(app, name: "\(language)-ask-settings")
         if !["zh-Hant", "ja"].contains(language) {
             let leftovers = screens.flatMap { $0.split(separator: "\n") }.map(String.init)
                 .filter { han.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil }
             XCTAssertEqual(leftovers, [], "Chinese left in \(language)")
-        }
-        if language == "ar" {
-            // Right to left: the first tab sits on the right.
-            XCTAssertGreaterThan(app.buttons["tab-today"].frame.minX, app.buttons["tab-ask"].frame.minX)
         }
     }
 
