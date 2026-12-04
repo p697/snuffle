@@ -191,6 +191,13 @@ final class AskStore {
             store.remove()
             try? FileManager.default.removeItem(at: Self.directory.appending(path: "images"))
         }
+        if arguments.contains("-feedbackFixture") {
+            let turn = AskTurn(question: "Test question", status: .done, answer: AskAnswer(answer: "Test answer"),
+                               ownKey: arguments.contains("-ownKeyFixture"))
+            let conversation = AskConversation(demo: true, turns: [turn])
+            all = [conversation]
+            openId = conversation.id
+        }
         if arguments.contains("-askConsented") { consented = true }
         if arguments.contains("-askImageFixture") { all.append(Self.imageFixture(demo: model.settings.demoMode)) }
         #endif

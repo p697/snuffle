@@ -344,8 +344,8 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["startConnecting"].tap()
         XCTAssertTrue(app.buttons["posthogSignIn"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["startDemo"].exists)
-        // The first page says what a project is before asking for anything.
-        XCTAssertTrue(app.staticTexts["添加项目"].exists)
+        // With no projects yet, 添加 starts a new one.
+        XCTAssertTrue(app.staticTexts["添加"].exists)
         attach(app, name: "connect-start")
         app.buttons["connect-revenueCat"].tap()
         XCTAssertTrue(app.staticTexts["连接 RevenueCat"].waitForExistence(timeout: 5))
@@ -361,6 +361,22 @@ final class SnuffleUITests: XCTestCase {
 
         app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
+        // The + connects services to a project: pick one, open a connected service, connect a missing one.
+        app.buttons["homeAddProject"].tap()
+        let target = app.buttons["target-Pocket Ferry"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["targetNew"].exists)
+        target.tap()
+        app.buttons["source-github"].tap()
+        XCTAssertTrue(app.buttons["disconnectSource"].waitForExistence(timeout: 5))
+        attach(app, name: "add-source-page")
+        app.buttons["返回"].tap()
+        app.buttons["addSource-linear"].tap()
+        XCTAssertTrue(app.staticTexts["连接 Linear"].waitForExistence(timeout: 5))
+        app.buttons["返回"].tap()
+        attach(app, name: "add-hub")
+        app.buttons["关闭"].tap()
+
         app.buttons["settings"].tap()
         XCTAssertTrue(app.buttons["upgradePro"].waitForExistence(timeout: 5))
         attach(app, name: "settings")
@@ -799,6 +815,36 @@ final class SnuffleUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(app.buttons["connection-revenueCat"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["connection-posthog"].exists)
+    }
+
+    func testDownvoteOffersOptionalFeedback() {
+        let app = launch(["-feedbackFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let up = app.buttons["askRateUp"]
+        let down = app.buttons["askRateDown"]
+        XCTAssertTrue(up.waitForExistence(timeout: 5))
+        up.tap()
+        XCTAssertTrue(up.isSelected)
+        down.tap()
+        XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.buttons["取消"].tap()
+        XCTAssertTrue(down.isSelected)
+        XCTAssertFalse(up.isSelected)
+        down.tap()
+        XCTAssertFalse(down.isSelected)
+        XCTAssertFalse(app.buttons["askReportSend"].exists)
+    }
+
+    func testOwnKeyAnswerOffersFeedbackOnLongPress() {
+        let app = launch(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let answer = app.descendants(matching: .any)["askAnswer"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askRateDown"].exists)
+        answer.press(forDuration: 1)
+        app.buttons["反馈这条回答"].tap()
+        XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
     }
 
     /// 问问 before the first question: what leaves the phone is said once, and a suggestion tapped before agreeing waits

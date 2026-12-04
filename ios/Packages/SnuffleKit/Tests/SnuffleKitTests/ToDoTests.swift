@@ -29,7 +29,7 @@ struct ToDoTests {
 
         keyless.appStore?.connectionId = UUID()
         let todos = ToDos.list(projects: [analytics, keyless], connections: [], cache: cache, now: now)
-        #expect(todos.map(\.kind) == [.reviews] && todos[0].connectors == [.appStore])
+        #expect(todos.map(\.kind) == [.reviews(project: nil)] && todos[0].connectors == [.appStore])
         #expect(todos[0].isDone, "with a key, the card can say there is nothing left")
     }
 
@@ -85,14 +85,77 @@ struct ToDoTests {
         land([review("a1", lumen, platform: .appStore), review("a2", lumen, platform: .appStore)], for: lumen, in: &cache)
         land([review("f1", locked)], for: locked, in: &cache)
         // The locked project is not refreshed, so it is not passed in.
-        let todo = try #require(ToDos.list(projects: [atlas, lumen], connections: [], cache: cache, now: now).first)
+        let all = ToDos.list(projects: [atlas, lumen], connections: [], cache: cache, now: now)
+        let todo = try #require(all.first)
         #expect(todo.count == 3 && todo.connectors == [.appStore, .googlePlay])
         #expect(todo.text == Format.number(3))
+
+        // Each project's own reviews can go on the card instead, named after it; they start under 可以加.
+        #expect(all.dropFirst().map(\.kind) == [.reviews(project: atlas.id), .reviews(project: lumen.id)])
+        #expect(all.dropFirst().map(\.count) == [1, 2] && all.dropFirst().map(\.source) == ["Atlas", "Lumen"])
+        #expect(all[2].connectors == [.appStore])
+        let (card, more) = ToDoLayout().arrange(all)
+        #expect(card.map(\.id) == ["reviews"] && more.count == 2)
+        // With one project there is nothing to split.
+        #expect(ToDos.list(projects: [atlas], connections: [], cache: cache, now: now).count == 1)
+    }
+
+    @Test func thePersonDecidesWhatTheCardHoldsAndInWhatOrder() throws {
+        let a = ToDo(kind: .reviews(project: nil), title: "待回复评论", connectors: [.googlePlay], count: 2)
+        let b = ToDo(kind: .number(id: "github.review", connection: UUID()), title: "等你 review", connectors: [.github], count: 0)
+        let c = ToDo(kind: .number(id: "linear.inbox", connection: UUID()), title: "收件箱未读", source: "YouMind", connectors: [.linear], count: 1)
+        let split = ToDo(kind: .reviews(project: UUID()), title: "待回复评论", source: "Atlas", connectors: [.googlePlay], count: 1, standard: false)
+        let all = [a, split, b, c]
+        var layout = ToDoLayout()
+        #expect(layout.arrange(all).card.map(\.id) == [a.id, b.id, c.id], "standard order; a done cell keeps its place")
+        #expect(layout.arrange(all).more.map(\.id) == [split.id])
+
+        layout.reorder([c, a, b])
+        layout.show(b, false, after: [c, a, b])
+        layout.show(split, true, after: [c, a])
+        #expect(layout.arrange(all).card.map(\.id) == [c.id, a.id, split.id])
+        #expect(layout.arrange(all).more.map(\.id) == [b.id])
+        // A cell that shows up later (a new connection) joins at the end.
+        let d = ToDo(kind: .number(id: "github.assigned", connection: UUID()), title: "指派给你", connectors: [.github], count: 4)
+        #expect(layout.arrange(all + [d]).card.last?.id == d.id)
+        // Taken off and put back: it goes back to standard and to the end.
+        layout.show(b, true, after: [c, a, split])
+        #expect(layout.shown[b.id] == nil && layout.arrange(all).card.last?.id == b.id)
+
+        // A name replaces the title and says whose it is by itself; empty or standard goes back.
+        layout.rename(c, to: "  YM 未读 ", standard: c.title)
+        let named = try #require(layout.arrange(all).card.first)
+        #expect(named.title == "YM 未读" && named.source == nil)
+        layout.rename(c, to: "", standard: c.title)
+        #expect(layout.names.isEmpty)
+
+        // Shown while something waits; kept with every cell ticked when it does not fold.
+        let clear = [b]
+        #expect(layout.shows([a, b]) && !layout.shows(clear) && !layout.shows([]))
+        layout.foldsWhenClear = false
+        #expect(layout.shows(clear))
+        layout.hidden = true
+        #expect(!layout.shows([a, b]))
+
+        // Kept across saves; workspaces from before have the standard card.
+        let decoded = try JSONDecoder().decode(Workspace.self, from: JSONEncoder().encode(Workspace(toDos: layout)))
+        #expect(decoded.toDos == layout)
+        #expect(try JSONDecoder().decode(Workspace.self, from: Data(#"{"projects":[],"connections":[]}"#.utf8)).toDos == ToDoLayout())
+        #expect(try JSONDecoder().decode(ToDoLayout.self, from: Data(#"{"hidden":true}"#.utf8)) == ToDoLayout(hidden: true))
+    }
+
+    @Test func theCardSitsAmongTheProjects() {
+        var layout = ToDoLayout()
+        #expect(layout.index(among: 3) == 0)
+        layout.place(at: 2, among: 3)
+        #expect(layout.index(among: 3) == 2 && layout.index(among: 1) == 1, "fewer projects: under them all")
+        layout.place(at: 3, among: 3)
+        #expect(layout.slot == ToDoLayout.bottom && layout.index(among: 5) == 5, "put last, it stays under projects added later")
     }
 
     @Test func aCellNeverHasMoreNewThanWait() {
         let todos = [
-            ToDo(kind: .reviews, title: "r", connectors: [.appStore], count: 0),
+            ToDo(kind: .reviews(project: nil), title: "r", connectors: [.appStore], count: 0),
             ToDo(kind: .number(id: "x", connection: UUID()), title: "x", connectors: [.googlePlay], count: 3, new: 9)
         ]
         #expect(todos[1].new == 3, "never more new than waiting")

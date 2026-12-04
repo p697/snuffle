@@ -28,7 +28,11 @@ struct GitHubConnectPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 BackButton()
                 SourceHeader(platform: .github, title: String(localized: "连接 GitHub"), subtitle: String(localized: "未合 PR、未关 issue，和等你 review 的"))
-                if account != nil, let repositories {
+                if let account, let repositories {
+                    AccountRow(title: account.title) {
+                        self.account = nil
+                        self.repositories = nil
+                    }
                     if repositories.isEmpty { install } else { pick(repositories) }
                 } else {
                     SavedAccounts(platform: .github, busyId: busyAccount) { saved in Task { await reuse(saved) } }

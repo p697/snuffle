@@ -57,10 +57,13 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   the last 14 days, when two or more did. A people number can also be counted for one surface (`Metric.surface`), and
   each number on the card can be renamed there (`CardLayout.names`). Weeks and months are whole days counting today, as PostHog's charts
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
-  Adding a project (`Connect/AddProjectFlow.swift`) connects one source (PostHog follows the counting of its own
-  dashboards when they show one, `PostHogLinker`), then shows the card with the four sources as tiles, the missing
-  ones a tap away (`SourceSlots`); a project that goes by the name of a saved one missing those sources is offered to
-  go into it (`Workspace.sameProduct`). The screens explain little in
+  The + on 总览 opens 添加 (`Connect/AddProjectFlow.swift`): the projects in a row (the one opened last picked, 新项目
+  last) over the services as tiles (`SourceSlots`). A missing one is connected there and lands in the picked project at
+  once, reusing the only signed-in account; a connected one opens its page (`Projects/SourcePage.swift`: account, what
+  it reads, signing in again, the reminder, disconnecting). A project's sources, its settings and a number that stopped
+  open the same flow locked to that project. A new project connects one source (PostHog follows the counting of its own
+  dashboards when they show one, `PostHogLinker`), then shows the card with the sources as tiles; a project that goes by
+  the name of a saved one missing those sources is offered to go into it (`Workspace.sameProduct`). The screens explain little in
   words: the tiles, logos and defaults carry it. Store names drop their tagline and the App Store icon
   becomes the project's picture. `Projects/` holds the board (the people numbers, charts by platform, each number's
   definition, its sources), with everything to change in one menu; one folder per tab. Under a project's name, chips
@@ -102,10 +105,13 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   A reply can go out translated into the reviewer's language the same way.
   A review waits for a reply while it is unanswered, under 30 days old (an answer a month late rarely reaches anyone)
   and not set aside with 不用回 in its menu (`RefreshCache.setAside`, forgotten once no store keeps the review).
-  待你处理 at the top of 总览 (`ToDos`, `Home/ToDoCard.swift`) gathers what waits for the person across projects: the
-  reviews they can answer, then each connection's numbers that belong to them rather than the product (a connector's
-  `.person` numbers, like a review asked of them). It shows only while something waits, so someone who reads only
-  analytics never sees it; reviews open 商店 on every project's 待回复.
+  待你处理 on 总览 (`ToDos`, `Home/ToDoCard.swift`) gathers what waits for the person across projects: the reviews
+  they can answer (every project's, or one project's as an extra cell), then each connection's numbers that belong to
+  them rather than the product (a connector's `.person` numbers, like a review asked of them). What it holds, in what
+  order and under which names, where it sits among the project cards and whether it is hidden live in
+  `Workspace.toDos` (`ToDoLayout`): its menu edits, moves or hides it (`Home/ToDoEditor.swift`), and 设置 › 项目 lists
+  it among the projects to drag and to show again. By default it shows only while something waits, so someone who
+  reads only analytics never sees it; reviews open 商店 on 待回复.
   设置 › 连上的服务 (`Settings/ConnectionsView.swift`) lists every connection by service: whether it needs signing in
   again, the projects that read through it, the numbers it can put on a card, and what 问问 sends to the model from it
   and may change (`Connector.sendsToModel`, `writes`).
