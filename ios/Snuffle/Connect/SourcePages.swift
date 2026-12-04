@@ -73,11 +73,15 @@ extension ConnectSession {
     }
 }
 
-/// Accounts already signed in on a platform, so a second project does not ask to log in again.
+/// Accounts already signed in on a platform, so a second project does not ask to log in again. The only one that
+/// still works is used straight away, once per flow; coming back here is how to pick another.
 struct SavedAccounts: View {
     @Environment(AppModel.self) private var model
+    @Environment(ConnectSession.self) private var session
     var platform: ConnectorID
     var busyId: UUID?
+    /// Off where an account reaches only one product (a RevenueCat key), which may not be this one.
+    var automatic = true
     var use: (Connection) -> Void
 
     var body: some View {
@@ -92,7 +96,33 @@ struct SavedAccounts: View {
                     }
                 }
             }
+            .task {
+                if automatic, let only = session.onlySavedAccount(platform, in: model) { use(only) }
+            }
         }
+    }
+}
+
+/// The account a page reads with, and the way back to the others or to signing in with another.
+struct AccountRow: View {
+    var title: String
+    var change: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "person.crop.circle.fill").font(.system(size: 22)).foregroundStyle(Palette.ink)
+            Text(verbatim: title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
+            Spacer(minLength: 8)
+            Button("换个账号", action: change)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Palette.ink2)
+                .frame(minHeight: 44)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("changeAccount")
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 52)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -147,6 +177,8 @@ struct PostHogSignIn: View {
     @Environment(\.webAuthenticationSession) private var webAuth
     /// Awaited, so the button keeps saying it is busy while the flow links an obvious project.
     var signedIn: () async -> Void
+    /// On its own page the only saved account is used straight away; in the start page's card it waits for a tap.
+    var automatic = false
     @State private var region = PostHogOAuth.Region.us
     @State private var useKey = false
     @State private var key = ""
@@ -198,6 +230,9 @@ struct PostHogSignIn: View {
             }
             ErrorText(text: error)
             SavedAccountsInline(platform: .posthog, busyId: busyAccount) { account in Task { await reuse(account) } }
+        }
+        .task {
+            if automatic, let only = session.onlySavedAccount(.posthog, in: model) { await reuse(only) }
         }
     }
 
@@ -305,7 +340,7 @@ struct PostHogConnectPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 BackButton()
                 SourceHeader(platform: .posthog, title: String(localized: "连接 PostHog"), subtitle: PostHogConnector().purpose)
-                PostHogSignIn(signedIn: signedIn)
+                PostHogSignIn(signedIn: signedIn, automatic: true)
                     .padding(18)
                     .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             }
@@ -426,7 +461,7 @@ struct RevenueCatConnectPage: View {
                 if account != nil, !session.revenueCatProjects.isEmpty {
                     projectList
                 } else {
-                    SavedAccounts(platform: .revenueCat, busyId: busyAccount) { saved in Task { await reuse(saved) } }
+                    SavedAccounts(platform: .revenueCat, busyId: busyAccount, automatic: false) { saved in Task { await reuse(saved) } }
                     steps
                     KeyField(placeholder: "sk_ 开头的 V2 密钥", text: $key)
                         .accessibilityIdentifier("revenueCatKey")

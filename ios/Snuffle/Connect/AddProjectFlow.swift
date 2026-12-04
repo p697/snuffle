@@ -7,10 +7,23 @@ enum ConnectRoute: Hashable {
     case pickPostHog
     case done(ConnectorID)
     case connected
+    /// One source of a saved project: what it reads, signing in again, letting it go.
+    case source(ConnectorID)
 }
 
-/// Adding a project: connect one source first (PostHog suggested), then see the project with today's numbers and its other sources one tap away. Name, picture, colour and counting are filled in
-/// from what was connected; the name and picture can be changed on the last page, the rest in project settings.
+/// The project 添加 connects to when it opens.
+enum ConnectTarget: Equatable {
+    /// The project opened last, else the first; a new one when there is none.
+    case recent
+    case newProject
+    case project(UUID)
+}
+
+/// 添加: the person's projects in a row with 新项目 last, and under them the services as they stand for the one picked.
+/// A missing service is connected from here and lands in that project at once; a connected one opens what it reads.
+/// 新项目 starts a project from one source (PostHog suggested) and ends on the project with today's numbers, whose
+/// name and picture can be changed there, the rest in project settings. Locked to one project (from its page, its
+/// settings or a number that stopped) the row is left out.
 struct AddProjectFlow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -18,26 +31,70 @@ struct AddProjectFlow: View {
     var offersDemo = false
     /// Opened by a key file: go straight to that source's page.
     var startsAt: ConnectorID?
+    var target: ConnectTarget = .recent
+    var locked = false
+    /// A page of the target's to open straight away: one of its sources, or connecting a missing one.
+    var opening: ConnectRoute?
+    /// The project being connected to; nil while it is a new one.
+    @State private var targetId: UUID?
     @State private var session = ConnectSession(project: Project(name: "", tint: .ink), isNewProject: true)
     @State private var path: [ConnectRoute] = []
+    /// The service just connected to the target, marked on its tile for a moment.
+    @State private var justAdded: ConnectorID?
+    @State private var started = false
 
     var body: some View {
         NavigationStack(path: $path) {
-            StartPage(offersDemo: offersDemo, postHogSignedIn: postHogSignedIn) { path.append(.connect($0)) }
-                .navigationDestination(for: ConnectRoute.self, destination: page)
+            HubPage(
+                offersDemo: offersDemo,
+                locked: locked,
+                targetId: targetId,
+                justAdded: justAdded,
+                choose: choose,
+                open: { path.append($0) },
+                postHogSignedIn: postHogSignedIn
+            )
+            .navigationDestination(for: ConnectRoute.self, destination: page)
         }
         .environment(session)
         .onAppear {
             model.openConnectFlows += 1
-            // A different colour for each new project.
-            let used = Set(model.workspace.projects.map(\.tint))
-            session.project.tint = ProjectTint.allCases.first { !used.contains($0) } ?? .ink
-            if let startsAt { path = [.connect(startsAt)] }
+            start()
         }
         .onDisappear { model.openConnectFlows -= 1 }
         // A key file opened from Files or AirDrop while this flow is up: show the App Store page, which takes it.
         .onChange(of: model.openedKeyFile) { _, file in
             if file != nil, path.last != .connect(.appStore) { path.append(.connect(.appStore)) }
+        }
+        .task(id: justAdded) {
+            guard justAdded != nil else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            withAnimation(.easeOut(duration: 0.4)) { justAdded = nil }
+        }
+    }
+
+    private func start() {
+        guard !started else { return }
+        started = true
+        let projects = model.workspace.projects
+        let id: UUID? = switch target {
+        case .newProject: nil
+        case .project(let id): id
+        case .recent: model.recentProjectId.flatMap { id in projects.contains { $0.id == id } ? id : nil } ?? projects.first?.id
+        }
+        choose(id)
+        if let startsAt { path = [.connect(startsAt)] }
+        if let opening { path = [opening] }
+    }
+
+    /// A saved project to connect to, or a new one (nil) with a colour no other project has.
+    private func choose(_ id: UUID?) {
+        targetId = id
+        if let id, let project = model.workspace.projects.first(where: { $0.id == id }) {
+            session = ConnectSession(project: project, isNewProject: false)
+        } else {
+            let used = Set(model.workspace.projects.map(\.tint))
+            session = ConnectSession(project: Project(name: "", tint: ProjectTint.allCases.first { !used.contains($0) } ?? .ink), isNewProject: true)
         }
     }
 
@@ -48,14 +105,21 @@ struct AddProjectFlow: View {
         case .connect(.revenueCat): RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .connect(.appStore): AppStoreConnectPage { path.append(.done(.appStore)) }
         case .connect(.googlePlay): GooglePlayConnectPage { path.append(.done(.googlePlay)) }
-        case .connect(.github): GitHubConnectPage(linked: showConnected)
-        case .connect(.linear): LinearConnectPage(linked: showConnected)
+        case .connect(.github): GitHubConnectPage(linked: linked)
+        case .connect(.linear): LinearConnectPage(linked: linked)
         case .connect: EmptyView()
-        case .pickPostHog: PostHogPickPage(chosen: showConnected)
-        case .done(.revenueCat): RevenueCatDonePage(next: showConnected)
-        case .done(let platform): StoreDonePage(platform: platform, next: showConnected)
+        case .pickPostHog: PostHogPickPage(chosen: linked)
+        case .done(.revenueCat): RevenueCatDonePage(next: linked)
+        case .done(let platform): StoreDonePage(platform: platform, next: linked)
         case .connected:
             ConnectedPage(addSource: { path.append(.connect($0)) }, merge: merge, finish: finish)
+        case .source(let platform):
+            if let targetId {
+                SourcePage(projectId: targetId, platform: platform, reconnect: { path.append(.connect(platform)) }) {
+                    choose(targetId)
+                    path.removeAll()
+                }
+            }
         }
     }
 
@@ -63,9 +127,23 @@ struct AddProjectFlow: View {
     private func postHogSignedIn() async {
         if let only = session.onlyFreePostHogProject(in: model.workspace), let account = session.postHogConnection {
             await PostHogLinker.link(only, account: account, session: session, model: model)
-            showConnected()
+            linked()
         } else {
             path.append(.pickPostHog)
+        }
+    }
+
+    /// A source linked: a new project goes on to its summary, a saved one keeps it now and is read again.
+    private func linked() {
+        guard let original = session.original else { return showConnected() }
+        let saved = session.finished
+        model.save(project: saved)
+        Task { await model.reread([saved]) }
+        let added = path.lazy.compactMap { route -> ConnectorID? in if case .connect(let platform) = route { platform } else { nil } }.first
+        choose(saved.id)
+        path.removeAll()
+        if let added, saved.links(added) != original.links(added) {
+            withAnimation(.snappy) { justAdded = added }
         }
     }
 
@@ -95,17 +173,25 @@ struct AddProjectFlow: View {
     }
 }
 
-// MARK: Start
+// MARK: 添加
 
-/// "添加项目": PostHog in a big card with its sign-in right there, the other sources as tiles. No explanations: the
-/// logos say what each is, and the page after shows a project holds them all.
-private struct StartPage: View {
+/// The first page: which project, then which service. For a saved project the services are its tiles (connected,
+/// missing, failed); for a new one PostHog in a big card with its sign-in right there and the others as tiles.
+private struct HubPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     var offersDemo: Bool
+    var locked: Bool
+    var targetId: UUID?
+    var justAdded: ConnectorID?
+    var choose: (UUID?) -> Void
+    var open: (ConnectRoute) -> Void
     var postHogSignedIn: () async -> Void
-    var open: (ConnectorID) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var paywall = false
+
+    private var target: Project? { targetId.flatMap { id in model.workspace.projects.first { $0.id == id } } }
 
     var body: some View {
         ScrollView {
@@ -124,38 +210,69 @@ private struct StartPage: View {
                         .accessibilityIdentifier("startDemo")
                     }
                 }
-                PageTitle(title: String(localized: "添加项目"))
-                    .padding(.top, 4)
-                postHogCard
-                LazyVGrid(columns: SourceSlots.columns, spacing: 10) {
-                    ForEach(Connectors.ids.filter { $0 != .posthog }) { platform in
-                        Button {
-                            open(platform)
-                        } label: {
-                            VStack(spacing: 10) {
-                                PlatformLogo(platform: platform, size: 44)
-                                Text(platform.displayName)
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(Palette.ink)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 18)
-                            .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("connect-\(platform.rawValue)")
+                if locked, let target {
+                    HStack(spacing: 12) {
+                        ProjectBadge(project: target, size: 40)
+                        Text(verbatim: target.name)
+                            .font(Typeface.title(28))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
+                    .padding(.horizontal, 4)
+                    .padding(.top, 4)
+                } else {
+                    PageTitle(title: String(localized: "添加"))
+                        .padding(.top, 4)
+                    if !model.workspace.projects.isEmpty {
+                        TargetRow(selected: targetId, pick: pick)
+                    }
+                }
+                if let target {
+                    SourceSlots(
+                        project: target,
+                        failed: failed(target),
+                        highlighted: justAdded,
+                        detail: { detail($0, in: target) },
+                        open: { open(.source($0)) },
+                        connect: { open(.connect($0)) }
+                    )
+                } else {
+                    newProject
                 }
             }
             .padding(16)
         }
         .sheetPage()
+        .sheet(isPresented: $paywall) { PaywallView(reason: .projects) }
     }
 
-    private var postHogCard: some View {
+    private func pick(_ id: UUID?) {
+        if id == nil, !model.canAddProject {
+            paywall = true
+            return
+        }
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy) { choose(id) }
+    }
+
+    private func failed(_ project: Project) -> Set<ConnectorID> {
+        Set(model.snapshot(project.id)?.failures.map(\.connector) ?? [])
+    }
+
+    /// Under a tile: what went wrong, or what it reads when that says more than the project's name.
+    private func detail(_ platform: ConnectorID, in project: Project) -> String? {
+        if let failure = model.snapshot(project.id)?.failures.first(where: { $0.connector == platform }) {
+            return failure.kind?.needsSignIn == true ? String(localized: "要重新登录") : String(localized: "没读到")
+        }
+        let links = project.links(platform)
+        if links.count > 1 { return String(localized: "\(links.count) 个") }
+        return links.first.map(\.name).flatMap { Project.comparable($0) == Project.comparable(project.name) ? nil : $0 }
+    }
+
+    // MARK: New project
+
+    @ViewBuilder
+    private var newProject: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 PlatformLogo(platform: .posthog, size: 44)
@@ -173,6 +290,100 @@ private struct StartPage: View {
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2))
+        LazyVGrid(columns: SourceSlots.columns, spacing: 10) {
+            ForEach(Connectors.ids.filter { $0 != .posthog }) { platform in
+                Button {
+                    open(.connect(platform))
+                } label: {
+                    VStack(spacing: 10) {
+                        PlatformLogo(platform: platform, size: 44)
+                        Text(platform.displayName)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("connect-\(platform.rawValue)")
+            }
+        }
+    }
+}
+
+/// The projects to connect to, each a picture with its name and a mark when a source failed, then 新项目.
+private struct TargetRow: View {
+    @Environment(AppModel.self) private var model
+    var selected: UUID?
+    var pick: (UUID?) -> Void
+
+    private static let size: CGFloat = 54
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 6) {
+                ForEach(model.workspace.projects) { project in
+                    chip(name: project.name, on: selected == project.id, failed: !(model.snapshot(project.id)?.failures.isEmpty ?? true)) {
+                        ProjectBadge(project: project, size: Self.size)
+                    } action: {
+                        pick(project.id)
+                    }
+                    .accessibilityIdentifier("target-\(project.name)")
+                }
+                chip(name: String(localized: "新项目"), on: selected == nil, failed: false) {
+                    RoundedRectangle(cornerRadius: Self.size * 0.29, style: .continuous)
+                        .strokeBorder(Palette.faint, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                        .frame(width: Self.size, height: Self.size)
+                        .overlay(Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(Palette.ink2))
+                } action: {
+                    pick(nil)
+                }
+                .accessibilityIdentifier("targetNew")
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 6)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func chip<Picture: View>(name: String, on: Bool, failed: Bool, @ViewBuilder picture: () -> Picture, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                picture()
+                    .overlay {
+                        if on {
+                            RoundedRectangle(cornerRadius: Self.size * 0.29 + 5, style: .continuous)
+                                .strokeBorder(Palette.ink, lineWidth: 2.5)
+                                .padding(-5)
+                        }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if failed {
+                            Image(systemName: "exclamationmark")
+                                .font(.system(size: 10, weight: .black))
+                                .foregroundStyle(Color.white)
+                                .frame(width: 20, height: 20)
+                                .background(Palette.warn, in: Circle())
+                                .overlay(Circle().strokeBorder(Palette.paper, lineWidth: 2))
+                                .offset(x: 8, y: -8)
+                        }
+                    }
+                Text(verbatim: name)
+                    .font(.system(size: 12, weight: on ? .heavy : .semibold))
+                    .foregroundStyle(on ? Palette.ink : Palette.ink2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(width: 80)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(failed ? String(localized: "\(name)，有来源没连上") : name)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -314,10 +525,12 @@ struct ConnectSourceSheet: View {
     @State private var session: ConnectSession
     @State private var path: [ConnectRoute] = []
 
-    init(platform: ConnectorID, project: Binding<Project>) {
+    init(platform: ConnectorID, project: Binding<Project>, signsInAgain: Bool = false) {
         self.platform = platform
         _project = project
-        _session = State(initialValue: ConnectSession(project: project.wrappedValue, isNewProject: false))
+        let session = ConnectSession(project: project.wrappedValue, isNewProject: false)
+        session.signsInAgain = signsInAgain
+        _session = State(initialValue: session)
     }
 
     var body: some View {
@@ -361,5 +574,30 @@ struct ConnectSourceSheet: View {
     private func done() {
         project = session.finished
         dismiss()
+    }
+}
+
+/// Connects one source of a saved project, a new one or signing in to one again, then saves and reads the project.
+struct ReconnectSheet: View {
+    var project: Project
+    var platform: ConnectorID
+    @Environment(AppModel.self) private var model
+    @State private var draft: Project
+    @State private var finished = false
+
+    init(project: Project, platform: ConnectorID) {
+        self.project = project
+        self.platform = platform
+        _draft = State(initialValue: project)
+    }
+
+    var body: some View {
+        // A sign-in to the same account can leave the link as it was: finishing is what counts, not a change.
+        ConnectSourceSheet(platform: platform, project: Binding(get: { draft }, set: { draft = $0; finished = true }), signsInAgain: true)
+            .onDisappear {
+                guard finished else { return }
+                model.save(project: draft)
+                Task { await model.reread([draft]) }
+            }
     }
 }

@@ -4,7 +4,6 @@ import SwiftUI
 /// 总览: one card per project, every number the way the project counts it. The refresh button lives in the tab bar.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
-    @Environment(RootSheets.self) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     /// Where 设置 opens: its first page, or the projects for 调整顺序.
@@ -150,12 +149,8 @@ struct HomeView: View {
             // Demo projects are fixed; the way out is the 示例 button.
             if !model.settings.demoMode {
                 Button {
-                    if model.canAddProject {
-                        adding = true
-                        Analytics.addProjectOpened(.home)
-                    } else {
-                        sheets.openPaywall(.projects)
-                    }
+                    adding = true
+                    Analytics.addProjectOpened(.home)
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 18, weight: .bold))
@@ -163,7 +158,7 @@ struct HomeView: View {
                         .frame(width: 44, height: 44)
                         .background(Palette.ink, in: Circle())
                 }
-                .accessibilityLabel("添加项目")
+                .accessibilityLabel("添加")
                 .accessibilityIdentifier("homeAddProject")
             }
             Button {

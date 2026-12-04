@@ -75,7 +75,10 @@ struct ProjectDetailView: View {
                 await model.refreshAll(first: project.id, until: project.id)
             }
         }
-        .onAppear { if let pageTab { model.openProjects[pageTab] = project.id } }
+        .onAppear {
+            if let pageTab { model.openProjects[pageTab] = project.id }
+            if !demo { model.recentProjectId = project.id }
+        }
         .onDisappear { if let pageTab, model.openProjects[pageTab] == project.id { model.openProjects[pageTab] = nil } }
         .sheet(isPresented: $editing) { ProjectEditor(project: current) }
         .sheet(isPresented: $editingCard) { CardEditor(project: current) }
@@ -378,8 +381,8 @@ struct ProjectDetailView: View {
             SourceSlots(
                 project: current,
                 failed: Set(snapshot?.failures.map(\.connector) ?? []),
-                open: { _ in sheets.openSources(project.id) },
-                connect: demo ? nil : { connecting = $0 }
+                open: demo ? nil : { sheets.openSources(project.id, opening: .source($0)) },
+                connect: demo ? nil : { sheets.openSources(project.id, opening: .connect($0)) }
             )
         }
         .padding(.top, thin ? 0 : 8)

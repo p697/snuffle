@@ -113,6 +113,8 @@ final class AppModel {
     @ObservationIgnored private var landingWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
     /// The project page open on each tab (总览 and 项目 both push them): a refresh started there reads it first.
     @ObservationIgnored var openProjects: [Tab: UUID] = [:]
+    /// The project whose page was opened last, which 添加 connects to first.
+    @ObservationIgnored var recentProjectId: UUID?
 
     // MARK: Connecting
 

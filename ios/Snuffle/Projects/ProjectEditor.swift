@@ -1,14 +1,14 @@
 import SnuffleKit
 import SwiftUI
 
-/// "项目设置": rename, re-picture, recolour, connect or disconnect sources, how revenue and people are counted, or
-/// delete a project. Its card and its dashboard charts are changed from the project page's menu.
+/// "项目设置": rename, re-picture, recolour, its sources (添加, kept to this project), how revenue and people are
+/// counted, or delete a project. Its card and its dashboard charts are changed from the project page's menu.
 struct ProjectEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Project
     @State private var confirmDelete = false
-    @State private var connecting: ConnectorID?
+    @State private var managingSources = false
 
     init(project: Project) {
         _draft = State(initialValue: project)
@@ -22,7 +22,7 @@ struct ProjectEditor: View {
                     .padding(.top, 4)
                 SectionLabel(String(localized: "数据来源"))
                     .padding(.top, 8)
-                SourceRows(project: draft, connect: { connecting = $0 }, disconnect: { draft.unlink($0) })
+                sources
                 if draft.posthog != nil || draft.revenueCat != nil {
                     MetricsCard(project: $draft)
                         .padding(.top, 8)
@@ -50,9 +50,44 @@ struct ProjectEditor: View {
         } message: {
             Text("只删除 Snuffle 里的这个项目，你在各平台的数据不受影响。登录过的账号会保留。")
         }
-        .sheet(item: $connecting) { platform in
-            ConnectSourceSheet(platform: platform, project: $draft)
+        // Sources connected or let go there are saved at once: the draft takes them, keeping what was typed here.
+        .sheet(isPresented: $managingSources, onDismiss: takeSources) {
+            AddProjectFlow(target: .project(draft.id), locked: true)
         }
+    }
+
+    /// The connected sources' logos, opening 添加 for this project.
+    private var sources: some View {
+        Button {
+            managingSources = true
+            Analytics.addProjectOpened(.project)
+        } label: {
+            HStack(spacing: 8) {
+                ForEach(draft.connectors) { PlatformLogo(platform: $0, size: 30) }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+            }
+            .padding(.horizontal, 18)
+            .frame(minHeight: 60)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("数据来源"))
+        .accessibilityValue(Text(verbatim: ListFormatter.localizedString(byJoining: draft.connectors.map(\.displayName))))
+        .accessibilityIdentifier("projectSources")
+    }
+
+    /// What connecting or letting go changes; the counting chosen here stays unless PostHog itself changed.
+    private func takeSources() {
+        guard let saved = model.workspace.projects.first(where: { $0.id == draft.id }) else { return dismiss() }
+        if saved.posthog != draft.posthog { draft.metrics = saved.metrics }
+        draft.links = saved.links
+        draft.card = saved.card
+        draft.cardCharts = saved.cardCharts
+        draft.boards = saved.boards
+        draft.dashboardChecked = saved.dashboardChecked
+        draft.storesLeftOut = saved.storesLeftOut
     }
 
     private var header: some View {
