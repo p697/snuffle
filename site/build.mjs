@@ -473,10 +473,20 @@ const legalPage = (name, language) => {
   });
 };
 
+// Where an OAuth sign-in's https redirect lands when it did not go straight back to the app.
+const signInFallback = (service) => simple(chinese, {
+  path: `/oauth/${service.toLowerCase()}`, title: `Snuffle · 连接 ${service}`, noindex: true, body: `<div class="lost">
+  <h1>回到 Snuffle 继续</h1>
+  <p>${service} 授权会直接回到 iPhone 上的 Snuffle。如果你停在了这一页，请回到 Snuffle 重新连接 ${service}。</p>
+  <a class="button" href="/zh-hans/">回到首页</a>
+</div>`,
+});
+
 const pages = () => ({
   ...Object.fromEntries(Object.keys(legal).flatMap((name) =>
     [english, chinese].map((language) => [`${legalPath(language, name).slice(1)}index.html`, legalPage(name, language)]))),
-  "oauth/posthog.html": simple(chinese, { path: "/oauth/posthog", title: "Snuffle · 连接 PostHog", noindex: true, body: pageFile("oauth-posthog.html") }),
+  "oauth/posthog.html": signInFallback("PostHog"),
+  "oauth/linear.html": signInFallback("Linear"),
   "404.html": simple(english, { path: "/404", title: "Snuffle · 404", noindex: true, body: pageFile("404.html") }),
 });
 

@@ -6,7 +6,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 
 - `Packages/SnuffleKit` — models, the connectors, the demo world and the refresh logic. Builds for macOS too, so its
   tests run with `swift test`. `Connectors/` holds one folder per service (PostHog, RevenueCat, the App Store with
-  its public reading without a key, Google Play, GitHub) and `Core/`, which every connector shares: the open `ConnectorID`
+  its public reading without a key, Google Play, GitHub, Linear) and `Core/`, which every connector shares: the open `ConnectorID`
   and the registry (`Connectors.all`, the one list of services everything else reads), connections (an account or a
   key; its secret in the Keychain as one of three shapes, `Credential`), the links a project reads through
   (`SourceLink`: any number per project, each connector reading its own through a typed view such as
