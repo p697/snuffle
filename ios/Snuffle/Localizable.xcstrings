@@ -21551,118 +21551,6 @@
         }
       }
     },
-    "会发送这次的问题、读到的数据和回答，保存 30 天" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "سيُرسل هذا السؤال والبيانات المقروءة والإجابة. يُحفظ لمدة 30 يومًا."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sendet diese Frage, die gelesenen Daten und die Antwort. 30 Tage gespeichert."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sends this question, the data it read and the answer. Kept for 30 days."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envía esta pregunta, los datos leídos y la respuesta. Se guarda 30 días."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envía esta pregunta, los datos leídos y la respuesta. Se guarda 30 días."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envoie cette question, les données lues et la réponse. Conservé 30 jours."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "यह सवाल, पढ़ा गया डेटा और जवाब भेजा जाएगा। 30 दिन तक रखा जाता है।"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Invia questa domanda, i dati letti e la risposta. Conservati per 30 giorni."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この質問、読み取ったデータ、回答を送信します。30日間保存されます"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이번 질문, 읽은 데이터와 답변을 보냅니다. 30일간 보관됩니다"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envia esta pergunta, os dados lidos e a resposta. Guardado por 30 dias."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envia esta pergunta, os dados lidos e a resposta. Guardado durante 30 dias."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отправит этот вопрос, прочитанные данные и ответ. Хранится 30 дней."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "จะส่งคำถามนี้ ข้อมูลที่อ่าน และคำตอบ เก็บไว้ 30 วัน"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu soru, okunan veriler ve yanıt gönderilir. 30 gün saklanır."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Надішле це запитання, прочитані дані й відповідь. Зберігається 30 днів."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sẽ gửi câu hỏi này, dữ liệu đã đọc và câu trả lời. Lưu trong 30 ngày."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會傳送這次的問題、讀到的資料和回答，保存 30 天"
-          }
-        }
-      }
-    },
     "会续费" : {
       "localizations" : {
         "ar" : {
@@ -49859,6 +49747,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "想和 PostHog 儀表板對上？"
+          }
+        }
+      }
+    },
+    "我们想了解哪里没答好。反馈会附上这次问答和用到的数据，30 天后删除。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نودّ معرفة كيف نحسّن إجاباتنا. تتضمن ملاحظاتك هذا السؤال والإجابة والبيانات المستخدمة فيها. نحذفها بعد 30 يومًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wir möchten verstehen, was wir besser beantworten können. Dein Feedback enthält diese Frage, die Antwort und die verwendeten Daten. Nach 30 Tagen löschen wir es."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Help us understand what we could answer better. Your feedback includes this question, the answer and the data used. We delete it after 30 days."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queremos entender qué podemos mejorar. Tus comentarios incluyen esta pregunta, la respuesta y los datos utilizados. Los eliminamos a los 30 días."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queremos entender qué podemos mejorar. Tus comentarios incluyen esta pregunta, la respuesta y los datos utilizados. Los eliminamos a los 30 días."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aidez-nous à améliorer nos réponses. Votre retour inclut cette question, la réponse et les données utilisées. Nous le supprimons au bout de 30 jours."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "हम समझना चाहते हैं कि जवाब को कैसे बेहतर बनाएँ। आपके फ़ीडबैक के साथ यह सवाल, जवाब और उसमें इस्तेमाल हुआ डेटा भेजा जाएगा। हम इसे 30 दिन बाद हटा देते हैं।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vogliamo capire come rispondere meglio. Il feedback include questa domanda, la risposta e i dati utilizzati. Lo eliminiamo dopo 30 giorni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答をより良くするため、フィードバックには今回の質問と回答、回答に使ったデータが含まれます。30日後に削除します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "어떤 점을 개선하면 좋을지 알려 주세요. 피드백에는 이번 질문과 답변, 답변에 쓰인 데이터가 포함되며 30일 후 삭제됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queremos entender como responder melhor. Seu feedback inclui esta pergunta, a resposta e os dados usados. Ele é excluído após 30 dias."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queremos perceber como responder melhor. O seu feedback inclui esta pergunta, a resposta e os dados utilizados. É eliminado ao fim de 30 dias."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Помогите нам понять, как улучшить ответ. Вместе с отзывом мы получим этот вопрос, ответ и использованные данные. Через 30 дней мы их удалим."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เราอยากรู้ว่าควรปรับปรุงคำตอบตรงไหน เมื่อส่งความคิดเห็น คำถาม คำตอบ และข้อมูลที่ใช้จะถูกส่งไปด้วย เราจะลบข้อมูลเหล่านี้หลังจาก 30 วัน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nasıl daha iyi yanıt verebileceğimizi anlamak istiyoruz. Geri bildiriminiz bu soruyu, yanıtı ve kullanılan verileri içerir. Bunları 30 gün sonra sileriz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Допоможіть нам зрозуміти, як покращити відповідь. Разом із відгуком ми отримаємо це запитання, відповідь і використані дані. Через 30 днів ми їх видалимо."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chúng tôi muốn hiểu câu trả lời cần cải thiện ở đâu. Phản hồi của bạn sẽ kèm theo câu hỏi, câu trả lời và dữ liệu đã dùng. Chúng tôi sẽ xóa phản hồi sau 30 ngày."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我們想了解哪裡沒答好。意見回饋會附上這次問答和用到的資料，30 天後刪除。"
           }
         }
       }

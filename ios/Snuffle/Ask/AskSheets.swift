@@ -93,45 +93,61 @@ struct AskReportSheet: View {
     @State private var note = ""
     @State private var sending = false
     @State private var failed = false
+    @State private var contentHeight: CGFloat = 240
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("反馈这条回答").font(Typeface.title(28)).foregroundStyle(Palette.ink)
-                Spacer()
-                RoundIconButton(systemName: "xmark", label: String(localized: "取消")) { dismiss() }
-            }
-            TextField(String(localized: "哪里不对？"), text: $note, axis: .vertical)
-                .lineLimit(3...6)
-                .font(.system(size: 16))
-                .padding(14)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Label("会发送这次的问题、读到的数据和回答，保存 30 天", systemImage: "lock")
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.ink2)
-            if failed {
-                Text("没发出去，稍后再试").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.warn)
-            }
-            Button {
-                sending = true
-                Task {
-                    if await ask.report(turnId, note: note) {
-                        dismiss()
-                    } else {
-                        failed = true
-                    }
-                    sending = false
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("反馈这条回答").font(Typeface.title(28)).foregroundStyle(Palette.ink)
+                    Spacer()
+                    RoundIconButton(systemName: "xmark", label: String(localized: "取消")) { dismiss() }
                 }
-            } label: {
-                Text("发送反馈").frame(maxWidth: .infinity)
+                Text("我们想了解哪里没答好。反馈会附上这次问答和用到的数据，30 天后删除。")
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.ink2)
+                if failed {
+                    Text("没发出去，稍后再试").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.warn)
+                }
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField(String(localized: "哪里不对？"), text: $note, axis: .vertical)
+                        .lineLimit(1...4)
+                        .font(.body)
+                        .padding(.vertical, 10)
+                        .accessibilityIdentifier("askReportNote")
+                    Button {
+                        sending = true
+                        Task {
+                            if await ask.report(turnId, note: note) {
+                                dismiss()
+                            } else {
+                                failed = true
+                            }
+                            sending = false
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.body.weight(.bold))
+                            .foregroundStyle(Palette.paper)
+                            .frame(width: 44, height: 44)
+                            .background(Palette.ink, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sending)
+                    .accessibilityLabel(Text("发送反馈"))
+                    .accessibilityIdentifier("askReportSend")
+                }
+                .padding(6)
+                .padding(.leading, 8)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
-            .buttonStyle(PrimaryButtonStyle(filled: true))
-            .disabled(sending)
-            .accessibilityIdentifier("askReportSend")
-            Spacer(minLength: 0)
+            .padding([.horizontal, .top], 16)
+            .padding(.bottom, 4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .padding(16)
+        .defaultScrollAnchor(.bottom, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
         .background(Palette.paper.ignoresSafeArea())
-        .presentationDetents([.medium])
+        .presentationDetents([.height(contentHeight)])
     }
 }
