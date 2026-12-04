@@ -136,6 +136,8 @@ final class AppModel {
     // MARK: Derived
 
     var provider: any DataProvider { demo ?? live }
+    /// Fresh tokens for the person's connections, renewed as they lapse.
+    var tokens: TokenBroker { live.tokens }
 
     var projects: [Project] { settings.demoMode ? DemoWorld.projects : workspace.projects }
 

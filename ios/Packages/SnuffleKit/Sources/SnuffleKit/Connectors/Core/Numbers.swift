@@ -27,13 +27,15 @@ public struct NumberSpec: Sendable, Identifiable {
     public let rise: Metric.Rise
     /// The short name on cards, pills and widgets.
     public let title: String
+    /// Where the person deals with what it counts, on the service: a person's number opens it from 待你处理.
+    public let link: URL?
     private let explain: @Sendable (Project) -> String
     private let reads: @Sendable (Project) -> Bool
 
     /// `reads`: whether a project has what the number is read from; by default, anything linked on the connector.
     public init(
         id: String, connector: ConnectorID, owner: Owner = .product, shelf: Shelf, unit: Unit = .count, better: Better = .up, hourly: Bool = false,
-        reference: Metric.Reference? = nil, threshold: Double? = nil, cap: Int? = nil, rise: Metric.Rise? = nil, title: String,
+        reference: Metric.Reference? = nil, threshold: Double? = nil, cap: Int? = nil, rise: Metric.Rise? = nil, title: String, link: URL? = nil,
         detail: @escaping @Sendable (Project) -> String, reads: (@Sendable (Project) -> Bool)? = nil
     ) {
         self.id = id
@@ -48,6 +50,7 @@ public struct NumberSpec: Sendable, Identifiable {
         self.cap = cap
         self.rise = rise ?? (better == .up ? .celebrate : .note)
         self.title = title
+        self.link = link
         self.explain = detail
         self.reads = reads ?? { !$0.links(connector).isEmpty }
     }
@@ -80,11 +83,17 @@ public struct NumberSpec: Sendable, Identifiable {
 public protocol ReadsNumbers: Connector {
     /// Every number it reads, in the order the card editor lists them.
     var numbers: [NumberSpec] { get }
+    /// What a project's card shows from it once the project reads it (`CardLayout.standard`): none by default.
+    var cardRow: [String] { get }
     /// Reads `request` through its one connection (or none, for public data), every link at once where the service
     /// allows. Throws when the connection could not be read at all; a number with nothing to show is left out.
     func read(_ request: NumberRequest, context: NumberContext) async throws -> NumberValues
     /// Demo mode's numbers for `request` at `now`: the same for the same day, so cards and widgets agree.
     func demo(_ request: NumberRequest, at now: Date) -> NumberValues
+}
+
+extension ReadsNumbers {
+    public var cardRow: [String] { [] }
 }
 
 /// What reading through one connection takes.
