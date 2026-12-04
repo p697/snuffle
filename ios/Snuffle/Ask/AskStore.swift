@@ -200,6 +200,22 @@ final class AskStore {
         }
         if arguments.contains("-askConsented") { consented = true }
         if arguments.contains("-askImageFixture") { all.append(Self.imageFixture(demo: model.settings.demoMode)) }
+        if arguments.contains("-askFollowUpFixture") {
+            let conversation = Self.followUpFixture(demo: model.settings.demoMode)
+            all.append(conversation)
+            openId = conversation.id
+        }
+        // `-askQuotaFixture low` or `out`: the allowance as an account read would leave it.
+        if let state = UserDefaults.standard.string(forKey: "askQuotaFixture").flatMap(AskAccount.State.init) {
+            account = AskAccount(plan: .free, credits: .init(left: state == .out ? 0 : 16, allowance: 200, today: 0, bonus: 0, pack: 500),
+                                 resetsAt: .now.addingTimeInterval(6 * 86_400), state: state, proMultiple: 10, features: [:], tasks: 0,
+                                 byok: false)
+        }
+        // As `ask(about:)` leaves it: no conversation open, the number waiting in the input.
+        if arguments.contains("-askQuoteFixture") {
+            openId = nil
+            quote = AskQuote(label: "印度 · 7 日活跃 7,655", suggestions: ["为什么跌了？", "和上周比哪里变了？", "这个数是怎么算的？"]) // l10n-ignore
+        }
         #endif
         model.pro.onPurchasesChanged = { [weak self] in
             guard let self, consented else { return }
@@ -879,6 +895,17 @@ final class AskStore {
 
     #if DEBUG
     /// An answer showing pictures, for UI tests: a wide one, a tall one and one that cannot be read.
+    /// An answer long enough to scroll, with questions to go on with at its foot.
+    private static func followUpFixture(demo: Bool) -> AskConversation {
+        var turn = AskTurn(question: "用户主要来自哪里？") // l10n-ignore
+        turn.status = .done
+        let answer = Array(repeating: "近 7 天的活跃用户主要来自印度、美国和哈萨克斯坦。网页访客和活跃用户的统计范围不同，不能直接比较。", count: 6).joined(separator: "\n\n") // l10n-ignore
+        turn.answer = AskAnswer(answer: answer, followUps: [
+            "这些地区的新增用户有多少？", "Google 带来的流量最近有变化吗？", "哈萨克斯坦逆势涨了 8.4%，新增用户都是从哪个渠道来的？", // l10n-ignore
+        ])
+        return AskConversation(demo: demo, turns: [turn])
+    }
+
     private static func imageFixture(demo: Bool) -> AskConversation {
         let urls = ["https://snuffle.ai/media/og/en.jpg", "https://snuffle.ai/media/en/overview.webp", "https://snuffle.ai/media/missing.png"]
         let images = urls.map { AskImage(source: .github, connectionId: nil, url: URL(string: $0)!).id }

@@ -7,6 +7,9 @@ struct AskTranscript: View {
     var conversation: AskConversation
     /// Room at the bottom for the input and the tab bar floating over it.
     var bottomInset: CGFloat
+    /// The newest answer's questions to go on with, at its foot.
+    var followUps: [String] = []
+    var askFollowUp: (String) -> Void = { _ in }
     @Environment(AppModel.self) private var model
     @State private var position = ScrollPosition(idType: UUID.self)
     @State private var shownCard: ShownCard?
@@ -51,11 +54,16 @@ struct AskTranscript: View {
                     .buttonStyle(.plain)
                 }
                 ForEach(conversation.turns.suffix(shown)) { turn in
-                    AskTurnView(turn: turn, projectId: conversation.projectId, shownCard: $shownCard)
-                        .equatable()
-                        // The newest turn takes the screen, so its question can sit at the top while it is answered.
-                        .frame(minHeight: turn.id == last?.id ? max(0, visible - 8) : nil, alignment: .top)
-                        .id(turn.id)
+                    VStack(alignment: .leading, spacing: 18) {
+                        AskTurnView(turn: turn, projectId: conversation.projectId, shownCard: $shownCard)
+                            .equatable()
+                        if turn.id == last?.id, !followUps.isEmpty {
+                            AskFollowUps(questions: followUps, ask: askFollowUp)
+                        }
+                    }
+                    // The newest turn takes the screen, so its question can sit at the top while it is answered.
+                    .frame(minHeight: turn.id == last?.id ? max(0, visible - 8) : nil, alignment: .top)
+                    .id(turn.id)
                 }
             }
             .scrollTargetLayout()
@@ -88,6 +96,7 @@ struct AskTranscript: View {
                 following = true
             }
         }
+        .overlay(alignment: .bottom) { AskScrim(height: bottomInset) }
         .overlay(alignment: .bottom) { jump }
         .onChange(of: last?.id) {
             following = true
@@ -184,6 +193,52 @@ struct AskTranscript: View {
         var turnId: UUID
         var index: Int
         var id: String { "\(turnId)-\(index)" }
+    }
+}
+
+/// Questions to go on with, under the newest answer: each whole, wrapping onto a second line rather than cut.
+private struct AskFollowUps: View {
+    var questions: [String]
+    var ask: (String) -> Void
+
+    var body: some View {
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+            ForEach(Array(questions.enumerated()), id: \.element) { index, question in
+                Button { ask(question) } label: {
+                    Text(question)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 36)
+                        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line))
+                }
+                .buttonStyle(.plain)
+                .transition(.opacity.combined(with: .offset(y: 6)).animation(.easeOut(duration: 0.28).delay(Double(index) * 0.05)))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("askFollowUps")
+    }
+}
+
+/// Under the input: what scrolls behind it fades out above its top edge instead of showing through around it.
+struct AskScrim: View {
+    /// From the bottom of the page to just under the input's top edge.
+    var height: CGFloat
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Palette.paper.opacity(0), Palette.paper], startPoint: .top, endPoint: .bottom)
+                .frame(height: 20)
+            Palette.paper
+        }
+        .frame(height: height + 4)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

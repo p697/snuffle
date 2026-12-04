@@ -847,6 +847,48 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
     }
 
+    /// The questions to go on with sit at the foot of the newest answer, above the input and clear of its top edge
+    /// with the keyboard up; one tapped is asked, and they go with the answer they belonged to.
+    func testFollowUpsSitUnderTheAnswer() {
+        let app = launch(["-askConsented", "-askFollowUpFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let followUps = app.descendants(matching: .any)["askFollowUps"].firstMatch
+        XCTAssertTrue(followUps.waitForExistence(timeout: 5))
+        let input = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        XCTAssertLessThanOrEqual(followUps.frame.maxY, input.frame.minY)
+        attach(app, name: "ask-followups")
+        input.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let end = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: followUps.buttons.firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [end], timeout: 5), .completed)
+        XCTAssertLessThanOrEqual(followUps.frame.maxY, input.frame.minY)
+        attach(app, name: "ask-followups-keyboard")
+        followUps.buttons.firstMatch.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: followUps)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
+    }
+
+    /// A number brought from another tab offers its questions inside the input, under it, until something is
+    /// typed; the allowance running low shows along the input's top.
+    func testQuoteAndAllowanceSitInsideTheInput() {
+        let app = launch(["-askConsented", "-askQuoteFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let suggestion = app.buttons["askQuoteSuggestion-0"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        let low = app.descendants(matching: .any)["askLow"].firstMatch
+        let input = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        XCTAssertLessThan(low.frame.maxY, suggestion.frame.minY)
+        XCTAssertLessThan(suggestion.frame.maxY, input.frame.minY + 1)
+        attach(app, name: "ask-quote-low")
+        input.tap()
+        input.typeText("为什么")
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: suggestion)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
+        let chip = app.descendants(matching: .any)["askInputChip"].firstMatch
+        XCTAssertTrue(chip.exists)
+        attach(app, name: "ask-quote-typing")
+    }
+
     /// 问问 before the first question: what leaves the phone is said once, and a suggestion tapped before agreeing waits
     /// on that card instead of being sent. Nothing is sent: the server is not part of UI tests.
     func testAskWaitsForConsent() {
