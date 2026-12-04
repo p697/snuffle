@@ -90,6 +90,15 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   when the pause ends, when the app comes back to the screen, or when any request gets through. Tapping 翻译 asks
   Google once more and falls back to the system's translation sheet (straight away after three failed pauses).
   A reply can go out translated into the reviewer's language the same way.
+  A review waits for a reply while it is unanswered, under 30 days old (an answer a month late rarely reaches anyone)
+  and not set aside with 不用回 in its menu (`RefreshCache.setAside`, forgotten once no store keeps the review).
+  待你处理 at the top of 总览 (`ToDos`, `Home/ToDoCard.swift`) gathers what waits for the person across projects: the
+  reviews they can answer, then each connection's numbers that belong to them rather than the product (a connector's
+  `.person` numbers, like a review asked of them). It shows only while something waits, so someone who reads only
+  analytics never sees it; reviews open 商店 on every project's 待回复.
+  设置 › 连上的服务 (`Settings/ConnectionsView.swift`) lists every connection by service: whether it needs signing in
+  again, the projects that read through it, the numbers it can put on a card, and what 问问 sends to the model from it
+  and may change (`Connector.sendsToModel`, `writes`).
   The 收入 tab (`Money/`) adds up today, 7 or 30 days, or a day picked on its 30-day chart, from the refresh's totals.
   The rest of the page (`RevenueDetail`) is read only while the tab is in front, again when the totals change and
   hourly for subscriptions: each day's money split by country, plan, kind of sale and store, its orders, and

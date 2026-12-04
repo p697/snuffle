@@ -38,52 +38,63 @@ struct StoreView: View {
         let answers = scope.contains(where: \.answersReviews)
         let scoped = model.reviews(of: scope)
         let toAnswer = scope.reduce(0) { $0 + model.toAnswer($1.id) }
+        let now = Date()
         let reviews = scoped.filter { review in
-            (filter == .all || !answers || review.needsReply) && (stars == nil || review.rating == stars) && Self.isWritten(review, in: region)
+            (filter == .all || !answers || model.waitsForReply(review, at: now)) && (stars == nil || review.rating == stars) && Self.isWritten(review, in: region)
         }
         NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    ScreenTitle(title: String(localized: "商店"), subtitle: answers ? String(localized: "\(toAnswer) 条待回复") : nil) {
-                        if let focused, hasRegions(focused) { regionButton }
-                    }
-                    if storeProjects.isEmpty {
-                        noStore
-                    } else {
-                        if storeProjects.count > 1 { projectPicker(storeProjects, focused: focused) }
-                        if let focused {
-                            ListingPair(project: focused, region: region, stars: $stars)
-                            StoreTiles(project: focused)
-                            lowReviews(focused)
+            ScrollViewReader { scroller in
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        ScreenTitle(title: String(localized: "商店"), subtitle: answers ? String(localized: "\(toAnswer) 条待回复") : nil) {
+                            if let focused, hasRegions(focused) { regionButton }
+                        }
+                        .id(Self.top)
+                        if storeProjects.isEmpty {
+                            noStore
                         } else {
-                            StoreOverview(projects: storeProjects) { pick($0.id) }
-                        }
-                        reviewControls(answers: answers, toAnswer: toAnswer)
-                        if reviews.isEmpty { empty(answers: answers) }
-                        ForEach(reviews) { review in
-                            let project = model.projects.first { $0.id == review.projectId }
-                            ReviewCard(review: review, project: project, showsProject: focused == nil) {
-                                if review.canReply {
-                                    replying = review
-                                } else if let project, !model.settings.demoMode {
-                                    sheets.openSignIn(to: .appStore, of: project)
-                                }
+                            if storeProjects.count > 1 { projectPicker(storeProjects, focused: focused) }
+                            if let focused {
+                                ListingPair(project: focused, region: region, stars: $stars)
+                                StoreTiles(project: focused)
+                                lowReviews(focused)
+                            } else {
+                                StoreOverview(projects: storeProjects) { pick($0.id) }
                             }
+                            reviewControls(answers: answers, toAnswer: toAnswer)
+                            if reviews.isEmpty { empty(answers: answers) }
+                            ForEach(reviews) { review in
+                                let project = model.projects.first { $0.id == review.projectId }
+                                ReviewCard(review: review, project: project, showsProject: focused == nil) {
+                                    if review.canReply {
+                                        replying = review
+                                    } else if let project, !model.settings.demoMode {
+                                        sheets.openSignIn(to: .appStore, of: project)
+                                    }
+                                }
+                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                            }
+                            if let focused, offersKey(for: focused) { keyRow(focused) }
                         }
-                        if let focused, offersKey(for: focused) { keyRow(focused) }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 24)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-            }
-            .scrollIndicators(.hidden)
-            .clearsTabBar()
-            .background(Palette.paper)
-            .toolbar(.hidden, for: .navigationBar)
-            .refreshable {
-                await model.refreshAll()
-                await model.listingsLanded()
+                .scrollIndicators(.hidden)
+                .clearsTabBar()
+                .background(Palette.paper)
+                .toolbar(.hidden, for: .navigationBar)
+                .refreshable {
+                    await model.refreshAll()
+                    await model.listingsLanded()
+                }
+                // From 待你处理: every project's reviews waiting for a reply, from the top.
+                .onChange(of: sheets.reviewsToAnswer) {
+                    pick(nil)
+                    filter = .toAnswer
+                    scroller.scrollTo(Self.top, anchor: .top)
+                }
             }
             .onAppear { model.loadMissingListings() }
             .onChange(of: storeProjects.map(\.id)) { _, ids in
@@ -97,6 +108,8 @@ struct StoreView: View {
             }
         }
     }
+
+    private static let top = "storeTop"
 
     /// "这周 3 条差评在说什么？" when the project had low reviews this week.
     @ViewBuilder

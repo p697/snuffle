@@ -164,8 +164,11 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     public var seenReviews: Set<String>
     /// The numbers connectors read, by link and by connection (`ReadingStore`).
     public var readings: ReadingStore
+    /// Reviews the person chose not to answer (不用回), by `Review.id`: they stop waiting for a reply. Forgotten once
+    /// the review is no longer kept.
+    public var setAside: Set<String>
 
-    public init(snapshots: [UUID: ProjectSnapshot] = [:], reviews: [UUID: [Review]] = [:], listings: [UUID: StoreListings] = [:], refreshDay: Date? = nil, refreshCountToday: Int = 0, lastRefresh: Date? = nil, seenReviews: Set<String> = [], readings: ReadingStore = ReadingStore()) {
+    public init(snapshots: [UUID: ProjectSnapshot] = [:], reviews: [UUID: [Review]] = [:], listings: [UUID: StoreListings] = [:], refreshDay: Date? = nil, refreshCountToday: Int = 0, lastRefresh: Date? = nil, seenReviews: Set<String> = [], readings: ReadingStore = ReadingStore(), setAside: Set<String> = []) {
         self.snapshots = snapshots
         self.reviews = reviews
         self.listings = listings
@@ -174,10 +177,11 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         self.lastRefresh = lastRefresh
         self.seenReviews = seenReviews
         self.readings = readings
+        self.setAside = setAside
     }
 
     enum CodingKeys: String, CodingKey {
-        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh, seenReviews, readings
+        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh, seenReviews, readings, setAside
     }
 
     /// Caches saved before listings or seen reviews were kept have none.
@@ -191,12 +195,39 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         lastRefresh = try container.decodeIfPresent(Date.self, forKey: .lastRefresh)
         seenReviews = (try? container.decodeIfPresent(Set<String>.self, forKey: .seenReviews)) ?? []
         readings = (try? container.decodeIfPresent(ReadingStore.self, forKey: .readings)) ?? ReadingStore()
+        setAside = (try? container.decodeIfPresent(Set<String>.self, forKey: .setAside)) ?? []
+    }
+
+    // MARK: Reviews waiting for a reply
+
+    /// Whether `review` waits for the person's reply (待回复): recent, unanswered, answerable
+    /// (`Review.isRecentlyUnanswered`), and not set aside.
+    public func waitsForReply(_ review: Review, at now: Date) -> Bool {
+        review.isRecentlyUnanswered(at: now) && !setAside.contains(review.id)
+    }
+
+    /// `project`'s reviews waiting for a reply.
+    public func waitingForReply(_ projectId: UUID, at now: Date) -> [Review] {
+        (reviews[projectId] ?? []).filter { waitsForReply($0, at: now) }
+    }
+
+    /// Stops `review` waiting for a reply, or (`aside` false) has it wait again.
+    public mutating func setAside(_ review: Review, _ aside: Bool = true, at now: Date = Date()) {
+        if aside { setAside.insert(review.id) } else { setAside.remove(review.id) }
+        recount(review.projectId, at: now)
+    }
+
+    /// Brings `project`'s count to answer on its card in line with its reviews, after one was answered or set aside.
+    public mutating func recount(_ projectId: UUID, at now: Date) {
+        guard snapshots[projectId]?[.reviewsToAnswer] != nil else { return }
+        let count = waitingForReply(projectId, at: now).count
+        snapshots[projectId]?[.reviewsToAnswer] = Double(count)
     }
 
     /// Whether a review waiting for a reply came in since the 商店 tab was last open. One left unanswered on purpose
     /// stops counting once it has been seen.
-    public var hasUnseenReviews: Bool {
-        reviews.values.contains { $0.contains { $0.needsReply && !seenReviews.contains($0.id) } }
+    public func hasUnseenReviews(at now: Date) -> Bool {
+        reviews.values.contains { $0.contains { waitsForReply($0, at: now) && !seenReviews.contains($0.id) } }
     }
 
     /// Takes every review kept as seen, forgetting those no longer kept. Returns whether anything changed.
@@ -222,7 +253,7 @@ public struct RefreshCache: Codable, Sendable, Equatable {
 
     /// Keeps what a refresh of `project` read, and returns its snapshot as kept: its connector numbers come from the
     /// readings kept (`ReadingStore`), gaps are filled from the last one (`ProjectSnapshot.fillingGaps`), and the count
-    /// to answer covers every review kept. Each store that answered
+    /// to answer covers every review kept that waits for a reply. Each store that answered
     /// replaces its own reviews, except Google Play, which only returns the last week's: those are added to the ones
     /// read before (an edited or looked-up review replaces its old self, a deleted one goes), newest
     /// `GooglePlayClient.reviewLimit` kept. A store that
@@ -247,7 +278,8 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         }
         let list = byStore.values.flatMap { $0 }
         reviews[project.id] = list.isEmpty ? nil : list
-        if !result.reviews.isEmpty { snapshot[.reviewsToAnswer] = Double(list.filter(\.needsReply).count) }
+        if !setAside.isEmpty { setAside.formIntersection(reviews.values.joined().map(\.id)) }
+        if !result.reviews.isEmpty { snapshot[.reviewsToAnswer] = Double(list.filter { waitsForReply($0, at: snapshot.fetchedAt) }.count) }
         snapshot.readAt = Self.readAt(snapshot, before: snapshots[project.id], connectors: project.connectors)
         snapshots[project.id] = snapshot
         return snapshot

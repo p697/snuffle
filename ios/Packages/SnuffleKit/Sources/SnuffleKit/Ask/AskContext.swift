@@ -127,7 +127,7 @@ public enum AskContext {
             if let count = listing?.ratingCount { fields["ratings"] = .number(Double(count)) }
             if let version = listing?.version { fields["version"] = .string(version) }
             let mine = reviews.filter { $0.platform == platform }
-            fields["toAnswer"] = .number(Double(mine.count(where: \.needsReply)))
+            fields["toAnswer"] = .number(Double(mine.count { cache.waitsForReply($0, at: now) }))
             let week = mine.filter { now.timeIntervalSince($0.createdAt) < 7 * 86_400 }
             fields["reviewsLast7Days"] = .number(Double(week.count))
             fields["lowReviewsLast7Days"] = .number(Double(week.count { $0.rating <= 2 }))

@@ -177,13 +177,34 @@ final class AppModel {
         projects.flatMap { cache.reviews[$0.id] ?? [] }.sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// How many of a project's reviews wait for a reply.
+    /// How many of a project's reviews wait for a reply (`RefreshCache.waitsForReply`).
     func toAnswer(_ projectId: UUID) -> Int {
-        cache.reviews[projectId]?.count(where: \.needsReply) ?? 0
+        cache.waitingForReply(projectId, at: Date()).count
+    }
+
+    /// Whether `review` waits for a reply: recent, unanswered and not set aside.
+    func waitsForReply(_ review: Review, at now: Date = Date()) -> Bool {
+        cache.waitsForReply(review, at: now)
+    }
+
+    /// 不用回: `review` stops waiting for a reply, or (`aside` false) waits again.
+    func setAside(_ review: Review, _ aside: Bool = true) {
+        cache.setAside(review, aside)
+        saveCache()
+        if aside { Analytics.reviewSetAside(review.platform) }
+    }
+
+    /// 待你处理: what waits for the person across the projects they can open and their connections (`ToDos`).
+    var toDos: [ToDo] {
+        ToDos.list(
+            projects: projects.filter { !isLocked($0) },
+            connections: personalConnections,
+            cache: cache, now: Date()
+        )
     }
 
     /// Whether a review waiting for a reply came in since the 商店 tab was last open: the tab's dot.
-    var hasUnseenReviews: Bool { cache.hasUnseenReviews }
+    var hasUnseenReviews: Bool { cache.hasUnseenReviews(at: Date()) }
 
     /// The 商店 tab is open: every review on it counts as seen, answered or not.
     func markReviewsSeen() {
@@ -400,12 +421,13 @@ final class AppModel {
         let reads = projects.map { project in
             ProjectRead(project: project, metrics: metricsInUse(project), previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
         }
-        cache.readings.prune(projects: self.projects, connections: connections)
-        return Array(zip(projects, provider.refresh(reads, personal: connections, readings: cache.readings, now: Date())))
+        cache.readings.prune(projects: self.projects, connections: personalConnections)
+        return Array(zip(projects, provider.refresh(reads, personal: personalConnections, readings: cache.readings, now: Date())))
     }
 
-    /// The connections whose own numbers a refresh reads: none in demo mode, which has made-up projects only.
-    private var connections: [Connection] { settings.demoMode ? [] : workspace.connections }
+    /// The connections whose own numbers a refresh reads and 待你处理 shows: none in demo mode, which has made-up
+    /// projects only.
+    private var personalConnections: [Connection] { settings.demoMode ? [] : workspace.connections }
 
     /// Keeps what a read of `project` found, and the settings it learned on the way.
     @discardableResult
@@ -690,7 +712,7 @@ final class AppModel {
         if var list = cache.reviews[project.id], let index = list.firstIndex(where: { $0.id == review.id }) {
             list[index].reply = ReviewReply(text: text, date: Date(), pending: review.platform == .appStore)
             cache.reviews[project.id] = list
-            cache.snapshots[project.id]?[.reviewsToAnswer] = Double(list.filter(\.needsReply).count)
+            cache.recount(project.id, at: Date())
             saveCache()
         }
     }
@@ -1084,6 +1106,23 @@ final class AppModel {
         return connection
     }
 
+    /// The person's connections by service, in registry order, then as they were added.
+    var connections: [Connection] {
+        let rank = Dictionary(uniqueKeysWithValues: Connectors.ids.enumerated().map { ($0.element, $0.offset) })
+        return workspace.connections.enumerated()
+            .sorted { (rank[$0.element.connector] ?? .max, $0.offset) < (rank[$1.element.connector] ?? .max, $1.offset) }
+            .map(\.element)
+    }
+
+    /// Whether the service turned `connection` away on its last read: for a project that reads through it, or for its
+    /// own numbers.
+    func needsSignIn(_ connection: Connection) -> Bool {
+        let refused = workspace.projects(using: connection.id).contains { project in
+            snapshot(project.id)?.failures.contains { $0.connector == connection.connector && $0.kind?.needsSignIn == true } == true
+        }
+        return refused || cache.readings.failure(of: connection)?.kind?.needsSignIn == true
+    }
+
     /// Removes a connection and every project link that read with it.
     func remove(connection: Connection) {
         try? credentials.delete(connectionId: connection.id)
@@ -1188,6 +1227,20 @@ final class AppModel {
             dismissedDashboardOffers = []
             if demo == nil {
                 demo = DemoProvider(world: SharedContainer.demoWorld.load(), lateInDay: Self.storeShots, persist: { SharedContainer.demoWorld.save($0) })
+            }
+            // And signed in: one account per service the sample projects read, for the pages that list them.
+            if arguments.contains("-sampleConnections") {
+                var accounts: [ConnectorID: Connection] = [:]
+                for project in workspace.projects.indices {
+                    for link in workspace.projects[project].links.indices {
+                        let connector = workspace.projects[project].links[link].connector
+                        let account = accounts[connector] ?? Connection(connector: connector, title: "Example Studio", subtitle: "")
+                        accounts[connector] = account
+                        workspace.projects[project].links[link].connectionId = account.id
+                    }
+                }
+                workspace.connections = Array(accounts.values)
+                SharedContainer.workspace.save(workspace)
             }
         }
         #endif

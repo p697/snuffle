@@ -365,7 +365,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["upgradePro"].waitForExistence(timeout: 5))
         attach(app, name: "settings")
         // The sample projects have no accounts on this phone: no empty accounts page to open.
-        XCTAssertFalse(app.buttons["accounts"].exists)
+        XCTAssertFalse(app.buttons["connections"].exists)
         app.buttons["settingsProjects"].tap()
         let row = app.buttons["projectRow-Lumen Notes"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -739,6 +739,66 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["storeRegion"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["storeRegion"].label.contains("日本"), app.buttons["storeRegion"].label)
         attach(app, name: "store-japan")
+    }
+
+    /// 待你处理 at the top of 总览: the reviews waiting across projects, one tap from answering them on 商店. One the
+    /// person will not answer is set aside from its card's menu and leaves the count.
+    func testWaitingForYou() throws {
+        let app = launch()
+        refresh(app)
+        let todo = app.buttons["todo-reviews"]
+        XCTAssertTrue(todo.waitForExistence(timeout: 5), "the demo's stores have reviews to answer")
+        attach(app, name: "todo")
+        // "待回复评论 7" or "待回复评论 7，新来 2 个".
+        func waiting() -> Int? { todo.label.components(separatedBy: "，")[0].split(separator: " ").last.flatMap { Int($0) } }
+        let before = try XCTUnwrap(waiting(), todo.label)
+        todo.tap()
+        XCTAssertTrue(app.buttons["storeScope-all"].waitForExistence(timeout: 5), "every project's reviews")
+        let reply = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reply-'")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !reply.isHittable { app.swipeUp() }
+        attach(app, name: "todo-store")
+        let answered = app.buttons[reply.identifier]
+        // Held on the review's text, above its reply button.
+        reply.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -2)).press(forDuration: 1.2)
+        let aside = app.buttons["不用回"]
+        XCTAssertTrue(aside.waitForExistence(timeout: 5))
+        aside.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: answered)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "set aside, it leaves 待回复")
+        app.buttons["tab-today"].tap()
+        XCTAssertTrue(todo.waitForExistence(timeout: 5))
+        XCTAssertEqual(waiting(), before - 1, todo.label)
+    }
+
+    /// 设置 › 连上的服务: each account by service; one opens on the projects it is used in, what it can put on a card and
+    /// what 问问 sends from it, and is removed from there.
+    func testConnectionsPage() {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-sampleConnections"])
+        app.launch()
+        app.buttons["settings"].tap()
+        let row = app.buttons["connections"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        let posthog = app.buttons["connection-posthog"]
+        XCTAssertTrue(posthog.waitForExistence(timeout: 5))
+        for service in ["revenueCat", "appStore", "googlePlay"] {
+            XCTAssertTrue(app.buttons["connection-\(service)"].exists, service)
+        }
+        attach(app, name: "connections")
+        posthog.tap()
+        XCTAssertTrue(app.staticTexts["能放上卡片"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '发给模型'")).firstMatch.exists)
+        attach(app, name: "connection-posthog")
+        let remove = app.buttons["removeConnection"]
+        for _ in 0..<3 where !remove.isHittable { app.swipeUp() }
+        attach(app, name: "connection-posthog-bottom")
+        remove.tap()
+        let confirm = app.buttons["移除 Example Studio"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["connection-revenueCat"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["connection-posthog"].exists)
     }
 
     /// 问问 before the first question: what leaves the phone is said once, and a suggestion tapped before agreeing waits

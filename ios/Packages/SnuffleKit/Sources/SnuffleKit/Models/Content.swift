@@ -71,6 +71,16 @@ public struct Review: Codable, Identifiable, Hashable, Sendable {
 
     public var needsReply: Bool { reply == nil && canReply }
 
+    /// Past this, an unanswered review stops waiting for a reply (待回复): an answer that late rarely reaches anyone,
+    /// and an app that never answered does not start with hundreds waiting.
+    public static let replyWindow: TimeInterval = 30 * 86_400
+
+    /// Unanswered, answerable and written within `replyWindow` of `now`. One the person set aside still is: whether
+    /// it waits is up to the cache that remembers that (`RefreshCache.waitsForReply`).
+    public func isRecentlyUnanswered(at now: Date) -> Bool {
+        needsReply && now.timeIntervalSince(createdAt) < Self.replyWindow
+    }
+
     /// Google Play reviews kept from before the week Google lists that still wait for a reply, not looked up in the
     /// last day, least recently looked up first, at most `limit`: a reply written in Play Console, or a review its
     /// writer deleted, shows up within a day, for a few calls per refresh.

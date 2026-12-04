@@ -30,6 +30,10 @@ public protocol Connector: Sendable {
     /// Its name in analytics and in 问问's protocol (`server/PROTOCOL.md`).
     var wireName: String { get }
     var logo: ConnectorLogo { get }
+    /// What 问问's model is sent from it, in a line, as the privacy page says: on the connection's page.
+    var sendsToModel: String { get }
+    /// What Snuffle can change there, each time only once the person confirms it; nil when it only reads.
+    var writes: String? { get }
     /// A fresh OAuth token for `token`. Connectors that sign in with OAuth implement it; the rest never get one.
     func renew(_ token: OAuthToken, http: HTTPClient) async throws -> OAuthToken
     /// Undoes what reading the connector set up in `project` beyond its links, once they are gone: the counting
@@ -38,6 +42,8 @@ public protocol Connector: Sendable {
 }
 
 extension Connector {
+    public var writes: String? { nil }
+
     public func renew(_ token: OAuthToken, http: HTTPClient) async throws -> OAuthToken {
         throw SourceError.unauthorized(id)
     }

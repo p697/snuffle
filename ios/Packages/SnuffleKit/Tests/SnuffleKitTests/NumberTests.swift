@@ -38,6 +38,9 @@ struct NumberTests {
         #expect(Metric.crashRate.isHourly && Metric.rating.isHourly && Metric.crashRate.rise == .ignore)
         #expect(Metric.crashRate.format(0.0127) == Format.rate(0.0127) && Metric.rating.format(4.25) == Format.rating(4.25))
         #expect(Metric.library.suffix(3) == [.rating, .crashRate, .anrRate])
+        #expect(Metric.offered(by: .googlePlay) == [.reviewsToAnswer, .crashRate, .anrRate])
+        #expect(Metric.offered(by: .revenueCat).contains(.mrr) && Metric.offered(by: .revenueCat).contains(.revenue))
+        #expect(!Metric.offered(by: .posthog).contains(.mrr) && Metric.offered(by: .posthog).contains(.revenue))
     }
 
     @Test func availabilityFollowsTheLinks() {
