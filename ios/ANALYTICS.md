@@ -68,7 +68,9 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `task_deleted` | A scheduled task is deleted, from its page, the list or the undo under the answer that made it | `kind` |
 | `review_reply_resolved` | A reply is published or fails | `platform`, `translated` (sent in the reviewer's language), `drafted` (started from 问问's draft), `outcome`, `error_kind` on failure |
 | `order_opened` | An order opened on the 收入 tab has looked for who paid it | `platform` (revenuecat, posthog), `payer` (found, not_allowed: the key may not read customers, too_many: over 20,000 customers, not_found, failed, none: PostHog or a day's orders that could not be told apart). Never the order or the customer |
-| `todo_opened` | A cell of 待你处理 on 总览 is tapped | `kind` (reviews: reviews waiting for a reply, opened on 商店; otherwise a connector's number by its registry id, such as `github.review_requests`, opened on the service), `new` (some came in since the person last looked). Never the count |
+| `todo_opened` | A cell of 待你处理 on 总览 is tapped | `kind` (reviews: every project's reviews waiting for a reply, opened on 商店; project_reviews: one project's; otherwise a connector's number by its registry id, such as `github.review_requests`, opened on the service), `new` (some came in since the person last looked). Never the count |
+| `todo_card_shown` | 待你处理 is taken off 总览 or put back | `shown`, `source` (home: the card's menu; settings: 设置 › 项目) |
+| `todo_card_edited` | 编辑卡片 on 待你处理 is saved | `cells` (how many on the card), `reordered`, `removed` / `added` (cells taken off or added beyond the standard ones), `renamed` (how many renamed), `folds_when_clear`. Never the names or counts |
 | `review_set_aside` | 不用回 in a review's menu: a recent unanswered review stops waiting for a reply | `platform`. Never the review |
 
 `platform` is `posthog`, `revenuecat`, `app_store`, `google_play`, `github` or `linear`. `error_kind` is a `FailureKind`:

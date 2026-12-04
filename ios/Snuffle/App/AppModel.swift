@@ -210,13 +210,65 @@ final class AppModel {
         if aside { Analytics.reviewSetAside(review.platform) }
     }
 
-    /// 待你处理: what waits for the person across the projects they can open and their connections (`ToDos`).
-    var toDos: [ToDo] {
-        ToDos.list(
-            projects: projects.filter { !isLocked($0) },
-            connections: personalConnections,
-            cache: cache, now: Date()
-        )
+    /// Everything that could be a cell of 待你处理, across the projects the person can open and their connections
+    /// (`ToDos`); empty when nothing connected gives them something to do.
+    var allToDos: [ToDo] {
+        ToDos.list(projects: projects.filter { !isLocked($0) }, connections: personalConnections, cache: cache, now: Date())
+    }
+
+    /// 待你处理 as the card holds it (`card`) and what could go on it (`more`). Demo mode has the standard card.
+    var toDos: (card: [ToDo], more: [ToDo]) { toDoLayout.arrange(allToDos) }
+
+    var toDoLayout: ToDoLayout { settings.demoMode ? ToDoLayout() : workspace.toDos }
+
+    /// The person changes how 待你处理 sits on 总览 or what it holds.
+    func updateToDos(_ change: (inout ToDoLayout) -> Void) {
+        guard !settings.demoMode else { return }
+        var next = workspace.toDos
+        change(&next)
+        guard next != workspace.toDos else { return }
+        workspace.toDos = next
+        SharedContainer.workspace.save(workspace)
+    }
+
+    /// 总览's cards top to bottom: the projects, with 待你处理 in its place when `toDos` (it is on 总览).
+    func homeCards(toDos: Bool) -> [HomeCard] {
+        var cards = projects.map { HomeCard.project($0.id) }
+        if toDos { cards.insert(.toDos, at: toDoLayout.index(among: cards.count)) }
+        return cards
+    }
+
+    /// Trades places with the card `offset` places away on 总览 (向上移动 / 向下移动).
+    func moveOnHome(_ card: HomeCard, by offset: Int, toDos: Bool) {
+        var cards = homeCards(toDos: toDos)
+        guard let from = cards.firstIndex(of: card), cards.indices.contains(from + offset) else { return }
+        cards.swapAt(from, from + offset)
+        arrangeHome(cards)
+    }
+
+    /// Puts `card` where `target` is on 总览, the others making room (a drag in 设置 › 项目).
+    func moveOnHome(_ card: HomeCard, to target: HomeCard, toDos: Bool) {
+        var cards = homeCards(toDos: toDos)
+        guard let from = cards.firstIndex(of: card), let to = cards.firstIndex(of: target), from != to else { return }
+        cards.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        arrangeHome(cards)
+    }
+
+    /// 待你处理 under every project, now and after projects added later (移到最下面).
+    func moveToDosToBottom() {
+        updateToDos { $0.slot = ToDoLayout.bottom }
+    }
+
+    /// Saves 总览's cards in `cards` order: the projects', and where 待你处理 sits among them.
+    private func arrangeHome(_ cards: [HomeCard]) {
+        guard !settings.demoMode else { return }
+        let ids = cards.compactMap { card -> UUID? in if case .project(let id) = card { id } else { nil } }
+        let byId = Dictionary(uniqueKeysWithValues: workspace.projects.map { ($0.id, $0) })
+        let ordered = ids.compactMap { byId[$0] }
+        guard ordered.count == workspace.projects.count else { return }
+        workspace.projects = ordered
+        if let slot = cards.firstIndex(of: .toDos) { workspace.toDos.place(at: slot, among: ordered.count) }
+        SharedContainer.workspace.save(workspace)
     }
 
     /// Whether a review waiting for a reply came in since the 商店 tab was last open: the tab's dot.
@@ -1075,19 +1127,6 @@ final class AppModel {
         Analytics.projectDeleted(project, projectCount: workspace.projects.count)
     }
 
-    func moveProjects(from source: IndexSet, to destination: Int) {
-        workspace.projects.move(fromOffsets: source, toOffset: destination)
-        SharedContainer.workspace.save(workspace)
-    }
-
-    /// Trades places with the project `offset` places away (总览's 向上移动 / 向下移动).
-    func moveProject(_ id: UUID, by offset: Int) {
-        guard let from = workspace.projects.firstIndex(where: { $0.id == id }),
-              workspace.projects.indices.contains(from + offset) else { return }
-        workspace.projects.swapAt(from, from + offset)
-        SharedContainer.workspace.save(workspace)
-    }
-
     /// Saves a new connection, reusing an existing one with the same title on the same service.
     @discardableResult
     func add(connection: Connection, credential: Credential) throws -> Connection {
@@ -1259,4 +1298,10 @@ private struct RevenueDetailKey: Equatable {
         days = [RevenueCatClient.utcDate(now), ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone ?? "UTC").dayKey(now)]
         revenue = project.metrics.revenue
     }
+}
+
+/// A card on 总览: a project's, or 待你处理.
+enum HomeCard: Hashable {
+    case toDos
+    case project(UUID)
 }

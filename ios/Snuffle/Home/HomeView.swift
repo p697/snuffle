@@ -12,45 +12,26 @@ struct HomeView: View {
     @State private var adding = false
     @State private var editingCard: Project?
     @State private var editingCounting: Project?
+    @State private var editingToDos = false
 
     var body: some View {
-        // Shown only while something waits (`ToDoCard`).
-        let todos = model.toDos
-        let waiting = todos.contains { !$0.isDone }
+        // 待你处理 where the person put it, while it has something to show (`ToDoLayout.shows`).
+        let todos = model.toDos.card
+        let showsToDos = model.toDoLayout.shows(todos)
+        let cards = model.homeCards(toDos: showsToDos)
+        let projects = Dictionary(uniqueKeysWithValues: model.projects.map { ($0.id, $0) })
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
                     header
-                    if waiting {
-                        ToDoCard(todos: todos)
-                            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
-                    }
-                    ForEach(model.projects) { project in
-                        NavigationLink(value: project.id) {
-                            ProjectCard(project: project)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            AskNumberMenu(project: project)
-                            // Demo projects are fixed; the person's own can be changed and put in another order.
-                            if !model.settings.demoMode {
-                                Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingCard = project }
-                                if project.posthog != nil {
-                                    Button("口径", systemImage: "function") { editingCounting = project }
-                                }
-                                if project.id != model.projects.first?.id {
-                                    Button("向上移动", systemImage: "arrow.up") { move(project, by: -1) }
-                                }
-                                if project.id != model.projects.last?.id {
-                                    Button("向下移动", systemImage: "arrow.down") { move(project, by: 1) }
-                                }
-                                if model.projects.count > 2 {
-                                    Button("调整顺序", systemImage: "arrow.up.arrow.down") {
-                                        settingsPath = [.projects]
-                                        showSettings = true
-                                    }
-                                }
-                            }
+                    ForEach(cards, id: \.self) { card in
+                        switch card {
+                        case .toDos:
+                            ToDoCard(todos: todos)
+                                .contextMenu { if !model.settings.demoMode { toDoMenu(cards) } }
+                                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                        case .project(let id):
+                            if let project = projects[id] { projectCard(project, cards: cards, showsToDos: showsToDos) }
                         }
                     }
                     if model.projects.isEmpty {
@@ -61,7 +42,7 @@ struct HomeView: View {
                 .padding(.top, 8)
                 // Leave a gap above the floating refresh button at the end of the overview.
                 .padding(.bottom, 24)
-                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: waiting)
+                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: showsToDos)
             }
             .scrollIndicators(.hidden)
             .clearsTabBar()
@@ -76,12 +57,61 @@ struct HomeView: View {
             .sheet(isPresented: $adding) { AddProjectFlow() }
             .sheet(item: $editingCard) { project in CardEditor(project: project) }
             .sheet(item: $editingCounting) { project in CountingEditor(project: project) }
+            .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout) }
             .toolbar(.hidden, for: .navigationBar)
         }
     }
 
-    private func move(_ project: Project, by offset: Int) {
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy) { model.moveProject(project.id, by: offset) }
+    private func projectCard(_ project: Project, cards: [HomeCard], showsToDos: Bool) -> some View {
+        NavigationLink(value: project.id) {
+            ProjectCard(project: project)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            AskNumberMenu(project: project)
+            // Demo projects are fixed; the person's own can be changed and put in another order.
+            if !model.settings.demoMode {
+                Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingCard = project }
+                if project.posthog != nil {
+                    Button("口径", systemImage: "function") { editingCounting = project }
+                }
+                moveButtons(.project(project.id), cards: cards, showsToDos: showsToDos)
+            }
+        }
+    }
+
+    /// 待你处理's menu: what it holds, where it sits, or off 总览 (back from 设置 › 项目).
+    @ViewBuilder
+    private func toDoMenu(_ cards: [HomeCard]) -> some View {
+        Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingToDos = true }
+        moveButtons(.toDos, cards: cards, showsToDos: true)
+        if cards.last != .toDos {
+            Button("移到最下面", systemImage: "arrow.down.to.line") { animate { model.moveToDosToBottom() } }
+        }
+        Button("隐藏", systemImage: "eye.slash") {
+            animate { model.updateToDos { $0.hidden = true } }
+            Analytics.toDosShown(false, from: .home)
+        }
+    }
+
+    @ViewBuilder
+    private func moveButtons(_ card: HomeCard, cards: [HomeCard], showsToDos: Bool) -> some View {
+        if card != cards.first {
+            Button("向上移动", systemImage: "arrow.up") { animate { model.moveOnHome(card, by: -1, toDos: showsToDos) } }
+        }
+        if card != cards.last {
+            Button("向下移动", systemImage: "arrow.down") { animate { model.moveOnHome(card, by: 1, toDos: showsToDos) } }
+        }
+        if cards.count > 2 {
+            Button("调整顺序", systemImage: "arrow.up.arrow.down") {
+                settingsPath = [.projects]
+                showSettings = true
+            }
+        }
+    }
+
+    private func animate(_ change: () -> Void) {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, change)
     }
 
     /// 总览, the way out of demo mode, then a short muted line with when the last refresh was. While a refresh runs

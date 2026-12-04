@@ -102,10 +102,13 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   A reply can go out translated into the reviewer's language the same way.
   A review waits for a reply while it is unanswered, under 30 days old (an answer a month late rarely reaches anyone)
   and not set aside with 不用回 in its menu (`RefreshCache.setAside`, forgotten once no store keeps the review).
-  待你处理 at the top of 总览 (`ToDos`, `Home/ToDoCard.swift`) gathers what waits for the person across projects: the
-  reviews they can answer, then each connection's numbers that belong to them rather than the product (a connector's
-  `.person` numbers, like a review asked of them). It shows only while something waits, so someone who reads only
-  analytics never sees it; reviews open 商店 on every project's 待回复.
+  待你处理 on 总览 (`ToDos`, `Home/ToDoCard.swift`) gathers what waits for the person across projects: the reviews
+  they can answer (every project's, or one project's as an extra cell), then each connection's numbers that belong to
+  them rather than the product (a connector's `.person` numbers, like a review asked of them). What it holds, in what
+  order and under which names, where it sits among the project cards and whether it is hidden live in
+  `Workspace.toDos` (`ToDoLayout`): its menu edits, moves or hides it (`Home/ToDoEditor.swift`), and 设置 › 项目 lists
+  it among the projects to drag and to show again. By default it shows only while something waits, so someone who
+  reads only analytics never sees it; reviews open 商店 on 待回复.
   设置 › 连上的服务 (`Settings/ConnectionsView.swift`) lists every connection by service: whether it needs signing in
   again, the projects that read through it, the numbers it can put on a card, and what 问问 sends to the model from it
   and may change (`Connector.sendsToModel`, `writes`).
