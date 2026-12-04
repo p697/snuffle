@@ -332,3 +332,34 @@ struct FlowLayout: Layout {
         return lines
     }
 }
+
+/// A chip in a sideways row that narrows what shows: a project's dashboards, a GitHub account's repositories. The
+/// picked one is ink; a dashed one with an icon steps out of the row (every dashboard, adding repositories on GitHub).
+struct FilterChip: View {
+    var title: String
+    var selected: Bool
+    var icon: String?
+    var dashed = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icon { Image(systemName: icon).font(.system(size: 12, weight: .bold)) }
+                Text(verbatim: title).lineLimit(1)
+            }
+            .font(.system(size: 15, weight: selected ? .bold : .semibold))
+            .foregroundStyle(selected ? Palette.card : Palette.ink)
+            .padding(.horizontal, 15)
+            .frame(height: 40)
+            .background(selected ? Palette.ink : dashed ? Color.clear : Palette.card, in: Capsule())
+            .overlay {
+                if dashed { Capsule().strokeBorder(Palette.faint, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
