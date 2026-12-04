@@ -155,6 +155,9 @@ final class AppModel {
     /// Fresh tokens for the person's connections, renewed as they lapse.
     var tokens: TokenBroker { live.tokens }
 
+    /// A picture an answer shows, fetched with the person's own sign-in (`AskImage`).
+    func askImage(_ image: AskImage) async throws -> Data { try await live.image(image) }
+
     var projects: [Project] { settings.demoMode ? DemoWorld.projects : workspace.projects }
 
     /// Projects a refresh reads: the person's choice, and at most two without Pro.

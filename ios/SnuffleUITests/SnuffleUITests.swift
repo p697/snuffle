@@ -828,6 +828,20 @@ final class SnuffleUITests: XCTestCase {
         down.tap()
         XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let note = app.descendants(matching: .any)["askReportNote"].firstMatch
+        note.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        note.typeText("Missing chart")
+        attach(app, name: "feedback-keyboard")
+        let screenBottom = app.frame.maxY
+        let keyboardTop = min(keyboard.frame.minY, screenBottom)
+        let send = app.buttons["askReportSend"]
+        // The keyboard accessibility frame can start below its prediction bar, or offscreen with a hardware keyboard.
+        let gap = keyboardTop - send.frame.maxY
+        XCTAssertGreaterThanOrEqual(gap, 0)
+        XCTAssertLessThan(gap, 80)
+        XCTAssertTrue(send.isHittable)
         app.buttons["取消"].tap()
         XCTAssertTrue(down.isSelected)
         XCTAssertFalse(up.isSelected)
@@ -864,6 +878,37 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["tab-today"].tap()
         app.buttons["settings"].tap()
         XCTAssertTrue(app.buttons["settingsProjects"].waitForExistence(timeout: 5))
+    }
+
+    /// Pictures under an answer: fetched once (from snuffle.ai here), wide and tall side by side, one that cannot be
+    /// read marked as such; tapped, one opens full screen and swipes to the next.
+    func testAskAnswerShowsPictures() {
+        let app = launch(["-askConsented", "-askImageFixture"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askHistory"].firstMatch.tap()
+        let recent = app.buttons["askRecent-0"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        recent.tap()
+        let first = app.buttons["askImage-1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let failed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '读不出这张图片'"), object: app.buttons["askImage-3"])
+        XCTAssertEqual(XCTWaiter.wait(for: [failed], timeout: 30), .completed)
+        // A picture opens only once it has loaded.
+        let close = app.buttons["askImageClose"]
+        for _ in 0..<15 where !close.exists {
+            first.tap()
+            _ = close.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(close.exists)
+        close.tap()
+        attach(app, name: "ask-pictures")
+        first.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        attach(app, name: "ask-picture-open")
+        app.swipeLeft()
+        attach(app, name: "ask-picture-next")
+        close.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
     }
 
     /// The morning brief from 问问's home: it opens on its page, a test run writes the brief on the phone (no server,

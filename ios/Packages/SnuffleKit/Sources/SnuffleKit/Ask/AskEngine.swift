@@ -183,7 +183,7 @@ public struct AskEngine {
             thread.items += reply.items
             guard !reply.calls.isEmpty, !final else {
                 guard let answer = AskAnswer.read(reply.message, pages: thread.pages) else { throw AskModelError("no answer") }
-                return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts, reviews: thread.listed(.review))
+                return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts, reviews: thread.listed(.review), images: thread.listed(.image))
             }
             let shown = reply.calls.filter { call in !offered.contains { $0.name == call.name && $0.isThink } }
             if !shown.isEmpty { progress(.tools(shown)) }

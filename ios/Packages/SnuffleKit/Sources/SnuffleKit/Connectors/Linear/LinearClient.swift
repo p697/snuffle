@@ -181,12 +181,18 @@ public struct LinearClient: Sendable {
     /// Runs `text` and returns its `data`. Linear answers a bad token with 401; other errors come back beside what
     /// could be read, and only a request with no data at all fails.
     func query(_ text: String, variables: [String: Any] = [:]) async throws -> JSONValue {
-        var request = URLRequest(url: URL(string: "https://api.linear.app/graphql")!)
+        var request = authorized(URLRequest(url: URL(string: "https://api.linear.app/graphql")!))
         request.httpMethod = "POST"
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["query": text, "variables": variables])
         return try Self.data(from: try await http.send(request, connector: .linear))
+    }
+
+    /// `request` with the person's token: the API, and the uploads (pictures in issues), which are private.
+    func authorized(_ request: URLRequest) -> URLRequest {
+        var request = request
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return request
     }
 
     static func data(from body: Data) throws -> JSONValue {

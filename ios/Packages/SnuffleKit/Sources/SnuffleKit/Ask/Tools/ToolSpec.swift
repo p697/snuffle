@@ -167,6 +167,8 @@ public enum ToolResultShape: String, Sendable, CaseIterable {
     case split
     /// Items numbered `n` that the answer may show by "rN.k" (reviews; issues and pull requests later).
     case list
+    /// Pictures marked "[image k]" in the text that the answer may show by "rN.k".
+    case images
     /// Dated happenings, newest first (releases, deploys, new crashes), citable as a list's items are.
     case events
     /// A funnel's steps, drawn as a dashboard's funnel is.

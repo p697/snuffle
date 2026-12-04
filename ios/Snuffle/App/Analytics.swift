@@ -339,8 +339,8 @@ enum Analytics {
 
     /// How a question ended: answered, stopped by the person, or failed with a protocol error code
     /// (`server/PROTOCOL.md`; never the message).
-    static func askResolved(_ outcome: AskOutcome, steps: Int, searches: Int, cards: Int = 0, seconds: Double? = nil, ownKey: Bool, fromTask: Bool) {
-        var properties: [String: Any] = ["steps": steps, "searches": searches, "cards": cards, "own_key": ownKey, "from_task": fromTask]
+    static func askResolved(_ outcome: AskOutcome, steps: Int, searches: Int, cards: Int = 0, images: Int = 0, seconds: Double? = nil, ownKey: Bool, fromTask: Bool) {
+        var properties: [String: Any] = ["steps": steps, "searches": searches, "cards": cards, "images": images, "own_key": ownKey, "from_task": fromTask]
         switch outcome {
         case .answered: properties["outcome"] = "answered"
         case .stopped: properties["outcome"] = "stopped"
