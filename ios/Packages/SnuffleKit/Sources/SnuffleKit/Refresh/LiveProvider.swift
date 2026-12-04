@@ -479,7 +479,7 @@ public struct LiveProvider: DataProvider {
         }
         // What the stores that answered have to answer; `RefreshCache.land` counts again with the reviews kept, and
         // `fillingGaps` keeps the last count when no store answered at all.
-        if !reviews.isEmpty { snapshot.values[.reviewsToAnswer] = Double(reviews.values.joined().filter(\.needsReply).count) }
+        if !reviews.isEmpty { snapshot.values[.reviewsToAnswer] = Double(reviews.values.joined().count { $0.isRecentlyUnanswered(at: clock.now) }) }
         snapshot.failures.sort { $0.connector.rawValue < $1.connector.rawValue }
         snapshot.countedAs = project.metrics.inEffect
         return RefreshResult(snapshot: snapshot, reviews: reviews, deletedReviews: deletedReviews, posthogTimeZone: zone, posthogCurrency: currency)

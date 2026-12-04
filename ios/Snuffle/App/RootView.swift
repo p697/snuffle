@@ -94,6 +94,7 @@ struct RootView: View {
             if phase == .active { Analytics.appOpened() }
         }
         .onChange(of: tab) { _, value in Analytics.tabViewed(value) }
+        .onChange(of: sheets.reviewsToAnswer) { tab = .store }
         // Reviews that come in while 商店 is open are seen at once, so its dot only lights for ones not looked at.
         .onChange(of: tab == .store && model.hasUnseenReviews, initial: true) { _, unseen in
             if unseen { model.markReviewsSeen() }
@@ -314,6 +315,8 @@ final class RootSheets {
     var sources: SourcesRequest?
     /// Signing in to a source again, from the note about failed sources.
     var signIn: SignInRequest?
+    /// Counts each time 待你处理 sends the person to the reviews waiting for a reply: the 商店 tab, every project.
+    private(set) var reviewsToAnswer = 0
 
     init(paywall: PaywallReason? = nil) {
         self.paywall = paywall
@@ -322,6 +325,7 @@ final class RootSheets {
     func openPaywall(_ reason: PaywallReason) { paywall = reason }
     func openSources(_ projectId: UUID) { sources = SourcesRequest(id: projectId) }
     func openSignIn(to platform: ConnectorID, of project: Project) { signIn = SignInRequest(project: project, platform: platform) }
+    func openReviewsToAnswer() { reviewsToAnswer += 1 }
 }
 
 struct SourcesRequest: Identifiable {

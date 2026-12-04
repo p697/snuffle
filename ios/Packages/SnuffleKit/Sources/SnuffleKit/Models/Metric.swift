@@ -125,6 +125,19 @@ public enum Metric: Hashable, Sendable, Identifiable {
         fixed + Connectors.numbers.filter { $0.owner == .product }.map { .reading($0.id) }
     }
 
+    /// The numbers `connector` can put on a card, in library order: what a connection to it is for.
+    public static func offered(by connector: ConnectorID) -> [Metric] {
+        library.filter { metric in
+            switch metric.source {
+            case .posthog: connector == .posthog
+            case .revenueCat: connector == .revenueCat
+            case .revenueSetting: connector == .posthog || connector == .revenueCat
+            case .stores: connector == .appStore || connector == .googlePlay
+            case .connector(let id): id == connector
+            }
+        }
+    }
+
     /// The connector number this is (`reading`).
     public var spec: NumberSpec? {
         if case .reading(let id) = self { return Connectors.number(id) }

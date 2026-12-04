@@ -49,7 +49,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `dashboard_opened` | A PostHog dashboard opens on a project's page | `entry` (chip: one of the dashboards under the project's name, all: the list of every dashboard), `charts` (under_10, 10_29, 30_99, 100_plus), `view` (skim: one row per chart, charts). Never the dashboard's name |
 | `dashboard_starred` | A dashboard is starred or unstarred in the list of every dashboard, adding it to the project page's chips or taking it off | `starred`, `starred_count` (dashboards on the chips after it). Never the dashboard's name |
 | `chart_pinned` | "放到总览" on a dashboard chart puts it on its project's card | `place` (number: one of its numbers as a small number; surface: the days of one of the card's surface rows), `kind` (trends, funnel, retention, lifecycle, stickiness, table), and for a number `pick` (latest, previous, total) and `renamed`. Never the chart's or the number's name, nor the number |
-| `account_removed` | A platform account is removed | `platform` |
+| `account_removed` | A connection (an account or key) is removed, from 设置 › 连上的服务 | `platform` |
 | `refresh_completed` | A refresh finishes revealing every card | `trigger` (manual, open, connect, retry), `projects`, `failed_projects`, `went_up`, `sale`, `duration_ms` |
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |
 | `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, ask, tasks, general |
@@ -68,6 +68,8 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `task_deleted` | A scheduled task is deleted, from its page, the list or the undo under the answer that made it | `kind` |
 | `review_reply_resolved` | A reply is published or fails | `platform`, `translated` (sent in the reviewer's language), `drafted` (started from 问问's draft), `outcome`, `error_kind` on failure |
 | `order_opened` | An order opened on the 收入 tab has looked for who paid it | `platform` (revenuecat, posthog), `payer` (found, not_allowed: the key may not read customers, too_many: over 20,000 customers, not_found, failed, none: PostHog or a day's orders that could not be told apart). Never the order or the customer |
+| `todo_opened` | A cell of 待你处理 on 总览 is tapped | `kind` (reviews: reviews waiting for a reply, opened on 商店; later a connector's number by its registry id), `new` (some came in since the person last looked). Never the count |
+| `review_set_aside` | 不用回 in a review's menu: a recent unanswered review stops waiting for a reply | `platform`. Never the review |
 
 `platform` is `posthog`, `revenuecat`, `app_store` or `google_play`. `error_kind` is a `FailureKind`:
 `unauthorized`, `forbidden`, `rate_limited`, `client_error`, `server_error`, `network`, `invalid_response`,

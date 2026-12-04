@@ -423,6 +423,19 @@ enum Analytics {
         case none
     }
 
+    /// A cell of 待你处理 on 总览 is opened: `kind` is `reviews` or the id of a connection's number.
+    static func toDoOpened(_ todo: ToDo) {
+        let kind: String = switch todo.kind {
+        case .reviews: "reviews"
+        case .number(let id, _): id
+        }
+        capture("todo_opened", ["kind": kind, "new": todo.new > 0])
+    }
+
+    static func reviewSetAside(_ platform: ConnectorID) {
+        capture("review_set_aside", ["platform": platform.analyticsName])
+    }
+
     static func orderOpened(_ platform: ConnectorID, payer: PayerOutcome) {
         capture("order_opened", ["platform": platform.analyticsName, "payer": payer.rawValue])
     }
