@@ -190,6 +190,9 @@ struct EventCatalog: Equatable, Sendable {
     /// The property `name`, or what to call instead.
     func property(_ name: String) throws(ToolInvalid) -> EventProperty {
         if let property = self[name] { return property }
+        if name.hasPrefix("$") {
+            throw ToolInvalid(detail: "PostHog's own $ properties are left out; platform, app_version and country are breakdowns of metric_daily and metric_window.")
+        }
         guard sampled > 0 else {
             throw ToolInvalid(detail: "\"\(event)\" was not sent in the last \(Self.days) days; check its name with events.")
         }

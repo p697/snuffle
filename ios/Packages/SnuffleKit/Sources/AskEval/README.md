@@ -45,6 +45,31 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## Event properties, 2026-12-04
+
+`event_properties` and `property_stats`, `where` and a split by a property. Four demo questions (Q1–Q4) about
+Lumen Notes' flashcard reviews, which now carry deck, score, passed, cards and answered: the deck with the lowest
+pass rate, the average score, how far people get before quitting, and how many share after finishing. Four runs of
+each with both models; the last two, with the "why" questions G8, G9 and G12, after the prompt named an event's own
+properties among the ways to break a "why" down (the full run below is from before).
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| All 43 questions | openai/gpt-6.1-terra:low | 43/43 | $0.0054 | 8.4 s | 2.2 | 2.9 |
+| All 43 questions | anthropic/claude-sonnet-5-5:low | 43/43 | $0.0197 | 7.2 s | 2.6 | 2.0 |
+
+- **The four new questions come out right:** terra 16 of 16 (lists the properties, then one `property_stats`; a
+  funnel for sharing), Sonnet 15 of 16. Once Sonnet divided two events' people from its context instead of running
+  the funnel (5.5% against 4%), and said it was an approximation.
+- **Sonnet reads further:** it adds each deck's average score, the pass rate by cards per review, or each deck's
+  quits, and once quoted the catalog's sample counts as if they were totals (it said they were a sample).
+- **Older "why" questions look at properties now:** on G8 and G12 terra checks whether the signup or purchase event
+  carries a property to split by, finds none, and says so ("the signup event records no source"). Sonnet asked once
+  for `$app_version`, which is now pointed to the app_version breakdown.
+- **Real data:** the queries ran on a real project's quiz events (pass rate by quiz, score mean/median/p90, questions
+  answered before quitting, a funnel step with a condition) and matched hand-written HogQL. `--live` does not read
+  PostHog yet, so no model has answered on real properties.
+
 ## Real projects, 2026-12-04
 
 `--live` on four of the owner's projects: two with RevenueCat and GitHub, two with GitHub only, one of them a large

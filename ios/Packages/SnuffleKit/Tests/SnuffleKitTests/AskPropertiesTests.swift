@@ -40,6 +40,11 @@ struct AskPropertiesTests {
         } catch {
             #expect(error.detail.contains("deck, score, passed, user_ref"), "names what it carries")
         }
+        do {
+            _ = try catalog.property("$app_version")
+        } catch {
+            #expect(error.detail.contains("breakdowns of metric_daily"), "points PostHog's own properties to the breakdowns")
+        }
         #expect(throws: ToolInvalid.self, "text compares for equality only") { try catalog.check([AskFilter(property: "deck", op: .greater, value: .text("a"))]) }
         #expect(throws: ToolInvalid.self) { try catalog.check([AskFilter(property: "passed", op: .less, value: .bool(true))]) }
         #expect(throws: ToolInvalid.self) { try catalog.check([AskFilter(property: "score", op: .equals, value: .text("high"))]) }

@@ -118,16 +118,18 @@ extension AskDemo {
         let cells = sends(event, project: project)?.cells ?? []
         for name in Set(cells.flatMap(\.values.keys)).sorted() {
             var values: [String: Double] = [:]
+            var carried = 0.0
             var kind = EventProperty.Kind.text
             for cell in cells {
                 guard let value = cell.values[name] else { continue }
                 values[DemoSends.text(value), default: 0] += cell.share
+                carried += cell.share
                 kind = DemoSends.kind(value)
             }
             let top = values.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(EventCatalog.topValues)
             properties.append(EventProperty(
-                name: name, kind: kind, sends: Int(Double(sampled) * values.values.reduce(0, +)), distinctValues: values.count, rare: 0,
-                top: top.map { EventProperty.Value(value: $0.key, sends: Int(Double(sampled) * $0.value)) }
+                name: name, kind: kind, sends: Int((Double(sampled) * carried).rounded()), distinctValues: values.count, rare: 0,
+                top: top.map { EventProperty.Value(value: $0.key, sends: Int((Double(sampled) * $0.value).rounded())) }
             ))
         }
         properties.sort { ($0.sends, $1.name) > ($1.sends, $0.name) }
@@ -177,7 +179,7 @@ extension AskDemo {
         let board = board(project, reaching: span.first, zone: clock.timeZone)
         func daily(people: Bool) -> [Double] {
             span.dayList(in: clock.timeZone).map {
-                parts(AskMeasure(.event, event: arguments.event, people: people), day: board[$0], project: project, platform: nil).values.reduce(0, +)
+                parts(AskMeasure(.event, event: arguments.event, people: people), day: board[$0], project: project, platform: nil).values.sorted().reduce(0, +)
             }
         }
         let sent = daily(people: false).reduce(0, +)
