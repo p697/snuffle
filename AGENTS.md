@@ -53,8 +53,8 @@ folder's README. Product and architecture follow the code; fix docs you find sta
   `PrivacyInfo.xcprivacy` and the privacy page together, and checks that the events really arrive.
   Never send names, ids, keys, numbers read from a source or review text.
 - Credentials never leave the phone: the app talks to each platform straight from it. snuffle.ai serves static files
-  and 问问's relay (`server/`), which sees a question, the aggregates the phone's tools return and the answer, and
-  stores only metadata, plus the transcripts people choose to report for 30 days (`server/PROTOCOL.md`). Sending credentials, single users' rows or anything else to a server of
+  and 问问's relay (`server/`), which sees a question, photos the person attaches, the aggregates the phone's tools return and the answer, and
+  stores only metadata, plus the transcripts people choose to report for 30 days (without the attached photos) (`server/PROTOCOL.md`). Sending credentials, single users' rows or anything else to a server of
   ours, or keeping questions or answers there, is a product decision for the owner first; it changes the promise in
   the README, the App Store listing and the privacy page.
 - Test what the change touches:

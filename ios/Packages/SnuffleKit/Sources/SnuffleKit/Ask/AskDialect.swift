@@ -51,6 +51,18 @@ public enum AskDialect {
         return earlier + [first]
     }
 
+    static func photo(_ jpeg: Data, api: AskAPI) -> JSONValue {
+        let encoded = jpeg.base64EncodedString()
+        switch api {
+        case .responses:
+            return ["type": "input_image", "image_url": .string("data:image/jpeg;base64," + encoded)]
+        case .messages:
+            return ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": .string(encoded)]]
+        case .chat:
+            return ["type": "image_url", "image_url": ["url": .string("data:image/jpeg;base64," + encoded)]]
+        }
+    }
+
     /// The request body for the next call, without what the relay or the own-key transport sets (model, stream,
     /// limits). A `final` call may not call tools.
     static func request(_ api: AskAPI, items: [JSONValue], tools: [ToolSpec], final: Bool) -> JSONValue {
