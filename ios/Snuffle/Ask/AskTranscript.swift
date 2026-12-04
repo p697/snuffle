@@ -521,6 +521,7 @@ private struct AskAnswerView: View {
                     }
                 }
             }
+            if !answer.images.isEmpty { AskImagesView(turnId: turn.id, ids: answer.images) }
             if !answer.cards.isEmpty {
                 // Two to a row, the pair the same height.
                 Grid(horizontalSpacing: 10, verticalSpacing: 10) {

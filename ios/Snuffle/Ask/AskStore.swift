@@ -1,3 +1,4 @@
+import CryptoKit
 import SnuffleKit
 import StoreKit
 import SwiftUI
@@ -162,6 +163,8 @@ final class AskStore {
     @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var backgroundTasks: [UUID: UIBackgroundTaskIdentifier] = [:]
     @ObservationIgnored private var accountRead: Date?
+    /// Pictures being fetched, by their file, so a picture on screen and the fetch after its answer share one.
+    @ObservationIgnored private var imageLoads: [URL: Task<Data?, Never>] = [:]
     /// Runs the task tools; set by the app once both exist.
     @ObservationIgnored weak var tasks: TaskStore?
 
@@ -186,8 +189,10 @@ final class AskStore {
             consented = false
             account = nil
             store.remove()
+            try? FileManager.default.removeItem(at: Self.directory.appending(path: "images"))
         }
         if arguments.contains("-askConsented") { consented = true }
+        if arguments.contains("-askImageFixture") { all.append(Self.imageFixture(demo: model.settings.demoMode)) }
         #endif
         model.pro.onPurchasesChanged = { [weak self] in
             guard let self, consented else { return }
@@ -383,7 +388,7 @@ final class AskStore {
                 runs[turn.id]?.cancel()
                 release(turn.questionId)
             }
-            thread(turn.id).remove()
+            forget(turn.id)
         }
         all.removeAll { $0.id == conversationId }
         if openId == conversationId { openId = nil }
@@ -457,8 +462,10 @@ final class AskStore {
                 turn.status = .done
                 turn.seconds = seconds
             }
+            // GitHub signs a private repository's pictures for minutes only: they are kept as soon as the answer lands.
+            for id in answer.images { Task { _ = await image(id, of: turnId) } }
             if let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }) {
-                Analytics.askResolved(.answered, steps: turn.steps.count, searches: turn.searches, cards: answer.cards.count, seconds: seconds, ownKey: own != nil, fromTask: turn.fromTask == true)
+                Analytics.askResolved(.answered, steps: turn.steps.count, searches: turn.searches, cards: answer.cards.count, images: answer.images.count, seconds: seconds, ownKey: own != nil, fromTask: turn.fromTask == true)
             }
         } catch {
             // What finished is kept, so asking again goes on from there.
@@ -699,7 +706,7 @@ final class AskStore {
         // A daily task would grow its conversation forever: the oldest runs go.
         let extra = all[index].turns.count - ScheduledTask.maxRuns
         if extra > 0 {
-            for old in all[index].turns.prefix(extra) where !old.isRunning { thread(old.id).remove() }
+            for old in all[index].turns.prefix(extra) where !old.isRunning { forget(old.id) }
             all[index].turns.removeFirst(extra)
         }
         all[index].updatedAt = .now
@@ -772,7 +779,10 @@ final class AskStore {
     func report(_ turnId: UUID, note: String) async -> Bool {
         guard let (c, t) = locate(turnId), let thread = thread(turnId).load() else { return false }
         let turn = all[c].turns[t]
-        let answer: JSONValue = turn.answer.flatMap { try? JSONValue.parse(AskClient.encoder.encode($0)) } ?? .null
+        // Pictures go as where they were from, not their addresses: those stay on the phone.
+        var shown = turn.answer
+        shown?.images = turn.answer?.images.map { AskImage(id: $0)?.source.rawValue ?? "" } ?? []
+        let answer: JSONValue = shown.flatMap { try? JSONValue.parse(AskClient.encoder.encode($0)) } ?? .null
         let transcript: JSONValue = [
             "question": .string(thread.question),
             "context": .string(thread.context),
@@ -835,7 +845,7 @@ final class AskStore {
         guard all.count > Self.keep else { return }
         let keep = Set(all.sorted { $0.updatedAt > $1.updatedAt }.prefix(Self.keep).map(\.id))
         for conversation in all where !keep.contains(conversation.id) && !conversation.isRunning {
-            for turn in conversation.turns { thread(turn.id).remove() }
+            for turn in conversation.turns { forget(turn.id) }
         }
         all.removeAll { !keep.contains($0.id) && !$0.isRunning }
     }
@@ -848,7 +858,52 @@ final class AskStore {
         FileStore(directory: Self.directory.appending(path: "threads"), name: "\(turnId.uuidString).json")
     }
 
+    /// What the phone keeps of a turn that is gone: its thread and the pictures its answer showed.
+    private func forget(_ turnId: UUID) {
+        thread(turnId).remove()
+        try? FileManager.default.removeItem(at: imagesDirectory(turnId))
+    }
+
     private func save() {
         store.save(all)
+    }
+
+    // MARK: Pictures
+
+    #if DEBUG
+    /// An answer showing pictures, for UI tests: a wide one, a tall one and one that cannot be read.
+    private static func imageFixture(demo: Bool) -> AskConversation {
+        let urls = ["https://snuffle.ai/media/og/en.jpg", "https://snuffle.ai/media/en/overview.webp", "https://snuffle.ai/media/missing.png"]
+        let images = urls.map { AskImage(source: .github, connectionId: nil, url: URL(string: $0)!).id }
+        var turn = AskTurn(question: "圣诞装扮长什么样？") // l10n-ignore
+        turn.status = .done
+        turn.answer = AskAnswer(answer: "评论里有三张图，第一张是分享卡，第二张是总览。", images: images) // l10n-ignore
+        return AskConversation(demo: demo, turns: [turn])
+    }
+    #endif
+
+    private func imagesDirectory(_ turnId: UUID) -> URL {
+        Self.directory.appending(path: "images").appending(path: turnId.uuidString)
+    }
+
+    /// A picture an answer shows (`AskImage.id`): kept on the phone with its turn, fetched the first time with the
+    /// person's own sign-in. Nil when it cannot be read (gone, signed out, or a GitHub link that has run out).
+    func image(_ id: String, of turnId: UUID) async -> Data? {
+        let name = SHA256.hash(data: Data(id.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        let file = imagesDirectory(turnId).appending(path: name)
+        if let kept = try? Data(contentsOf: file) { return kept }
+        if let running = imageLoads[file] { return await running.value }
+        guard let image = AskImage(id: id) else { return nil }
+        let model = model
+        let load = Task { () -> Data? in
+            guard let data = try? await model.askImage(image) else { return nil }
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return data
+        }
+        imageLoads[file] = load
+        let data = await load.value
+        imageLoads[file] = nil
+        return data
     }
 }

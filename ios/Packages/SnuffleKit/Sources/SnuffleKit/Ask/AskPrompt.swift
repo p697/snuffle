@@ -54,6 +54,7 @@ public enum AskPrompt {
     - cards: one per number the conclusion rests on, usually 2–4 and at most 6: the headline change and the breakdown values that explain it, each exactly as its source gave it, with previous when the source compares it; callId is the function call it came from. Put [n] right after the number in the answer that cards[n-1] shows.
     - charts: a function result with "chart": "r2" can be drawn under the answer, every value in it. Whenever the question is about how something moved over days, how it splits by platform, country, version or source, a funnel, retention, or the stores' ratings, put that result's chart id here (at most 2). The chart shows the values, so the answer names only the two or three that matter (the peak, the low, the latest, the largest part) and never lists the rest, and its cards hold only the headline (the total or the change), never values the chart shows. A funnel, retention or ratings chart leads with its own headline (the conversion, the first week back, the average), so an answer with one has no cards.
     - reviews: a reviews result with "ref": "r3" numbers its reviews ("n"), and the app can show them under the answer. When the answer is about what reviewers say, a complaint, or which reviews to answer, list up to 3 by "r3.2" (the result's ref, then the review's n), the most telling first, and summarize them in the answer rather than quote them. For one whose "answered" is false, reply is a draft the person will edit and publish: in the review's language, 2–4 sentences, thanks them, answers their exact point, and says what to try or that it is being looked into; no promised dates, prices or features. Else reply is null.
+    - images: a change_detail result with "ref": "r4" marks each picture in the pull request or issue as "[image n]", and the app can show them under the answer. When the question is about how something looks (a design, a screenshot, a mockup, a bug on screen) or the answer points at a picture, list up to 4 by "r4.2" (the result's ref, then n), the ones asked about first. You cannot see them: tell which is which only from the text around them (the comment, its date), never what they show.
     - links: the pages from web_search, and the pull requests and issues (their url), your answer relied on, else empty. Never put URLs in the answer.
     - followUps: up to 3 short questions they might ask next, in their language.
     - mood: how the news lands for them, which the cat shows: cheer for a first sale or a new high, glad for good news, concerned for a drop, a bad review or a failure, puzzled when the data cannot answer it, else calm.
@@ -62,7 +63,7 @@ public enum AskPrompt {
     /// Chat Completions providers have no shared way to force a JSON shape, so it is spelled out.
     static let answerShape = """
     When you answer (no more function calls), reply with only this JSON object, "answer" first, no code fence:
-    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null}], "charts": [string], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled"}
+    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null}], "charts": [string], "reviews": [{"review": string, "reply": string | null}], "images": [string], "followUps": [string], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled"}
     format count is people, users or events; percent 12.5 means 12.5%; currency is an ISO code, only when the data states one.
     """
 
@@ -109,6 +110,7 @@ public enum AskPrompt {
                     "additionalProperties": false
                 ]
             ],
+            "images": ["type": "array", "items": ["type": "string"], "description": "Pictures to show (\"r4.2\"), at most 4."],
             "followUps": ["type": "array", "items": ["type": "string"], "description": "Up to 3."],
             "links": [
                 "type": "array",
@@ -121,7 +123,7 @@ public enum AskPrompt {
             ],
             "mood": ["type": "string", "enum": .array(AskMood.allCases.map { .string($0.rawValue) })]
         ],
-        "required": ["answer", "cards", "charts", "reviews", "followUps", "links", "mood"],
+        "required": ["answer", "cards", "charts", "reviews", "images", "followUps", "links", "mood"],
         "additionalProperties": false
     ]
 }
