@@ -142,7 +142,11 @@ public struct DemoWorld: Codable, Sendable, Equatable {
 
     /// Each demo project's events with how often they are sent a day and the share of senders among them.
     static let events: [UUID: [(name: String, perDay: Double, peopleShare: Double)]] = [
-        lumenId: [("$pageview", 61_000, 0.31), ("note_created", 18_400, 0.42), ("Application Opened", 9_800, 0.71), (MetricSettings.signupEvent, 4_900, 1), (MetricSettings.installEvent, 820, 1), ("purchase", 20, 1)],
+        lumenId: [
+            ("$pageview", 61_000, 0.31), ("note_created", 18_400, 0.42), ("Application Opened", 9_800, 0.71), (MetricSettings.signupEvent, 4_900, 1),
+            ("review_started", 2_600, 0.5), ("review_finished", 1_500, 0.55), ("review_quit", 1_100, 0.6), (MetricSettings.installEvent, 820, 1),
+            ("review_shared", 48, 0.95), ("purchase", 20, 1)
+        ],
         ferryId: [("$screen", 380, 0.2), ("ticket_viewed", 140, 0.5), (MetricSettings.signupEvent, 22, 1), ("Application Opened", 90, 0.6)],
         atlasId: [("$pageview", 1_900, 0.24), ("map_opened", 520, 0.4), ("paywall_viewed", 38, 0.8), ("route_saved", 31, 0.7)]
     ]

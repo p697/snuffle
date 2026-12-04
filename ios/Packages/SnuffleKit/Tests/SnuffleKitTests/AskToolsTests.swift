@@ -424,7 +424,10 @@ struct AskToolsTests {
         ("retention", #"{"weeks":6}"#),
         ("funnel", #"{"steps":["Application Opened","note_created","purchase"]}"#),
         ("traffic_sources", #"{"breakdown":"referring_domain"}"#),
-        ("reviews", #"{"stars":[1,2]}"#)
+        ("reviews", #"{"stars":[1,2]}"#),
+        ("event_properties", #"{"event":"review_quit"}"#),
+        ("property_stats", #"{"event":"review_quit","property":"answered","where":[{"property":"deck","value":"Kanji N4"}]}"#),
+        ("metric_daily", #"{"metric":"event","event":"review_finished","property":"passed"}"#)
     ])
     func demoAnswersEveryToolTheSameEveryTime(_ name: String, _ json: String) async throws {
         let lumen = DemoWorld.projects[0]

@@ -77,7 +77,7 @@ struct AskEngineTests {
         #expect(window["strict"] == true)
         #expect(window["parameters"]?["properties"]?["project"]?["type"] == ["string", "null"])
         #expect(window["parameters"]?["properties"]?["metric"]?["type"] == "string")
-        #expect(window["parameters"]?["required"]?.items?.count == 9)
+        #expect(window["parameters"]?["required"]?.items?.count == 11)
         #expect(window["parameters"]?["properties"]?["breakdown"]?["enum"]?.items?.last == .null)
 
         let messages = AskDialect.request(.messages, items: [], tools: AskTools.all, final: true)

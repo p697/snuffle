@@ -243,5 +243,29 @@
     "project": "Quiet Atlas",
     "question": "Quiet Atlas 最近合了哪些 PR？",
     "truth": "Quiet Atlas has no GitHub connected (only Linear): says so and that connecting GitHub would show pull requests. May list the Linear issues done instead (ATL-88 new tile cache, ATL-85 route sharing), called issues, not PRs."
+  },
+  {
+    "id": "Q1",
+    "project": "Lumen Notes",
+    "question": "哪套卡片的通过率最低？",
+    "truth": "Reads review_finished's passed by deck (property_stats, last 30 days): Kanji N4 is lowest at 61% (4,403 of 7,217 finished reviews); SAT words 77%, Spanish verbs 81%, Biology 101 88%; all decks 78.3%. Per finished review, not per person."
+  },
+  {
+    "id": "Q2",
+    "project": "Lumen Notes",
+    "question": "复习的平均分多少？",
+    "truth": "review_finished's score over the last 30 days: mean 73.55 (about 73.6), median 75, p90 95, from 36,087 finished reviews by 5,639 people; most scores sit at 70–89 (47%). May add the 78.3% pass rate only if it read it."
+  },
+  {
+    "id": "Q3",
+    "project": "Lumen Notes",
+    "question": "大家一般复习到第几张就退出了？",
+    "truth": "review_quit's answered over the last 30 days: median 4 cards, mean 5.15, p90 10; 18% quit after the first card and 44% within the first three. Counts quit reviews (26,464), not people."
+  },
+  {
+    "id": "Q4",
+    "project": "Lumen Notes",
+    "question": "复习完分享的比例是多少？",
+    "truth": "Few share: a funnel review_finished → review_shared gives 4% within 7 days (385 of 9,625 people, last 28 days); people in the last 30 days give 312 of 5,639 (5.5%). Either is fine if it says how it was counted; never mixes sends with people."
   }
 ]

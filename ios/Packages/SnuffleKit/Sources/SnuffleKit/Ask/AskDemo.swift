@@ -94,6 +94,7 @@ struct AskDemo: Sendable {
 
     func daily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(ToolInvalid) -> AskOutcome {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
+        let measure = try checked(measure, project: project)
         let clock = clock(project)
         let span = try AskSpan.resolve(range, defaultDays: 14, now: now, zone: clock.timeZone)
         let days = span.dayList(in: clock.timeZone)
@@ -118,6 +119,7 @@ struct AskDemo: Sendable {
 
     func window(_ measure: AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(ToolInvalid) -> AskOutcome {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
+        let measure = try checked(measure, project: project)
         let clock = clock(project)
         let zone = clock.timeZone
         let pair = try AskWindowPair.resolve(window, range: range, clock: clock)
@@ -193,13 +195,17 @@ struct AskDemo: Sendable {
         return AskOutput.retention(read, project: project, weeks: starts.map { AskDay($0, in: clock.timeZone) }, mondays: mondays, query: query)
     }
 
-    func funnel(_ steps: [String], range: AskRange, windowDays: Int, byWeek: Bool, project: Project) throws(ToolInvalid) -> AskOutcome {
+    func funnel(_ steps: [AskStep], range: AskRange, windowDays: Int, byWeek: Bool, project: Project) throws(ToolInvalid) -> AskOutcome {
         guard project.posthog != nil else { return AskRun.noPostHog() }
         let clock = clock(project)
         let zone = clock.timeZone
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: zone)
+        var steps = steps
+        for index in steps.indices { steps[index].filters = try catalog(steps[index].event, project: project).check(steps[index].filters) }
         let events = DemoWorld.events[project.id] ?? []
-        func people(_ name: String) -> Double { events.first { $0.name == name }.map { $0.perDay * $0.peopleShare } ?? 0 }
+        func people(_ step: AskStep) -> Double {
+            (events.first { $0.name == step.event }.map { $0.perDay * $0.peopleShare } ?? 0) * share(step.event, step.filters, project: project)
+        }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let board = board(project, reaching: span.first, zone: zone)
@@ -222,7 +228,7 @@ struct AskDemo: Sendable {
             start = next
         }
         let query = AskQueries.funnel(steps: steps, span: span, windowDays: windowDays, mode: mondays ? 1 : 0, clock: clock)
-        return AskOutput.funnel(weeks, steps: steps, project: project, span: span, windowDays: windowDays, byWeek: byWeek, mondays: mondays, now: now, query: query)
+        return AskOutput.funnel(weeks, steps: steps.map(\.label), project: project, span: span, windowDays: windowDays, byWeek: byWeek, mondays: mondays, now: now, query: query)
     }
 
     func traffic(_ range: AskRange, breakdown: AskTrafficBreakdown, project: Project) throws(ToolInvalid) -> AskOutcome {
@@ -250,14 +256,14 @@ struct AskDemo: Sendable {
 
     /// The demo's history reaching back to `first`, by day: 60 days when that is enough, so the same day reads the
     /// same in every answer.
-    private func board(_ project: Project, reaching first: AskDay, zone: TimeZone) -> [AskDay: ProjectBoard.Day] {
+    func board(_ project: Project, reaching first: AskDay, zone: TimeZone) -> [AskDay: ProjectBoard.Day] {
         let needed = first.days(through: AskDay(now, in: zone))
         let board = world.board(for: project.id, days: needed <= 60 ? 60 : min(needed, 400), total: nil)
         return Dictionary(board.days.map { (AskDay($0.day, in: zone), $0) }, uniquingKeysWith: { $1 })
     }
 
     /// One day of a metric by platform (surface id); on one platform only when asked.
-    private func parts(_ measure: AskMeasure, day: ProjectBoard.Day?, project: Project, platform: String?) -> [String: Double] {
+    func parts(_ measure: AskMeasure, day: ProjectBoard.Day?, project: Project, platform: String?) -> [String: Double] {
         guard let day, let pace = pace(project) else { return [:] }
         let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
         // The day's level against a typical one; today's is the part of the day so far.
@@ -272,7 +278,8 @@ struct AskDemo: Sendable {
         case .pageviews:
             spread(events.filter { $0.name == "$pageview" || $0.name == "$screen" }.reduce(0) { $0 + $1.perDay } * level)
         case .event:
-            spread(events.first { $0.name == measure.event }.map { $0.perDay * level * (measure.people ? $0.peopleShare : 1) } ?? 0)
+            spread((events.first { $0.name == measure.event }.map { $0.perDay * level * (measure.people ? $0.peopleShare : 1) } ?? 0)
+                * share(measure.event, measure.filters, project: project))
         case .revenue: spread(day.revenue ?? 0, whole: false)
         case .orders: spread(pace.averageOrder > 0 ? ((day.revenue ?? 0) / pace.averageOrder).rounded() : 0)
         }
@@ -291,6 +298,7 @@ struct AskDemo: Sendable {
         case .platform: return parts
         case .country: return by(Self.countries[project.id] ?? [])
         case .product: return by(Self.products.map { ($0.name, measure.metric == .revenue ? $0.revenue : $0.orders) })
+        case .property: return by(propertyShares(measure, project: project))
         case .appVersion:
             var values: [String: Double] = [:]
             for (platform, value) in parts {

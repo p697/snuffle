@@ -31,6 +31,7 @@ enum AskOutput {
         case .event:
             let name = quoted(measure.event ?? "")
             text = measure.people ? "distinct people (person_id) who sent \(name), from any surface" : "times \(name) was sent, from any surface"
+            if let filters = filterText(measure.filters) { text += "; \(filters)" }
         case .revenue, .orders:
             guard case .posthogEvent(let event, let property) = settings.revenue else { return "" }
             text = measure.metric == .revenue
@@ -106,6 +107,12 @@ enum AskOutput {
         return fields
     }
 
+    /// What a result is split by: "breakdown", and for an event property the property.
+    static func breakdownFields(_ breakdown: AskBreakdown, measure: AskMeasure) -> [AskJSON.Field] {
+        [AskJSON.Field(key: "breakdown", value: .string(breakdown.rawValue))]
+            + (breakdown == .property ? [AskJSON.Field(key: "property", value: .string(measure.property ?? ""))] : [])
+    }
+
     static func spanFields(_ span: AskSpan) -> [AskJSON.Field] {
         var fields = [AskJSON.Field(key: "from", value: .string(span.first.description)), AskJSON.Field(key: "to", value: .string(span.last.description))]
         if let partial = span.partialDay { fields.append(AskJSON.Field(key: "partialDay", value: .string(partial.description))) }
@@ -136,7 +143,7 @@ enum AskOutput {
             fields.append(AskJSON.Field(key: "columns", value: ["day", .string(measure.metric.rawValue)]))
             rows = days.map { day in [.string(day.description), value(read.total[day] ?? 0, measure)] }
         } else {
-            fields.append(AskJSON.Field(key: "breakdown", value: .string(breakdown.rawValue)))
+            fields += breakdownFields(breakdown, measure: measure)
             if breakdown == .platform, let labels = platformLabels(names, project: project) {
                 fields.append(AskJSON.Field(key: "labels", value: labels))
             }
@@ -217,11 +224,11 @@ enum AskOutput {
             "changePercent": AskJSON.change(read.current, from: read.previous)
         ])))
         if breakdown != .none {
-            fields.append(AskJSON.Field(key: "breakdown", value: .string(breakdown.rawValue)))
+            fields += breakdownFields(breakdown, measure: measure)
             if breakdown == .platform, let labels = platformLabels(read.rows.map(\.value), project: project) {
                 fields.append(AskJSON.Field(key: "labels", value: labels))
             }
-            fields.append(AskJSON.Field(key: "columns", value: [.string(breakdown.rawValue), "current", "previous", "changePercent"]))
+            fields.append(AskJSON.Field(key: "columns", value: [.string(measure.property ?? breakdown.rawValue), "current", "previous", "changePercent"]))
             fields.append(AskJSON.Field(key: "rows", value: .array(read.rows.map { row in
                 [.string(row.value), value(row.current, measure), value(row.previous, measure), AskJSON.change(row.current, from: row.previous) ?? .null]
             })))
