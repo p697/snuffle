@@ -8,7 +8,7 @@
 	<array/>
 	<!-- Connected accounts, keys and the raw data behind them go straight to the services you connect, never to Snuffle.
 	     Anonymous usage analytics go to PostHog (ios/ANALYTICS.md): which features are used, how connects,
-	     refreshes and purchases end, error categories, a random install id and the country from the IP address.
+	     refreshes and purchases end, the count of projects refreshed before a stop, error categories, a random install id and the country from the IP address.
 	     问问 (server/PROTOCOL.md): a question, the aggregate numbers its tools return on the phone and the answer pass
 	     through snuffle.ai to OpenAI or Anthropic in real time and are not stored (an own-key model is called straight
 	     from the phone). Collected by snuffle.ai: the AppTransaction id of the Apple Account (user id), a random

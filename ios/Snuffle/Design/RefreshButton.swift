@@ -46,17 +46,17 @@ struct RefreshButton: View {
                 .animation(pressed ? .easeOut(duration: 0.08) : .spring(response: 0.3, dampingFraction: 0.55), value: pressed)
                 .contentShape(Circle())
         }
-        // Fires when the finger lifts on it, not when it slides away. It looks pressed only when the tap will do
-        // something: not while a refresh is still reading its cards.
+        // Fires when the finger lifts on the button. Sliding away releases the cat without toggling the refresh.
         .buttonStyle(PressTracking { isPressing in
             if isPressing {
-                pressed = model.pressBegan()
+                pressed = true
+                model.pressBegan()
             } else if pressed {
                 pressed = false
                 model.pressEnded()
             }
         })
-        .accessibilityLabel(model.isRefreshing && !model.cardsLanded ? "正在刷新" : "刷新全部项目")
+        .accessibilityLabel(model.canStopRefresh ? Text("停止刷新") : Text("刷新全部项目"))
         .accessibilityIdentifier("refreshButton")
     }
 
@@ -87,7 +87,7 @@ struct RefreshButton: View {
     }
 
     private func refresh() {
-        Task { await model.refreshAll(first: model.openProjects[tab]) }
+        model.tapRefresh(first: model.openProjects[tab])
     }
 
     /// While refreshing the arrow shrinks to a short arc and grows back with each project read.
