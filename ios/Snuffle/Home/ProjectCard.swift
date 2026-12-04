@@ -77,7 +77,7 @@ struct ProjectCard: View {
         .accessibilityElement(children: editing == nil ? .combine : .contain)
         .accessibilityIdentifier("card-\(project.name)")
         .marksSeen(.project(project.id), marked: !isPreview && (model.marks[project.id] != nil || unchanged))
-        .modifier(SourcesAction(available: !isPreview && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id) })
+        .modifier(SourcesAction(available: !isPreview && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id, opening: failedSource(of: nil)) })
         .accessibilityActions {
             ForEach(whys.map { $0.suggestion }) { suggestion in
                 Button(suggestion.text) { askWhy(suggestion) }
@@ -109,7 +109,13 @@ struct ProjectCard: View {
     /// "停在 10:42" under a number whose source failed, in the editor and previews too, but tappable only on 总览.
     private func staleMark(_ metric: Metric, size: CGFloat = 12) -> StaleMark? {
         guard let note = snapshot?.staleNote(for: metric, in: project) else { return nil }
-        return StaleMark(text: note, size: size, action: isPreview ? nil : { sheets?.openSources(project.id) })
+        return StaleMark(text: note, size: size, action: isPreview ? nil : { sheets?.openSources(project.id, opening: failedSource(of: metric)) })
+    }
+
+    /// The page of the one source that failed for `metric` (for the card when nil); nil when it was several.
+    private func failedSource(of metric: Metric?) -> ConnectRoute? {
+        let failed = Set((snapshot?.failures ?? []).map(\.connector).filter { metric?.connectors(in: project).contains($0) ?? true })
+        return failed.count == 1 ? failed.first.map(ConnectRoute.source) : nil
     }
 
     // MARK: Header
