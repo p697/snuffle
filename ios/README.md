@@ -174,9 +174,19 @@ cd ios && xcodegen generate
 cd ios/Packages/SnuffleKit && swift test
 ```
 
+The unit tests and the UI tests of what changed (`-only-testing` once per test; derived data inside the checkout so
+removing it takes the build along). The timeout fails a test that hangs, rather than waiting on it:
+
 ```bash
-cd ios && xcodebuild test -project Snuffle.xcodeproj -scheme Snuffle -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+cd ios && xcodebuild test -project Snuffle.xcodeproj -scheme Snuffle -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -derivedDataPath .build/dd -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
+  -only-testing:SnuffleTests -skip-testing:SnuffleTests/ProStoreTests \
+  -only-testing:SnuffleUITests/SnuffleUITests/testAskWaitsForConsent
 ```
+
+Everything (about 30 minutes; only on request or before TestFlight): drop the `-only-testing` and `-skip-testing`
+lines. `-parallel-testing-enabled YES -parallel-testing-worker-count 3` shortens it by running clones of the
+simulator at once, at the cost of their disk and CPU.
 
 The run scheme uses `Snuffle/Products.storekit`, so purchases work in the simulator without App Store Connect.
 
