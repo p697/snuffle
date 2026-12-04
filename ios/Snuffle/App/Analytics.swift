@@ -108,8 +108,6 @@ enum Analytics {
 
     enum ConnectMethod: String {
         case oauth, key
-        /// A code shown on the phone and entered on the service's site (GitHub).
-        case deviceCode = "device_code"
         /// The App Store without a key: an app found by search.
         case search
         /// An account already on this phone.

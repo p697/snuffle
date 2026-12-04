@@ -227,6 +227,12 @@ build without analytics. Override values in `Config/Local.xcconfig` (git-ignored
 SNUFFLE_POSTHOG_TOKEN =
 ```
 
+GitHub's sign-in needs Snuffle's GitHub App client secret in the build (GitHub requires it even with PKCE; why that is
+acceptable: `GitHubAuth`). It lives in the owner's login Keychain, never in the repository: `scripts/ios-secrets.sh`
+writes the git-ignored `Config/Secrets.xcconfig` from it, and `scripts/ios-build.sh` runs it before every build. A build
+without it runs, but its GitHub sign-in says it cannot sign in. The GitHub App (github.com/settings/apps/snuffle-ai)
+sends both its callback and its Setup URL (with "Redirect on update") to `https://snuffle.ai/oauth/github`.
+
 ## Launch arguments (debug)
 
 - `-demo` starts in demo mode; `-scenario sale|quiet|failure` shapes the next demo refresh.
