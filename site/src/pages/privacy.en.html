@@ -2,7 +2,7 @@
 <p class="updated">Updated December 4, 2026</p>
 
 <h2>In short</h2>
-<p>The accounts and keys you connect stay on your iPhone. They are only used between your phone and the platforms you connect, and are never sent to Snuffle. When you use Ask, your question and the aggregate numbers needed to answer it pass through Snuffle's server to OpenAI or Anthropic, or go straight from your phone to the provider you set up if you use your own model. Unless you choose to report an answer, we don't keep them. To improve the app, we collect anonymous usage statistics, which contain none of your accounts, keys or business data.</p>
+<p>The accounts and keys you connect stay on your iPhone. They are only used between your phone and the platforms you connect, and are never sent to Snuffle. When you use Ask, your question, any photo you attach and the aggregate numbers needed to answer it pass through Snuffle's server to OpenAI or Anthropic, or go straight from your phone to the provider you set up if you use your own model. Unless you choose to report an answer, we don't keep them. To improve the app, we collect anonymous usage statistics, which contain none of your accounts, keys or business data.</p>
 
 <h2>What stays on your phone</h2>
 <ul>
@@ -22,7 +22,8 @@
 <h2>Ask</h2>
 <ul>
   <li>Before your first question, the app tells you what will be sent, and sends nothing until you agree.</li>
-  <li>When you ask, the app looks up data on your phone with the accounts you connected, and sends only the question, the aggregate numbers it found (such as new users or revenue over a period, review text and stars), the content of related pull requests and issues (titles, descriptions, comments and excerpts of code changes, without authors) and the numbers from your last refresh to a model to answer it. It never sends accounts, keys or any single user's records.</li>
+  <li>When you ask, the app looks up data on your phone with the accounts you connected, and sends the question, any attached photo, the aggregate numbers it found (such as new users or revenue over a period, review text and stars), the content of related pull requests and issues (titles, descriptions, comments and excerpts of code changes, without authors) and the numbers from your last refresh to a model to answer it. It never sends accounts, keys or any single user's records.</li>
+  <li>When you attach a photo, the app removes its original metadata. It keeps the photo with the conversation on your phone and can include it with follow-up questions. The relay does not save photos. Feedback and analytics exclude the images; usage analytics records whether a question had a photo.</li>
   <li>With the built-in model, these go through snuffle.ai to OpenAI or Anthropic. snuffle.ai only relays them and doesn't store questions, numbers or answers.</li>
   <li>With Pro you can use your own model instead (OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter or an address you enter): your key stays in this iPhone's Keychain, and the question and numbers go straight from your phone to that provider, never through snuffle.ai, under that provider's privacy policy.</li>
   <li>When an answer needs facts from the web (such as industry benchmarks), the search terms go through snuffle.ai to a search service (Parallel or Brave). snuffle.ai doesn't store search terms or results.</li>

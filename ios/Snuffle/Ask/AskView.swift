@@ -13,6 +13,9 @@ struct AskView: View {
     @Environment(\.pageShown) private var shown
     @State private var flight = AskFlight()
     @State private var text = ""
+    @State private var photos: [AskPhoto] = []
+    @State private var accepted: AskStore.Waiting?
+    @State private var loadingPhoto = false
     @State private var feedbackSent = false
     @State private var receipt: UUID?
     @State private var quota = false
@@ -85,6 +88,21 @@ struct AskView: View {
         // Nothing goes to snuffle.ai before the person agreed to ask.
         .task(id: shown && ask.consented) {
             if shown, ask.consented { await ask.refreshAccount() }
+        }
+        .onChange(of: ask.openId) { _, _ in
+            photos.removeAll()
+            loadingPhoto = false
+        }
+        .alert("无法保存照片", isPresented: Binding(get: { ask.photoWriteFailed }, set: { ask.photoWriteFailed = $0 })) {
+            Button("好") {}
+        }
+        .sheet(item: Binding(get: { shown ? ask.waiting : nil }, set: { if $0 == nil { ask.cancelWaiting() } }),
+               onDismiss: resumeAcceptedQuestion) { _ in
+            AskConsentSheet {
+                accepted = ask.acceptConsent()
+            } decline: {
+                ask.cancelWaiting()
+            }
         }
         .sheet(item: $ask.feedbackTurn, onDismiss: {
             if feedbackSent {
@@ -178,6 +196,8 @@ struct AskView: View {
     private var composer: some View {
         AskInput(
             text: $text,
+            photos: $photos,
+            loadingPhoto: $loadingPhoto,
             placeholder: placeholder,
             running: running != nil,
             disabled: ask.isOut && ask.consented,
@@ -188,7 +208,7 @@ struct AskView: View {
         ) {
             if let running { ask.stop(running.id) }
         } send: {
-            send(text, from: ask.quote != nil ? .quote : conversation == nil ? .typed : .followUp)
+            send(text, from: ask.quote != nil ? .quote : conversation == nil ? .typed : .followUp, attachments: photos)
         } pick: {
             send($0, from: .quote)
         }
@@ -218,7 +238,7 @@ struct AskView: View {
 
     /// Ways into the number brought here, inside the input until something is typed.
     private var quoteSuggestions: [String] {
-        guard let quote = ask.quote, text.isEmpty, ask.consented, !ask.isOut else { return [] }
+        guard photos.isEmpty, !loadingPhoto, let quote = ask.quote, text.isEmpty, ask.consented, !ask.isOut else { return [] }
         return quote.suggestions
     }
 
@@ -229,17 +249,30 @@ struct AskView: View {
         return last.answer?.followUps ?? []
     }
 
+    private func resumeAcceptedQuestion() {
+        guard let pending = accepted else { return }
+        accepted = nil
+        guard ask.ask(pending.question, about: pending.projectId, in: pending.conversationId,
+                      quote: pending.quote, photos: pending.photos, from: pending.entry) != nil else { return }
+        text = ""
+        photos.removeAll()
+        ask.quote = nil
+        focused = false
+    }
+
     /// Asks in the open conversation, or starts one; the question flies up from the input to where it will sit.
-    private func send(_ question: String, from entry: Analytics.AskEntry) {
+    private func send(_ question: String, from entry: Analytics.AskEntry, attachments: [AskPhoto] = []) {
         let quote = ask.quote
         let turnId: UUID?
         if let conversation, quote == nil {
-            turnId = ask.ask(question, about: conversation.projectId, in: conversation.id, from: entry)
+            turnId = ask.ask(question, about: conversation.projectId, in: conversation.id, photos: attachments, from: entry)
         } else {
-            turnId = ask.ask(question, about: quote?.projectId ?? scope, quote: quote?.label, from: entry)
+            turnId = ask.ask(question, about: quote?.projectId ?? scope, quote: quote?.label, photos: attachments, from: entry)
         }
+        guard let turnId else { return }
+        photos.removeAll()
         ask.quote = nil
-        if let turnId {
+        if attachments.isEmpty {
             flight.start(turnId, question: question.trimmingCharacters(in: .whitespacesAndNewlines), quote: quote?.label)
             sent += 1
         }
@@ -252,7 +285,7 @@ struct AskView: View {
     }
 }
 
-/// 问问 with no conversation open: before the first question what leaves the phone, then the brief on offer, what
+/// 问问 with no conversation open: the brief on offer, what
 /// 问问 keeps in mind and the questions worth asking from the last refresh, low on the screen where the thumb is.
 private struct AskStart: View {
     var scope: UUID?
@@ -265,20 +298,13 @@ private struct AskStart: View {
     private var projects: [Project] { ask.projects(for: scope) }
 
     var body: some View {
-        let consent = !ask.consented || ask.waiting != nil
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if consent {
-                    AskConsentCard()
-                        .catPerch(.consent, width: 44, x: -52)
-                }
                 briefOffer
                 memoryRow
                 suggestions
             }
             .padding(.horizontal, 16)
-            // Room for the cat's head over the card when the list is long enough to reach the top.
-            .padding(.top, consent ? 34 : 0)
             // Inside the content rather than as a margin: the bottom anchor below lines up the content's own end.
             .padding(.bottom, bottomInset)
         }
@@ -639,6 +665,9 @@ struct AskInput: View {
     }
 
     @Binding var text: String
+    @Binding var photos: [AskPhoto]
+    @Binding var loadingPhoto: Bool
+    @Environment(AskStore.self) private var ask
     var placeholder: String
     var running: Bool
     var disabled: Bool
@@ -653,7 +682,7 @@ struct AskInput: View {
     var pick: (String) -> Void = { _ in }
     @Environment(AskFlight.self) private var flight
 
-    private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var empty: Bool { photos.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -707,19 +736,49 @@ struct AskInput: View {
                 .transition(.opacity)
                 Divider().overlay(Palette.line).padding(.horizontal, 16).padding(.top, 4)
             }
-            HStack(alignment: .bottom, spacing: 8) {
+            if !photos.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(photos) { photo in
+                            AskPhotoThumbnail(data: photo.jpeg, size: 112)
+                                .overlay(alignment: .topTrailing) {
+                                    Button { photos.removeAll { $0.id == photo.id } } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 23, height: 23)
+                                            .background(.black.opacity(0.65), in: Circle())
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(Text("移除"))
+                                    .accessibilityIdentifier("askRemovePhoto")
+                                }
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                }
+                .scrollIndicators(.hidden)
+                .padding(.top, 8)
+            }
+            HStack(alignment: .bottom, spacing: 4) {
+                AskPhotoButton(photos: $photos, loading: $loadingPhoto)
+                    .id(ask.openId)
+                    .overlay { if loadingPhoto { ProgressView().background(Palette.card, in: Circle()) } }
+                    .disabled(running || disabled || loadingPhoto || photos.count >= AskPhoto.limit)
+                    .padding(.leading, 4)
                 TextField(placeholder, text: $text, axis: .vertical)
                     .font(.system(size: 16))
                     .lineLimit(1...5)
                     .focused(focused)
                     .submitLabel(.send)
-                    .onSubmit { if !empty, !running { send() } }
+                    .onSubmit { if !empty, !running, !disabled, !loadingPhoto { send() } }
                     .onChange(of: text) { _, value in
                         if value.count > AskStore.maxQuestion { text = String(value.prefix(AskStore.maxQuestion)) }
                     }
                     // Where a question sent from here sets off.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(AskFlight.space)) } action: { flight.input = $0 }
-                    .padding(.leading, 18)
                     .padding(.vertical, 13)
                     .disabled(disabled)
                     .accessibilityIdentifier("askInput")
@@ -736,7 +795,7 @@ struct AskInput: View {
                         .animation(.spring(duration: 0.2, bounce: 0.5), value: empty)
                 }
                 .buttonStyle(.plain)
-                .disabled(!running && (empty || disabled))
+                .disabled(!running && (empty || disabled || loadingPhoto))
                 .padding(5)
                 .accessibilityLabel(running ? Text("停止") : Text("发送"))
                 .accessibilityIdentifier(running ? "askStop" : "askSend")
@@ -754,66 +813,54 @@ struct AskInput: View {
     }
 }
 
-/// Before the first question: what leaves the phone and where it goes (App Review 5.1.2(i)), once. The cat comes to
-/// sit on it.
-struct AskConsentCard: View {
+/// First send only. Declining leaves the draft in the composer.
+private struct AskConsentSheet: View {
+    var accept: () -> Void
+    var decline: () -> Void
     @Environment(AskStore.self) private var ask
-    @Environment(\.accent) private var accent
+    @State private var details = false
+    @State private var height: CGFloat = 320
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("问问你的数据").font(.system(size: 19, weight: .heavy))
-                // Where questions go: the official models through snuffle.ai, or the person's own one directly.
-                Group {
-                    if ask.ownModel == nil {
-                        Text("回答时，问题和要用到的汇总数字会经 snuffle.ai 发给 OpenAI 或 Anthropic，不含任何用户的个人信息。账号和密钥一直留在这台 iPhone 上。")
-                    } else {
-                        Text("回答时，问题和要用到的汇总数字会从这台 iPhone 直接发给你设置的模型，不含任何用户的个人信息。")
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("允许向 AI 分享数据？").font(.title2.bold())
+                Text("为了回答你的问题，Snuffle 会向 AI 服务商发送你的提问、相关上下文和你选择的图片。")
+                Text("AI 可能出错。").foregroundStyle(Palette.ink2)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 18) { links }
+                    VStack(alignment: .leading) { links }
                 }
-                .font(.system(size: 14))
-                .foregroundStyle(Palette.ink2)
-                .fixedSize(horizontal: false, vertical: true)
+                if details {
+                    Text(ask.ownModel == nil ? String(localized: "问题、附上的照片和所需的汇总数据会经 snuffle.ai 发给 OpenAI 或 Anthropic。你连接的账号和密钥留在本机。") : String(localized: "问题、附上的照片和所需的汇总数据会从这台 iPhone 直接发给你设置的模型。"))
+                        .font(.subheadline)
+                }
+                Button(action: accept) {
+                    Text("允许").frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Palette.ink, in: Capsule()).foregroundStyle(Palette.paper)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("askConsent")
+                Button(action: decline) {
+                    Text("暂不").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("askConsentDecline")
             }
-            if let waiting = ask.waiting {
-                Text(verbatim: "“\(waiting.question)”")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(2)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            // Side by side when both fit; longer languages put the policy under the button.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { agree; policy }
-                VStack(alignment: .leading, spacing: 0) { agree; policy }
-            }
-        }
-        .padding(18)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.line))
-    }
-
-    private var agree: some View {
-        Button(ask.waiting == nil ? String(localized: "好，开始问") : String(localized: "好，问吧")) { ask.consent() }
-            .font(.system(size: 15, weight: .heavy))
-            .foregroundStyle(Palette.onAccent)
-            .padding(.horizontal, 18)
-            .frame(minHeight: 44)
-            .background(accent, in: Capsule())
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("askConsent")
-    }
-
-    private var policy: some View {
-        Link("隐私政策", destination: URL(string: "https://snuffle.ai/privacy")!)
-            .font(.system(size: 14, weight: .bold))
             .foregroundStyle(Palette.ink)
-            .frame(minHeight: 44)
-            .padding(.horizontal, 6)
+            .padding(22)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.height(height)])
+        .presentationBackground(Palette.paper)
+        .presentationDragIndicator(.hidden)
+        .interactiveDismissDisabled()
+    }
+
+    @ViewBuilder private var links: some View {
+        Button(details ? String(localized: "收起详情") : String(localized: "数据与服务商")) { details.toggle() }
+        Link("隐私政策", destination: URL(string: "https://snuffle.ai/privacy")!)
     }
 }
 

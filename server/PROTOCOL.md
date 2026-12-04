@@ -203,7 +203,7 @@ server's own:
   became of them (429 `busy`), its feature not paused and its pool under the day's ceiling (503 `paused`), and an
   account that is not blocked (403 `blocked`).
 - `callsMax` model calls per run; the route's `searches` official web searches per run.
-- Body ≤ 2 MiB.
+- Body ≤ 2 MiB (4 MiB for the model route).
 
 `POST /api/v1/ask/stop` `{ "runId", "appTransaction", "entitlement" }` → the account. Between calls, while the phone
 runs tools, no stream is open for the server to see close; this marks a running run of this account stopped, so it
@@ -239,6 +239,8 @@ key; the answer's `images` as the source each was from, not their addresses), at
 their own words, at most 1,000 characters, or null. Kept 30 days, then deleted. At most `feedback_daily` per account and UTC day (429 `busy`).
 
 ## The question on the phone
+
+A person may attach up to ten photos per question. The phone renders a JPEG (≤ 1,600 px, ≤ 192 KiB) without source metadata and keeps it beside the turn. The current question takes priority; complete photo sets from the four preceding answered turns are included newest first while they fit the ten-photo budget. Each request uses inline JPEG parts for its provider; retries and tool rounds reconstruct them from the phone. The relay streams them to the provider within the 4 MiB model-request limit. Neither feedback nor analytics includes photo bytes. When the provider omits input usage, the relay budgets 4,096 tokens per attached JPEG.
 
 The app keeps one conversation per question in the provider's own format (Responses input items, Messages content
 blocks or Chat Completions messages) and appends every model output and tool result to it unchanged, so reasoning

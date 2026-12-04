@@ -29,6 +29,7 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var question: String
     /// What the question is about, brought from another tab (a number held down): shown above it and sent before it.
     var quote: String?
+    var photoCount: Int?
     var askedAt = Date.now
     /// The run id the server knows the question by; a new one when it is asked again from the start.
     var questionId = UUID()
@@ -95,6 +96,7 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
 @Observable
 final class AskStore {
     private static let consentKey = "askConsent"
+    private static let photoConsentKey = "askPhotoConsent"
     private static let accountKey = "askAccount"
     /// The cycle whose low notice the person closed, and the last cycle and state reported to analytics.
     private static let lowClosedKey = "askLowClosed"
@@ -127,6 +129,7 @@ final class AskStore {
     /// The input takes the cursor once 问问 is on screen: a shortcut opened it to type.
     var wantsTyping = false
     /// A question asked before the person agreed to send questions out: asked once they do.
+    var photoWriteFailed = false
     private(set) var waiting: Waiting?
     /// Whether 问问 is the tab in front and the app is active, so an answer that lands is seen.
     var isVisible = false {
@@ -149,7 +152,10 @@ final class AskStore {
         var at = Date.now
     }
 
-    struct Waiting: Equatable {
+    struct Waiting: Identifiable {
+        let id = UUID()
+        var conversationId: UUID?
+        var photos: [AskPhoto]
         var question: String
         var quote: String?
         var projectId: UUID?
@@ -189,6 +195,7 @@ final class AskStore {
         if arguments.contains("-resetState") {
             all = []
             consented = false
+            UserDefaults.standard.removeObject(forKey: Self.photoConsentKey)
             account = nil
             store.remove()
             try? FileManager.default.removeItem(at: Self.directory.appending(path: "images"))
@@ -202,7 +209,10 @@ final class AskStore {
             all = [conversation]
             openId = conversation.id
         }
-        if arguments.contains("-askConsented") { consented = true }
+        if arguments.contains("-askConsented") {
+            consented = true
+            UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
+        }
         if arguments.contains("-askImageFixture") { all.append(Self.imageFixture(demo: model.settings.demoMode)) }
         if arguments.contains("-askFollowUpFixture") {
             let conversation = Self.followUpFixture(demo: model.settings.demoMode)
@@ -282,17 +292,33 @@ final class AskStore {
     /// Asks `question` about one project or all of them, in `conversationId` or a new conversation, and brings 问问
     /// to the front on it. Returns the new turn; nil when it waits for consent.
     @discardableResult
-    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, quote: String? = nil, from entry: Analytics.AskEntry) -> UUID? {
-        let text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
+    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, quote: String? = nil, photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
+        var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
+        guard photos.count <= AskPhoto.limit else { return nil }
+        if text.isEmpty, !photos.isEmpty { text = String(localized: "解读图片") }
         guard !text.isEmpty else { return nil }
-        guard consented else {
-            waiting = Waiting(question: text, quote: quote, projectId: projectId, entry: entry)
-            openId = nil
+        guard consented, photos.isEmpty || UserDefaults.standard.bool(forKey: Self.photoConsentKey) else {
+            guard waiting == nil else { return nil }
+            waiting = Waiting(conversationId: conversationId, photos: photos, question: text, quote: quote, projectId: projectId, entry: entry)
             showToken += 1
             return nil
         }
         var turn = AskTurn(question: text)
         turn.quote = quote
+        if !photos.isEmpty {
+            let directory = imagesDirectory(turn.id)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                for (index, photo) in photos.enumerated() {
+                    try photo.jpeg.write(to: photoURL(turn.id, index), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                }
+                turn.photoCount = photos.count
+            } catch {
+                try? FileManager.default.removeItem(at: directory)
+                photoWriteFailed = true
+                return nil
+            }
+        }
         let id: UUID
         if let conversationId, let index = all.firstIndex(where: { $0.id == conversationId }) {
             all[index].turns.append(turn)
@@ -309,20 +335,21 @@ final class AskStore {
         openId = id
         showToken += 1
         save()
-        Analytics.askStarted(entry, scoped: projectId != nil, ownKey: ownModel != nil)
+        Analytics.askStarted(entry, scoped: projectId != nil, ownKey: ownModel != nil, hasPhoto: !photos.isEmpty)
         run(turn.id, in: id)
         return turn.id
     }
 
-    /// The person agreed to send questions out; a question that waited for it goes now.
-    func consent() {
+    func cancelWaiting() { waiting = nil }
+
+    /// Close immediately. The sheet's onDismiss resumes this exact send once.
+    func acceptConsent() -> Waiting? {
+        guard let pending = waiting else { return nil }
+        waiting = nil
+        UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
         consented = true
         Analytics.askConsented()
-        Task { await refreshAccount(force: true) }
-        if let waiting {
-            self.waiting = nil
-            ask(waiting.question, about: waiting.projectId, quote: waiting.quote, from: waiting.entry)
-        }
+        return pending
     }
 
     /// 问问 in front, a new question about `quote` ready to be typed.
@@ -470,16 +497,27 @@ final class AskStore {
             self?.show(event, turnId: turnId, projects: projects)
         }
         do {
+            var photos: [Int: [Data]] = [:]
+            var remaining = AskPhoto.limit
+            func loadPhotos(_ id: UUID, count: Int, at index: Int) throws {
+                guard count > 0, count <= remaining else { return }
+                photos[index] = try (0..<count).map { try Data(contentsOf: photoURL(id, $0)) }
+                remaining -= count
+            }
+            try loadPhotos(turn.id, count: turn.photoCount ?? 0, at: thread.history.count)
+            for (index, earlier) in thread.history.enumerated().reversed() where turn.fromTask != true {
+                if let id = earlier.photoTurnId { try loadPhotos(id, count: earlier.photoCount ?? 0, at: index) }
+            }
             let answer: AskAnswer
             do {
-                answer = try await engine.answer(&thread) { progress($0) }
+                answer = try await engine.answer(&thread, photos: photos) { progress($0) }
             } catch let failure as AskFailure where failure.code == "model_changed" && own == nil {
                 // The official model moved to the other API while this question ran: begin it again there.
                 await refreshAccount(force: true)
                 let api = account?.officialAPI.flatMap { $0 == thread.api ? nil : $0 } ?? (thread.api == .responses ? .messages : .responses)
                 thread = thread.restarted(in: api)
                 update(turnId) { $0.steps = [] }
-                answer = try await engine.answer(&thread) { progress($0) }
+                answer = try await engine.answer(&thread, photos: photos) { progress($0) }
             }
             file.save(thread)
             let seconds = Date.now.timeIntervalSince(started)
@@ -595,11 +633,11 @@ final class AskStore {
     /// The last four answered turns before `turnId`, for a follow-up.
     private func history(before turnId: UUID, in conversation: AskConversation) -> [AskHistoryTurn] {
         let earlier = conversation.turns.prefix { $0.id != turnId }
-        return earlier.compactMap { turn in
+        return earlier.reversed().lazy.compactMap { turn -> AskHistoryTurn? in
             guard turn.status == .done, let answer = turn.answer else { return nil }
-            return AskHistoryTurn(question: turn.asked, answer: String(AskText.plain(answer.answer).prefix(2_000)))
+            return AskHistoryTurn(question: turn.asked, answer: String(AskText.plain(answer.answer).prefix(2_000)), photoTurnId: turn.photoCount == nil ? nil : turn.id, photoCount: turn.photoCount)
         }
-        .suffix(4)
+        .prefix(4).reversed()
     }
 
     private func finish(_ turnId: UUID, in conversationId: UUID, _ change: (inout AskTurn) -> Void) {
@@ -907,6 +945,10 @@ final class AskStore {
         return AskConversation(demo: demo, turns: [turn])
     }
     #endif
+
+    func photoURL(_ turnId: UUID, _ index: Int) -> URL {
+        imagesDirectory(turnId).appending(path: "attachment-\(index).jpg")
+    }
 
     private func imagesDirectory(_ turnId: UUID) -> URL {
         Self.directory.appending(path: "images").appending(path: turnId.uuidString)
