@@ -22,7 +22,7 @@ public struct NumberSpec: Sendable, Identifiable {
     public let reference: Metric.Reference?
     /// A line past which the number is marked (`Metric.Reference.threshold`).
     public let threshold: Double?
-    /// Counted up to this many and no further, so a read stays one request; at it the number shows as "250+".
+    /// Counted up to this many and no further, so a read stays bounded; at it the number shows as "2,500+".
     public let cap: Int?
     public let rise: Metric.Rise
     /// The short name on cards, pills and widgets.
