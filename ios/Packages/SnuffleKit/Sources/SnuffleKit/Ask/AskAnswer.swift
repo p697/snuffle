@@ -105,7 +105,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     }
 
     static let formats: Set = ["count", "money", "percent", "rating", "number"]
-    static let sources: Set = ["posthog", "revenuecat", "app_store", "google_play", "web", "context"]
+    static let sources = Set(AskTools.cardSources)
 
     /// An http(s) URL without tracking parameters, or nil.
     public static func webURL(_ text: String) -> String? {
@@ -177,9 +177,9 @@ public struct AskReviewPick: Codable, Hashable, Sendable {
         self.reply = reply
     }
 
-    /// At most this many under an answer, and a draft no longer than Google Play takes.
+    /// At most this many under an answer.
     static let limit = 3
-    static let maxReply = 350
+    static var maxReply: Int { AskActions.reviewReply.field("reply")?.maxLength ?? 0 }
 }
 
 public struct AskCard: Codable, Hashable, Sendable {
@@ -209,13 +209,7 @@ public struct AskCard: Codable, Hashable, Sendable {
 
     /// The platform the number was read from, when it was one.
     public var platform: ConnectorID? {
-        switch source {
-        case "posthog": .posthog
-        case "revenuecat": .revenueCat
-        case "app_store": .appStore
-        case "google_play": .googlePlay
-        default: nil
-        }
+        Connectors.all.first { $0.wireName == source }?.id
     }
 
     /// The number as the card shows it.

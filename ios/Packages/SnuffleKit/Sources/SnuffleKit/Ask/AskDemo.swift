@@ -6,8 +6,8 @@ extension DemoProvider {
     public func ask(_ call: AskToolCall, projects: [Project], cache: RefreshCache) async -> AskToolResult {
         try? await Task.sleep(for: latency)
         let demo = AskDemo(world: current)
-        return await AskRun.result(call, projects: projects) { request, project in
-            demo.run(request, project: project, cache: cache)
+        return await AskRun.result(call, projects: projects) { checked, project in
+            checked.demo(project, demo, cache)
         }
     }
 }
@@ -17,33 +17,6 @@ extension DemoProvider {
 struct AskDemo: Sendable {
     var world: DemoWorld
     var now: Date { world.simulatedNow }
-
-    func run(_ request: AskRequest, project: Project, cache: RefreshCache) -> AskOutcome {
-        do {
-            switch request.kind {
-            case .reviews(let store, let stars, let days, let limit):
-                return AskReviews.run(project: project, store: store, stars: stars, days: days, limit: limit, cache: held(project, cache: cache), now: now)
-            case .revenue(let range, let chart):
-                return try revenue(range, chart: chart, project: project)
-            case .sales(let days, let split):
-                return AskSales.run(world.revenueDetail(for: project)?.days ?? [], project: project, range: days, split: split, zone: .current, now: now)
-            case .events(let days):
-                return try events(days, project: project)
-            case .daily(let measure, let range, let breakdown, let platform):
-                return try daily(measure, range: range, breakdown: breakdown, platform: platform, project: project)
-            case .window(let measure, let window, let range, let breakdown, let platform):
-                return try self.window(measure, window: window, range: range, breakdown: breakdown, platform: platform, project: project)
-            case .retention(let weeks):
-                return retention(weeks, project: project)
-            case .funnel(let steps, let range, let windowDays, let byWeek):
-                return try funnel(steps, range: range, windowDays: windowDays, byWeek: byWeek, project: project)
-            case .traffic(let range, let breakdown):
-                return try traffic(range, breakdown: breakdown, project: project)
-            }
-        } catch {
-            return AskRun.invalid(error)
-        }
-    }
 
     private func clock(_ project: Project) -> ProjectClock {
         ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone)
@@ -106,7 +79,7 @@ struct AskDemo: Sendable {
 
     // MARK: PostHog tools
 
-    private func events(_ days: Int, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+    func events(_ days: Int, project: Project) throws(ToolInvalid) -> AskOutcome {
         guard project.posthog != nil else { return AskRun.noPostHog() }
         let clock = clock(project)
         let span = try AskSpan.resolve(AskRange(), defaultDays: days, now: now, zone: clock.timeZone)
@@ -119,7 +92,7 @@ struct AskDemo: Sendable {
         return AskOutput.events(rows, project: project, span: span, query: AskQueries.events(days: days, clock: clock))
     }
 
-    private func daily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+    func daily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(ToolInvalid) -> AskOutcome {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         let clock = clock(project)
         let span = try AskSpan.resolve(range, defaultDays: 14, now: now, zone: clock.timeZone)
@@ -143,7 +116,7 @@ struct AskDemo: Sendable {
         return AskOutput.daily(read, measure: measure, project: project, span: span, breakdown: breakdown, platform: platform, query: query)
     }
 
-    private func window(_ measure: AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+    func window(_ measure: AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(ToolInvalid) -> AskOutcome {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         let clock = clock(project)
         let zone = clock.timeZone
@@ -200,7 +173,7 @@ struct AskDemo: Sendable {
         return (current, previous)
     }
 
-    private func retention(_ weeks: Int, project: Project) -> AskOutcome {
+    func retention(_ weeks: Int, project: Project) -> AskOutcome {
         guard project.posthog != nil, let pace = pace(project) else { return AskRun.noPostHog() }
         let clock = clock(project)
         let starts = LiveProvider.weekStarts(weeks, mondays: mondays, clock: clock)
@@ -220,7 +193,7 @@ struct AskDemo: Sendable {
         return AskOutput.retention(read, project: project, weeks: starts.map { AskDay($0, in: clock.timeZone) }, mondays: mondays, query: query)
     }
 
-    private func funnel(_ steps: [String], range: AskRange, windowDays: Int, byWeek: Bool, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+    func funnel(_ steps: [String], range: AskRange, windowDays: Int, byWeek: Bool, project: Project) throws(ToolInvalid) -> AskOutcome {
         guard project.posthog != nil else { return AskRun.noPostHog() }
         let clock = clock(project)
         let zone = clock.timeZone
@@ -252,7 +225,7 @@ struct AskDemo: Sendable {
         return AskOutput.funnel(weeks, steps: steps, project: project, span: span, windowDays: windowDays, byWeek: byWeek, mondays: mondays, now: now, query: query)
     }
 
-    private func traffic(_ range: AskRange, breakdown: AskTrafficBreakdown, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+    func traffic(_ range: AskRange, breakdown: AskTrafficBreakdown, project: Project) throws(ToolInvalid) -> AskOutcome {
         guard project.posthog != nil else { return AskRun.noPostHog() }
         let clock = clock(project)
         let span = try AskSpan.resolve(range, defaultDays: 7, now: now, zone: clock.timeZone)
@@ -333,7 +306,7 @@ struct AskDemo: Sendable {
 
     // MARK: RevenueCat
 
-    private func revenue(_ range: AskRange, chart: AskRevenueChart, project: Project) throws(AskRequest.Invalid) -> AskOutcome {
+    func revenue(_ range: AskRange, chart: AskRevenueChart, project: Project) throws(ToolInvalid) -> AskOutcome {
         guard let link = project.revenueCat, let pace = pace(project) else { return AskRun.noRevenueCat() }
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: TimeZone(identifier: "UTC")!)
         let query = AskRun.revenueQuery(projectId: link.projectId, span: span)
@@ -372,10 +345,15 @@ struct AskDemo: Sendable {
         return AskOutput.revenue(read, project: project, span: span, chart: chart, query: query)
     }
 
+    /// `revenue_breakdown` from the 30 days the demo's 收入 tab shows.
+    func sales(_ days: Int, split: RevenueDetail.Split?, project: Project) -> AskOutcome {
+        AskSales.run(world.revenueDetail(for: project)?.days ?? [], project: project, range: days, split: split, zone: .current, now: now)
+    }
+
     // MARK: Stores
 
     /// The reviews and listings the app keeps, or the demo world's when it has kept none yet.
-    private func held(_ project: Project, cache: RefreshCache) -> RefreshCache {
+    func held(_ project: Project, cache: RefreshCache) -> RefreshCache {
         var held = cache
         if held.reviews[project.id] == nil { held.reviews[project.id] = world.reviews.filter { $0.projectId == project.id } }
         if held.listings[project.id] == nil { held.listings[project.id] = world.listings(for: project, at: now) }

@@ -305,27 +305,42 @@ does not allow return `{ "error": "invalid", "detail" }` (an unknown or shared p
 `"projects"`). `project` may be left out when only one project is in scope. Outputs never hold a person's id, name,
 email or any single user's row. Optional arguments a provider sends as null count as absent.
 
-| Tool | Arguments | Returns |
-| --- | --- | --- |
-| `events` | `project`, `days` (1–30, default 7) | The project's events in the window, most people first (≤ 60): name, people, count. |
-| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`). |
-| `metric_window` | `project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform` | Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `"more"` when there are others). |
-| `retention` | `project`, `weeks` (4–12, default 8) | Weekly cohorts of new people (as the project counts new users) and how many came back in each later week; the current week is partial, weeks not yet come are null. Weeks start on the PostHog project's first weekday. |
-| `funnel` | `project`, `steps` (2–4 event names), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion. |
-| `traffic_sources` | `project`, `from`, `to` (default the last 7 days), `breakdown` (`referring_domain`, `utm_source`, `country`) | Web visitors and sessions by the source of each session's first page view (≤ 15 rows); PostHog web page views only. |
-| `revenue` | `project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`) | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. Draws `chart`'s line a day. |
-| `revenue_breakdown` | `project`, `days` (1–15, default 7), `by` (`country`, `plan`, `kind`, `store`) | The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most. |
-| `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author. |
-| `web_search` | `query` | Web search results (Web search above): title, URL and text of up to 3 pages, for outside facts only. |
+Each connector lists its tools in its folder (`ProvidesTools`), and the registry (`AskTools`) is the only list: the
+tables below are written from it (`ToolRegistryTests`; `SNUFFLE_UPDATE_PROTOCOL=1 swift test --filter
+ToolRegistryTests` rewrites them). A question is given only the tools the connections of its projects can read, and
+Snuffle's own, in this order; another tool is refused like an unknown one. A result comes in one or more shapes the app
+knows how to show: `numbers` (totals against the period before), `trend` (a value a day), `split` (a total's parts),
+`list` (items numbered `n` that an answer may show by "rN.k"), `events` (dated happenings), and `funnel`,
+`retention` and `ratings`, drawn as the app draws them elsewhere.
+
+<!-- read-tools: generated from AskTools by ToolRegistryTests -->
+| Tool | Arguments | Shape | Returns |
+| --- | --- | --- | --- |
+| `events` | `project`, `days` (1–30, default 7) | `split` | The project's events in the window, most people first (≤ 60): name, people, count. |
+| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform` | `trend` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`). |
+| `metric_window` | `project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform` | `numbers`, `split` | Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `"more"` when there are others). |
+| `retention` | `project`, `weeks` (4–12, default 8) | `retention` | Weekly cohorts of new people (as the project counts new users) and how many came back in each later week; the current week is partial, weeks not yet come are null. Weeks start on the PostHog project's first weekday. |
+| `funnel` | `project`, `steps` (2–4 event names), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | `funnel` | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion. |
+| `traffic_sources` | `project`, `from`, `to` (default the last 7 days), `breakdown` (`referring_domain`, `utm_source`, `country`) | `split` | Web visitors and sessions by the source of each session's first page view (≤ 15 rows); PostHog web page views only. |
+| `revenue` | `project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`) | `numbers`, `trend` | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. Draws `chart`'s line a day. |
+| `revenue_breakdown` | `project`, `days` (1–15, default 7), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most. |
+| `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | `ratings`, `list` | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author. |
+| `web_search` | `query` | — | Web search results (Web search above): title, URL and text of up to 3 pages, for outside facts only. |
+<!-- /read-tools -->
 
 The phone's own tools change what is kept on it rather than read a source; a scheduled task's own question may call
 none of those that change anything (`{ "error": "not_allowed" }`):
 
-| Tool | Arguments | Does |
-| --- | --- | --- |
-| `task_create`, `task_update`, `task_delete`, `task_list` | `kind`, `repeat`, `time`, `date`, `weekday`, `day`, `text`, `project`, `sections`, `paused`; `id` to change or delete one | Makes, changes, deletes or lists scheduled tasks (`TaskTools`); the plan limits how many and which kinds. |
-| `memory_save` | `text` (one sentence in the person's words), `project` | Keeps a note for every later question (`MemoryTools`); the same note twice is kept once, and a full memory says `"limit"`. |
-| `memory_forget` | `id` (from `<memory>`) | Drops a note. |
+<!-- phone-tools: generated from AskTools by ToolRegistryTests -->
+| Tool | Arguments | Access | Does |
+| --- | --- | --- | --- |
+| `task_create` | `kind` (`brief`, `ask`, `reminder`), `repeat`, `time`, `date`, `weekday`, `day`, `text`, `project`, `sections` | writes | Makes a scheduled task; the plan limits how many and which kinds (`"plan"`, `"limit"`). |
+| `task_list` | — | reads | Lists the scheduled tasks: id, kind, schedule, next time, paused. |
+| `task_update` | `id`; any of `repeat`, `time`, `date`, `weekday`, `day`, `text`, `project`, `sections`, `paused` | writes | Changes only the fields given; `paused` pauses or resumes the task. |
+| `task_delete` | `id` | writes | Deletes a scheduled task. |
+| `memory_save` | `text` (one sentence in the person's words), `project` | writes | Keeps a note for every later question; the same note twice is kept once, and a full memory says `"limit"`. |
+| `memory_forget` | `id` (from `<memory>`) | writes | Drops a note. |
+<!-- /phone-tools -->
 
 `metric` is one of `active_users`, `new_users`, `pageviews`, `event` (needs `event`; `count` is `people` or
 `times`, default `people`), `revenue` and `orders` (a PostHog event that carries revenue; for revenue counted by

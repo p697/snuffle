@@ -63,7 +63,7 @@ struct ReviewCard: View {
             } else {
                 if let draft { drafted(draftShown ?? draft) }
                 Button(action: onReply) {
-                    Text(draft != nil && review.canReply ? "用这段回复" : "回复")
+                    Text(draft != nil && review.canReply ? AskActions.reviewReply.confirm() : String(localized: "回复"))
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(review.canReply ? Palette.paper : Palette.ink)
                         .frame(maxWidth: .infinity, minHeight: 44)

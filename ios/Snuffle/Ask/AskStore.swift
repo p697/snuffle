@@ -416,6 +416,7 @@ final class AskStore {
             context: AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) },
             memory: memory.context(for: projects),
             history: history(before: turnId, in: conversation),
+            tools: AskTools.offered(for: projects),
             locale: Bundle.main.preferredLocalizations.first,
             timeZone: TimeZone.current.identifier
         )
@@ -495,7 +496,7 @@ final class AskStore {
                 }
             },
             run: { [weak self] call in
-                guard TaskTools.handles(call.name) || MemoryTools.handles(call.name) else { return await provider.ask(call, projects: projects, cache: cache) }
+                guard AskTools[call.name]?.isPhone == true else { return await provider.ask(call, projects: projects, cache: cache) }
                 return await self?.ownTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
                     ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
             },
@@ -521,10 +522,10 @@ final class AskStore {
             update(turnId) { turn in
                 for index in turn.steps.indices { turn.steps[index].done = true }
                 for call in calls where !turn.steps.contains(where: { $0.id == call.id }) {
-                    let own = TaskTools.handles(call.name) || MemoryTools.handles(call.name)
-                    turn.steps.append(call.name == AskPrompt.webSearch
+                    let tool = AskTools[call.name]
+                    turn.steps.append(tool?.isSearch == true
                         ? AskStep(id: call.id, title: String(localized: "上网搜"), detail: call.arguments["query"]?.string, searching: true)
-                        : AskStep(id: call.id, title: call.title(in: projects), source: call.source(in: projects), own: own ? true : nil))
+                        : AskStep(id: call.id, title: call.title(in: projects), source: call.source(in: projects), own: tool?.isPhone == true ? true : nil))
                 }
             }
         case .result(let result):
