@@ -1,3 +1,5 @@
+import ImageIO
+import UIKit
 import SnuffleKit
 import XCTest
 @testable import Snuffle
@@ -51,6 +53,24 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(AskQuota.share(0.624), Format.percent(0.62))
         XCTAssertEqual(AskQuota.share(0), Format.percent(0))
         XCTAssertNotEqual(AskQuota.share(0.003), Format.percent(0))
+    }
+
+    func testCameraPhotoIsOrientedBoundedAndContainsNoOriginalMetadata() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let raw = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 1000), format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 2400, height: 1000))
+        }
+        let oriented = UIImage(cgImage: try XCTUnwrap(raw.cgImage), scale: 1, orientation: .right)
+        let photo = try AskPhoto(image: oriented)
+        XCTAssertLessThanOrEqual(photo.jpeg.count, AskPhoto.byteLimit)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(photo.jpeg as CFData, nil))
+        let info = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(info[kCGImagePropertyPixelHeight] as? Int, 1600)
+        XCTAssertLessThan(try XCTUnwrap(info[kCGImagePropertyPixelWidth] as? Int), 1600)
+        XCTAssertNil(info[kCGImagePropertyGPSDictionary])
+        XCTAssertThrowsError(try AskPhoto(image: UIImage()))
     }
 
     func testAProvidersRefusalSaysWhatToFix() {

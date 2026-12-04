@@ -4,6 +4,7 @@ import { ApiError } from "./http.ts";
 
 export const LIMITS = {
   body: 2 * 1024 * 1024,
+  modelBody: 4 * 1024 * 1024,
   jws: 16_000,
   packs: 20,
   query: 300,
@@ -41,12 +42,31 @@ export function readCaller(request: Request): Caller {
 }
 
 /** Reads the body as bytes (App Attest signs the exact bytes) within the size limit. */
-export async function readBody(request: Request): Promise<Uint8Array> {
+export async function readBody(request: Request, limit: number = LIMITS.body): Promise<Uint8Array> {
   const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > LIMITS.body) throw invalid("body too large");
-  const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.length > LIMITS.body) throw invalid("body too large");
-  return bytes;
+  if (declared > limit) throw invalid("body too large");
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      throw invalid("body too large");
+    }
+    chunks.push(value);
+  }
+  if (chunks.length === 1) return chunks[0];
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return body;
 }
 
 export function parseJson(bytes: Uint8Array): Record<string, unknown> {

@@ -2,121 +2,121 @@
   "sourceLanguage" : "zh-Hans",
   "strings" : {
     "NSCameraUsageDescription" : {
-      "comment" : "Asked before the camera opens to take a project icon.",
+      "comment" : "Asked before taking a project icon or a photo to attach to a question.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التقط صورة لأيقونة المشروع. تبقى الصورة على هذا الـ iPhone."
+            "value" : "التقط صورة لأيقونة مشروع أو لإرفاقها بسؤال."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nimm ein Foto für ein Projektsymbol auf. Das Foto bleibt auf diesem iPhone."
+            "value" : "Nimm ein Foto für ein Projektsymbol oder als Anhang zu einer Frage auf."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Take a photo for a project icon. The photo stays on this iPhone."
+            "value" : "Take a photo for a project icon or attach it to a question in Ask."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Haz una foto para el icono del proyecto. La foto se queda en este iPhone."
+            "value" : "Haz una foto para el icono de un proyecto o para adjuntarla a una pregunta."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toma una foto para el ícono del proyecto. La foto se queda en este iPhone."
+            "value" : "Toma una foto para el ícono de un proyecto o para adjuntarla a una pregunta."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prenez une photo pour l'icône d'un projet. La photo reste sur cet iPhone."
+            "value" : "Prenez une photo pour l’icône d’un projet ou pour la joindre à une question."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "प्रोजेक्ट आइकन के लिए फ़ोटो लें। फ़ोटो सिर्फ़ इसी iPhone पर रहती है।"
+            "value" : "प्रोजेक्ट के आइकन के लिए या सवाल के साथ जोड़ने के लिए फ़ोटो लें।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scatta una foto per l'icona di un progetto. La foto resta su questo iPhone."
+            "value" : "Scatta una foto per l’icona di un progetto o per allegarla a una domanda."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "プロジェクトアイコン用に写真を撮影します。写真はこのiPhoneにのみ保存されます。"
+            "value" : "プロジェクトアイコンに使う写真や、質問に添付する写真を撮影します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로젝트 아이콘으로 사용할 사진을 찍어요. 사진은 이 iPhone에만 저장돼요."
+            "value" : "프로젝트 아이콘으로 사용하거나 질문에 첨부할 사진을 촬영합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tire uma foto para o ícone do projeto. A foto fica neste iPhone."
+            "value" : "Tire uma foto para o ícone de um projeto ou para anexar a uma pergunta."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tira uma fotografia para o ícone do projeto. A fotografia fica neste iPhone."
+            "value" : "Tire uma fotografia para o ícone de um projeto ou para anexar a uma pergunta."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Снимите фото для значка проекта. Фото останется на этом iPhone."
+            "value" : "Снимите фото для значка проекта или прикрепите его к вопросу."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ถ่ายรูปเพื่อใช้เป็นไอคอนโปรเจกต์ รูปจะอยู่บน iPhone เครื่องนี้เท่านั้น"
+            "value" : "ถ่ายภาพเพื่อใช้เป็นไอคอนโปรเจ็กต์หรือแนบไปกับคำถาม"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Proje simgesi için fotoğraf çekin. Fotoğraf bu iPhone’da kalır."
+            "value" : "Proje simgesi olarak kullanmak veya bir soruya eklemek için fotoğraf çekin."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Зробіть фото для іконки проєкту. Фото залишиться на цьому iPhone."
+            "value" : "Зробіть фото для іконки проєкту або додайте його до запитання."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chụp ảnh làm biểu tượng dự án. Ảnh chỉ lưu trên iPhone này."
+            "value" : "Chụp ảnh để làm biểu tượng dự án hoặc đính kèm vào câu hỏi."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拍一张照片作为项目图标。照片只存在这台 iPhone 上。"
+            "value" : "拍摄照片用作项目图标，或随问问的问题一起发送。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拍一張照片作為專案圖示。照片只會儲存在這部 iPhone 上。"
+            "value" : "拍攝照片作為專案圖示，或附在「問問」的問題中。"
           }
         }
       }

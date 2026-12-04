@@ -332,8 +332,8 @@ enum Analytics {
         case shortcut
     }
 
-    static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool) {
-        capture("ask_started", ["entry": entry.rawValue, "scoped": scoped, "own_key": ownKey])
+    static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool, hasPhoto: Bool) {
+        capture("ask_started", ["entry": entry.rawValue, "scoped": scoped, "own_key": ownKey, "has_photo": hasPhoto])
     }
 
     enum AskOutcome {

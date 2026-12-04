@@ -148,13 +148,14 @@ struct ProjectIconPicker: View {
 }
 
 /// The system camera, for "拍一张".
-private struct CameraPicker: UIViewControllerRepresentable {
+struct CameraPicker: UIViewControllerRepresentable {
+    var allowsEditing = true
     var done: (UIImage?) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
         picker.sourceType = .camera
-        picker.allowsEditing = true
+        picker.allowsEditing = allowsEditing
         picker.delegate = context.coordinator
         return picker
     }
