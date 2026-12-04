@@ -542,13 +542,36 @@ public struct CardLayout: Codable, Hashable, Sendable {
 
     /// The card a project starts with. With PostHog: everyone counted, with today's, the week's and the week's new
     /// people beneath; otherwise the reviews waiting for a reply, the App Store rating when no store tells those, or
-    /// the last 30 days' revenue (a day's is often nothing).
+    /// the last 30 days' revenue (a day's is often nothing), unless only a connection such as GitHub has anything to
+    /// show. Then each connection the project reads adds its row (`ReadsNumbers.cardRow`) while there is room.
     public static func standard(for project: Project) -> CardLayout {
-        guard project.posthog != nil else {
-            let store: Metric? = project.answersReviews ? .reviewsToAnswer : Metric.rating.isAvailable(in: project) ? .rating : nil
-            return CardLayout(big: [store ?? .revenueMonth], rows: project.revenueCat != nil && store != nil ? [[.mrr]] : [])
+        let readers = Connectors.readers.filter { !project.links($0.id).isEmpty && !$0.cardRow.isEmpty }
+        let store: Metric? = project.answersReviews ? .reviewsToAnswer : Metric.rating.isAvailable(in: project) ? .rating : nil
+        var layout: CardLayout
+        if project.posthog != nil {
+            layout = CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .newWeek]])
+        } else if store != nil || project.revenueCat != nil || readers.isEmpty {
+            layout = CardLayout(big: [store ?? .revenueMonth], rows: project.revenueCat != nil && store != nil ? [[.mrr]] : [])
+        } else {
+            // Read only through a connection such as GitHub: its numbers lead the card.
+            let row = readers[0].cardRow.map(Metric.reading)
+            layout = CardLayout(big: [row[0]], rows: [Array(row.dropFirst())])
         }
-        return CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .newWeek]])
+        for reader in readers {
+            layout.add(reader.cardRow.map(Metric.reading))
+        }
+        return layout
+    }
+
+    /// Puts `metrics` on the card as a project starts reading what they come from: a row of their own, or as many as
+    /// fit at the end of the last row; nothing when one of them is on the card already.
+    public mutating func add(_ metrics: [Metric]) {
+        guard !metrics.isEmpty, !metrics.contains(where: self.metrics.contains) else { return }
+        if rows.count < Self.maxRows {
+            rows.append(Array(metrics.prefix(Self.perRow)))
+        } else if let last = rows.indices.last {
+            rows[last] += metrics.prefix(Self.perRow - rows[last].count)
+        }
     }
 
     // Stored as metric ids so a renamed case never breaks saved layouts; unknown ids are dropped. Layouts saved

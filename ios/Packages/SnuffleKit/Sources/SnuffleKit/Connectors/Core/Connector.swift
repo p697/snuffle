@@ -69,6 +69,9 @@ public struct ConnectorLogo: Sendable, Hashable {
 public enum Connectors {
     /// Every connector, in the order sources are listed and read.
     public static let all: [any Connector] = [PostHogConnector(), RevenueCatConnector(), AppStoreConnector(), GooglePlayConnector()]
+        // GitHub joins once Snuffle's GitHub App is registered: until then nothing could sign in to it. The change
+        // that fills its client id drops the condition and adds GitHub to the privacy page, the terms and the site.
+        + (GitHubConnector.isAvailable ? [GitHubConnector()] : [])
 
     private static let byId: [ConnectorID: any Connector] = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
