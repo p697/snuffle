@@ -994,7 +994,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue((field.value as? String)?.contains("weekly revenue trend") == true)
         XCTAssertTrue((field.value as? String)?.hasPrefix("Q:") == true)
         let beforeEditing = field.value as? String
-        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
         field.typeText("9")
         let edited = field.value as? String
         XCTAssertTrue(edited?.contains("9") == true, "Expected an editable draft: \(edited ?? "")")

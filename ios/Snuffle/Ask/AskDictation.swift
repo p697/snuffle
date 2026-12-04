@@ -32,7 +32,7 @@ final class AskDictation {
     private var session: (any DictationSession)?
     private var startup: Task<Void, Never>?
     private var deadline: Task<Void, Never>?
-    private var submit: (() -> Void)?
+    private var afterFinal: (() -> Void)?
     private var heard = false
     private let makeSession: () -> any DictationSession
     private let finishTimeout: Duration
@@ -60,7 +60,7 @@ final class AskDictation {
                     if joined.count >= AskStore.maxQuestion || words.utf8.count >= Self.maxHypothesisBytes { self.cancel() }
                 } ended: { [weak self, weak current] error in
                     guard let self, let current, self.session === current else { return }
-                    let action = error == nil && self.heard ? self.submit : nil
+                    let action = error == nil && self.heard ? self.afterFinal : nil
                     self.issue = error ?? (self.heard ? nil : .noSpeech)
                     self.cancel()
                     action?()
@@ -108,7 +108,7 @@ final class AskDictation {
     func finish(then action: (() -> Void)? = nil) {
         guard phase == .listening else { return }
         phase = .finishing
-        submit = action
+        afterFinal = action
         deadline?.cancel()
         deadline = Task {
             try? await Task.sleep(for: finishTimeout)
@@ -128,7 +128,7 @@ final class AskDictation {
         startup = nil
         deadline?.cancel()
         deadline = nil
-        submit = nil
+        afterFinal = nil
         phase = .idle
         previous?.cancel()
     }

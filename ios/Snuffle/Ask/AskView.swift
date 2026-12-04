@@ -797,7 +797,7 @@ struct AskInput: View {
                 focused.wrappedValue = false
                 dictation.start(draft: text, locale: locale) { text = $0 }
             case .preparing: dictation.cancel()
-            case .listening: dictation.finish()
+            case .listening: dictation.finish { focused.wrappedValue = true }
             case .finishing: break
             }
         } label: {
