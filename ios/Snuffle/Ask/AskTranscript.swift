@@ -295,6 +295,10 @@ private struct AskTurnView: View, Equatable {
                 .foregroundStyle(Palette.ink2)
                 .frame(maxWidth: .infinity)
         } else {
+            if turn.hasPhoto == true {
+                AskTurnPhoto(id: turn.id)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             HStack(spacing: 0) {
                 Spacer(minLength: 64)
                 AskQuestionBubble(question: turn.question, quote: turn.quote)

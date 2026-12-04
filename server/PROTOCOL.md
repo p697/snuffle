@@ -240,6 +240,8 @@ their own words, at most 1,000 characters, or null. Kept 30 days, then deleted. 
 
 ## The question on the phone
 
+A person may attach one photo per question. The phone renders a JPEG (≤ 1,600 px, ≤ 192 KiB) without source metadata and keeps it beside the turn. The current question and the four preceding answered turns may carry photos. Each request uses inline JPEG parts for its provider; retries and tool rounds reconstruct them from the phone. The relay streams them to the provider within the existing 2 MiB limit. Neither feedback nor analytics includes photo bytes. When the provider omits input usage, the relay budgets 4,096 tokens per attached JPEG.
+
 The app keeps one conversation per question in the provider's own format (Responses input items, Messages content
 blocks or Chat Completions messages) and appends every model output and tool result to it unchanged, so reasoning
 (OpenAI's encrypted items, Anthropic's thinking blocks, DeepSeek's `reasoning_content`) carries from call to call.

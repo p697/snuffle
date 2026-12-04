@@ -922,6 +922,62 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settingsProjects"].waitForExistence(timeout: 5))
     }
 
+    func testAskPhotoMenuCameraAndPickerCancellation() {
+        let app = makeApp(["-resetState", "-demo"])
+        app.resetAuthorizationStatus(for: .camera)
+        app.launch()
+        app.buttons["tab-ask"].tap()
+        let add = app.buttons["askAddPhoto"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.buttons["照片"].exists)
+        attach(app, name: "ask-photo-menu")
+        app.buttons["相机"].tap()
+        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts["kTCCServiceCamera-alert"]
+        if permission.waitForExistence(timeout: 4) {
+            permission.buttons.element(boundBy: 0).tap()
+        }
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["好"].tap()
+        add.tap()
+        app.buttons["照片"].tap()
+        let picker = app.otherElements["PHPickerViewController"]
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel", "关闭", "Close"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), picker.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askSend"].isEnabled)
+    }
+
+    /// Runs with a seeded simulator library. The photo is held at the consent gate, so no account is needed.
+    func testAskSelectRemoveAndSendPhotoWithoutText() throws {
+        let app = launch()
+        app.buttons["tab-ask"].tap()
+        let add = app.buttons["askAddPhoto"]
+        func selectPhoto() throws {
+            add.tap()
+            app.buttons["照片"].tap()
+            let asset = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+            let first = app.scrollViews.images.firstMatch
+            let image = asset.waitForExistence(timeout: 2) ? asset : first
+            try XCTSkipUnless(image.waitForExistence(timeout: 3), "Seed the simulator with xcrun simctl addmedia first")
+            image.tap()
+        }
+        try selectPhoto()
+        let remove = app.buttons["askRemovePhoto"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+        attach(app, name: "ask-photo-draft")
+        remove.tap()
+        XCTAssertFalse(app.buttons["askSend"].isEnabled)
+        try selectPhoto()
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.buttons["好，问吧"].waitForExistence(timeout: 5))
+        XCTAssertFalse(remove.exists)
+    }
+
     /// Pictures under an answer: fetched once (from snuffle.ai here), wide and tall side by side, one that cannot be
     /// read marked as such; tapped, one opens full screen and swipes to the next.
     func testAskAnswerShowsPictures() {

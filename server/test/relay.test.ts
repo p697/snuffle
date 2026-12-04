@@ -2,6 +2,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { pointsFor } from "../src/policy.ts";
+import { estimatedInputChars } from "../src/relay/providers.ts";
 import { refusalReason } from "../src/relay/handler.ts";
 import { route } from "../src/routes.ts";
 import {
@@ -124,6 +125,22 @@ describe("Responses", () => {
     expect(await spend()).toEqual([{ pool: "free", cost_usd: expect.closeTo(0.00255, 8) }]);
     expect(h.logs.find((log) => log.event === "model_call")).toMatchObject({ outcome: "answered", call: 1, points: ANSWER_POINTS });
     expect(JSON.stringify(h.logs)).not.toContain("58 人");
+  });
+
+  it("relays an attached JPEG without logging it or counting base64 characters as text", async () => {
+    const data = "cGhvdG8=".repeat(20_000);
+    const url = "data:image/jpeg;base64," + data;
+    const input = [{ role: "user", content: [{ type: "input_image", image_url: url }] }];
+    const request = responsesRequest({ input });
+    const h = harness(() => sse(answerEvents('{"answer":"blue"}')));
+    const id = nextId();
+    await asked(h, id, request);
+    expect(h.sent[0].body.input).toEqual(input);
+    expect(JSON.stringify(h.logs)).not.toContain(data.slice(0, 32));
+    expect(await run(id)).toMatchObject({ input_tokens: 1000, points: ANSWER_POINTS });
+    expect(estimatedInputChars(request, url.length + 500)).toBe(500 + 4096 * 3);
+    const messages = [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data } }] }];
+    expect(estimatedInputChars({ messages }, data.length + 500)).toBe(500 + 4096 * 3);
   });
 
   it("charges every call of a run, and forces the last call to answer", async () => {

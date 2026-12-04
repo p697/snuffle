@@ -4,10 +4,12 @@ import Foundation
 public struct AskHistoryTurn: Codable, Hashable, Sendable {
     public var question: String
     public var answer: String
+    public var photoTurnId: UUID?
 
-    public init(question: String, answer: String) {
+    public init(question: String, answer: String, photoTurnId: UUID? = nil) {
         self.question = question
         self.answer = answer
+        self.photoTurnId = photoTurnId
     }
 }
 
@@ -158,17 +160,30 @@ public struct AskEngine {
     }
 
     /// Goes on with `thread` until the model answers. The thread holds every finished step, so after an error or a
-    /// cancellation it can be run again from there.
+    /// cancellation it can be run again from there. Photos are keyed by turn position: history first, then this question.
     public func answer(
         _ thread: inout AskThread,
+        photos: [Int: Data] = [:],
         isolation: isolated (any Actor)? = #isolation,
         progress: (Progress) -> Void
     ) async throws -> AskAnswer {
         let offered = thread.offered
+        // Encode only once per run. Checkpoints and the text/tool budget contain no image bytes.
+        let photoParts = photos.mapValues { AskDialect.photo($0, api: thread.api) }
         while true {
             let final = thread.calls + 1 >= Self.maxCalls || thread.characters > Self.finalCharacters
             progress(.calling)
-            let stream = try await send(thread.api, AskDialect.request(thread.api, items: thread.items, tools: offered, final: final))
+            var items = thread.items
+            for (turn, part) in photoParts {
+                guard (0...thread.history.count).contains(turn) else { throw AskModelError("Missing photo turn") }
+                let index = turn * 2 // The opening alternates user and assistant messages.
+                guard items.indices.contains(index), items[index]["role"]?.text == "user",
+                      let content = items[index]["content"] else { throw AskModelError("Missing photo message") }
+                let textType: JSONValue = thread.api == .responses ? "input_text" : "text"
+                let parts = content.items ?? [["type": textType, "text": content]]
+                items[index].set("content", .array(parts + [part]))
+            }
+            let stream = try await send(thread.api, AskDialect.request(thread.api, items: items, tools: offered, final: final))
             var reader = AskDialect.reader(thread.api)
             var text = AskAnswerText()
             for try await event in stream {

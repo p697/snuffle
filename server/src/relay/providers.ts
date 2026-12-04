@@ -242,6 +242,28 @@ class MessagesMeter implements Meter {
   }
 }
 
+/** Only for streams missing input usage. Reserve 4,096 tokens per inline JPEG in place of its base64
+ * text; the phone resizes to 1,600 px. The request envelope bounds the traversal to 2 MiB. */
+export function estimatedInputChars(request: Record<string, unknown>, bodyChars: number): number {
+  const messages = request.input ?? request.messages;
+  if (!Array.isArray(messages)) return bodyChars;
+  for (const message of messages) {
+    if (!isObject(message) || message.role !== "user" || !Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if (!isObject(part)) continue;
+      let length = 0;
+      if (part.type === "input_image" && typeof part.image_url === "string" && part.image_url.startsWith("data:image/jpeg;base64,")) {
+        length = part.image_url.length;
+      } else if (part.type === "image" && isObject(part.source) && part.source.type === "base64"
+        && part.source.media_type === "image/jpeg" && typeof part.source.data === "string") {
+        length = part.source.data.length;
+      }
+      if (length) bodyChars += 3 * 4096 - length;
+    }
+  }
+  return bodyChars;
+}
+
 /**
  * The tokens to book: as reported, with what is missing estimated (input at about three characters a token, output
  * from what streamed plus an allowance for unstreamed reasoning). Errs high.

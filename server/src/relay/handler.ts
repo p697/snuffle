@@ -12,6 +12,7 @@ import type { CallRecord, Claim, ClaimRefusal, Config, Finish, WalletState } fro
 import {
   bookedTokens,
   costUsd,
+  estimatedInputChars,
   meterFor,
   type Metered,
   type Official,
@@ -293,7 +294,9 @@ function relay(call: Call, opened: Opened, disconnect: AbortSignal): Response {
     } else if (metered.outcome !== "tools") {
       status = metered.outcome === "answered" ? "answered" : "failed";
     }
-    const { tokens, estimated } = bookedTokens(metered, call.upstream.body.length, meter.streamed);
+    const bodyChars = call.upstream.body.length;
+    const inputChars = metered.tokens?.input === undefined ? estimatedInputChars(call.request.request, bodyChars) : bodyChars;
+    const { tokens, estimated } = bookedTokens(metered, inputChars, meter.streamed);
     try {
       await book(call, metered, { status, firstByteMs: opened.firstByteMs, tokens, estimated });
       if (!parser.atBoundary) send(new TextEncoder().encode("\n\n"));

@@ -98,6 +98,43 @@ struct AskEngineTests {
         #expect(responses.json == AskDialect.request(.responses, items: thread.items, tools: AskTools.all, final: false).json)
     }
 
+    @Test(arguments: [AskAPI.responses, .messages, .chat])
+    func photosSurviveHistoryAndProtocolChangesWithoutEnteringCheckpoints(_ api: AskAPI) async throws {
+        let old = Data("previous photo".utf8)
+        let new = Data(repeating: 0xFA, count: 192 * 1024)
+        let turnId = UUID()
+        let start = AskThread(api: .responses, model: "official", question: "Compare these", context: "{}",
+                              history: [.init(question: "First", answer: "OK", photoTurnId: turnId)],
+                              tools: AskTools.all, locale: nil, timeZone: nil)
+        var thread = try JSONDecoder().decode(AskThread.self, from: JSONEncoder().encode(start)).restarted(in: api)
+        #expect(thread.history.first?.photoTurnId == turnId)
+        let reply: [AskEvent] = switch api {
+        case .responses: Responses.answer(["Blue"])
+        case .messages: Messages.answer("Blue")
+        case .chat: [AskEvent(data: #"{"choices":[{"delta":{"content":"Blue"},"finish_reason":"stop"}]}"#), AskEvent(data: "[DONE]")]
+        }
+        let model = ScriptedModel([reply])
+        let answer = try await engine(model).answer(&thread, photos: [0: old, 1: new]) { _ in }
+        #expect(answer.answer == "Blue")
+        let request = try #require(model.requests.first)
+        let items = try #require(request[api == .responses ? "input" : "messages"]?.items).filter { $0["role"] == "user" }
+        #expect(items.count == 2)
+        for (item, jpeg) in zip(items, [old, new]) {
+            let parts = try #require(item["content"]?.items)
+            #expect(parts.first?["text"] != nil)
+            let image = try #require(parts.last)
+            let dataURL: JSONValue = .string("data:image/jpeg;base64," + jpeg.base64EncodedString())
+            switch api {
+            case .responses: #expect(image == ["type": "input_image", "image_url": dataURL])
+            case .messages: #expect(image == ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": .string(jpeg.base64EncodedString())]])
+            case .chat: #expect(image == ["type": "image_url", "image_url": ["url": dataURL]])
+            }
+        }
+        #expect(request["tool_choice"] != "none")
+        #expect(thread.characters < AskEngine.finalCharacters)
+        #expect(try JSONEncoder().encode(thread).count < 10_000)
+    }
+
     // MARK: The loop
 
     @Test func responsesCallsAToolThenAnswersWithCheckedCards() async throws {

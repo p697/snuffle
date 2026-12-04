@@ -29,6 +29,7 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var question: String
     /// What the question is about, brought from another tab (a number held down): shown above it and sent before it.
     var quote: String?
+    var hasPhoto: Bool?
     var askedAt = Date.now
     /// The run id the server knows the question by; a new one when it is asked again from the start.
     var questionId = UUID()
@@ -125,6 +126,7 @@ final class AskStore {
     /// The input takes the cursor once 问问 is on screen: a shortcut opened it to type.
     var wantsTyping = false
     /// A question asked before the person agreed to send questions out: asked once they do.
+    var photoWriteFailed = false
     private(set) var waiting: Waiting?
     /// Whether 问问 is the tab in front and the app is active, so an answer that lands is seen.
     var isVisible = false {
@@ -148,6 +150,7 @@ final class AskStore {
     }
 
     struct Waiting: Equatable {
+        var photo: AskPhoto?
         var question: String
         var quote: String?
         var projectId: UUID?
@@ -278,17 +281,29 @@ final class AskStore {
     /// Asks `question` about one project or all of them, in `conversationId` or a new conversation, and brings 问问
     /// to the front on it. Returns the new turn; nil when it waits for consent.
     @discardableResult
-    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, quote: String? = nil, from entry: Analytics.AskEntry) -> UUID? {
-        let text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
+    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, quote: String? = nil, photo: AskPhoto? = nil, from entry: Analytics.AskEntry) -> UUID? {
+        var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
+        if text.isEmpty, photo != nil { text = String(localized: "解读这张照片") }
         guard !text.isEmpty else { return nil }
         guard consented else {
-            waiting = Waiting(question: text, quote: quote, projectId: projectId, entry: entry)
+            waiting = Waiting(photo: photo, question: text, quote: quote, projectId: projectId, entry: entry)
             openId = nil
             showToken += 1
             return nil
         }
         var turn = AskTurn(question: text)
         turn.quote = quote
+        if let photo {
+            do {
+                let directory = imagesDirectory(turn.id)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try photo.jpeg.write(to: photoURL(turn.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                turn.hasPhoto = true
+            } catch {
+                photoWriteFailed = true
+                return nil
+            }
+        }
         let id: UUID
         if let conversationId, let index = all.firstIndex(where: { $0.id == conversationId }) {
             all[index].turns.append(turn)
@@ -305,10 +320,12 @@ final class AskStore {
         openId = id
         showToken += 1
         save()
-        Analytics.askStarted(entry, scoped: projectId != nil, ownKey: ownModel != nil)
+        Analytics.askStarted(entry, scoped: projectId != nil, ownKey: ownModel != nil, hasPhoto: photo != nil)
         run(turn.id, in: id)
         return turn.id
     }
+
+    func cancelWaiting() { waiting = nil }
 
     /// The person agreed to send questions out; a question that waited for it goes now.
     func consent() {
@@ -316,8 +333,9 @@ final class AskStore {
         Analytics.askConsented()
         Task { await refreshAccount(force: true) }
         if let waiting {
-            self.waiting = nil
-            ask(waiting.question, about: waiting.projectId, quote: waiting.quote, from: waiting.entry)
+            if ask(waiting.question, about: waiting.projectId, quote: waiting.quote, photo: waiting.photo, from: waiting.entry) != nil {
+                self.waiting = nil
+            }
         }
     }
 
@@ -466,16 +484,21 @@ final class AskStore {
             self?.show(event, turnId: turnId, projects: projects)
         }
         do {
+            var photos: [Int: Data] = [:]
+            for (index, earlier) in thread.history.enumerated() where turn.fromTask != true {
+                if let id = earlier.photoTurnId { photos[index] = try Data(contentsOf: photoURL(id)) }
+            }
+            if turn.hasPhoto == true { photos[thread.history.count] = try Data(contentsOf: photoURL(turn.id)) }
             let answer: AskAnswer
             do {
-                answer = try await engine.answer(&thread) { progress($0) }
+                answer = try await engine.answer(&thread, photos: photos) { progress($0) }
             } catch let failure as AskFailure where failure.code == "model_changed" && own == nil {
                 // The official model moved to the other API while this question ran: begin it again there.
                 await refreshAccount(force: true)
                 let api = account?.officialAPI.flatMap { $0 == thread.api ? nil : $0 } ?? (thread.api == .responses ? .messages : .responses)
                 thread = thread.restarted(in: api)
                 update(turnId) { $0.steps = [] }
-                answer = try await engine.answer(&thread) { progress($0) }
+                answer = try await engine.answer(&thread, photos: photos) { progress($0) }
             }
             file.save(thread)
             let seconds = Date.now.timeIntervalSince(started)
@@ -591,11 +614,11 @@ final class AskStore {
     /// The last four answered turns before `turnId`, for a follow-up.
     private func history(before turnId: UUID, in conversation: AskConversation) -> [AskHistoryTurn] {
         let earlier = conversation.turns.prefix { $0.id != turnId }
-        return earlier.compactMap { turn in
+        return earlier.reversed().lazy.compactMap { turn -> AskHistoryTurn? in
             guard turn.status == .done, let answer = turn.answer else { return nil }
-            return AskHistoryTurn(question: turn.asked, answer: String(AskText.plain(answer.answer).prefix(2_000)))
+            return AskHistoryTurn(question: turn.asked, answer: String(AskText.plain(answer.answer).prefix(2_000)), photoTurnId: turn.hasPhoto == true ? turn.id : nil)
         }
-        .suffix(4)
+        .prefix(4).reversed()
     }
 
     private func finish(_ turnId: UUID, in conversationId: UUID, _ change: (inout AskTurn) -> Void) {
@@ -903,6 +926,10 @@ final class AskStore {
         return AskConversation(demo: demo, turns: [turn])
     }
     #endif
+
+    func photoURL(_ turnId: UUID) -> URL {
+        imagesDirectory(turnId).appending(path: "attachment.jpg")
+    }
 
     private func imagesDirectory(_ turnId: UUID) -> URL {
         Self.directory.appending(path: "images").appending(path: turnId.uuidString)
