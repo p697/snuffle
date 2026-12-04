@@ -132,8 +132,10 @@ struct RootView: View {
             }
             .environment(\.tabBarClearance, barHeight)
             .environment(\.keyboardShown, typing)
-            // The bar stays down while the keyboard is up, so the field being typed in sits right above the keys.
-            if !typing {
+            // The bar stays down while the keyboard is up, so the field being typed in sits right above the keys. Pinned
+            // to the screen's foot, it leaves downward from where it was rather than from above the keys, and so does
+            // the cat on its button.
+            Group { if !typing {
                 TabBar(tab: $tab)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                     .transition(.move(edge: .bottom))
@@ -154,7 +156,8 @@ struct RootView: View {
                     .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-            }
+            } }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .animation(.snappy(duration: 0.3), value: landed)
         .background { CatCues(tab: tab, typing: typing, landedShown: landed != nil && !landedLeaving) }

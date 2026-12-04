@@ -124,6 +124,25 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertEqual(director.target, .answer(turn), "scrolled up to it")
     }
 
+    /// The keys rise over the button and fall back over it: the cat changes between the button and the input by
+    /// ducking behind one and coming up behind the other, never in the air where the keys would cover it.
+    func testButtonAndInputSwapWithoutALeap() async throws {
+        let director = CatDirector()
+        director.onStage = [.home, .composer]
+        func settle(at seat: CatSeat) async throws {
+            for _ in 0..<40 {
+                XCTAssertNil(director.flight)
+                if director.seat == seat, director.ducked == nil { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTFail("not settled at \(seat)")
+        }
+        director.update(CatInputs(askInFront: true, typingInAsk: true))
+        try await settle(at: .composer)
+        director.update(CatInputs(askInFront: true))
+        try await settle(at: .home)
+    }
+
     /// An answer that failed before it looked at anything has no line to sit beside.
     func testNoStayWithoutALine() {
         let director = CatDirector()
