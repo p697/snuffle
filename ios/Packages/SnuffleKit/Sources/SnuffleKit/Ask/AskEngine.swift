@@ -185,9 +185,10 @@ public struct AskEngine {
                 guard let answer = AskAnswer.read(reply.message, pages: thread.pages) else { throw AskModelError("no answer") }
                 return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts, reviews: thread.listed(.review), images: thread.listed(.image))
             }
-            let shown = reply.calls.filter { call in !offered.contains { $0.name == call.name && $0.isThink } }
+            let repeats = Self.repeats(reply.calls, after: thread.steps, offered: offered)
+            let shown = reply.calls.filter { call in !repeats.contains(call.id) && !offered.contains { $0.name == call.name && $0.isThink } }
             if !shown.isEmpty { progress(.tools(shown)) }
-            let results = await tools(reply.calls, offered: offered, progress: progress)
+            let results = await tools(reply.calls, offered: offered, repeats: repeats, progress: progress)
             try Task.checkCancellation()
             var outputs: [(String, String)] = []
             for (call, result) in zip(reply.calls, results) {
@@ -205,15 +206,28 @@ public struct AskEngine {
         }
     }
 
+    /// The reads (a source or the web) this question already made with the same arguments, earlier or in the same
+    /// step: they are not made again, so a model that repeats itself costs no source quota. One that failed may be
+    /// tried again.
+    static func repeats(_ calls: [AskToolCall], after steps: [AskThread.Step], offered: [ToolSpec]) -> Set<String> {
+        let reads = Set(offered.filter { $0.readsSource || $0.isSearch }.map(\.name))
+        var made = Set(steps.filter { !$0.output.hasPrefix(#"{"error""#) }.map { AskToolCall(id: "", name: $0.name, arguments: $0.arguments) })
+        return Set(calls.filter { call in
+            reads.contains(call.name) && !made.insert(AskToolCall(id: "", name: call.name, arguments: call.arguments)).inserted
+        }.map(\.id))
+    }
+
+    static let repeated = #"{"note":"This exact call was already made for this question; use its result above."}"#
+
     /// The calls of one step at the same time, their results in the order they were made. A tool the model was not
-    /// given, and calls past `maxToolCalls`, are answered with an error without running.
+    /// given, and calls past `maxToolCalls`, are answered with an error without running; `repeats` with a note.
     private func tools(
-        _ calls: [AskToolCall], offered: [ToolSpec], isolation: isolated (any Actor)? = #isolation, progress: (Progress) -> Void
+        _ calls: [AskToolCall], offered: [ToolSpec], repeats: Set<String>, isolation: isolated (any Actor)? = #isolation, progress: (Progress) -> Void
     ) async -> [AskToolResult] {
         let given = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0) })
         let names = offered.map(\.name).joined(separator: ", ")
-        // A thought is no step the person sees.
-        let thoughts = Set(calls.filter { given[$0.name]?.isThink == true }.map(\.id))
+        // A thought or a repeat is no step the person sees.
+        let unseen = repeats.union(calls.filter { given[$0.name]?.isThink == true }.map(\.id))
         let run = run
         let search = search
         var results: [String: AskToolResult] = [:]
@@ -230,6 +244,7 @@ public struct AskEngine {
                         return AskToolResult(callId: call.id, output: AskRun.invalid("Unknown tool \"\(call.name)\". Tools: \(names).").text, title: call.name)
                     }
                     guard !tool.isThink else { return AskToolResult(callId: call.id, output: "{}", title: call.name) }
+                    guard !repeats.contains(call.id) else { return AskToolResult(callId: call.id, output: Self.repeated, title: call.name) }
                     var result = tool.isSearch ? await Self.searched(call, search: search) : await run(call)
                     if result.output.count > tool.outputCap { result.output = String(result.output.prefix(tool.outputCap)) }
                     return result
@@ -237,7 +252,7 @@ public struct AskEngine {
             }
             for await result in group {
                 results[result.callId] = result
-                if !thoughts.contains(result.callId) { progress(.result(result)) }
+                if !unseen.contains(result.callId) { progress(.result(result)) }
             }
         }
         return calls.map { call in results[call.id] ?? AskToolResult(callId: call.id, output: AskRun.invalid("No result.").text, title: call.name) }

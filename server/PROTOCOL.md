@@ -249,7 +249,8 @@ Chat Completions for Gemini, DeepSeek, OpenRouter and custom endpoints.
 - At most `callsMax` (6) model calls; the last, or any call once the conversation passes 200,000 characters,
   may not call tools.
 - At most 8 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
-  output without running anything.
+  output without running anything. A read (a source or the web) the question already made with the same arguments
+  and that did not fail is not made again: it gets a note pointing at the earlier result.
 - History: up to 4 earlier turns of the conversation, each answer cut to 2,000 characters. Question ≤ 800
   characters, context ≤ 40,000, a tool output ≤ 24,000.
 

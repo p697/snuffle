@@ -29,7 +29,7 @@ PARALLEL_API_KEY=$(security find-generic-password -s snuffle-parallel-key -w) \
 | `--now=2026-12-02T15:30:00+08:00` | Sets the demo's time. |
 | `--context` | Prints each question's context and exits, which helps when writing a truth note. |
 | `--tool='changes:{"from":"2026-11-25"}'` | Runs one tool on each question's projects, prints what it returns and exits. |
-| `--live=<file>` | Asks about real projects through the app's live provider instead of the demo; see `Live.swift` for the file and keys. Keep the file, its questions and the results outside the repository: they name real products and hold their numbers. |
+| `--live=<file>` | Asks about real projects (GitHub, RevenueCat, PostHog) through the app's live provider instead of the demo; see `Live.swift` for the file and keys. Keep the file, its questions and the results outside the repository: they name real products and hold their numbers. |
 | `chat/…` configurations | Take their key from `CHAT_API_KEY` and their base URL from `CHAT_BASE_URL` (OpenAI's by default). |
 
 Each question names its demo project (all three when it names none), and may carry `history` and a `locale`. Its
@@ -44,6 +44,26 @@ Each question names its demo project (all three when it names none), and may car
 Grade the answers blind against the truth notes and the tool outputs. Check four things: every number matches where
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
+
+## Event properties on real data, 2026-12-04
+
+`--live` reads PostHog now (a personal key with `query:read` on one project). Four questions on one of the owner's
+apps, about its quiz events: the quiz with the lowest pass rate, the average score, how far people answer before
+leaving, and how many share after submitting. Graded against HogQL run by hand.
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before | openai/gpt-6.1-terra:low | 4/4 | $0.0079 | 19.0 s | 4.0 | 3.2 |
+| Before | anthropic/claude-sonnet-5-5:low | 4/4 | $0.0345 | 22.3 s | 5.0 | 4.5 |
+| Repeats held back | openai/gpt-6.1-terra:low | 4/4 | $0.0049 | 15.9 s | 3.8 | 3.2 |
+| Repeats held back | anthropic/claude-sonnet-5-5:low | 4/4 | $0.0195 | 14.1 s | 4.2 | 3.5 |
+
+- **All 16 answers hold the right numbers:** both models list the event's properties, then make one
+  `property_stats` (or a funnel) and count per submission, saying so. Sonnet adds the split by quiz length unasked;
+  terra filters the share step to `outcome = succeeded` once (2 of 189 people against 4 of 189 for any outcome).
+- **Sonnet made the same read twice** (same tool, same arguments) in 2 of 4 answers, the second right after a
+  `think`. Such a repeat is no longer run: the engine answers it with a note pointing at the result above, so it
+  costs no PostHog quota, and the person does not see it as a step. A read that failed may still be tried again.
 
 ## Event properties, 2026-12-04
 
