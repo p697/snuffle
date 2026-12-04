@@ -67,7 +67,7 @@ final class AppModel {
     private(set) var marks: [UUID: SnapshotChange] = [:]
     /// Cards whose latest refresh read nothing new (`SnapshotChange.nothing`); they show "+0" while the marks stay.
     private(set) var unchanged: Set<UUID> = []
-    /// Where the latest refresh's marks have faded: each place once it has been seen for `markStay`.
+    /// Where the latest refresh's marks have faded: each place `markStay` after it was seen.
     let markFade = MarkFade(stay: AppModel.markStay)
     /// Sum of this refresh's changes across projects, for the 收入 tab.
     private(set) var refreshMark: SnapshotChange?
@@ -123,9 +123,9 @@ final class AppModel {
     /// How many connect flows are on screen, so an opened key file joins one instead of starting another.
     var openConnectFlows = 0
 
-    /// Mark stay time chosen with the user: twelve seconds on screen, counted for each place they show once the last
-    /// card has landed (`MarkFade`).
-    static let markStay: Duration = .seconds(12)
+    /// How long a place's marks stay once it has been seen (`MarkFade`): a refresh's changes are read at a glance, and
+    /// twelve seconds on screen felt slow.
+    static let markStay: Duration = .seconds(5)
     /// Ten minutes after a refresh the cat starts flicking an ear: time to refresh again.
     static let chargeDuration: TimeInterval = 600
     static let freeProjectLimit = 2
