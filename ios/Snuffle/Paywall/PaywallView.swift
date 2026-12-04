@@ -12,6 +12,8 @@ struct PaywallView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
+    /// The cat plays on the panel here, so home shows none while this is up.
+    @Environment(CatDirector.self) private var director: CatDirector?
     /// Until the person picks one: yearly, or lifetime for a subscriber.
     @State private var picked: String?
     @State private var manage = false
@@ -46,7 +48,11 @@ struct PaywallView: View {
         }
         .background(colors.fill.ignoresSafeArea())
         .presentationDragIndicator(.visible)
-        .onAppear { Analytics.paywallViewed(reason) }
+        .onAppear {
+            Analytics.paywallViewed(reason)
+            director?.panelOpened()
+        }
+        .onDisappear { director?.panelClosed() }
         .manageSubscriptionsSheet(isPresented: $manage)
         .onChange(of: manage) { _, open in
             if !open, closeAfterManage { dismiss() }

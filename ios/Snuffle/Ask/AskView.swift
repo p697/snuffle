@@ -158,6 +158,9 @@ struct AskView: View {
             } send: {
                 send(text, from: ask.quote != nil ? .quote : conversation == nil ? .typed : .followUp)
             }
+            // The cat sits on it while the person types, under the questions to go on with.
+            .catPerch(.composer, width: 44, x: -78)
+            .zIndex(-1)
         }
         .padding(.horizontal, 12)
         // Clear of the cat's ears over the refresh button; on the keys while they are up.
@@ -256,16 +259,20 @@ private struct AskStart: View {
     private var projects: [Project] { ask.projects(for: scope) }
 
     var body: some View {
+        let consent = !ask.consented || ask.waiting != nil
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if !ask.consented || ask.waiting != nil {
+                if consent {
                     AskConsentCard()
+                        .catPerch(.consent, width: 44, x: -52)
                 }
                 briefOffer
                 memoryRow
                 suggestions
             }
             .padding(.horizontal, 16)
+            // Room for the cat's head over the card when the list is long enough to reach the top.
+            .padding(.top, consent ? 34 : 0)
             // Inside the content rather than as a margin: the bottom anchor below lines up the content's own end.
             .padding(.bottom, bottomInset)
         }
@@ -703,30 +710,27 @@ struct AskInput: View {
     }
 }
 
-/// Before the first question: what leaves the phone and where it goes (App Review 5.1.2(i)), once.
+/// Before the first question: what leaves the phone and where it goes (App Review 5.1.2(i)), once. The cat comes to
+/// sit on it.
 struct AskConsentCard: View {
     @Environment(AskStore.self) private var ask
     @Environment(\.accent) private var accent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                SniffingCat(size: 44, sniffing: false)
-                    .padding(.top, 4)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("问问你的数据").font(.system(size: 19, weight: .heavy))
-                    // Where questions go: the official models through snuffle.ai, or the person's own one directly.
-                    Group {
-                        if ask.ownModel == nil {
-                            Text("回答时，问题和要用到的汇总数字会经 snuffle.ai 发给 OpenAI 或 Anthropic，不含任何用户的个人信息。账号和密钥一直留在这台 iPhone 上。")
-                        } else {
-                            Text("回答时，问题和要用到的汇总数字会从这台 iPhone 直接发给你设置的模型，不含任何用户的个人信息。")
-                        }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("问问你的数据").font(.system(size: 19, weight: .heavy))
+                // Where questions go: the official models through snuffle.ai, or the person's own one directly.
+                Group {
+                    if ask.ownModel == nil {
+                        Text("回答时，问题和要用到的汇总数字会经 snuffle.ai 发给 OpenAI 或 Anthropic，不含任何用户的个人信息。账号和密钥一直留在这台 iPhone 上。")
+                    } else {
+                        Text("回答时，问题和要用到的汇总数字会从这台 iPhone 直接发给你设置的模型，不含任何用户的个人信息。")
                     }
-                    .font(.system(size: 14))
-                        .foregroundStyle(Palette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .font(.system(size: 14))
+                .foregroundStyle(Palette.ink2)
+                .fixedSize(horizontal: false, vertical: true)
             }
             if let waiting = ask.waiting {
                 Text(verbatim: "“\(waiting.question)”")

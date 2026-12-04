@@ -5,9 +5,9 @@ import CoreGraphics
 /// so they stay one cat.
 enum CatGeometry {
     /// The grid: ear tips near y 8, the chin at 94, the outline's stroke below it.
-    static let size = CGSize(width: 120, height: 96)
+    nonisolated static let size = CGSize(width: 120, height: 96)
     /// The bottom of the chin; the head tilts about it.
-    static let chin = CGPoint(x: 60, y: 94)
+    nonisolated static let chin = CGPoint(x: 60, y: 94)
     static let faceStroke: CGFloat = 4
     static let earStroke: CGFloat = 5
     /// The left ear turns about this point, the right one about its mirror.
@@ -22,7 +22,7 @@ enum CatGeometry {
     static let pawSpread: CGFloat = 40
 
     /// Where the refresh button's rim crosses the head.
-    enum Rim {
+    nonisolated enum Rim {
         /// Ducked out of sight.
         static let ducked: CGFloat = 3
         /// Only the ear tips show.

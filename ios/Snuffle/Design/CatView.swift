@@ -1,37 +1,35 @@
 import SwiftUI
 
-/// The cat that lives behind the refresh button. At rest only its ear tips clear the button; `out` brings its head up
-/// to rest its chin on the rim, paws beside it.
+/// The cat peeking over an edge: the frame's top is the edge, the head sits behind whatever draws over it there.
+/// At rest only its ear tips clear the edge; `out` brings its head up to rest its chin on it.
 struct PeekingCat: View {
     var state: CatState
     /// Set ten minutes after the last refresh: the right ear flicks now and then.
-    var ready: Bool
-    var buttonSize: CGFloat
-
-    private var width: CGFloat { CatPaws.headWidth(buttonSize) }
+    var ready = false
+    /// The head's width.
+    var width: CGFloat
+    /// A landing's catch (`CatCatch`).
+    var motion = CatMotion()
 
     var body: some View {
-        ZStack(alignment: .top) {
-            CatHead(state: state, ready: ready, width: width)
-                .overlay(alignment: .topTrailing) {
-                    // Nothing new: after a look to the left, a bubble with nothing in it.
-                    if state.reaction == .look {
-                        NothingBubble(width: buttonSize * 0.36)
-                            .offset(x: width * 0.34, y: -width * 0.04)
-                            .transition(.scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity))
-                    }
+        CatHead(state: state, ready: ready, width: width, motion: motion)
+            .overlay(alignment: .topTrailing) {
+                // Nothing new: after a look to the left, a bubble with nothing in it.
+                if state.reaction == .look {
+                    NothingBubble(width: width * 0.46)
+                        .offset(x: width * 0.34, y: -width * 0.04)
+                        .transition(.scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity))
                 }
-                .animation(state.reaction == .look ? .spring(response: 0.3, dampingFraction: 0.6).delay(0.4) : .easeIn(duration: 0.15), value: state.reaction == .look)
-                .offset(y: -width / CatGeometry.size.width * rimLine)
-                .animation(.spring(response: 0.38, dampingFraction: state.ducking ? 1 : 0.62), value: state.out)
-                .animation(.easeOut(duration: 0.1), value: state.ducking)
-        }
-        .frame(width: buttonSize, height: buttonSize, alignment: .top)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+            }
+            .animation(state.reaction == .look ? .spring(response: 0.3, dampingFraction: 0.6).delay(0.4) : .easeIn(duration: 0.15), value: state.reaction == .look)
+            .offset(y: -width / CatGeometry.size.width * rimLine)
+            .animation(.spring(response: 0.38, dampingFraction: state.ducking ? 1 : 0.62), value: state.out)
+            .animation(.easeOut(duration: 0.1), value: state.ducking)
+            .frame(width: width, alignment: .top)
+            .allowsHitTesting(false)
     }
 
-    /// Where the button's top edge crosses the head, on its grid.
+    /// Where the edge crosses the head, on its grid.
     private var rimLine: CGFloat {
         if state.ducking { return CatGeometry.Rim.ducked }
         return state.out ? CatGeometry.Rim.out : CatGeometry.Rim.rest
@@ -57,24 +55,23 @@ private struct NothingBubble: View {
     }
 }
 
-/// Paws drawn over the button rim while the head is up, either side of the chin.
+/// The paws of a head this wide, either side of its chin, over the edge it peeks over while it is out. The frame's
+/// top is the paws' top.
 struct CatPaws: View {
     var out: Bool
-    var buttonSize: CGFloat
-
-    /// The head's width for a button of this size; the paws are placed on its grid.
-    static func headWidth(_ buttonSize: CGFloat) -> CGFloat { buttonSize * 0.78 }
+    /// The head's width.
+    var width: CGFloat
 
     var body: some View {
-        let paw = buttonSize * 0.15
-        let spread = CatGeometry.pawSpread * Self.headWidth(buttonSize) / CatGeometry.size.width
+        let paw = width * 0.192
+        let spread = CatGeometry.pawSpread * width / CatGeometry.size.width
         HStack(spacing: 2 * spread - paw) {
             Paw(size: paw).rotationEffect(.degrees(-14), anchor: .bottom)
             Paw(size: paw).rotationEffect(.degrees(14), anchor: .bottom)
         }
         .scaleEffect(out ? 1 : 0, anchor: .bottom)
         .animation(.spring(response: 0.25, dampingFraction: 0.55).delay(out ? 0.12 : 0), value: out)
-        .frame(width: buttonSize, height: buttonSize, alignment: .top)
+        .frame(width: width, alignment: .top)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -100,47 +97,70 @@ struct CatPaws: View {
     }
 }
 
-/// A paper panel rising from the bottom of a poster, with the cat peeking over its top trailing corner.
-/// The cat sits behind the panel, so only what rises above its edge shows; leave it about 80 pt of headroom.
+/// A paper panel rising from the bottom of a poster, with the cat peeking over its top trailing corner: the welcome
+/// screen and the paywall, which play their own cat while the one at home ducks (`CatDirector.panels`). The cat sits
+/// behind the panel, so only what rises above its edge shows; leave it about 80 pt of headroom.
 private struct CatPanel: ViewModifier {
     var cat: CatState
-    /// `PeekingCat` sizes itself from a button size; this one gives a face about 94 pt wide, 70 pt above the edge.
-    private static let catSize: CGFloat = 144
+    /// A face about 94 pt wide, 70 pt above the edge.
+    private static let width: CGFloat = 112
 
     func body(content: Content) -> some View {
         content
             .background(alignment: .topTrailing) {
                 ZStack(alignment: .topTrailing) {
-                    PeekingCat(state: cat, ready: false, buttonSize: Self.catSize)
-                        .padding(.trailing, 4)
+                    PeekingCat(state: cat, width: Self.width)
+                        .padding(.trailing, 20)
                     UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36, style: .continuous)
                         .fill(Palette.paper)
                         .ignoresSafeArea(edges: .bottom)
                 }
             }
             .overlay(alignment: .topTrailing) {
-                CatPaws(out: cat.out, buttonSize: Self.catSize)
-                    .offset(y: -8)
-                    .padding(.trailing, 4)
+                CatPaws(out: cat.out, width: Self.width)
+                    .offset(y: -Self.width * CatPaws.flatDrop)
+                    .padding(.trailing, 20)
             }
     }
+}
+
+extension CatPaws {
+    /// How far above a straight edge the paws start, for a head 1 pt wide: they hang over it.
+    static let flatDrop: CGFloat = 0.06
+    /// How far below a round button's top they start: down its curve, where they sit either side of the chin.
+    static let roundDrop: CGFloat = 0.05
 }
 
 extension View {
     func catPanel(_ cat: CatState) -> some View { modifier(CatPanel(cat: cat)) }
 }
 
-private struct CatHead: View {
+/// How a jump moves the head, on top of its state's own pose.
+nonisolated struct CatMotion: Equatable {
+    /// Positive squashes, negative stretches, about the chin.
+    var squash: CGFloat = 0
+    /// Degrees it leans about its chin.
+    var tilt: Double = 0
+    /// Degrees both ears turn outward: back while it jumps, flung up as it lands.
+    var ears: Double = 0
+    /// Where the eyes look instead of the state's: ahead while it jumps.
+    var look: CGPoint?
+}
+
+struct CatHead: View {
     var state: CatState
-    var ready: Bool
+    var ready = false
     var width: CGFloat
+    var motion = CatMotion()
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sniffStart = Date()
     @State private var lookStart = Date()
 
-    /// Room around the grid for scent lines and turned ears.
-    private static let margin: CGFloat = 10
+    /// Room around the grid for scent lines, turned ears and a jump's stretch.
+    private static let margin: CGFloat = 14
+    /// The chin in the head's frame.
+    static let chinAnchor = UnitPoint(x: CatGeometry.chin.x / CatGeometry.size.width, y: CatGeometry.chin.y / CatGeometry.size.height)
 
     var body: some View {
         let unit = width / CatGeometry.size.width
@@ -168,6 +188,7 @@ private struct CatHead: View {
         }
         .onChange(of: state.sniffing) { _, sniffing in if sniffing { sniffStart = .now } }
         .onChange(of: state.reactionToken) { if state.reaction == .look { lookStart = .now } }
+        .modifier(CatProbe())
     }
 
     /// Where the eyes are during `look`, from -1 (left) to 1 (right): left, hold, right, hold, back, over 1.4 s.
@@ -256,6 +277,10 @@ private struct CatHead: View {
             pose.look.y = 0.35
         case .look, nil: break
         }
+        pose.leftEar += motion.ears
+        pose.rightEar += motion.ears
+        pose.tilt += motion.tilt
+        if let look = motion.look { pose.look = look }
         return pose
     }
 
@@ -264,6 +289,7 @@ private struct CatHead: View {
         let eye = GraphicsContext.Shading.color(accent)
         canvas.translateBy(x: CatGeometry.chin.x, y: CatGeometry.chin.y)
         canvas.rotate(by: .degrees(pose.tilt))
+        canvas.scaleBy(x: 1 + 0.7 * motion.squash, y: 1 - motion.squash)
         canvas.translateBy(x: -CatGeometry.chin.x, y: -CatGeometry.chin.y)
 
         // Scent lines either side of the cheeks while sniffing.
@@ -323,13 +349,17 @@ private struct CatHead: View {
     }
 }
 
-/// The cat's head on its own, sniffing: 问问 while it looks for an answer.
-struct SniffingCat: View {
-    var size: CGFloat
-    var sniffing = true
-
-    var body: some View {
-        CatHead(state: CatState(out: true, sniffing: sniffing), ready: false, width: size)
-            .accessibilityHidden(true)
+/// Out of VoiceOver's way; UI tests launched with `-catProbe` find every cat drawn as "snuffle", to check there is
+/// only ever one.
+private struct CatProbe: ViewModifier {
+    func body(content: Content) -> some View {
+        if CatDirector.probe {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "Snuffle"))
+                .accessibilityIdentifier("snuffle")
+        } else {
+            content.accessibilityHidden(true)
+        }
     }
 }

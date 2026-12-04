@@ -1,11 +1,12 @@
 import SnuffleKit
 import SwiftUI
 
-/// The big yellow button with the cat behind it: a flat circle and the arrow. While refreshing the arrow spins and
-/// is its own progress, then turns into a tick. Ten minutes after the last refresh the cat starts flicking an ear:
-/// worth another sniff.
+/// The big yellow button with the cat's home behind it: a flat circle and the arrow. While refreshing the arrow spins
+/// and is its own progress, then turns into a tick. Ten minutes after the last refresh the cat starts flicking an ear:
+/// worth another sniff. The cat is here unless it went to 问问 (`CatDirector`).
 struct RefreshButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(CatDirector.self) private var director
     @Environment(\.accent) private var accent
     var size: CGFloat = 92
     /// The tab in front: a project page open on it is read first.
@@ -14,16 +15,25 @@ struct RefreshButton: View {
     @State private var spinStart = Date()
 
     var body: some View {
+        let head = CatPlace.buttonHead(size)
+        let home = director.sitting(at: .home)
+        let cat = director.homeState(model.cat)
         TimelineView(.periodic(from: .now, by: 1)) { context in
             ZStack(alignment: .top) {
-                PeekingCat(state: model.cat, ready: isCharged(at: context.date) && !model.isRefreshing, buttonSize: size)
+                CatCatch(token: director.landingToken(at: .home), direction: director.lastDirection) { motion in
+                    if home {
+                        PeekingCat(state: cat, ready: isCharged(at: context.date) && !model.isRefreshing, width: head, motion: motion)
+                            .opacity(director.faded ? 0 : 1)
+                    }
+                }
                 button
                 // Down the rim's curve a little, where the paws sit either side of the chin.
-                CatPaws(out: model.cat.out, buttonSize: size)
-                    .offset(y: size * 0.04)
+                CatPaws(out: home && cat.out && !director.faded, width: head)
+                    .offset(y: head * CatPaws.roundDrop)
             }
             .frame(width: size, height: size)
         }
+        .catSpot(.home, .button)
     }
 
     private var button: some View {
