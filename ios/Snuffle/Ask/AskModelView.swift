@@ -48,6 +48,7 @@ struct AskModelView: View {
             Analytics.askModelSet(item?.rawValue ?? "official")
         } label: {
             HStack(spacing: 12) {
+                AskProviderMark(provider: item)
                 Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                 Spacer(minLength: 8)
                 if item != nil, !model.pro.isPro {

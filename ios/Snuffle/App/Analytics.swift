@@ -304,6 +304,12 @@ enum Analytics {
         capture("restore_resolved", ["source": source.rawValue, "outcome": restored ? "restored" : "not_found"])
     }
 
+    enum AskSettingsEntry: String { case home, conversation, settings }
+
+    static func askSettingsOpened(_ entry: AskSettingsEntry) {
+        capture("ask_settings_opened", ["entry": entry.rawValue])
+    }
+
     /// The person agreed, once, to send questions to the model.
     static func askConsented() {
         capture("ask_consented")
