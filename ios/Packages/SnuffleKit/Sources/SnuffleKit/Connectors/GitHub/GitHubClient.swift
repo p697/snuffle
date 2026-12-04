@@ -31,6 +31,18 @@ public struct GitHubClient: Sendable {
         public var owner: String { fullName.split(separator: "/").first.map(String.init) ?? "" }
         /// The part after the owner.
         public var name: String { fullName.split(separator: "/").last.map(String.init) ?? fullName }
+
+        /// `repositories` narrowed to `owner` and to names holding every word of `query`, letters and digits only, so
+        /// "lumen ios" finds lumen-ios; those in `first` lead, each part keeping its order.
+        public static func narrow(_ repositories: [Repository], query: String, owner: String?, first: Set<String>) -> [Repository] {
+            let words = query.split(whereSeparator: \.isWhitespace).map { Project.comparable(String($0)) }.filter { !$0.isEmpty }
+            let matching = repositories.filter { repository in
+                if let owner, repository.owner != owner { return false }
+                let name = Project.comparable(repository.fullName)
+                return words.allSatisfy(name.contains)
+            }
+            return matching.filter { first.contains($0.id) } + matching.filter { !first.contains($0.id) }
+        }
     }
 
     /// One read of everything: each repository's counts by its id (missing when GitHub no longer shows it), and the
@@ -53,8 +65,8 @@ public struct GitHubClient: Sendable {
             struct Installation: Decodable { let id: Int }
             let installations: [Installation]
         }
-        struct Page: Decodable {
-            struct Repo: Decodable {
+        struct Page: Decodable, Sendable {
+            struct Repo: Decodable, Sendable {
                 let node_id: String
                 let full_name: String
                 let `private`: Bool
@@ -64,20 +76,35 @@ public struct GitHubClient: Sendable {
             let repositories: [Repo]
         }
         let installations = try await http.decode(Installations.self, rest("user/installations", ["per_page": "100"]), connector: .github).installations
-        var repositories: [Repository] = []
-        for installation in installations {
-            // A hundred a page, ten pages at most: more than anyone picks from a phone.
-            for page in 1...10 {
-                let read = try await http.decode(Page.self, rest("user/installations/\(installation.id)/repositories", ["per_page": "100", "page": String(page)]), connector: .github)
-                repositories += read.repositories.map {
-                    Repository(id: $0.node_id, fullName: $0.full_name, isPrivate: $0.private, pushedAt: $0.pushed_at.flatMap(ISO8601.parse))
-                }
-                if read.repositories.count < 100 || page * 100 >= read.total_count { break }
-            }
+        @Sendable func page(_ installation: Int, _ number: Int) async throws -> Page {
+            try await http.decode(Page.self, rest("user/installations/\(installation)/repositories", ["per_page": "100", "page": String(number)]), connector: .github)
+        }
+        // Every installation's first page at once, then the pages each still has (a hundred a page, ten pages at
+        // most: more than anyone picks from a phone), so hundreds of repositories read in two round trips, eight
+        // requests at a time.
+        let firsts = try await Self.concurrently(installations.map(\.id)) { (installation: $0, page: try await page($0, 1)) }
+        let later = firsts.flatMap { first in
+            (1..<min(10, (first.page.total_count + 99) / 100)).map { (installation: first.installation, number: $0 + 1) }
+        }
+        let more = try await Self.concurrently(later) { try await page($0.installation, $0.number) }
+        let repositories = (firsts.map(\.page) + more).flatMap(\.repositories).map {
+            Repository(id: $0.node_id, fullName: $0.full_name, isPrivate: $0.private, pushedAt: $0.pushed_at.flatMap(ISO8601.parse))
         }
         var seen = Set<String>()
         return repositories.filter { seen.insert($0.id).inserted }
             .sorted { ($0.pushedAt ?? .distantPast, $1.fullName) > ($1.pushedAt ?? .distantPast, $0.fullName) }
+    }
+
+    /// `work` on every item, `width` at a time, in no particular order.
+    static func concurrently<Item: Sendable, Result: Sendable>(_ items: [Item], width: Int = 8, _ work: @escaping @Sendable (Item) async throws -> Result) async throws -> [Result] {
+        var results: [Result] = []
+        for start in stride(from: 0, to: items.count, by: width) {
+            results += try await withThrowingTaskGroup(of: Result.self) { group in
+                for item in items[start..<min(start + width, items.count)] { group.addTask { try await work(item) } }
+                return try await group.reduce(into: []) { $0.append($1) }
+            }
+        }
+        return results
     }
 
     /// The counts of `repositories` (GraphQL ids), commits since `since` on each default branch, and, when `personal`,
