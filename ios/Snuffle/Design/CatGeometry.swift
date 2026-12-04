@@ -1,8 +1,8 @@
 import CoreGraphics
 
 /// Snuffle's head on a 120-wide grid, y down: a round bun of a face with a soft, round chin, ears splayed out, accent
-/// eyes with slit pupils and a small nose. The app's cat (`CatView.swift`) and the icon (`scripts/render-icon.swift`) both draw from here,
-/// so they stay one cat.
+/// eyes with slit pupils and a small nose. The app's cat (`CatView.swift`) and the icon (`scripts/render-icon.swift`)
+/// both draw from here, so they stay one cat.
 enum CatGeometry {
     /// The grid: ear tips near y 8, the chin at 97, the outline's stroke below it.
     nonisolated static let size = CGSize(width: 120, height: 99)

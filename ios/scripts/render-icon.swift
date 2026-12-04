@@ -1,6 +1,6 @@
 // Draws the icon: Snuffle peeking over a lemon moon (the refresh button, grown past the edges, its arrow arcing across
-// it), sunk to just under its eyes so the moon hides its nose and chin, paws on the rim in front of its face. The light icon shows the whole cat; dark and tinted lose it in the night, leaving only its
-// eyes, nose and paws. The head is the app's own, from Snuffle/Design/CatGeometry.swift.
+// it), sunk to just under its eyes so the moon hides its nose and chin, paws on the rim in front of its face. The light
+// icon shows the whole cat; dark and tinted lose it in the night, leaving only its eyes and paws. The head is the app's own, from Snuffle/Design/CatGeometry.swift.
 // Usage, from ios/:
 //   swiftc -parse-as-library scripts/render-icon.swift Snuffle/Design/CatGeometry.swift -o "$TMPDIR/render-icon" && "$TMPDIR/render-icon"
 // It rewrites the app icons, the site's icons and the store screenshots' logo. The site's social cards show the icon
