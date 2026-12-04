@@ -253,7 +253,7 @@ struct AskEngineTests {
     }
 
     @Test func atMostEightToolsRunAtOnce() async throws {
-        let calls = (1...9).map { Responses.call(id: "c\($0)", name: "events", arguments: "{}") }
+        let calls = (1...9).map { Responses.call(id: "c\($0)", name: "events", arguments: #"{"days":\#($0)}"#) }
         let model = ScriptedModel([Responses.completed(calls), Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])])
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         _ = try await engine(model).answer(&thread) { _ in }
@@ -337,6 +337,44 @@ struct AskEngineTests {
         _ = try reader.read(messages)
         _ = try reader.read(AskEvent(data: #"{"type":"message_stop"}"#))
         #expect(throws: AskModelError("stopped: max_tokens")) { try reader.reply() }
+    }
+
+    @Test func aReadMadeAgainWithTheSameArgumentsIsNotRunAgain() async throws {
+        let model = ScriptedModel([
+            Responses.completed([
+                Responses.call(id: "call_1", name: "metric_daily", arguments: #"{"metric":"new_users"}"#),
+                Responses.call(id: "call_2", name: "metric_daily", arguments: #"{"metric":"new_users"}"#)
+            ]),
+            Responses.completed([
+                Responses.call(id: "call_3", name: "metric_daily", arguments: #"{ "metric": "new_users" }"#),
+                Responses.call(id: "call_4", name: "metric_daily", arguments: #"{"metric":"active_users"}"#)
+            ]),
+            Responses.answer([#"{"answer":"在涨。","cards":[],"charts":[],"followUps":[],"links":[]}"#])
+        ])
+        let runs = SearchLog()
+        let engine = AskEngine(
+            send: { _, request in model.send(request) },
+            run: { call in
+                await runs.add(call.id)
+                return AskToolResult(callId: call.id, output: Self.output, title: call.name)
+            },
+            search: { _ in [] }
+        )
+        var thread = AskThread(api: .responses, model: "official", question: "新增怎么样", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
+        var shown: [String] = []
+        _ = try await engine.answer(&thread) { progress in
+            if case .tools(let calls) = progress { shown += calls.map(\.id) }
+        }
+        #expect(await runs.queries.sorted() == ["call_1", "call_4"])
+        #expect(shown == ["call_1", "call_4"], "a repeat is no step the person sees")
+        #expect(thread.steps.map(\.output) == [Self.output, AskEngine.repeated, AskEngine.repeated, Self.output])
+
+        // A read that failed may be tried again; the phone's own tools are never held back.
+        let failed = [AskThread.Step(callId: "c", name: "metric_daily", arguments: ["metric": "new_users"], output: #"{"error":"failed"}"#)]
+        let again = [AskToolCall(id: "a", name: "metric_daily", arguments: ["metric": "new_users"])]
+        #expect(AskEngine.repeats(again, after: failed, offered: AskTools.all).isEmpty)
+        let note = AskToolCall(id: "m", name: "memory_save", arguments: ["text": "x"])
+        #expect(AskEngine.repeats([note, note], after: [], offered: AskTools.all).isEmpty)
     }
 
     @Test func restartingInAnotherAPIKeepsTheCallsMade() {
