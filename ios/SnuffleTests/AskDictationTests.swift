@@ -1,3 +1,5 @@
+import AVFoundation
+import Speech
 import XCTest
 @testable import Snuffle
 
@@ -161,5 +163,46 @@ final class AskDictationTests: XCTestCase {
         }
         XCTAssertEqual(draft.count, 606)
         voice.cancel()
+    }
+}
+
+@available(iOS 27, *)
+@MainActor
+final class DictationAudioBridgeTests: XCTestCase {
+    private let source = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+    private let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: false)!
+
+    func testStereoMicrophoneInputBecomesMonoAtTheAnalyzerRate() async throws {
+        let (stream, sink) = AsyncThrowingStream<AnalyzerInput, Error>.makeStream()
+        let bridge = try DictationAudioBridge(source: source, target: target, continuation: sink)
+        let buffer = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: 4800)!
+        buffer.frameLength = 4800
+        for channel in 0..<2 {
+            for frame in 0..<4800 { buffer.floatChannelData![channel][frame] = 0.25 }
+        }
+        for _ in 0..<10 { bridge.receive(buffer, at: AVAudioTime(sampleTime: 0, atRate: 48_000)) }
+        bridge.finish()
+        var frames = 0
+        for try await input in stream {
+            XCTAssertEqual(input.bufferFormat, target)
+            frames += Int((input.bufferDuration.seconds * target.sampleRate).rounded())
+        }
+        XCTAssertEqual(frames, 16_000, accuracy: 2)
+    }
+
+    func testOverloadEndsRecognitionWithoutSilentlySkippingAudio() async throws {
+        let (stream, sink) = AsyncThrowingStream<AnalyzerInput, Error>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let bridge = try DictationAudioBridge(source: source, target: target, continuation: sink)
+        let buffer = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: 4800)!
+        buffer.frameLength = 4800
+        for _ in 0..<2 { bridge.receive(buffer, at: AVAudioTime(sampleTime: 0, atRate: 48_000)) }
+        var frames = 0
+        do {
+            for try await input in stream { frames += Int((input.bufferDuration.seconds * target.sampleRate).rounded()) }
+            XCTFail("Dropped audio must interrupt the session")
+        } catch let error as DictationIssue {
+            XCTAssertEqual(error, .interrupted)
+        }
+        XCTAssertGreaterThan(frames, 0)
     }
 }

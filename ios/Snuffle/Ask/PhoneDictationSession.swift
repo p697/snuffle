@@ -76,7 +76,7 @@ final class PhoneDictationSession: DictationSession {
         engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: source, block: bridge.receive)
         tapped = true
         endInput = {
-            continuation.finish()
+            bridge.finish()
             Task {
                 do { try await analyzer.finalizeAndFinishThroughEndOfInput() }
                 catch { ended(.interrupted) }
@@ -152,36 +152,63 @@ final class PhoneDictationSession: DictationSession {
     }
 }
 
-/// Only the serial audio tap accesses the converter. Overload ends the stream visibly instead of losing words.
+/// The tap and its final flush share the converter. Overload interrupts instead of silently losing words.
 @available(iOS 26, *)
 nonisolated final class DictationAudioBridge: @unchecked Sendable {
     private let converter: AVAudioConverter
     private let continuation: AsyncThrowingStream<AnalyzerInput, Error>.Continuation
 
+    private let lock = NSLock()
+    private var closed = false
+
     init(source: AVAudioFormat, target: AVAudioFormat, continuation: AsyncThrowingStream<AnalyzerInput, Error>.Continuation) throws {
         guard let converter = AVAudioConverter(from: source, to: target) else { throw DictationIssue.unavailable }
         self.converter = converter
         self.continuation = continuation
-        converter.primeMethod = .none
     }
 
     func receive(_ buffer: AVAudioPCMBuffer, at time: AVAudioTime) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed else { return }
         let ratio = converter.outputFormat.sampleRate / converter.inputFormat.sampleRate
         let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio)) + 1
-        guard let out = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: capacity) else {
-            continuation.finish(throwing: DictationIssue.interrupted)
-            return
-        }
         var supplied = false
-        var error: NSError?
-        let status = converter.convert(to: out, error: &error) { _, state in
+        _ = convert(capacity: capacity) { _, state in
             state.pointee = supplied ? .noDataNow : .haveData
             defer { supplied = true }
             return supplied ? nil : buffer
         }
-        if status == .error { continuation.finish(throwing: DictationIssue.interrupted); return }
-        if out.frameLength > 0, case .dropped = continuation.yield(AnalyzerInput(buffer: out)) {
+    }
+
+    func finish() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed else { return }
+        // Drain the sample-rate filter after the tap stops so the final consonant reaches the recognizer.
+        while convert(capacity: 4096, input: { _, state in state.pointee = .endOfStream; return nil }) == 4096 {}
+        closed = true
+        continuation.finish()
+    }
+
+    private func convert(capacity: AVAudioFrameCount, input: AVAudioConverterInputBlock) -> AVAudioFrameCount {
+        guard let out = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: capacity) else {
+            closed = true
             continuation.finish(throwing: DictationIssue.interrupted)
+            return 0
         }
+        var error: NSError?
+        let status = converter.convert(to: out, error: &error, withInputFrom: input)
+        if status == .error {
+            closed = true
+            continuation.finish(throwing: DictationIssue.interrupted)
+            return 0
+        }
+        if out.frameLength > 0, case .dropped = continuation.yield(AnalyzerInput(buffer: out)) {
+            closed = true
+            continuation.finish(throwing: DictationIssue.interrupted)
+            return 0
+        }
+        return out.frameLength
     }
 }
