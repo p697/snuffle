@@ -12,26 +12,29 @@ enum MarkSpot: Hashable {
     case review(String)
 }
 
-/// When a refresh's marks fade: each spot once it has been on screen for `stay` in all, so a card further down keeps
-/// its marks until it is scrolled to, and a tab until it is opened. Time off screen does not count, and nothing counts
-/// while the refresh is still revealing its cards. Marks never seen stay until the next refresh.
+/// When a refresh's marks fade: a spot counts as seen once it has stayed on screen for `glance`, and fades `stay` after
+/// that, wherever the person scrolls meanwhile. A card further down keeps its marks until it is scrolled to, a tab until
+/// it is opened, and one flicked past does not count. Nothing counts while the refresh is still revealing its cards.
+/// Marks never seen stay until the next refresh.
 @MainActor
 @Observable
 final class MarkFade {
     /// Spots whose marks are fading or gone.
     private(set) var faded: Set<MarkSpot> = []
 
+    @ObservationIgnored private let glance: Duration
     @ObservationIgnored private let stay: Duration
     /// How many views of each spot are on screen.
     @ObservationIgnored private var onScreen: [MarkSpot: Int] = [:]
-    /// Time each spot was on screen before it last went off.
-    @ObservationIgnored private var seen: [MarkSpot: Duration] = [:]
-    /// Spots counting down now: since when, and the wait that fades them.
-    @ObservationIgnored private var counting: [MarkSpot: (since: ContinuousClock.Instant, wait: Task<Void, Never>)] = [:]
+    /// Spots seen for `glance`: their fade no longer waits for them to stay on screen.
+    @ObservationIgnored private var seen: Set<MarkSpot> = []
+    /// Each spot's wait: the glance, then the stay.
+    @ObservationIgnored private var waits: [MarkSpot: Task<Void, Never>] = [:]
     /// Off from a refresh's start until its cards have all landed.
     @ObservationIgnored private var running = false
 
-    init(stay: Duration) {
+    init(glance: Duration = .seconds(1), stay: Duration) {
+        self.glance = glance
         self.stay = stay
     }
 
@@ -41,48 +44,49 @@ final class MarkFade {
     func spot(_ spot: MarkSpot, onScreen shown: Bool) {
         let views = max(0, onScreen[spot, default: 0] + (shown ? 1 : -1))
         onScreen[spot] = views == 0 ? nil : views
-        if views > 0 { count(spot) } else { pause(spot) }
+        if views > 0 { watch(spot) } else { unwatch(spot) }
     }
 
     /// A refresh started: its marks replace the last ones, and wait for `run`.
     func reset() {
-        counting.values.forEach { $0.wait.cancel() }
-        counting = [:]
-        seen = [:]
+        waits.values.forEach { $0.cancel() }
+        waits = [:]
+        seen = []
         faded = []
         running = false
     }
 
-    /// The refresh's cards have all landed: the spots on screen start counting.
+    /// The refresh's cards have all landed: the spots on screen start their glance.
     func run() {
         running = true
-        onScreen.keys.forEach(count)
+        onScreen.keys.forEach(watch)
     }
 
-    private func count(_ spot: MarkSpot) {
-        guard running, counting[spot] == nil, !faded.contains(spot) else { return }
-        let left = stay - seen[spot, default: .zero]
-        let wait = Task { [weak self] in
-            guard (try? await Task.sleep(for: left)) != nil else { return }
+    private func watch(_ spot: MarkSpot) {
+        guard running, waits[spot] == nil, !faded.contains(spot) else { return }
+        let (glance, stay) = (self.glance, self.stay)
+        waits[spot] = Task { [weak self] in
+            guard (try? await Task.sleep(for: glance)) != nil else { return }
+            self?.seen.insert(spot)
+            guard (try? await Task.sleep(for: stay)) != nil else { return }
             self?.fade(spot)
         }
-        counting[spot] = (.now, wait)
     }
 
-    private func pause(_ spot: MarkSpot) {
-        guard let current = counting.removeValue(forKey: spot) else { return }
-        current.wait.cancel()
-        seen[spot, default: .zero] += .now - current.since
+    /// Off screen before its glance was up: it waits to be seen again, from the start.
+    private func unwatch(_ spot: MarkSpot) {
+        guard !seen.contains(spot), let wait = waits.removeValue(forKey: spot) else { return }
+        wait.cancel()
     }
 
     private func fade(_ spot: MarkSpot) {
-        counting[spot] = nil
+        waits[spot] = nil
         withAnimation(.easeIn(duration: 0.4)) { _ = faded.insert(spot) }
     }
 }
 
 extension View {
-    /// Tells `MarkFade` while this spot's marks are on screen: at least 60% of it in its scroll view, on the tab in
+    /// Tells `MarkFade` while this spot's marks are on screen: at least half of it in its scroll view, on the tab in
     /// front, with the app in front.
     func marksSeen(_ spot: MarkSpot, marked: Bool) -> some View {
         modifier(MarksSeen(spot: spot, marked: marked))
@@ -102,7 +106,7 @@ private struct MarksSeen: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onScrollVisibilityChange(threshold: 0.6) { inView = $0 }
+            .onScrollVisibilityChange(threshold: 0.5) { inView = $0 }
             .onAppear { appeared = true }
             .onDisappear {
                 appeared = false
