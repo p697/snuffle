@@ -53,14 +53,14 @@ public enum AskDialect {
 
     /// The request body for the next call, without what the relay or the own-key transport sets (model, stream,
     /// limits). A `final` call may not call tools.
-    static func request(_ api: AskAPI, items: [JSONValue], final: Bool) -> JSONValue {
+    static func request(_ api: AskAPI, items: [JSONValue], tools: [ToolSpec], final: Bool) -> JSONValue {
         switch api {
         case .responses:
             return [
                 "instructions": .string(AskPrompt.instructions),
                 "input": .array(items),
-                "tools": .array(AskPrompt.tools.map { tool in
-                    ["type": "function", "name": .string(tool.name), "description": .string(tool.description), "strict": true, "parameters": AskPrompt.schema(tool, strict: true)]
+                "tools": .array(tools.map { tool in
+                    ["type": "function", "name": .string(tool.name), "description": .string(tool.summary), "strict": true, "parameters": tool.schema(strict: true)]
                 }),
                 "tool_choice": final ? "none" : "auto",
                 "text": ["format": ["type": "json_schema", "name": "answer", "strict": true, "schema": AskPrompt.answerSchema]],
@@ -68,12 +68,12 @@ public enum AskDialect {
             ]
         case .messages:
             return [
-                // Tools and instructions are the same for every question: cached on their own so every question reads
-                // them, while the top-level breakpoint caches the conversation after them as it grows.
+                // Tools and instructions are the same for every question about the same connections: cached on their
+                // own so those questions read them, while the top-level breakpoint caches the conversation as it grows.
                 "system": [["type": "text", "text": .string(AskPrompt.instructions), "cache_control": ["type": "ephemeral"]]],
                 "messages": .array(items),
-                "tools": .array(AskPrompt.tools.map { tool in
-                    ["name": .string(tool.name), "description": .string(tool.description), "input_schema": AskPrompt.schema(tool, strict: false)]
+                "tools": .array(tools.map { tool in
+                    ["name": .string(tool.name), "description": .string(tool.summary), "input_schema": tool.schema(strict: false)]
                 }),
                 "tool_choice": ["type": final ? "none" : "auto"],
                 "output_config": ["format": ["type": "json_schema", "schema": AskPrompt.answerSchema]],
@@ -83,8 +83,8 @@ public enum AskDialect {
             let system: JSONValue = ["role": "system", "content": .string(AskPrompt.instructions + "\n\n" + AskPrompt.answerShape)]
             return [
                 "messages": .array([system] + items),
-                "tools": .array(AskPrompt.tools.map { tool in
-                    ["type": "function", "function": ["name": .string(tool.name), "description": .string(tool.description), "parameters": AskPrompt.schema(tool, strict: false)]]
+                "tools": .array(tools.map { tool in
+                    ["type": "function", "function": ["name": .string(tool.name), "description": .string(tool.summary), "parameters": tool.schema(strict: false)]]
                 }),
                 "tool_choice": final ? "none" : "auto"
             ]

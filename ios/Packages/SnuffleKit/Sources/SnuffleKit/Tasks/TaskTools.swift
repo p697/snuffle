@@ -1,8 +1,7 @@
 import Foundation
 
-/// The tools that create and manage scheduled tasks from a conversation. They are in every request, so the tools stay
-/// one cached prefix, but only a question the person asked may use them: a task's own run is refused, so tasks never
-/// make more tasks.
+/// The tools that create and manage scheduled tasks from a conversation. They are in every request, but only a question
+/// the person asked may change anything with them: a task's own run is refused, so tasks never make more tasks.
 public enum TaskTools {
     public static let create = "task_create"
     public static let list = "task_list"
@@ -17,46 +16,55 @@ public enum TaskTools {
         return schema
     }
 
-    private static let id = AskPrompt.Parameter(name: "id", schema: string("The task's id from task_list or task_create."), optional: false)
-    private static func fields(required: Bool) -> [AskPrompt.Parameter] {
+    private static let id = ToolParameter("id", string("The task's id from task_list or task_create."), optional: false)
+    private static func fields(required: Bool) -> [ToolParameter] {
         [
-            AskPrompt.Parameter(
-                name: "repeat",
-                schema: string("once, daily, weekdays (Monday–Friday), weekly or monthly.", values: TaskSchedule.Repeat.allCases.map(\.rawValue)),
+            ToolParameter(
+                "repeat",
+                string("once, daily, weekdays (Monday–Friday), weekly or monthly.", values: TaskSchedule.Repeat.allCases.map(\.rawValue)),
                 optional: !required
             ),
-            AskPrompt.Parameter(
-                name: "time",
-                schema: string("HH:MM, 24-hour, in the phone's time zone. Vague times: morning 08:00, late morning 09:00, noon 12:00, afternoon 15:00, end of the workday 18:00, evening 20:00."),
+            ToolParameter(
+                "time",
+                string("HH:MM, 24-hour, in the phone's time zone. Vague times: morning 08:00, late morning 09:00, noon 12:00, afternoon 15:00, end of the workday 18:00, evening 20:00."),
                 optional: !required
             ),
-            AskPrompt.Parameter(name: "weekday", schema: ["type": "integer", "description": "For weekly: 1 Monday … 7 Sunday; default 1."]),
-            AskPrompt.Parameter(name: "day", schema: ["type": "integer", "description": "For monthly: 1–31; a shorter month uses its last day."]),
-            AskPrompt.Parameter(name: "date", schema: string("For once: YYYY-MM-DD.")),
-            AskPrompt.Parameter(name: "project", schema: string("Project id from the context for one project; leave out for every project in scope.")),
-            AskPrompt.Parameter(
-                name: "sections",
-                schema: ["type": "array", "items": ["type": "string", "enum": .array(ScheduledTask.Section.allCases.map { .string($0.rawValue) })], "description": "For brief: what it covers; default all."]
+            ToolParameter("weekday", ["type": "integer", "description": "For weekly: 1 Monday … 7 Sunday; default 1."]),
+            ToolParameter("day", ["type": "integer", "description": "For monthly: 1–31; a shorter month uses its last day."]),
+            ToolParameter("date", string("For once: YYYY-MM-DD.")),
+            ToolParameter("project", string("Project id from the context for one project; leave out for every project in scope.")),
+            ToolParameter(
+                "sections",
+                ["type": "array", "items": ["type": "string", "enum": .array(ScheduledTask.Section.allCases.map { .string($0.rawValue) })], "description": "For brief: what it covers; default all."]
             ),
-            AskPrompt.Parameter(name: "text", schema: string("For ask: the question, in the person's words and language. For reminder: what to remind them of."))
+            ToolParameter("text", string("For ask: the question, in the person's words and language. For reminder: what to remind them of."))
         ]
     }
 
-    static let tools: [AskPrompt.Tool] = [
-        AskPrompt.Tool(
-            name: create,
-            description: "Schedules something the person asked to have done at a time: brief (yesterday's new users, revenue and store reviews against the same weekday a week before), ask (their question asked again each time) or reminder (a note at a time, nothing read). It takes effect at once; the app shows it with an undo, so do not ask to confirm.",
-            parameters: [AskPrompt.Parameter(name: "kind", schema: string("brief, ask or reminder.", values: ScheduledTask.Kind.allCases.map(\.rawValue)), optional: false)] + fields(required: true)
-        ),
-        AskPrompt.Tool(name: list, description: "The person's scheduled tasks: id, kind, schedule, next time, paused.", parameters: []),
-        AskPrompt.Tool(
-            name: update,
-            description: "Changes a scheduled task: only the fields given change; paused true or false pauses or resumes it.",
-            parameters: [id] + fields(required: false) + [AskPrompt.Parameter(name: "paused", schema: ["type": "boolean"])]
-        ),
-        AskPrompt.Tool(name: delete, description: "Deletes a scheduled task.", parameters: [id])
-    ]
+    private static let fieldNames = "`repeat`, `time`, `date`, `weekday`, `day`, `text`, `project`, `sections`"
 
+    private static func tool(_ name: String, _ summary: String, _ parameters: [ToolParameter], access: ToolSpec.Access, doc: ToolDoc) -> ToolSpec {
+        ToolSpec(name: name, summary: summary, parameters: parameters, access: access, shapes: [], doc: doc, runner: .phone(title: TaskBook.title))
+    }
+
+    static let tools: [ToolSpec] = [
+        tool(
+            create,
+            "Schedules something the person asked to have done at a time: brief (yesterday's new users, revenue and store reviews against the same weekday a week before), ask (their question asked again each time) or reminder (a note at a time, nothing read). It takes effect at once; the app shows it with an undo, so do not ask to confirm.",
+            [ToolParameter("kind", string("brief, ask or reminder.", values: ScheduledTask.Kind.allCases.map(\.rawValue)), optional: false)] + fields(required: true),
+            access: .writes,
+            doc: ToolDoc(arguments: "`kind` (`brief`, `ask`, `reminder`), \(fieldNames)", result: "Makes a scheduled task; the plan limits how many and which kinds (`\"plan\"`, `\"limit\"`).")
+        ),
+        tool(list, "The person's scheduled tasks: id, kind, schedule, next time, paused.", [], access: .reads, doc: ToolDoc(arguments: "", result: "Lists the scheduled tasks: id, kind, schedule, next time, paused.")),
+        tool(
+            update,
+            "Changes a scheduled task: only the fields given change; paused true or false pauses or resumes it.",
+            [id] + fields(required: false) + [ToolParameter("paused", ["type": "boolean"])],
+            access: .writes,
+            doc: ToolDoc(arguments: "`id`; any of \(fieldNames), `paused`", result: "Changes only the fields given; `paused` pauses or resumes the task.")
+        ),
+        tool(delete, "Deletes a scheduled task.", [id], access: .writes, doc: ToolDoc(arguments: "`id`", result: "Deletes a scheduled task."))
+    ]
     /// How the model names a task: the start of its id.
     public static func shortId(_ task: ScheduledTask) -> String { String(task.id.uuidString.lowercased().prefix(8)) }
 }

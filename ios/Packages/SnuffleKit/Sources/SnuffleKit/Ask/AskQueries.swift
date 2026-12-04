@@ -154,7 +154,7 @@ public enum AskQueries {
         let day = PostHogQueries.day(read.time, clock: clock)
         let range = between(read.time, span.start, span.end) + PostHogQueries.and(read.filter)
         guard let dimension = read.dimension else {
-            return "SELECT \(day) AS day, \(value) AS value FROM \(read.table) WHERE \(range) GROUP BY day ORDER BY day LIMIT \(AskRequest.maxDays + 1)"
+            return "SELECT \(day) AS day, \(value) AS value FROM \(read.table) WHERE \(range) GROUP BY day ORDER BY day LIMIT \(AskSpan.maxDays + 1)"
         }
         let grouped = "SELECT \(day) AS day, \(dimension) AS b, \(value) AS value FROM \(read.table) WHERE \(range) GROUP BY ROLLUP(day, b)"
         // Values ranked by their sum over the span; rolled-up rows (empty value) last.
@@ -162,7 +162,7 @@ public enum AskQueries {
             + "(SELECT day, b, value, sum(value) OVER (PARTITION BY b) AS total FROM (\(grouped)) WHERE day != '')"
         let folded = "if(b = '' OR position <= \(dailyTop), b, \(PostHogQueries.literal(other)))"
         return "SELECT day, \(folded) AS v, sum(value) AS value FROM (\(ranked)) GROUP BY day, v ORDER BY day, v "
-            + "LIMIT \((AskRequest.maxDays + 1) * (dailyTop + 2))"
+            + "LIMIT \((AskSpan.maxDays + 1) * (dailyTop + 2))"
     }
 
     /// `metric_window`: the count over `pair.current` and over `pair.previous` in one scan; with a breakdown, the

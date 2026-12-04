@@ -105,7 +105,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     }
 
     static let formats: Set = ["count", "money", "percent", "rating", "number"]
-    static let sources: Set = ["posthog", "revenuecat", "app_store", "google_play", "web", "context"]
+    static let sources = Set(AskTools.cardSources)
 
     /// An http(s) URL without tracking parameters, or nil.
     public static func webURL(_ text: String) -> String? {
@@ -209,13 +209,7 @@ public struct AskCard: Codable, Hashable, Sendable {
 
     /// The platform the number was read from, when it was one.
     public var platform: ConnectorID? {
-        switch source {
-        case "posthog": .posthog
-        case "revenuecat": .revenueCat
-        case "app_store": .appStore
-        case "google_play": .googlePlay
-        default: nil
-        }
+        Connectors.all.first { $0.wireName == source }?.id
     }
 
     /// The number as the card shows it.

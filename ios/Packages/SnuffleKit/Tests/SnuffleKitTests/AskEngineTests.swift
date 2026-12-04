@@ -68,8 +68,8 @@ struct AskEngineTests {
     // MARK: Requests
 
     @Test func eachAPIGetsItsOwnRequest() throws {
-        let thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [AskHistoryTurn(question: "q0", answer: "a0")], locale: "zh-Hans", timeZone: "Asia/Tokyo")
-        let responses = AskDialect.request(.responses, items: thread.items, final: false)
+        let thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [AskHistoryTurn(question: "q0", answer: "a0")], tools: AskTools.all, locale: "zh-Hans", timeZone: "Asia/Tokyo")
+        let responses = AskDialect.request(.responses, items: thread.items, tools: AskTools.all, final: false)
         #expect(responses["tool_choice"] == "auto")
         #expect(responses["input"]?.items?.count == 3)
         #expect(responses["input"]?.items?.last?["content"]?.items?.map { $0["text"]?.text ?? "" } == ["<context>\n{}\n</context>", "Locale zh-Hans. Time zone Asia/Tokyo.", "Q"])
@@ -80,13 +80,13 @@ struct AskEngineTests {
         #expect(window["parameters"]?["required"]?.items?.count == 9)
         #expect(window["parameters"]?["properties"]?["breakdown"]?["enum"]?.items?.last == .null)
 
-        let messages = AskDialect.request(.messages, items: [], final: true)
+        let messages = AskDialect.request(.messages, items: [], tools: AskTools.all, final: true)
         #expect(messages["tool_choice"] == ["type": "none"])
         let search = try #require(messages["tools"]?.items?.first { $0["name"] == "web_search" })
         #expect(search["input_schema"]?["required"] == ["query"])
         #expect(messages["output_config"]?["format"]?["schema"]?["properties"]?["answer"] != nil)
 
-        let chat = AskDialect.request(.chat, items: [["role": "user", "content": "Q"]], final: false)
+        let chat = AskDialect.request(.chat, items: [["role": "user", "content": "Q"]], tools: AskTools.all, final: false)
         #expect(chat["messages"]?.items?.first?["role"] == "system")
         #expect(chat["messages"]?.items?.first?["content"]?.text?.contains("\"answer\" first") == true)
         #expect(chat["tools"]?.items?.first?["function"]?["parameters"]?["required"] == [])
@@ -95,7 +95,7 @@ struct AskEngineTests {
         #expect(direct["model"] == "gpt-x" && direct["store"] == false && direct["stream"] == true)
         #expect(AskDialect.direct(.messages, messages, model: "claude-x")["max_tokens"] == 16_000)
         // Sorted keys: the same conversation is the same bytes.
-        #expect(responses.json == AskDialect.request(.responses, items: thread.items, final: false).json)
+        #expect(responses.json == AskDialect.request(.responses, items: thread.items, tools: AskTools.all, final: false).json)
     }
 
     // MARK: The loop
@@ -105,7 +105,7 @@ struct AskEngineTests {
             Responses.toolCall(id: "call_1", name: "metric_window", arguments: #"{"metric":"new_users","project":null,"window":"last_7_days"}"#),
             Responses.answer([#"{"answer":"新增 58[1]，"#, #"另 77[2]。","cards":["#, card(58, callId: "call_1") + "," + card(77, callId: "call_1"), #"],"followUps":[],"links":[]}"#])
         ])
-        var thread = AskThread(api: .responses, model: "official", question: "新增怎么样", context: "{}", history: [], locale: nil, timeZone: nil)
+        var thread = AskThread(api: .responses, model: "official", question: "新增怎么样", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         var progress: [String] = []
         let answer = try await engine(model).answer(&thread) { event in
             switch event {
@@ -138,7 +138,7 @@ struct AskEngineTests {
             run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, visual: trend) },
             search: { _ in [] }
         )
-        var thread = AskThread(api: .responses, model: "official", question: "新增怎么样", context: "{}", history: [], locale: nil, timeZone: nil)
+        var thread = AskThread(api: .responses, model: "official", question: "新增怎么样", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         let answer = try await engine.answer(&thread) { _ in }
         #expect(answer.charts == ["call_1"], "r1 and its call id name the same result; r9 names none")
         let output = model.requests[1]["input"]?.items?.first { $0["type"] == "function_call_output" }?["output"]?.text
@@ -166,10 +166,10 @@ struct AskEngineTests {
         ])
         let engine = AskEngine(
             send: { _, request in model.send(request) },
-            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, reviews: ["app_store:7", "google_play:8"]) },
+            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, items: AskItems(.review, ids: ["app_store:7", "google_play:8"])) },
             search: { _ in [] }
         )
-        var thread = AskThread(api: .responses, model: "official", question: "差评说什么", context: "{}", history: [], locale: nil, timeZone: nil)
+        var thread = AskThread(api: .responses, model: "official", question: "差评说什么", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         let answer = try await engine.answer(&thread) { _ in }
         #expect(answer.reviews == [AskReviewPick(review: "google_play:8", reply: "Sorry, 2.4.2 fixes it."), AskReviewPick(review: "app_store:7")], "r1.9 names no review")
         let output = model.requests[1]["input"]?.items?.first { $0["type"] == "function_call_output" }?["output"]?.text
@@ -184,10 +184,10 @@ struct AskEngineTests {
         ])
         let engine = AskEngine(
             send: { _, request in model.send(request) },
-            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, visual: ratings, reviews: ["app_store:7"]) },
+            run: { call in AskToolResult(callId: call.id, output: Self.output, title: call.name, visual: ratings, items: AskItems(.review, ids: ["app_store:7"])) },
             search: { _ in [] }
         )
-        var thread = AskThread(api: .responses, model: "official", question: "评分怎么样", context: "{}", history: [], locale: nil, timeZone: nil)
+        var thread = AskThread(api: .responses, model: "official", question: "评分怎么样", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         let answer = try await engine.answer(&thread) { _ in }
         #expect(answer.charts == ["call_1"] && answer.reviews == [AskReviewPick(review: "app_store:7")])
         let output = model.requests[1]["input"]?.items?.first { $0["type"] == "function_call_output" }?["output"]?.text
@@ -200,7 +200,7 @@ struct AskEngineTests {
             Messages.answer(#"{"answer":"Median 40%[1].","cards":[{"label":"Median","value":40,"format":"percent","source":"web"}],"followUps":[],"links":[{"title":"Bench","url":"https://example.com/a?id=1&utm_medium=x"},{"title":"Other","url":"https://other.com"}]}"#)
         ])
         let searched = SearchLog()
-        var thread = AskThread(api: .messages, model: "official", question: "benchmarks?", context: "{}", history: [], locale: nil, timeZone: nil)
+        var thread = AskThread(api: .messages, model: "official", question: "benchmarks?", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         let answer = try await engine(model, search: { query in
             await searched.add(query)
             return [AskWebPage(title: "Bench", url: "https://example.com/a?utm_source=x&id=1", text: "Median retention 40%.")]
@@ -240,7 +240,7 @@ struct AskEngineTests {
                 AskEvent(data: "[DONE]")
             ]
         ])
-        var thread = AskThread(api: .chat, model: "deepseek:deepseek-chat", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+        var thread = AskThread(api: .chat, model: "deepseek:deepseek-chat", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         var text = ""
         let answer = try await engine(model).answer(&thread) { if case .text(let piece) = $0 { text += piece } }
         #expect(answer.answer == "Mostly signups.")
@@ -255,7 +255,7 @@ struct AskEngineTests {
     @Test func atMostEightToolsRunAtOnce() async throws {
         let calls = (1...9).map { Responses.call(id: "c\($0)", name: "events", arguments: "{}") }
         let model = ScriptedModel([Responses.completed(calls), Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])])
-        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         _ = try await engine(model).answer(&thread) { _ in }
         #expect(thread.steps.count == 9)
         #expect(thread.steps.prefix(8).allSatisfy { $0.output == Self.output })
@@ -266,7 +266,7 @@ struct AskEngineTests {
     @MainActor @Test func progressComesOnTheCallersActor() async throws {
         let calls = (1...3).map { Responses.call(id: "c\($0)", name: $0 == 3 ? "web_search" : "events", arguments: $0 == 3 ? #"{"query":"bench"}"# : "{}") }
         let model = ScriptedModel([Responses.completed(calls), Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])])
-        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         var offMain: [String] = []
         _ = try await engine(model).answer(&thread) { event in
             if !Thread.isMainThread { offMain.append("\(event)") }
@@ -276,7 +276,7 @@ struct AskEngineTests {
 
     @Test func theLastCallMayNotCallTools() async throws {
         let model = ScriptedModel([Responses.toolCall(id: "c1", name: "events", arguments: "{}")])
-        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         thread.calls = AskEngine.maxCalls - 1
         await #expect(throws: AskModelError.self) { try await engine(model).answer(&thread) { _ in } }
         #expect(model.requests.first?["tool_choice"] == "none")
@@ -288,7 +288,7 @@ struct AskEngineTests {
             [AskEvent(data: #"{"type":"response.failed","response":{"error":{"message":"boom"}}}"#)],
             [AskEvent(data: #"{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}"#)]
         ] {
-            var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: nil, timeZone: nil)
+            var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
             await #expect(throws: AskModelError.self) { try await engine(ScriptedModel([events])).answer(&thread) { _ in } }
             #expect(thread.calls == 0)
         }
@@ -300,7 +300,7 @@ struct AskEngineTests {
     }
 
     @Test func restartingInAnotherAPIKeepsTheCallsMade() {
-        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], locale: "en", timeZone: nil)
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: "en", timeZone: nil)
         thread.calls = 2
         thread.steps = [.init(callId: "c", name: "events", arguments: [:], output: "{}")]
         let restarted = thread.restarted(in: .messages)

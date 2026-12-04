@@ -1,0 +1,371 @@
+import Foundation
+
+/// 问问 reads a project's PostHog with HogQL, counting the way its card does (`AskQueries`).
+extension PostHogConnector: ProvidesTools {
+    public var tools: [ToolSpec] {
+        [
+            ToolSpec(EventsTool()), ToolSpec(MetricDailyTool()), ToolSpec(MetricWindowTool()), ToolSpec(RetentionTool()),
+            ToolSpec(FunnelTool()), ToolSpec(TrafficSourcesTool())
+        ]
+    }
+}
+
+/// A tool that reads the project's PostHog.
+protocol PostHogTool: SourceTool {}
+
+extension PostHogTool {
+    func offered(to project: Project) -> Bool { project.posthog != nil }
+    func source(_ arguments: Arguments, project: Project?) -> ConnectorID? { .posthog }
+}
+
+struct EventsTool: PostHogTool {
+    struct Arguments: Equatable, Sendable {
+        var days: Int
+    }
+
+    let name = "events"
+    let summary = "The project's PostHog events in the last `days` days, most people first (up to 60): name, people, count. Use it to find event names for the other functions."
+    let parameters = [ToolParameter("days", ToolParameter.integer("1–30, default 7."))]
+    let shapes: [ToolResultShape] = [.split]
+    let doc = ToolDoc(arguments: "`project`, `days` (1–30, default 7)", result: "The project's events in the window, most people first (≤ 60): name, people, count.")
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        Arguments(days: try read.int("days", in: 1...30, default: 7))
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        String(localized: "近 \(arguments.days) 天的事件", bundle: .module)
+    }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        try await provider.askEvents(arguments.days, project: project, now: provider.now())
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        try world.events(arguments.days, project: project)
+    }
+}
+
+struct MetricDailyTool: PostHogTool {
+    struct Arguments: Equatable, Sendable {
+        var measure: AskMeasure
+        var range: AskRange
+        var breakdown: AskBreakdown
+        var platform: String?
+    }
+
+    let name = "metric_daily"
+    let summary = "A metric per day, optionally one column per breakdown value (top 8 and \"(other)\"). Default: the last 14 days. Never add up daily distinct people: use metric_window for a period."
+    let parameters = MetricArguments.measure + [
+        MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
+        ToolParameter("breakdown", ToolParameter.string(MetricArguments.breakdownNote, values: MetricArguments.breakdowns)), MetricArguments.platform
+    ]
+    let shapes: [ToolResultShape] = [.trend]
+    let doc = ToolDoc(
+        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform`",
+        result: "One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`)."
+    )
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        let metric = try MetricArguments(read, daily: true)
+        return Arguments(measure: metric.measure, range: try read.range(), breakdown: metric.breakdown, platform: metric.platform)
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        let label = MetricTitle.on(arguments.platform, project: project, String(localized: "每天\(MetricTitle.noun(arguments.measure))", bundle: .module))
+        return MetricTitle.split(arguments.breakdown, label) ?? label
+    }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        try await provider.askDaily(arguments.measure, range: arguments.range, breakdown: arguments.breakdown, platform: arguments.platform, project: project, now: provider.now())
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        try world.daily(arguments.measure, range: arguments.range, breakdown: arguments.breakdown, platform: arguments.platform, project: project)
+    }
+}
+
+struct MetricWindowTool: PostHogTool {
+    struct Arguments: Equatable, Sendable {
+        var measure: AskMeasure
+        var window: AskWindow
+        var range: AskRange
+        var breakdown: AskBreakdown
+        var platform: String?
+    }
+
+    let name = "metric_window"
+    let summary = "Distinct people (or totals) over a window and the one before it, in total and per breakdown value (top 15). today compares with yesterday up to the same time, this_month with the same days of last month, last_month with the month before, the others with as many days just before. The way to compare periods and find where a change sits."
+    let parameters = MetricArguments.measure + [
+        ToolParameter("window", ToolParameter.string("Default last_7_days, or custom when from and to are given.", values: AskWindow.allCases.map(\.rawValue))),
+        MetricArguments.day("from", "For window \"custom\": first day"), MetricArguments.day("to", "For window \"custom\": last day"),
+        ToolParameter("breakdown", ToolParameter.string("product: for revenue and orders only. \(MetricArguments.breakdownNote)", values: AskBreakdown.allCases.map(\.rawValue))),
+        MetricArguments.platform
+    ]
+    let shapes: [ToolResultShape] = [.numbers, .split]
+    let doc = ToolDoc(
+        arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`",
+        result: "Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `\"more\"` when there are others)."
+    )
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        let metric = try MetricArguments(read, daily: false)
+        let window = try read.choice("window", AskWindow.self, default: read.has("from") || read.has("to") ? .custom : .last7)
+        let range = window == .custom ? try read.range() : AskRange()
+        if window == .custom, range.from == nil || range.to == nil {
+            throw ToolInvalid(detail: "window \"custom\" needs \"from\" and \"to\" (YYYY-MM-DD).")
+        }
+        return Arguments(measure: metric.measure, window: window, range: range, breakdown: metric.breakdown, platform: metric.platform)
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        let label = MetricTitle.on(arguments.platform, project: project, MetricTitle.label(arguments.window, range: arguments.range, noun: MetricTitle.noun(arguments.measure)))
+        return MetricTitle.split(arguments.breakdown, label) ?? MetricTitle.against(arguments.window, range: arguments.range, label)
+    }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        try await provider.askWindow(arguments.measure, window: arguments.window, range: arguments.range, breakdown: arguments.breakdown, platform: arguments.platform, project: project, now: provider.now())
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        try world.window(arguments.measure, window: arguments.window, range: arguments.range, breakdown: arguments.breakdown, platform: arguments.platform, project: project)
+    }
+}
+
+struct RetentionTool: PostHogTool {
+    struct Arguments: Equatable, Sendable {
+        var weeks: Int
+    }
+
+    let name = "retention"
+    let summary = "Weekly cohorts of new people and how many came back in each later week; the current week is partial."
+    let parameters = [ToolParameter("weeks", ToolParameter.integer("4–12, default 8."))]
+    let shapes: [ToolResultShape] = [.retention]
+    let doc = ToolDoc(
+        arguments: "`project`, `weeks` (4–12, default 8)",
+        result: "Weekly cohorts of new people (as the project counts new users) and how many came back in each later week; the current week is partial, weeks not yet come are null. Weeks start on the PostHog project's first weekday."
+    )
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        Arguments(weeks: try read.int("weeks", in: 4...12, default: 8))
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        String(localized: "近 \(arguments.weeks) 周的留存", bundle: .module)
+    }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        try await provider.askRetention(arguments.weeks, project: project, now: provider.now())
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        world.retention(arguments.weeks, project: project)
+    }
+}
+
+struct FunnelTool: PostHogTool {
+    struct Arguments: Equatable, Sendable {
+        var steps: [String]
+        var range: AskRange
+        var windowDays: Int
+        var byWeek: Bool
+    }
+
+    private enum By: String, CaseIterable { case week, none }
+
+    let name = "funnel"
+    let summary = "People who did the first step in the range and how many then did each later step in order, per week of the first step or overall, with conversion. Default: the last 28 days."
+    let parameters = [
+        ToolParameter("steps", ["type": "array", "items": ["type": "string"], "description": "2–4 PostHog event names, in order."], optional: false),
+        MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
+        ToolParameter("windowDays", ToolParameter.integer("Days allowed from the first step to the last: 1–30, default 7.")),
+        ToolParameter("by", ToolParameter.string(values: By.allCases.map(\.rawValue)))
+    ]
+    let shapes: [ToolResultShape] = [.funnel]
+    let doc = ToolDoc(
+        arguments: "`project`, `steps` (2–4 event names), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`)",
+        result: "People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion."
+    )
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        let steps = try read.texts("steps")
+        guard (2...4).contains(steps.count) else { throw ToolInvalid(detail: "\"steps\" takes 2 to 4 event names, in order.") }
+        let by = try read.choice("by", By.self, default: .week)
+        let range = try read.range()
+        return Arguments(steps: steps, range: range, windowDays: try read.int("windowDays", in: 1...30, default: 7), byWeek: by == .week)
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        String(localized: "\(arguments.steps[0]) 到 \(arguments.steps[arguments.steps.count - 1]) 的转化", bundle: .module)
+    }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        try await provider.askFunnel(arguments.steps, range: arguments.range, windowDays: arguments.windowDays, byWeek: arguments.byWeek, project: project, now: provider.now())
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        try world.funnel(arguments.steps, range: arguments.range, windowDays: arguments.windowDays, byWeek: arguments.byWeek, project: project)
+    }
+}
+
+struct TrafficSourcesTool: PostHogTool {
+    struct Arguments: Equatable, Sendable {
+        var range: AskRange
+        var breakdown: AskTrafficBreakdown
+    }
+
+    let name = "traffic_sources"
+    let summary = "Web visitors and sessions by the source of each session's first page view (up to 15 rows). PostHog web page views only. Default: the last 7 days."
+    let parameters = [
+        MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
+        ToolParameter("breakdown", ToolParameter.string(values: AskTrafficBreakdown.allCases.map(\.rawValue)), optional: false)
+    ]
+    let shapes: [ToolResultShape] = [.split]
+    let doc = ToolDoc(
+        arguments: "`project`, `from`, `to` (default the last 7 days), `breakdown` (`referring_domain`, `utm_source`, `country`)",
+        result: "Web visitors and sessions by the source of each session's first page view (≤ 15 rows); PostHog web page views only."
+    )
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        let range = try read.range()
+        return Arguments(range: range, breakdown: try read.choice("breakdown", AskTrafficBreakdown.self, default: .referringDomain))
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        switch arguments.breakdown {
+        case .referringDomain: String(localized: "访客从哪些网站来", bundle: .module)
+        case .utmSource: String(localized: "访客的 UTM 来源", bundle: .module)
+        case .country: String(localized: "访客来自哪些国家", bundle: .module)
+        }
+    }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        try await provider.askTraffic(arguments.range, breakdown: arguments.breakdown, project: project, now: provider.now())
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        try world.traffic(arguments.range, breakdown: arguments.breakdown, project: project)
+    }
+}
+
+/// What `metric_daily` and `metric_window` both take: a metric (with its event), a breakdown and a platform.
+struct MetricArguments {
+    var measure: AskMeasure
+    var breakdown: AskBreakdown
+    var platform: String?
+
+    private enum Count: String, CaseIterable { case people, times }
+
+    init(_ read: ToolArguments, daily: Bool) throws(ToolInvalid) {
+        let metric = try read.choice("metric", AskMetric.self, default: nil)
+        measure = AskMeasure(metric)
+        if metric == .event {
+            guard let event = try read.text("event") else { throw ToolInvalid(detail: "metric \"event\" needs \"event\", the event's name.") }
+            measure.event = event
+            measure.people = try read.choice("count", Count.self, default: .people) == .people
+        }
+        breakdown = try read.choice("breakdown", AskBreakdown.self, default: AskBreakdown.none)
+        if breakdown == .product, daily || !metric.isRevenue {
+            throw ToolInvalid(detail: "breakdown \"product\" is for revenue and orders in metric_window.")
+        }
+        platform = try read.text("platform")
+    }
+
+    static let measure = [
+        ToolParameter(
+            "metric",
+            ToolParameter.string(
+                "revenue and orders: the PostHog event that carries revenue (counting.revenue). RevenueCat revenue is the revenue function.",
+                values: AskMetric.allCases.map(\.rawValue)
+            ),
+            optional: false
+        ),
+        ToolParameter("event", ToolParameter.string("PostHog event name, for metric \"event\" only.")),
+        ToolParameter("count", ToolParameter.string("For metric \"event\": distinct people (default) or times.", values: Count.allCases.map(\.rawValue)))
+    ]
+
+    static let breakdowns = AskBreakdown.allCases.filter { $0 != .product }.map(\.rawValue)
+    static let breakdownNote = "A value an event does not carry is \"(none)\"."
+    static let platform = ToolParameter(
+        "platform",
+        ToolParameter.string("Keep one platform as the card names it: ios, android, web, a surface id from counting.platforms or counting.watchedAlone, or a value of the project's platform property.")
+    )
+
+    static func day(_ name: String, _ what: String) -> ToolParameter {
+        ToolParameter(name, ToolParameter.string("\(what), YYYY-MM-DD, inclusive. Ranges are at most \(AskSpan.maxDays) days; to is held at today."))
+    }
+}
+
+/// How a metric's step is titled: "7 日新增，对比上 7 天", "Android 每天新增，按版本拆".
+enum MetricTitle {
+    /// What a metric counts, as a word that follows a time: "新增" in "7 日新增".
+    static func noun(_ measure: AskMeasure) -> String {
+        switch measure.metric {
+        case .activeUsers: String(localized: "活跃", bundle: .module)
+        case .newUsers: String(localized: "新增", bundle: .module)
+        case .pageviews: String(localized: "浏览", bundle: .module)
+        case .revenue: String(localized: "收入", bundle: .module)
+        case .orders: String(localized: "订单", bundle: .module)
+        case .event:
+            measure.people
+                ? String(localized: "\(measure.event ?? "") 人数", bundle: .module)
+                : String(localized: "\(measure.event ?? "") 次数", bundle: .module)
+        }
+    }
+
+    static func label(_ window: AskWindow, range: AskRange, noun: String) -> String {
+        switch window {
+        case .today: String(localized: "今日\(noun)", bundle: .module)
+        case .yesterday: String(localized: "昨天\(noun)", bundle: .module)
+        case .last7, .last14, .last28, .last30: String(localized: "\(window.days!) 日\(noun)", bundle: .module)
+        case .thisMonth: String(localized: "本月\(noun)", bundle: .module)
+        case .lastMonth: String(localized: "上月\(noun)", bundle: .module)
+        case .custom:
+            if let from = range.from, let to = range.to {
+                String(localized: "\(day(from))–\(day(to)) \(noun)", bundle: .module)
+            } else {
+                noun
+            }
+        }
+    }
+
+    /// "7 日新增，对比上 7 天".
+    static func against(_ window: AskWindow, range: AskRange, _ label: String) -> String {
+        switch window {
+        case .today: return String(localized: "\(label)，对比昨天此时", bundle: .module)
+        case .yesterday: return String(localized: "\(label)，对比前一天", bundle: .module)
+        case .thisMonth: return String(localized: "\(label)，对比上月同期", bundle: .module)
+        case .lastMonth: return String(localized: "\(label)，对比前一个月", bundle: .module)
+        case .last7, .last14, .last28, .last30:
+            return String(localized: "\(label)，对比上 \(window.days!) 天", bundle: .module)
+        case .custom:
+            guard let from = range.from, let to = range.to else { return label }
+            return String(localized: "\(label)，对比上 \(from.days(through: to)) 天", bundle: .module)
+        }
+    }
+
+    /// "7 日新增，按平台拆"; nil without a breakdown. The label leads, as in "7 日新增，对比上 7 天", so a label that
+    /// starts with a number or a platform's name needs no space set before it.
+    static func split(_ breakdown: AskBreakdown, _ label: String) -> String? {
+        switch breakdown {
+        case .none: nil
+        case .platform: String(localized: "\(label)，按平台拆", bundle: .module)
+        case .appVersion: String(localized: "\(label)，按版本拆", bundle: .module)
+        case .country: String(localized: "\(label)，按国家拆", bundle: .module)
+        case .product: String(localized: "\(label)，按产品拆", bundle: .module)
+        }
+    }
+
+    /// "Android 每天新增": a metric on one platform.
+    static func on(_ platform: String?, project: Project?, _ label: String) -> String {
+        guard let platform else { return label }
+        let name = project.map { AskOutput.platformName(platform, in: $0) } ?? platform
+        return String(localized: "\(name) \(label)", bundle: .module)
+    }
+
+    /// "11/26", a day as the person writes it.
+    static func day(_ day: AskDay) -> String {
+        let utc = TimeZone(identifier: "UTC")!
+        return Format.day(day.start(in: utc), in: utc)
+    }
+}
