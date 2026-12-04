@@ -41,4 +41,16 @@ final class ConnectMatchTests: XCTestCase {
         XCTAssertEqual(likely(["acme/tools"], for: ""), ["acme/tools"], "a new product from its only repository")
         XCTAssertEqual(likely(["acme/a", "acme/b"], for: ""), [])
     }
+
+    func testTeamsAreTickedByNameOrElseByWorkspace() {
+        func likely(_ names: [String], workspace: String, for project: String) -> [String] {
+            session(name: project).likelyTeams(names.map { LinearClient.Team(id: $0, key: String($0.prefix(3)).uppercased(), name: $0) }, workspace: workspace).map(\.name)
+        }
+        XCTAssertEqual(likely(["Lumen iOS", "Lumen Web", "Tools"], workspace: "Acme", for: "Lumen"), ["Lumen iOS", "Lumen Web"])
+        XCTAssertEqual(likely(["Mobile", "Web"], workspace: "Lumen", for: "Lumen"), ["Mobile", "Web"], "a workspace named like the product is all its")
+        XCTAssertEqual(likely(["Mobile", "Web"], workspace: "Acme", for: "Lumen"), [])
+        XCTAssertEqual(likely(["Engineering"], workspace: "Acme", for: "Lumen"), ["Engineering"], "the workspace was picked for this product")
+        XCTAssertEqual(likely(["Mobile", "Web"], workspace: "Acme", for: ""), [])
+        XCTAssertEqual(likely(["Clarity", "Ops"], workspace: "Acme", for: "Clawket"), [], "not by key: CLA is in Clawket")
+    }
 }

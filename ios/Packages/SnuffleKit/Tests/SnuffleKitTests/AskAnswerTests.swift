@@ -225,7 +225,7 @@ struct AskAnswerTests {
         #expect(AskContext.project(AskContext.id(project).uppercased(), in: [project])?.id == project.id)
         #expect(described["timeZone"]?.string == "Asia/Shanghai")
         #expect(described["currency"]?.string == "CNY")
-        #expect(described["notConnected"]?.items?.compactMap(\.string).sorted() == ["github", "googlePlay", "revenueCat"])
+        #expect(described["notConnected"]?.items?.compactMap(\.string).sorted() == ["github", "googlePlay", "linear", "revenueCat"])
         let numbers = described["numbers"]?.items ?? []
         // People online are not a number to reason about.
         #expect(numbers.count == 1)

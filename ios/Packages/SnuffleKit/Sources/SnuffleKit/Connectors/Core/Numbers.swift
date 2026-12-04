@@ -27,7 +27,8 @@ public struct NumberSpec: Sendable, Identifiable {
     public let rise: Metric.Rise
     /// The short name on cards, pills and widgets.
     public let title: String
-    /// Where the person deals with what it counts, on the service: a person's number opens it from 待你处理.
+    /// Where the person deals with what it counts, on the service: a person's number opens it from 待你处理. A relative
+    /// one is a page of the connection's `home` (`link(for:)`).
     public let link: URL?
     private let explain: @Sendable (Project) -> String
     private let reads: @Sendable (Project) -> Bool
@@ -53,6 +54,13 @@ public struct NumberSpec: Sendable, Identifiable {
         self.link = link
         self.explain = detail
         self.reads = reads ?? { !$0.links(connector).isEmpty }
+    }
+
+    /// `link` for the person's number read through `connection`; nil when it is relative and the connection has no home.
+    public func link(for connection: Connection) -> URL? {
+        guard let link else { return nil }
+        if link.scheme != nil { return link }
+        return connection.home.flatMap { URL(string: link.relativeString, relativeTo: $0)?.absoluteURL }
     }
 
     /// What it counts in `project`, in a line: under it in the card editor and on its definition.
