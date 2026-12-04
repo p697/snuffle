@@ -18,7 +18,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   groups what is in use by connection, so each connection is read once however many projects use it and an hourly
   number only once its hour is up; `ReadingStore` keeps the readings by link and by connection, a failing connection
   keeps its last ones, and each project's snapshot takes its own from there. The App Store's rating and Google
-  Play's vitals are read this way.
+  Play's vitals are read this way. A connector 问问 can read lists its tools (`ProvidesTools`, in `<Name>Tools.swift`
+  beside it: a `ToolSpec` each, with its parameters, whether it changes anything, the shapes its results come in and
+  how it runs live and in the demo); `AskTools` (`Ask/Tools/`) is the one list, which the request, the checks, the
+  steps' titles and `server/PROTOCOL.md`'s tables read, and a question is given only the tools its projects'
+  connections can read. What an answer may propose doing with an item a result listed is an `ActionSpec`
+  (`AskActions`: the review reply), done only by the person's tap.
   `Sources/AskEval` is 问问's evaluation, a macOS command that runs questions through the real engine (its README).
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns

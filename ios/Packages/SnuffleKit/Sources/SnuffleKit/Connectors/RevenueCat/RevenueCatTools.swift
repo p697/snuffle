@@ -68,7 +68,7 @@ struct RevenueBreakdownTool: SourceTool {
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
         arguments: "`project`, `days` (1–\(AskSales.maxDays), default 7), `by` (`country`, `plan`, `kind`, `store`)",
-        result: "The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most."
+        result: "The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most." // l10n-ignore: the protocol's doc, never shown
     )
 
     func offered(to project: Project) -> Bool { project.metrics.revenue != .none }

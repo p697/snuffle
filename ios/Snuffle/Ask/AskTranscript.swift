@@ -538,17 +538,21 @@ private struct AskAnswerView: View {
     private struct ShownReview: Identifiable {
         var review: Review
         var project: Project?
-        var draft: String?
+        /// The reply the answer proposes (`AskActions.reviewReply`).
+        var proposal: AskProposal?
+        var draft: String? { proposal?.fields["reply"] }
         var id: String { review.id }
     }
 
     /// The reviews the answer shows, as the phone holds them now (answered since, or gone with a refresh, they follow).
     private var reviews: [ShownReview] {
         guard !answer.reviews.isEmpty else { return [] }
+        let proposals = answer.proposals
         return answer.reviews.compactMap { pick in
             for (projectId, held) in model.cache.reviews {
                 if let review = held.first(where: { $0.id == pick.review }) {
-                    return ShownReview(review: review, project: model.projects.first { $0.id == projectId }, draft: pick.reply)
+                    let proposal = proposals.first { $0.item == pick.review && $0.action == AskActions.reviewReply.name }
+                    return ShownReview(review: review, project: model.projects.first { $0.id == projectId }, proposal: proposal)
                 }
             }
             return nil

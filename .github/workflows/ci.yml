@@ -26,19 +26,21 @@ jobs:
       site: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.site == 'true' || steps.filter.outputs.workflow == 'true' }}
       server: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.server == 'true' || steps.filter.outputs.workflow == 'true' }}
       ios: ${{ github.event_name != 'pull_request' || steps.filter.outputs.ios == 'true' || steps.filter.outputs.workflow == 'true' }}
-      kit: ${{ github.event_name != 'pull_request' || steps.filter.outputs.kit == 'true' || steps.filter.outputs.workflow == 'true' }}
+      kit: ${{ github.event_name != 'pull_request' || steps.filter.outputs.kit == 'true' || steps.filter.outputs.protocol == 'true' || steps.filter.outputs.workflow == 'true' }}
     steps:
       - uses: dorny/paths-filter@v3
         if: github.event_name == 'pull_request'
         id: filter
         with:
-          # Docs never build. The app builds SnuffleKit too, so its tests run only when it changes.
+          # Docs never build. The app builds SnuffleKit too, so its tests run only when it changes, or when the
+          # protocol does: they check its tool tables against 问问's tool registry.
           predicate-quantifier: every
           filters: |
             site: ["site/**", "!site/**/*.md"]
             server: ["server/**", "!server/**/*.md"]
             ios: ["ios/**", "!ios/**/*.md"]
             kit: ["ios/Packages/SnuffleKit/**", "!ios/**/*.md"]
+            protocol: ["server/PROTOCOL.md"]
             workflow: [".github/workflows/ci.yml"]
 
   site:
@@ -94,7 +96,7 @@ jobs:
   # took longer than the tests. Same toolchain as development: Xcode 26.6's compiler crashes on this code.
   ios:
     needs: changes
-    if: needs.changes.outputs.ios == 'true'
+    if: needs.changes.outputs.ios == 'true' || needs.changes.outputs.kit == 'true'
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
@@ -116,11 +118,13 @@ jobs:
         working-directory: ios/Packages/SnuffleKit
         run: swift test
       - name: XcodeGen
+        if: needs.changes.outputs.ios == 'true'
         run: |
           curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Build the app and widgets
+        if: needs.changes.outputs.ios == 'true'
         working-directory: ios
         # One simulator architecture (the runner's arm64) instead of a universal build; no index store.
         run: |
@@ -132,6 +136,7 @@ jobs:
             || { grep -n -E "error|Error|failed" build.log | sort -u | head -80 || true; tail -40 build.log; exit 1; }
           tail -3 build.log
       - name: Every string is localizable and translated into every language
+        if: needs.changes.outputs.ios == 'true'
         working-directory: ios
         run: python3 scripts/localization.py check --derived-data build/dd
 

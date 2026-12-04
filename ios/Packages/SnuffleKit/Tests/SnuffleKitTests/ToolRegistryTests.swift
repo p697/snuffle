@@ -1,0 +1,126 @@
+import Foundation
+import Testing
+@testable import SnuffleKit
+
+@Suite("Tool registry")
+struct ToolRegistryTests {
+    static let own = ["web_search", "task_create", "task_list", "task_update", "task_delete", "memory_save", "memory_forget"]
+
+    static func offered(_ projects: [Project]) -> [String] { AskTools.offered(for: projects).map(\.name) }
+
+    @Test func listsEveryToolOnceInConnectorOrder() {
+        #expect(AskTools.all.map(\.name) == [
+            "events", "metric_daily", "metric_window", "retention", "funnel", "traffic_sources",
+            "revenue", "revenue_breakdown", "reviews"
+        ] + Self.own, "a tool's place keeps the cached prefix of every request with it")
+        for connector in Connectors.all {
+            for tool in (connector as? any ProvidesTools)?.tools ?? [] {
+                #expect(AskTools[tool.name]?.readsSource == true, "\(connector.name) lists \(tool.name)")
+            }
+        }
+    }
+
+    @Test func offersOnlyWhatTheConnectionsCanRead() {
+        func project(posthog: Bool = true, revenueCat: Bool = false, appStore: Bool = false, googlePlay: Bool = false, metrics: MetricSettings? = nil) -> Project {
+            metrics.map { AskToolsTests.project(posthog: posthog, revenueCat: revenueCat, appStore: appStore, googlePlay: googlePlay, metrics: $0) }
+                ?? AskToolsTests.project(posthog: posthog, revenueCat: revenueCat, appStore: appStore, googlePlay: googlePlay)
+        }
+        let posthog = ["events", "metric_daily", "metric_window", "retention", "funnel", "traffic_sources"]
+        #expect(Self.offered([project()]) == posthog + Self.own)
+        #expect(Self.offered([project(posthog: false, appStore: true)]) == ["reviews"] + Self.own)
+        let revenueCat = project(posthog: false, revenueCat: true, metrics: MetricSettings(newUsers: .firstSeen, revenue: .revenueCat))
+        #expect(Self.offered([revenueCat]) == ["revenue", "revenue_breakdown"] + Self.own)
+        let event = project(metrics: MetricSettings(newUsers: .firstSeen, revenue: .posthogEvent(event: "purchase", valueProperty: "value")))
+        #expect(Self.offered([event]) == posthog + ["revenue_breakdown"] + Self.own, "a PostHog revenue event breaks down too")
+        #expect(Self.offered([project(posthog: false)]) == Self.own)
+        #expect(Self.offered([project(posthog: false, googlePlay: true), revenueCat]) == ["revenue", "revenue_breakdown", "reviews"] + Self.own, "in registry order")
+        #expect(Self.offered(DemoWorld.projects) == AskTools.all.map(\.name))
+    }
+
+    @Test func aTasksRunChangesNothing() {
+        var tasks = TaskBook(tasks: [], limit: 10, kinds: Set(ScheduledTask.Kind.allCases))
+        var memory = MemoryBook(notes: [])
+        for tool in AskTools.all where tool.isPhone {
+            let call = AskToolCall(id: "c", name: tool.name, arguments: [:])
+            let output = MemoryTools.handles(tool.name)
+                ? memory.run(call, projects: [], scope: nil, fromTask: true).result.output
+                : tasks.run(call, projects: [], scope: nil, fromTask: true).result.output
+            #expect(output.contains("not_allowed") == (tool.access == .writes), "\(tool.name)")
+        }
+        #expect(AskTools.all.filter { !$0.isPhone }.allSatisfy { $0.access == .reads })
+    }
+
+    @Test(arguments: [
+        ("events", "{}"), ("metric_daily", #"{"metric":"new_users","breakdown":"platform"}"#),
+        ("metric_window", #"{"metric":"active_users"}"#), ("metric_window", #"{"metric":"new_users","breakdown":"country"}"#),
+        ("retention", "{}"), ("funnel", #"{"steps":["paywall_viewed","route_saved"]}"#), ("traffic_sources", "{}"),
+        ("revenue", "{}"), ("revenue_breakdown", "{}"), ("reviews", "{}")
+    ])
+    func resultsComeInTheShapesTheToolDeclares(_ name: String, _ json: String) async throws {
+        let tool = try #require(AskTools[name])
+        let shapes: [AskVisual.Kind: ToolResultShape] = [.trend: .trend, .bars: .split, .funnel: .funnel, .retention: .retention, .ratings: .ratings]
+        var read = false
+        for project in DemoWorld.projects where tool.isOffered(to: [project]) {
+            let result = await AskToolsTests.demo(name, json, project: project)
+            guard !result.output.contains(#""error""#) else { continue }
+            read = true
+            if let kind = result.visual?.kind { #expect(tool.shapes.contains(shapes[kind]!), "\(name) on \(project.name) draws \(kind)") }
+            if result.items?.ids.isEmpty == false { #expect(tool.shapes.contains(.list), "\(name) lists items") }
+        }
+        #expect(read, "a demo project reads \(name)")
+    }
+
+    @Test func everyToolIsDocumented() {
+        for tool in AskTools.all {
+            #expect(!tool.summary.isEmpty && !tool.doc.result.isEmpty, "\(tool.name)")
+            #expect(tool.outputCap == AskToolResult.maxOutput)
+            for parameter in tool.parameters {
+                #expect(tool.doc.arguments.contains("`\(parameter.name)`"), "\(tool.name) documents \(parameter.name)")
+            }
+        }
+        for action in AskActions.all {
+            #expect(!action.confirm().isEmpty && !action.fields.isEmpty, "\(action.name)")
+        }
+    }
+
+    // MARK: server/PROTOCOL.md
+
+    static let protocolURL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("server/PROTOCOL.md")
+
+    /// The protocol's tool tables, as the registry has them.
+    static func tables() -> [(name: String, text: String)] {
+        func cell(_ text: String) -> String { text.isEmpty ? "—" : text.replacingOccurrences(of: "|", with: "\\|") }
+        let reads = AskTools.all.filter { !$0.isPhone }.map { tool in
+            "| `\(tool.name)` | \(cell(tool.doc.arguments)) | \(cell(tool.shapes.map { "`\($0.rawValue)`" }.joined(separator: ", "))) | \(cell(tool.doc.result)) |"
+        }
+        let phone = AskTools.all.filter(\.isPhone).map { tool in
+            "| `\(tool.name)` | \(cell(tool.doc.arguments)) | \(tool.access.rawValue) | \(cell(tool.doc.result)) |"
+        }
+        return [
+            ("read-tools", (["| Tool | Arguments | Shape | Returns |", "| --- | --- | --- | --- |"] + reads).joined(separator: "\n")),
+            ("phone-tools", (["| Tool | Arguments | Access | Does |", "| --- | --- | --- | --- |"] + phone).joined(separator: "\n"))
+        ]
+    }
+
+    /// Fails when a table in the protocol is not the registry's. `SNUFFLE_UPDATE_PROTOCOL=1 swift test --filter
+    /// ToolRegistryTests` writes them.
+    @Test func protocolTablesAreTheRegistrys() throws {
+        let original = try String(contentsOf: Self.protocolURL, encoding: .utf8)
+        var text = original
+        for table in Self.tables() {
+            let begin = "<!-- \(table.name): generated from AskTools by ToolRegistryTests -->"
+            let end = "<!-- /\(table.name) -->"
+            let start = try #require(text.range(of: begin), "PROTOCOL.md marks the \(table.name) table")
+            let stop = try #require(text.range(of: end, range: start.upperBound..<text.endIndex))
+            text.replaceSubrange(start.upperBound..<stop.lowerBound, with: "\n" + table.text + "\n")
+        }
+        if ProcessInfo.processInfo.environment["SNUFFLE_UPDATE_PROTOCOL"] == "1" {
+            try text.write(to: Self.protocolURL, atomically: true, encoding: .utf8)
+        } else {
+            #expect(text == original, "server/PROTOCOL.md's tool tables are out of date: SNUFFLE_UPDATE_PROTOCOL=1 swift test --filter ToolRegistryTests")
+        }
+    }
+}

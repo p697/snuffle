@@ -282,6 +282,25 @@ struct AskEngineTests {
         #expect(model.requests.first?["tool_choice"] == "none")
     }
 
+    @Test func aToolTheModelWasNotGivenDoesNotRun() async throws {
+        let model = ScriptedModel([
+            Responses.toolCall(id: "c1", name: "events", arguments: "{}"),
+            Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])
+        ])
+        let tools = AskTools.offered(for: [AskToolsTests.project(posthog: false, appStore: true)])
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: tools, locale: nil, timeZone: nil)
+        _ = try await engine(model).answer(&thread) { _ in }
+        #expect(model.requests[0]["tools"]?.items?.compactMap { $0["name"]?.string } == tools.map(\.name))
+        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, web_search, task_create, task_list, task_update, task_delete, memory_save, memory_forget."}"#)
+
+        // A thread kept before tools were chosen per question has every tool.
+        var kept = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(thread)) as? [String: Any])
+        kept["tools"] = nil
+        let read = try JSONDecoder().decode(AskThread.self, from: JSONSerialization.data(withJSONObject: kept))
+        #expect(read.offered.map(\.name) == AskTools.all.map(\.name))
+        #expect(thread.restarted(in: .messages).tools == thread.tools)
+    }
+
     @Test func aStreamThatEndsEarlyOrFailsIsAnError() async throws {
         for events in [
             [AskEvent(data: #"{"type":"response.output_text.delta","delta":"x"}"#)],

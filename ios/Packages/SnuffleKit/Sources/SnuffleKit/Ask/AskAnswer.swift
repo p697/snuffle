@@ -177,9 +177,9 @@ public struct AskReviewPick: Codable, Hashable, Sendable {
         self.reply = reply
     }
 
-    /// At most this many under an answer, and a draft no longer than Google Play takes.
+    /// At most this many under an answer.
     static let limit = 3
-    static let maxReply = 350
+    static var maxReply: Int { AskActions.reviewReply.field("reply")?.maxLength ?? 0 }
 }
 
 public struct AskCard: Codable, Hashable, Sendable {
