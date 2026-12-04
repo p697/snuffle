@@ -39,7 +39,7 @@ struct ChoiceRow: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink)
-                    if let detail {
+                    if let detail, !detail.isEmpty {
                         Text(detail).font(.system(size: 13)).foregroundStyle(Palette.ink2).lineLimit(1)
                     }
                 }

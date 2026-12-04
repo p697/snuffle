@@ -1,8 +1,8 @@
 import SnuffleKit
 import SwiftUI
 
-/// The four sources a project can read, as four tiles: the connected ones in colour with a tick, the missing ones faded
-/// with a plus. The shape says what words would have to: a project holds all four, and more can be added here.
+/// The sources a project can read, as tiles: the connected ones in colour with a tick, the missing ones faded with a
+/// plus. The shape says what words would have to: a project holds them all, and more can be added here.
 struct SourceSlots: View {
     var project: Project
     /// Sources that did not answer in the last refresh, marked instead of ticked.
@@ -13,8 +13,11 @@ struct SourceSlots: View {
     var connect: ((ConnectorID) -> Void)?
     @Environment(\.accent) private var accent
 
+    /// Three tiles a row, so the row never squeezes however many connectors there are.
+    static let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+
     var body: some View {
-        HStack(spacing: 10) {
+        LazyVGrid(columns: Self.columns, spacing: 10) {
             ForEach(Connectors.ids) { platform in
                 tile(platform)
             }

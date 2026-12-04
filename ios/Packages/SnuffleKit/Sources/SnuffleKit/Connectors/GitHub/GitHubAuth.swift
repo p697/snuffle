@@ -5,15 +5,11 @@ import Foundation
 /// secret when the device flow issued it, so nothing secret ships in the app. The token reads only what both the person
 /// and the app's installations can reach, with the app's read-only permissions.
 public enum GitHubAuth {
-    /// The GitHub App's public client id and its slug on github.com. Empty until the app is registered, which keeps
-    /// GitHub out of the app (`GitHubConnector.isAvailable`).
-    public static let clientId = ""
-    public static let appSlug = ""
+    /// Snuffle's GitHub App (github.com/apps/snuffle-ai): its public client id, which is all the device flow needs.
+    public static let clientId = "Iv23liwlZO366gkJhnVt"
 
     /// Where the person installs the app on their account or an organization and picks its repositories.
-    public static var installURL: URL? {
-        appSlug.isEmpty ? nil : URL(string: "https://github.com/apps/\(appSlug)/installations/new")
-    }
+    public static let installURL = URL(string: "https://github.com/apps/snuffle-ai/installations/new")!
 
     /// What the person enters on GitHub, and how long the phone may wait for it.
     public struct DeviceCode: Sendable, Equatable {

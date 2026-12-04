@@ -13,7 +13,7 @@ struct ConnectorTests {
         let ids = Connectors.all.map(\.id)
         #expect(Set(ids).count == ids.count)
         #expect(Set(Connectors.all.map(\.wireName)).count == ids.count)
-        #expect(ids == [.posthog, .revenueCat, .appStore, .googlePlay])
+        #expect(ids == [.posthog, .revenueCat, .appStore, .googlePlay, .github])
         for id in ids { #expect(Connectors[id]?.id == id && id.displayName == Connectors[id]?.name) }
         // Each connection's page says what goes to 问问's model from it.
         for connector in Connectors.all { #expect(!connector.purpose.isEmpty && !connector.sendsToModel.isEmpty) }

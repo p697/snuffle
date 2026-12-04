@@ -274,6 +274,16 @@ struct ErrorText: View {
     }
 }
 
+extension View {
+    /// The page's one button, pinned under its scrolling content on the page's paper down to the screen's edge, so
+    /// nothing scrolls into view through it, a dimmed button included.
+    func pinnedToBottom() -> some View {
+        padding(.horizontal, 16)
+            .padding(.top, 8)
+            .background(Palette.paper.ignoresSafeArea(edges: .bottom))
+    }
+}
+
 func describe(_ error: Error) -> String {
     (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
 }

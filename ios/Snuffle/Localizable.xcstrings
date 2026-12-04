@@ -37277,114 +37277,114 @@
         }
       }
     },
-    "在 GitHub 上把 **Snuffle** 装到放代码的账号或组织，选上这个产品的仓库。" : {
+    "在 GitHub 上把 **Snuffle.ai** 装到放代码的账号或组织，选上这个产品的仓库。" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "على GitHub، ثبّت **Snuffle** على الحساب أو المؤسسة التي تحتوي على الكود، واختر مستودعات هذا المنتج."
+            "value" : "على GitHub، ثبّت **Snuffle.ai** على الحساب أو المؤسسة التي تحتوي على الكود، واختر مستودعات هذا المنتج."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Installiere **Snuffle** auf GitHub im Account oder in der Organisation mit dem Code und wähle die Repositorys dieses Produkts aus."
+            "value" : "Installiere **Snuffle.ai** auf GitHub im Account oder in der Organisation mit dem Code und wähle die Repositorys dieses Produkts aus."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On GitHub, install **Snuffle** on the account or organization that holds the code, and pick this product’s repositories."
+            "value" : "On GitHub, install **Snuffle.ai** on the account or organization that holds the code, and pick this product’s repositories."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En GitHub, instala **Snuffle** en la cuenta u organización donde está el código y elige los repositorios de este producto."
+            "value" : "En GitHub, instala **Snuffle.ai** en la cuenta u organización donde está el código y elige los repositorios de este producto."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En GitHub, instala **Snuffle** en la cuenta u organización donde está el código y elige los repositorios de este producto."
+            "value" : "En GitHub, instala **Snuffle.ai** en la cuenta u organización donde está el código y elige los repositorios de este producto."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sur GitHub, installez **Snuffle** sur le compte ou l’organisation qui contient le code, et choisissez les dépôts de ce produit."
+            "value" : "Sur GitHub, installez **Snuffle.ai** sur le compte ou l’organisation qui contient le code, et choisissez les dépôts de ce produit."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GitHub पर, कोड वाले अकाउंट या संगठन में **Snuffle** इंस्टॉल करें और इस प्रोडक्ट के रिपॉज़िटरी चुनें।"
+            "value" : "GitHub पर, कोड वाले अकाउंट या संगठन में **Snuffle.ai** इंस्टॉल करें और इस प्रोडक्ट के रिपॉज़िटरी चुनें।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Su GitHub, installa **Snuffle** sull’account o sull’organizzazione che contiene il codice e scegli i repository di questo prodotto."
+            "value" : "Su GitHub, installa **Snuffle.ai** sull’account o sull’organizzazione che contiene il codice e scegli i repository di questo prodotto."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GitHubで、コードがあるアカウントまたはOrganizationに **Snuffle** をインストールし、このプロダクトのリポジトリを選んでください。"
+            "value" : "GitHubで、コードがあるアカウントまたはOrganizationに **Snuffle.ai** をインストールし、このプロダクトのリポジトリを選んでください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GitHub에서 코드가 있는 계정이나 조직에 **Snuffle**을 설치하고 이 제품의 저장소를 선택하세요."
+            "value" : "GitHub에서 코드가 있는 계정이나 조직에 **Snuffle.ai**를 설치하고 이 제품의 저장소를 선택하세요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No GitHub, instale o **Snuffle** na conta ou organização onde está o código e escolha os repositórios deste produto."
+            "value" : "No GitHub, instale o **Snuffle.ai** na conta ou organização onde está o código e escolha os repositórios deste produto."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No GitHub, instale o **Snuffle** na conta ou organização onde está o código e escolha os repositórios deste produto."
+            "value" : "No GitHub, instale o **Snuffle.ai** na conta ou organização onde está o código e escolha os repositórios deste produto."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На GitHub установите **Snuffle** в аккаунт или организацию, где лежит код, и выберите репозитории этого продукта."
+            "value" : "На GitHub установите **Snuffle.ai** в аккаунт или организацию, где лежит код, и выберите репозитории этого продукта."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "บน GitHub ติดตั้ง **Snuffle** ในบัญชีหรือองค์กรที่เก็บโค้ด แล้วเลือกรีโพของผลิตภัณฑ์นี้"
+            "value" : "บน GitHub ติดตั้ง **Snuffle.ai** ในบัญชีหรือองค์กรที่เก็บโค้ด แล้วเลือกรีโพของผลิตภัณฑ์นี้"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GitHub’da **Snuffle**’ı kodun bulunduğu hesaba veya kuruluşa yükleyin ve bu ürünün depolarını seçin."
+            "value" : "GitHub’da **Snuffle.ai**’yi kodun bulunduğu hesaba veya kuruluşa yükleyin ve bu ürünün depolarını seçin."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На GitHub установіть **Snuffle** в акаунт або організацію, де лежить код, і виберіть репозиторії цього продукту."
+            "value" : "На GitHub установіть **Snuffle.ai** в акаунт або організацію, де лежить код, і виберіть репозиторії цього продукту."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trên GitHub, cài **Snuffle** vào tài khoản hoặc tổ chức chứa mã nguồn, rồi chọn các kho của sản phẩm này."
+            "value" : "Trên GitHub, cài **Snuffle.ai** vào tài khoản hoặc tổ chức chứa mã nguồn, rồi chọn các kho của sản phẩm này."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 GitHub 上把 **Snuffle** 安裝到放程式碼的帳號或組織，選上這個產品的儲存庫。"
+            "value" : "在 GitHub 上把 **Snuffle.ai** 安裝到放程式碼的帳號或組織，選上這個產品的儲存庫。"
           }
         }
       }

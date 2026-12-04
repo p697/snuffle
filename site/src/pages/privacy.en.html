@@ -6,12 +6,13 @@
 
 <h2>What stays on your phone</h2>
 <ul>
-  <li>Sign-in credentials and keys for PostHog, RevenueCat, App Store Connect and Google Play, stored in the iPhone Keychain.</li>
+  <li>Sign-in credentials and keys for PostHog, RevenueCat, App Store Connect, Google Play and GitHub, stored in the iPhone Keychain.</li>
   <li>Data such as new users, revenue, orders, reviews and crash rates. The app requests it from these platforms directly from your phone and caches it there, for the app and its Home Screen widgets to show.</li>
   <li>The dashboards and charts you built in PostHog: the app reads the list of dashboards, each chart's query and the results PostHog has already calculated, and shows the dashboards and calculates numbers the way they do on your phone; a chart without a calculated result runs in PostHog only once you scroll to it, and a chart placed on a card runs in PostHog on every refresh.</li>
   <li>When you connect the App Store without importing a key, the app searches for apps and reads ratings and reviews from Apple's public APIs directly from your phone. All it sends is the text you search for, the app ID and the region.</li>
   <li>The app also opens the app's public store pages on the App Store and Google Play directly from your phone, to read the star rating breakdown, install count and update date. All it sends is the app ID, package name and region.</li>
   <li>When you open a RevenueCat order and the key may read customers, the app looks up the customer who paid it directly from your phone with RevenueCat (such as the email the app recorded, when they first opened the app and their payments). It is shown on that page only and not stored.</li>
+  <li>When you connect GitHub, the app reads, directly from your phone, how many pull requests and issues are open in the repositories you pick and how many commits their default branch got today, and how many pull requests wait for your review and issues are assigned to you. It reads these counts only, never your code. Snuffle's GitHub App can only read, and only the repositories you install it on.</li>
   <li>When you reply to a review, the app sends your reply directly from your phone to the App Store or Google Play.</li>
   <li>When you translate a review or a reply, the app sends that text directly from your phone to Google Translate.</li>
 </ul>
