@@ -67,7 +67,9 @@ struct RootView: View {
         }
         .sheet(isPresented: $keyFlow) { AddProjectFlow(startsAt: .appStore) }
         .sheet(item: $sheets.paywall) { reason in PaywallView(reason: reason) }
-        .sheet(item: $sheets.sources) { request in SourcesSheet(projectId: request.id) }
+        .sheet(item: $sheets.sources) { request in
+            AddProjectFlow(target: .project(request.projectId), locked: true, opening: request.opening)
+        }
         .sheet(item: $sheets.signIn) { request in ReconnectSheet(project: request.project, platform: request.platform) }
         .sheet(isPresented: Binding(get: { tasks.listShown }, set: { shown in
             tasks.listShown = shown
@@ -328,25 +330,37 @@ private struct AnswerLandedBar: View {
 @Observable
 final class RootSheets {
     var paywall: PaywallReason?
-    /// A project's sources, opened from a number that stopped.
+    /// A project's sources, from its page or a number that stopped: 添加, kept to that project.
     var sources: SourcesRequest?
     /// Signing in to a source again, from the note about failed sources.
     var signIn: SignInRequest?
-    /// Counts each time 待你处理 sends the person to the reviews waiting for a reply: the 商店 tab, every project.
-    private(set) var reviewsToAnswer = 0
+    /// Each time 待你处理 sends the person to the reviews waiting for a reply on the 商店 tab: every project's, or one's.
+    private(set) var reviewsToAnswer: ReviewsRequest?
 
     init(paywall: PaywallReason? = nil) {
         self.paywall = paywall
     }
 
     func openPaywall(_ reason: PaywallReason) { paywall = reason }
-    func openSources(_ projectId: UUID) { sources = SourcesRequest(id: projectId) }
+    /// `opening` goes straight to one source's page, or to connecting a missing one.
+    func openSources(_ projectId: UUID, opening: ConnectRoute? = nil) {
+        sources = SourcesRequest(projectId: projectId, opening: opening)
+        Analytics.addProjectOpened(.project)
+    }
     func openSignIn(to platform: ConnectorID, of project: Project) { signIn = SignInRequest(project: project, platform: platform) }
-    func openReviewsToAnswer() { reviewsToAnswer += 1 }
+    func openReviewsToAnswer(of project: UUID? = nil) { reviewsToAnswer = ReviewsRequest(project: project) }
+}
+
+struct ReviewsRequest: Equatable {
+    /// A new one each time, so asking twice for the same reviews still scrolls back to them.
+    let id = UUID()
+    var project: UUID?
 }
 
 struct SourcesRequest: Identifiable {
-    var id: UUID
+    var projectId: UUID
+    var opening: ConnectRoute?
+    var id: UUID { projectId }
 }
 
 struct SignInRequest: Identifiable {

@@ -1,13 +1,14 @@
 import SnuffleKit
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// 设置 › 项目: the person's projects in one card, in the order the home screen shows them; drag to reorder.
+/// 设置 › 项目: the person's projects in one card, in the order the home screen shows them, with 待你处理 in its place;
+/// drag to reorder. 待你处理 is hidden from 总览 and shown again here.
 struct ProjectsView: View {
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
     @State private var adding = false
-    @State private var dragging: UUID?
+    @State private var editingToDos = false
+    @State private var dragging: HomeCard?
 
     var body: some View {
         ScrollView {
@@ -22,7 +23,8 @@ struct ProjectsView: View {
         .scrollIndicators(.hidden)
         .background(Palette.paper)
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $adding) { AddProjectFlow() }
+        .sheet(isPresented: $adding) { AddProjectFlow(target: .newProject) }
+        .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout) }
     }
 
     private var header: some View {
@@ -65,17 +67,33 @@ struct ProjectsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         } else {
+            // 待你处理 is listed once something connected can give the person something to do.
+            let cards = model.homeCards(toDos: !model.allToDos.isEmpty)
+            let projects = Dictionary(uniqueKeysWithValues: model.projects.map { ($0.id, $0) })
+            let reorders = !model.settings.demoMode
             CardGroup {
-                ForEach(Array(model.projects.enumerated()), id: \.element.id) { index, project in
+                ForEach(Array(cards.enumerated()), id: \.element) { index, card in
                     if index > 0 { RowDivider() }
-                    NavigationLink(value: SettingsRoute.project(project.id)) {
-                        ProjectRow(project: project)
-                            .refreshLift(model.stage(project.id), cornerRadius: 16, bleed: 10)
+                    Group {
+                        switch card {
+                        case .toDos:
+                            ToDosRow(edit: { editingToDos = true })
+                        case .project(let id):
+                            if let project = projects[id] {
+                                NavigationLink(value: SettingsRoute.project(project.id)) {
+                                    ProjectRow(project: project)
+                                        .refreshLift(model.stage(project.id), cornerRadius: 16, bleed: 10)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("projectRow-\(project.name)")
+                            }
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("projectRow-\(project.name)")
-                    .opacity(dragging == project.id ? 0.4 : 1)
-                    .modifier(Reorderable(project: project, dragging: $dragging, enabled: !model.settings.demoMode))
+                    .dragReorder(card, dragging: $dragging, enabled: reorders) { dragged, target in
+                        model.moveOnHome(dragged, to: target, toDos: true)
+                    }
+                    .accessibilityAction(named: Text("往前移")) { model.moveOnHome(card, by: -1, toDos: true) }
+                    .accessibilityAction(named: Text("往后移")) { model.moveOnHome(card, by: 1, toDos: true) }
                 }
             }
         }
@@ -84,7 +102,7 @@ struct ProjectsView: View {
     @ViewBuilder
     private var footnote: some View {
         let lines = [
-            model.projects.count > 1 && !model.settings.demoMode ? String(localized: "长按拖动可以调整顺序。") : nil,
+            model.homeCards(toDos: !model.allToDos.isEmpty).count > 1 && !model.settings.demoMode ? String(localized: "长按拖动可以调整顺序。") : nil,
             !model.pro.isPro && !model.settings.demoMode ? String(localized: "免费版可以添加两个项目，Pro 不限数量。") : nil,
             model.marksDemo ? String(localized: "示例数据，退出示例后显示你自己的项目。") : nil
         ].compactMap { $0 }
@@ -93,49 +111,6 @@ struct ProjectsView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink2)
                 .padding(.horizontal, 4)
-        }
-    }
-}
-
-/// Long press and drag a row onto another to move it there.
-private struct Reorderable: ViewModifier {
-    @Environment(AppModel.self) private var model
-    var project: Project
-    @Binding var dragging: UUID?
-    var enabled: Bool
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content
-                .onDrag {
-                    dragging = project.id
-                    return NSItemProvider(object: project.id.uuidString as NSString)
-                }
-                .onDrop(of: [.text], delegate: Drop(target: project.id, dragging: $dragging, model: model))
-        } else {
-            content
-        }
-    }
-
-    private struct Drop: DropDelegate {
-        var target: UUID
-        @Binding var dragging: UUID?
-        var model: AppModel
-
-        func dropEntered(info: DropInfo) {
-            guard let dragging, dragging != target,
-                  let from = model.workspace.projects.firstIndex(where: { $0.id == dragging }),
-                  let to = model.workspace.projects.firstIndex(where: { $0.id == target }) else { return }
-            withAnimation(.snappy) {
-                model.moveProjects(from: IndexSet(integer: from), to: to > from ? to + 1 : to)
-            }
-        }
-
-        func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
-
-        func performDrop(info: DropInfo) -> Bool {
-            dragging = nil
-            return true
         }
     }
 }
@@ -183,5 +158,58 @@ private struct ProjectRow: View {
         }
         let sources = project.connectors.map(\.displayName).joined(separator: " · ")
         return project.includeInRefresh ? sources : sources + " · " + String(localized: "不参与一键刷新")
+    }
+}
+
+/// 待你处理 among the projects: opens its editor; the eye takes it off 总览 or puts it back. Demo mode's is fixed.
+private struct ToDosRow: View {
+    @Environment(AppModel.self) private var model
+    var edit: () -> Void
+
+    var body: some View {
+        let hidden = model.toDoLayout.hidden
+        if model.settings.demoMode {
+            label(hidden: false)
+        } else {
+            HStack(spacing: 4) {
+                Button(action: edit) {
+                    label(hidden: hidden)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("toDosRow")
+                Button {
+                    model.updateToDos { $0.hidden.toggle() }
+                    Analytics.toDosShown(hidden, from: .settings)
+                } label: {
+                    Image(systemName: hidden ? "eye.slash" : "eye")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(hidden ? Palette.mute : Palette.ink2)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(hidden ? Text("在总览上显示") : Text("从总览隐藏"))
+                .accessibilityIdentifier("toDosShown")
+            }
+        }
+    }
+
+    private func label(hidden: Bool) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "checklist")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Palette.paper)
+                .frame(width: 44, height: 44)
+                .background(Palette.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .opacity(hidden ? 0.35 : 1)
+                .accessibilityHidden(true)
+            Text("待你处理")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(hidden ? Palette.mute : Palette.ink)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+        }
+        .frame(minHeight: 72)
+        .contentShape(Rectangle())
     }
 }

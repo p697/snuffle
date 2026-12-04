@@ -3,7 +3,7 @@ import Foundation
 /// The secret part of a connection, in the shape the service hands it out: three shapes cover every service, so a new
 /// connector adds no case. Kept in the Keychain under the connection's id (`CredentialStore`), never in the workspace.
 public enum Credential: Sendable, Equatable {
-    /// Signed in on the service's own page: OAuth with PKCE, or a device code.
+    /// Signed in on the service's own page with OAuth.
     case oauth(OAuthToken)
     /// A key or token the person pasted.
     case token(APIToken)

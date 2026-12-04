@@ -1,113 +1,101 @@
 import Foundation
 
-/// Signing in to Snuffle's GitHub App with a device code: the phone shows a code, the person enters it on
-/// github.com/login/device, and the phone polls for the token. Neither getting the token nor renewing it needs a client
-/// secret when the device flow issued it, so nothing secret ships in the app. The token reads only what both the person
-/// and the app's installations can reach, with the app's read-only permissions.
+/// Signing in to Snuffle's GitHub App on GitHub's own page, with PKCE, back to the app through snuffle.ai. The token
+/// reads only what both the person and the app's installations can reach, with the app's read-only permissions.
+///
+/// GitHub requires the app's client secret to turn the code into a token, even with PKCE, and to refresh a token got
+/// this way. So the secret ships inside the app, put in at build time from the owner's Keychain and never committed
+/// (`scripts/ios-secrets.sh`). Anyone can dig it out of the app, which buys them little: codes only come back to
+/// snuffle.ai, which opens only this app, and PKCE ties each code to the phone that asked for it. Tokens still never
+/// leave the phone. Older connections signed in with a device code, whose tokens refresh without the secret.
 public enum GitHubAuth {
-    /// Snuffle's GitHub App (github.com/apps/snuffle-ai): its public client id, which is all the device flow needs.
+    /// Snuffle's GitHub App (github.com/apps/snuffle-ai): its public client id.
     public static let clientId = "Iv23liwlZO366gkJhnVt"
+    /// An https redirect on snuffle.ai, back to the app through the webcredentials association, as Linear's. It is
+    /// also the app's Setup URL, where GitHub returns after the app is installed or its repositories change.
+    public static let callbackHost = "snuffle.ai"
+    public static let callbackPath = "/oauth/github"
+    public static let redirectURI = "https://\(callbackHost)\(callbackPath)"
 
     /// Where the person installs the app on their account or an organization and picks its repositories.
     public static let installURL = URL(string: "https://github.com/apps/snuffle-ai/installations/new")!
 
-    /// What the person enters on GitHub, and how long the phone may wait for it.
-    public struct DeviceCode: Sendable, Equatable {
-        public var deviceCode: String
-        public var userCode: String
-        public var verificationURL: URL
-        public var expiresAt: Date
-        /// How long to wait between polls; GitHub asks for longer with `slow_down`.
-        public var interval: TimeInterval
+    /// The client secret this build carries, from Info.plist; nil in a build made without it, which cannot sign in.
+    public static var clientSecret: String? {
+        (Bundle.main.object(forInfoDictionaryKey: "SnuffleGitHubClientSecret") as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// One poll's answer.
-    public enum Poll: Sendable, Equatable {
-        case pending
-        /// Polling too fast: wait this much longer each time.
-        case slowDown
-        case token(OAuthToken)
-        case denied
-        case expired
+    public static func authorizeURL(pkce: PKCE) -> URL {
+        URL(string: "https://github.com/login/oauth/authorize")!.appendingQuery([
+            URLQueryItem(name: "client_id", value: clientId),
+            URLQueryItem(name: "redirect_uri", value: redirectURI),
+            URLQueryItem(name: "state", value: pkce.state),
+            URLQueryItem(name: "code_challenge", value: pkce.challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256")
+        ])
     }
 
-    public static func deviceCode(clientId: String = clientId, http: HTTPClient = HTTPClient(), now: Date = Date()) async throws -> DeviceCode {
-        let data = try await http.send(form("https://github.com/login/device/code", ["client_id": clientId]), connector: .github)
-        return try parseDeviceCode(data, now: now)
+    /// Reads the authorization code from the redirect, rejecting a mismatched state.
+    public static func code(from callback: URL, pkce: PKCE) throws -> String {
+        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if let error = items.first(where: { $0.name == "error" })?.value {
+            throw SourceError.forbidden(.github, error == "access_denied" ? String(localized: "你取消了授权", bundle: .module) : error)
+        }
+        guard items.first(where: { $0.name == "state" })?.value == pkce.state,
+              let code = items.first(where: { $0.name == "code" })?.value else {
+            throw SourceError.invalidResponse(.github, "callback without code")
+        }
+        return code
     }
 
-    public static func poll(_ code: DeviceCode, clientId: String = clientId, http: HTTPClient = HTTPClient(), now: Date = Date()) async throws -> Poll {
-        let data = try await http.send(form("https://github.com/login/oauth/access_token", [
+    public static func exchange(code: String, pkce: PKCE, secret: String, http: HTTPClient = HTTPClient(), now: Date = Date()) async throws -> OAuthToken {
+        let data = try await http.send(form([
             "client_id": clientId,
-            "device_code": code.deviceCode,
-            "grant_type": "urn:ietf:params:oauth:grant-type:device_code"
+            "client_secret": secret,
+            "code": code,
+            "redirect_uri": redirectURI,
+            "code_verifier": pkce.verifier
         ]), connector: .github)
-        return try parsePoll(data, clientId: clientId, now: now)
+        if let token = try parseToken(data, clientId: clientId, now: now) { return token }
+        throw SourceError.forbidden(.github, HTTPClient.detail(from: data))
     }
 
     /// A fresh token for `current`: user tokens last eight hours, their refresh token six months, and each refresh
-    /// replaces both.
-    public static func refresh(_ current: OAuthToken, http: HTTPClient = HTTPClient(), now: Date = Date()) async throws -> OAuthToken {
+    /// replaces both. The secret goes along when the build has it; a device-code token refreshes without it.
+    public static func refresh(_ current: OAuthToken, secret: String? = clientSecret, http: HTTPClient = HTTPClient(), now: Date = Date()) async throws -> OAuthToken {
         guard let refreshToken = current.refreshToken else { throw SourceError.unauthorized(.github) }
-        let data = try await http.send(form("https://github.com/login/oauth/access_token", [
-            "client_id": current.clientId,
-            "grant_type": "refresh_token",
-            "refresh_token": refreshToken
-        ]), connector: .github)
-        switch try parsePoll(data, clientId: current.clientId, now: now) {
-        case .token(let token): return token
-        // A refresh token past its six months, or revoked: the person signs in again.
-        default: throw SourceError.unauthorized(.github)
+        var fields = ["client_id": current.clientId, "grant_type": "refresh_token", "refresh_token": refreshToken]
+        fields["client_secret"] = secret
+        // GitHub answers a refused refresh (`bad_refresh_token`: past its six months, or revoked) with an error and
+        // a 200: the person signs in again.
+        guard let token = try parseToken(try await http.send(form(fields), connector: .github), clientId: current.clientId, now: now) else {
+            throw SourceError.unauthorized(.github)
         }
+        return token
     }
 
-    static func parseDeviceCode(_ data: Data, now: Date) throws -> DeviceCode {
-        struct Response: Decodable {
-            let device_code: String
-            let user_code: String
-            let verification_uri: String
-            let expires_in: Double
-            let interval: Double?
-        }
-        guard let response = try? JSONDecoder().decode(Response.self, from: data), let url = URL(string: response.verification_uri) else {
-            throw SourceError.invalidResponse(.github, HTTPClient.detail(from: data))
-        }
-        return DeviceCode(
-            deviceCode: response.device_code, userCode: response.user_code, verificationURL: url,
-            expiresAt: now.addingTimeInterval(response.expires_in), interval: response.interval ?? 5
-        )
-    }
-
-    /// GitHub answers a poll with 200 either way: a token, or an `error` saying why not yet.
-    static func parsePoll(_ data: Data, clientId: String, now: Date) throws -> Poll {
+    /// GitHub answers the token endpoint with 200 either way: a token, or an `error` saying why not (nil here).
+    static func parseToken(_ data: Data, clientId: String, now: Date) throws -> OAuthToken? {
         struct Response: Decodable {
             let access_token: String?
             let refresh_token: String?
             let expires_in: Double?
             let error: String?
-            let error_description: String?
         }
-        guard let response = try? JSONDecoder().decode(Response.self, from: data) else {
+        guard let response = try? JSONDecoder().decode(Response.self, from: data), response.access_token != nil || response.error != nil else {
             throw SourceError.invalidResponse(.github, HTTPClient.detail(from: data))
         }
-        if let access = response.access_token {
-            return .token(OAuthToken(
+        return response.access_token.map { access in
+            OAuthToken(
                 clientId: clientId, accessToken: access, refreshToken: response.refresh_token,
                 // A minute early, so a read never starts with a token about to lapse.
                 expiresAt: response.expires_in.map { now.addingTimeInterval($0 - 60) }
-            ))
-        }
-        switch response.error {
-        case "authorization_pending": return .pending
-        case "slow_down": return .slowDown
-        case "access_denied": return .denied
-        case "expired_token", "token_expired": return .expired
-        default: throw SourceError.forbidden(.github, response.error_description ?? response.error ?? "no token")
+            )
         }
     }
 
-    private static func form(_ url: String, _ fields: [String: String]) -> URLRequest {
-        var request = URLRequest(url: URL(string: url)!)
+    private static func form(_ fields: [String: String]) -> URLRequest {
+        var request = URLRequest(url: URL(string: "https://github.com/login/oauth/access_token")!)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")

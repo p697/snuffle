@@ -19,8 +19,9 @@ node_modules/
 # SwiftPM
 .build/
 
-# Per-machine app config
+# Per-machine app config, and the secrets put into builds from the Keychain
 ios/Config/Local.xcconfig
+ios/Config/Secrets.xcconfig
 
 # Wrangler local state and secrets
 .wrangler/

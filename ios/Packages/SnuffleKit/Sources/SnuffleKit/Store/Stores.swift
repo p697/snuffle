@@ -4,13 +4,16 @@ import Foundation
 public struct Workspace: Codable, Sendable, Equatable {
     public var projects: [Project]
     public var connections: [Connection]
+    /// 待你处理 on 总览: where it sits among the projects and what it holds.
+    public var toDos: ToDoLayout
 
-    public init(projects: [Project] = [], connections: [Connection] = []) {
+    public init(projects: [Project] = [], connections: [Connection] = [], toDos: ToDoLayout = ToDoLayout()) {
         self.projects = projects
         self.connections = connections
+        self.toDos = toDos
     }
 
-    enum CodingKeys: String, CodingKey { case projects, connections, accounts }
+    enum CodingKeys: String, CodingKey { case projects, connections, accounts, toDos }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -18,12 +21,14 @@ public struct Workspace: Codable, Sendable, Equatable {
         // Workspaces saved before connectors kept accounts (`LegacyAccount`).
         connections = try container.decodeIfPresent([Connection].self, forKey: .connections)
             ?? (try container.decodeIfPresent([LegacyAccount].self, forKey: .accounts) ?? []).map(\.connection)
+        toDos = try container.decodeIfPresent(ToDoLayout.self, forKey: .toDos) ?? ToDoLayout()
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(projects, forKey: .projects)
         try container.encode(connections, forKey: .connections)
+        try container.encode(toDos, forKey: .toDos)
     }
 
     public func connection(_ id: UUID) -> Connection? { connections.first { $0.id == id } }

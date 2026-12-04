@@ -1,13 +1,13 @@
 import CoreGraphics
 
-/// Snuffle's head on a 120-wide grid, y down: a round bun of a face, ears splayed out, accent eyes with slit pupils
-/// and a small nose. The app's cat (`CatView.swift`) and the icon (`scripts/render-icon.swift`) both draw from here,
-/// so they stay one cat.
+/// Snuffle's head on a 120-wide grid, y down: a round bun of a face with a soft, round chin, ears splayed out, accent
+/// eyes with slit pupils and a small nose. The app's cat (`CatView.swift`) and the icon (`scripts/render-icon.swift`)
+/// both draw from here, so they stay one cat.
 enum CatGeometry {
-    /// The grid: ear tips near y 8, the chin at 94, the outline's stroke below it.
-    nonisolated static let size = CGSize(width: 120, height: 96)
+    /// The grid: ear tips near y 8, the chin at 97, the outline's stroke below it.
+    nonisolated static let size = CGSize(width: 120, height: 99)
     /// The bottom of the chin; the head tilts about it.
-    nonisolated static let chin = CGPoint(x: 60, y: 94)
+    nonisolated static let chin = CGPoint(x: 60, y: 97)
     static let faceStroke: CGFloat = 4
     static let earStroke: CGFloat = 5
     /// The left ear turns about this point, the right one about its mirror.
@@ -31,17 +31,19 @@ enum CatGeometry {
         static let out: CGFloat = 82
     }
 
-    /// Wide cheeks, a flat crown and a round chin: four quarter ellipses joined by short straights.
+    /// A flat crown and wide cheeks (quarter ellipses joined by short straights), then one full curve under the face
+    /// from cheek to cheek, a little squarer than an ellipse, so the chin is round and soft.
     static let face: CGPath = {
         let k: CGFloat = 0.5523
+        let full: CGFloat = 0.66
+        let under = chin.y - 64, half = chin.x - 10
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 50, y: 30))
         p.addLine(to: CGPoint(x: 70, y: 30))
         p.addCurve(to: CGPoint(x: 110, y: 58), control1: CGPoint(x: 70 + k * 40, y: 30), control2: CGPoint(x: 110, y: 58 - k * 28))
         p.addLine(to: CGPoint(x: 110, y: 64))
-        p.addCurve(to: CGPoint(x: 72, y: 94), control1: CGPoint(x: 110, y: 64 + k * 30), control2: CGPoint(x: 72 + k * 38, y: 94))
-        p.addLine(to: CGPoint(x: 48, y: 94))
-        p.addCurve(to: CGPoint(x: 10, y: 64), control1: CGPoint(x: 48 - k * 38, y: 94), control2: CGPoint(x: 10, y: 64 + k * 30))
+        p.addCurve(to: chin, control1: CGPoint(x: 110, y: 64 + full * under), control2: CGPoint(x: chin.x + full * half, y: chin.y))
+        p.addCurve(to: CGPoint(x: 10, y: 64), control1: CGPoint(x: chin.x - full * half, y: chin.y), control2: CGPoint(x: 10, y: 64 + full * under))
         p.addLine(to: CGPoint(x: 10, y: 58))
         p.addCurve(to: CGPoint(x: 50, y: 30), control1: CGPoint(x: 10, y: 58 - k * 28), control2: CGPoint(x: 50 - k * 40, y: 30))
         p.closeSubpath()

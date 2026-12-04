@@ -80,6 +80,9 @@ final class CatDirector {
     /// The line on screen right now, before `answerInView` waits it out: a reaction is not shown beside a line
     /// that has gone.
     @ObservationIgnored private var lineShown = true
+    /// The question just asked in front of the person, while it is answered: its line is laid out below the screen
+    /// and scrolled up to, so its first report of being out of view is waited out like any other.
+    @ObservationIgnored private var asked: UUID?
     @ObservationIgnored private var pending: (reaction: CatState.Reaction, at: Date)?
     /// The reaction showing, as it was pending.
     @ObservationIgnored private var shown: (reaction: CatState.Reaction, at: Date)?
@@ -124,6 +127,7 @@ final class CatDirector {
             next.answerInView = true
             lineShown = true
         }
+        if new.answering != old.answering { asked = new.askInFront ? new.answering : nil }
         // Done while it sat beside it: it stays,
         if let done = old.answering, new.answering == nil, new.newest == done, target == .answer(done) {
             next.stayingWith = done
@@ -146,9 +150,9 @@ final class CatDirector {
     }
 
     /// From the line of the open conversation's newest answer, followed even while the cat is elsewhere. Where it
-    /// first shows counts at once (a conversation opened at its bottom, the line far above); after that, as it
-    /// scrolls, the cat leaves a second after the line goes out of view and comes back once it has stayed in view for
-    /// 0.6 s, so scrolling back and forth does not set it jumping.
+    /// first shows counts at once (a conversation opened at its bottom, the line far above), but for a question just
+    /// asked, still on its way up; after that, as it scrolls, the cat leaves a second after the line goes out of view
+    /// and comes back once it has stayed in view for 0.6 s, so scrolling back and forth does not set it jumping.
     func answerSeen(_ turn: UUID, _ visible: Bool, first: Bool = false) {
         guard turn == inputs.newest || turn == inputs.answering || turn == inputs.stayingWith else { return }
         lineShown = visible
@@ -163,7 +167,7 @@ final class CatDirector {
         }
         viewing?.cancel()
         guard visible != inputs.answerInView else { return }
-        if first { return answerInView(visible) }
+        if first, visible || turn != asked { return answerInView(visible) }
         viewing = Task { [weak self] in
             try? await Task.sleep(for: .seconds(visible ? 0.6 : 1))
             guard !Task.isCancelled else { return }

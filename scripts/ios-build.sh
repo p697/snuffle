@@ -17,6 +17,7 @@ cd "$primary/ios"
 commit=$(git rev-parse --short HEAD)
 build=$(git rev-list --count HEAD)
 xcodegen generate --quiet
+bash "$here/ios-secrets.sh" "$primary/ios"
 
 if [ "$mode" = device ]; then
   list=$(mktemp)

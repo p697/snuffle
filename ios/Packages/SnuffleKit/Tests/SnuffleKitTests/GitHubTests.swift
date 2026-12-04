@@ -2,26 +2,46 @@ import Foundation
 import Testing
 @testable import SnuffleKit
 
-/// GitHub's device sign-in and its one-request read, from GitHub's answers as documented and as read from a real
+/// GitHub sign-in and its one-request read, from GitHub's answers as documented and as read from a real
 /// account.
 struct GitHubTests {
     private let now = ISO8601.parse("2026-12-04T09:00:00Z")!
 
-    @Test func deviceCodeAndEveryPollAnswer() throws {
-        let code = try GitHubAuth.parseDeviceCode(Data(#"{"device_code":"3584d83530557fdd1f46af8289938c8ef79f9dc5","user_code":"WDJB-MJHT","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}"#.utf8), now: now)
-        #expect(code.userCode == "WDJB-MJHT" && code.verificationURL.absoluteString == "https://github.com/login/device")
-        #expect(code.expiresAt == now.addingTimeInterval(900) && code.interval == 5)
+    @Test func signInWithPKCEBackThroughSnuffleAI() throws {
+        let pkce = PKCE(verifier: "verifier", state: "state")
+        let items = URLComponents(url: GitHubAuth.authorizeURL(pkce: pkce), resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        #expect(value("client_id") == GitHubAuth.clientId && value("redirect_uri") == "https://snuffle.ai/oauth/github")
+        #expect(value("state") == "state" && value("code_challenge") == pkce.challenge && value("code_challenge_method") == "S256")
 
-        func poll(_ json: String) throws -> GitHubAuth.Poll { try GitHubAuth.parsePoll(Data(json.utf8), clientId: "Iv1.x", now: now) }
-        #expect(try poll(#"{"error":"authorization_pending"}"#) == .pending)
-        #expect(try poll(#"{"error":"slow_down","interval":10}"#) == .slowDown)
-        #expect(try poll(#"{"error":"access_denied"}"#) == .denied)
-        #expect(try poll(#"{"error":"expired_token"}"#) == .expired)
-        #expect(throws: SourceError.self) { try poll(#"{"error":"device_flow_disabled","error_description":"Device Flow must be explicitly enabled"}"#) }
+        #expect(try GitHubAuth.code(from: URL(string: "https://snuffle.ai/oauth/github?code=abc&state=state")!, pkce: pkce) == "abc")
+        #expect(throws: SourceError.self) { try GitHubAuth.code(from: URL(string: "https://snuffle.ai/oauth/github?code=abc&state=other")!, pkce: pkce) }
+        #expect(throws: SourceError.self) { try GitHubAuth.code(from: URL(string: "https://snuffle.ai/oauth/github?error=access_denied&state=state")!, pkce: pkce) }
+    }
 
-        let token = try poll(#"{"access_token":"ghu_a","expires_in":28800,"refresh_token":"ghr_b","refresh_token_expires_in":15897600,"token_type":"bearer","scope":""}"#)
-        #expect(token == .token(OAuthToken(clientId: "Iv1.x", accessToken: "ghu_a", refreshToken: "ghr_b", expiresAt: now.addingTimeInterval(28_740))),
+    @Test func tokenAnswers() throws {
+        func token(_ json: String) throws -> OAuthToken? { try GitHubAuth.parseToken(Data(json.utf8), clientId: "Iv1.x", now: now) }
+        #expect(try token(#"{"access_token":"ghu_a","expires_in":28800,"refresh_token":"ghr_b","refresh_token_expires_in":15897600,"token_type":"bearer","scope":""}"#)
+                == OAuthToken(clientId: "Iv1.x", accessToken: "ghu_a", refreshToken: "ghr_b", expiresAt: now.addingTimeInterval(28_740)),
                 "kept a minute short of its eight hours")
+        // A refused code or refresh comes back as an error with a 200.
+        #expect(try token(#"{"error":"bad_refresh_token","error_description":"The refresh token passed is incorrect or expired."}"#) == nil)
+        #expect(throws: SourceError.self) { try token("<html>") }
+    }
+
+    @Test func narrowingByWordsAndAccountKeepsTheTickedFirst() {
+        let repositories = ["p697/lumen-ios", "Acme/lumen_web", "Acme/billing", "p697/notes"].enumerated().map {
+            GitHubClient.Repository(id: "R\($0.offset)", fullName: $0.element)
+        }
+        func names(_ query: String, owner: String? = nil, first: Set<String> = []) -> [String] {
+            GitHubClient.Repository.narrow(repositories, query: query, owner: owner, first: first).map(\.fullName)
+        }
+        #expect(names("") == repositories.map(\.fullName))
+        #expect(names("Lumen") == ["p697/lumen-ios", "Acme/lumen_web"])
+        #expect(names("lumen web") == ["Acme/lumen_web"], "every word, separators ignored")
+        #expect(names("acme") == ["Acme/lumen_web", "Acme/billing"], "the account's name counts")
+        #expect(names("", owner: "p697") == ["p697/lumen-ios", "p697/notes"])
+        #expect(names("", first: ["R3"]) == ["p697/notes", "p697/lumen-ios", "Acme/lumen_web", "Acme/billing"])
     }
 
     @Test func oneRequestReadsEveryRepositoryAndThePerson() throws {

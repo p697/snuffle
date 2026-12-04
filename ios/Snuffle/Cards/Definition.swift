@@ -614,7 +614,7 @@ private struct DashboardRow: View {
             }
         }
         .sheet(isPresented: $reconnecting) {
-            ConnectSourceSheet(platform: .posthog, project: $project)
+            ConnectSourceSheet(platform: .posthog, project: $project, signsInAgain: true)
         }
     }
 

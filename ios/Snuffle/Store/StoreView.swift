@@ -89,9 +89,9 @@ struct StoreView: View {
                     await model.refreshAll()
                     await model.listingsLanded()
                 }
-                // From 待你处理: every project's reviews waiting for a reply, from the top.
-                .onChange(of: sheets.reviewsToAnswer) {
-                    pick(nil)
+                // From 待你处理: the reviews waiting for a reply, every project's or one's, from the top.
+                .onChange(of: sheets.reviewsToAnswer) { _, request in
+                    pick(request?.project)
                     filter = .toAnswer
                     scroller.scrollTo(Self.top, anchor: .top)
                 }

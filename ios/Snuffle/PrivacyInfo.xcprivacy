@@ -12,8 +12,9 @@
 	     问问 (server/PROTOCOL.md): a question, the aggregate numbers its tools return on the phone and the answer pass
 	     through snuffle.ai to OpenAI or Anthropic in real time and are not stored (an own-key model is called straight
 	     from the phone). Collected by snuffle.ai: the AppTransaction id of the Apple Account (user id), a random
-	     install id, the App Store transactions behind Pro and question packs, counts (questions, tokens, cost), and the
-	     transcript of an answer the person chooses to report, kept 30 days (other user content). -->
+	     install id, the App Store transactions behind Pro and question packs, counts (questions, tokens, cost), and
+	     answer ratings (product interaction). Sending feedback also shares that answer’s transcript for 30 days
+	     (other user content). -->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<dict>

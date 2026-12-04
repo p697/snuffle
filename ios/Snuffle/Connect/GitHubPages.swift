@@ -1,22 +1,26 @@
+import AuthenticationServices
 import SnuffleKit
 import SwiftUI
 
-/// GitHub: sign in with a code entered on github.com (nothing secret on the phone), then pick the product's
-/// repositories, those named like it already ticked. The token sees only repositories Snuffle's GitHub App was
-/// installed on, so when there are none yet the page sends the person to install it, and reads again on return.
+/// GitHub: sign in on GitHub's page, then pick the product's repositories, those named like it already ticked. The
+/// token sees only repositories Snuffle's GitHub App was installed on, so when there are none yet the page opens
+/// GitHub's install page, which comes back by itself once the repositories are picked.
 struct GitHubConnectPage: View {
     @Environment(ConnectSession.self) private var session
     @Environment(AppModel.self) private var model
-    @Environment(\.openURL) private var openURL
+    @Environment(\.webAuthenticationSession) private var webAuth
     var linked: () -> Void
-    @State private var code: GitHubAuth.DeviceCode?
     @State private var account: Connection?
     /// The repositories the account reaches; nil until read.
     @State private var repositories: [GitHubClient.Repository]?
     @State private var picked: Set<String> = []
+    /// What was ticked when the list was read, kept at the top: ticking more doesn't move rows under the finger.
+    @State private var pinned: Set<String> = []
+    @State private var query = ""
+    /// The account or organization the list is narrowed to; nil for all.
+    @State private var owner: String?
     @State private var busy = false
     @State private var busyAccount: UUID?
-    @State private var copied = false
     @State private var error: String?
 
     var body: some View {
@@ -24,13 +28,15 @@ struct GitHubConnectPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 BackButton()
                 SourceHeader(platform: .github, title: String(localized: "连接 GitHub"), subtitle: String(localized: "未合 PR、未关 issue，和等你 review 的"))
-                if account != nil, let repositories {
+                if let account, let repositories {
+                    AccountRow(title: account.title) {
+                        self.account = nil
+                        self.repositories = nil
+                    }
                     if repositories.isEmpty { install } else { pick(repositories) }
-                } else if let code {
-                    enter(code)
                 } else {
                     SavedAccounts(platform: .github, busyId: busyAccount) { saved in Task { await reuse(saved) } }
-                    Button(busy ? "连接中…" : "用 GitHub 账号登录") { Task { await start() } }
+                    Button(busy ? "等待授权…" : "用 GitHub 账号登录") { Task { await signIn() } }
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(busy)
                         .accessibilityIdentifier("githubSignIn")
@@ -51,123 +57,39 @@ struct GitHubConnectPage: View {
             }
         }
         .sheetPage()
-        .task(id: code?.deviceCode) {
-            if let code { await waitForApproval(code) }
-        }
-        // Back from installing the app on GitHub: read what it can see now. Scene phase changes do not reach a
-        // sheet, so this listens for the app becoming active.
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            if let account { Task { await load(account, quietly: true) } }
-        }
     }
 
     // MARK: Signing in
 
-    /// The code to enter on GitHub, big enough to read off the screen, and the way there with it copied.
-    private func enter(_ code: GitHubAuth.DeviceCode) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 14) {
-                NumberedStep(number: 1, text: "复制下面的码，打开 GitHub。")
-                Text(verbatim: code.userCode)
-                    .font(.system(size: 40, weight: .heavy, design: .monospaced))
-                    .tracking(4)
-                    .foregroundStyle(Palette.ink)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .accessibilityIdentifier("githubUserCode")
-                Button(copied ? "已复制，去 GitHub 粘贴" : "复制并打开 GitHub") {
-                    UIPasteboard.general.string = code.userCode
-                    copied = true
-                    openURL(code.verificationURL)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("githubOpen")
-                NumberedStep(number: 2, text: "在 GitHub 粘贴这个码，点 **Authorize**，再回到这里。")
-            }
-            .padding(18)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            HStack(spacing: 10) {
-                ProgressView()
-                Text("等你在 GitHub 上确认")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Palette.ink2)
-            }
-            .padding(.horizontal, 6)
-            Button("重新开始") {
-                self.code = nil
-                copied = false
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Palette.ink2)
-            .frame(minHeight: 36)
-            .padding(.horizontal, 4)
-        }
-    }
-
-    private func start() async {
+    private func signIn() async {
         busy = true
         error = nil
         defer { busy = false }
-        do {
-            code = try await GitHubAuth.deviceCode()
-            copied = false
-        } catch {
-            session.track(.github, .deviceCode, .failed(error))
-            self.error = describe(error)
+        guard let secret = GitHubAuth.clientSecret else {
+            // A build made without the secret (scripts/ios-secrets.sh) cannot turn GitHub's code into a token.
+            error = String(localized: "这个版本没法登录 GitHub")
+            return
         }
-    }
-
-    /// Asks GitHub every few seconds whether the code was entered, until it was, the person declined, or it expired.
-    /// Leaving the page or starting over cancels it.
-    private func waitForApproval(_ code: GitHubAuth.DeviceCode) async {
-        var interval = code.interval
-        while Date() < code.expiresAt {
-            do {
-                try await Task.sleep(for: .seconds(interval))
-                switch try await GitHubAuth.poll(code) {
-                case .pending: continue
-                case .slowDown: interval += 5
-                case .token(let token):
-                    await signedIn(token)
-                    return
-                case .denied:
-                    session.track(.github, .deviceCode, .cancelled)
-                    stop(String(localized: "你在 GitHub 上取消了授权"))
-                    return
-                case .expired:
-                    stop(String(localized: "这个码过期了，再登录一次"))
-                    return
-                }
-            } catch is CancellationError {
-                return
-            } catch SourceError.network {
-                // A dropped connection: ask again at the next poll.
-                continue
-            } catch {
-                session.track(.github, .deviceCode, .failed(error))
-                stop(describe(error))
-                return
-            }
-        }
-        stop(String(localized: "这个码过期了，再登录一次"))
-    }
-
-    private func stop(_ message: String) {
-        error = message
-        code = nil
-    }
-
-    /// Runs inside the polling task, which is keyed by the code: clearing the code cancels it, so that comes last.
-    private func signedIn(_ token: OAuthToken) async {
-        defer { code = nil }
         do {
+            let pkce = PKCE()
+            let callback = try await webAuth.authenticate(
+                using: GitHubAuth.authorizeURL(pkce: pkce),
+                callback: .https(host: GitHubAuth.callbackHost, path: GitHubAuth.callbackPath),
+                // Safari's GitHub sign-in is kept, so most people only tap Authorize.
+                preferredBrowserSession: .shared,
+                additionalHeaderFields: [:]
+            )
+            let token = try await GitHubAuth.exchange(code: try GitHubAuth.code(from: callback, pkce: pkce), pkce: pkce, secret: secret)
             let login = try await GitHubClient(token: token.accessToken ?? "").login()
             let saved = try model.add(connection: Connection(connector: .github, title: login, subtitle: ""), credential: .oauth(token))
-            session.track(.github, .deviceCode, .succeeded)
+            session.track(.github, .oauth, .succeeded)
             await load(saved, quietly: false)
+            // Signed in, but the app is on none of the person's repositories yet: straight on to installing it.
+            if repositories?.isEmpty == true { await install() }
+        } catch let authError as ASWebAuthenticationSessionError where authError.code == .canceledLogin {
+            session.track(.github, .oauth, .cancelled)
         } catch {
-            session.track(.github, .deviceCode, .failed(error))
+            session.track(.github, .oauth, .failed(error))
             self.error = describe(error)
         }
     }
@@ -192,12 +114,13 @@ struct GitHubConnectPage: View {
             if fresh {
                 let linked = Set(session.project.links(.github).filter { $0.connectionId == saved.id }.map(\.resourceId))
                 picked = linked.isEmpty ? Set(session.likelyRepositories(found).map(\.id)) : linked
+                pinned = picked
             } else {
                 // Installed on more repositories meanwhile: keep what was ticked, of those still there.
                 picked.formIntersection(found.map(\.id))
             }
         } catch is CancellationError {
-            // The page went away or started over: nothing to say.
+            // The page went away: nothing to say.
         } catch {
             if !quietly { self.error = describe(error) }
         }
@@ -206,32 +129,121 @@ struct GitHubConnectPage: View {
     /// No repository yet: the GitHub App has to be installed on the account or organization that holds them.
     private var install: some View {
         VStack(alignment: .leading, spacing: 14) {
-            NumberedStep(number: 1, text: "在 GitHub 上把 **Snuffle.ai** 装到放代码的账号或组织，选上这个产品的仓库。")
-            Button("在 GitHub 选择仓库") { openURL(GitHubAuth.installURL) }
+            Text("在 GitHub 上把 **Snuffle.ai** 装到放代码的账号或组织，选上这个产品的仓库。")
+                .font(.system(size: 15))
+                .foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("在 GitHub 选择仓库") { Task { await install() } }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("githubInstall")
-            NumberedStep(number: 2, text: "回到这里，选好的仓库会出现在这一页。")
         }
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
+    /// GitHub's install page, which returns to the Setup URL once the app is installed or its repositories change.
+    /// Closed early, it may still have changed something, so the repositories are read again either way.
+    private func install() async {
+        _ = try? await webAuth.authenticate(
+            using: GitHubAuth.installURL,
+            callback: .https(host: GitHubAuth.callbackHost, path: GitHubAuth.callbackPath),
+            preferredBrowserSession: .shared,
+            additionalHeaderFields: [:]
+        )
+        if let account { await load(account, quietly: true) }
+    }
+
+    /// Past a handful of repositories (people often reach hundreds, across organizations), a search and a row of
+    /// accounts narrow the list; the ticked ones lead it, then the most recently pushed.
     private func pick(_ repositories: [GitHubClient.Repository]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let many = repositories.count > Self.searchFrom
+        let shown = GitHubClient.Repository.narrow(repositories, query: query, owner: owner, first: pinned)
+        return VStack(alignment: .leading, spacing: 10) {
             SectionLabel(session.project.name.isEmpty ? String(localized: "选这个产品的仓库") : String(localized: "选 \(session.project.name) 的仓库"))
-            CardGroup {
-                ForEach(Array(repositories.enumerated()), id: \.element.id) { index, repository in
-                    if index > 0 { RowDivider() }
-                    repositoryRow(repository)
+            if many {
+                search
+                owners(repositories)
+            }
+            if shown.isEmpty {
+                Text("没找到「\(query)」")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Palette.ink2)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 4)
+            } else {
+                CardGroup {
+                    ForEach(Array(shown.prefix(Self.rowCap).enumerated()), id: \.element.id) { index, repository in
+                        if index > 0 { RowDivider() }
+                        repositoryRow(repository)
+                    }
+                }
+                if shown.count > Self.rowCap {
+                    Text("还有 \(shown.count - Self.rowCap) 个，搜一下名字")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.ink2)
+                        .padding(.horizontal, 4)
                 }
             }
-            Button("在 GitHub 添加更多仓库") { openURL(GitHubAuth.installURL) }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.ink2)
-                .frame(minHeight: 36)
-                .padding(.horizontal, 4)
+            // Repositories in an account the app isn't installed on, or left out when it was, are added on GitHub.
+            if !many || shown.isEmpty {
+                Button("在 GitHub 添加更多仓库") { Task { await install() } }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(minHeight: 36)
+                    .padding(.horizontal, 4)
+            }
         }
     }
+
+    private var search: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink2)
+            TextField("搜索仓库", text: $query)
+                .font(.system(size: 16))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("githubSearch")
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(Palette.faint)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("清除"))
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 6)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    /// 全部, then each account in the order of its latest push, then the way to add more on GitHub.
+    private func owners(_ repositories: [GitHubClient.Repository]) -> some View {
+        var seen = Set<String>()
+        let owners = repositories.map(\.owner).filter { seen.insert($0).inserted }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if owners.count > 1 {
+                    FilterChip(title: String(localized: "全部"), selected: owner == nil) { owner = nil }
+                    ForEach(owners, id: \.self) { name in
+                        FilterChip(title: name, selected: owner == name) { owner = owner == name ? nil : name }
+                            .accessibilityIdentifier("githubOwner-\(name)")
+                    }
+                }
+                FilterChip(title: String(localized: "添加仓库"), selected: false, icon: "plus", dashed: true) { Task { await install() } }
+                    .accessibilityIdentifier("githubAddRepositories")
+            }
+            .padding(.horizontal, 16)
+        }
+        .scrollClipDisabled()
+        .padding(.horizontal, -16)
+    }
+
+    /// A search past this many repositories.
+    static let searchFrom = 8
+    /// Rows drawn at once: enough to scroll through, few enough to stay quick with a thousand repositories.
+    static let rowCap = 60
 
     private func repositoryRow(_ repository: GitHubClient.Repository) -> some View {
         let on = picked.contains(repository.id)

@@ -23,6 +23,10 @@ struct LinearConnectPage: View {
                 BackButton()
                 SourceHeader(platform: .linear, title: String(localized: "连接 Linear"), subtitle: String(localized: "还没做完的、近 7 天做完的，和指派给你的"))
                 if let account, let teams {
+                    AccountRow(title: account.title) {
+                        self.account = nil
+                        self.teams = nil
+                    }
                     pick(teams, workspace: account.title)
                 } else {
                     SavedAccounts(platform: .linear, busyId: busyAccount) { saved in Task { await reuse(saved) } }
