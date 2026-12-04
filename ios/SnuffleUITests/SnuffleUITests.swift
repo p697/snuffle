@@ -966,7 +966,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["askBuyPack"].waitForExistence(timeout: 5))
         app.buttons["完成"].tap()
         app.buttons["settingsAskModel"].tap()
-        XCTAssertTrue(app.buttons["官方"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["askProvider-official"].waitForExistence(timeout: 5))
         app.buttons["返回"].tap()
         app.buttons["settingsAskMemory"].tap()
         XCTAssertTrue(app.buttons["memoryAdd"].waitForExistence(timeout: 5))
@@ -1151,6 +1151,10 @@ final class SnuffleUITests: XCTestCase {
             screens.append(app.debugDescription)
             attach(app, name: "\(language)-\(tab)")
         }
+        if language == "ar" {
+            // Right to left: the first tab sits on the right.
+            XCTAssertGreaterThan(app.buttons["tab-today"].frame.minX, app.buttons["tab-ask"].frame.minX)
+        }
         app.buttons["tab-today"].tap()
         app.buttons["settings"].tap()
         XCTAssertTrue(app.buttons["settingsLeaveDemo"].waitForExistence(timeout: 5))
@@ -1164,10 +1168,6 @@ final class SnuffleUITests: XCTestCase {
             let leftovers = screens.flatMap { $0.split(separator: "\n") }.map(String.init)
                 .filter { han.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil }
             XCTAssertEqual(leftovers, [], "Chinese left in \(language)")
-        }
-        if language == "ar" {
-            // Right to left: the first tab sits on the right.
-            XCTAssertGreaterThan(app.buttons["tab-today"].frame.minX, app.buttons["tab-ask"].frame.minX)
         }
     }
 

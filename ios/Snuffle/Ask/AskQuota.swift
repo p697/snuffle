@@ -147,7 +147,6 @@ struct AskLevelBar: View {
         .frame(height: height)
         .animation(.snappy, value: account.gauge)
     }
-
 }
 
 /// Along the top of the input: the allowance running low (once a cycle, closable) or out, and what brings it back.

@@ -66,6 +66,7 @@ struct AskModelView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("askProvider-\(item?.rawValue ?? "official")")
         .accessibilityAddTraits(item == provider ? .isSelected : [])
     }
 
