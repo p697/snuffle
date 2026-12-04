@@ -151,8 +151,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   reviewer's language that opens the reply editor filled in; nothing is published until the person sends it. An answer that lands
   while another tab is in front says 回答好了 above the tab bar. Holding a card on 总览 offers 问问这个数: the number
   rides along with the next question. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
-  only, demo mode apart): every question carries the notes (`<memory>`), 问问 saves and drops them with its memory
-  tools (`MemoryTools`, shown under the answer with an undo), and 问问记得的事 on its home and in 设置 lists them.
+  only, demo mode apart): every question carries the notes (`<memory>`), an answer keeps and drops them once it is
+  done (`remember`, `forget`; shown under it with an undo), and 问问记得的事 on its home and in 设置 lists them.
   Outside the app, 问问 is an App Shortcut (`AskIntent`: Spotlight, Siri, the Shortcuts app, the Action button) that
   asks the question it carries about every project, or opens 问问 ready to type; its phrases are in
   `AppShortcuts.xcstrings`, checked like the rest by `scripts/localization.py`.

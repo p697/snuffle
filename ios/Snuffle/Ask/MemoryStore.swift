@@ -48,20 +48,24 @@ final class MemoryStore {
     /// one of these. A note about a project the question cannot read stays out.
     func context(for projects: [Project]) -> String? {
         let ids = Set(projects.map(\.id))
-        return MemoryTools.context(notes.filter { $0.projectId.map(ids.contains) ?? true }, projects: projects)
+        return MemoryBook.context(notes.filter { $0.projectId.map(ids.contains) ?? true }, projects: projects, full: isFull)
     }
 
     // MARK: Changing
 
-    /// A memory tool 问问 called.
-    func run(_ call: AskToolCall, projects: [Project], scope: UUID?, fromTask: Bool) -> MemoryBook.Outcome {
+    /// What an answer asked to keep and drop.
+    func apply(_ answer: AskAnswer, projects: [Project], scope: UUID?) -> [MemoryBook.Change] {
         var book = MemoryBook(notes: notes)
-        let outcome = book.run(call, projects: projects, scope: scope, fromTask: fromTask)
-        if outcome.saved != nil || outcome.forgotten != nil {
-            notes = book.notes
-            changed(outcome.saved != nil ? .saved : .forgotten)
+        let changes = book.apply(answer, projects: projects, scope: scope)
+        notes = book.notes
+        for change in changes {
+            switch change.kind {
+            case .saved: changed(.saved)
+            case .forgotten: changed(.forgotten)
+            case .full: break
+            }
         }
-        return outcome
+        return changes
     }
 
     /// Typed into the list. False when there is nothing to keep or no room.
@@ -105,4 +109,12 @@ nonisolated struct MemoryChange: Codable, Hashable {
     var note: MemoryNote
     /// Kept rather than dropped.
     var saved: Bool
+    /// Asked to be kept while memory was full, so not kept.
+    var full: Bool?
+
+    init(_ change: MemoryBook.Change) {
+        note = change.note
+        saved = change.kind != .forgotten
+        full = change.kind == .full ? true : nil
+    }
 }

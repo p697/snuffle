@@ -23,6 +23,8 @@ struct Result: Codable, Sendable {
     var question: String
     var answer: AskAnswer?
     var error: String?
+    /// What the answer's `remember` and `forget` did to the question's notes: "saved: …", "forgotten: …", "full: …".
+    var memory: [String]?
     var steps: [AskThread.Step]
     var calls: Int
     var usage: Usage
@@ -83,10 +85,9 @@ struct Eval: Sendable {
         let projects = projects(question)
         let now = clock()
         let notes = (question.memory ?? []).map { MemoryNote(text: $0, created: now.addingTimeInterval(-86_400), fromChat: true) }
-        let memory = Memory(book: MemoryBook(notes: notes), now: now)
         var thread = AskThread(
             api: config.api, model: config.id, question: question.question, context: context(question),
-            memory: MemoryTools.context(notes, projects: projects),
+            memory: MemoryBook.context(notes, projects: projects),
             history: question.history ?? [], tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
         )
         let meter = Meter()
@@ -96,10 +97,7 @@ struct Eval: Sendable {
                 let (url, headers) = try config.endpoint(environment)
                 return events(config, url: url, headers: headers, body: config.body(request).wireData, meter: meter)
             },
-            run: { call in
-                guard MemoryTools.handles(call.name) else { return await read(call, projects, cache) }
-                return await memory.run(call, projects: projects)
-            },
+            run: { call in await read(call, projects, cache) },
             search: { query in try await parallelSearch(query, key: environment["PARALLEL_API_KEY"]) }
         )
         let started = Date()
@@ -118,25 +116,13 @@ struct Eval: Sendable {
             }
         }
         let usage = meter.total
+        var book = MemoryBook(notes: notes)
+        let changes = answer.map { book.apply($0, projects: projects, scope: nil, now: now) } ?? []
         return Result(
-            id: question.id, config: config.id, question: question.question, answer: answer, error: failure, steps: thread.steps,
+            id: question.id, config: config.id, question: question.question, answer: answer, error: failure,
+            memory: changes.isEmpty ? nil : changes.map { "\($0.kind): \($0.note.text)" }, steps: thread.steps,
             calls: thread.calls, usage: usage, costUsd: config.cost(usage), seconds: (Date().timeIntervalSince(started) * 10).rounded() / 10
         )
-    }
-}
-
-/// The question's memory, as its tools change it.
-actor Memory {
-    var book: MemoryBook
-    let now: Date
-
-    init(book: MemoryBook, now: Date) {
-        self.book = book
-        self.now = now
-    }
-
-    func run(_ call: AskToolCall, projects: [Project]) -> AskToolResult {
-        book.run(call, projects: projects, scope: nil, fromTask: false, now: now).result
     }
 }
 

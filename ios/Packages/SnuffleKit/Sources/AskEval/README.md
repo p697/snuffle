@@ -45,6 +45,33 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## Memory in the answer, 2026-12-04
+
+On real projects with sources missing, Sonnet low saved scratch notes ("only GitHub is connected") in 6–8 of 18
+answers, and a "placeholder" now and then, whatever the tool's summary said or the tool's name. Memory now changes
+through the answer (`remember`, `forget`), which the app applies when it is done; the memory tools are gone.
+
+Without a tool to keep notes, Sonnet took the same step with the task tools (an empty `task_list`, once a reminder
+nobody asked for). Given `think`, a tool that runs nothing and shows nothing, it writes what that step was: "done",
+"write answer", "Compose answer in Chinese". It wants a step between reading and answering, and borrowed whatever tool
+it had. terra never calls `think`.
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| Real, memory tools | anthropic/claude-sonnet-5-5:low | 18/18 | $0.0435 | 25.2 s | 3.1 | 2.4 |
+| Real, memory in the answer | anthropic/claude-sonnet-5-5:low | 18/18 | $0.0599 | 29.2 s | 3.6 | 3.0 |
+| Real, and `think` | anthropic/claude-sonnet-5-5:low | 18/18 | $0.0470 | 22.7 s | 2.9 | 2.2 |
+| Real, and `think` | openai/gpt-6.1-terra:low | 18/18 | $0.0155 | 31.3 s | 2.8 | 3.1 |
+| Demo, memory tools | openai/gpt-6.1-terra:low | 39/39 | $0.0055 | 11.0 s | 2.1 | 2.6 |
+| Demo, memory tools | anthropic/claude-sonnet-5-5:low | 37/39 | $0.0292 | 9.6 s | 2.7 | 2.3 |
+| Demo, final | openai/gpt-6.1-terra:low | 39/39 | $0.0039 | 14.7 s | 2.2 | 2.7 |
+| Demo, final | anthropic/claude-sonnet-5-5:low | 39/39 | $0.0196 | 11.5 s | 2.3 | 1.7 |
+
+- **Scratch notes: none,** from both models, against 6 of 18 before; no task calls with `think` (5 without it).
+- **What the person asks to keep is kept** (M1, M4 on both models), in one model call instead of two.
+- **Sonnet thinks in 8 of 18 real answers and about a third of the demo's** (12 and 17–21 calls): each a short round
+  trip, cheaper than the error loops the borrowed tools caused.
+
 ## Real projects, 2026-12-04
 
 `--live` on four of the owner's projects: two with RevenueCat and GitHub, two with GitHub only, one of them a large
@@ -69,7 +96,7 @@ Then the 39 demo questions again: terra 39/39 at $0.0055, Sonnet 37/39 at $0.029
   "pricing". The parameter now says so.
 - **Sonnet keeps scratch notes in memory** when sources are missing ("only GitHub is connected"): 6 of 18 answers,
   most kept, against none in the demo, where every source is connected. Saying "not a scratchpad" in the summary did
-  not change it. terra never did.
+  not change it. terra never did. Fixed by "Memory in the answer" above.
 - **Sonnet now and then runs out of output** (16,000 tokens) on a plain question: 2 of 39 demo questions, neither
   again in 3 reruns.
 - **Revenue answers hold up on real data:** both split a week's jump into two lifetime purchases against a flat MRR,
