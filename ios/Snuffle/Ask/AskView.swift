@@ -787,7 +787,9 @@ struct AskInput: View {
                     .overlay { if loadingPhoto { ProgressView().background(Palette.card, in: Circle()) } }
                     .disabled(running || disabled || loadingPhoto || dictation.phase != .idle || photos.count >= AskPhoto.limit)
                     .padding(.leading, 4)
-                TextField(voicePlaceholder, text: $text, axis: .vertical)
+                TextField(voicePlaceholder, text: Binding(get: { text }, set: { value in
+                    if dictation.phase == .idle { text = value }
+                }), axis: .vertical)
                     .font(.system(size: 16))
                     .lineLimit(1...5)
                     .focused(focused)
@@ -799,7 +801,8 @@ struct AskInput: View {
                     // Where a question sent from here sets off.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(AskFlight.space)) } action: { flight.input = $0 }
                     .padding(.vertical, 13)
-                    .disabled(disabled || dictation.phase != .idle)
+                    .disabled(disabled)
+                    .allowsHitTesting(dictation.phase == .idle)
                     .accessibilityIdentifier("askInput")
                 voiceButton
                 Button {
