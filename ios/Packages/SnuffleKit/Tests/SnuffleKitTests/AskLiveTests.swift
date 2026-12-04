@@ -34,6 +34,34 @@ extension LiveProviderTests {
         #expect((events["rows"] as? [[Any]])?.count == 2)
     }
 
+    /// An event's properties are read once, then every call on it checks its names against them without asking again.
+    @Test func readsAnEventsPropertiesOnceAndChecksEveryCallAgainstThem() async throws {
+        let catalog = #"{"results":[["deck",["String"],400,4,0,[["Kanji",80,40]],400],["score",["Int64"],400,37,11,[],400],["passed",["Bool"],400,2,0,[],400]]}"#
+        StubProtocol.reset([Self.query: (200, catalog)])
+        let listed = try AskToolsTests.object(await ask("event_properties", #"{"event":"live_review_finished"}"#).output)
+        #expect((listed["rows"] as? [[Any]])?.count == 3)
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_properties"])
+
+        StubProtocol.reset([Self.query: (200, #"{"results":[["",400,120,0,0,0,0,0,330,0],["Kanji",80,40,0,0,0,0,0,50,0]]}"#)])
+        let stats = await ask("property_stats", #"{"event":"live_review_finished","property":"passed","by":"deck"}"#)
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_property_stats"], "the properties are not read again")
+        let object = try AskToolsTests.object(stats.output)
+        #expect((object["total"] as? [String: Any])?["truePercent"] as? Double == 82.5)
+        #expect((object["rows"] as? [[Any]])?.first?[4] as? Double == 62.5)
+
+        StubProtocol.reset([Self.query: (200, #"{"results":[[12,9]]}"#)])
+        let refused = try AskToolsTests.object(await ask("metric_window", #"{"metric":"event","event":"live_review_finished","where":[{"property":"level","value":3}]}"#).output)
+        #expect(refused["error"] as? String == "invalid" && StubProtocol.seen.isEmpty, "a name it does not carry is refused before any query")
+        let window = await ask("metric_window", #"{"metric":"event","event":"live_review_finished","property":"deck","where":[{"property":"score","op":">=","value":"60"}]}"#)
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_window"])
+        #expect(window.query?.contains("toFloat(properties['score']) >= 60") == true && window.query?.contains("properties['deck']") == true)
+
+        // An event the catalog has not read yet is read first: one more query, once.
+        StubProtocol.reset([Self.query: (200, catalog)])
+        _ = await ask("funnel", #"{"steps":["live_review_started",{"event":"live_review_shared","where":[{"property":"deck","value":"Kanji"}]}]}"#)
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_properties", "snuffle_ask_funnel"])
+    }
+
     @Test func readsTheWeekStartForRetentionAndFunnels() async throws {
         StubProtocol.reset([
             "us.posthog.com/api/projects/42/": (200, #"{"timezone":"UTC","week_start_day":1}"#),

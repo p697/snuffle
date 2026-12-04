@@ -319,10 +319,12 @@ them elsewhere.
 | Tool | Arguments | Shape | Returns |
 | --- | --- | --- | --- |
 | `events` | `project`, `days` (1–30, default 7) | `split` | The project's events in the window, most people first (≤ 60): name, people, count. |
-| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform` | `trend` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`). |
-| `metric_window` | `project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform` | `numbers`, `split` | Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `"more"` when there are others). |
+| `event_properties` | `project`, `event` | — | The event's own properties (PostHog's `$` ones left out) in its newest sends of the last 30 days (≤ 10,000; ≤ 40 properties): type (`number`, `boolean`, `text`), share of sends carrying it, distinct values, whether it splits counts (few values, most sent by more than one person), and its most sent values that at least two people sent. |
+| `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform`, `where`, `property` | `trend` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`). |
+| `metric_window` | `project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property` | `numbers`, `split` | Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `"more"` when there are others). |
+| `property_stats` | `project`, `event`, `property`, `where`, `from`, `to` (default the last 30 days), `by` | `numbers`, `split` | Over the event's sends in the range that carry the property, each counted once: sends and people, then for a number its mean, median, p90, min and max and the sends per bucket of a round width; for a boolean how many are true; for text its values (top 15). With `by` (a number or boolean), the same per value of that property (top 15), without buckets. |
 | `retention` | `project`, `weeks` (4–12, default 8) | `retention` | Weekly cohorts of new people (as the project counts new users) and how many came back in each later week; the current week is partial, weeks not yet come are null. Weeks start on the PostHog project's first weekday. |
-| `funnel` | `project`, `steps` (2–4 event names), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | `funnel` | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion. |
+| `funnel` | `project`, `steps` (2–4 event names, or `{event, where}`), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | `funnel` | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion. |
 | `traffic_sources` | `project`, `from`, `to` (default the last 7 days), `breakdown` (`referring_domain`, `utm_source`, `country`) | `split` | Web visitors and sessions by the source of each session's first page view (≤ 15 rows); PostHog web page views only. |
 | `revenue` | `project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`) | `numbers`, `trend` | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. Draws `chart`'s line a day. |
 | `revenue_breakdown` | `project`, `days` (1–15, default 7), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most. |
@@ -352,8 +354,13 @@ RevenueCat the model uses `revenue`). `window` is one of `today` (against yester
 `yesterday`, `last_7_days`, `last_14_days`, `last_28_days`, `last_30_days`, `custom` (with `from` and `to`), each
 against the same number of days just before it, or `this_month` (against the same days of the last month) and
 `last_month` (against the month before). `breakdown` is `none`, `platform`, `app_version`, `country` or, for revenue
-and orders in `metric_window`, `product`; a value an event does not carry is `(none)`. `platform` keeps one platform
-as the card names it (`ios`, `android`, `web`, a surface id or a value of the project's platform property).
+and orders in `metric_window`, `product`, or for `event` one of its own properties (`property`, which sets
+`breakdown` to `property`); a value an event does not carry is `(none)`. `platform` keeps one platform as the card
+names it (`ios`, `android`, `web`, a surface id or a value of the project's platform property). `where` (for `event`,
+in `property_stats`, and per funnel step) keeps only sends meeting up to 3 conditions `{property, op, value}` on the
+event's own properties: `=` or `!=` for text and booleans (`!=` also keeps sends without the property), any comparison
+for numbers. Property names, splits and conditions are checked against `event_properties`, which the phone reads at
+most once an hour per event, and every value is escaped into the query.
 Every metric counts the way the project's card does (its people unit, activity event and surfaces); event metrics
 and event-based new users count from any surface, and split by platform by the platform of that event.
 

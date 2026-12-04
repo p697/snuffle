@@ -30,17 +30,24 @@ enum AskRevenueChart: String, CaseIterable, Sendable {
     }
 }
 
-/// What a metric tool counts: a metric, its event, and for an event whether people or times.
+/// What a metric tool counts: a metric, its event, and for an event whether people or times, which of its sends
+/// (`filters`) and the property breakdown `property` splits by.
 struct AskMeasure: Equatable, Sendable {
     var metric: AskMetric
     var event: String?
     /// For `event`: distinct people rather than how many times it was sent.
     var people: Bool
+    /// For `event`: only the sends whose properties meet all of these.
+    var filters: [AskFilter] = []
+    /// For `event` split by breakdown `property`: the property.
+    var property: String?
 
-    init(_ metric: AskMetric, event: String? = nil, people: Bool = true) {
+    init(_ metric: AskMetric, event: String? = nil, people: Bool = true, filters: [AskFilter] = [], property: String? = nil) {
         self.metric = metric
         self.event = event
         self.people = people
+        self.filters = filters
+        self.property = property
     }
 
     /// Adds up across days and breakdown values: totals, not distinct people.
@@ -57,6 +64,8 @@ enum AskBreakdown: String, CaseIterable, Sendable {
     case none, platform
     case appVersion = "app_version"
     case country, product
+    /// One of the event's own properties (`AskMeasure.property`).
+    case property
 }
 
 enum AskWindow: String, CaseIterable, Sendable {

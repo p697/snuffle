@@ -10,7 +10,7 @@ struct ToolRegistryTests {
 
     @Test func listsEveryToolOnceInConnectorOrder() {
         #expect(AskTools.all.map(\.name) == [
-            "events", "metric_daily", "metric_window", "retention", "funnel", "traffic_sources",
+            "events", "event_properties", "metric_daily", "metric_window", "property_stats", "retention", "funnel", "traffic_sources",
             "revenue", "revenue_breakdown", "reviews", "changes", "issues", "change_detail"
         ] + Self.own, "a tool's place keeps the cached prefix of every request with it")
         for connector in Connectors.all {
@@ -25,7 +25,7 @@ struct ToolRegistryTests {
             metrics.map { AskToolsTests.project(posthog: posthog, revenueCat: revenueCat, appStore: appStore, googlePlay: googlePlay, metrics: $0) }
                 ?? AskToolsTests.project(posthog: posthog, revenueCat: revenueCat, appStore: appStore, googlePlay: googlePlay)
         }
-        let posthog = ["events", "metric_daily", "metric_window", "retention", "funnel", "traffic_sources"]
+        let posthog = ["events", "event_properties", "metric_daily", "metric_window", "property_stats", "retention", "funnel", "traffic_sources"]
         #expect(Self.offered([project()]) == posthog + Self.own)
         #expect(Self.offered([project(posthog: false, appStore: true)]) == ["reviews"] + Self.own)
         let revenueCat = project(posthog: false, revenueCat: true, metrics: MetricSettings(newUsers: .firstSeen, revenue: .revenueCat))
@@ -58,7 +58,9 @@ struct ToolRegistryTests {
         ("metric_window", #"{"metric":"active_users"}"#), ("metric_window", #"{"metric":"new_users","breakdown":"country"}"#),
         ("retention", "{}"), ("funnel", #"{"steps":["paywall_viewed","route_saved"]}"#), ("traffic_sources", "{}"),
         ("revenue", "{}"), ("revenue_breakdown", "{}"), ("reviews", "{}"),
-        ("changes", "{}"), ("issues", "{}"), ("change_detail", #"{"ref":"LUM-212"}"#)
+        ("changes", "{}"), ("issues", "{}"), ("change_detail", #"{"ref":"LUM-212"}"#),
+        ("event_properties", #"{"event":"review_finished"}"#), ("property_stats", #"{"event":"review_finished","property":"score"}"#),
+        ("property_stats", #"{"event":"review_finished","property":"passed","by":"deck"}"#)
     ])
     func resultsComeInTheShapesTheToolDeclares(_ name: String, _ json: String) async throws {
         let tool = try #require(AskTools[name])
