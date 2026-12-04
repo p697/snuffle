@@ -2,7 +2,7 @@
 
 Measures 问问 answers across models and prompt changes. Each question runs through the app's own `AskEngine`,
 `AskPrompt`, tools and answer check, so what is measured is what ships. The tools read a demo world made at a fixed
-time and seed, and every model sees the same numbers.
+time and seed, and every model sees the same numbers; `--live` reads real projects instead.
 
 - **Official models:** `openai/<model>:<effort>` and `anthropic/<model>:<effort>` are called the way the relay calls
   them (`server/src/relay/providers.ts`).
@@ -29,6 +29,7 @@ PARALLEL_API_KEY=$(security find-generic-password -s snuffle-parallel-key -w) \
 | `--now=2026-12-02T15:30:00+08:00` | Sets the demo's time. |
 | `--context` | Prints each question's context and exits, which helps when writing a truth note. |
 | `--tool='changes:{"from":"2026-11-25"}'` | Runs one tool on each question's projects, prints what it returns and exits. |
+| `--live=<file>` | Asks about real projects through the app's live provider instead of the demo; see `Live.swift` for the file and keys. Keep the file, its questions and the results outside the repository: they name real products and hold their numbers. |
 | `chat/…` configurations | Take their key from `CHAT_API_KEY` and their base URL from `CHAT_BASE_URL` (OpenAI's by default). |
 
 Each question names its demo project (all three when it names none), and may carry `history` and a `locale`. Its
@@ -43,6 +44,37 @@ Each question names its demo project (all three when it names none), and may car
 Grade the answers blind against the truth notes and the tool outputs. Check four things: every number matches where
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
+
+## Real projects, 2026-12-04
+
+`--live` on four of the owner's projects: two with RevenueCat and GitHub, two with GitHub only, one of them a large
+team's repository (about 30 merged pull requests a day). 18 questions about revenue, launches, churn, progress and
+"why did X drop" where X is not connected, graded against `gh` and RevenueCat. The setup, questions and answers stay
+out of the repository.
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| All, final prompt | openai/gpt-6.1-terra:low | 18/18 | $0.0146 | 27.4 s | 2.7 | 2.8 |
+| All, final prompt | anthropic/claude-sonnet-5-5:low | 18/18 | $0.0435 | 25.2 s | 3.1 | 2.4 |
+
+Then the 39 demo questions again: terra 39/39 at $0.0055, Sonnet 37/39 at $0.0292.
+
+- **A number they cannot be shown still gets a look.** Asked why today's subscriptions fell on a project with GitHub
+  only, both models said "connect RevenueCat" and stopped, though the day before a pull request had ended a sale.
+  With "then go on with what you can read" and a bullet of its own for numbers they say moved, terra names that
+  pull request in 6 of 6 runs (0 of 1 before) and Sonnet in 6 of 6 (0 of 3 before, 4 of 9 while the line sat inside
+  the team-changes bullet). Where nothing touches the
+  number (new users on a project whose week was app work), both say so.
+- **Search words are capped at five,** and the model was not told: Sonnet led with four Chinese words and lost
+  "pricing". The parameter now says so.
+- **Sonnet keeps scratch notes in memory** when sources are missing ("only GitHub is connected"): 6 of 18 answers,
+  most kept, against none in the demo, where every source is connected. Saying "not a scratchpad" in the summary did
+  not change it. terra never did.
+- **Sonnet now and then runs out of output** (16,000 tokens) on a plain question: 2 of 39 demo questions, neither
+  again in 3 reruns.
+- **Revenue answers hold up on real data:** both split a week's jump into two lifetime purchases against a flat MRR,
+  and name the paywall change that lines up while saying a mobile change needs a release to reach anyone. Neither
+  can answer "are cancellations up?" beyond net active subscriptions: the revenue tool has no churn.
 
 ## GitHub and Linear, 2026-12-04
 
