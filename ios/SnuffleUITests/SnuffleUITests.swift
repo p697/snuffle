@@ -956,23 +956,26 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-quote-typing")
     }
 
-    /// 问问 before the first question: what leaves the phone is said once, and a suggestion tapped before agreeing waits
-    /// on that card instead of being sent. Nothing is sent: the server is not part of UI tests.
+    /// The first send opens consent; dismissing stays put, accepting resumes once and persists.
     func testAskWaitsForConsent() {
-        let app = launch()
+        let app = launch(["-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
-        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
+        let allow = app.buttons["askConsent"]
         let suggestion = app.buttons["askSuggestion-0"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
-        attach(app, name: "ask-home")
+        XCTAssertFalse(allow.exists)
         suggestion.tap()
-        XCTAssertTrue(app.buttons["好，问吧"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textFields["askInput"].exists || app.textViews["askInput"].exists)
-        attach(app, name: "ask-waiting")
-        // Projects and accounts moved into 设置; 总览's long press reaches the order there.
-        app.buttons["tab-today"].tap()
-        app.buttons["settings"].tap()
-        XCTAssertTrue(app.buttons["settingsProjects"].waitForExistence(timeout: 5))
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        attach(app, name: "ask-ai-consent")
+        app.buttons["askConsentDecline"].tap()
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 5))
+        suggestion.tap()
+        allow.tap()
+        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 8))
+        app.buttons["askNew"].tap()
+        suggestion.tap()
+        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 8))
+        XCTAssertFalse(allow.exists)
     }
 
     func testAskPhotoMenuCameraAndPickerCancellation() {
@@ -986,7 +989,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["照片"].exists)
         attach(app, name: "ask-photo-menu")
         app.buttons["相机"].tap()
-        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts["kTCCServiceCamera-alert"]
+        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         if permission.waitForExistence(timeout: 4) {
             permission.buttons.element(boundBy: 0).tap()
         }
@@ -1005,29 +1008,41 @@ final class SnuffleUITests: XCTestCase {
 
     /// Runs with a seeded simulator library. The photo is held at the consent gate, so no account is needed.
     func testAskSelectRemoveAndSendPhotoWithoutText() throws {
-        let app = launch()
+        let app = launch(["-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         let add = app.buttons["askAddPhoto"]
-        func selectPhoto() throws {
+        func selectPhotos(_ count: Int) throws {
             add.tap()
             app.buttons["照片"].tap()
-            let asset = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
-            let first = app.scrollViews.images.firstMatch
-            let image = asset.waitForExistence(timeout: 2) ? asset : first
-            try XCTSkipUnless(image.waitForExistence(timeout: 3), "Seed the simulator with xcrun simctl addmedia first")
-            image.tap()
+            let grid = app.descendants(matching: .any).matching(identifier: "PhotoGridView").firstMatch
+            _ = grid.waitForExistence(timeout: 5)
+            let assets = app.images.matching(NSPredicate(format: "label BEGINSWITH '照片' OR label BEGINSWITH 'Photo' OR label BEGINSWITH '截屏'"))
+            let first = assets.firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 45), app.debugDescription)
+            try XCTSkipUnless(assets.count >= count, "This check needs ten photos in the simulator library")
+            for i in 0..<count { assets.element(boundBy: i).tap() }
+            let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["添加", "Add", "完成", "Done", "确定", "好"])).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
+            done.tap()
         }
-        try selectPhoto()
-        let remove = app.buttons["askRemovePhoto"]
+        try selectPhotos(1)
+        let remove = app.buttons.matching(identifier: "askRemovePhoto").firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["askSend"].isEnabled)
         attach(app, name: "ask-photo-draft")
         remove.tap()
         XCTAssertFalse(app.buttons["askSend"].isEnabled)
-        try selectPhoto()
-        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        try selectPhotos(10)
+        XCTAssertTrue(remove.waitForExistence(timeout: 15))
+        XCTAssertFalse(add.isEnabled)
+        attach(app, name: "ask-multiple-photos")
         app.buttons["askSend"].tap()
-        XCTAssertTrue(app.buttons["好，问吧"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
+        app.buttons["askConsentDecline"].tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        app.buttons["askSend"].tap()
+        app.buttons["askConsent"].tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "askSentPhoto").firstMatch.waitForExistence(timeout: 12))
         XCTAssertFalse(remove.exists)
     }
 
@@ -1222,13 +1237,6 @@ final class SnuffleUITests: XCTestCase {
             XCTAssertLessThanOrEqual(cats.count, 1, "while refreshing")
             Thread.sleep(forTimeInterval: 0.4)
         }
-
-        app.buttons["tab-ask"].tap()
-        let consent = app.buttons["askConsent"]
-        XCTAssertTrue(consent.waitForExistence(timeout: 5))
-        one("on the consent card")
-        XCTAssertLessThan(settled().maxY, consent.frame.minY, "it came up to the card")
-        attach(app, name: "cat-consent")
 
         app = launch(["-catProbe", "-askConsented"])
         app.buttons["tab-ask"].tap()

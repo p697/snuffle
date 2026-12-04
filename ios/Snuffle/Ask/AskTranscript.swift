@@ -295,9 +295,16 @@ private struct AskTurnView: View, Equatable {
                 .foregroundStyle(Palette.ink2)
                 .frame(maxWidth: .infinity)
         } else {
-            if turn.hasPhoto == true {
-                AskTurnPhoto(id: turn.id)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+            if let count = turn.photoCount, count > 0 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(0..<min(count, AskPhoto.limit), id: \.self) { index in
+                            AskTurnPhoto(id: turn.id, index: index)
+                        }
+                    }
+                }
+                .defaultScrollAnchor(.trailing, for: .alignment)
+                .scrollIndicators(.hidden)
             }
             HStack(spacing: 0) {
                 Spacer(minLength: 64)

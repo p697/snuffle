@@ -15,8 +15,6 @@ final class CatDirectorTests: XCTestCase {
 
     func testSeats() {
         XCTAssertEqual(seat { _ in }, .home)
-        XCTAssertEqual(seat { $0.askInFront = true; $0.consentShown = true }, .consent)
-        XCTAssertEqual(seat { $0.consentShown = true }, .home, "the card is on a tab not in front")
         XCTAssertEqual(seat { $0.askInFront = true; $0.typingInAsk = true }, .composer)
         XCTAssertEqual(seat { $0.askInFront = true; $0.answering = turn }, .answer(turn))
         XCTAssertEqual(seat { $0.askInFront = true; $0.typingInAsk = true; $0.answering = turn }, .answer(turn), "typing while it answers")

@@ -17,7 +17,7 @@ Each folder has its own README with the commands to build, test and deploy it.
 Credentials never leave the phone. The accounts you connect and the data they return stay on your iPhone: keys in the
 Keychain, numbers and reviews in the app's own container, and the app talks to each platform directly. Two things
 leave the phone for us: anonymous usage analytics (which screens are used, never names, keys, numbers or review text;
-see `ios/ANALYTICS.md`), and 问问 (Ask), where a question, an optional photo taken or selected by the person, what its tools read on the phone (aggregates, review text,
+see `ios/ANALYTICS.md`), and 问问 (Ask), where a question, up to ten photos taken or selected by the person, what its tools read on the phone (aggregates, review text,
 and the pull requests and issues it looks into, without authors) and the answer pass through snuffle.ai's relay to
 OpenAI or Anthropic (or go straight to the person's own model, Pro). The relay keeps metadata per Apple Account (counts,
 usage, cost), and a transcript only when the person reports an answer, for 30 days (`server/PROTOCOL.md`).

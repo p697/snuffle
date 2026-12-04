@@ -3,9 +3,11 @@ import ImageIO
 import PhotosUI
 import SwiftUI
 
-/// Only the rendered pixels leave the picker. At most five JPEGs (one for each of four history
-/// turns and one for the question) fit alongside the conversation in the relay's 2 MiB envelope.
-nonisolated struct AskPhoto: Transferable, Equatable {
+/// A rendered JPEG without the source metadata. Ten JPEGs fit alongside the text and
+/// tools in the model route's 4 MiB envelope, including photos used for follow-ups.
+nonisolated struct AskPhoto: Transferable, Identifiable {
+    static let limit = 10
+    let id = UUID()
     static let byteLimit = 192 * 1024
     let jpeg: Data
 
@@ -47,13 +49,13 @@ nonisolated struct AskPhoto: Transferable, Equatable {
 }
 
 struct AskPhotoButton: View {
-    @Binding var photo: AskPhoto?
+    @Binding var photos: [AskPhoto]
     @Binding var loading: Bool
     @State private var menu = false
     @State private var next: Source?
     @State private var library = false
     @State private var camera = false
-    @State private var selection: PhotosPickerItem?
+    @State private var selection: [PhotosPickerItem] = []
     @State private var capture: UIImage?
     @State private var problem: Problem?
     @Environment(\.openURL) private var openURL
@@ -90,7 +92,8 @@ struct AskPhotoButton: View {
         }
         .accessibilityLabel(Text("添加照片"))
         .accessibilityIdentifier("askAddPhoto")
-        .photosPicker(isPresented: $library, selection: $selection, matching: .images)
+        .photosPicker(isPresented: $library, selection: $selection, maxSelectionCount: max(1, AskPhoto.limit - photos.count),
+                      selectionBehavior: .ordered, matching: .images)
         .fullScreenCover(isPresented: $camera) {
             CameraPicker(allowsEditing: false) { image in
                 camera = false
@@ -99,25 +102,24 @@ struct AskPhotoButton: View {
             }
             .ignoresSafeArea()
         }
-        .onChange(of: selection) { _, item in if item != nil { loading = true } }
+        .onChange(of: selection) { _, items in if !items.isEmpty { loading = true } }
         .task(id: selection) {
-            guard let selection else { return }
-            do {
-                let image = try await selection.loadTransferable(type: AskPhoto.self)
-                try Task.checkCancellation()
-                if let image { photo = image } else { problem = .image }
-            } catch {
+            guard !selection.isEmpty else { return }
+            var failed = false
+            for item in selection.prefix(AskPhoto.limit - photos.count) {
+                let image = try? await item.loadTransferable(type: AskPhoto.self)
                 guard !Task.isCancelled else { return }
-                problem = .image
+                if let image { photos.append(image) } else { failed = true }
             }
-            self.selection = nil
+            selection = []
             loading = false
+            if failed { problem = .image }
         }
         .task(id: capture) {
             guard let capture else { return }
             let result = await Task.detached(priority: .userInitiated) { try? AskPhoto(image: capture) }.value
             guard !Task.isCancelled else { return }
-            if let result { photo = result } else { problem = .image }
+            if let result, photos.count < AskPhoto.limit { photos.append(result) } else { problem = .image }
             self.capture = nil
             loading = false
         }
@@ -146,7 +148,7 @@ struct AskPhotoButton: View {
             }
             .foregroundStyle(Palette.ink)
             .padding(.horizontal, 8)
-            .frame(minWidth: 158, minHeight: 48, alignment: .leading)
+            .frame(minWidth: 192, minHeight: 52, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -159,16 +161,6 @@ struct AskPhotoButton: View {
     }
 }
 
-struct AskPhotoDisclosure: View {
-    @Environment(AskStore.self) private var ask
-
-    var body: some View {
-        Text(ask.ownModel == nil ? String(localized: "发送后，照片将经 snuffle.ai 转给 OpenAI 或 Anthropic。") : String(localized: "发送后，照片将直发给你设置的模型。"))
-            .font(.footnote)
-            .foregroundStyle(Palette.ink2)
-    }
-}
-
 struct AskPhotoThumbnail: View {
     let data: Data
     let size: CGFloat
@@ -177,13 +169,13 @@ struct AskPhotoThumbnail: View {
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image).resizable().scaledToFit()
+                Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Image(systemName: "photo").foregroundStyle(Palette.mute)
             }
         }
-        .frame(maxWidth: size, maxHeight: size)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .accessibilityLabel(Text("照片"))
         .task(id: data) {
             let thumbnail = await Task.detached(priority: .utility) { [data, size] in
@@ -201,6 +193,7 @@ struct AskPhotoThumbnail: View {
 
 struct AskTurnPhoto: View {
     let id: UUID
+    let index: Int
     @Environment(AskStore.self) private var ask
     @State private var data: Data?
     @State private var expanded = false
@@ -209,7 +202,7 @@ struct AskTurnPhoto: View {
         Group {
             if let data {
                 Button { expanded = true } label: {
-                    AskPhotoThumbnail(data: data, size: 144)
+                    AskPhotoThumbnail(data: data, size: 108)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("askSentPhoto")
@@ -223,7 +216,7 @@ struct AskTurnPhoto: View {
             }
         }
         .task(id: id) {
-            let url = ask.photoURL(id)
+            let url = ask.photoURL(id, index)
             data = await Task.detached(priority: .utility) { try? Data(contentsOf: url) }.value
         }
     }

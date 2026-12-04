@@ -114,11 +114,13 @@ struct AskEngineTests {
         case .chat: [AskEvent(data: #"{"choices":[{"delta":{"content":"Blue"},"finish_reason":"stop"}]}"#), AskEvent(data: "[DONE]")]
         }
         let model = ScriptedModel([reply])
-        let answer = try await engine(model).answer(&thread, photos: [0: old, 1: new]) { _ in }
+        let answer = try await engine(model).answer(&thread, photos: [0: [old], 1: Array(repeating: new, count: 9)]) { _ in }
         #expect(answer.answer == "Blue")
         let request = try #require(model.requests.first)
         let items = try #require(request[api == .responses ? "input" : "messages"]?.items).filter { $0["role"] == "user" }
         #expect(items.count == 2)
+        #expect(items.last?["content"]?.items?.suffix(9).allSatisfy { $0["text"] == nil } == true)
+        #expect(request.wireData.count < 4 * 1024 * 1024)
         for (item, jpeg) in zip(items, [old, new]) {
             let parts = try #require(item["content"]?.items)
             #expect(parts.first?["text"] != nil)
