@@ -13,7 +13,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   `Project.posthog`), token renewal (`TokenBroker`), HTTP and PKCE. A new service is a folder there and a line in
   `Connectors.all`. `LegacyStorage.swift` reads what builds before connectors saved, once. A connector that reads
   numbers (`ReadsNumbers`) declares each one (`NumberSpec`: about a product or about the person, its shelf in the
-  card editor, unit, which way is good, hourly or not, a cap such as "250+", and for the person's, the page on the
+  card editor, unit, which way is good, hourly or not, a cap such as "2,500+", and for the person's, the page on the
   service that 待你处理 opens) and reads a batch through one connection; a card holds them as `Metric.reading(id)`,
   and a project that starts reading a connector gets its `cardRow` on its card while there is room. Before a refresh, `NumberPlan` (`Refresh/Readings.swift`)
   groups what is in use by connection, so each connection is read once however many projects use it and an hourly

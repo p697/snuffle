@@ -1,8 +1,8 @@
 import Foundation
 
 /// Linear's GraphQL API through the person's OAuth token, which reads one workspace. Linear's lists carry no total, so
-/// a number is the length of one page of ids, at most 250 (`LinearConnector.cap`), and every number of a refresh goes
-/// in one request, a few for many teams.
+/// a number is counted in pages of 250 ids, up to `LinearConnector.cap`: a round of requests reads the next page of
+/// every number still going, so most refreshes are one request and the largest teams' at most ten rounds.
 public struct LinearClient: Sendable {
     let http: HTTPClient
     let token: String
@@ -67,45 +67,95 @@ public struct LinearClient: Sendable {
 
     /// `wanted`'s counts, issues completed since `since` for the "done" one.
     func counts(_ wanted: [Count], since: Date) async throws -> Counts {
+        try await Self.counts(wanted, since: since) { try await query($0, variables: $1) }
+    }
+
+    /// Reads a page of every count, then the next page of those that go on, until each list ends or reaches the
+    /// cap. A count whose later page fails is left out rather than shown short.
+    static func counts(_ wanted: [Count], since: Date, run: (String, [String: Any]) async throws -> JSONValue) async throws -> Counts {
+        var tally: [Int: Int] = [:]
+        var cursors: [Int: String] = [:]
+        var gone = Set<String>()
+        var going = Array(wanted.indices)
+        for _ in 0..<(LinearConnector.cap / pageSize) where !going.isEmpty {
+            var next: [Int] = []
+            for chunk in stride(from: 0, to: going.count, by: perRequest).map({ Array(going[$0..<min($0 + perRequest, going.count)]) }) {
+                let (text, variables) = countsQuery(chunk.map { wanted[$0] }, after: chunk.map { cursors[$0] }, since: since)
+                let data = try await run(text, variables)
+                if let known = data["known"]?["nodes"]?.items {
+                    let shown = Set(known.compactMap { $0["id"]?.string })
+                    for case .team(let team, _) in chunk.map({ wanted[$0] }) where !shown.contains(team) { gone.insert(team) }
+                }
+                for (position, index) in chunk.enumerated() {
+                    guard let page = Self.page(data["c\(position)"], of: wanted[index]) else {
+                        tally[index] = nil
+                        continue
+                    }
+                    tally[index, default: 0] += page.ids
+                    if let cursor = page.next {
+                        cursors[index] = cursor
+                        next.append(index)
+                    }
+                }
+            }
+            going = next
+        }
+
         var counts = Counts()
-        // About 275 points of query complexity each, against Linear's 10,000 a request.
-        for chunk in stride(from: 0, to: wanted.count, by: Self.perRequest).map({ Array(wanted[$0..<min($0 + Self.perRequest, wanted.count)]) }) {
-            let (text, variables) = Self.countsQuery(chunk, since: since)
-            let data = try await query(text, variables: variables)
-            Self.parseCounts(data, chunk, into: &counts)
+        for (index, count) in tally.sorted(by: { $0.key < $1.key }) {
+            switch wanted[index] {
+            case .team(let team, let number) where !gone.contains(team):
+                counts.teams[team, default: [:]][number] = Reading(Double(count))
+            case .person(let number):
+                counts.personal[number] = Reading(Double(count))
+            case .team:
+                break
+            }
         }
         return counts
     }
 
+    /// Linear's largest page.
+    static let pageSize = 250
+    /// About 280 points of query complexity a page, against Linear's 10,000 a request.
     static let perRequest = 24
 
-    /// One alias per count (`c0`, `c1`…), and `known`: the teams asked about that the workspace still shows, so a team
-    /// that is gone keeps its last numbers rather than reading zero.
-    static func countsQuery(_ wanted: [Count], since: Date) -> (String, [String: Any]) {
+    /// One alias per count (`c0`, `c1`…), each the page after its cursor in `after`, if any. A first round also asks
+    /// for `known`: the teams the workspace still shows, so a team that is gone keeps its last numbers rather than
+    /// reading zero.
+    static func countsQuery(_ wanted: [Count], after: [String?] = [], since: Date) -> (String, [String: Any]) {
         var teams: [String] = []
         for case .team(let team, _) in wanted where !teams.contains(team) { teams.append(team) }
         func variable(_ team: String) -> String { "$t\(teams.firstIndex(of: team)!)" }
-        func page(_ filter: String) -> String { "(first: 250, filter: { \(filter) }) { nodes { id } }" }
+        func cursor(_ index: Int) -> String? { index < after.count ? after[index] : nil }
+        func page(_ index: Int, _ arguments: String) -> String {
+            "(first: \(pageSize)\(cursor(index) == nil ? "" : ", after: $a\(index)"), \(arguments)) { nodes { id } pageInfo { hasNextPage endCursor } }"
+        }
 
         var fields: [String] = []
-        if !teams.isEmpty {
-            fields.append("known: teams" + page("id: { in: [\(teams.map(variable).joined(separator: ", "))] }"))
+        if !teams.isEmpty, after.allSatisfy({ $0 == nil }) {
+            fields.append("known: teams(first: \(pageSize), filter: { id: { in: [\(teams.map(variable).joined(separator: ", "))] } }) { nodes { id } }")
         }
         for (index, count) in wanted.enumerated() {
             switch count {
             case .team(let team, let number):
-                fields.append("c\(index): issues" + page("team: { id: { eq: \(variable(team)) } }, " + filter(number)))
+                fields.append("c\(index): issues" + page(index, "filter: { team: { id: { eq: \(variable(team)) } }, \(filter(number)) }"))
             case .person(let number) where number == LinearConnector.unreadInbox:
-                fields.append("c\(index): inboxNotifications(first: 250, unreadOnly: true) { nodes { id } }")
+                fields.append("c\(index): inboxNotifications" + page(index, "unreadOnly: true"))
             case .person(let number):
-                fields.append("c\(index): viewer { assignedIssues" + page(filter(number)) + " }")
+                fields.append("c\(index): viewer { assignedIssues" + page(index, "filter: { \(filter(number)) }") + " }")
             }
         }
         // GraphQL turns away a variable that is declared and not used.
         let done = wanted.contains { if case .team(_, LinearConnector.doneWeek) = $0 { true } else { false } }
-        let declared = (done ? ["$since: DateTimeOrDuration!"] : []) + teams.indices.map { "$t\($0): ID!" }
+        var declared = (done ? ["$since: DateTimeOrDuration!"] : []) + teams.indices.map { "$t\($0): ID!" }
         var variables: [String: Any] = done ? ["since": ISO8601DateFormatter().string(from: since)] : [:]
         for (index, team) in teams.enumerated() { variables["t\(index)"] = team }
+        for index in wanted.indices {
+            guard let cursor = cursor(index) else { continue }
+            declared.append("$a\(index): String")
+            variables["a\(index)"] = cursor
+        }
         return ((declared.isEmpty ? "query" : "query(\(declared.joined(separator: ", ")))") + " {\n  " + fields.joined(separator: "\n  ") + "\n}", variables)
     }
 
@@ -119,21 +169,13 @@ public struct LinearClient: Sendable {
         }
     }
 
-    static func parseCounts(_ data: JSONValue, _ wanted: [Count], into counts: inout Counts) {
-        let known = data["known"].map { Set(($0["nodes"]?.items ?? []).compactMap { $0["id"]?.string }) }
-        for (index, count) in wanted.enumerated() {
-            guard var page = data["c\(index)"] else { continue }
-            if case .person(let number) = count, number != LinearConnector.unreadInbox { page = page["assignedIssues"] ?? .null }
-            guard let nodes = page["nodes"]?.items else { continue }
-            let reading = Reading(Double(nodes.count))
-            switch count {
-            case .team(let team, let number):
-                if known?.contains(team) == false { continue }
-                counts.teams[team, default: [:]][number] = reading
-            case .person(let number):
-                counts.personal[number] = reading
-            }
-        }
+    /// A count's page: how many ids it holds, and the cursor of the next when there is one.
+    static func page(_ alias: JSONValue?, of count: Count) -> (ids: Int, next: String?)? {
+        guard var page = alias else { return nil }
+        if case .person(let number) = count, number != LinearConnector.unreadInbox { page = page["assignedIssues"] ?? .null }
+        guard let nodes = page["nodes"]?.items else { return nil }
+        let more = page["pageInfo"]?["hasNextPage"] == .bool(true)
+        return (nodes.count, more ? page["pageInfo"]?["endCursor"]?.string : nil)
     }
 
     /// Runs `text` and returns its `data`. Linear answers a bad token with 401; other errors come back beside what
