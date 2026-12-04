@@ -951,6 +951,61 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
+    /// One cat in the whole app: at home behind the button, on 问问's consent card and on its input while typing, and
+    /// on the paywall's panel instead of at home. `-catProbe` makes each cat drawn findable.
+    func testOnlyOneCat() {
+        var app = launch(["-catProbe"])
+        let cats = app.descendants(matching: .any).matching(identifier: "snuffle")
+        func one(_ place: String, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertTrue(cats.firstMatch.waitForExistence(timeout: 5), "no cat \(place)", file: file, line: line)
+            XCTAssertEqual(cats.count, 1, "cats \(place)", file: file, line: line)
+        }
+        /// Where the cat is once it has settled: it jumps between seats in under a second.
+        func settled() -> CGRect {
+            var last = CGRect.null
+            for _ in 0..<20 {
+                let frame = cats.firstMatch.frame
+                if frame == last { return frame }
+                last = frame
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+            return last
+        }
+        one("at home")
+        let button = app.buttons["refreshButton"]
+        XCTAssertGreaterThan(settled().maxY, button.frame.minY, "home is behind the button")
+
+        button.tap()
+        for _ in 0..<6 {
+            XCTAssertLessThanOrEqual(cats.count, 1, "while refreshing")
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+
+        app.buttons["tab-ask"].tap()
+        let consent = app.buttons["askConsent"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        one("on the consent card")
+        XCTAssertLessThan(settled().maxY, consent.frame.minY, "it came up to the card")
+        attach(app, name: "cat-consent")
+
+        app = launch(["-catProbe", "-askConsented"])
+        app.buttons["tab-ask"].tap()
+        let input = app.textFields["askInput"].exists ? app.textFields["askInput"] : app.textViews["askInput"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        one("while typing")
+        let seat = settled()
+        XCTAssertLessThan(abs(seat.maxY - input.frame.minY), 40, "on the input: \(seat) over \(input.frame)")
+        attach(app, name: "cat-composer")
+
+        app = launch(["-catProbe", "-paywall", "history"])
+        XCTAssertTrue(app.buttons["closePaywall"].waitForExistence(timeout: 5))
+        // The panel's cat comes out a moment after the sheet is up.
+        Thread.sleep(forTimeInterval: 1)
+        one("with the paywall up")
+        attach(app, name: "cat-paywall")
+    }
+
     private func attach(_ app: XCUIApplication, name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
