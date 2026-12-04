@@ -42,11 +42,12 @@ enum AskWork {
         return String(format: "%04d-%02d-%02d %02d:%02d", parts.year!, parts.month!, parts.day!, parts.hour!, parts.minute!)
     }
 
-    /// Text as the model reads it: comments and runs of blank space gone, cut to `limit` characters.
+    /// Text as the model reads it: comments and runs of blank space gone, pictures as "[image]" (`change_detail`
+    /// numbers them first), cut to `limit` characters.
     static func excerpt(_ text: String?, limit: Int) -> String? {
         guard var text, !text.isEmpty else { return nil }
         // Pull request templates hide their hints in HTML comments.
-        text = text.replacing(/<!--[\s\S]*?-->/, with: "")
+        text = AskPictures.unnamed(text.replacing(/<!--[\s\S]*?-->/, with: ""))
         text = text.replacing(/[ \t]+/, with: " ").replacing(/\s*\n\s*(\n\s*)+/, with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         return text.count > limit ? String(text.prefix(limit)) + "…" : text
@@ -133,16 +134,24 @@ enum AskWork {
 
     // MARK: change_detail
 
-    static func detail(project: Project, _ detail: WorkDetail) -> AskOutcome {
+    /// One item in full. Its pictures are numbered "[image n]" where they were, in the description and then the
+    /// comments shown, and listed for the answer to show (`AskImage`, read through `connectionId`).
+    static func detail(project: Project, _ detail: WorkDetail, connectionId: UUID? = nil) -> AskOutcome {
         let zone = AskOutput.zone(project)
-        guard case .object(var fields) = detail.item.json(zone: zone, textLimit: 2_000) else { return AskOutcome(json: .null) }
+        var pictures: [URL] = []
+        var item = detail.item
+        item.text = item.text.map { AskPictures.numbered($0, into: &pictures) }
+        let comments = detail.comments.suffix(5).map { comment in
+            (date: comment.date, text: excerpt(AskPictures.numbered(comment.text, into: &pictures), limit: 400) ?? "")
+        }
+        guard case .object(var fields) = item.json(zone: zone, textLimit: 2_000) else { return AskOutcome(json: .null) }
         fields.insert(AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))), at: 0)
         if !detail.related.isEmpty {
             fields.append(AskJSON.Field(key: "related", value: .array(detail.related.map { .string($0) })))
         }
-        if !detail.comments.isEmpty {
-            fields.append(AskJSON.Field(key: "comments", value: .array(detail.comments.suffix(5).map { comment in
-                .obj(["date": comment.date.map { .string(time($0, zone: zone)) }, "text": .string(excerpt(comment.text, limit: 400) ?? "")])
+        if !comments.isEmpty {
+            fields.append(AskJSON.Field(key: "comments", value: .array(comments.map { comment in
+                .obj(["date": comment.date.map { .string(time($0, zone: zone)) }, "text": .string(comment.text)])
             })))
         }
         if !detail.commits.isEmpty {
@@ -165,7 +174,10 @@ enum AskWork {
                 "changed": .int(files.changed), "added": .int(files.added), "removed": .int(files.removed), "shown": .array(shown)
             ])))
         }
-        return AskOutcome(json: .object(fields), detail: detail.item.title, source: detail.item.source)
+        return AskOutcome(
+            json: .object(fields), detail: detail.item.title, source: detail.item.source,
+            items: pictures.isEmpty ? nil : AskItems(.image, ids: pictures.map { AskImage(source: item.source, connectionId: connectionId, url: $0).id })
+        )
     }
 
     static func notFound(_ ref: String, _ source: ConnectorID) -> AskOutcome {
@@ -515,12 +527,12 @@ struct ChangeDetailTool: SourceTool {
     }
 
     let name = "change_detail"
-    let summary = "One pull request or issue in full, by its ref from changes or issues (\"#482\", \"lumen/app#482\", \"LUM-212\") or its URL: description, state, dates, labels, the latest comments, linked issues and pull requests, and for a pull request its commits and changed files with the start of each diff."
+    let summary = "One pull request or issue in full, by its ref from changes or issues (\"#482\", \"lumen/app#482\", \"LUM-212\") or its URL: description, state, dates, labels, the latest comments, the pictures in them (screenshots, designs) as \"[image n]\", linked issues and pull requests, and for a pull request its commits and changed files with the start of each diff."
     let parameters = [ToolParameter("ref", ToolParameter.string("\"#482\", \"owner/repo#482\", \"LUM-212\" or the URL."), optional: false)]
-    let shapes: [ToolResultShape] = []
+    let shapes: [ToolResultShape] = [.images]
     let doc = ToolDoc(
         arguments: "`project`, `ref` (`#482`, `owner/repo#482`, `LUM-212`, or its URL)",
-        result: "One pull request or issue: title, state, dates, labels, priority, the description (≤ 2,000 characters), the latest 5 comments (≤ 400 characters each), linked issues and pull requests; for a pull request its commit messages and changed files with the start of each diff (≤ 800 characters a file, 6,000 in all; none for lock files and generated projects). Never an author."
+        result: "One pull request or issue: title, state, dates, labels, priority, the description (≤ 2,000 characters), the latest 5 comments (≤ 400 characters each) with each picture in them as \"[image n]\" for the answer to show, linked issues and pull requests; for a pull request its commit messages and changed files with the start of each diff (≤ 800 characters a file, 6,000 in all; none for lock files and generated projects). Never an author."
     )
 
     func offered(to project: Project) -> Bool { !AskWork.sources(project).isEmpty }
@@ -554,7 +566,7 @@ struct ChangeDetailTool: SourceTool {
                 let detail = try await provider.tokens.withGitHub(connectionId, http: provider.http) { client in
                     try await client.detail(repository: link.resourceId, number: number, qualified: several)
                 }
-                return detail.map { AskWork.detail(project: project, $0) } ?? AskWork.notFound(arguments.ref.description, .github)
+                return detail.map { AskWork.detail(project: project, $0, connectionId: connectionId) } ?? AskWork.notFound(arguments.ref.description, .github)
             } catch {
                 return AskRun.failed(.github, error)
             }
@@ -568,7 +580,7 @@ struct ChangeDetailTool: SourceTool {
                     try await client.detail(identifier: identifier)
                 }
                 guard let found, teams.contains(where: { $0.resourceId == found.team }) else { return AskWork.notFound(identifier, .linear) }
-                return AskWork.detail(project: project, found.detail)
+                return AskWork.detail(project: project, found.detail, connectionId: connectionId)
             } catch {
                 return AskRun.failed(.linear, error)
             }

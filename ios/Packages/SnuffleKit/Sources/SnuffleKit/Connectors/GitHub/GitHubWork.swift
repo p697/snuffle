@@ -93,9 +93,13 @@ extension GitHubClient {
         guard let name = repository?["nameWithOwner"]?.string, let node = repository?["issueOrPullRequest"], node != .null,
               var item = Self.item(node, qualified: qualified, defaultBranch: repository?["defaultBranchRef"]?["name"]?.string) else { return nil }
         item.place = name
+        // Plain text drops pictures; the HTML has them, a private repository's signed for a few minutes.
+        item.text = Self.withPictures(item.text, html: node["bodyHTML"]?.string)
         var detail = WorkDetail(item: item)
         detail.comments = (node["comments"]?["nodes"]?.items ?? []).compactMap { comment in
-            comment["bodyText"]?.string.map { WorkDetail.Comment(date: comment["createdAt"]?.string.flatMap(ISO8601.parse), text: $0) }
+            comment["bodyText"]?.string.map {
+                WorkDetail.Comment(date: comment["createdAt"]?.string.flatMap(ISO8601.parse), text: Self.withPictures($0, html: comment["bodyHTML"]?.string) ?? $0)
+            }
         }
         let linked = (node["closingIssuesReferences"]?["nodes"]?.items ?? []) + (node["closedByPullRequestsReferences"]?["nodes"]?.items ?? [])
         detail.related = linked.compactMap { link in
@@ -117,6 +121,13 @@ extension GitHubClient {
             list: files.map { WorkDetail.File(path: $0.filename, status: $0.status, added: $0.additions, removed: $0.deletions, patch: $0.patch) }
         )
         return detail
+    }
+
+    /// Text with the pictures of its HTML after it, as Markdown (`AskPictures`).
+    static func withPictures(_ text: String?, html: String?) -> String? {
+        let pictures = AskPictures.markdown(fromHTML: html)
+        guard !pictures.isEmpty else { return text }
+        return [text, pictures].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     /// The repositories' names now, for searches, which take names.
@@ -210,15 +221,15 @@ extension GitHubClient {
           defaultBranchRef { name }
           issueOrPullRequest(number: $number) {
             ... on Issue {
-              __typename number title bodyText url state createdAt updatedAt closedAt
+              __typename number title bodyText bodyHTML url state createdAt updatedAt closedAt
               labels(first: 10) { nodes { name } }
-              comments(last: 5) { nodes { bodyText createdAt } }
+              comments(last: 5) { nodes { bodyText bodyHTML createdAt } }
               closedByPullRequestsReferences(first: 5) { nodes { number title state } }
             }
             ... on PullRequest {
-              __typename number title bodyText url state isDraft createdAt updatedAt closedAt mergedAt baseRefName additions deletions changedFiles
+              __typename number title bodyText bodyHTML url state isDraft createdAt updatedAt closedAt mergedAt baseRefName additions deletions changedFiles
               labels(first: 10) { nodes { name } }
-              comments(last: 5) { nodes { bodyText createdAt } }
+              comments(last: 5) { nodes { bodyText bodyHTML createdAt } }
               commits(last: 20) { nodes { commit { messageHeadline } } }
               closingIssuesReferences(first: 5) { nodes { number title state } }
             }

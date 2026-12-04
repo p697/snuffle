@@ -8,22 +8,25 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     public var charts: [String]
     /// Reviews to show under the answer, each with a reply 问问 drafted for it.
     public var reviews: [AskReviewPick]
+    /// Pictures from pull requests and issues to show under the answer, by `AskImage.id` once checked.
+    public var images: [String]
     public var followUps: [String]
     public var links: [AskLink]
     /// How the news lands for the person, which the cat shows when the answer comes back.
     public var mood: AskMood
 
-    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], reviews: [AskReviewPick] = [], followUps: [String] = [], links: [AskLink] = [], mood: AskMood = .calm) {
+    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], reviews: [AskReviewPick] = [], images: [String] = [], followUps: [String] = [], links: [AskLink] = [], mood: AskMood = .calm) {
         self.answer = answer
         self.cards = cards
         self.charts = charts
         self.reviews = reviews
+        self.images = images
         self.followUps = followUps
         self.links = links
         self.mood = mood
     }
 
-    enum CodingKeys: String, CodingKey { case answer, cards, charts, reviews, followUps, links, mood }
+    enum CodingKeys: String, CodingKey { case answer, cards, charts, reviews, images, followUps, links, mood }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -31,6 +34,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         cards = (try? container.decodeIfPresent([AskCard].self, forKey: .cards)) ?? []
         charts = (try? container.decodeIfPresent([String].self, forKey: .charts)) ?? []
         reviews = (try? container.decodeIfPresent([AskReviewPick].self, forKey: .reviews)) ?? []
+        images = (try? container.decodeIfPresent([String].self, forKey: .images)) ?? []
         followUps = (try? container.decodeIfPresent([String].self, forKey: .followUps)) ?? []
         links = (try? container.decodeIfPresent([AskLink].self, forKey: .links)) ?? []
         mood = (try? container.decodeIfPresent(AskMood.self, forKey: .mood)) ?? .calm
@@ -87,6 +91,10 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             let reply = item["reply"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
             reviews.append(AskReviewPick(review: ref, reply: reply.flatMap { $0.isEmpty ? nil : String($0.prefix(AskReviewPick.maxReply)) }))
         }
+        var images: [String] = []
+        for name in (raw["images"]?.items ?? []).compactMap({ $0.string?.trimmingCharacters(in: .whitespaces) }) where !name.isEmpty && !images.contains(name) {
+            images.append(name)
+        }
         let followUps = (raw["followUps"]?.items ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         var links: [AskLink] = []
         for item in raw["links"]?.items ?? [] {
@@ -96,7 +104,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         }
         return AskAnswer(
             answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(2)), reviews: Array(reviews.prefix(AskReviewPick.limit)),
-            followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)),
+            images: Array(images.prefix(AskImage.limit)), followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)),
             mood: raw["mood"]?.text.flatMap(AskMood.init(rawValue:)) ?? .calm
         )
     }
@@ -134,9 +142,9 @@ public struct AskAnswer: Codable, Hashable, Sendable {
 
     /// The answer with only the cards whose numbers are where they came from: `outputs` by tool call id, and the context
     /// sent with the question. Markers of dropped cards go, the rest are renumbered. Charts are kept for the calls the
-    /// app can draw, `charts` by the names the answer may use, and turned into call ids; reviews for those a result
-    /// listed, `reviews` by their names, and turned into review ids.
-    public func verified(outputs: [String: String], context: String, charts names: [String: String] = [:], reviews listed: [String: String] = [:]) -> AskAnswer {
+    /// app can draw, `charts` by the names the answer may use, and turned into call ids; reviews and pictures for those
+    /// a result listed, `reviews` and `images` by their names, and turned into their ids.
+    public func verified(outputs: [String: String], context: String, charts names: [String: String] = [:], reviews listed: [String: String] = [:], images pictures: [String: String] = [:]) -> AskAnswer {
         var kept: [AskCard] = []
         var renumber: [Int: Int] = [:]
         for (index, var card) in cards.enumerated() {
@@ -166,6 +174,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             guard let id = listed[pick.review], !kept.contains(where: { $0.review == id }) else { return }
             kept.append(AskReviewPick(review: id, reply: pick.reply))
         }
+        result.images = images.compactMap { pictures[$0] }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         result.answer = AskText.renumber(answer, renumber)
         return result
     }
