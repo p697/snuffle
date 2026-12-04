@@ -59,6 +59,7 @@ struct AskPhotoButton: View {
     @State private var capture: UIImage?
     @State private var problem: Problem?
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
 
     private enum Source { case camera, photos }
     private enum Problem { case camera, permission, image }
@@ -124,7 +125,7 @@ struct AskPhotoButton: View {
             loading = false
         }
         .alert(problem == .image ? Text("读不出这张图片") : Text("相机不可用"), isPresented: Binding(
-            get: { problem != nil }, set: { if !$0 { problem = nil } }
+            get: { problem != nil && phase == .active }, set: { if !$0 { problem = nil } }
         )) {
             if problem == .permission {
                 Button("设置") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
@@ -155,8 +156,16 @@ struct AskPhotoButton: View {
     }
 
     private func openCamera() async {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .notDetermined:
+            guard await AVCaptureDevice.requestAccess(for: .video) else { problem = .permission; return }
+        case .authorized:
+            break
+        default:
+            problem = .permission
+            return
+        }
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else { problem = .camera; return }
-        guard await AVCaptureDevice.requestAccess(for: .video) else { problem = .permission; return }
         camera = true
     }
 }

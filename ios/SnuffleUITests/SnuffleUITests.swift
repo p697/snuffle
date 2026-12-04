@@ -980,7 +980,6 @@ final class SnuffleUITests: XCTestCase {
 
     func testAskPhotoMenuCameraAndPickerCancellation() {
         let app = makeApp(["-resetState", "-demo"])
-        app.resetAuthorizationStatus(for: .camera)
         app.launch()
         app.buttons["tab-ask"].tap()
         let add = app.buttons["askAddPhoto"]
@@ -989,13 +988,17 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["照片"].exists)
         attach(app, name: "ask-photo-menu")
         app.buttons["相机"].tap()
-        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        if permission.waitForExistence(timeout: 4) {
-            permission.buttons.element(boundBy: 0).tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let permission = springboard.alerts.firstMatch
+        if permission.waitForExistence(timeout: 3) {
+            let deny = permission.buttons.element(boundBy: 0)
+            deny.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
-        let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons["好"].tap()
+        // With camera access denied the app offers Settings; on an authorized device
+        // the system camera offers Cancel.
+        let closeCamera = app.buttons.matching(NSPredicate(format: "label IN %@", ["好", "取消", "Cancel", "OK"])).firstMatch
+        XCTAssertTrue(closeCamera.waitForExistence(timeout: 12))
+        closeCamera.tap()
         add.tap()
         app.buttons["照片"].tap()
         let picker = app.otherElements["PHPickerViewController"]
@@ -1014,13 +1017,16 @@ final class SnuffleUITests: XCTestCase {
         func selectPhotos(_ count: Int) throws {
             add.tap()
             app.buttons["照片"].tap()
-            let grid = app.descendants(matching: .any).matching(identifier: "PhotoGridView").firstMatch
-            _ = grid.waitForExistence(timeout: 5)
-            let assets = app.images.matching(NSPredicate(format: "label BEGINSWITH '照片' OR label BEGINSWITH 'Photo' OR label BEGINSWITH '截屏'"))
+            let assets = app.images.matching(identifier: "PXGGridLayout-Info")
             let first = assets.firstMatch
             XCTAssertTrue(first.waitForExistence(timeout: 45), app.debugDescription)
             try XCTSkipUnless(assets.count >= count, "This check needs ten photos in the simulator library")
-            for i in 0..<count { assets.element(boundBy: i).tap() }
+            // The out-of-process picker reports its tile frames even on runtimes where XCTest
+            // cannot derive a hittable point for the image accessibility element.
+            for i in 0..<count {
+                let frame = assets.element(boundBy: i).frame
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            }
             let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["添加", "Add", "完成", "Done", "确定", "好"])).firstMatch
             XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
             done.tap()

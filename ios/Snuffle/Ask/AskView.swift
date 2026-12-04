@@ -853,6 +853,7 @@ private struct AskConsentSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.height(height)])
+        .presentationBackground(Palette.paper)
         .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled()
     }
