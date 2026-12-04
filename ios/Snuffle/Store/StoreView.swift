@@ -7,6 +7,7 @@ struct StoreView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(RootSheets.self) private var sheets
+    @Environment(\.pageShown) private var shown
     @Environment(\.accent) private var accent
     /// The project picked above; nil is 全部.
     @State private var picked: UUID?
@@ -90,8 +91,10 @@ struct StoreView: View {
                     await model.listingsLanded()
                 }
                 // From 待你处理: the reviews waiting for a reply, every project's or one's, from the top.
-                .onChange(of: sheets.reviewsToAnswer) { _, request in
-                    pick(request?.project)
+                .onChange(of: shown ? sheets.reviewsToAnswer : nil, initial: true) { _, request in
+                    guard let request else { return }
+                    sheets.reviewsToAnswer = nil
+                    pick(request.project)
                     filter = .toAnswer
                     scroller.scrollTo(Self.top, anchor: .top)
                 }

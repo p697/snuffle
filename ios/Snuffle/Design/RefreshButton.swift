@@ -11,7 +11,6 @@ struct RefreshButton: View {
     var size: CGFloat = 92
     /// The tab in front: a project page open on it is read first.
     var tab: Tab = .today
-    @State private var pressed = false
     @State private var spinStart = Date()
 
     var body: some View {
@@ -41,18 +40,12 @@ struct RefreshButton: View {
         let done = model.refreshDone
         return Button(action: refresh) {
             face(done: done, ink: ink)
-                .shadow(color: Palette.shadow.opacity(pressed ? 0.14 : 0.18), radius: pressed ? 4 : 10, y: pressed ? 2 : 6)
-                .scaleEffect(pressed ? 0.94 : 1)
-                .animation(pressed ? .easeOut(duration: 0.08) : .spring(response: 0.3, dampingFraction: 0.55), value: pressed)
-                .contentShape(Circle())
         }
         // Fires when the finger lifts on the button. Sliding away releases the cat without toggling the refresh.
-        .buttonStyle(PressTracking { isPressing in
+        .buttonStyle(RefreshPressStyle { isPressing in
             if isPressing {
-                pressed = true
                 model.pressBegan()
-            } else if pressed {
-                pressed = false
+            } else {
                 model.pressEnded()
             }
         })
@@ -107,13 +100,18 @@ struct RefreshButton: View {
     }
 }
 
-/// Draws the label as it is and reports the finger going down and up, for the button's own press.
-private struct PressTracking: ButtonStyle {
+/// Draw the press directly from the button's touch state; the callback drives the cat and haptics.
+private struct RefreshPressStyle: ButtonStyle {
     let changed: (Bool) -> Void
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .onChange(of: configuration.isPressed) { _, isPressing in changed(isPressing) }
+        let pressed = configuration.isPressed
+        return configuration.label
+            .shadow(color: Palette.shadow.opacity(pressed ? 0.14 : 0.18), radius: pressed ? 4 : 10, y: pressed ? 2 : 6)
+            .scaleEffect(pressed ? 0.94 : 1)
+            .animation(pressed ? nil : .spring(response: 0.3, dampingFraction: 0.55), value: pressed)
+            .contentShape(Circle())
+            .onChange(of: pressed) { _, isPressing in changed(isPressing) }
     }
 }
 

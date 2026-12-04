@@ -82,7 +82,7 @@ struct AskView: View {
             model.settings.haptics ? .impact(weight: .light, intensity: 0.7) : nil
         }
         // A number held down on another tab: type the question about it.
-        .onChange(of: ask.quote) { _, quote in
+        .onChange(of: ask.quote, initial: true) { _, quote in
             if quote != nil { focused = true }
         }
         // Opened by a shortcut to type: the keyboard comes up once the tab has settled.

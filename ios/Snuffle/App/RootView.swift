@@ -6,8 +6,7 @@ enum Tab: String, Hashable {
     case today, money, store = "reviews", ask
 }
 
-/// Four tabs and the big refresh button between them. Tabs stay alive when hidden so their scroll position and
-/// navigation are kept.
+/// Mount each tab on its first visit, then keep its scroll position and navigation while it is hidden.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
@@ -15,6 +14,7 @@ struct RootView: View {
     @Environment(ReviewTranslator.self) private var translator
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = Self.launchTab
+    @State private var visitedTabs: Set<Tab> = [Self.launchTab]
     @State private var sheets = RootSheets(paywall: Self.launchPaywall)
     @State private var barHeight: CGFloat = 0
     /// The keyboard is up (`tabs`).
@@ -99,8 +99,13 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { Analytics.appOpened() }
         }
-        .onChange(of: tab) { _, value in Analytics.tabViewed(value) }
-        .onChange(of: sheets.reviewsToAnswer) { tab = .store }
+        .onChange(of: tab) { _, value in
+            visitedTabs.insert(value)
+            Analytics.tabViewed(value)
+        }
+        .onChange(of: sheets.reviewsToAnswer) { _, request in
+            if request != nil { tab = .store }
+        }
         // Reviews that come in while 商店 is open are seen at once, so its dot only lights for ones not looked at.
         .onChange(of: tab == .store && model.hasUnseenReviews, initial: true) { _, unseen in
             if unseen { model.markReviewsSeen() }
@@ -187,13 +192,16 @@ struct RootView: View {
         }
     }
 
+    @ViewBuilder
     private func page(_ value: Tab, @ViewBuilder content: () -> some View) -> some View {
-        content()
-            .environment(\.pageTab, value)
-            .environment(\.pageShown, tab == value)
-            .opacity(tab == value ? 1 : 0)
-            .allowsHitTesting(tab == value)
-            .accessibilityHidden(tab != value)
+        if tab == value || visitedTabs.contains(value) {
+            content()
+                .environment(\.pageTab, value)
+                .environment(\.pageShown, tab == value)
+                .opacity(tab == value ? 1 : 0)
+                .allowsHitTesting(tab == value)
+                .accessibilityHidden(tab != value)
+        }
     }
 }
 
@@ -348,7 +356,7 @@ final class RootSheets {
     /// Signing in to a source again, from the note about failed sources.
     var signIn: SignInRequest?
     /// Each time 待你处理 sends the person to the reviews waiting for a reply on the 商店 tab: every project's, or one's.
-    private(set) var reviewsToAnswer: ReviewsRequest?
+    var reviewsToAnswer: ReviewsRequest?
 
     init(paywall: PaywallReason? = nil) {
         self.paywall = paywall

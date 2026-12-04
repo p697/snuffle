@@ -169,17 +169,26 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["全部"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '你的回复'")).firstMatch.waitForExistence(timeout: 5))
         attach(app, name: "reviews-replied")
+        app.buttons["tab-money"].tap()
+        XCTAssertTrue(app.buttons["moneyScope-Pocket Ferry"].isSelected, "returning keeps the project picked on this tab")
         app.buttons["tab-today"].tap()
         let card = app.buttons["card-Pocket Ferry"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
+        // A partly visible card's center can sit under the floating tab bar.
+        if card.frame.midY >= app.buttons["refreshButton"].frame.minY { app.swipeUp() }
         card.tap()
         XCTAssertTrue(app.staticTexts["数据来源"].waitForExistence(timeout: 5))
         // The 收入 tab has a 7 天 button too.
-        app.segmentedControls.buttons["7 天"].tap()
+        let week = app.segmentedControls.buttons["7 天"]
+        for _ in 0..<4 where week.frame.maxY >= app.buttons["refreshButton"].frame.minY { app.swipeUp() }
+        week.tap()
+        XCTAssertTrue(week.isSelected)
         XCTAssertTrue(app.staticTexts["每日新增 · 按平台"].waitForExistence(timeout: 5))
         attach(app, name: "project-detail-week")
         // Each number says how it is counted.
-        app.buttons["tile-active_week"].tap()
+        let tile = app.buttons["tile-active_week"]
+        for _ in 0..<4 where !tile.isHittable { app.swipeDown() }
+        tile.tap()
         XCTAssertTrue(app.staticTexts["一句话"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["怎么算"].exists)
         attach(app, name: "metric-sheet")
@@ -1232,6 +1241,7 @@ final class SnuffleUITests: XCTestCase {
         let chip = app.descendants(matching: .any)["askInputChip"].firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
         XCTAssertTrue(chip.label.contains("累计用户") || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '累计用户'")).firstMatch.exists)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the quoted number opens the input ready to type")
         attach(app, name: "ask-number")
     }
 
