@@ -44,6 +44,37 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## GitHub and Linear, 2026-12-04
+
+14 new questions (G1–G14) on the demo's team story: Lumen's launch-week sale and the pull request that ended it, a
+sync bug with its fix in review, Pocket Ferry's widget fix waiting in 2.5.0, Quiet Atlas's crash after a cache change,
+and one rise nothing explains (G8). Then every question, to check the new tools and prompt lines on the old ones.
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| G only, first prompt | openai/gpt-6.1-terra:low | 16/16 | $0.0076 | 12.1 s | — | — |
+| G only, first prompt | anthropic/claude-sonnet-5-5:low | 16/16 | $0.0302 | 13.6 s | — | — |
+| All, final prompt | openai/gpt-6.1-terra:low | 39/39 | $0.0056 | 6.8 s | 2.1 | 2.8 |
+| All, final prompt | anthropic/claude-sonnet-5-5:low | 39/39 | $0.0204 | 7.5 s | 2.6 | 2.1 |
+
+- **Both models find the cause in the team's work.** Asked why yesterday's revenue fell (G1, G12), both name the pull
+  request that ended the sale, the one that started it, the level before the sale, and say the timing lines up
+  rather than proves it. They follow bugs from a review to the issue, the open fix and the release it waits for (G3,
+  G6, G7, G9, G11), and neither pins G8's rise on an unrelated change.
+- **A big move without a "why" gets a look too.** Before the rule covered "a rise or fall of 20% or more over a week",
+  neither model checked the team's work for "is revenue up this week?" (E1) and both reported +27% as growth. Since,
+  terra names the sale; Sonnet still answers from the context. Eight old questions on terra and one on Sonnet now also
+  read `changes` or `issues` (terra's mean cost went from $0.0053 to $0.0056); their answers bring up a release only
+  where the dates line up.
+- **Memory keeps the person's words, mostly.** In the first run Sonnet saved facts it had read (a release, a sale) in
+  5 of 14 answers. With memory_save's summary saying a note never comes from a function, one answer did in three runs.
+  Sonnet low also sometimes saves a meaningless note ("placeholder") and drops it in the same answer, about one
+  question in nine whatever the wording; terra never did.
+- **Links.** Answers may link the pull requests and issues they read; the demo's have no URLs, so it shows none.
+- **A real busy repository.** `LiveSmokeTests.gitHubWork` over a large team's repository (about 35 merged pull requests
+  a day): four days were 136 pull requests, of which the titles-only list holds the newest 118 in one result, and a
+  search for pricing words narrows them to 6. Linear was checked against its schema only, not a live workspace.
+
 ## Tools per connection, 2026-12-04
 
 The 19 demo questions on terra low, before and after each question got only the tools its projects' connections can
