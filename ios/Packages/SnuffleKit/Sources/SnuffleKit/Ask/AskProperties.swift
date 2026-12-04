@@ -4,7 +4,7 @@ import Foundation
 // (breakdown `property`) and the spread of one (`property_stats`). Every name is checked against what the event was
 // found to carry, every value goes into HogQL as a literal, and only aggregates come back.
 
-/// A condition on one of an event's properties: `paper = "dead-god"`, `score >= 60`, `passed = true`.
+/// A condition on one of an event's properties: `deck = "Kanji N4"`, `score >= 60`, `passed = true`.
 struct AskFilter: Equatable, Sendable {
     enum Op: String, CaseIterable, Sendable {
         case equals = "="
@@ -46,7 +46,7 @@ struct AskFilter: Equatable, Sendable {
         ]
     }
 
-    /// "paper = 'dead-god'", for the person's line and the model's definition.
+    /// "deck = 'Kanji N4'", for the person's line and the model's definition.
     var text: String {
         let shown = switch value {
         case .text(let text): "'\(text)'"
@@ -97,7 +97,7 @@ struct AskStep: Equatable, Sendable, ExpressibleByStringLiteral {
         self.init(event: event)
     }
 
-    /// "classroom_share_resolved (card = 'score')", as the funnel names the step.
+    /// "review_shared (card = 'score')", as the funnel names the step.
     var label: String {
         filters.isEmpty ? event : "\(event) (\(filters.map(\.text).joined(separator: ", ")))"
     }
@@ -454,7 +454,7 @@ extension AskOutput {
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query)
     }
 
-    /// "only sends where paper = 'dead-god' and passed = true".
+    /// "only sends where deck = 'Kanji N4' and passed = true".
     static func filterText(_ filters: [AskFilter]) -> String? {
         filters.isEmpty ? nil : "only sends where " + filters.map(\.text).joined(separator: " and ")
     }
