@@ -100,7 +100,8 @@ struct AskQuotaButton: View {
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityLabel(Text("问问设置"))
-        .accessibilityValue(provider?.name ?? account?.gaugeText ?? "")
+        .accessibilityValue(provider.map { String(localized: "用自己的模型：\($0.name)") }
+            ?? account.map { String(localized: "额度还剩 \($0.gaugeText)") } ?? "")
         .accessibilityIdentifier("askQuota")
     }
 }
