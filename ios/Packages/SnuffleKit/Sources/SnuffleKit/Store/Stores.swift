@@ -265,7 +265,6 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     /// failed keeps its last reviews; one no longer connected loses them.
     @discardableResult
     public mutating func land(_ result: RefreshResult, for project: Project) -> ProjectSnapshot {
-        // Every project of a refresh carries the same numbers: landing them again changes nothing.
         if let numbers = result.numbers { readings.land(numbers) }
         var read = result.snapshot
         read.take(readings, result.numbers, for: project)

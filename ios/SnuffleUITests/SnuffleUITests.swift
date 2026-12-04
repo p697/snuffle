@@ -120,27 +120,19 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["card-Lumen Notes"].label.contains("没变化"))
     }
 
-    /// A tap while the cards are read joins that refresh; one once they have landed, under the cat's reaction,
-    /// starts the next instead of being lost.
-    func testTapsDuringARefreshAreNeverLost() {
+    func testStopRefreshShowsNoticeAndRestarts() {
         let app = launch(["-scenario", "quiet"])
-        // The first refresh has nothing to compare with; from the second every card says it read nothing new.
-        refresh(app)
         let button = app.buttons["refreshButton"]
         button.tap()
-        let reading = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '正在刷新'"), object: button)
-        XCTAssertEqual(XCTWaiter.wait(for: [reading], timeout: 5), .completed)
+        XCTAssertEqual(button.label, "停止刷新")
         button.tap()
-        let cards = ["Lumen Notes", "Pocket Ferry", "Quiet Atlas"].map { app.buttons["card-\($0)"] }
-        let deadline = Date.now.addingTimeInterval(25)
-        while !cards.allSatisfy({ $0.label.contains("没变化") }), Date.now < deadline {}
-        button.tap()
-        let status = app.staticTexts["refreshStatus"]
-        let third = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚' AND label CONTAINS '第 3 次'"), object: status)
-        XCTAssertEqual(XCTWaiter.wait(for: [third], timeout: 25), .completed, "status: \(status.label)")
-        // The tap made while the cards were read started nothing of its own.
-        let fourth = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '第 4 次'"), object: status)
-        XCTAssertEqual(XCTWaiter.wait(for: [fourth], timeout: 4), .timedOut, "status: \(status.label)")
+        let notice = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '刷新已停止，已完成'")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 3))
+        XCTAssertEqual(button.label, "刷新全部项目")
+        attach(app, name: "refresh-stopped")
+        refresh(app)
+        XCTAssertFalse(notice.exists)
+        XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 1 次"))
     }
 
     func testTabsAndReply() {

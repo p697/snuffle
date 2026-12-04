@@ -148,6 +148,19 @@ struct NumberTests {
 
     // MARK: Demo
 
+    @Test func stoppingABatchCancelsProjectsAndTheSharedRead() async {
+        let provider = DemoProvider(world: nil, latency: .seconds(10)) { _ in }
+        let reads = DemoWorld.projects.map { ProjectRead(project: $0, metrics: [.crashRate]) }
+        let batch = provider.refreshBatch(reads, readings: ReadingStore(), now: Date())
+        let started = ContinuousClock.now
+        batch.cancel()
+        for task in batch.tasks {
+            #expect(task.isCancelled)
+            _ = await task.value
+        }
+        #expect(ContinuousClock.now - started < .seconds(5))
+    }
+
     /// The demo's store numbers, as its cards showed them before they moved to their connectors.
     @Test func demoStoreNumbersAreWhatTheyWere() async throws {
         let provider = DemoProvider(world: nil, latency: .zero) { _ in }
@@ -158,6 +171,7 @@ struct NumberTests {
         let reads = [ProjectRead(project: atlas, metrics: [.crashRate, .anrRate]), ProjectRead(project: lumen, metrics: [.crashRate])]
         let tasks = await provider.refresh(reads, readings: cache.readings, now: Date())
         let atlasSnapshot = cache.land(await tasks[0].value, for: atlas)
+        #expect(lumen.links(.googlePlay).allSatisfy { cache.readings.links[$0.id] == nil })
         let lumenSnapshot = cache.land(await tasks[1].value, for: lumen)
         #expect(atlasSnapshot[.crashRate] == 0.0127 && atlasSnapshot[.anrRate] == 0.0021)
         #expect(lumenSnapshot[.crashRate] == 0.0031)

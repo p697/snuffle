@@ -15,8 +15,7 @@ public struct RefreshResult: Sendable {
     /// The project's surfaces, found from its events when it had none yet; the app saves them, so this is read once
     /// per project.
     public var surfaces: [ProjectSurface]?
-    /// The connector numbers this refresh read for every project at once (`NumberPlan`), which the project's own
-    /// come from when it lands (`RefreshCache.land`).
+    /// This project's portion of the batched connector reads, committed with its snapshot (`RefreshCache.land`).
     public var numbers: NumberResults?
 
     public init(

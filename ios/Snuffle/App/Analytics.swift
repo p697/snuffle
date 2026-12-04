@@ -277,6 +277,10 @@ enum Analytics {
         ])
     }
 
+    static func refreshStopped(trigger: RefreshTrigger, completed: Int) {
+        capture("refresh_stopped", ["trigger": trigger.rawValue, "completed_projects": completed])
+    }
+
     /// One source that could not be read in a refresh; one event per failing source per refresh.
     static func refreshSourceFailed(_ failure: SourceFailure) {
         capture("refresh_source_failed", ["platform": failure.connector.analyticsName, "error_kind": (failure.kind ?? .other).rawValue])
