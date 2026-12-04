@@ -1,5 +1,5 @@
 // Draws the icon: Snuffle peeking over a lemon moon (the refresh button, grown past the edges, its arrow arcing across
-// it), paws on the rim. The light icon shows the whole cat; dark and tinted lose it in the night, leaving only its
+// it), sunk to just under its eyes so the moon hides its nose and chin, paws on the rim in front of its face. The light icon shows the whole cat; dark and tinted lose it in the night, leaving only its
 // eyes, nose and paws. The head is the app's own, from Snuffle/Design/CatGeometry.swift.
 // Usage, from ios/:
 //   swiftc -parse-as-library scripts/render-icon.swift Snuffle/Design/CatGeometry.swift -o "$TMPDIR/render-icon" && "$TMPDIR/render-icon"
@@ -26,14 +26,15 @@ func rgb(_ hex: UInt32) -> CGColor {
     CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
 }
 
-// Geometry on a 1024 grid, y down. The head is drawn on its own 120-wide grid; the rim crosses it where the app's cat
-// rests its chin when it is out.
+// Geometry on a 1024 grid, y down. The head is drawn on its own 120-wide grid, larger than on the button so the eyes
+// carry at home-screen size; the rim crosses it just under the eyes.
 let moonCenter = CGPoint(x: 512, y: 940)
 let moonRadius: CGFloat = 470
-let headScale: CGFloat = 4.6
-let headOrigin = CGPoint(x: 512 - CatGeometry.size.width / 2 * headScale, y: moonCenter.y - moonRadius - CatGeometry.Rim.out * headScale)
-/// Tucked under the cheeks: the moon is flatter than the button, so the app's spread would reach past them.
-let pawSpread: CGFloat = 36
+let headScale: CGFloat = 5.3
+let rim: CGFloat = 74
+let headOrigin = CGPoint(x: 512 - CatGeometry.size.width / 2 * headScale, y: moonCenter.y - moonRadius - rim * headScale)
+/// Inside the cheeks, so the paws rest in front of the face.
+let pawSpread: CGFloat = 31
 // The refresh arrow: an arc symmetric about the middle, travelling clockwise into an open head.
 let arrowCenter = CGPoint(x: 512, y: 900.3)
 let arrowRadius: CGFloat = 188

@@ -90,7 +90,7 @@ function title(tag, lines, language, className, em = emOf(lines, language)) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Pieces drawn from the app: the phone, the cat (CatGeometry.swift's 120 × 96 grid), the refresh arrow, platform logos.
+// Pieces drawn from the app: the phone, the cat (CatGeometry.swift's 120 × 99 grid), the refresh arrow, platform logos.
 
 const phone = (screen, extra = "") => `<div class="phone"><div class="screen">${screen}<span class="island"></span></div>${extra}</div>`;
 
@@ -100,8 +100,8 @@ function catHead({ happy = false, sniff = false, both = false } = {}) {
   const eyes = both ? `<g class="eyes-open">${open}</g><g class="eyes-happy">${closed}</g>` : happy ? closed : open;
   const scent = `<path${both ? ' class="scent"' : ""} d="M2 53Q-2 58 2 63M-5 49Q-11 58-5 67M118 53Q122 58 118 63M125 49Q131 58 125 67" fill="none" stroke="var(--cat)" stroke-width="3" stroke-linecap="round"/>`;
   const ear = "M17 54C15.5 40 17.5 25 22 15C24.2 10 29.2 9.2 32.6 12.4C40.5 19.8 48 27.5 54 35Z";
-  return `<svg class="cat-head" viewBox="0 0 120 96" aria-hidden="true">
-    <g fill="var(--cat)" stroke="var(--cat)" stroke-linejoin="round"><g stroke-width="5"><path d="${ear}"/><path d="${ear}" transform="matrix(-1 0 0 1 120 0)"/></g><path stroke-width="4" d="M50 30H70A40 28 0 0 1 110 58V64A38 30 0 0 1 72 94H48A38 30 0 0 1 10 64V58A40 28 0 0 1 50 30Z"/></g>
+  return `<svg class="cat-head" viewBox="0 0 120 99" aria-hidden="true">
+    <g fill="var(--cat)" stroke="var(--cat)" stroke-linejoin="round"><g stroke-width="5"><path d="${ear}"/><path d="${ear}" transform="matrix(-1 0 0 1 120 0)"/></g><path stroke-width="4" d="M50 30H70A40 28 0 0 1 110 58V64C110 85.78 93 97 60 97C27 97 10 85.78 10 64V58A40 28 0 0 1 50 30Z"/></g>
     ${eyes}${sniff || both ? scent : ""}<path d="M55.5 75H64.5L60 80.5Z" fill="var(--yellow)" stroke="var(--yellow)" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 }
 
