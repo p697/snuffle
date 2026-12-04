@@ -314,7 +314,7 @@ private struct AnswerLandedBar: View {
             .overlay(Capsule().strokeBorder(Palette.line))
             .shadow(color: Palette.shadow.opacity(0.14), radius: 16, y: 8)
             .contentShape(Capsule())
-            .catPerch(.landed, width: 36, x: 44, touchable: false)
+            .catPerch(.landed, width: 36, x: 44, cat: CatState(out: true, watching: true), touchable: false)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("askLanded")

@@ -26,7 +26,7 @@ struct CatState: Equatable {
     var reaction: Reaction?
     /// Bumped to replay the same reaction twice in a row.
     var reactionToken = 0
-    /// Thinking out of sight: it glances toward 问问 now and then.
+    /// It glances aside now and then: toward 问问 while it thinks out of sight, at the question on 「回答好了」.
     var watching = false
     /// Ears up for what it hears (a web search).
     var listening = false

@@ -27,7 +27,7 @@ nonisolated enum CatLife {
         case poke
         /// Held: happy eyes and a purr's shiver.
         case purr
-        /// Its eyes shutting as it dozes off, or opening as it wakes.
+        /// Its eyes shutting as it dozes off, or opening as it wakes with its ears up.
         case doze, wake
         /// Nothing of its own: keeps the clock running while a reaction eases in or a slow blink plays.
         case react
@@ -109,6 +109,8 @@ nonisolated enum CatLife {
             move.lid = ease(t / 0.6)
         case .wake:
             move.lid = 1 - ease(t / 0.22)
+            move.leftEar = -9 * pulse(t, rise: 0.06, fall: 0.19)
+            move.rightEar = move.leftEar
         case .react:
             break
         }
@@ -142,7 +144,8 @@ nonisolated enum CatLife {
         return CGPoint(x: x, y: 0.55)
     }
 
-    /// Thinking out of sight at home, `t` seconds on the clock: every 3.2 s a glance toward 问问, right of the button.
+    /// Watching, `t` seconds on the clock: every 3.2 s a glance right and down, toward 问问 from the button or at the
+    /// question from 「回答好了」.
     static func watching(at t: Double) -> CGPoint? {
         let k = hold(t.truncatingRemainder(dividingBy: 3.2) - 1.4, rise: 0.18, stay: 0.5, fall: 0.22)
         return k > 0 ? CGPoint(x: k, y: 0.25 * k) : nil

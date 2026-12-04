@@ -4,7 +4,7 @@ import XCTest
 /// The cat's own little acts: each ends where it began, so nothing is left askew when the clock stops.
 @MainActor
 final class CatLifeTests: XCTestCase {
-    private let acts: [CatLife.Act] = [.blink, .doubleBlink, .flick(-1), .flick(1), .glance(-1), .glance(1), .tilt, .perk, .notice, .poke, .purr, .react]
+    private let acts: [CatLife.Act] = [.blink, .doubleBlink, .flick(-1), .flick(1), .glance(-1), .glance(1), .tilt, .perk, .notice, .poke, .purr, .wake, .react]
 
     func testEveryActEndsAtRest() {
         for act in acts {

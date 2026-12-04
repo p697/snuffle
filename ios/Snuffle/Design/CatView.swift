@@ -208,6 +208,8 @@ struct CatHead: View {
             reactionStart = .now
             // Eases into the face, or blinks slowly: the clock runs meanwhile.
             if [.calm, .concerned, .puzzled].contains(state.reaction) { play(.react) }
+            // An answer worth cheering (the director's, not a refresh's) gets a light tap with its hops.
+            if state.reaction == .cheer, director?.reaction == .cheer { model?.feedback.cheer() }
         }
         .onChange(of: state.nudge) { play(.perk) }
         .onChange(of: state.notice) { play(.notice) }
@@ -225,10 +227,12 @@ struct CatHead: View {
 
     // MARK: Its own life
 
-    /// When it lives on its own: in front, out or flicking an ear at home, and not ducking. `restless` is home at rest
-    /// ten minutes after the last refresh (`ready`): the right ear flicks every 3.2 s, worth another sniff.
+    /// When it lives on its own: in front and not ducking.
     private struct Life: Equatable {
         var on: Bool
+        /// Down behind the button, only its ears showing: one flicks now and then.
+        var down: Bool
+        /// Ten minutes after the last refresh (`ready`): the right ear flicks every 3.2 s, worth another sniff.
         var restless: Bool
         /// Free to look about now and then.
         var idle: Bool
@@ -236,18 +240,20 @@ struct CatHead: View {
 
     private var life: Life {
         Life(
-            on: scenePhase == .active && !reduceMotion && (state.out || ready) && !state.ducking,
-            restless: !state.out,
+            on: scenePhase == .active && !reduceMotion && !state.ducking,
+            down: !state.out,
+            restless: ready,
             idle: state.reaction == nil && !state.sniffing && !state.reading && !state.listening && state.gaze == nil
         )
     }
 
     private func live(_ life: Life) async {
         guard life.on else { return }
-        if life.restless {
+        if life.down {
             while !Task.isCancelled {
-                play(.flick(1))
-                try? await Task.sleep(for: .seconds(3.2))
+                try? await Task.sleep(for: .seconds(life.restless ? 3.2 : .random(in: CatLife.idleGap)))
+                guard !Task.isCancelled, act == nil, !dozes else { continue }
+                play(.flick(life.restless || Bool.random() ? 1 : -1))
             }
             return
         }

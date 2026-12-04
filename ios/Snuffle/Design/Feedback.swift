@@ -50,6 +50,12 @@ final class Feedback {
         light.impactOccurred(intensity: 0.5)
     }
 
+    /// The cat cheering an answer.
+    func cheer() {
+        guard hapticsOn else { return }
+        light.impactOccurred(intensity: 0.8)
+    }
+
     /// One beat of the cat's purr, about nine a second while it lasts.
     func purr() {
         guard hapticsOn else { return }

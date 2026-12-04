@@ -22,7 +22,7 @@ struct RefreshButton: View {
             ZStack(alignment: .top) {
                 CatCatch(token: director.landingToken(at: .home), direction: director.lastDirection) { motion in
                     if home {
-                        PeekingCat(state: cat, ready: isCharged(at: context.date) && !model.isRefreshing, width: head, motion: motion, touchable: true)
+                        PeekingCat(state: cat, ready: isCharged(at: context.date) && !model.isRefreshing, width: head, motion: motion)
                             .opacity(director.faded ? 0 : 1)
                     }
                 }
