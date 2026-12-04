@@ -25,7 +25,9 @@ struct ProjectCard: View {
     private var stage: CardStage { previewLoading ? .loading : editing != nil ? .rest : model.stage(project.id) }
     /// The editor's layout is already the project's visible one; its slots must stay as they are while dragging.
     private var layout: CardLayout { editing?.shown ?? project.card.visible(in: project) }
-    private var mark: SnapshotChange? { editing == nil && !model.marksFading ? model.marks[project.id] : nil }
+    private var mark: SnapshotChange? { editing == nil && !fading ? model.marks[project.id] : nil }
+    /// The card's marks are leaving, or gone (`MarkFade`).
+    private var fading: Bool { model.markFade.isFaded(.project(project.id)) }
     /// The latest refresh read nothing new here (`AppModel.unchanged`); held through the marks' fade so they keep their
     /// grey while leaving.
     private var unchanged: Bool { editing == nil && !isPreview && model.unchanged.contains(project.id) }
@@ -74,6 +76,7 @@ struct ProjectCard: View {
         .modifier(CardDropArea(editing: editing))
         .accessibilityElement(children: editing == nil ? .combine : .contain)
         .accessibilityIdentifier("card-\(project.name)")
+        .marksSeen(.project(project.id), marked: !isPreview && (model.marks[project.id] != nil || unchanged))
         .modifier(SourcesAction(available: !isPreview && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id) })
         .accessibilityActions {
             ForEach(whys.map { $0.suggestion }) { suggestion in
@@ -186,7 +189,7 @@ struct ProjectCard: View {
     /// The big number's "+48", or "+0" when the refresh read nothing new on the card.
     private func heroRise(_ metric: Metric) -> String? {
         if let rise = mark?[metric] { return metric.delta(rise) }
-        return unchanged && !model.marksFading ? metric.delta(0) : nil
+        return unchanged && !fading ? metric.delta(0) : nil
     }
 
     /// One big number. Beside the 14 days its rise follows it; two side by side have no room for that, so each rise
@@ -195,7 +198,7 @@ struct ProjectCard: View {
         let text = metric.text(snapshot?[metric])
         let rise = mark?[metric]
         // Nothing new on the card: the same marks as a rise where the eye already is, in grey and ink, "+0".
-        let zero = unchanged && !model.marksFading
+        let zero = unchanged && !fading
         let stale = staleMark(metric)
         let chip = DeltaChip(text: heroRise(metric), visible: rise != nil || zero, size: paired ? 11 : 14, flat: unchanged, collapses: true)
         return VStack(alignment: .leading, spacing: 4) {
@@ -209,7 +212,7 @@ struct ProjectCard: View {
                 Odometer(text: text, size: NumberSize.fit(text, base: base), color: numberColor(rise: rise != nil, stale: stale != nil), nudge: zero)
                     .padding(.horizontal, 2)
                     .background(alignment: .bottomLeading) {
-                        Highlighter(on: rise != nil || zero, fading: model.marksFading, height: base * 0.36, flat: unchanged)
+                        Highlighter(on: rise != nil || zero, fading: fading, height: base * 0.36, flat: unchanged)
                     }
                 if !paired { chip }
             }
@@ -298,7 +301,7 @@ struct ProjectCard: View {
             systems: surface.splitBySystem ? own.filter { !$0.system.isEmpty } : [],
             metric: layout.perSurface,
             rise: mark?.surfaces[surface.id],
-            fading: model.marksFading
+            fading: fading
         )
         if let editing {
             let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -383,7 +386,7 @@ struct ProjectCard: View {
             .frame(height: 16, alignment: .leading)
             Odometer(text: text, size: NumberSize.fit(text, base: 28), color: numberColor(rise: rise != nil, stale: stale != nil))
                 .padding(.horizontal, 1)
-                .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: model.marksFading, height: 10) }
+                .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: fading, height: 10) }
                 .frame(height: 30, alignment: .leading)
             if let stale {
                 stale.frame(height: 16, alignment: .leading)

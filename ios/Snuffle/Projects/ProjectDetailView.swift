@@ -35,7 +35,7 @@ struct ProjectDetailView: View {
     private var current: Project { model.projects.first { $0.id == project.id } ?? project }
     private var snapshot: ProjectSnapshot? { model.snapshot(project.id) }
     /// What went up in the latest refresh, while its marks show.
-    private var mark: SnapshotChange? { model.marksFading ? nil : model.marks[project.id] }
+    private var mark: SnapshotChange? { model.markFade.isFaded(.project(project.id)) ? nil : model.marks[project.id] }
     private var board: ProjectBoard? { model.boards[project.id]?[days] }
     private var canSeeMonth: Bool { model.pro.isPro || model.settings.demoMode }
     private var days: Int { picked ?? (canSeeMonth ? 30 : 7) }
@@ -245,6 +245,7 @@ struct ProjectDetailView: View {
                     .accessibilityIdentifier("tile-\(metric.id)")
             }
         }
+        .marksSeen(.project(project.id), marked: model.marks[project.id] != nil)
     }
 
     // MARK: Charts
