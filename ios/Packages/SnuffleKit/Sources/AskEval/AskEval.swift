@@ -1,8 +1,8 @@
 import Foundation
 import SnuffleKit
 
-// Runs 问问 questions × models through the app's own engine, prompt and tools, against a fixed demo world, and
-// writes every answer with its steps, tokens, cost and time. See README.md.
+// Runs 问问 questions × models through the app's own engine, prompt and tools, against a fixed demo world (or, with
+// --live, real projects), and writes every answer with its steps, tokens, cost and time. See README.md.
 
 struct Question: Codable, Sendable {
     var id: String
@@ -30,39 +30,58 @@ struct Result: Codable, Sendable {
     var seconds: Double
 }
 
-/// The demo world at a fixed time and seed, so every run and every model reads the same numbers.
+/// What the questions are asked about: the demo world at a fixed time and seed, so every run and every model reads the
+/// same numbers, or real projects (`LiveSetup`).
 struct Eval: Sendable {
     var environment: [String: String]
     var zone: TimeZone
-    var world: DemoWorld
-    var demo: DemoProvider
+    var all: [Project]
     var cache = RefreshCache()
+    var clock: @Sendable () -> Date
+    var read: @Sendable (AskToolCall, [Project], RefreshCache) async -> AskToolResult
 
     init(environment: [String: String], zone: TimeZone, now: Date) {
         self.environment = environment
         self.zone = zone
         var generator = SplitMix64(seed: 2026)
-        world = DemoWorld.make(now: now, random: &generator)
-        demo = DemoProvider(world: world, latency: .zero, persist: { _ in })
+        let world = DemoWorld.make(now: now, random: &generator)
+        let demo = DemoProvider(world: world, latency: .zero, persist: { _ in })
         for project in DemoWorld.projects {
             guard var snapshot = world.snapshot(for: project) else { continue }
             snapshot.fetchedAt = world.simulatedNow
             _ = cache.land(RefreshResult(snapshot: snapshot, reviews: world.reviews(of: project)), for: project)
             _ = cache.land(world.listings(for: project, at: world.simulatedNow), for: project)
         }
+        all = DemoWorld.projects
+        let simulated = world.simulatedNow
+        clock = { simulated }
+        read = { call, projects, cache in await demo.ask(call, projects: projects, cache: cache) }
+    }
+
+    /// Real projects, refreshed once as the app would before the first question.
+    init(live setup: LiveSetup, environment: [String: String], zone: TimeZone) async throws {
+        self.environment = environment
+        self.zone = zone
+        let (projects, provider) = try await setup.make(environment: environment)
+        for project in projects {
+            _ = cache.land(await provider.refresh(project, metrics: Set(project.card.metrics), previous: nil), for: project)
+        }
+        all = projects
+        clock = { Date() }
+        read = { call, projects, cache in await provider.ask(call, projects: projects, cache: cache) }
     }
 
     func projects(_ question: Question) -> [Project] {
-        question.project.map { name in DemoWorld.projects.filter { $0.name == name } } ?? DemoWorld.projects
+        question.project.map { name in all.filter { $0.name == name } } ?? all
     }
 
     func context(_ question: Question) -> String {
-        AskContext.make(projects: projects(question), cache: cache, now: world.simulatedNow)
+        AskContext.make(projects: projects(question), cache: cache, now: clock())
     }
 
     func ask(_ question: Question, _ config: Config) async -> Result {
         let projects = projects(question)
-        let now = world.simulatedNow
+        let now = clock()
         let notes = (question.memory ?? []).map { MemoryNote(text: $0, created: now.addingTimeInterval(-86_400), fromChat: true) }
         let memory = Memory(book: MemoryBook(notes: notes), now: now)
         var thread = AskThread(
@@ -71,14 +90,14 @@ struct Eval: Sendable {
             history: question.history ?? [], tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
         )
         let meter = Meter()
-        let (demo, cache, environment) = (demo, cache, environment)
+        let (read, cache, environment) = (read, cache, environment)
         let engine = AskEngine(
             send: { _, request in
                 let (url, headers) = try config.endpoint(environment)
                 return events(config, url: url, headers: headers, body: config.body(request).wireData, meter: meter)
             },
             run: { call in
-                guard MemoryTools.handles(call.name) else { return await demo.ask(call, projects: projects, cache: cache) }
+                guard MemoryTools.handles(call.name) else { return await read(call, projects, cache) }
                 return await memory.run(call, projects: projects)
             },
             search: { query in try await parallelSearch(query, key: environment["PARALLEL_API_KEY"]) }
@@ -140,9 +159,13 @@ enum AskEvalCommand {
         setenv("TZ", options["zone"] ?? "Asia/Shanghai", 1)
         let zone = TimeZone.current
         let now = try Date(options["now"] ?? "2026-12-02T15:30:00+08:00", strategy: .iso8601)
-        let eval = Eval(environment: environment, zone: zone, now: now)
-        for question in questions where question.project.map({ name in !DemoWorld.projects.contains { $0.name == name } }) ?? false {
-            throw EvalError("\(question.id): no demo project named \(question.project!)")
+        let eval = if let file = options["live"] {
+            try await Eval(live: JSONDecoder().decode(LiveSetup.self, from: Data(contentsOf: URL(fileURLWithPath: file))), environment: environment, zone: zone)
+        } else {
+            Eval(environment: environment, zone: zone, now: now)
+        }
+        for question in questions where question.project.map({ name in !eval.all.contains { $0.name == name } }) ?? false {
+            throw EvalError("\(question.id): no project named \(question.project!)")
         }
         if options["context"] != nil {
             for question in questions { print("\(question.id): \(eval.context(question))\n") }
@@ -152,7 +175,7 @@ enum AskEvalCommand {
             let parts = tool.split(separator: ":", maxSplits: 1).map(String.init)
             let call = AskToolCall(id: "tool", name: parts[0], arguments: parts.count == 2 ? JSONValue.parse(parts[1]) ?? [:] : [:])
             for question in questions {
-                print("\(question.id): \(await eval.demo.ask(call, projects: eval.projects(question), cache: eval.cache).output)\n")
+                print("\(question.id): \(await eval.read(call, eval.projects(question), eval.cache).output)\n")
             }
             return
         }
