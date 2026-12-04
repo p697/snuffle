@@ -2,10 +2,9 @@ import SnuffleKit
 import SwiftUI
 
 /// Pages pushed inside 设置.
-enum SettingsRoute: Hashable { case projects, project(UUID), accounts, askModel, askMemory }
+enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), askModel, askMemory }
 
-/// 设置: Pro, the projects, the accounts signed in to, 问问's model and memory, how the app looks and refreshes, and demo
-/// mode.
+/// 设置: Pro, the projects, the connections, 问问's model and memory, how the app looks and refreshes, and demo mode.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
@@ -31,8 +30,10 @@ struct SettingsView: View {
                         ProjectsView()
                     case .project(let id):
                         if let project = model.projects.first(where: { $0.id == id }) { ProjectDetailView(project: project) }
-                    case .accounts:
-                        AccountsView()
+                    case .connections:
+                        ConnectionsView()
+                    case .connection(let id):
+                        if let connection = model.workspace.connections.first(where: { $0.id == id }) { ConnectionView(connection: connection) }
                     case .askModel:
                         AskModelView()
                     case .askMemory:
@@ -164,19 +165,19 @@ struct SettingsView: View {
         }
     }
 
-    /// The projects and, outside demo mode, the accounts signed in to; an account that needs signing in again says so.
+    /// The projects and, outside demo mode, the connections; one a service turned away says so.
     private var places: some View {
         CardGroup {
             NavigationLink(value: SettingsRoute.projects) {
                 placeRow(String(localized: "项目"), symbol: "square.grid.2x2", value: String(localized: "\(model.projects.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
             }
             .accessibilityIdentifier("settingsProjects")
-            if !model.settings.demoMode, !model.workspace.accounts.isEmpty {
+            if !model.settings.demoMode, !model.workspace.connections.isEmpty {
                 RowDivider()
-                NavigationLink(value: SettingsRoute.accounts) {
-                    placeRow(String(localized: "已登录的账号"), symbol: "key", value: String(localized: "\(model.workspace.accounts.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."), warning: signInWarning)
+                NavigationLink(value: SettingsRoute.connections) {
+                    placeRow(String(localized: "连上的服务"), symbol: "link", value: String(localized: "\(model.workspace.connections.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."), warning: signInWarning)
                 }
-                .accessibilityIdentifier("accounts")
+                .accessibilityIdentifier("connections")
             }
             RowDivider()
             NavigationLink(value: SettingsRoute.askModel) {
@@ -192,10 +193,9 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
-    /// "PostHog 要重新登录", while a source of a project in the last refresh needs it.
+    /// "PostHog 要重新登录", while a service turns a connection away.
     private var signInWarning: String? {
-        guard let problem = model.sourceProblem, problem.kind == .signIn, let platform = problem.platforms.first else { return nil }
-        return String(localized: "\(platform.displayName) 要重新登录")
+        model.connections.first(where: model.needsSignIn).map { String(localized: "\($0.connector.displayName) 要重新登录") }
     }
 
     private func placeRow(_ title: String, symbol: String, value: String, warning: String? = nil) -> some View {

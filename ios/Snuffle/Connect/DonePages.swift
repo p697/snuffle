@@ -79,7 +79,7 @@ private struct Metric: View {
 struct StoreDonePage: View {
     @Environment(ConnectSession.self) private var session
     @Environment(AppModel.self) private var model
-    var platform: Platform
+    var platform: ConnectorID
     var next: () -> Void
     @State private var result: RefreshResult?
     @State private var loading = true
@@ -221,10 +221,10 @@ struct StoreDonePage: View {
     private func choose(_ id: String) {
         guard id != appKey else { return }
         if platform == .appStore, let app = session.appStoreApps.first(where: { $0.id == id }), let link = session.project.appStore {
-            session.project.appStore = AppStoreLink(accountId: link.accountId, appId: app.id, appName: app.name, bundleId: app.bundleId)
+            session.project.appStore = AppStoreLink(connectionId: link.connectionId, appId: app.id, appName: app.name, bundleId: app.bundleId)
             probed = nil
         } else if platform == .googlePlay, let link = session.project.googlePlay {
-            session.project.googlePlay = GooglePlayLink(accountId: link.accountId, packageName: id)
+            session.project.googlePlay = GooglePlayLink(connectionId: link.connectionId, packageName: id)
         }
     }
 

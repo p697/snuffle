@@ -68,7 +68,7 @@ struct Eval: Sendable {
         var thread = AskThread(
             api: config.api, model: config.id, question: question.question, context: context(question),
             memory: MemoryTools.context(notes, projects: projects),
-            history: question.history ?? [], locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
+            history: question.history ?? [], tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
         )
         let meter = Meter()
         let (demo, cache, environment) = (demo, cache, environment)
@@ -194,7 +194,7 @@ enum AskEvalCommand {
             let mine = results.filter { $0.config == config.id }
             let costs = mine.compactMap(\.costUsd)
             let times = mine.map(\.seconds).sorted()
-            let searches = mine.flatMap(\.steps).filter { $0.name == AskPrompt.webSearch }.count
+            let searches = mine.flatMap(\.steps).filter { $0.name == SnuffleTools.webSearch.name }.count
             lines.append([
                 config.id,
                 "\(mine.filter { $0.answer != nil }.count)/\(mine.count)",

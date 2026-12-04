@@ -14,7 +14,7 @@ struct PostHogTests {
         #expect(seen == ["Application Installed"])
 
         // A project without signups counts first-seen people instead of sitting at zero.
-        var project = Project(name: "p", tint: .ink, posthog: PostHogLink(accountId: UUID(), projectId: 1, projectName: "p", timeZone: "UTC"))
+        var project = Project(name: "p", tint: .ink, posthog: PostHogLink(connectionId: UUID(), projectId: 1, projectName: "p", timeZone: "UTC"))
         project.adoptDefaults(seenEvents: seen)
         #expect(project.metrics == MetricSettings(newUsers: .firstSeen, revenue: .none))
         #expect(project.card == CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .newWeek]]))

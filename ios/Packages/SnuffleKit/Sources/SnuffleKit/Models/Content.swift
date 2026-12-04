@@ -5,7 +5,7 @@ public struct Review: Codable, Identifiable, Hashable, Sendable {
     /// Unique across stores: "<platform>:<store id>".
     public var id: String { "\(platform.rawValue):\(storeId)" }
     public var storeId: String
-    public var platform: Platform
+    public var platform: ConnectorID
     public var projectId: UUID
     public var rating: Int
     public var title: String?
@@ -31,7 +31,7 @@ public struct Review: Codable, Identifiable, Hashable, Sendable {
 
     public init(
         storeId: String,
-        platform: Platform,
+        platform: ConnectorID,
         projectId: UUID,
         rating: Int,
         title: String? = nil,
@@ -70,6 +70,16 @@ public struct Review: Codable, Identifiable, Hashable, Sendable {
     public var canReply: Bool { keyless != true }
 
     public var needsReply: Bool { reply == nil && canReply }
+
+    /// Past this, an unanswered review stops waiting for a reply (待回复): an answer that late rarely reaches anyone,
+    /// and an app that never answered does not start with hundreds waiting.
+    public static let replyWindow: TimeInterval = 30 * 86_400
+
+    /// Unanswered, answerable and written within `replyWindow` of `now`. One the person set aside still is: whether
+    /// it waits is up to the cache that remembers that (`RefreshCache.waitsForReply`).
+    public func isRecentlyUnanswered(at now: Date) -> Bool {
+        needsReply && now.timeIntervalSince(createdAt) < Self.replyWindow
+    }
 
     /// Google Play reviews kept from before the week Google lists that still wait for a reply, not looked up in the
     /// last day, least recently looked up first, at most `limit`: a reply written in Play Console, or a review its
@@ -214,7 +224,7 @@ public struct ProjectBoard: Hashable, Sendable {
 
     public var days: [Day]
     public var weeks: [Week]
-    /// Platform names in the order charts stack them: the largest first.
+    /// ConnectorID names in the order charts stack them: the largest first.
     public var platforms: [String]
 
     public init(days: [Day], weeks: [Week], platforms: [String]) {

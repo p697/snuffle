@@ -1,13 +1,76 @@
 import Foundation
 
-/// `reviews`: the ratings and reviews the phone already keeps from its last refreshes, read without the network.
-/// Never the author; text cut to `textLimit` characters.
+/// `reviews`: the ratings and reviews the phone already keeps from its last refreshes, read without the network, so live
+/// and demo read alike. Both stores list it.
+struct ReviewsTool: SourceTool {
+    struct Arguments: Equatable, Sendable {
+        var store: AskStore
+        var stars: Set<Int>
+        var days: Int
+        var limit: Int
+    }
+
+    let name = "reviews"
+    let summary = "Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text, whether answered."
+    let parameters = [
+        ToolParameter("store", ToolParameter.string("Default all.", values: AskStore.allCases.map(\.rawValue))),
+        ToolParameter("stars", ["type": "array", "items": ["type": "integer", "enum": [1, 2, 3, 4, 5]]]),
+        ToolParameter("days", ToolParameter.integer("1–365, default 30.")),
+        ToolParameter("limit", ToolParameter.integer("1–40, default 20."))
+    ]
+    let shapes: [ToolResultShape] = [.ratings, .list]
+    let doc = ToolDoc(
+        arguments: "`project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20)",
+        result: "Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ \(AskReviews.textLimit) characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author."
+    )
+
+    func offered(to project: Project) -> Bool { project.hasStore }
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        let stars = try read.ints("stars")
+        guard stars.allSatisfy((1...5).contains) else { throw ToolInvalid(detail: "\"stars\" takes numbers from 1 to 5.") }
+        return Arguments(
+            store: try read.choice("store", AskStore.self, default: .all),
+            stars: Set(stars),
+            days: try read.int("days", in: 1...365, default: 30),
+            limit: try read.int("limit", in: 1...40, default: 20)
+        )
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        let stars = arguments.stars, days = arguments.days
+        if !stars.isEmpty, stars.isSubset(of: [1, 2]) { return String(localized: "近 \(days) 天的差评", bundle: .module) }
+        if !stars.isEmpty, stars.isSubset(of: [4, 5]) { return String(localized: "近 \(days) 天的好评", bundle: .module) }
+        return String(localized: "近 \(days) 天的评论", bundle: .module)
+    }
+
+    /// The store asked for, or the only one the project has.
+    func source(_ arguments: Arguments, project: Project?) -> ConnectorID? {
+        switch arguments.store {
+        case .appStore: return .appStore
+        case .googlePlay: return .googlePlay
+        case .all:
+            let stores = [project?.appStore != nil ? ConnectorID.appStore : nil, project?.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
+            return stores.count == 1 ? stores[0] : nil
+        }
+    }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        AskReviews.run(project: project, store: arguments.store, stars: arguments.stars, days: arguments.days, limit: arguments.limit, cache: cache, now: provider.now())
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        AskReviews.run(project: project, store: arguments.store, stars: arguments.stars, days: arguments.days, limit: arguments.limit, cache: world.held(project, cache: cache), now: world.now)
+    }
+}
+
+/// What `reviews` returns. Never the author; text cut to `textLimit` characters.
 enum AskReviews {
     static let textLimit = 600
 
     static func run(project: Project, store: AskStore, stars: Set<Int>, days: Int, limit: Int, cache: RefreshCache, now: Date) -> AskOutcome {
-        let connected = [project.appStore != nil ? Platform.appStore : nil, project.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
-        let wanted: [Platform] = switch store {
+        let connected = [project.appStore != nil ? ConnectorID.appStore : nil, project.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
+        let wanted: [ConnectorID] = switch store {
         case .all: connected
         case .appStore: [.appStore]
         case .googlePlay: [.googlePlay]
@@ -42,15 +105,15 @@ enum AskReviews {
             "oldest": held.map(\.createdAt).min().map { .string(AskDay($0, in: zone).description) }
         ])))
         fields.append(AskJSON.Field(key: "reviews", value: .array(shown.enumerated().map { review($1, n: $0 + 1, zone: zone) })))
-        let source: Platform? = wanted.count == 1 ? wanted[0] : nil
+        let source: ConnectorID? = wanted.count == 1 ? wanted[0] : nil
         let drawn = wanted.compactMap { platform in
             listings?[platform].map { AskVisual.Rating(platform: platform, shown: ShownRating($0, platform: platform, region: nil)) }
         }
         return AskOutcome(json: .object(fields), detail: String(localized: "\(matching.count) 条评论", bundle: .module), source: source,
-                          visual: AskVisual.ratings(drawn), reviews: shown.map(\.id))
+                          visual: AskVisual.ratings(drawn), items: AskItems(.review, ids: shown.map(\.id)))
     }
 
-    static func rating(_ platform: Platform, listing: StoreListing?, zone: TimeZone) -> AskJSON {
+    static func rating(_ platform: ConnectorID, listing: StoreListing?, zone: TimeZone) -> AskJSON {
         guard let listing else { return .obj(["store": .string(AskRun.sourceName(platform)), "read": false]) }
         let regions = listing.regions.prefix(5).map { region in
             AskJSON.obj([

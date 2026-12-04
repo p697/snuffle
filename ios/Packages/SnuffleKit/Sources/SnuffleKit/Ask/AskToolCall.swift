@@ -25,7 +25,7 @@ public struct AskToolResult: Codable, Hashable, Sendable {
     /// The numbers it found, short: "58，上 7 天 94". Nil when it found nothing worth a line.
     public var detail: String?
     /// The source it read; nil for the app's own last refresh.
-    public var source: Platform?
+    public var source: ConnectorID?
     public var projectId: UUID?
     /// What was run, for the card's 口径 page: the HogQL, or the API request without credentials.
     public var query: String?
@@ -33,12 +33,12 @@ public struct AskToolResult: Codable, Hashable, Sendable {
     public var failure: SourceFailure?
     /// What the app may draw of the result under the answer, when the model points at it.
     public var visual: AskVisual?
-    /// The reviews the result lists, by `Review.id`, in the order it numbers them: the answer may show them.
-    public var reviews: [String]?
+    /// The items the result lists, in the order it numbers them: the answer may show them.
+    public var items: AskItems?
 
     public static let maxOutput = 24_000
 
-    public init(callId: String, output: String, title: String, detail: String? = nil, source: Platform? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, reviews: [String]? = nil) {
+    public init(callId: String, output: String, title: String, detail: String? = nil, source: ConnectorID? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, items: AskItems? = nil) {
         self.callId = callId
         self.output = output
         self.title = title
@@ -48,6 +48,30 @@ public struct AskToolResult: Codable, Hashable, Sendable {
         self.query = query
         self.failure = failure
         self.visual = visual
-        self.reviews = reviews
+        self.items = items
+    }
+}
+
+/// The items a result lists for the answer to show, in the order it numbers them (`"n"`): the answer names one by the
+/// result and its number, "r3.2".
+public struct AskItems: Codable, Hashable, Sendable {
+    public var kind: Kind
+    /// Each item's id as the app keeps it (`Review.id`).
+    public var ids: [String]
+
+    public init(_ kind: Kind, ids: [String]) {
+        self.kind = kind
+        self.ids = ids
+    }
+
+    /// What the items are. Open, so a connector adds its own (an issue, a pull request) without touching the rest.
+    public struct Kind: RawRepresentable, Codable, Hashable, Sendable {
+        public var rawValue: String
+
+        public init(rawValue: String) {
+            self.rawValue = rawValue
+        }
+
+        public static let review = Kind(rawValue: "review")
     }
 }

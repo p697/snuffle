@@ -68,10 +68,11 @@ struct AskSalesTests {
     }
 
     @Test func readsItsArguments() throws {
-        #expect(try AskRequest(AskToolsTests.call("revenue_breakdown")).kind == .sales(days: 7, split: nil))
-        #expect(try AskRequest(AskToolsTests.call("revenue_breakdown", #"{"days":14,"by":"Kind"}"#)).kind == .sales(days: 14, split: .kind))
-        #expect(try AskRequest(AskToolsTests.call("revenue_breakdown", #"{"days":30}"#)).kind == .sales(days: 15, split: nil), "the days before must fit in 30")
-        #expect(throws: AskRequest.Invalid.self) { try AskRequest(AskToolsTests.call("revenue_breakdown", #"{"by":"product"}"#)) }
+        let tool = RevenueBreakdownTool()
+        #expect(try AskToolsTests.read(tool) == .init(days: 7, split: nil))
+        #expect(try AskToolsTests.read(tool, #"{"days":14,"by":"Kind"}"#) == .init(days: 14, split: .kind))
+        #expect(try AskToolsTests.read(tool, #"{"days":30}"#) == .init(days: 15, split: nil), "the days before must fit in 30")
+        #expect(throws: ToolInvalid.self) { try AskToolsTests.read(tool, #"{"by":"product"}"#) }
         let call = AskToolsTests.call("revenue_breakdown", #"{"days":7}"#)
         #expect(call.title(in: [Self.ferry]) == AskToolsTests.local("近 \(7) 天的钱从哪来"))
         #expect(call.source(in: [Self.ferry]) == .revenueCat)

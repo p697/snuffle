@@ -416,7 +416,7 @@ struct AskTimeline: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(step.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
                         if let failure = step.failure {
-                            Text(failure.kind?.needsSignIn == true ? String(localized: "\(failure.platform.displayName) 要重新登录") : String(localized: "\(failure.platform.displayName) 没连上"))
+                            Text(failure.kind?.needsSignIn == true ? String(localized: "\(failure.connector.displayName) 要重新登录") : String(localized: "\(failure.connector.displayName) 没连上"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Palette.warn)
                         } else if let detail = step.detail {
@@ -538,17 +538,21 @@ private struct AskAnswerView: View {
     private struct ShownReview: Identifiable {
         var review: Review
         var project: Project?
-        var draft: String?
+        /// The reply the answer proposes (`AskActions.reviewReply`).
+        var proposal: AskProposal?
+        var draft: String? { proposal?.fields["reply"] }
         var id: String { review.id }
     }
 
     /// The reviews the answer shows, as the phone holds them now (answered since, or gone with a refresh, they follow).
     private var reviews: [ShownReview] {
         guard !answer.reviews.isEmpty else { return [] }
+        let proposals = answer.proposals
         return answer.reviews.compactMap { pick in
             for (projectId, held) in model.cache.reviews {
                 if let review = held.first(where: { $0.id == pick.review }) {
-                    return ShownReview(review: review, project: model.projects.first { $0.id == projectId }, draft: pick.reply)
+                    let proposal = proposals.first { $0.item == pick.review && $0.action == AskActions.reviewReply.name }
+                    return ShownReview(review: review, project: model.projects.first { $0.id == projectId }, proposal: proposal)
                 }
             }
             return nil
@@ -714,10 +718,10 @@ private struct AskFailureView: View {
     }
 
     /// A source the answer needed asked to be signed in to again.
-    private var signIn: (platform: Platform, projectId: UUID)? {
+    private var signIn: (platform: ConnectorID, projectId: UUID)? {
         guard let step = turn.steps.first(where: { $0.failure?.kind?.needsSignIn == true }), let failure = step.failure,
               let projectId = step.projectId ?? projectId else { return nil }
-        return (failure.platform, projectId)
+        return (failure.connector, projectId)
     }
 
     private var title: String {
@@ -729,7 +733,7 @@ private struct AskFailureView: View {
         case "unavailable", "paused": return String(localized: "问问暂时不可用，稍后再试")
         case "region": return String(localized: "问问暂不支持你所在的地区")
         case "upgrade": return String(localized: "更新 Snuffle 后才能接着问")
-        case "quota": return String(localized: "积分用完了")
+        case "quota": return String(localized: "额度用完了")
         case "plan": return String(localized: "开通 Pro 后才能用")
         case "blocked": return String(localized: "这个账户暂时不能用问问")
         case "attest": return String(localized: "这台设备没通过校验")

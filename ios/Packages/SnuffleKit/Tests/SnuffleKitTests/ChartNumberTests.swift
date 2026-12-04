@@ -86,7 +86,7 @@ struct ChartNumberTests {
     @Test func aChartNumberNeedsItsChartAndPostHog() {
         var project = Project(name: "Acme", tint: .ink)
         #expect(!Metric.chart(number).isAvailable(in: project))
-        project.posthog = PostHogLink(accountId: UUID(), projectId: 1, projectName: "Acme", timeZone: "UTC")
+        project.posthog = PostHogLink(connectionId: UUID(), projectId: 1, projectName: "Acme", timeZone: "UTC")
         project.cardCharts = [tile(7)]
         #expect(Metric.chart(number).isAvailable(in: project))
         project.unlink(.posthog)

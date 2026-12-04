@@ -1,18 +1,5 @@
 import Foundation
 
-/// The tools of toolset 1 (`server/PROTOCOL.md`, "Tools").
-enum AskTool: String, CaseIterable, Sendable {
-    case events
-    case metricDaily = "metric_daily"
-    case metricWindow = "metric_window"
-    case retention
-    case funnel
-    case trafficSources = "traffic_sources"
-    case revenue
-    case revenueBreakdown = "revenue_breakdown"
-    case reviews
-}
-
 enum AskMetric: String, CaseIterable, Sendable {
     case activeUsers = "active_users"
     case newUsers = "new_users"
@@ -166,174 +153,6 @@ struct AskRange: Equatable, Sendable {
     var to: AskDay?
 }
 
-/// A tool call checked against the protocol: which project, and what to run.
-struct AskRequest: Equatable, Sendable {
-    enum Kind: Equatable, Sendable {
-        case events(days: Int)
-        case daily(AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?)
-        case window(AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?)
-        case retention(weeks: Int)
-        case funnel(steps: [String], range: AskRange, windowDays: Int, byWeek: Bool)
-        case traffic(range: AskRange, breakdown: AskTrafficBreakdown)
-        case revenue(range: AskRange, chart: AskRevenueChart)
-        /// The last `days` through today against as many before, split; `split` is the one to chart.
-        case sales(days: Int, split: RevenueDetail.Split?)
-        case reviews(store: AskStore, stars: Set<Int>, days: Int, limit: Int)
-    }
-
-    var tool: AskTool
-    /// The project argument as given; nil when the model left it out.
-    var project: String?
-    var kind: Kind
-
-    /// The longest range any tool reads, in days.
-    static let maxDays = 92
-
-    /// Arguments that are not what the protocol allows.
-    struct Invalid: Error, Equatable {
-        var detail: String
-    }
-
-    init(_ call: AskToolCall) throws(Invalid) {
-        guard let tool = AskTool(rawValue: call.name) else {
-            throw Invalid(detail: "Unknown tool \"\(call.name)\". Tools: \(AskTool.allCases.map(\.rawValue).joined(separator: ", ")).")
-        }
-        let arguments = Arguments(call.arguments)
-        self.tool = tool
-        project = try arguments.text("project")
-        switch tool {
-        case .events:
-            kind = .events(days: try arguments.int("days", in: 1...30, default: 7))
-        case .metricDaily, .metricWindow:
-            let metric = try arguments.choice("metric", AskMetric.self, default: nil)
-            var measure = AskMeasure(metric)
-            if metric == .event {
-                guard let event = try arguments.text("event") else { throw Invalid(detail: "metric \"event\" needs \"event\", the event's name.") }
-                measure.event = event
-                measure.people = try arguments.choice("count", Count.self, default: .people) == .people
-            }
-            let breakdown = try arguments.choice("breakdown", AskBreakdown.self, default: AskBreakdown.none)
-            if breakdown == .product, tool == .metricDaily || !metric.isRevenue {
-                throw Invalid(detail: "breakdown \"product\" is for revenue and orders in metric_window.")
-            }
-            let platform = try arguments.text("platform")
-            if tool == .metricDaily {
-                kind = .daily(measure, range: try arguments.range(), breakdown: breakdown, platform: platform)
-            } else {
-                let window = try arguments.choice("window", AskWindow.self, default: arguments.has("from") || arguments.has("to") ? .custom : .last7)
-                let range = window == .custom ? try arguments.range() : AskRange()
-                if window == .custom, range.from == nil || range.to == nil {
-                    throw Invalid(detail: "window \"custom\" needs \"from\" and \"to\" (YYYY-MM-DD).")
-                }
-                kind = .window(measure, window: window, range: range, breakdown: breakdown, platform: platform)
-            }
-        case .retention:
-            kind = .retention(weeks: try arguments.int("weeks", in: 4...12, default: 8))
-        case .funnel:
-            let steps = try arguments.texts("steps")
-            guard (2...4).contains(steps.count) else { throw Invalid(detail: "\"steps\" takes 2 to 4 event names, in order.") }
-            let by = try arguments.choice("by", By.self, default: .week)
-            kind = .funnel(steps: steps, range: try arguments.range(), windowDays: try arguments.int("windowDays", in: 1...30, default: 7), byWeek: by == .week)
-        case .trafficSources:
-            kind = .traffic(range: try arguments.range(), breakdown: try arguments.choice("breakdown", AskTrafficBreakdown.self, default: .referringDomain))
-        case .revenue:
-            kind = .revenue(range: try arguments.range(), chart: try arguments.choice("chart", AskRevenueChart.self, default: .revenue))
-        case .revenueBreakdown:
-            kind = .sales(
-                days: try arguments.int("days", in: 1...AskSales.maxDays, default: 7),
-                split: arguments.has("by") ? try arguments.choice("by", RevenueDetail.Split.self, default: nil) : nil
-            )
-        case .reviews:
-            let stars = try arguments.ints("stars")
-            guard stars.allSatisfy((1...5).contains) else { throw Invalid(detail: "\"stars\" takes numbers from 1 to 5.") }
-            kind = .reviews(
-                store: try arguments.choice("store", AskStore.self, default: .all),
-                stars: Set(stars),
-                days: try arguments.int("days", in: 1...365, default: 30),
-                limit: try arguments.int("limit", in: 1...40, default: 20)
-            )
-        }
-    }
-
-    private enum Count: String, CaseIterable { case people, times }
-    private enum By: String, CaseIterable { case week, none }
-
-    /// Reads arguments leniently where the meaning is plain (a number sent as text, a single star for a list) and
-    /// strictly where a guess could count the wrong thing (an unknown metric or a malformed day).
-    private struct Arguments {
-        var values: [String: JSONValue]
-
-        init(_ json: JSONValue) {
-            if case .object(let object) = json { values = object } else { values = [:] }
-        }
-
-        func has(_ key: String) -> Bool {
-            guard let value = values[key] else { return false }
-            return value != .null
-        }
-
-        func text(_ key: String) throws(Invalid) -> String? {
-            guard let value = values[key], value != .null else { return nil }
-            guard let text = value.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-                throw Invalid(detail: "\"\(key)\" must be a non-empty string.")
-            }
-            guard text.count <= 200 else { throw Invalid(detail: "\"\(key)\" is too long.") }
-            return text
-        }
-
-        func texts(_ key: String) throws(Invalid) -> [String] {
-            guard let value = values[key], value != .null else { return [] }
-            guard case .array(let items) = value else { throw Invalid(detail: "\"\(key)\" must be a list of strings.") }
-            return try items.map { item throws(Invalid) in
-                guard let text = item.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty, text.count <= 200 else {
-                    throw Invalid(detail: "\"\(key)\" must be a list of non-empty strings.")
-                }
-                return text
-            }
-        }
-
-        /// A whole number, clamped into `range`.
-        func int(_ key: String, in range: ClosedRange<Int>, default fallback: Int) throws(Invalid) -> Int {
-            guard let value = values[key], value != .null else { return fallback }
-            guard let number = value.double, number.isFinite else { throw Invalid(detail: "\"\(key)\" must be a number from \(range.lowerBound) to \(range.upperBound).") }
-            return min(max(Int(number.rounded()), range.lowerBound), range.upperBound)
-        }
-
-        func ints(_ key: String) throws(Invalid) -> [Int] {
-            guard let value = values[key], value != .null else { return [] }
-            let items: [JSONValue] = if case .array(let list) = value { list } else { [value] }
-            return try items.map { item throws(Invalid) in
-                guard let number = item.int else { throw Invalid(detail: "\"\(key)\" must be a list of whole numbers.") }
-                return number
-            }
-        }
-
-        func choice<T: RawRepresentable & CaseIterable>(_ key: String, _ type: T.Type, default fallback: T?) throws(Invalid) -> T where T.RawValue == String {
-            let allowed = T.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ", ")
-            guard let value = values[key], value != .null else {
-                if let fallback { return fallback }
-                throw Invalid(detail: "\"\(key)\" is required: one of \(allowed).")
-            }
-            guard let text = value.string, let found = T(rawValue: text.trimmingCharacters(in: .whitespaces).lowercased()) else {
-                throw Invalid(detail: "\"\(key)\" must be one of \(allowed).")
-            }
-            return found
-        }
-
-        func day(_ key: String) throws(Invalid) -> AskDay? {
-            guard let text = try self.text(key) else { return nil }
-            guard let day = AskDay(text) else { throw Invalid(detail: "\"\(key)\" must be a day as YYYY-MM-DD.") }
-            return day
-        }
-
-        func range() throws(Invalid) -> AskRange {
-            let range = AskRange(from: try day("from"), to: try day("to"))
-            if let from = range.from, let to = range.to, from > to { throw Invalid(detail: "\"from\" is after \"to\".") }
-            return range
-        }
-    }
-}
-
 /// A range settled against the project's clock: whole days from `first` through `last`, read as
 /// `[start, end)`. The last may be today, which is not over.
 struct AskSpan: Equatable, Sendable {
@@ -346,21 +165,24 @@ struct AskSpan: Equatable, Sendable {
 
     var days: Int { first.days(through: last) }
 
+    /// The longest range any tool reads, in days.
+    static let maxDays = 92
+
     /// Every day of the span, in order.
     func dayList(in zone: TimeZone) -> [AskDay] {
         (0..<days).map { first.adding(days: $0, in: zone) }
     }
 
     /// `range` in `zone` as of `now`: `to` defaults to today and is held there, `from` defaults to `defaultDays`
-    /// before `to`. Longer than `AskRequest.maxDays`, or starting after today, is invalid.
-    static func resolve(_ range: AskRange, defaultDays: Int, now: Date, zone: TimeZone) throws(AskRequest.Invalid) -> AskSpan {
+    /// before `to`. Longer than `maxDays`, or starting after today, is invalid.
+    static func resolve(_ range: AskRange, defaultDays: Int, now: Date, zone: TimeZone) throws(ToolInvalid) -> AskSpan {
         let today = AskDay(now, in: zone)
-        if let from = range.from, from > today { throw AskRequest.Invalid(detail: "\"from\" is after today (\(today)).") }
+        if let from = range.from, from > today { throw ToolInvalid(detail: "\"from\" is after today (\(today)).") }
         let last = min(range.to ?? today, today)
         let first = range.from ?? last.adding(days: -(defaultDays - 1), in: zone)
         let span = AskSpan(first: first, last: last, zone: zone, today: today)
-        guard span.days <= AskRequest.maxDays else {
-            throw AskRequest.Invalid(detail: "The range is \(span.days) days; at most \(AskRequest.maxDays) are read at once.")
+        guard span.days <= maxDays else {
+            throw ToolInvalid(detail: "The range is \(span.days) days; at most \(maxDays) are read at once.")
         }
         return span
     }
@@ -383,7 +205,7 @@ struct AskWindowPair: Equatable, Sendable {
 
     /// Calendar months are set against the month before (this month so far against the same days of the last one);
     /// every other window against the same number of days just before it.
-    static func resolve(_ window: AskWindow, range: AskRange, clock: ProjectClock) throws(AskRequest.Invalid) -> AskWindowPair {
+    static func resolve(_ window: AskWindow, range: AskRange, clock: ProjectClock) throws(ToolInvalid) -> AskWindowPair {
         let zone = clock.timeZone
         let today = AskDay(clock.now, in: zone)
         func span(_ first: AskDay, _ last: AskDay) -> AskSpan { AskSpan(first: first, last: last, zone: zone, today: today) }

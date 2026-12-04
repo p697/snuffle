@@ -166,7 +166,7 @@ private struct ProjectRow: View {
 
     /// The failure to name: a sign-in first; sources the person muted are not named.
     private var failure: SourceFailure? {
-        let failures = model.snapshot(project.id)?.failures.filter { !model.settings.mutedSources.contains($0.platform) } ?? []
+        let failures = model.snapshot(project.id)?.failures.filter { !model.settings.mutedSources.contains($0.connector) } ?? []
         return failures.first { $0.kind?.needsSignIn == true } ?? failures.first
     }
 
@@ -178,75 +178,10 @@ private struct ProjectRow: View {
     private var detail: String {
         if loading { return String(localized: "正在刷新…") }
         if let failure {
-            let name = failure.platform.displayName
+            let name = failure.connector.displayName
             return needsSignIn ? String(localized: "\(name) 要重新登录") : String(localized: "\(name) 没连上")
         }
-        let sources = project.platforms.map(\.displayName).joined(separator: " · ")
+        let sources = project.connectors.map(\.displayName).joined(separator: " · ")
         return project.includeInRefresh ? sources : sources + " · " + String(localized: "不参与一键刷新")
-    }
-}
-
-/// 已登录的账号: what is stored on this phone, and removing it.
-struct AccountsView: View {
-    @Environment(AppModel.self) private var model
-    @State private var removing: Account?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                BackButton()
-                PageTitle(title: String(localized: "已登录的账号"), subtitle: String(localized: "只存在这台 iPhone 上。添加下一个项目时可以直接用。"))
-                if model.workspace.accounts.isEmpty {
-                    Text("添加项目时登录的账号会出现在这里。")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Palette.ink2)
-                        .padding(.horizontal, 4)
-                } else {
-                    CardGroup {
-                        ForEach(Array(model.workspace.accounts.enumerated()), id: \.element.id) { index, account in
-                            if index > 0 { RowDivider() }
-                            row(account)
-                        }
-                    }
-                    Text("移除后，用到它的项目会断开这个平台，密钥会从这台 iPhone 上删除。")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink2)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .padding(16)
-        }
-        .background(Palette.paper)
-        .toolbar(.hidden, for: .navigationBar)
-        .confirmationDialog("移除这个账号？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { account in
-            Button("移除 \(account.title)", role: .destructive) { model.remove(account: account) }
-        } message: { account in
-            let count = model.workspace.projects(using: account.id).count
-            Text(count > 0 ? String(localized: "有 \(count) 个项目在用它。") + String(localized: "移除后这些项目会断开 \(account.platform.displayName)。密钥会从这台手机上删除。") : String(localized: "密钥会从这台手机上删除。"))
-        }
-    }
-
-    private func row(_ account: Account) -> some View {
-        HStack(spacing: 12) {
-            PlatformLogo(platform: account.platform, size: 40)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(account.title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
-                Text(verbatim: "\(account.platform.displayName) · \(account.subtitle) · " + String(localized: "\(model.workspace.projects(using: account.id).count) 个项目在用"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink2)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            Button("移除") { removing = account }
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Palette.bad)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 34)
-                .overlay(Capsule().strokeBorder(Palette.line))
-                .frame(minHeight: 44)
-                .buttonStyle(.plain)
-        }
-        .padding(.vertical, 8)
     }
 }

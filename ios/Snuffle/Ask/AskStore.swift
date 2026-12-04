@@ -8,7 +8,7 @@ nonisolated struct AskStep: Codable, Hashable, Identifiable {
     var id: String
     var title: String
     var detail: String?
-    var source: Platform?
+    var source: ConnectorID?
     var projectId: UUID?
     /// What was run, for a card's 口径: the HogQL or the API request.
     var query: String?
@@ -87,7 +87,7 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
     var isRunning: Bool { turns.contains(where: \.isRunning) }
 }
 
-/// 问问: the conversations on this phone, the credits left, and the questions running. Each runs on the phone
+/// 问问: the conversations on this phone, the allowance left, and the questions running. Each runs on the phone
 /// (`AskEngine`): the model through snuffle.ai's relay or straight to the person's own provider, the tools against
 /// their sources, until an answer comes back.
 @MainActor
@@ -231,10 +231,7 @@ final class AskStore {
 
     /// What the paywall promises, as the server last said; the policy's starting values before it said anything.
     var proTerms: ProTerms {
-        ProTerms(
-            multiple: proMultiple, freeAllowance: account?.freeAllowance, proAllowance: account?.proAllowance, cycleDays: account?.cycleDays,
-            freeTasks: account?.freeTasks ?? 1, proTasks: account?.proTasks ?? 10
-        )
+        ProTerms(multiple: proMultiple, freeTasks: account?.freeTasks ?? 1, proTasks: account?.proTasks ?? 10)
     }
 
     /// The own model questions go to now; nil for the official one.
@@ -419,6 +416,7 @@ final class AskStore {
             context: AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) },
             memory: memory.context(for: projects),
             history: history(before: turnId, in: conversation),
+            tools: AskTools.offered(for: projects),
             locale: Bundle.main.preferredLocalizations.first,
             timeZone: TimeZone.current.identifier
         )
@@ -498,7 +496,7 @@ final class AskStore {
                 }
             },
             run: { [weak self] call in
-                guard TaskTools.handles(call.name) || MemoryTools.handles(call.name) else { return await provider.ask(call, projects: projects, cache: cache) }
+                guard AskTools[call.name]?.isPhone == true else { return await provider.ask(call, projects: projects, cache: cache) }
                 return await self?.ownTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
                     ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
             },
@@ -524,10 +522,10 @@ final class AskStore {
             update(turnId) { turn in
                 for index in turn.steps.indices { turn.steps[index].done = true }
                 for call in calls where !turn.steps.contains(where: { $0.id == call.id }) {
-                    let own = TaskTools.handles(call.name) || MemoryTools.handles(call.name)
-                    turn.steps.append(call.name == AskPrompt.webSearch
+                    let tool = AskTools[call.name]
+                    turn.steps.append(tool?.isSearch == true
                         ? AskStep(id: call.id, title: String(localized: "上网搜"), detail: call.arguments["query"]?.string, searching: true)
-                        : AskStep(id: call.id, title: call.title(in: projects), source: call.source(in: projects), own: own ? true : nil))
+                        : AskStep(id: call.id, title: call.title(in: projects), source: call.source(in: projects), own: tool?.isPhone == true ? true : nil))
                 }
             }
         case .result(let result):
@@ -799,7 +797,7 @@ final class AskStore {
     private func remember(_ account: AskAccount) {
         self.account = account
         UserDefaults.standard.set(try? AskClient.encoder.encode(account), forKey: Self.accountKey)
-        // Credits running low or out, once per cycle and state.
+        // The allowance running low or out, once per cycle and state.
         guard account.state != .ok, ownModel == nil else { return }
         let key = "\(account.state.rawValue) \(Int(account.resetsAt.timeIntervalSince1970))"
         guard UserDefaults.standard.string(forKey: Self.quotaReportedKey) != key else { return }

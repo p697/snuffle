@@ -12,7 +12,7 @@ struct ListingPair: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let slots = [Platform.appStore, .googlePlay].filter { connects($0) || !project.storesLeftOut.contains($0) }
+        let slots = [ConnectorID.appStore, .googlePlay].filter { connects($0) || !project.storesLeftOut.contains($0) }
         HStack(alignment: .top, spacing: 10) {
             ForEach(slots) { platform in
                 if connects(platform) {
@@ -31,7 +31,7 @@ struct ListingPair: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func connects(_ platform: Platform) -> Bool {
+    private func connects(_ platform: ConnectorID) -> Bool {
         platform == .appStore ? project.appStore != nil : project.googlePlay != nil
     }
 }
@@ -39,7 +39,7 @@ struct ListingPair: View {
 /// One store's rating card on the 商店 tab: the rating (a star bar picks reviews with that many stars) and the
 /// release it is for.
 struct ListingCard: View {
-    var platform: Platform
+    var platform: ConnectorID
     var listing: StoreListing?
     var region: String?
     /// New ratings the latest refresh found.
@@ -80,7 +80,7 @@ struct ListingCard: View {
 /// One store's rating: the average, how many rated and how the stars split. The 商店 tab's cards and an answer's
 /// ratings chart both draw it.
 struct RatingSummary: View {
-    var platform: Platform
+    var platform: ConnectorID
     var shown: ShownRating
     /// The store was read, so no rating means it has none yet.
     var read: Bool
@@ -204,7 +204,7 @@ struct StarBars: View {
 /// A store the project could be on: one tap connects it, a long press says the product is not there.
 struct ConnectSlot: View {
     var project: Project
-    var platform: Platform
+    var platform: ConnectorID
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
 
@@ -281,7 +281,7 @@ struct StoreOverview: View {
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private func header(_ platform: Platform) -> some View {
+    private func header(_ platform: ConnectorID) -> some View {
         HStack(spacing: 5) {
             PlatformLogo(platform: platform, size: 16)
             Text(verbatim: platform.displayName).lineLimit(1).minimumScaleFactor(0.8)
@@ -291,7 +291,7 @@ struct StoreOverview: View {
         .frame(width: Self.cellWidth, alignment: .leading)
     }
 
-    private func cell(_ project: Project, _ platform: Platform) -> some View {
+    private func cell(_ project: Project, _ platform: ConnectorID) -> some View {
         let connected = platform == .appStore ? project.appStore != nil : project.googlePlay != nil
         let shown = ShownRating(connected ? model.listings(project.id)?[platform] : nil, platform: platform, region: nil)
         let added = model.marksFading ? nil : model.ratingMarks[project.id]?[platform]
@@ -348,7 +348,7 @@ struct StoreTiles: View {
     }
 
     private struct Tile {
-        var platform: Platform
+        var platform: ConnectorID
         var title: String
         var value: String
         var isNumber = false

@@ -7,7 +7,7 @@ struct SourcesSheet: View {
     var projectId: UUID
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var signingIn: Platform?
+    @State private var signingIn: ConnectorID?
 
     var body: some View {
         ScrollView {
@@ -24,14 +24,14 @@ struct SourcesSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                     CardGroup {
-                        ForEach(Array(project.platforms.enumerated()), id: \.element) { index, platform in
+                        ForEach(Array(project.connectors.enumerated()), id: \.element) { index, platform in
                             if index > 0 { RowDivider() }
                             row(platform, of: project)
                         }
                     }
                     SectionLabel(String(localized: "没连上时提醒我"))
                     CardGroup {
-                        ForEach(project.platforms) { platform in
+                        ForEach(project.connectors) { platform in
                             Toggle(isOn: reminder(platform)) { Text(verbatim: platform.displayName) }
                                 .toggleStyle(InkToggleStyle())
                                 .accessibilityIdentifier("remind-\(platform.rawValue)")
@@ -54,9 +54,9 @@ struct SourcesSheet: View {
         .presentationDragIndicator(.visible)
     }
 
-    private func row(_ platform: Platform, of project: Project) -> some View {
+    private func row(_ platform: ConnectorID, of project: Project) -> some View {
         let snapshot = model.snapshot(project.id)
-        let failure = snapshot?.failures.first { $0.platform == platform }
+        let failure = snapshot?.failures.first { $0.connector == platform }
         let uses = Self.uses(platform, in: project)
         return HStack(spacing: 12) {
             PlatformLogo(platform: platform, size: 34)
@@ -80,7 +80,7 @@ struct SourcesSheet: View {
     }
 
     @ViewBuilder
-    private func trailing(_ platform: Platform, failure: SourceFailure?, project: Project) -> some View {
+    private func trailing(_ platform: ConnectorID, failure: SourceFailure?, project: Project) -> some View {
         if model.isRefreshing, model.stage(project.id) != .rest {
             ProgressView().controlSize(.small).frame(minWidth: 44, minHeight: 44)
         } else if let failure {
@@ -110,15 +110,15 @@ struct SourcesSheet: View {
         }
     }
 
-    private func reminder(_ platform: Platform) -> Binding<Bool> {
+    private func reminder(_ platform: ConnectorID) -> Binding<Bool> {
         Binding(get: { !model.settings.mutedSources.contains(platform) }, set: { model.setReminder($0, for: platform) })
     }
 
     /// The numbers on the card read from `platform`: "累计用户、今日活跃和收入".
-    private static func uses(_ platform: Platform, in project: Project) -> String {
+    private static func uses(_ platform: ConnectorID, in project: Project) -> String {
         var seen = Set<String>()
         let titles = project.card.visible(in: project).metrics
-            .filter { $0.platforms(in: project).contains(platform) }
+            .filter { $0.connectors(in: project).contains(platform) }
             .map { $0.title(in: project) }
             .filter { seen.insert($0).inserted }
         return ListFormatter.localizedString(byJoining: titles)
@@ -128,12 +128,12 @@ struct SourcesSheet: View {
 /// Connects one source of a saved project, a new one or signing in to one again, then saves and reads the project.
 struct ReconnectSheet: View {
     var project: Project
-    var platform: Platform
+    var platform: ConnectorID
     @Environment(AppModel.self) private var model
     @State private var draft: Project
     @State private var finished = false
 
-    init(project: Project, platform: Platform) {
+    init(project: Project, platform: ConnectorID) {
         self.project = project
         self.platform = platform
         _draft = State(initialValue: project)

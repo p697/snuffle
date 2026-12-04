@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// Everything the app and its widgets share: models, the four platform clients, demo data and storage.
+// Everything the app and its widgets share: models, the connectors and their clients, demo data and storage.
 // It builds for macOS too, so `swift test` runs the logic tests without a simulator.
 let package = Package(
     name: "SnuffleKit",
@@ -16,7 +16,9 @@ let package = Package(
         .executableTarget(name: "AskEval", dependencies: ["SnuffleKit"], exclude: ["README.md", "questions.json"]),
         .testTarget(
             name: "SnuffleKitTests",
-            dependencies: ["SnuffleKit"]
+            dependencies: ["SnuffleKit"],
+            // Read by path (`LegacyStorageTests`), so `swift test` and Xcode find them alike.
+            exclude: ["Fixtures"]
         )
     ]
 )

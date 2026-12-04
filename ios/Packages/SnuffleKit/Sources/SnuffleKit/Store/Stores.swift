@@ -1,16 +1,32 @@
 import Foundation
 
-/// The person's projects and connected accounts (no secrets).
+/// The person's projects and connections (no secrets).
 public struct Workspace: Codable, Sendable, Equatable {
     public var projects: [Project]
-    public var accounts: [Account]
+    public var connections: [Connection]
 
-    public init(projects: [Project] = [], accounts: [Account] = []) {
+    public init(projects: [Project] = [], connections: [Connection] = []) {
         self.projects = projects
-        self.accounts = accounts
+        self.connections = connections
     }
 
-    public func account(_ id: UUID) -> Account? { accounts.first { $0.id == id } }
+    enum CodingKeys: String, CodingKey { case projects, connections, accounts }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        projects = try container.decode([Project].self, forKey: .projects)
+        // Workspaces saved before connectors kept accounts (`LegacyAccount`).
+        connections = try container.decodeIfPresent([Connection].self, forKey: .connections)
+            ?? (try container.decodeIfPresent([LegacyAccount].self, forKey: .accounts) ?? []).map(\.connection)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(projects, forKey: .projects)
+        try container.encode(connections, forKey: .connections)
+    }
+
+    public func connection(_ id: UUID) -> Connection? { connections.first { $0.id == id } }
 
     /// Keeps the surfaces a refresh found (`RefreshResult.surfaces`) for a project that had none yet, so they are
     /// looked for once. Returns whether anything changed.
@@ -23,9 +39,9 @@ public struct Workspace: Codable, Sendable, Equatable {
         return true
     }
 
-    /// Projects that would lose a source if this account were removed.
-    public func projects(using accountId: UUID) -> [Project] {
-        projects.filter { $0.accountIds.contains(accountId) }
+    /// Projects that would lose a source if this connection were removed.
+    public func projects(using connectionId: UUID) -> [Project] {
+        projects.filter { $0.connectionIds.contains(connectionId) }
     }
 
     /// The saved project a new one looks like a second copy of: the only one going by the same name that reads none
@@ -34,9 +50,9 @@ public struct Workspace: Codable, Sendable, Equatable {
     public func sameProduct(as project: Project) -> Project? {
         let names = project.knownNames.map(Project.comparable).filter { $0.count >= 4 }
         guard !names.isEmpty else { return nil }
-        let sources = Set(project.platforms)
+        let sources = Set(project.connectors)
         let matches = projects.filter { saved in
-            guard saved.id != project.id, sources.isDisjoint(with: saved.platforms) else { return false }
+            guard saved.id != project.id, sources.isDisjoint(with: saved.connectors) else { return false }
             return saved.knownNames.map(Project.comparable).filter { $0.count >= 4 }.contains { known in
                 names.contains { $0.contains(known) || known.contains($0) }
             }
@@ -45,15 +61,15 @@ public struct Workspace: Codable, Sendable, Equatable {
     }
 
     /// The saved project that already reads this PostHog project, RevenueCat project, App Store app or Google Play app.
-    public func project(reading platform: Platform, id: String) -> Project? {
-        projects.first { $0.linkId(platform) == id }
+    public func project(reading connector: ConnectorID, id: String) -> Project? {
+        projects.first { $0.linkId(connector) == id }
     }
 
     /// Another saved project reading the same source as `project` on `platform`, so its numbers count twice. Linking
     /// prevents it; links from before that check stay until the person changes one.
-    public func project(sharing platform: Platform, with project: Project) -> Project? {
-        guard let id = project.linkId(platform) else { return nil }
-        return projects.first { $0.id != project.id && $0.linkId(platform) == id }
+    public func project(sharing connector: ConnectorID, with project: Project) -> Project? {
+        guard let id = project.linkId(connector) else { return nil }
+        return projects.first { $0.id != project.id && $0.linkId(connector) == id }
     }
 }
 
@@ -69,7 +85,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// Off by default: a refresh is something the person does with the button. On, opening the app refreshes.
     public var refreshOnOpen: Bool
     /// Sources the person asked not to be told about when they fail: the numbers read from them are still marked.
-    public var mutedSources: Set<Platform>
+    public var mutedSources: Set<ConnectorID>
 
     public init(
         demoMode: Bool = false,
@@ -78,7 +94,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         haptics: Bool = true,
         sound: Bool = false,
         refreshOnOpen: Bool = false,
-        mutedSources: Set<Platform> = []
+        mutedSources: Set<ConnectorID> = []
     ) {
         self.demoMode = demoMode
         self.theme = theme
@@ -106,7 +122,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         haptics = try container.decodeIfPresent(Bool.self, forKey: .haptics) ?? standard.haptics
         sound = try container.decodeIfPresent(Bool.self, forKey: .sound) ?? standard.sound
         refreshOnOpen = try container.decodeIfPresent(Bool.self, forKey: .refreshOnOpen) ?? standard.refreshOnOpen
-        mutedSources = Set((try container.decodeIfPresent([String].self, forKey: .mutedSources) ?? []).compactMap(Platform.init(rawValue:)))
+        mutedSources = Set(try container.decodeIfPresent([String].self, forKey: .mutedSources)?.map(ConnectorID.init(rawValue:)) ?? [])
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -146,8 +162,13 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     public var lastRefresh: Date?
     /// The reviews kept the last time the 商店 tab was open (`Review.id`), so its dot only tells about new ones.
     public var seenReviews: Set<String>
+    /// The numbers connectors read, by link and by connection (`ReadingStore`).
+    public var readings: ReadingStore
+    /// Reviews the person chose not to answer (不用回), by `Review.id`: they stop waiting for a reply. Forgotten once
+    /// the review is no longer kept.
+    public var setAside: Set<String>
 
-    public init(snapshots: [UUID: ProjectSnapshot] = [:], reviews: [UUID: [Review]] = [:], listings: [UUID: StoreListings] = [:], refreshDay: Date? = nil, refreshCountToday: Int = 0, lastRefresh: Date? = nil, seenReviews: Set<String> = []) {
+    public init(snapshots: [UUID: ProjectSnapshot] = [:], reviews: [UUID: [Review]] = [:], listings: [UUID: StoreListings] = [:], refreshDay: Date? = nil, refreshCountToday: Int = 0, lastRefresh: Date? = nil, seenReviews: Set<String> = [], readings: ReadingStore = ReadingStore(), setAside: Set<String> = []) {
         self.snapshots = snapshots
         self.reviews = reviews
         self.listings = listings
@@ -155,10 +176,12 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         self.refreshCountToday = refreshCountToday
         self.lastRefresh = lastRefresh
         self.seenReviews = seenReviews
+        self.readings = readings
+        self.setAside = setAside
     }
 
     enum CodingKeys: String, CodingKey {
-        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh, seenReviews
+        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh, seenReviews, readings, setAside
     }
 
     /// Caches saved before listings or seen reviews were kept have none.
@@ -171,12 +194,40 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         refreshCountToday = try container.decode(Int.self, forKey: .refreshCountToday)
         lastRefresh = try container.decodeIfPresent(Date.self, forKey: .lastRefresh)
         seenReviews = (try? container.decodeIfPresent(Set<String>.self, forKey: .seenReviews)) ?? []
+        readings = (try? container.decodeIfPresent(ReadingStore.self, forKey: .readings)) ?? ReadingStore()
+        setAside = (try? container.decodeIfPresent(Set<String>.self, forKey: .setAside)) ?? []
+    }
+
+    // MARK: Reviews waiting for a reply
+
+    /// Whether `review` waits for the person's reply (待回复): recent, unanswered, answerable
+    /// (`Review.isRecentlyUnanswered`), and not set aside.
+    public func waitsForReply(_ review: Review, at now: Date) -> Bool {
+        review.isRecentlyUnanswered(at: now) && !setAside.contains(review.id)
+    }
+
+    /// `project`'s reviews waiting for a reply.
+    public func waitingForReply(_ projectId: UUID, at now: Date) -> [Review] {
+        (reviews[projectId] ?? []).filter { waitsForReply($0, at: now) }
+    }
+
+    /// Stops `review` waiting for a reply, or (`aside` false) has it wait again.
+    public mutating func setAside(_ review: Review, _ aside: Bool = true, at now: Date = Date()) {
+        if aside { setAside.insert(review.id) } else { setAside.remove(review.id) }
+        recount(review.projectId, at: now)
+    }
+
+    /// Brings `project`'s count to answer on its card in line with its reviews, after one was answered or set aside.
+    public mutating func recount(_ projectId: UUID, at now: Date) {
+        guard snapshots[projectId]?[.reviewsToAnswer] != nil else { return }
+        let count = waitingForReply(projectId, at: now).count
+        snapshots[projectId]?[.reviewsToAnswer] = Double(count)
     }
 
     /// Whether a review waiting for a reply came in since the 商店 tab was last open. One left unanswered on purpose
     /// stops counting once it has been seen.
-    public var hasUnseenReviews: Bool {
-        reviews.values.contains { $0.contains { $0.needsReply && !seenReviews.contains($0.id) } }
+    public func hasUnseenReviews(at now: Date) -> Bool {
+        reviews.values.contains { $0.contains { waitsForReply($0, at: now) && !seenReviews.contains($0.id) } }
     }
 
     /// Takes every review kept as seen, forgetting those no longer kept. Returns whether anything changed.
@@ -191,7 +242,7 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     /// Keeps the listings read for `project`, dropping those of stores it no longer connects, and returns how many new
     /// ratings each store has since the last read.
     @discardableResult
-    public mutating func land(_ read: StoreListings, for project: Project) -> [Platform: Int] {
+    public mutating func land(_ read: StoreListings, for project: Project) -> [ConnectorID: Int] {
         var kept = read
         if project.appStore == nil { kept.appStore = nil }
         if project.googlePlay == nil { kept.googlePlay = nil }
@@ -200,16 +251,21 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         return added
     }
 
-    /// Keeps what a refresh of `project` read, and returns its snapshot as kept: gaps are filled from the last one
-    /// (`ProjectSnapshot.fillingGaps`), and the count to answer covers every review kept. Each store that answered
+    /// Keeps what a refresh of `project` read, and returns its snapshot as kept: its connector numbers come from the
+    /// readings kept (`ReadingStore`), gaps are filled from the last one (`ProjectSnapshot.fillingGaps`), and the count
+    /// to answer covers every review kept that waits for a reply. Each store that answered
     /// replaces its own reviews, except Google Play, which only returns the last week's: those are added to the ones
     /// read before (an edited or looked-up review replaces its old self, a deleted one goes), newest
     /// `GooglePlayClient.reviewLimit` kept. A store that
     /// failed keeps its last reviews; one no longer connected loses them.
     @discardableResult
     public mutating func land(_ result: RefreshResult, for project: Project) -> ProjectSnapshot {
-        var snapshot = result.snapshot.fillingGaps(from: snapshots[project.id])
-        let connected = Set([project.appStore != nil ? Platform.appStore : nil, project.googlePlay != nil ? .googlePlay : nil].compactMap { $0 })
+        // Every project of a refresh carries the same numbers: landing them again changes nothing.
+        if let numbers = result.numbers { readings.land(numbers) }
+        var read = result.snapshot
+        read.take(readings, result.numbers, for: project)
+        var snapshot = read.fillingGaps(from: snapshots[project.id])
+        let connected = Set([project.appStore != nil ? ConnectorID.appStore : nil, project.googlePlay != nil ? .googlePlay : nil].compactMap { $0 })
         var byStore = Dictionary(grouping: (reviews[project.id] ?? []).filter { connected.contains($0.platform) }, by: \.platform)
         for (platform, read) in result.reviews where connected.contains(platform) {
             guard platform == .googlePlay else {
@@ -222,29 +278,30 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         }
         let list = byStore.values.flatMap { $0 }
         reviews[project.id] = list.isEmpty ? nil : list
-        if !result.reviews.isEmpty { snapshot[.reviewsToAnswer] = Double(list.filter(\.needsReply).count) }
-        snapshot.readAt = Self.readAt(snapshot, before: snapshots[project.id], platforms: project.platforms)
+        if !setAside.isEmpty { setAside.formIntersection(reviews.values.joined().map(\.id)) }
+        if !result.reviews.isEmpty { snapshot[.reviewsToAnswer] = Double(list.filter { waitsForReply($0, at: snapshot.fetchedAt) }.count) }
+        snapshot.readAt = Self.readAt(snapshot, before: snapshots[project.id], connectors: project.connectors)
         snapshots[project.id] = snapshot
         return snapshot
     }
 
     /// Each source's last read without a failure: this one for the sources that answered, the one before for those
     /// that failed. A cache from before these were kept gives the last refresh in which the source did not fail.
-    static func readAt(_ snapshot: ProjectSnapshot, before: ProjectSnapshot?, platforms: [Platform]) -> [Platform: Date] {
-        var readAt: [Platform: Date] = [:]
-        for platform in platforms {
-            guard snapshot.failures.contains(where: { $0.platform == platform }) else {
-                readAt[platform] = snapshot.fetchedAt
+    static func readAt(_ snapshot: ProjectSnapshot, before: ProjectSnapshot?, connectors: [ConnectorID]) -> [ConnectorID: Date] {
+        var readAt: [ConnectorID: Date] = [:]
+        for connector in connectors {
+            guard snapshot.failures.contains(where: { $0.connector == connector }) else {
+                readAt[connector] = snapshot.fetchedAt
                 continue
             }
-            readAt[platform] = before?.readAt[platform]
-                ?? before.flatMap { $0.failures.contains { $0.platform == platform } ? nil : $0.fetchedAt }
+            readAt[connector] = before?.readAt[connector]
+                ?? before.flatMap { $0.failures.contains { $0.connector == connector } ? nil : $0.fetchedAt }
         }
         return readAt
     }
 
     /// Drops what was read from one store of a project, when the project is linked to another app there.
-    public mutating func forgetStore(_ platform: Platform, of projectId: UUID) {
+    public mutating func forgetStore(_ platform: ConnectorID, of projectId: UUID) {
         reviews[projectId]?.removeAll { $0.platform == platform }
         listings[projectId]?[platform] = nil
     }

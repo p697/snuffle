@@ -104,7 +104,7 @@ struct InsightCard: View {
     }
 
     private var posthogURL: URL? {
-        guard let link = project.posthog, let account = model.workspace.account(link.accountId) else { return nil }
+        guard let link = project.posthog, let account = model.workspace.connection(link.connectionId) else { return nil }
         // Accounts are labelled with their region when connected.
         let host = account.subtitle == PostHogOAuth.Region.eu.label ? PostHogOAuth.Region.eu.host : PostHogOAuth.Region.us.host
         return tile.url(host: host, projectId: link.projectId)

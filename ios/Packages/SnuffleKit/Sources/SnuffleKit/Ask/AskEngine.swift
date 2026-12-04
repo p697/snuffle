@@ -35,8 +35,8 @@ public struct AskThread: Codable, Sendable {
         public var output: String
         /// What the app can draw of the result, so the answer may point at it.
         public var visual: AskVisual?
-        /// The reviews the result lists (`Review.id`), so the answer may show them.
-        public var reviews: [String]?
+        /// The items the result lists (reviews by `Review.id`), so the answer may show them.
+        public var listed: AskItems?
     }
 
     public var api: AskAPI
@@ -49,6 +49,8 @@ public struct AskThread: Codable, Sendable {
     public var history: [AskHistoryTurn]
     public var locale: String?
     public var timeZone: String?
+    /// The tools the model is given, by name (`AskTools.offered`); nil for every tool.
+    public var tools: [String]?
     public var items: [JSONValue]
     /// Model calls made so far.
     public var calls = 0
@@ -56,13 +58,17 @@ public struct AskThread: Codable, Sendable {
     /// Pages web searches returned, by URL without tracking parameters: the only links an answer may give.
     public var pages: [String: String] = [:]
 
-    public init(api: AskAPI, model: String, question: String, context: String, memory: String? = nil, history: [AskHistoryTurn], locale: String?, timeZone: String?) {
+    public init(
+        api: AskAPI, model: String, question: String, context: String, memory: String? = nil, history: [AskHistoryTurn],
+        tools: [ToolSpec], locale: String?, timeZone: String?
+    ) {
         self.api = api
         self.model = model
         self.question = question
         self.context = context
         self.memory = memory
         self.history = history
+        self.tools = tools.map(\.name)
         self.locale = locale
         self.timeZone = timeZone
         items = AskDialect.start(api, history: history, opening: AskPrompt.opening(context: context, memory: memory, question: question, locale: locale, timeZone: timeZone))
@@ -71,10 +77,13 @@ public struct AskThread: Codable, Sendable {
     /// The same question begun again in another API (the official model changed while it ran). Earlier steps are
     /// dropped with the conversation they were part of; the calls made still count.
     public func restarted(in api: AskAPI) -> AskThread {
-        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, history: history, locale: locale, timeZone: timeZone)
+        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, history: history, tools: offered, locale: locale, timeZone: timeZone)
         thread.calls = calls
         return thread
     }
+
+    /// The tools the model is given, in registry order.
+    public var offered: [ToolSpec] { AskTools.named(tools) }
 
     /// Tool outputs by call id, to check the answer's cards against.
     public var outputs: [String: String] {
@@ -92,12 +101,12 @@ public struct AskThread: Codable, Sendable {
         return names
     }
 
-    /// The reviews results list, by the names an answer may show them with: "r3.2" (the result's name and the
-    /// review's `n`) and the same with the call id.
-    public var reviews: [String: String] {
+    /// The items of `kind` results list, by the names an answer may show them with: "r3.2" (the result's name and
+    /// the item's `n`) and the same with the call id.
+    public func listed(_ kind: AskItems.Kind) -> [String: String] {
         var names: [String: String] = [:]
-        for (index, step) in steps.enumerated() {
-            for (n, id) in (step.reviews ?? []).enumerated() {
+        for (index, step) in steps.enumerated() where step.listed?.kind == kind {
+            for (n, id) in (step.listed?.ids ?? []).enumerated() {
                 names["\(Self.resultName(index)).\(n + 1)"] = id
                 names["\(step.callId).\(n + 1)"] = id
             }
@@ -155,10 +164,11 @@ public struct AskEngine {
         isolation: isolated (any Actor)? = #isolation,
         progress: (Progress) -> Void
     ) async throws -> AskAnswer {
+        let offered = thread.offered
         while true {
             let final = thread.calls + 1 >= Self.maxCalls || thread.characters > Self.finalCharacters
             progress(.calling)
-            let stream = try await send(thread.api, AskDialect.request(thread.api, items: thread.items, final: final))
+            let stream = try await send(thread.api, AskDialect.request(thread.api, items: thread.items, tools: offered, final: final))
             var reader = AskDialect.reader(thread.api)
             var text = AskAnswerText()
             for try await event in stream {
@@ -173,21 +183,21 @@ public struct AskEngine {
             thread.items += reply.items
             guard !reply.calls.isEmpty, !final else {
                 guard let answer = AskAnswer.read(reply.message, pages: thread.pages) else { throw AskModelError("no answer") }
-                return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts, reviews: thread.reviews)
+                return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts, reviews: thread.listed(.review))
             }
             progress(.tools(reply.calls))
-            let results = await tools(reply.calls, progress: progress)
+            let results = await tools(reply.calls, offered: offered, progress: progress)
             try Task.checkCancellation()
             var outputs: [(String, String)] = []
             for (call, result) in zip(reply.calls, results) {
-                // A result the app can draw, or whose reviews it can show, carries the name an answer points at it by.
+                // A result the app can draw, or whose items it can show, carries the name an answer points at it by.
                 let name = AskThread.resultName(thread.steps.count)
                 var output = result.output
-                if result.reviews?.isEmpty == false { output = AskVisual.named(output, name, key: "ref") }
+                if result.items?.ids.isEmpty == false { output = AskVisual.named(output, name, key: "ref") }
                 if result.visual != nil { output = AskVisual.named(output, name, key: "chart") }
-                thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: output, visual: result.visual, reviews: result.reviews))
+                thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: output, visual: result.visual, listed: result.items))
                 outputs.append((call.id, output))
-                if call.name == AskPrompt.webSearch, let pages = Self.pages(in: result.output) {
+                if AskTools[call.name]?.isSearch == true, let pages = Self.pages(in: result.output) {
                     for page in pages { thread.pages[page.url] = page.title }
                 }
             }
@@ -196,9 +206,13 @@ public struct AskEngine {
         }
     }
 
-    /// The calls of one step at the same time, their results in the order they were made. Past
-    /// `maxToolCalls`, calls are answered with an error without running.
-    private func tools(_ calls: [AskToolCall], isolation: isolated (any Actor)? = #isolation, progress: (Progress) -> Void) async -> [AskToolResult] {
+    /// The calls of one step at the same time, their results in the order they were made. A tool the model was not
+    /// given, and calls past `maxToolCalls`, are answered with an error without running.
+    private func tools(
+        _ calls: [AskToolCall], offered: [ToolSpec], isolation: isolated (any Actor)? = #isolation, progress: (Progress) -> Void
+    ) async -> [AskToolResult] {
+        let given = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0) })
+        let names = offered.map(\.name).joined(separator: ", ")
         let run = run
         let search = search
         var results: [String: AskToolResult] = [:]
@@ -211,13 +225,15 @@ public struct AskEngine {
                     guard index < Self.maxToolCalls else {
                         return AskToolResult(callId: call.id, output: AskRun.invalid("At most \(Self.maxToolCalls) calls at once.").text, title: call.name)
                     }
-                    guard call.name == AskPrompt.webSearch else { return await run(call) }
-                    return await Self.searched(call, search: search)
+                    guard let tool = given[call.name] else {
+                        return AskToolResult(callId: call.id, output: AskRun.invalid("Unknown tool \"\(call.name)\". Tools: \(names).").text, title: call.name)
+                    }
+                    var result = tool.isSearch ? await Self.searched(call, search: search) : await run(call)
+                    if result.output.count > tool.outputCap { result.output = String(result.output.prefix(tool.outputCap)) }
+                    return result
                 }
             }
             for await result in group {
-                var result = result
-                if result.output.count > AskToolResult.maxOutput { result.output = String(result.output.prefix(AskToolResult.maxOutput)) }
                 results[result.callId] = result
                 progress(.result(result))
             }

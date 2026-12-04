@@ -1,34 +1,15 @@
 import Foundation
 
-/// The four places Snuffle reads numbers and reviews from.
-public enum Platform: String, Codable, CaseIterable, Sendable, Identifiable {
-    case posthog
-    case revenueCat
-    case appStore
-    case googlePlay
-
-    public var id: String { rawValue }
-
-    public var displayName: String {
-        switch self {
-        case .posthog: "PostHog"
-        case .revenueCat: "RevenueCat"
-        case .appStore: "App Store"
-        case .googlePlay: "Google Play"
-        }
-    }
-}
-
-/// A product the person runs. Each platform link is optional; a project needs at least PostHog or a store to show anything.
+/// A product the person runs, and what it reads on each service (`links`). A project needs at least PostHog or a
+/// store to show anything.
 public struct Project: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
     public var name: String
     public var tint: ProjectTint
     public var includeInRefresh: Bool
-    public var posthog: PostHogLink?
-    public var revenueCat: RevenueCatLink?
-    public var appStore: AppStoreLink?
-    public var googlePlay: GooglePlayLink?
+    /// What it reads on each service, in the order the person connected them. Each connector reads its own through a
+    /// typed view (`posthog`, `appStore`).
+    public var links: [SourceLink]
     public var metrics: MetricSettings
     /// The numbers on the project's card.
     public var card: CardLayout
@@ -44,8 +25,36 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     /// phone (`SharedContainer.projectIcon`), so it is lost with the app, like the rest of the local data.
     public var iconVersion: Int?
     /// Stores the person said the product is not on, so the 商店 tab stops offering to connect them.
-    public var storesLeftOut: Set<Platform>
+    public var storesLeftOut: Set<ConnectorID>
 
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        tint: ProjectTint,
+        includeInRefresh: Bool = true,
+        links: [SourceLink] = [],
+        metrics: MetricSettings = .standard,
+        card: CardLayout? = nil,
+        cardCharts: [InsightTile] = [],
+        dashboardChecked: Bool = false,
+        iconVersion: Int? = nil,
+        storesLeftOut: Set<ConnectorID> = []
+    ) {
+        self.id = id
+        self.name = name
+        self.tint = tint
+        self.includeInRefresh = includeInRefresh
+        self.links = links
+        self.metrics = metrics
+        self.iconVersion = iconVersion
+        self.storesLeftOut = storesLeftOut
+        self.cardCharts = cardCharts
+        self.dashboardChecked = dashboardChecked
+        self.card = CardLayout(big: [])
+        self.card = card ?? CardLayout.standard(for: self)
+    }
+
+    /// A project reading the four built-in services, as the connect flows and tests make one.
     public init(
         id: UUID = UUID(),
         name: String,
@@ -60,23 +69,18 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         cardCharts: [InsightTile] = [],
         dashboardChecked: Bool = false,
         iconVersion: Int? = nil,
-        storesLeftOut: Set<Platform> = []
+        storesLeftOut: Set<ConnectorID> = []
     ) {
-        self.id = id
-        self.name = name
-        self.tint = tint
-        self.includeInRefresh = includeInRefresh
-        self.posthog = posthog
-        self.revenueCat = revenueCat
-        self.appStore = appStore
-        self.googlePlay = googlePlay
-        self.metrics = metrics
-        self.iconVersion = iconVersion
-        self.storesLeftOut = storesLeftOut
-        self.cardCharts = cardCharts
-        self.dashboardChecked = dashboardChecked
-        self.card = CardLayout(big: [])
-        self.card = card ?? CardLayout.standard(for: self)
+        self.init(
+            id: id, name: name, tint: tint, includeInRefresh: includeInRefresh,
+            links: [posthog?.sourceLink, revenueCat?.sourceLink, appStore?.sourceLink, googlePlay?.sourceLink].compactMap { $0 },
+            metrics: metrics, card: card, cardCharts: cardCharts, dashboardChecked: dashboardChecked,
+            iconVersion: iconVersion, storesLeftOut: storesLeftOut
+        )
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, tint, includeInRefresh, links, metrics, card, cardCharts, boards, dashboardChecked, iconVersion, storesLeftOut
     }
 
     public init(from decoder: Decoder) throws {
@@ -85,17 +89,15 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         tint = try container.decode(ProjectTint.self, forKey: .tint)
         includeInRefresh = try container.decode(Bool.self, forKey: .includeInRefresh)
-        posthog = try container.decodeIfPresent(PostHogLink.self, forKey: .posthog)
-        revenueCat = try container.decodeIfPresent(RevenueCatLink.self, forKey: .revenueCat)
-        appStore = try container.decodeIfPresent(AppStoreLink.self, forKey: .appStore)
-        googlePlay = try container.decodeIfPresent(GooglePlayLink.self, forKey: .googlePlay)
+        // Projects saved before connectors kept one field per service (`LegacyLinks`).
+        links = try container.decodeIfPresent([SourceLink].self, forKey: .links) ?? LegacyLinks(from: decoder).links
         metrics = try container.decode(MetricSettings.self, forKey: .metrics)
         if let saved = try? container.decodeIfPresent(SavedRoles.self, forKey: .metrics), saved.isLegacy { metrics.migratingRoles() }
         iconVersion = try container.decodeIfPresent(Int.self, forKey: .iconVersion)
         cardCharts = try container.decodeIfPresent([InsightTile].self, forKey: .cardCharts) ?? []
         boards = try container.decodeIfPresent([DashboardRef].self, forKey: .boards)
         dashboardChecked = try container.decodeIfPresent(Bool.self, forKey: .dashboardChecked) ?? false
-        storesLeftOut = try container.decodeIfPresent(Set<Platform>.self, forKey: .storesLeftOut) ?? []
+        storesLeftOut = try container.decodeIfPresent(Set<ConnectorID>.self, forKey: .storesLeftOut) ?? []
         card = CardLayout(big: [])
         // Cards from before the dashboard redesign (TestFlight builds before November 26, 2026) start over with the
         // standard card, which shows the numbers the redesign is about. Remove once those builds are out of use.
@@ -105,6 +107,22 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         } else {
             card = CardLayout.standard(for: self)
         }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(tint, forKey: .tint)
+        try container.encode(includeInRefresh, forKey: .includeInRefresh)
+        try container.encode(links, forKey: .links)
+        try container.encode(metrics, forKey: .metrics)
+        try container.encode(card, forKey: .card)
+        try container.encode(cardCharts, forKey: .cardCharts)
+        try container.encodeIfPresent(boards, forKey: .boards)
+        try container.encode(dashboardChecked, forKey: .dashboardChecked)
+        try container.encodeIfPresent(iconVersion, forKey: .iconVersion)
+        try container.encode(storesLeftOut, forKey: .storesLeftOut)
     }
 
     /// The letter on the project's square badge.
@@ -128,55 +146,15 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
 
     /// Every name the product goes by on its sources, to recognise it elsewhere.
     public var knownNames: [String] {
-        [name, posthog?.projectName, revenueCat?.projectName, appStore?.appName, googlePlay?.packageName]
-            .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
+        ([name] + links.map(\.name))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-    }
-
-    /// What this project reads on `platform`, by the source's own id; nil when it is not connected.
-    public func linkId(_ platform: Platform) -> String? {
-        switch platform {
-        case .posthog: posthog.map { String($0.projectId) }
-        case .revenueCat: revenueCat?.projectId
-        case .appStore: appStore?.appId
-        case .googlePlay: googlePlay?.packageName
-        }
-    }
-
-    /// Platforms this project reads from, in the order they are fetched.
-    public var platforms: [Platform] {
-        var list: [Platform] = []
-        if posthog != nil { list.append(.posthog) }
-        if revenueCat != nil { list.append(.revenueCat) }
-        if appStore != nil { list.append(.appStore) }
-        if googlePlay != nil { list.append(.googlePlay) }
-        return list
-    }
-
-    /// Every account this project depends on, so removing an account can tell which projects it breaks.
-    public var accountIds: Set<UUID> {
-        Set([posthog?.accountId, revenueCat?.accountId, appStore?.accountId, googlePlay?.accountId].compactMap { $0 })
     }
 
     public var hasStore: Bool { appStore != nil || googlePlay != nil }
 
     /// Whether a store tells this project which reviews wait for a reply: the App Store only with a key.
     public var answersReviews: Bool { appStore?.hasKey == true || googlePlay != nil }
-
-    /// Disconnects a platform. Revenue counted by RevenueCat stops being counted rather than counting nothing.
-    public mutating func unlink(_ platform: Platform) {
-        switch platform {
-        case .posthog:
-            posthog = nil
-            cardCharts = []
-            boards = nil
-        case .revenueCat:
-            revenueCat = nil
-            if metrics.revenue == .revenueCat { metrics.revenue = .none }
-        case .appStore: appStore = nil
-        case .googlePlay: googlePlay = nil
-        }
-    }
 
     /// This project with the sources of another one it does not read yet: a second project started for the same
     /// product, put together. PostHog brings how people are counted, its card's dashboard charts and its dashboards; RevenueCat counts
@@ -197,8 +175,8 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
             merged.revenueCat = link
             if merged.metrics.revenue == .none { merged.metrics.revenue = .revenueCat }
         }
-        if merged.appStore == nil { merged.appStore = other.appStore }
-        if merged.googlePlay == nil { merged.googlePlay = other.googlePlay }
+        let read = Set(merged.connectors)
+        merged.links += other.links.filter { !read.contains($0.connector) }
         if card == CardLayout.standard(for: self) { merged.card = CardLayout.standard(for: merged) }
         return merged
     }
@@ -207,82 +185,6 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
 /// Badge colours. Stored by name so a palette change never rewrites saved projects.
 public enum ProjectTint: String, Codable, CaseIterable, Sendable {
     case ink, coral, cocoa, ocean, moss, plum
-}
-
-public struct PostHogLink: Codable, Hashable, Sendable {
-    public var accountId: UUID
-    public var projectId: Int
-    public var projectName: String
-    /// IANA identifier from the PostHog project; "today" starts at midnight here.
-    public var timeZone: String
-    /// The PostHog project's base currency ("USD"), which its revenue charts count in; read with each refresh.
-    public var baseCurrency: String?
-
-    public init(accountId: UUID, projectId: Int, projectName: String, timeZone: String, baseCurrency: String? = nil) {
-        self.accountId = accountId
-        self.projectId = projectId
-        self.projectName = projectName
-        self.timeZone = timeZone
-        self.baseCurrency = baseCurrency
-    }
-}
-
-public struct RevenueCatLink: Codable, Hashable, Sendable {
-    public var accountId: UUID
-    public var projectId: String
-    public var projectName: String
-
-    public init(accountId: UUID, projectId: String, projectName: String) {
-        self.accountId = accountId
-        self.projectId = projectId
-        self.projectName = projectName
-    }
-}
-
-/// An App Store app, read with an App Store Connect key (`accountId`: the newest reviews with their replies, and
-/// replying) or without one (the public App Store's newest reviews in `countries`, which carry no replies).
-public struct AppStoreLink: Codable, Hashable, Sendable {
-    public var accountId: UUID?
-    public var appId: String
-    public var appName: String
-    public var bundleId: String
-    /// Storefronts (lowercase ISO 3166 alpha-2) the app has ratings in, most first, at most `maxCountries`: the rating
-    /// is read in them and, without a key, the reviews in the first `PublicAppStoreClient.reviewCountries`. Found by
-    /// looking the app up in every storefront when it is linked and once a day after (`StoreListing.sweptAt`); the one
-    /// storefront that sells it while nobody rated it yet; empty while it is on none.
-    public var countries: [String]
-
-    /// Past the storefronts with the most ratings, the rest add too little to move the average to be read each hour.
-    public static let maxCountries = 50
-
-    public init(accountId: UUID?, appId: String, appName: String, bundleId: String, countries: [String] = []) {
-        self.accountId = accountId
-        self.appId = appId
-        self.appName = appName
-        self.bundleId = bundleId
-        self.countries = Array(countries.prefix(Self.maxCountries))
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        accountId = try container.decodeIfPresent(UUID.self, forKey: .accountId)
-        appId = try container.decode(String.self, forKey: .appId)
-        appName = try container.decode(String.self, forKey: .appName)
-        bundleId = try container.decode(String.self, forKey: .bundleId)
-        countries = try container.decodeIfPresent([String].self, forKey: .countries) ?? []
-    }
-
-    public var hasKey: Bool { accountId != nil }
-}
-
-public struct GooglePlayLink: Codable, Hashable, Sendable {
-    public var accountId: UUID
-    public var packageName: String
-
-    public init(accountId: UUID, packageName: String) {
-        self.accountId = accountId
-        self.packageName = packageName
-    }
 }
 
 /// How one person, or one installation, is counted in the people numbers.

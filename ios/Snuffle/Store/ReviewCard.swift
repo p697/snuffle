@@ -63,7 +63,7 @@ struct ReviewCard: View {
             } else {
                 if let draft { drafted(draftShown ?? draft) }
                 Button(action: onReply) {
-                    Text(draft != nil && review.canReply ? "用这段回复" : "回复")
+                    Text(draft != nil && review.canReply ? AskActions.reviewReply.confirm() : String(localized: "回复"))
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(review.canReply ? Palette.paper : Palette.ink)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -78,6 +78,7 @@ struct ReviewCard: View {
         }
         .padding(16)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .contextMenu { setAside }
         .task(id: review) { translator.appeared(review) }
         .task(id: draft == nil ? nil : shown.body) {
             guard let draft, shown.body != review.body, let source = translator.language(of: review) else {
@@ -85,6 +86,23 @@ struct ReviewCard: View {
                 return
             }
             draftShown = try? await translator.translate(draft, from: source, to: translator.reader)
+        }
+    }
+
+    /// 不用回: a recent review the person will not answer stops waiting for a reply, on 商店 and in 待你处理; taken back the
+    /// same way.
+    @ViewBuilder
+    private var setAside: some View {
+        if review.isRecentlyUnanswered(at: .now) {
+            if model.waitsForReply(review) {
+                Button("不用回", systemImage: "checkmark.circle") {
+                    withAnimation(.snappy) { model.setAside(review) }
+                }
+            } else {
+                Button("放回待回复", systemImage: "arrow.uturn.backward") {
+                    withAnimation(.snappy) { model.setAside(review, false) }
+                }
+            }
         }
     }
 

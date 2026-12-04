@@ -18,7 +18,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
     /// Each shown surface's active people, and each system's of a surface split by system, when the card may show a
     /// row per surface (`Project.surfaceRows`) or a number of one (`Metric.surface`). A surface nobody used has none.
     public var surfaces: [SurfaceNumbers]
-    public var revenueSource: Platform?
+    public var revenueSource: ConnectorID?
     /// When the hourly metrics (`Metric.isHourly`) were last read without a failure, and which ones were read then,
     /// so one with nothing to show (Google has no vitals for a small app) waits for the hour like the rest.
     public var hourlyReadAt: Date?
@@ -26,7 +26,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
     public var failures: [SourceFailure]
     /// When each of the project's sources was last read without a failure (`RefreshCache.land`): the time its numbers
     /// stop at while it fails.
-    public var readAt: [Platform: Date]
+    public var readAt: [ConnectorID: Date]
     /// The counting and scope its numbers were read under (`MetricSettings.inEffect`). Numbers that follow them
     /// (`Metric.followsCounting`) are never carried to, or shown for, other settings. Nil in caches from before.
     public var countedAs: MetricSettings?
@@ -44,11 +44,11 @@ public struct ProjectSnapshot: Hashable, Sendable {
         dailyActive: [Int] = [],
         platforms: [PlatformCount] = [],
         surfaces: [SurfaceNumbers] = [],
-        revenueSource: Platform? = nil,
+        revenueSource: ConnectorID? = nil,
         hourlyReadAt: Date? = nil,
         hourlyRead: Set<Metric>? = nil,
         failures: [SourceFailure] = [],
-        readAt: [Platform: Date] = [:],
+        readAt: [ConnectorID: Date] = [:],
         countedAs: MetricSettings? = nil,
         userTally: UserTally? = nil,
         publicReviewsReadAt: Date? = nil
@@ -89,8 +89,8 @@ public struct ProjectSnapshot: Hashable, Sendable {
 
     /// The failure of a source `metric` is read from in `project`, when one failed: its number stops where it was.
     public func failure(of metric: Metric, in project: Project) -> SourceFailure? {
-        let platforms = metric.platforms(in: project)
-        return failures.first { platforms.contains($0.platform) }
+        let connectors = metric.connectors(in: project)
+        return failures.first { connectors.contains($0.connector) }
     }
 
     /// Fills what this refresh did not read from the previous snapshot: hourly metrics between their hourly reads,
@@ -161,13 +161,13 @@ extension ProjectSnapshot: Codable {
         dailyActive = try container.decodeIfPresent([Int].self, forKey: .dailyActive) ?? []
         platforms = try container.decodeIfPresent([PlatformCount].self, forKey: .platforms) ?? []
         surfaces = (try? container.decodeIfPresent([SurfaceNumbers].self, forKey: .surfaces)) ?? []
-        revenueSource = try container.decodeIfPresent(Platform.self, forKey: .revenueSource)
+        revenueSource = try container.decodeIfPresent(ConnectorID.self, forKey: .revenueSource)
         hourlyReadAt = try container.decodeIfPresent(Date.self, forKey: .hourlyReadAt)
         // Caches from before it was recorded: the hourly numbers they hold were read.
         hourlyRead = try container.decodeIfPresent([String].self, forKey: .hourlyRead).map { Set($0.compactMap(Metric.init(id:))) }
             ?? Set(values.keys.filter(\.isHourly))
         failures = try container.decodeIfPresent([SourceFailure].self, forKey: .failures) ?? []
-        readAt = Dictionary((try container.decodeIfPresent([String: Date].self, forKey: .readAt) ?? [:]).compactMap { key, date in Platform(rawValue: key).map { ($0, date) } }, uniquingKeysWith: max)
+        readAt = Dictionary((try container.decodeIfPresent([String: Date].self, forKey: .readAt) ?? [:]).map { (ConnectorID(rawValue: $0.key), $0.value) }, uniquingKeysWith: max)
         countedAs = try container.decodeIfPresent(MetricSettings.self, forKey: .countedAs)
         userTally = (try? container.decodeIfPresent(UserTally.self, forKey: .userTally)) ?? nil
         publicReviewsReadAt = try container.decodeIfPresent(Date.self, forKey: .publicReviewsReadAt)
@@ -295,18 +295,22 @@ public struct UserTally: Codable, Hashable, Sendable {
 }
 
 public struct SourceFailure: Codable, Hashable, Sendable, LocalizedError {
-    public var platform: Platform
+    public var connector: ConnectorID
     public var message: String
     /// Nil in caches written before kinds were recorded.
     public var kind: FailureKind?
 
-    public init(platform: Platform, message: String, kind: FailureKind? = nil) {
-        self.platform = platform
+    public init(connector: ConnectorID, message: String, kind: FailureKind? = nil) {
+        self.connector = connector
         self.message = message
         self.kind = kind
     }
 
     public var errorDescription: String? { message }
+
+    enum CodingKeys: String, CodingKey {
+        case connector = "platform", message, kind
+    }
 }
 
 /// What went up between two refreshes of the same day. Nothing goes up across midnight: a new day starts from its own

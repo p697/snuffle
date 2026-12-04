@@ -41,7 +41,7 @@ final class ReferenceTests: XCTestCase {
     }
 
     func testInstallCountingNamesInstalls() {
-        var project = Project(name: "App", tint: .ink, posthog: PostHogLink(accountId: UUID(), projectId: 1, projectName: "App", timeZone: "UTC"))
+        var project = Project(name: "App", tint: .ink, posthog: PostHogLink(connectionId: UUID(), projectId: 1, projectName: "App", timeZone: "UTC"))
         project.metrics = MetricSettings(newUsers: .firstSeen, revenue: .none, unit: .install)
         XCTAssertEqual(Metric.totalUsers.title(in: project), String(localized: "累计安装"))
         XCTAssertEqual(Metric.newUsers.title(in: project), String(localized: "新增安装"))

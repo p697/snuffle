@@ -27,7 +27,7 @@ public struct RevenueCatClient: Sendable {
             struct Item: Decodable { let id: String; let name: String }
             let items: [Item]
         }
-        let page: Page = try await http.decode(Page.self, request("projects", query: [URLQueryItem(name: "limit", value: "100")]), platform: .revenueCat)
+        let page: Page = try await http.decode(Page.self, request("projects", query: [URLQueryItem(name: "limit", value: "100")]), connector: .revenueCat)
         return page.items.map { RevenueCatProject(id: $0.id, name: $0.name) }
     }
 
@@ -41,7 +41,7 @@ public struct RevenueCatClient: Sendable {
     /// Revenue and transactions per UTC calendar date from the Charts API, keyed "yyyy-MM-dd". One request for the
     /// whole range; today, still incomplete, holds its running total, as the revenue metric does.
     public func dailySales(projectId: String, from: String, to: String) async throws -> [String: DaySales] {
-        let chart: Chart = try await http.decode(Chart.self, request(Self.chartPath(.revenue, projectId: projectId), query: Self.chartQuery(from: from, to: to)), platform: .revenueCat)
+        let chart: Chart = try await http.decode(Chart.self, request(Self.chartPath(.revenue, projectId: projectId), query: Self.chartQuery(from: from, to: to)), connector: .revenueCat)
         return Self.dailySales(from: chart)
     }
 
@@ -100,7 +100,7 @@ public struct RevenueCatClient: Sendable {
         }
         let response: Response = try await http.decode(Response.self, request(Self.overviewPath(projectId), query: [
             URLQueryItem(name: "currency", value: "USD")
-        ]), platform: .revenueCat)
+        ]), connector: .revenueCat)
         return response.metrics.map { ($0.id, $0.value) }
     }
 
@@ -121,7 +121,7 @@ public struct RevenueCatClient: Sendable {
     /// One chart per UTC calendar date from `from` through `to` (days, `resolution` 0), each day's value of every
     /// measure by its lowercased display name ("revenue", "transactions", "refunded revenue").
     public func chart(_ name: ChartName, projectId: String, from: String, to: String) async throws -> [String: [String: Double]] {
-        let chart: Chart = try await http.decode(Chart.self, request(Self.chartPath(name, projectId: projectId), query: Self.chartQuery(from: from, to: to)), platform: .revenueCat)
+        let chart: Chart = try await http.decode(Chart.self, request(Self.chartPath(name, projectId: projectId), query: Self.chartQuery(from: from, to: to)), connector: .revenueCat)
         return Self.measures(from: chart)
     }
 
@@ -190,7 +190,7 @@ public struct RevenueCatClient: Sendable {
             struct Option: Decodable { let id: String; let display_name: String }
             let filters: [Filter]
         }
-        let response: Response = try await http.decode(Response.self, request("projects/\(projectId)/charts/revenue/options", query: []), platform: .revenueCat)
+        let response: Response = try await http.decode(Response.self, request("projects/\(projectId)/charts/revenue/options", query: []), connector: .revenueCat)
         return Dictionary(response.filters.map { filter in
             (filter.id, Dictionary((filter.options ?? []).map { ($0.display_name, $0.id) }, uniquingKeysWith: { first, _ in first }))
         }, uniquingKeysWith: { first, _ in first })
@@ -206,7 +206,7 @@ public struct RevenueCatClient: Sendable {
             URLQueryItem(name: "end_date", value: to),
             URLQueryItem(name: "resolution", value: "0"),
             URLQueryItem(name: "currency", value: "USD")
-        ]), platform: .revenueCat)
+        ]), connector: .revenueCat)
         return Self.segmentedSales(from: chart)
     }
 
@@ -305,7 +305,7 @@ public struct RevenueCatClient: Sendable {
     }
 
     private func chart(_ name: String, projectId: String, query: [URLQueryItem]) async throws -> Chart {
-        try await http.decode(Chart.self, request("projects/\(projectId)/charts/\(name)", query: query), platform: .revenueCat)
+        try await http.decode(Chart.self, request("projects/\(projectId)/charts/\(name)", query: query), connector: .revenueCat)
     }
 
     static func subscriptions(status: Chart, movement: Chart, mrr: Chart, today: Date) -> RevenueDetail.Subscriptions {

@@ -132,7 +132,7 @@ struct MoneyView: View {
     private func total(_ page: MoneyPage, size: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Odometer(text: period.revenue.text(page.total), size: size)
-            DeltaChip(text: page.rise.map(period.revenue.delta), visible: page.rise != nil, size: 15).fixedSize()
+            DeltaChip(text: page.rise.map(period.revenue.delta), visible: page.rise != nil, size: 15)
         }
     }
 
@@ -175,7 +175,7 @@ struct MoneyView: View {
                             Text(verbatim: project.name).font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
                             source(of: project, page: page).font(.system(size: 12)).lineLimit(1)
                             Spacer(minLength: 4)
-                            DeltaChip(text: rise.map(period.revenue.delta), visible: rise != nil, size: 13).fixedSize()
+                            DeltaChip(text: rise.map(period.revenue.delta), visible: rise != nil, size: 13)
                             Odometer(text: period.revenue.text(revenue), size: 20)
                         }
                         GeometryReader { proxy in
@@ -198,7 +198,7 @@ struct MoneyView: View {
 
     /// "3 笔", or which other project reads the same source, so the total counts it twice.
     private func source(of project: Project, page: MoneyPage) -> Text {
-        let platform: Platform = project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
+        let platform: ConnectorID = project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
         if let other = model.workspace.project(sharing: platform, with: project) {
             return Text("\(other.name) 也连着它").fontWeight(.semibold).foregroundStyle(Palette.warn)
         }

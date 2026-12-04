@@ -49,11 +49,11 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `dashboard_opened` | A PostHog dashboard opens on a project's page | `entry` (chip: one of the dashboards under the project's name, all: the list of every dashboard), `charts` (under_10, 10_29, 30_99, 100_plus), `view` (skim: one row per chart, charts). Never the dashboard's name |
 | `dashboard_starred` | A dashboard is starred or unstarred in the list of every dashboard, adding it to the project page's chips or taking it off | `starred`, `starred_count` (dashboards on the chips after it). Never the dashboard's name |
 | `chart_pinned` | "放到总览" on a dashboard chart puts it on its project's card | `place` (number: one of its numbers as a small number; surface: the days of one of the card's surface rows), `kind` (trends, funnel, retention, lifecycle, stickiness, table), and for a number `pick` (latest, previous, total) and `renamed`. Never the chart's or the number's name, nor the number |
-| `account_removed` | A platform account is removed | `platform` |
+| `account_removed` | A connection (an account or key) is removed, from 设置 › 连上的服务 | `platform` |
 | `refresh_completed` | A refresh finishes revealing every card | `trigger` (manual, open, connect, retry), `projects`, `failed_projects`, `went_up`, `sale`, `duration_ms` |
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |
 | `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, ask, tasks, general |
-| `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime, ask_pack: extra 问问 credits), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
+| `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime, ask_pack: extra 问问 allowance), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
 | `restore_resolved` | "恢复购买" finishes | `source` (paywall, settings), `outcome` (restored, not_found) |
 | `ask_consented` | The person agrees, once, that questions go to the model | — |
 | `ask_started` | A question is sent to 问问 | `entry` (typed, suggestion: one of 值得问, why: 「为什么？」 on 总览, project: a project's page, store: the low reviews on 商店, quote: a number held down on 总览 (问问这个数), shortcut: Siri, Spotlight, the Shortcuts app or the Action button (`AskIntent`), follow_up), `scoped` (about one project rather than all), `own_key` (asked with the person's own model key). Never the question |
@@ -62,12 +62,14 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `ask_reported` | The person sends an answer as feedback | `note` (whether they wrote one). Never the note or the transcript |
 | `ask_rated` | 👍 or 👎 on an official answer, or taken back | `rating` (up, down, cleared). Never the question or the answer |
 | `ask_memory` | What 问问 keeps in mind changes | `action` (saved, forgotten: 问问 kept or dropped a note from what the person said; undone: taken back under that answer; added, deleted: in 问问记得的事; cleared: 全部忘掉), `notes` (how many it holds now). Never a note's text |
-| `ask_quota_reached` | 问问's credits run low (under a fifth of the allowance left, packs included) or out, once per cycle and state | `state` (low, out), `plan` (free, trial, pro, lifetime). Never the numbers |
+| `ask_quota_reached` | 问问's allowance runs low (under a fifth left, packs included) or out, once per cycle and state | `state` (low, out), `plan` (free, trial, pro, lifetime). Never the shares |
 | `task_created` | A scheduled task is made | `kind` (brief: yesterday's numbers each morning, ask: a question asked again, reminder), `via` (chat: 问问 made it from what the person asked, template: a template on 问问 or in 定时). Never its text, times or projects |
 | `task_ran` | A scheduled task's brief or question runs (reminders are only a notification) | `kind`, `outcome` (on_time: within half an hour of its time, late: caught up when the app was next opened, manual: 现在试一次, failed). Never its text or what it found |
 | `task_deleted` | A scheduled task is deleted, from its page, the list or the undo under the answer that made it | `kind` |
 | `review_reply_resolved` | A reply is published or fails | `platform`, `translated` (sent in the reviewer's language), `drafted` (started from 问问's draft), `outcome`, `error_kind` on failure |
 | `order_opened` | An order opened on the 收入 tab has looked for who paid it | `platform` (revenuecat, posthog), `payer` (found, not_allowed: the key may not read customers, too_many: over 20,000 customers, not_found, failed, none: PostHog or a day's orders that could not be told apart). Never the order or the customer |
+| `todo_opened` | A cell of 待你处理 on 总览 is tapped | `kind` (reviews: reviews waiting for a reply, opened on 商店; later a connector's number by its registry id), `new` (some came in since the person last looked). Never the count |
+| `review_set_aside` | 不用回 in a review's menu: a recent unanswered review stops waiting for a reply | `platform`. Never the review |
 
 `platform` is `posthog`, `revenuecat`, `app_store` or `google_play`. `error_kind` is a `FailureKind`:
 `unauthorized`, `forbidden`, `rate_limited`, `client_error`, `server_error`, `network`, `invalid_response`,

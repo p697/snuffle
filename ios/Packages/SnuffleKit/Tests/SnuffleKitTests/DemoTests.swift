@@ -101,7 +101,7 @@ struct DemoTests {
         // A failing RevenueCat answers nothing; the rest of Ferry and the other projects read as usual.
         world.scenario = .failure
         let failed = world.failing(world.snapshot(for: ferry)!, for: ferry)
-        #expect(failed.failures.map(\.platform) == [.revenueCat])
+        #expect(failed.failures.map(\.connector) == [.revenueCat])
         #expect(failed.revenue == nil && failed.newUsers != nil)
         #expect(world.failing(world.snapshot(for: lumen)!, for: lumen).failures.isEmpty)
     }

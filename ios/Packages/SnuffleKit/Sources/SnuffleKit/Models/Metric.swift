@@ -26,17 +26,19 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// RevenueCat's subscription overview.
     case mrr, activeSubscriptions, activeTrials, revenueLast28Days
     case reviewsToAnswer
-    /// The App Store's average rating in the app's storefronts (`AppStoreLink.countries`), weighted by how many
-    /// ratings each has. Public, so it needs no key.
-    case rating
-    /// Google Play's Android vitals: the share of people who met a crash, or an ANR (the app not responding), while
-    /// using the app, averaged over the last 28 days Google has posted, as Play Console shows them.
-    case crashRate, anrRate
     /// A number taken from one of the project's PostHog dashboard charts.
     case chart(ChartNumber)
     /// One surface's people (`ProjectSurface.id`): read with the rows the card shows per surface, so it costs no
     /// query of its own.
     case surface(String, SurfaceNumber)
+    /// A number a connector reads (`NumberSpec`), by its id; what it is and how it reads come from the registry.
+    case reading(String)
+
+    /// The App Store's average rating in the app's storefronts (`AppStoreConnector`).
+    public static let rating = Metric.reading(AppStoreConnector.ratingId)
+    /// Google Play's Android vitals (`GooglePlayConnector`).
+    public static let crashRate = Metric.reading(GooglePlayConnector.crashRateId)
+    public static let anrRate = Metric.reading(GooglePlayConnector.anrRateId)
 
     /// PostHog's install event; shown as "安装" rather than by its name.
     public static let installs = Metric.event(MetricSettings.installEvent, people: false)
@@ -71,9 +73,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .activeTrials: "active_trials"
         case .revenueLast28Days: "revenue_28d"
         case .reviewsToAnswer: "reviews_to_answer"
-        case .rating: "app_store_rating"
-        case .crashRate: "crash_rate"
-        case .anrRate: "anr_rate"
+        case .reading(let id): id
         case .chart(let number): "chart:" + Self.chartJSON(number)
         case .surface(let id, let number): "surface:\(number.rawValue):\(id)"
         }
@@ -103,16 +103,46 @@ public enum Metric: Hashable, Sendable, Identifiable {
             self = .surface(String(rest[rest.index(after: colon)...]), number)
             return
         }
-        guard let found = Metric.fixed.first(where: { $0.id == id }) else { return nil }
-        self = found
+        if let found = Metric.fixed.first(where: { $0.id == id }) {
+            self = found
+        } else if Connectors.number(id) != nil {
+            self = .reading(id)
+        } else {
+            return nil
+        }
     }
 
-    /// Every metric except per-project events, in library order.
+    /// The numbers Snuffle reads itself, in library order.
     public static let fixed: [Metric] = [
         .newUsers, .activeToday, .activeWeek, .activeMonth, .newWeek, .totalUsers, .online, .pageviews,
         .revenue, .revenueWeek, .revenueMonth, .orders, .ordersWeek, .ordersMonth, .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days,
-        .reviewsToAnswer, .rating, .crashRate, .anrRate
+        .reviewsToAnswer
     ]
+
+    /// Every number a card can show except per-project ones (events, charts, surfaces): Snuffle's own, then every
+    /// connector's about a product.
+    public static var library: [Metric] {
+        fixed + Connectors.numbers.filter { $0.owner == .product }.map { .reading($0.id) }
+    }
+
+    /// The numbers `connector` can put on a card, in library order: what a connection to it is for.
+    public static func offered(by connector: ConnectorID) -> [Metric] {
+        library.filter { metric in
+            switch metric.source {
+            case .posthog: connector == .posthog
+            case .revenueCat: connector == .revenueCat
+            case .revenueSetting: connector == .posthog || connector == .revenueCat
+            case .stores: connector == .appStore || connector == .googlePlay
+            case .connector(let id): id == connector
+            }
+        }
+    }
+
+    /// The connector number this is (`reading`).
+    public var spec: NumberSpec? {
+        if case .reading(let id) = self { return Connectors.number(id) }
+        return nil
+    }
 
     /// What analytics may say about a choice: the kind, never an event name the person typed.
     public var analyticsName: String {
@@ -125,9 +155,11 @@ public enum Metric: Hashable, Sendable, Identifiable {
     // MARK: Behaviour
 
     public enum Source: Sendable, Equatable {
-        case posthog, revenueCat, stores, appStore, googlePlay
+        case posthog, revenueCat, stores
         /// Revenue and orders come from whichever source the project counts revenue with.
         case revenueSetting
+        /// A connector number's own connector; none for an id this build does not know.
+        case connector(ConnectorID?)
     }
 
     public var source: Source {
@@ -136,18 +168,16 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .revenue, .revenueWeek, .revenueMonth, .orders, .ordersWeek, .ordersMonth: .revenueSetting
         case .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days: .revenueCat
         case .reviewsToAnswer: .stores
-        case .rating: .appStore
-        case .crashRate, .anrRate: .googlePlay
+        case .reading: .connector(spec?.connector)
         }
     }
 
     /// The sources this number is read from in `project`: one, or each store that tells the reviews to answer.
-    public func platforms(in project: Project) -> [Platform] {
+    public func connectors(in project: Project) -> [ConnectorID] {
         switch source {
         case .posthog: [.posthog]
         case .revenueCat: [.revenueCat]
-        case .appStore: [.appStore]
-        case .googlePlay: [.googlePlay]
+        case .connector(let id): id.map { [$0] } ?? []
         case .stores: [project.appStore?.hasKey == true ? .appStore : nil, project.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
         case .revenueSetting:
             switch project.metrics.revenue {
@@ -166,8 +196,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .posthog: project.posthog != nil
         case .revenueCat: project.revenueCat != nil
         case .stores: project.answersReviews
-        case .appStore: project.appStore?.countries.isEmpty == false
-        case .googlePlay: project.googlePlay != nil
+        case .connector: spec?.isRead(in: project) ?? false
         case .revenueSetting:
             switch project.metrics.revenue {
             case .posthogEvent: project.posthog != nil
@@ -181,9 +210,16 @@ public enum Metric: Hashable, Sendable, Identifiable {
     /// recalculates now and then (Google posts vitals once a day). Everything else is read on every refresh.
     public var isHourly: Bool {
         switch self {
-        case .activeMonth, .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days, .rating, .crashRate, .anrRate, .surface(_, .month): true
+        case .activeMonth, .mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days, .surface(_, .month): true
+        case .reading: spec?.hourly ?? false
         default: false
         }
+    }
+
+    /// A connector number (`reading`), read once per connection for every project (`NumberPlan`).
+    public var isReading: Bool {
+        if case .reading = self { return true }
+        return false
     }
 
     /// A number taken from a dashboard chart (`chart`).
@@ -192,19 +228,13 @@ public enum Metric: Hashable, Sendable, Identifiable {
         return false
     }
 
-    public var isMoney: Bool { Self.revenues.contains(self) || self == .mrr || self == .revenueLast28Days }
+    public var isMoney: Bool { Self.revenues.contains(self) || self == .mrr || self == .revenueLast28Days || spec?.unit == .money }
 
     /// A share of people (0.0109 is 1.09%), shown with two decimals as Play Console does.
-    public var isRate: Bool { self == .crashRate || self == .anrRate }
+    public var isRate: Bool { spec?.unit == .rate }
 
-    /// Google Play's bad behavior threshold: above it, Play may show the app to fewer people and warn on its listing.
-    public var threshold: Double? {
-        switch self {
-        case .crashRate: 0.0109
-        case .anrRate: 0.0047
-        default: nil
-        }
-    }
+    /// A line past which the number is marked, such as Google Play's bad behavior threshold.
+    public var threshold: Double? { spec?.threshold }
 
     /// Counted only on the users' surfaces (`ProjectSurface.counted`). Event metrics, sign-up and revenue events are
     /// what they name, wherever they were sent from.
@@ -251,8 +281,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .totalUsers, .surface(_, .total): .today
         case .newUsers, .activeToday: .sameTimeYesterday
         case .activeWeek, .newWeek, .revenueWeek, .revenueMonth, .surface(_, .week): .previousPeriod
-        case .crashRate, .anrRate: .threshold
         case .chart(let number): number.pick == .total ? nil : .previousPeriod
+        case .reading: spec?.reference
         default: nil
         }
     }
@@ -273,7 +303,8 @@ public enum Metric: Hashable, Sendable, Identifiable {
     public var rise: Rise {
         switch self {
         case .reviewsToAnswer: .note
-        case .online, .rating, .crashRate, .anrRate: .ignore
+        case .online: .ignore
+        case .reading: spec?.rise ?? .ignore
         default: .celebrate
         }
     }
@@ -315,20 +346,17 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .activeTrials: String(localized: "试用中", bundle: .module)
         case .revenueLast28Days: String(localized: "近 28 天收入", bundle: .module)
         case .reviewsToAnswer: String(localized: "待回复评论", bundle: .module)
-        case .rating: String(localized: "App Store 评分", bundle: .module)
-        case .crashRate: String(localized: "崩溃率", bundle: .module)
-        case .anrRate: String(localized: "ANR 率", bundle: .module)
         case .chart(let number): number.name
         case .surface(_, let number): number.metric.title
+        case .reading(let id): spec?.title ?? id
         }
     }
 
     /// The number as shown: dollars for money, "0.27%" for a rate, "4.7" for a rating, whole counts otherwise.
     public func format(_ value: Double) -> String {
         if case .chart(let number) = self { return number.format.text(value) }
+        if let spec { return spec.format(value) }
         if isMoney { return Format.money(value) }
-        if isRate { return Format.rate(value) }
-        if self == .rating { return Format.rating(value) }
         return Format.number(Int(value.rounded()))
     }
 }

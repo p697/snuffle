@@ -49,24 +49,24 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     public static let projects: [Project] = [
         Project(
             id: lumenId, name: "Lumen Notes", tint: .ink,
-            posthog: PostHogLink(accountId: demoAccount, projectId: 1, projectName: "Lumen Notes", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
-            appStore: AppStoreLink(accountId: demoAccount, appId: "1", appName: "Lumen Notes", bundleId: "com.example.lumen"),
-            googlePlay: GooglePlayLink(accountId: demoAccount, packageName: "com.example.lumen"),
+            posthog: PostHogLink(connectionId: demoAccount, projectId: 1, projectName: "Lumen Notes", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
+            appStore: AppStoreLink(connectionId: demoAccount, appId: "1", appName: "Lumen Notes", bundleId: "com.example.lumen"),
+            googlePlay: GooglePlayLink(connectionId: demoAccount, packageName: "com.example.lumen"),
             metrics: MetricSettings(newUsers: .event(MetricSettings.signupEvent), revenue: .posthogEvent(event: "purchase", valueProperty: "value"), surfaces: surfaces(lumenId)),
             card: CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .revenue]])
         ),
         Project(
             id: ferryId, name: "Pocket Ferry", tint: .coral,
-            posthog: PostHogLink(accountId: demoAccount, projectId: 2, projectName: "Pocket Ferry", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
-            revenueCat: RevenueCatLink(accountId: demoAccount, projectId: "demo", projectName: "Pocket Ferry"),
-            appStore: AppStoreLink(accountId: demoAccount, appId: "2", appName: "Pocket Ferry", bundleId: "com.example.ferry"),
+            posthog: PostHogLink(connectionId: demoAccount, projectId: 2, projectName: "Pocket Ferry", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
+            revenueCat: RevenueCatLink(connectionId: demoAccount, projectId: "demo", projectName: "Pocket Ferry"),
+            appStore: AppStoreLink(connectionId: demoAccount, appId: "2", appName: "Pocket Ferry", bundleId: "com.example.ferry"),
             metrics: MetricSettings(newUsers: .event(MetricSettings.signupEvent), revenue: .revenueCat, surfaces: surfaces(ferryId)),
             card: CardLayout(big: [.totalUsers], rows: [[.newUsers, .mrr, .reviewsToAnswer]])
         ),
         Project(
             id: atlasId, name: "Quiet Atlas", tint: .cocoa,
-            posthog: PostHogLink(accountId: demoAccount, projectId: 3, projectName: "Quiet Atlas", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
-            googlePlay: GooglePlayLink(accountId: demoAccount, packageName: "com.example.atlas"),
+            posthog: PostHogLink(connectionId: demoAccount, projectId: 3, projectName: "Quiet Atlas", timeZone: TimeZone.current.identifier, baseCurrency: "USD"),
+            googlePlay: GooglePlayLink(connectionId: demoAccount, packageName: "com.example.atlas"),
             metrics: MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: surfaces(atlasId)),
             card: CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .newWeek]])
         )
@@ -328,12 +328,6 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         if project.hasStore {
             snapshot[.reviewsToAnswer] = Double(reviews.filter { $0.projectId == project.id && $0.needsReply }.count)
         }
-        if project.googlePlay != nil {
-            // Atlas is past Google's crash threshold, so the demo shows how a card marks it.
-            let atlas = project.id == DemoWorld.atlasId
-            snapshot[.crashRate] = atlas ? 0.0127 : 0.0031
-            snapshot[.anrRate] = atlas ? 0.0021 : 0.0012
-        }
         return snapshot
     }
 
@@ -342,18 +336,45 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     public func failing(_ snapshot: ProjectSnapshot, for project: Project) -> ProjectSnapshot {
         guard scenario == .failure, project.id == DemoWorld.ferryId else { return snapshot }
         var failed = snapshot
-        failed.failures = [SourceFailure(platform: .revenueCat, message: SourceError.http(.revenueCat, 503, String(localized: "服务暂时不可用", bundle: .module)).localizedDescription, kind: .serverError)]
-        failed.values = failed.values.filter { !$0.key.platforms(in: project).contains(.revenueCat) }
+        failed.failures = [SourceFailure(connector: .revenueCat, message: SourceError.http(.revenueCat, 503, String(localized: "服务暂时不可用", bundle: .module)).localizedDescription, kind: .serverError)]
+        failed.values = failed.values.filter { !$0.key.connectors(in: project).contains(.revenueCat) }
         return failed
     }
 
     /// The project's reviews in each store it connects, as a refresh reads them.
-    public func reviews(of project: Project) -> [Platform: [Review]] {
+    public func reviews(of project: Project) -> [ConnectorID: [Review]] {
         let own = reviews.filter { $0.projectId == project.id }
-        var byStore: [Platform: [Review]] = [:]
+        var byStore: [ConnectorID: [Review]] = [:]
         if project.appStore != nil { byStore[.appStore] = own.filter { $0.platform == .appStore } }
         if project.googlePlay != nil { byStore[.googlePlay] = own.filter { $0.platform == .googlePlay } }
         return byStore
+    }
+
+    /// The demo apps' App Store ratings by storefront, by app id: what their listings and rating numbers show.
+    static let appStoreRegions: [String: [RegionRating]] = [
+        "1": [
+            RegionRating(country: "us", rating: 4.7, count: 812, stars: [21, 12, 30, 118, 631]),
+            RegionRating(country: "jp", rating: 4.5, count: 296, stars: [9, 6, 14, 69, 198]),
+            RegionRating(country: "gb", rating: 4.6, count: 176, stars: [5, 4, 9, 33, 125]),
+            RegionRating(country: "de", rating: 4.4, count: 64, stars: [3, 2, 4, 15, 40]),
+            RegionRating(country: "br", rating: 4.8, count: 21, stars: [0, 0, 1, 3, 17])
+        ],
+        "2": [
+            RegionRating(country: "us", rating: 4.3, count: 241, stars: [14, 7, 15, 52, 153]),
+            RegionRating(country: "ca", rating: 4.4, count: 77, stars: [3, 2, 6, 17, 49])
+        ]
+    ]
+
+    /// The demo apps' Android vitals, by package. Atlas is past Google's crash threshold, so the demo shows how a card
+    /// marks it.
+    static let vitals: [String: (crash: Double, anr: Double)] = [
+        "com.example.lumen": (0.0031, 0.0012),
+        "com.example.atlas": (0.0127, 0.0021)
+    ]
+
+    /// The average over `regions`, weighted by how many ratings each has, as the App Store's own is.
+    static func rating(_ regions: [RegionRating]) -> Double? {
+        PublicAppStoreClient.average(regions.map { PublicApp(id: $0.country, name: "", bundleId: "", rating: $0.rating, ratingCount: $0.count ?? 0) })
     }
 
     /// What the demo projects' stores show: Lumen in both stores, Pocket Ferry with a version in review, and Quiet
@@ -362,42 +383,33 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         let day: TimeInterval = 86_400
         func appStore(_ regions: [RegionRating], version: String, released: TimeInterval, release: AppRelease) -> StoreListing {
             StoreListing(
-                rating: PublicAppStoreClient.average(regions.map { PublicApp(id: $0.country, name: "", bundleId: "", rating: $0.rating, ratingCount: $0.count ?? 0) }),
+                rating: Self.rating(regions),
                 ratingCount: regions.compactMap(\.count).reduce(0, +), stars: StoreListing.summed(regions.map(\.stars)), regions: regions,
                 version: version, updated: now.addingTimeInterval(-released * day), release: release, readAt: now, pagesReadAt: now, sweptAt: now
             )
         }
         /// Google Play gives each country its own average and the whole store's count, never one average.
-        func googlePlay(_ count: Int, _ regions: [RegionRating], updated: TimeInterval, installs: String, crash: Double, anr: Double) -> StoreListing {
+        func googlePlay(_ package: String, _ count: Int, _ regions: [RegionRating], updated: TimeInterval, installs: String) -> StoreListing {
             StoreListing(
                 ratingCount: count, regions: regions, updated: now.addingTimeInterval(-updated * day), installs: installs,
-                crashRate: crash, anrRate: anr, readAt: now, pagesReadAt: now, sweptAt: now
+                crashRate: Self.vitals[package]?.crash, anrRate: Self.vitals[package]?.anr, readAt: now, pagesReadAt: now, sweptAt: now
             )
         }
         var listings = StoreListings()
         switch project.id {
         case DemoWorld.lumenId:
-            listings.appStore = appStore([
-                RegionRating(country: "us", rating: 4.7, count: 812, stars: [21, 12, 30, 118, 631]),
-                RegionRating(country: "jp", rating: 4.5, count: 296, stars: [9, 6, 14, 69, 198]),
-                RegionRating(country: "gb", rating: 4.6, count: 176, stars: [5, 4, 9, 33, 125]),
-                RegionRating(country: "de", rating: 4.4, count: 64, stars: [3, 2, 4, 15, 40]),
-                RegionRating(country: "br", rating: 4.8, count: 21, stars: [0, 0, 1, 3, 17])
-            ], version: "3.2.0", released: 6, release: AppRelease(version: "3.2.0", state: .live))
-            listings.googlePlay = googlePlay(612, [
+            listings.appStore = appStore(Self.appStoreRegions["1"] ?? [], version: "3.2.0", released: 6, release: AppRelease(version: "3.2.0", state: .live))
+            listings.googlePlay = googlePlay("com.example.lumen", 612, [
                 RegionRating(country: "us", rating: 4.4, count: nil, stars: [31, 14, 37, 106, 424]),
                 RegionRating(country: "in", rating: 4.2, count: nil, stars: [43, 18, 37, 98, 416]),
                 RegionRating(country: "br", rating: 4.6, count: nil, stars: [18, 6, 24, 92, 472])
-            ], updated: 9, installs: "50K+", crash: 0.0031, anr: 0.0012)
+            ], updated: 9, installs: "50K+")
         case DemoWorld.ferryId:
-            listings.appStore = appStore([
-                RegionRating(country: "us", rating: 4.3, count: 241, stars: [14, 7, 15, 52, 153]),
-                RegionRating(country: "ca", rating: 4.4, count: 77, stars: [3, 2, 6, 17, 49])
-            ], version: "2.4.1", released: 23, release: AppRelease(version: "2.5.0", state: .inReview))
+            listings.appStore = appStore(Self.appStoreRegions["2"] ?? [], version: "2.4.1", released: 23, release: AppRelease(version: "2.5.0", state: .inReview))
         case DemoWorld.atlasId:
-            listings.googlePlay = googlePlay(96, [
+            listings.googlePlay = googlePlay("com.example.atlas", 96, [
                 RegionRating(country: "gb", rating: 4.1, count: nil, stars: [8, 4, 7, 21, 56])
-            ], updated: 3, installs: "10K+", crash: 0.0127, anr: 0.0021)
+            ], updated: 3, installs: "10K+")
         default:
             break
         }

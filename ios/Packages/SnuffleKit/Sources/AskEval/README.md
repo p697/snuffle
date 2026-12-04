@@ -43,6 +43,23 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## Tools per connection, 2026-12-04
+
+The 19 demo questions on terra low, before and after each question got only the tools its projects' connections can
+read (`AskTools.offered`). With every project in scope the request is byte for byte the same, so only questions about
+one project change.
+
+| Run | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- |
+| Every tool | 19/19 | $0.0044 | 8.3 s | 1.8 | 1.1 |
+| Tools per connection | 19/19 | $0.0036 | 5.8 s | 1.7 | 1.0 |
+
+- **No answer got worse** against the truth notes. H1 now reads one daily series over 8 days, as its truth asks,
+  instead of two single-day windows; L2 reads the daily series alone.
+- **The prompt shrinks where tools drop:** about 390 tokens for Quiet Atlas (no revenue tools) and 200 for Lumen Notes
+  (no `revenue`). Cost and time move more with the prompt cache and the network than with this.
+- **The cached prefix is per set of connections,** so questions about the same projects still share it.
+
 ## Results, 2026-12-03
 
 13 demo questions on the v2 engine and prompt. One grader scored each answer 1–5 against the truth notes and the tool

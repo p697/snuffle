@@ -39,19 +39,28 @@ public enum MemoryTools {
 
     public static func handles(_ name: String) -> Bool { name == save || name == forget }
 
-    static let tools: [AskPrompt.Tool] = [
-        AskPrompt.Tool(
+    static let tools: [ToolSpec] = [
+        ToolSpec(
             name: save,
-            description: "Keeps a lasting fact the person told you (a release, a campaign, a goal, a project to leave out, how they want answers) for every later question. It takes effect at once; the app shows it with an undo.",
+            summary: "Keeps a lasting fact the person told you (a release, a campaign, a goal, a project to leave out, how they want answers) for every later question. It takes effect at once; the app shows it with an undo.",
             parameters: [
-                AskPrompt.Parameter(name: "text", schema: ["type": "string", "description": "One short sentence in the person's words and language, with the date when it is about one."], optional: false),
-                AskPrompt.Parameter(name: "project", schema: ["type": "string", "description": "Project id from the context when it is about one project."])
-            ]
+                ToolParameter("text", ["type": "string", "description": "One short sentence in the person's words and language, with the date when it is about one."], optional: false),
+                ToolParameter("project", ["type": "string", "description": "Project id from the context when it is about one project."])
+            ],
+            access: .writes, shapes: [],
+            doc: ToolDoc(
+                arguments: "`text` (one sentence in the person's words), `project`",
+                result: "Keeps a note for every later question; the same note twice is kept once, and a full memory says `\"limit\"`."
+            ),
+            runner: .phone(title: title)
         ),
-        AskPrompt.Tool(
+        ToolSpec(
             name: forget,
-            description: "Drops a note from <memory> that the person says no longer holds or wants gone.",
-            parameters: [AskPrompt.Parameter(name: "id", schema: ["type": "string", "description": "The note's id from <memory>."], optional: false)]
+            summary: "Drops a note from <memory> that the person says no longer holds or wants gone.",
+            parameters: [ToolParameter("id", ["type": "string", "description": "The note's id from <memory>."], optional: false)],
+            access: .writes, shapes: [],
+            doc: ToolDoc(arguments: "`id` (from `<memory>`)", result: "Drops a note."),
+            runner: .phone(title: title)
         )
     ]
 

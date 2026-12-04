@@ -4,9 +4,26 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 
 ## Layout
 
-- `Packages/SnuffleKit` — models, the PostHog / RevenueCat / App Store Connect / Google Play clients, the public App
-  Store (search, ratings and reviews without a key), OAuth (PKCE),
-  Keychain storage, the demo world and the refresh logic. Builds for macOS too, so its tests run with `swift test`.
+- `Packages/SnuffleKit` — models, the connectors, the demo world and the refresh logic. Builds for macOS too, so its
+  tests run with `swift test`. `Connectors/` holds one folder per service (PostHog, RevenueCat, the App Store with
+  its public reading without a key, Google Play) and `Core/`, which every connector shares: the open `ConnectorID`
+  and the registry (`Connectors.all`, the one list of services everything else reads), connections (an account or a
+  key; its secret in the Keychain as one of three shapes, `Credential`), the links a project reads through
+  (`SourceLink`: any number per project, each connector reading its own through a typed view such as
+  `Project.posthog`), token renewal (`TokenBroker`), HTTP and PKCE. A new service is a folder there and a line in
+  `Connectors.all`. `LegacyStorage.swift` reads what builds before connectors saved, once. A connector that reads
+  numbers (`ReadsNumbers`) declares each one (`NumberSpec`: about a product or about the person, its shelf in the
+  card editor, unit, which way is good, hourly or not, a cap such as "250+") and reads a batch through one
+  connection; a card holds them as `Metric.reading(id)`. Before a refresh, `NumberPlan` (`Refresh/Readings.swift`)
+  groups what is in use by connection, so each connection is read once however many projects use it and an hourly
+  number only once its hour is up; `ReadingStore` keeps the readings by link and by connection, a failing connection
+  keeps its last ones, and each project's snapshot takes its own from there. The App Store's rating and Google
+  Play's vitals are read this way. A connector 问问 can read lists its tools (`ProvidesTools`, in `<Name>Tools.swift`
+  beside it: a `ToolSpec` each, with its parameters, whether it changes anything, the shapes its results come in and
+  how it runs live and in the demo); `AskTools` (`Ask/Tools/`) is the one list, which the request, the checks, the
+  steps' titles and `server/PROTOCOL.md`'s tables read, and a question is given only the tools its projects'
+  connections can read. What an answer may propose doing with an item a result listed is an `ActionSpec`
+  (`AskActions`: the review reply), done only by the person's tap.
   `Sources/AskEval` is 问问's evaluation, a macOS command that runs questions through the real engine (its README).
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
@@ -78,6 +95,15 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   when the pause ends, when the app comes back to the screen, or when any request gets through. Tapping 翻译 asks
   Google once more and falls back to the system's translation sheet (straight away after three failed pauses).
   A reply can go out translated into the reviewer's language the same way.
+  A review waits for a reply while it is unanswered, under 30 days old (an answer a month late rarely reaches anyone)
+  and not set aside with 不用回 in its menu (`RefreshCache.setAside`, forgotten once no store keeps the review).
+  待你处理 at the top of 总览 (`ToDos`, `Home/ToDoCard.swift`) gathers what waits for the person across projects: the
+  reviews they can answer, then each connection's numbers that belong to them rather than the product (a connector's
+  `.person` numbers, like a review asked of them). It shows only while something waits, so someone who reads only
+  analytics never sees it; reviews open 商店 on every project's 待回复.
+  设置 › 连上的服务 (`Settings/ConnectionsView.swift`) lists every connection by service: whether it needs signing in
+  again, the projects that read through it, the numbers it can put on a card, and what 问问 sends to the model from it
+  and may change (`Connector.sendsToModel`, `writes`).
   The 收入 tab (`Money/`) adds up today, 7 or 30 days, or a day picked on its 30-day chart, from the refresh's totals.
   The rest of the page (`RevenueDetail`) is read only while the tab is in front, again when the totals change and
   hourly for subscriptions: each day's money split by country, plan, kind of sale and store, its orders, and

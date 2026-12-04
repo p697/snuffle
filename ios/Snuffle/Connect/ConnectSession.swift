@@ -10,7 +10,7 @@ final class ConnectSession {
     /// The saved project as it was before this flow, for one more source; nil when adding a project.
     let original: Project?
     var isNewProject: Bool { original == nil }
-    var postHogAccount: Account?
+    var postHogConnection: Connection?
     var postHogProjects: [PostHogProject] = []
     var revenueCatProjects: [RevenueCatProject] = []
     var appStoreApps: [AppStoreApp] = []
@@ -25,7 +25,7 @@ final class ConnectSession {
     }
 
     /// Records one attempt to sign in to or verify a platform account.
-    func track(_ platform: Platform, _ method: Analytics.ConnectMethod, _ outcome: Analytics.ConnectOutcome) {
+    func track(_ platform: ConnectorID, _ method: Analytics.ConnectMethod, _ outcome: Analytics.ConnectOutcome) {
         Analytics.sourceConnectResolved(platform, method: method, newProject: isNewProject, outcome: outcome)
     }
 
@@ -39,13 +39,10 @@ final class ConnectSession {
         return finished
     }
 
-    /// A copy of the project reading only `platform`, to show what that one source returns right after connecting.
-    func probe(_ platform: Platform) -> Project {
+    /// A copy of the project reading only `connector`, to show what that one source returns right after connecting.
+    func probe(_ connector: ConnectorID) -> Project {
         var copy = project
-        if platform != .posthog { copy.posthog = nil }
-        if platform != .revenueCat { copy.revenueCat = nil }
-        if platform != .appStore { copy.appStore = nil }
-        if platform != .googlePlay { copy.googlePlay = nil }
+        copy.links = project.links(connector)
         return copy
     }
 
@@ -67,7 +64,7 @@ final class ConnectSession {
     }
 
     /// The candidates no other saved project reads, so linking on its own never makes a second project for a source.
-    func free<Item>(_ items: [Item], _ platform: Platform, id: (Item) -> String, in workspace: Workspace) -> [Item] {
+    func free<Item>(_ items: [Item], _ platform: ConnectorID, id: (Item) -> String, in workspace: Workspace) -> [Item] {
         items.filter { addedAs(platform, id: id($0), in: workspace) == nil }
     }
 

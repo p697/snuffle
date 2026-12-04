@@ -19,38 +19,26 @@ public struct LiveProvider: DataProvider {
     // MARK: Clients
 
     /// Runs a PostHog call, retrying once with a refreshed token after a 401.
-    func withPostHog<T: Sendable>(_ accountId: UUID, _ body: @Sendable (PostHogClient) async throws -> T) async throws -> T {
+    func withPostHog<T: Sendable>(_ connectionId: UUID, _ body: @Sendable (PostHogClient) async throws -> T) async throws -> T {
         do {
-            let (host, token) = try await tokens.posthogToken(accountId)
+            let (host, token) = try await tokens.posthogToken(connectionId)
             return try await body(PostHogClient(host: host, http: http) { token })
         } catch SourceError.unauthorized(.posthog) {
-            let (host, token) = try await tokens.posthogToken(accountId, force: true)
+            let (host, token) = try await tokens.posthogToken(connectionId, force: true)
             return try await body(PostHogClient(host: host, http: http) { token })
         }
     }
 
-    func withGoogle<T: Sendable>(_ accountId: UUID, _ body: @Sendable (GooglePlayClient) async throws -> T) async throws -> T {
-        do {
-            let token = try await tokens.googleToken(accountId)
-            return try await body(GooglePlayClient(http: http) { token })
-        } catch SourceError.unauthorized(.googlePlay) {
-            let token = try await tokens.googleToken(accountId, force: true)
-            return try await body(GooglePlayClient(http: http) { token })
-        }
+    func withGoogle<T: Sendable>(_ connectionId: UUID, _ body: @Sendable (GooglePlayClient) async throws -> T) async throws -> T {
+        try await tokens.withGoogle(connectionId, http: http, body)
     }
 
-    func revenueCat(_ accountId: UUID) async throws -> RevenueCatClient {
-        guard case .revenueCat(let key) = try await tokens.credential(accountId, platform: .revenueCat) else {
-            throw SourceError.missingCredential(.revenueCat)
-        }
-        return RevenueCatClient(secretKey: key, http: http)
+    func revenueCat(_ connectionId: UUID) async throws -> RevenueCatClient {
+        RevenueCatClient(secretKey: try await tokens.revenueCatKey(connectionId), http: http)
     }
 
-    func appStore(_ accountId: UUID) async throws -> AppStoreConnectClient {
-        guard case .appStoreConnect(let issuer, let keyId, let pem) = try await tokens.credential(accountId, platform: .appStore) else {
-            throw SourceError.missingCredential(.appStore)
-        }
-        return AppStoreConnectClient(token: try AppStoreConnectToken(issuerId: issuer, keyId: keyId, privateKeyPEM: pem), http: http)
+    func appStore(_ connectionId: UUID) async throws -> AppStoreConnectClient {
+        AppStoreConnectClient(token: try await tokens.appStoreToken(connectionId), http: http)
     }
 
     // MARK: Refresh
@@ -64,11 +52,11 @@ public struct LiveProvider: DataProvider {
         case surfaceMonth([String: Int])
         /// The days of each surface that follows a dashboard chart, by surface id.
         case surfaceBoards([String: [Int]])
-        case revenueSource(Platform)
+        case revenueSource(ConnectorID)
         case timeZone(String)
         case currency(String)
         case userTally(UserTally)
-        case reviews(Platform, [Review])
+        case reviews(ConnectorID, [Review])
         case deletedReviews(Set<String>)
         case failure(SourceFailure)
         /// An hourly metric could not be read; the next refresh tries again, and the card keeps the last value.
@@ -77,7 +65,7 @@ public struct LiveProvider: DataProvider {
 
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult {
         let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
-        let wanted = metrics.filter { $0.isAvailable(in: project) }
+        let wanted = metrics.filter { $0.isAvailable(in: project) && !$0.isReading }
         // Hourly numbers read under other counting or scope are read again, not kept for the rest of the hour.
         let current = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0 : nil }
         let readHourly = current?.needsHourlyRead(wanted, at: clock.now) ?? wanted.contains(where: \.isHourly)
@@ -89,7 +77,7 @@ public struct LiveProvider: DataProvider {
         let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: readHourly, readMonth: readMonth, reviews: project.hasStore, publicReviews: publicReviews, lookUp: lookUp, tally: current?.userTally)
         var result = Self.assemble(parts, project: counted, wanted: wanted, clock: clock, readHourly: readHourly)
         if counted.metrics.surfaces != project.metrics.surfaces { result.surfaces = counted.metrics.surfaces }
-        if project.appStore?.accountId == nil, result.reviews[.appStore] != nil { result.snapshot.publicReviewsReadAt = clock.now }
+        if project.appStore?.connectionId == nil, result.reviews[.appStore] != nil { result.snapshot.publicReviewsReadAt = clock.now }
         return result
     }
 
@@ -104,13 +92,52 @@ public struct LiveProvider: DataProvider {
 
     public func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double] {
         let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
-        let wanted = metrics.filter { $0.isAvailable(in: project) }
+        let wanted = metrics.filter { $0.isAvailable(in: project) && !$0.isReading }
+        guard !wanted.isEmpty else { return try await readings(metrics, of: project) }
+        async let numbers = try? readings(metrics, of: project)
         let tally = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0.userTally : nil }
         let (parts, counted) = await read(project, wanted: wanted, clock: clock, readHourly: true, readMonth: true, reviews: wanted.contains(.reviewsToAnswer), publicReviews: true, lookUp: [], tally: tally)
         let result = Self.assemble(parts, project: counted, wanted: wanted, clock: clock, readHourly: true)
-        let values = result.snapshot.values.filter { wanted.contains($0.key) }
+        let values = result.snapshot.values.filter { wanted.contains($0.key) }.merging(await numbers ?? [:]) { $1 }
         if values.isEmpty, let failure = result.snapshot.failures.first { throw failure }
         return values
+    }
+
+    public func read(_ plan: NumberPlan) async -> NumberResults {
+        let context = NumberContext(http: http, tokens: tokens, now: now())
+        let outcomes = await withTaskGroup(of: NumberResults.Outcome.self) { group in
+            for request in plan.requests {
+                group.addTask {
+                    guard let reader = Connectors[request.connector] as? any ReadsNumbers else { return .init(request: request, values: NumberValues()) }
+                    do {
+                        return .init(request: request, values: try await Self.withTimeout(request.connector) { try await reader.read(request, context: context) })
+                    } catch {
+                        return .init(request: request, failure: Self.failure(request.connector, error))
+                    }
+                }
+            }
+            var outcomes: [NumberResults.Outcome] = []
+            for await outcome in group { outcomes.append(outcome) }
+            return outcomes
+        }
+        return NumberResults(at: context.now, outcomes: plan.requests.compactMap { request in outcomes.first { $0.request == request } })
+    }
+
+    /// How long one connection may take to read its numbers before the refresh goes on without them.
+    static let readTimeout: Duration = .seconds(40)
+
+    /// `body`, or a network failure of `connector` once `readTimeout` passes: a slow service never holds up the cards.
+    private static func withTimeout<T: Sendable>(_ connector: ConnectorID, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T?.self) { group in
+            group.addTask { try await body() }
+            group.addTask {
+                try await Task.sleep(for: readTimeout)
+                return nil
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next(), let value = first else { throw SourceError.network(connector, URLError(.timedOut).localizedDescription) }
+            return value
+        }
     }
 
     public func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading {
@@ -119,7 +146,7 @@ public struct LiveProvider: DataProvider {
         let detected = detecting ? try await detectSurfaces(for: project) ?? [] : []
         let surfaces = project.metrics.surfaces.map { SurfaceDetection.updating($0, with: detected) } ?? detected
         guard !surfaces.isEmpty else { return SurfaceReading(surfaces: []) }
-        let rows = try await withPostHog(link.accountId) {
+        let rows = try await withPostHog(link.connectionId) {
             try await $0.query(projectId: link.projectId, PostHogQueries.surfaceToday(project.metrics, surfaces: surfaces, clock: clock), name: "snuffle_surface_today")
         }
         return SurfaceReading(surfaces: surfaces, today: PostHogParsing.surfaceToday(rows))
@@ -130,7 +157,7 @@ public struct LiveProvider: DataProvider {
     func detectSurfaces(for project: Project) async throws -> [ProjectSurface]? {
         guard let link = project.posthog else { return nil }
         let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)
-        let (rows, appURLs) = try await withPostHog(link.accountId) { client in
+        let (rows, appURLs) = try await withPostHog(link.connectionId) { client in
             async let settings = try? client.settings(projectId: link.projectId)
             let rows = try await client.query(projectId: link.projectId, PostHogQueries.sightings(clock: clock), name: "snuffle_surfaces")
             return (rows, await settings?.appURLs ?? [])
@@ -143,7 +170,7 @@ public struct LiveProvider: DataProvider {
     public func events(for project: Project) async throws -> [EventStat] {
         guard let link = project.posthog else { return [] }
         let since = now().addingTimeInterval(-7 * 86_400)
-        let rows = try await withPostHog(link.accountId) {
+        let rows = try await withPostHog(link.connectionId) {
             try await $0.query(projectId: link.projectId, PostHogQueries.eventStats(since: since), name: "snuffle_event_stats")
         }
         return PostHogParsing.eventStats(rows)
@@ -174,7 +201,7 @@ public struct LiveProvider: DataProvider {
                 if project.metrics.revenue == .revenueCat {
                     group.addTask {
                         do {
-                            let client = try await self.revenueCat(link.accountId)
+                            let client = try await self.revenueCat(link.connectionId)
                             let from = clock.now.addingTimeInterval(-Double(SalesWindows.lookbackDays - 1) * 86_400)
                             let byDay = try await client.dailySales(projectId: link.projectId, from: RevenueCatClient.utcDate(from), to: RevenueCatClient.utcDate(clock.now))
                             let windows = RevenueCatClient.windows(byDay, today: clock.now)
@@ -187,7 +214,7 @@ public struct LiveProvider: DataProvider {
                 if readHourly, wanted.contains(where: { $0.source == .revenueCat }) {
                     group.addTask {
                         do {
-                            let overview = try await self.revenueCat(link.accountId).overview(projectId: link.projectId)
+                            let overview = try await self.revenueCat(link.connectionId).overview(projectId: link.projectId)
                             var values: [Metric: Double] = [:]
                             values[.mrr] = overview.mrr
                             values[.activeSubscriptions] = overview.activeSubscriptions.map(Double.init)
@@ -204,8 +231,8 @@ public struct LiveProvider: DataProvider {
             if reviews, let link = project.appStore {
                 group.addTask {
                     do {
-                        if let accountId = link.accountId {
-                            return [.reviews(.appStore, try await self.appStore(accountId).reviews(appId: link.appId, projectId: project.id))]
+                        if let connectionId = link.connectionId {
+                            return [.reviews(.appStore, try await self.appStore(connectionId).reviews(appId: link.appId, projectId: project.id))]
                         }
                         guard publicReviews, !link.countries.isEmpty else { return [] }
                         let countries = Array(link.countries.prefix(PublicAppStoreClient.reviewCountries))
@@ -215,37 +242,15 @@ public struct LiveProvider: DataProvider {
                     }
                 }
             }
-            if readHourly, wanted.contains(.rating), let link = project.appStore {
-                group.addTask {
-                    do {
-                        let rating = try await PublicAppStoreClient(http: self.http).rating(appId: link.appId, countries: link.countries)
-                        return [.values(rating.map { [.rating: $0] } ?? [:])]
-                    } catch {
-                        // Like the other hourly numbers, the card keeps the last rating and the next hour tries again.
-                        return [.failure(Self.failure(.appStore, error)), .hourlyFailed]
-                    }
-                }
-            }
             if reviews, let link = project.googlePlay {
                 group.addTask {
                     do {
-                        return try await self.withGoogle(link.accountId) { client in
+                        return try await self.withGoogle(link.connectionId) { client in
                             async let listed = client.reviews(packageName: link.packageName, projectId: project.id)
                             let found = await Self.lookUp(lookUp, with: client, packageName: link.packageName, at: clock.now)
                             return [.reviews(.googlePlay, try await listed + found.reviews), .deletedReviews(found.deleted)]
                         }
                     } catch {
-                        return [.failure(Self.failure(.googlePlay, error))]
-                    }
-                }
-            }
-            let vitals = wanted.filter { $0.vital != nil }
-            if readHourly, !vitals.isEmpty, let link = project.googlePlay {
-                group.addTask {
-                    do {
-                        return [.values(try await self.withGoogle(link.accountId) { try await $0.vitals(packageName: link.packageName, metrics: vitals) })]
-                    } catch {
-                        // Google posts vitals once a day: the card keeps the last rates, and the next hour tries again.
                         return [.failure(Self.failure(.googlePlay, error))]
                     }
                 }
@@ -317,7 +322,7 @@ public struct LiveProvider: DataProvider {
             // The tally is for the counting in effect; one older than a year is read from the start again.
             let yearAgo = clock.todayStart.addingTimeInterval(-Double(PostHogQueries.tallyLookbackDays) * 86_400)
             let tally = tally.flatMap { $0.before >= yearAgo && $0.before <= clock.todayStart ? $0 : nil }
-            return try await withPostHog(link.accountId) { client in
+            return try await withPostHog(link.connectionId) { client in
                 let countsQuery = PostHogQueries.counts(settings: settings, events: events, week: eventNewUsers && wanted.contains(.newWeek), clock: clock)
                 async let countsRows: [[JSONValue]] = {
                     guard let countsQuery else { return [] }
@@ -376,7 +381,7 @@ public struct LiveProvider: DataProvider {
     private func posthogMonth(link: PostHogLink, clock: ProjectClock, scope: PeopleScope, bySurface: Bool) async -> [Part] {
         do {
             let grouped = bySurface ? PostHogQueries.monthBySurface(scope, clock: clock) : nil
-            let rows = try await withPostHog(link.accountId) {
+            let rows = try await withPostHog(link.connectionId) {
                 try await $0.query(projectId: link.projectId, grouped ?? PostHogQueries.month(scope, clock: clock), name: grouped == nil ? "snuffle_month" : "snuffle_month_by_surface")
             }
             guard grouped != nil else { return [.values([.activeMonth: rows.first?.first?.double ?? 0])] }
@@ -390,7 +395,7 @@ public struct LiveProvider: DataProvider {
 
     private static func assemble(_ parts: [Part], project: Project, wanted: Set<Metric>, clock: ProjectClock, readHourly: Bool) -> RefreshResult {
         var snapshot = ProjectSnapshot(projectId: project.id, fetchedAt: clock.now, dayStart: clock.todayStart)
-        var reviews: [Platform: [Review]] = [:]
+        var reviews: [ConnectorID: [Review]] = [:]
         var deletedReviews: Set<String> = []
         var hourlyFailed = false
         var zone: String?
@@ -474,14 +479,14 @@ public struct LiveProvider: DataProvider {
         }
         // What the stores that answered have to answer; `RefreshCache.land` counts again with the reviews kept, and
         // `fillingGaps` keeps the last count when no store answered at all.
-        if !reviews.isEmpty { snapshot.values[.reviewsToAnswer] = Double(reviews.values.joined().filter(\.needsReply).count) }
-        snapshot.failures.sort { $0.platform.rawValue < $1.platform.rawValue }
+        if !reviews.isEmpty { snapshot.values[.reviewsToAnswer] = Double(reviews.values.joined().count { $0.isRecentlyUnanswered(at: clock.now) }) }
+        snapshot.failures.sort { $0.connector.rawValue < $1.connector.rawValue }
         snapshot.countedAs = project.metrics.inEffect
         return RefreshResult(snapshot: snapshot, reviews: reviews, deletedReviews: deletedReviews, posthogTimeZone: zone, posthogCurrency: currency)
     }
 
-    static func failure(_ platform: Platform, _ error: Error) -> SourceFailure {
-        SourceFailure(platform: platform, message: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription, kind: FailureKind(error))
+    static func failure(_ connector: ConnectorID, _ error: Error) -> SourceFailure {
+        SourceFailure(connector: connector, message: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription, kind: FailureKind(error))
     }
 
     // MARK: Detail screens
@@ -496,7 +501,7 @@ public struct LiveProvider: DataProvider {
 
     public func payers(of order: Order, in project: Project, progress: @escaping @Sendable (Payer.Progress) -> Void) async throws -> Payer.Lookup? {
         guard project.metrics.revenue == .revenueCat, let link = project.revenueCat, order.dayOnly == true else { return nil }
-        return try await revenueCat(link.accountId).payers(of: order, projectId: link.projectId, progress: progress)
+        return try await revenueCat(link.connectionId).payers(of: order, projectId: link.projectId, progress: progress)
     }
 
     /// The days of `RevenueDetail` from the project's revenue source: five RevenueCat charts, or two PostHog queries.
@@ -506,12 +511,12 @@ public struct LiveProvider: DataProvider {
             return []
         case .revenueCat:
             guard let link = project.revenueCat else { return [] }
-            return try await revenueCat(link.accountId).salesDays(projectId: link.projectId, for: project.id, today: now)
+            return try await revenueCat(link.connectionId).salesDays(projectId: link.projectId, for: project.id, today: now)
         case .posthogEvent(let event, let property):
             guard let link = project.posthog else { return [] }
             let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
             let span = RevenueDetail.span
-            return try await withPostHog(link.accountId) { client in
+            return try await withPostHog(link.connectionId) { client in
                 async let days = client.query(projectId: link.projectId, PostHogQueries.salesDays(event: event, valueProperty: property, clock: clock, days: span), name: "snuffle_sales_days")
                 async let orders = client.query(projectId: link.projectId, PostHogQueries.orders(event: event, valueProperty: property, clock: clock, days: span), name: "snuffle_orders")
                 let listed = PostHogParsing.orders(try await orders, projectId: project.id)
@@ -525,12 +530,12 @@ public struct LiveProvider: DataProvider {
     private func subscriptions(for project: Project, previous: RevenueDetail.Subscriptions?, now: Date) async -> RevenueDetail.Subscriptions? {
         guard let link = project.revenueCat else { return nil }
         if let previous, !previous.isDue(at: now) { return previous }
-        return (try? await revenueCat(link.accountId).subscriptions(projectId: link.projectId, today: now)) ?? previous
+        return (try? await revenueCat(link.connectionId).subscriptions(projectId: link.projectId, today: now)) ?? previous
     }
 
     public func overview(for project: Project) async throws -> SubscriptionOverview? {
         guard let link = project.revenueCat else { return nil }
-        return try await revenueCat(link.accountId).overview(projectId: link.projectId)
+        return try await revenueCat(link.connectionId).overview(projectId: link.projectId)
     }
 
     public func board(for project: Project, days: Int, total: [String: Int]?) async throws -> ProjectBoard {
@@ -549,7 +554,7 @@ public struct LiveProvider: DataProvider {
         guard let link = project.posthog else { return nil }
         let settings = project.metrics
         let scope = PeopleScope(settings)
-        return try await withPostHog(link.accountId) { client in
+        return try await withPostHog(link.connectionId) { client in
             let weekStartsMonday = (try? await client.settings(projectId: link.projectId))?.weekStartsMonday ?? false
             let firstWeek = Self.weekStart(of: clock.todayStart.addingTimeInterval(-11 * 7 * 86_400), mondays: weekStartsMonday, zone: clock.timeZone)
             async let active = client.query(projectId: link.projectId, PostHogQueries.boardActive(scope, clock: clock, days: days), name: "snuffle_board_active")
@@ -604,43 +609,43 @@ public struct LiveProvider: DataProvider {
         guard let link = project.revenueCat, project.metrics.revenue == .revenueCat else { return nil }
         let today = now()
         let from = RevenueCatClient.utcDate(today.addingTimeInterval(-Double(days + 1) * 86_400))
-        return try? await revenueCat(link.accountId).dailySales(projectId: link.projectId, from: from, to: RevenueCatClient.utcDate(today)).mapValues(\.revenue)
+        return try? await revenueCat(link.connectionId).dailySales(projectId: link.projectId, from: from, to: RevenueCatClient.utcDate(today)).mapValues(\.revenue)
     }
 
     // MARK: Dashboards
 
     public func dashboards(for project: Project) async throws -> [DashboardSummary] {
         guard let link = project.posthog else { return [] }
-        return try await withPostHog(link.accountId) { try await $0.dashboards(projectId: link.projectId) }
+        return try await withPostHog(link.connectionId) { try await $0.dashboards(projectId: link.projectId) }
     }
 
     public func dashboard(_ ref: DashboardRef, for project: Project) async throws -> DashboardDetail {
         guard let link = project.posthog else { return DashboardDetail(ref: ref, tiles: []) }
-        return try await withPostHog(link.accountId) { try await $0.dashboard(projectId: link.projectId, ref: ref) }
+        return try await withPostHog(link.connectionId) { try await $0.dashboard(projectId: link.projectId, ref: ref) }
     }
 
     public func dashboardCounting(for project: Project) async throws -> DashboardReading.Counting? {
         guard let link = project.posthog else { return nil }
         let date = now()
-        return try await withPostHog(link.accountId) { try await $0.dashboardCounting(projectId: link.projectId, now: date) }
+        return try await withPostHog(link.connectionId) { try await $0.dashboardCounting(projectId: link.projectId, now: date) }
     }
 
     public func reachesEverySurface(_ counting: DashboardReading.Counting, for project: Project) async throws -> Bool {
         guard let link = project.posthog else { return true }
         let date = now()
-        return try await withPostHog(link.accountId) { try await $0.reachesEverySurface(counting, projectId: link.projectId, now: date) }
+        return try await withPostHog(link.connectionId) { try await $0.reachesEverySurface(counting, projectId: link.projectId, now: date) }
     }
 
     public func run(_ tile: InsightTile, for project: Project, fresh: Bool) async throws -> InsightResult {
         guard let link = project.posthog, let query = tile.query else { return InsightResult(fetchedAt: now()) }
         let date = now()
-        return try await withPostHog(link.accountId) { try await $0.run(projectId: link.projectId, query: query, fresh: fresh, now: date) }
+        return try await withPostHog(link.connectionId) { try await $0.run(projectId: link.projectId, query: query, fresh: fresh, now: date) }
     }
 
     public func check(condition: String, for project: Project) async throws -> (kept: Int, total: Int) {
         guard let link = project.posthog else { return (0, 0) }
         let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)
-        let rows = try await withPostHog(link.accountId) {
+        let rows = try await withPostHog(link.connectionId) {
             try await $0.query(projectId: link.projectId, PostHogQueries.conditionCheck(condition, clock: clock), name: "snuffle_condition_check")
         }
         let row = rows.first ?? []
@@ -671,8 +676,8 @@ public struct LiveProvider: DataProvider {
         let client = PublicAppStoreClient(http: http)
         if listing.needsRead(at: now) {
             async let release: Result<AppRelease?, Error>? = {
-                guard let accountId = link.accountId else { return nil }
-                do { return .success(try await self.appStore(accountId).release(appId: link.appId)) } catch { return .failure(error) }
+                guard let connectionId = link.connectionId else { return nil }
+                do { return .success(try await self.appStore(connectionId).release(appId: link.appId)) } catch { return .failure(error) }
             }()
             if listing.needsSweep(.appStore, at: now) {
                 if let apps = await client.sweep(appId: link.appId) {
@@ -716,7 +721,7 @@ public struct LiveProvider: DataProvider {
     private func googlePlayListing(_ link: GooglePlayLink, appStore: [String], previous: StoreListing?, now: Date) async -> StoreListing {
         var listing = previous ?? StoreListing()
         guard listing.needsPages(at: now) else { return listing }
-        async let vitals = try? withGoogle(link.accountId) { try await $0.vitals(packageName: link.packageName, metrics: [.crashRate, .anrRate]) }
+        async let vitals = try? withGoogle(link.connectionId) { try await $0.vitals(packageName: link.packageName, metrics: [.crashRate, .anrRate]) }
         let sweep = listing.needsSweep(.googlePlay, at: now)
         let known = listing.regions.map(\.country)
         let countries = sweep || known.isEmpty ? GooglePlayRegions.candidates(home: home, appStore: appStore) : known
@@ -753,11 +758,11 @@ public struct LiveProvider: DataProvider {
     public func reply(to review: Review, text: String, in project: Project) async throws {
         switch review.platform {
         case .appStore:
-            guard let accountId = project.appStore?.accountId else { throw SourceError.missingCredential(.appStore) }
-            try await appStore(accountId).reply(reviewId: review.storeId, text: text)
+            guard let connectionId = project.appStore?.connectionId else { throw SourceError.missingCredential(.appStore) }
+            try await appStore(connectionId).reply(reviewId: review.storeId, text: text)
         case .googlePlay:
             guard let link = project.googlePlay else { throw SourceError.missingCredential(.googlePlay) }
-            try await withGoogle(link.accountId) { try await $0.reply(packageName: link.packageName, reviewId: review.storeId, text: text) }
+            try await withGoogle(link.connectionId) { try await $0.reply(packageName: link.packageName, reviewId: review.storeId, text: text) }
         default:
             break
         }

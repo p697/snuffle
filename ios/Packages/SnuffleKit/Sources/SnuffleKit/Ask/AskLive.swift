@@ -2,36 +2,8 @@ import Foundation
 
 extension LiveProvider {
     public func ask(_ call: AskToolCall, projects: [Project], cache: RefreshCache) async -> AskToolResult {
-        await AskRun.result(call, projects: projects) { request, project in
-            await self.run(request, project: project, cache: cache)
-        }
-    }
-
-    func run(_ request: AskRequest, project: Project, cache: RefreshCache) async -> AskOutcome {
-        let now = now()
-        do {
-            switch request.kind {
-            case .reviews(let store, let stars, let days, let limit):
-                return AskReviews.run(project: project, store: store, stars: stars, days: days, limit: limit, cache: cache, now: now)
-            case .revenue(let range, let chart):
-                return try await askRevenue(range, chart: chart, project: project, now: now)
-            case .sales(let days, let split):
-                return await askSales(days, split: split, project: project, now: now)
-            case .events(let days):
-                return try await askEvents(days, project: project, now: now)
-            case .daily(let measure, let range, let breakdown, let platform):
-                return try await askDaily(measure, range: range, breakdown: breakdown, platform: platform, project: project, now: now)
-            case .window(let measure, let window, let range, let breakdown, let platform):
-                return try await askWindow(measure, window: window, range: range, breakdown: breakdown, platform: platform, project: project, now: now)
-            case .retention(let weeks):
-                return try await askRetention(weeks, project: project, now: now)
-            case .funnel(let steps, let range, let windowDays, let byWeek):
-                return try await askFunnel(steps, range: range, windowDays: windowDays, byWeek: byWeek, project: project, now: now)
-            case .traffic(let range, let breakdown):
-                return try await askTraffic(range, breakdown: breakdown, project: project, now: now)
-            }
-        } catch {
-            return AskRun.invalid(error)
+        await AskRun.result(call, projects: projects) { checked, project in
+            await checked.live(project, self, cache)
         }
     }
 
@@ -40,7 +12,7 @@ extension LiveProvider {
     /// Runs one HogQL query for a tool; a failure becomes the tool's failure, with the query that failed.
     private func query(_ link: PostHogLink, _ sql: String, name: String) async -> Result<[[JSONValue]], AskFailure> {
         do {
-            return .success(try await withPostHog(link.accountId) { try await $0.query(projectId: link.projectId, sql, name: name) })
+            return .success(try await withPostHog(link.connectionId) { try await $0.query(projectId: link.projectId, sql, name: name) })
         } catch {
             return .failure(AskFailure(outcome: AskRun.failed(.posthog, error, query: sql)))
         }
@@ -48,10 +20,10 @@ extension LiveProvider {
 
     /// The project's first day of the week, read with the query it is for; Sunday when it cannot be read.
     private func weekStartsMonday(_ link: PostHogLink) async -> Bool {
-        (try? await withPostHog(link.accountId) { try await $0.settings(projectId: link.projectId) })?.weekStartsMonday ?? false
+        (try? await withPostHog(link.connectionId) { try await $0.settings(projectId: link.projectId) })?.weekStartsMonday ?? false
     }
 
-    private func askEvents(_ days: Int, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
+    func askEvents(_ days: Int, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
         let span = try AskSpan.resolve(AskRange(), defaultDays: days, now: now, zone: clock.timeZone)
@@ -67,7 +39,7 @@ extension LiveProvider {
         }
     }
 
-    private func askDaily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
+    func askDaily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         var project = project
         project.metrics = AskQueries.counting(project.metrics, platform: platform)
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
@@ -98,7 +70,7 @@ extension LiveProvider {
         return read
     }
 
-    private func askWindow(_ measure: AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
+    func askWindow(_ measure: AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         var project = project
         project.metrics = AskQueries.counting(project.metrics, platform: platform)
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
@@ -134,7 +106,7 @@ extension LiveProvider {
         return read
     }
 
-    private func askRetention(_ weeks: Int, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
+    func askRetention(_ weeks: Int, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
         let mondays = await weekStartsMonday(link)
@@ -160,7 +132,7 @@ extension LiveProvider {
         return (0..<count).map { calendar.date(byAdding: .day, value: -7 * (count - 1 - $0), to: current)! }
     }
 
-    private func askFunnel(_ steps: [String], range: AskRange, windowDays: Int, byWeek: Bool, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
+    func askFunnel(_ steps: [String], range: AskRange, windowDays: Int, byWeek: Bool, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: clock.timeZone)
@@ -177,7 +149,7 @@ extension LiveProvider {
         }
     }
 
-    private func askTraffic(_ range: AskRange, breakdown: AskTrafficBreakdown, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
+    func askTraffic(_ range: AskRange, breakdown: AskTrafficBreakdown, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
         let span = try AskSpan.resolve(range, defaultDays: 7, now: now, zone: clock.timeZone)
@@ -203,8 +175,8 @@ extension LiveProvider {
     // MARK: RevenueCat
 
     /// The 收入 tab's 30 days, read afresh: five RevenueCat charts, or two PostHog queries.
-    private func askSales(_ range: Int, split: RevenueDetail.Split?, project: Project, now: Date) async -> AskOutcome {
-        let source: Platform
+    func askSales(_ range: Int, split: RevenueDetail.Split?, project: Project, now: Date) async -> AskOutcome {
+        let source: ConnectorID
         let zone: TimeZone
         switch project.metrics.revenue {
         case .none: return AskRun.noRevenue()
@@ -220,14 +192,14 @@ extension LiveProvider {
 
     /// The overview and the five daily charts, read together (RevenueCat allows 25 chart requests a minute). The
     /// revenue chart must answer; another that fails only leaves its columns out.
-    private func askRevenue(_ range: AskRange, chart: AskRevenueChart, project: Project, now: Date) async throws(AskRequest.Invalid) -> AskOutcome {
+    func askRevenue(_ range: AskRange, chart: AskRevenueChart, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.revenueCat else { return AskRun.noRevenueCat() }
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: TimeZone(identifier: "UTC")!)
         let from = span.first.description, to = span.last.description
         let query = AskRun.revenueQuery(projectId: link.projectId, span: span)
         let client: RevenueCatClient
         do {
-            client = try await revenueCat(link.accountId)
+            client = try await revenueCat(link.connectionId)
         } catch {
             return AskRun.failed(.revenueCat, error, query: query)
         }

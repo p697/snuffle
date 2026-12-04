@@ -9,7 +9,7 @@ struct AskChartView: View {
     var visual: AskVisual
     /// The step's title: what was read, in the person's language.
     var title: String
-    var source: Platform?
+    var source: ConnectorID?
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The bars grow in once the chart is on screen.

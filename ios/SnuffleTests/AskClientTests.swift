@@ -5,7 +5,7 @@ import XCTest
 /// Reading the server's account and the providers' refusals (`server/PROTOCOL.md`).
 @MainActor
 final class AskClientTests: XCTestCase {
-    func testTheAccountReadsTheCreditsTheFeaturesAndBothDateForms() throws {
+    func testTheAccountReadsSharesOfTheAllowanceTheFeaturesAndBothDateForms() throws {
         let pro = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"pro","credits":{"left":1240,"allowance":2000,"today":35,"bonus":0,"pack":1000},"resetsAt":"2026-12-08T03:12:00.123Z","cycleDays":30,"state":"ok","proMultiple":10,"freeAllowance":200,"proAllowance":2000,"features":{"ask":{"protocol":"messages","arm":"default","searches":2},"brief":{"protocol":null,"arm":"rules","searches":0}},"tasks":10,"freeTasks":2,"proTasks":12,"byok":true,"testPacks":null,"redeemed":["2000000123456789"]}"#.utf8))
         XCTAssertEqual(pro.plan, .pro)
         XCTAssertEqual(pro.credits.left, 1240)
@@ -18,7 +18,9 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(pro.proTasks, 12)
         XCTAssertFalse(pro.onBonus)
         XCTAssertEqual(pro.gauge, 0.62, accuracy: 0.0001)
-        XCTAssertEqual(pro.gaugeText, Format.number(1240))
+        XCTAssertEqual(pro.gaugeText, Format.percent(0.62))
+        XCTAssertEqual(pro.today, 0.0175, accuracy: 0.0001)
+        XCTAssertEqual(pro.pack, 0.5)
 
         // An API this build does not speak for official questions; no ask feature at all.
         let lifetime = try AskClient.decoder.decode(AskAccount.self, from: Data(#"{"plan":"lifetime","credits":{"left":2000,"allowance":2000,"today":0,"bonus":0,"pack":1000},"resetsAt":"2027-01-02T00:00:00Z","cycleDays":30,"state":"ok","proMultiple":10,"freeAllowance":200,"proAllowance":2000,"features":{"ask":{"protocol":"realtime","arm":"default","searches":2}},"tasks":10,"byok":true,"testPacks":null,"redeemed":[]}"#.utf8))
@@ -30,18 +32,25 @@ final class AskClientTests: XCTestCase {
         // The allowance is used up and the packs go on: the gauge shows them.
         XCTAssertTrue(free.onBonus)
         XCTAssertEqual(free.gauge, 1)
-        XCTAssertEqual(free.gaugeText, "+" + Format.number(1000))
+        // A pack is five free allowances.
+        XCTAssertEqual(free.gaugeText, "+" + Format.percent(5))
 
         // Kept between launches with the client's own encoder.
         let kept = try AskClient.decoder.decode(AskAccount.self, from: AskClient.encoder.encode(pro))
         XCTAssertEqual(kept.resetsAt.timeIntervalSince1970, pro.resetsAt.timeIntervalSince1970, accuracy: 1)
     }
 
-    func testAQuotaRefusalSaysWhenTheCreditsComeBack() throws {
+    func testAQuotaRefusalSaysWhenTheAllowanceComesBack() throws {
         let failure = try AskClient.decoder.decode(AskFailure.self, from: Data(#"{"code":"quota","message":"no credits left this cycle","resetsAt":"2026-12-08T03:12:00Z"}"#.utf8))
         XCTAssertEqual(failure.code, "quota")
         XCTAssertNotNil(failure.resetsAt)
         XCTAssertNil(try AskClient.decoder.decode(AskFailure.self, from: Data(#"{"code":"busy"}"#.utf8)).resetsAt)
+    }
+
+    func testSharesReadAsWholePercents() {
+        XCTAssertEqual(AskQuota.share(0.624), Format.percent(0.62))
+        XCTAssertEqual(AskQuota.share(0), Format.percent(0))
+        XCTAssertNotEqual(AskQuota.share(0.003), Format.percent(0))
     }
 
     func testAProvidersRefusalSaysWhatToFix() {

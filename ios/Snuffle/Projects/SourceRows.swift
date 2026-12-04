@@ -6,24 +6,24 @@ import SwiftUI
 struct SourceSlots: View {
     var project: Project
     /// Sources that did not answer in the last refresh, marked instead of ticked.
-    var failed: Set<Platform> = []
+    var failed: Set<ConnectorID> = []
     /// A connected tile; nil leaves it as a picture.
-    var open: ((Platform) -> Void)?
+    var open: ((ConnectorID) -> Void)?
     /// A missing tile; nil leaves it as a picture (demo projects cannot change).
-    var connect: ((Platform) -> Void)?
+    var connect: ((ConnectorID) -> Void)?
     @Environment(\.accent) private var accent
 
     var body: some View {
         HStack(spacing: 10) {
-            ForEach(Platform.allCases) { platform in
+            ForEach(Connectors.ids) { platform in
                 tile(platform)
             }
         }
     }
 
     @ViewBuilder
-    private func tile(_ platform: Platform) -> some View {
-        let connected = project.platforms.contains(platform)
+    private func tile(_ platform: ConnectorID) -> some View {
+        let connected = project.connectors.contains(platform)
         // A tile with nothing to do is a picture, not a disabled button, so it keeps its colour.
         if let action = connected ? open.map({ open in { open(platform) } }) : connect.map({ connect in { connect(platform) } }) {
             Button(action: action) { face(platform, connected: connected) }
@@ -37,7 +37,7 @@ struct SourceSlots: View {
         }
     }
 
-    private func face(_ platform: Platform, connected: Bool) -> some View {
+    private func face(_ platform: ConnectorID, connected: Bool) -> some View {
         VStack(spacing: 8) {
             PlatformLogo(platform: platform, size: 40)
                 .saturation(connected ? 1 : 0)
@@ -56,7 +56,7 @@ struct SourceSlots: View {
     }
 
     @ViewBuilder
-    private func badge(_ platform: Platform, connected: Bool) -> some View {
+    private func badge(_ platform: ConnectorID, connected: Bool) -> some View {
         let symbol = !connected ? "plus" : failed.contains(platform) ? "exclamationmark" : "checkmark"
         let fill = !connected ? accent : failed.contains(platform) ? Palette.warn : Palette.up
         Image(systemName: symbol)
@@ -73,20 +73,20 @@ struct SourceSlots: View {
 struct SourceRows: View {
     @Environment(AppModel.self) private var model
     var project: Project
-    var connect: (Platform) -> Void
-    var disconnect: (Platform) -> Void
+    var connect: (ConnectorID) -> Void
+    var disconnect: (ConnectorID) -> Void
     @Environment(\.accent) private var accent
 
     var body: some View {
         CardGroup {
-            ForEach(Array(Platform.allCases.enumerated()), id: \.element) { index, platform in
+            ForEach(Array(Connectors.ids.enumerated()), id: \.element) { index, platform in
                 if index > 0 { RowDivider() }
                 row(platform)
             }
         }
     }
 
-    private func row(_ platform: Platform) -> some View {
+    private func row(_ platform: ConnectorID) -> some View {
         let linked = project.linkName(platform)
         return HStack(spacing: 12) {
             PlatformLogo(platform: platform, size: 36)
@@ -121,17 +121,5 @@ struct SourceRows: View {
         }
         .buttonStyle(.plain)
         .padding(.vertical, 8)
-    }
-}
-
-extension Project {
-    /// What this project reads on a platform, by name; nil when it is not connected.
-    func linkName(_ platform: Platform) -> String? {
-        switch platform {
-        case .posthog: posthog?.projectName
-        case .revenueCat: revenueCat?.projectName
-        case .appStore: appStore?.appName
-        case .googlePlay: googlePlay?.packageName
-        }
     }
 }

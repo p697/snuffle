@@ -90,19 +90,16 @@ struct PublicAppStoreTests {
         #expect(Territory.storefronts.contains("cn") && Territory.storefronts.allSatisfy { $0 == $0.lowercased() })
     }
 
-    @Test func linksFromBeforeKeylessReadingStillDecode() throws {
-        let account = UUID()
-        let old = #"{"accountId":"\#(account.uuidString)","appId":"1","appName":"Lumen","bundleId":"com.example.lumen"}"#
-        let link = try JSONDecoder().decode(AppStoreLink.self, from: Data(old.utf8))
-        #expect(link.accountId == account && link.hasKey && link.countries.isEmpty)
-        let keyless = AppStoreLink(accountId: nil, appId: "1", appName: "Lumen", bundleId: "b", countries: Territory.storefronts)
+    @Test func keylessAppStoreLinksKeepTheirStorefronts() throws {
+        let keyless = AppStoreLink(connectionId: nil, appId: "1", appName: "Lumen", bundleId: "b", countries: Territory.storefronts)
         #expect(keyless.countries.count == AppStoreLink.maxCountries)
-        let again = try JSONDecoder().decode(AppStoreLink.self, from: JSONEncoder().encode(keyless))
-        #expect(again == keyless && !again.hasKey)
+        var project = Project(name: "Lumen", tint: .ink, appStore: keyless)
+        project = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(project))
+        #expect(project.appStore == keyless && project.appStore?.hasKey == false)
     }
 
     @Test func aKeylessAppStoreShowsItsRatingNotRepliesToWrite() {
-        var project = Project(name: "Lumen", tint: .ink, appStore: AppStoreLink(accountId: nil, appId: "1", appName: "Lumen", bundleId: "b", countries: ["us"]))
+        var project = Project(name: "Lumen", tint: .ink, appStore: AppStoreLink(connectionId: nil, appId: "1", appName: "Lumen", bundleId: "b", countries: ["us"]))
         #expect(!project.answersReviews && project.hasStore)
         #expect(!Metric.reviewsToAnswer.isAvailable(in: project))
         #expect(Metric.rating.isAvailable(in: project))
@@ -112,8 +109,8 @@ struct PublicAppStoreTests {
         #expect(!Metric.rating.isAvailable(in: project), "an app on no storefront yet has no rating")
         #expect(CardLayout.standard(for: project).big == [.revenueMonth])
 
-        project.appStore?.accountId = UUID()
-        #expect(project.answersReviews && Metric.reviewsToAnswer.platforms(in: project) == [.appStore])
+        project.appStore?.connectionId = UUID()
+        #expect(project.answersReviews && Metric.reviewsToAnswer.connectors(in: project) == [.appStore])
         #expect(CardLayout.standard(for: project).big == [.reviewsToAnswer])
     }
 }
@@ -126,10 +123,11 @@ extension LiveProviderTests {
             "itunes.apple.com/jp/rss/customerreviews": (200, #"{"feed":{}}"#),
             "itunes.apple.com/lookup": (200, #"{"results":[{"wrapperType":"software","trackId":1,"trackName":"Lumen","bundleId":"b","averageUserRating":4.2,"userRatingCount":12}]}"#)
         ])
-        let project = Project(name: "Lumen", tint: .ink, appStore: AppStoreLink(accountId: nil, appId: "1", appName: "Lumen", bundleId: "b", countries: ["us", "jp"]))
-        let result = await provider(store: MemoryCredentialStore([:])).refresh(project, metrics: [.rating, .reviewsToAnswer], previous: nil)
-        #expect(result.snapshot.failures.isEmpty)
-        #expect(result.snapshot[.rating] == 4.2)
+        let project = Project(name: "Lumen", tint: .ink, appStore: AppStoreLink(connectionId: nil, appId: "1", appName: "Lumen", bundleId: "b", countries: ["us", "jp"]))
+        var cache = RefreshCache()
+        let (result, snapshot) = await refreshed(provider(store: MemoryCredentialStore([:])), project, metrics: [.rating, .reviewsToAnswer], cache: &cache, at: Date())
+        #expect(snapshot.failures.isEmpty)
+        #expect(snapshot[.rating] == 4.2)
         #expect(result.reviews[.appStore]?.map(\.storeId) == ["901"])
         #expect(result.reviews[.appStore]?.first?.territory == "USA")
         #expect(!StubProtocol.seen.contains { $0.url?.host() == "api.appstoreconnect.apple.com" })
