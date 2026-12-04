@@ -53,14 +53,20 @@ final class ConnectSession {
     /// nothing is known yet. A lone candidate that matches nothing is asked about, so a key or account that only
     /// sees another product (a RevenueCat key belongs to one project) never links that product silently.
     func obvious<Item>(_ items: [Item], names: (Item) -> [String]) -> Item? {
+        if knownNames.allSatisfy({ Project.comparable($0).isEmpty }) { return items.count == 1 ? items[0] : nil }
+        let matches = named(items, names: names)
+        return matches.count == 1 ? matches[0] : nil
+    }
+
+    /// The candidates with a name that contains a known name or is contained in one, ignoring case, spaces and
+    /// punctuation: "lumen-ios" and "Lumen" for Lumen Notes.
+    func named<Item>(_ items: [Item], names: (Item) -> [String]) -> [Item] {
         let known = knownNames.map(Project.comparable).filter { !$0.isEmpty }
-        if known.isEmpty { return items.count == 1 ? items[0] : nil }
-        let matches = items.filter { item in
+        return items.filter { item in
             names(item).map(Project.comparable).filter { !$0.isEmpty }.contains { name in
                 known.contains { name.contains($0) || $0.contains(name) }
             }
         }
-        return matches.count == 1 ? matches[0] : nil
     }
 
     /// The candidates no other saved project reads, so linking on its own never makes a second project for a source.

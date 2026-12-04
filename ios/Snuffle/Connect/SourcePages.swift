@@ -74,7 +74,7 @@ extension ConnectSession {
 }
 
 /// Accounts already signed in on a platform, so a second project does not ask to log in again.
-private struct SavedAccounts: View {
+struct SavedAccounts: View {
     @Environment(AppModel.self) private var model
     var platform: ConnectorID
     var busyId: UUID?
@@ -125,7 +125,7 @@ private struct KeyField: View {
 }
 
 /// The small print under a form. Markdown, so `**bold**` names what to look for.
-private struct FinePrint: View {
+struct FinePrint: View {
     var text: LocalizedStringKey
 
     var body: some View {

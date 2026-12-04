@@ -30,4 +30,15 @@ final class ConnectMatchTests: XCTestCase {
     func testSeveralMatchesAreAskedAbout() {
         XCTAssertNil(pick(["Isaac Codex", "Isaac Codex Lite"], for: "Isaac"))
     }
+
+    func testRepositoriesAreTickedByNameOrElseByOrganization() {
+        func likely(_ names: [String], for project: String) -> [String] {
+            session(name: project).likelyRepositories(names.map { GitHubClient.Repository(id: $0, fullName: $0) }).map(\.fullName)
+        }
+        XCTAssertEqual(likely(["acme/lumen-ios", "acme/lumen-web", "acme/tools"], for: "Lumen"), ["acme/lumen-ios", "acme/lumen-web"])
+        XCTAssertEqual(likely(["lumen/ios", "lumen/web", "acme/tools"], for: "Lumen"), ["lumen/ios", "lumen/web"])
+        XCTAssertEqual(likely(["acme/tools"], for: "Lumen"), [])
+        XCTAssertEqual(likely(["acme/tools"], for: ""), ["acme/tools"], "a new product from its only repository")
+        XCTAssertEqual(likely(["acme/a", "acme/b"], for: ""), [])
+    }
 }

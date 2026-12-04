@@ -4,9 +4,11 @@ import SwiftUI
 /// 待你处理, at the top of 总览: what waits for the person across projects and connections, one cell per kind
 /// (`ToDos`). 总览 shows it only while something waits, so someone who reads only analytics never sees it and it goes
 /// once everything is done; meanwhile a cell that is done shows ✓. One kind is a single row; more share a grid.
+/// Reviews open 商店; a connection's number opens the service's own list (`NumberSpec.link`).
 struct ToDoCard: View {
     var todos: [ToDo]
     @Environment(RootSheets.self) private var sheets
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         if todos.count == 1 {
@@ -96,15 +98,23 @@ struct ToDoCard: View {
         .accessibilityIdentifier("todo-\(todo.id)")
     }
 
-    /// Whether the cell leads somewhere: reviews are answered on 商店.
+    /// Whether the cell leads somewhere: reviews are answered on 商店, a connection's number on its service.
     private func opens(_ todo: ToDo) -> Bool {
-        if case .reviews = todo.kind { true } else { false }
+        switch todo.kind {
+        case .reviews: true
+        case .number(let id, _): Connectors.number(id)?.link != nil
+        }
     }
 
     private func open(_ todo: ToDo) {
-        guard case .reviews = todo.kind else { return }
+        switch todo.kind {
+        case .reviews:
+            sheets.openReviewsToAnswer()
+        case .number(let id, _):
+            guard let link = Connectors.number(id)?.link else { return }
+            openURL(link)
+        }
         Analytics.toDoOpened(todo)
-        sheets.openReviewsToAnswer()
     }
 
     private func label(_ todo: ToDo) -> String {

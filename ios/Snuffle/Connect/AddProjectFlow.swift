@@ -48,6 +48,7 @@ struct AddProjectFlow: View {
         case .connect(.revenueCat): RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .connect(.appStore): AppStoreConnectPage { path.append(.done(.appStore)) }
         case .connect(.googlePlay): GooglePlayConnectPage { path.append(.done(.googlePlay)) }
+        case .connect(.github): GitHubConnectPage(linked: showConnected)
         case .connect: EmptyView()
         case .pickPostHog: PostHogPickPage(chosen: showConnected)
         case .done(.revenueCat): RevenueCatDonePage(next: showConnected)
@@ -352,6 +353,7 @@ struct ConnectSourceSheet: View {
         case .revenueCat: RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .appStore: AppStoreConnectPage { path.append(.done(.appStore)) }
         case .googlePlay: GooglePlayConnectPage { path.append(.done(.googlePlay)) }
+        case .github: GitHubConnectPage(linked: done)
         default: EmptyView()
         }
     }
