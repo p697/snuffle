@@ -1,8 +1,10 @@
-// Draws the icon: a black cat peeking over a lemon moon (the refresh button, grown past the edges, its arrow arcing
-// across it), paws on the rim. The light icon shows the whole cat; dark and tinted lose it in the night, leaving only
-// its eyes and paws.
-// Usage: swift ios/scripts/render-icon.swift — rewrites the app icons, the site's icons and the store screenshots' logo.
-// The site's social cards show the icon too: re-render them with the card step of site/scripts/media.sh.
+// Draws the icon: Snuffle peeking over a lemon moon (the refresh button, grown past the edges, its arrow arcing across
+// it), paws on the rim. The light icon shows the whole cat; dark and tinted lose it in the night, leaving only its
+// eyes, nose and paws. The head is the app's own, from Snuffle/Design/CatGeometry.swift.
+// Usage, from ios/:
+//   swiftc -parse-as-library scripts/render-icon.swift Snuffle/Design/CatGeometry.swift -o "$TMPDIR/render-icon" && "$TMPDIR/render-icon"
+// It rewrites the app icons, the site's icons and the store screenshots' logo. The site's social cards show the icon
+// too: re-render them with the card step of site/scripts/media.sh.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -11,7 +13,7 @@ import UniformTypeIdentifiers
 struct Style {
     /// nil leaves the background transparent (tinted).
     var background: CGColor?
-    /// nil hides the head, so only the eyes and paws show.
+    /// nil hides the head, so only the eyes, nose and paws show.
     var head: CGColor?
     var paws: CGColor
     var moon: CGColor
@@ -24,11 +26,14 @@ func rgb(_ hex: UInt32) -> CGColor {
     CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
 }
 
-// Geometry on a 1024 grid, y down. The head has its own 100-wide grid (ear tips at y 0); the rim crosses it at y 68.
+// Geometry on a 1024 grid, y down. The head is drawn on its own 120-wide grid; the rim crosses it where the app's cat
+// rests its chin when it is out.
 let moonCenter = CGPoint(x: 512, y: 940)
 let moonRadius: CGFloat = 470
 let headScale: CGFloat = 4.6
-let headOrigin = CGPoint(x: 512 - 50 * headScale, y: moonCenter.y - moonRadius - 68 * headScale)
+let headOrigin = CGPoint(x: 512 - CatGeometry.size.width / 2 * headScale, y: moonCenter.y - moonRadius - CatGeometry.Rim.out * headScale)
+/// Tucked under the cheeks: the moon is flatter than the button, so the app's spread would reach past them.
+let pawSpread: CGFloat = 36
 // The refresh arrow: an arc symmetric about the middle, travelling clockwise into an open head.
 let arrowCenter = CGPoint(x: 512, y: 900.3)
 let arrowRadius: CGFloat = 188
@@ -36,24 +41,6 @@ let arrowSweep: CGFloat = 160 * .pi / 180
 let arrowWidth: CGFloat = 37
 
 func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-
-func headPath() -> CGPath {
-    let p = CGMutablePath()
-    p.move(to: pt(-1, 170))
-    p.addLine(to: pt(-1, 84))
-    p.addCurve(to: pt(6.5, 47), control1: pt(-1, 70), control2: pt(3, 58))
-    p.addLine(to: pt(10.5, 6))
-    p.addQuadCurve(to: pt(17, 2.6), control: pt(11.8, -1.2))
-    p.addLine(to: pt(36, 20))
-    p.addQuadCurve(to: pt(64, 20), control: pt(50, 13.5))
-    p.addLine(to: pt(83, 2.6))
-    p.addQuadCurve(to: pt(89.5, 6), control: pt(88.2, -1.2))
-    p.addLine(to: pt(93.5, 47))
-    p.addCurve(to: pt(101, 84), control1: pt(97, 58), control2: pt(101, 70))
-    p.addLine(to: pt(101, 170))
-    p.closeSubpath()
-    return p
-}
 
 /// A paw on the head grid, centred on the rim: three round toes hang over the edge.
 func pawPath() -> CGPath {
@@ -96,21 +83,36 @@ func render(_ style: Style, size: Int) -> CGImage {
         context.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
     }
 
-    // Head and eyes, behind the moon.
+    // Head, eyes and nose, behind the moon.
     context.saveGState()
     context.translateBy(x: headOrigin.x, y: headOrigin.y)
     context.scaleBy(x: headScale, y: headScale)
     if let head = style.head {
         context.setFillColor(head)
-        context.addPath(headPath())
-        context.fillPath()
+        context.setStrokeColor(head)
+        context.setLineJoin(.round)
+        for ear in [CatGeometry.leftEar, CatGeometry.rightEar] {
+            context.addPath(ear)
+            context.setLineWidth(CatGeometry.earStroke)
+            context.drawPath(using: .fillStroke)
+        }
+        context.addPath(CatGeometry.face)
+        context.setLineWidth(CatGeometry.faceStroke)
+        context.drawPath(using: .fillStroke)
     }
-    for x in [31.0, 69.0] {
+    for center in CatGeometry.eyes {
+        let radius = CatGeometry.eye.width / 2
         context.setFillColor(style.eye)
-        context.fillEllipse(in: CGRect(x: x - 10.37, y: 50 - 11.45, width: 20.74, height: 22.9))
+        context.addPath(CGPath(roundedRect: CatGeometry.eyeRect(center), cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.fillPath()
         context.setFillColor(style.pupil)
-        context.fillEllipse(in: CGRect(x: x - 3.35, y: 50 - 8.64, width: 6.7, height: 17.28))
+        context.fillEllipse(in: CatGeometry.pupilRect(center, look: .zero))
     }
+    context.setFillColor(style.eye)
+    context.setStrokeColor(style.eye)
+    context.setLineWidth(1.6)
+    context.addPath(CatGeometry.nose)
+    context.drawPath(using: .fillStroke)
     context.restoreGState()
 
     let moon = CGRect(x: moonCenter.x - moonRadius, y: moonCenter.y - moonRadius, width: moonRadius * 2, height: moonRadius * 2)
@@ -124,7 +126,7 @@ func render(_ style: Style, size: Int) -> CGImage {
     context.clip()
     context.setFillColor(style.paws)
     for side in [-1.0, 1.0] {
-        let dx = side * 112.7
+        let dx = side * pawSpread * headScale
         let y = moonCenter.y - (moonRadius * moonRadius - dx * dx).squareRoot()
         context.saveGState()
         context.translateBy(x: moonCenter.x + dx, y: y)
@@ -152,22 +154,27 @@ func write(_ image: CGImage, to url: URL) {
     print("wrote \(url.path)")
 }
 
-let ink = rgb(0x121210)
-let lemon = rgb(0xFFDD33)
-let black = rgb(0x000000)
-let white = rgb(0xFFFFFF)
-let light = Style(background: rgb(0xF4F4F1), head: ink, paws: ink, moon: lemon, eye: lemon, pupil: ink, arrow: ink)
-let dark = Style(background: ink, head: nil, paws: ink, moon: lemon, eye: lemon, pupil: ink, arrow: ink)
-// Tinted icons are read as luminance on a dark backdrop: bright parts take the tint.
-let tinted = Style(background: nil, head: nil, paws: black, moon: white, eye: white, pupil: black, arrow: black)
+@main
+enum RenderIcon {
+    static func main() {
+        let ink = rgb(0x121210)
+        let lemon = rgb(0xFFDD33)
+        let black = rgb(0x000000)
+        let white = rgb(0xFFFFFF)
+        let light = Style(background: rgb(0xF4F4F1), head: ink, paws: ink, moon: lemon, eye: lemon, pupil: ink, arrow: ink)
+        let dark = Style(background: ink, head: nil, paws: ink, moon: lemon, eye: lemon, pupil: ink, arrow: ink)
+        // Tinted icons are read as luminance on a dark backdrop: bright parts take the tint.
+        let tinted = Style(background: nil, head: nil, paws: black, moon: white, eye: white, pupil: black, arrow: black)
 
-let repo = URL(fileURLWithPath: #filePath).standardizedFileURL
-    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-let appIcon = repo.appending(path: "ios/Snuffle/Assets.xcassets/AppIcon.appiconset")
-write(render(light, size: 1024), to: appIcon.appending(path: "AppIcon.png"))
-write(render(dark, size: 1024), to: appIcon.appending(path: "AppIcon-Dark.png"))
-write(render(tinted, size: 1024), to: appIcon.appending(path: "AppIcon-Tinted.png"))
-write(render(light, size: 1024), to: repo.appending(path: "marketing/app-store/logos/snuffle.png"))
-write(render(light, size: 180), to: repo.appending(path: "site/public/apple-touch-icon.png"))
-write(render(dark, size: 180), to: repo.appending(path: "site/public/icon-dark.png"))
-write(render(light, size: 64), to: repo.appending(path: "site/public/favicon.png"))
+        let repo = URL(fileURLWithPath: #filePath).standardizedFileURL
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let appIcon = repo.appending(path: "ios/Snuffle/Assets.xcassets/AppIcon.appiconset")
+        write(render(light, size: 1024), to: appIcon.appending(path: "AppIcon.png"))
+        write(render(dark, size: 1024), to: appIcon.appending(path: "AppIcon-Dark.png"))
+        write(render(tinted, size: 1024), to: appIcon.appending(path: "AppIcon-Tinted.png"))
+        write(render(light, size: 1024), to: repo.appending(path: "marketing/app-store/logos/snuffle.png"))
+        write(render(light, size: 180), to: repo.appending(path: "site/public/apple-touch-icon.png"))
+        write(render(dark, size: 180), to: repo.appending(path: "site/public/icon-dark.png"))
+        write(render(light, size: 64), to: repo.appending(path: "site/public/favicon.png"))
+    }
+}

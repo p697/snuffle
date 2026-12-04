@@ -18,7 +18,9 @@ struct RefreshButton: View {
             ZStack(alignment: .top) {
                 PeekingCat(state: model.cat, ready: isCharged(at: context.date) && !model.isRefreshing, buttonSize: size)
                 button
+                // Down the rim's curve a little, where the paws sit either side of the chin.
                 CatPaws(out: model.cat.out, buttonSize: size)
+                    .offset(y: size * 0.04)
             }
             .frame(width: size, height: size)
         }
