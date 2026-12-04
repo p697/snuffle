@@ -1038,8 +1038,17 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-photo-draft")
         remove.tap()
         XCTAssertFalse(app.buttons["askSend"].isEnabled)
-        try selectPhotos(10)
-        XCTAssertTrue(remove.waitForExistence(timeout: 15))
+        try selectPhotos(5)
+        let send = app.buttons["askSend"]
+        func waitForCount(_ count: Int) {
+            let loaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", count),
+                                                   object: app.buttons.matching(identifier: "askRemovePhoto"))
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: send)
+            XCTAssertEqual(XCTWaiter.wait(for: [loaded, ready], timeout: 30), .completed)
+        }
+        waitForCount(5)
+        try selectPhotos(5)
+        waitForCount(10)
         XCTAssertFalse(add.isEnabled)
         attach(app, name: "ask-multiple-photos")
         app.buttons["askSend"].tap()
