@@ -16,6 +16,9 @@ struct ReviewCard: View {
     /// The draft in the reader's language, while the review is shown translated; it is published as written.
     @State private var draftShown: String?
 
+    /// Its mark as new is leaving, or gone (`MarkFade`).
+    private var fading: Bool { model.markFade.isFaded(.review(review.id)) }
+
     var body: some View {
         let shown = translator.shown(review)
         VStack(alignment: .leading, spacing: 10) {
@@ -24,7 +27,7 @@ struct ReviewCard: View {
                 Stars(rating: review.rating)
                     // Read by the latest refresh: marked like a number that went up, and gone with those marks.
                     .background(alignment: .bottomLeading) {
-                        Highlighter(on: model.newReviews.contains(review.id) && !model.marksFading, fading: model.marksFading, height: 9)
+                        Highlighter(on: model.newReviews.contains(review.id) && !fading, fading: fading, height: 9)
                     }
                 Spacer()
                 Text(review.platform.displayName)
@@ -79,6 +82,7 @@ struct ReviewCard: View {
         .padding(16)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .contextMenu { setAside }
+        .marksSeen(.review(review.id), marked: model.newReviews.contains(review.id))
         .task(id: review) { translator.appeared(review) }
         .task(id: draft == nil ? nil : shown.body) {
             guard let draft, shown.body != review.body, let source = translator.language(of: review) else {
