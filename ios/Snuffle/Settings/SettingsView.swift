@@ -2,12 +2,11 @@ import SnuffleKit
 import SwiftUI
 
 /// Pages pushed inside 设置.
-enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), askModel, askMemory }
+enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), ask }
 
 /// 设置: Pro, the projects, the connections, 问问's model and memory, how the app looks and refreshes, and demo mode.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @State private var paywall = false
@@ -34,10 +33,8 @@ struct SettingsView: View {
                         ConnectionsView()
                     case .connection(let id):
                         if let connection = model.workspace.connections.first(where: { $0.id == id }) { ConnectionView(connection: connection) }
-                    case .askModel:
-                        AskModelView()
-                    case .askMemory:
-                        MemoryView(pushed: true)
+                    case .ask:
+                        AskSettingsView(pushed: true)
                     }
                 }
         }
@@ -180,15 +177,14 @@ struct SettingsView: View {
                 .accessibilityIdentifier("connections")
             }
             RowDivider()
-            NavigationLink(value: SettingsRoute.askModel) {
-                placeRow(String(localized: "问问的模型"), symbol: "sparkles", value: ask.ownModel?.model.provider.name ?? String(localized: "官方"))
+            Button {
+                Analytics.askSettingsOpened(.settings)
+                path.append(.ask)
+            } label: {
+                placeRow(String(localized: "问问设置"), symbol: "bubble.left.and.text.bubble.right",
+                         subtitle: String(localized: "额度、模型与记忆"))
             }
-            .accessibilityIdentifier("settingsAskModel")
-            RowDivider()
-            NavigationLink(value: SettingsRoute.askMemory) {
-                placeRow(String(localized: "问问记得的事"), symbol: "brain", value: String(localized: "\(ask.memory.notes.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
-            }
-            .accessibilityIdentifier("settingsAskMemory")
+            .accessibilityIdentifier("settingsAsk")
         }
         .buttonStyle(.plain)
     }
@@ -198,7 +194,7 @@ struct SettingsView: View {
         model.connections.first(where: model.needsSignIn).map { String(localized: "\($0.connector.displayName) 要重新登录") }
     }
 
-    private func placeRow(_ title: String, symbol: String, value: String, warning: String? = nil) -> some View {
+    private func placeRow(_ title: String, symbol: String, value: String = "", subtitle: String? = nil, warning: String? = nil) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
@@ -206,6 +202,7 @@ struct SettingsView: View {
                 .frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(Palette.ink2) }
                 if let warning {
                     HStack(spacing: 6) {
                         Circle().fill(Palette.warn).frame(width: 7, height: 7)

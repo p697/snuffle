@@ -41,35 +41,68 @@ extension AskAccount {
 
     /// Packs go on once the allowance is used up.
     var onBonus: Bool { credits.left <= 0 && bonus >= AskQuota.sliver }
+    var gaugeColor: Color {
+        switch state {
+        case .ok: Palette.ink
+        case .low: Palette.warn
+        case .out: Palette.bad
+        }
+    }
+
     /// The gauge: the allowance left, or the packs once it is used up.
     var gauge: Double { min(1, onBonus ? bonus : left) }
     /// The gauge's figure: "76%", or the packs ("+50%") once the allowance is used up.
     var gaugeText: String { onBonus ? "+" + AskQuota.share(bonus) : AskQuota.share(left) }
 }
 
-/// What questions count against, at the top of 问问: the allowance (opening it), or the person's own model, which
-/// counts nothing.
+/// Entry to Ask settings. Before account data is available the neutral icon still opens the local preferences.
 struct AskQuotaButton: View {
     @Environment(AskStore.self) private var ask
-    @Binding var quota: Bool
+    var compact: Bool
+    var open: () -> Void
 
     var body: some View {
-        if let own = ask.ownModel {
-            Label(own.model.provider.name, systemImage: "key.fill")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
-                .background(Palette.card, in: Capsule())
-                .overlay(Capsule().strokeBorder(Palette.line))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("用自己的模型：\(own.model.provider.name)"))
-        } else if ask.consented, let account = ask.account {
-            Button { quota = true } label: { AskQuotaBadge(account: account) }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("askQuota")
+        let provider = ask.ownModel?.model.provider
+        let account = ask.consented ? ask.account : nil
+        Button(action: open) {
+            if let provider, !compact {
+                Label(provider.name, systemImage: "key.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 32)
+                    .background(Palette.card, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Palette.line))
+            } else if let account, provider == nil, !compact {
+                AskQuotaBadge(account: account)
+            } else {
+                ZStack {
+                    if provider != nil {
+                        Image(systemName: "key.fill")
+                    } else if let account {
+                        Circle().stroke(Palette.track, lineWidth: 3)
+                        Circle().trim(from: 0, to: account.gauge)
+                            .stroke(account.gaugeColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Image(systemName: "bolt.fill").font(.system(size: 10))
+                    } else {
+                        Image(systemName: "slider.horizontal.3")
+                    }
+                }
+                .frame(width: 22, height: 22)
+                .frame(width: 44, height: 44)
+                .background(Palette.card, in: Circle())
+                .overlay(Circle().strokeBorder(Palette.line))
+            }
         }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.ink)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityLabel(Text("问问设置"))
+        .accessibilityValue(provider.map { String(localized: "用自己的模型：\($0.name)") }
+            ?? account.map { String(localized: "额度还剩 \($0.gaugeText)") } ?? "")
+        .accessibilityIdentifier("askQuota")
     }
 }
 
@@ -108,19 +141,11 @@ struct AskLevelBar: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule().fill(Palette.track)
-                Capsule().fill(color).frame(width: max(account.gauge > 0 ? height : 0, geometry.size.width * account.gauge))
+                Capsule().fill(account.gaugeColor).frame(width: max(account.gauge > 0 ? height : 0, geometry.size.width * account.gauge))
             }
         }
         .frame(height: height)
         .animation(.snappy, value: account.gauge)
-    }
-
-    private var color: Color {
-        switch account.state {
-        case .ok: Palette.ink
-        case .low: Palette.warn
-        case .out: Palette.bad
-        }
     }
 }
 
@@ -242,6 +267,7 @@ struct AskQuotaSheet: View {
                 }
                 Spacer()
                 RoundIconButton(systemName: "xmark", label: String(localized: "完成")) { dismiss() }
+                    .accessibilityIdentifier("askQuotaDetailsClose")
             }
             if let account = ask.account {
                 CardGroup {
