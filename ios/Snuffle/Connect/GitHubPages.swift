@@ -20,6 +20,8 @@ struct GitHubConnectPage: View {
     /// The account or organization the list is narrowed to; nil for all.
     @State private var owner: String?
     @State private var busy = false
+    /// On GitHub's install page, or reading what it changed.
+    @State private var adding = false
     @State private var busyAccount: UUID?
     @State private var error: String?
 
@@ -133,8 +135,9 @@ struct GitHubConnectPage: View {
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("在 GitHub 选择仓库") { Task { await install() } }
+            Button(adding ? "读取仓库…" : "在 GitHub 选择仓库") { Task { await install() } }
                 .buttonStyle(PrimaryButtonStyle())
+                .disabled(adding)
                 .accessibilityIdentifier("githubInstall")
         }
         .padding(18)
@@ -142,16 +145,37 @@ struct GitHubConnectPage: View {
     }
 
     /// GitHub's install page, which returns to the Setup URL once the app is installed or its repositories change.
-    /// Closed early, it may still have changed something, so the repositories are read again either way.
+    /// Closed early, it may still have changed something, so the repositories are read again either way. What came
+    /// in is put in view: a few repositories, picked on GitHub for this product, come ticked at the top; a whole
+    /// account's worth opens on that account.
     private func install() async {
+        guard !adding else { return }
+        adding = true
+        defer { adding = false }
+        let before = Set(repositories?.map(\.id) ?? [])
         _ = try? await webAuth.authenticate(
             using: GitHubAuth.installURL,
             callback: .https(host: GitHubAuth.callbackHost, path: GitHubAuth.callbackPath),
             preferredBrowserSession: .shared,
             additionalHeaderFields: [:]
         )
-        if let account { await load(account, quietly: true) }
+        guard let account else { return }
+        await load(account, quietly: false)
+        let added = (repositories ?? []).filter { !before.contains($0.id) }
+        guard !added.isEmpty else { return }
+        query = ""
+        if added.count <= Self.tickAdded {
+            picked.formUnion(added.map(\.id))
+            pinned = picked
+            owner = nil
+        } else {
+            let owners = Set(added.map(\.owner))
+            owner = owners.count == 1 ? owners.first : nil
+        }
     }
+
+    /// Repositories added on GitHub at once up to this many are ticked: picked there one by one for this product.
+    static let tickAdded = 5
 
     /// Past a handful of repositories (people often reach hundreds, across organizations), a search and a row of
     /// accounts narrow the list; the ticked ones lead it, then the most recently pushed.
@@ -186,7 +210,8 @@ struct GitHubConnectPage: View {
             }
             // Repositories in an account the app isn't installed on, or left out when it was, are added on GitHub.
             if !many || shown.isEmpty {
-                Button("在 GitHub 添加更多仓库") { Task { await install() } }
+                Button(adding ? "读取仓库…" : "在 GitHub 添加更多仓库") { Task { await install() } }
+                    .disabled(adding)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.ink2)
                     .frame(minHeight: 36)
@@ -231,7 +256,7 @@ struct GitHubConnectPage: View {
                             .accessibilityIdentifier("githubOwner-\(name)")
                     }
                 }
-                FilterChip(title: String(localized: "添加仓库"), selected: false, icon: "plus", dashed: true) { Task { await install() } }
+                FilterChip(title: String(localized: "添加仓库"), selected: false, icon: "plus", dashed: true, busy: adding) { Task { await install() } }
                     .accessibilityIdentifier("githubAddRepositories")
             }
             .padding(.horizontal, 16)
