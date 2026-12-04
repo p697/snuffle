@@ -124,8 +124,8 @@ struct AskLevelBar: View {
     }
 }
 
-/// Over the input: the allowance running low (once a cycle, closable) or out, and what brings it back. Nothing while there is
-/// enough, or while the person asks with their own model.
+/// Along the top of the input: the allowance running low (once a cycle, closable) or out, and what brings it back.
+/// Nothing while there is enough, or while the person asks with their own model.
 struct AskQuotaNotice: View {
     @Environment(AskStore.self) private var ask
     @Environment(RootSheets.self) private var sheets
@@ -139,59 +139,67 @@ struct AskQuotaNotice: View {
                 low(account)
             }
         }
-        .transition(.move(edge: .bottom).combined(with: .opacity))
-        .animation(.snappy, value: ask.isOut)
-        .animation(.snappy, value: ask.showsLow)
+        .transition(.opacity)
         .sheet(isPresented: $quota) { AskQuotaSheet() }
     }
 
     private func low(_ account: AskAccount) -> some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("额度还剩 \(account.gaugeText)", comment: "The share of Ask's allowance left.")
-                    .font(.system(size: 14, weight: .heavy))
-                    .foregroundStyle(Palette.ink)
-                Text(verbatim: AskQuota.reset(account.resetsAt)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
-            }
-            Spacer(minLength: 8)
+        HStack(spacing: 8) {
+            title(Text("额度还剩 \(account.gaugeText)", comment: "The share of Ask's allowance left."), color: Palette.warn, account: account)
+            Spacer(minLength: 4)
             action(account, filled: false)
             Button { withAnimation(.snappy) { ask.closeLow() } } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Palette.ink2)
                     .frame(width: 32, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("关闭"))
             .accessibilityIdentifier("askLowClose")
         }
-        .padding(.leading, 16)
+        .padding(.leading, 18)
         .padding(.trailing, 6)
-        .padding(.vertical, 10)
-        .background(Palette.warnSoft, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.vertical, 7)
         .accessibilityIdentifier("askLow")
     }
 
     private func out(_ account: AskAccount) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("额度用完了").font(.system(size: 15, weight: .heavy)).foregroundStyle(Palette.ink)
-                Text(verbatim: AskQuota.reset(account.resetsAt)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+        let buttons = HStack(spacing: 8) {
+            if account.isFree {
+                button(String(localized: "开通 Pro"), filled: true) { sheets.openPaywall(.ask) }
+                    .accessibilityIdentifier("askOutPro")
             }
+            button(String(localized: "加油包"), filled: !account.isFree) { quota = true }
+                .accessibilityIdentifier("askOutPack")
+        }
+        let name = title(Text("额度用完了"), color: Palette.bad, account: account)
+        // One line when it fits; the buttons under the words in longer languages.
+        return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                if account.isFree {
-                    button(String(localized: "开通 Pro"), filled: true) { sheets.openPaywall(.ask) }
-                        .accessibilityIdentifier("askOutPro")
-                }
-                button(String(localized: "加油包"), filled: !account.isFree) { quota = true }
-                    .accessibilityIdentifier("askOutPack")
+                name
+                Spacer(minLength: 4)
+                buttons
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                name
+                buttons
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.line))
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
         .accessibilityIdentifier("askOut")
+    }
+
+    /// What is left, over when it comes back.
+    private func title(_ text: Text, color: Color, account: AskAccount) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            text.font(.system(size: 14, weight: .heavy)).foregroundStyle(color)
+            Text(verbatim: AskQuota.reset(account.resetsAt)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+        }
+        .fixedSize()
     }
 
     /// Pro for the free plan, a pack for the paid ones.
@@ -206,8 +214,8 @@ struct AskQuotaNotice: View {
             .font(.system(size: 14, weight: .heavy))
             .foregroundStyle(filled ? Palette.paper : Palette.ink)
             .lineLimit(1)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 36)
+            .padding(.horizontal, 13)
+            .frame(minHeight: 32)
             .background(filled ? Palette.ink : Palette.card, in: Capsule())
             .overlay(Capsule().strokeBorder(filled ? .clear : Palette.line))
             .buttonStyle(.plain)

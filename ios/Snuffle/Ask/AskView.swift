@@ -30,10 +30,12 @@ struct AskView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(AskFlight.space)).maxY } action: { flight.top = $0 }
             Group {
                 if let conversation {
-                    AskTranscript(conversation: conversation, bottomInset: composerHeight + 12)
-                        .id(conversation.id)
+                    AskTranscript(conversation: conversation, bottomInset: composerHeight + 16, followUps: followUps) {
+                        send($0, from: .followUp)
+                    }
+                    .id(conversation.id)
                 } else {
-                    AskStart(scope: scope, bottomInset: composerHeight + 12)
+                    AskStart(scope: scope, bottomInset: composerHeight + 16)
                 }
             }
             .frame(maxHeight: .infinity)
@@ -142,31 +144,31 @@ struct AskView: View {
 
     // MARK: Input
 
+    /// Only the input, with what belongs to the next question inside it: nothing floats over its top edge, where
+    /// the cat sits while the person types.
     private var composer: some View {
-        VStack(spacing: 10) {
-            chips
-            if ask.consented, running == nil { AskQuotaNotice() }
-            AskInput(
-                text: $text,
-                placeholder: placeholder,
-                running: running != nil,
-                disabled: ask.isOut && ask.consented,
-                focused: $focused,
-                chip: chip
-            ) {
-                if let running { ask.stop(running.id) }
-            } send: {
-                send(text, from: ask.quote != nil ? .quote : conversation == nil ? .typed : .followUp)
-            }
-            // The cat sits on it while the person types, under the questions to go on with, watching the caret.
-            .catPerch(.composer, width: 44, x: -78, cat: CatState(out: true, gaze: CatLife.caret(after: text), nudge: text.count))
-            .zIndex(-1)
+        AskInput(
+            text: $text,
+            placeholder: placeholder,
+            running: running != nil,
+            disabled: ask.isOut && ask.consented,
+            focused: $focused,
+            chip: chip,
+            notice: ask.consented && running == nil && ask.account != nil && (ask.isOut || ask.showsLow),
+            suggestions: quoteSuggestions
+        ) {
+            if let running { ask.stop(running.id) }
+        } send: {
+            send(text, from: ask.quote != nil ? .quote : conversation == nil ? .typed : .followUp)
+        } pick: {
+            send($0, from: .quote)
         }
+        // The cat sits on it while the person types, watching the caret.
+        .catPerch(.composer, width: 44, x: -78, cat: CatState(out: true, gaze: CatLife.caret(after: text), nudge: text.count))
         .padding(.horizontal, 12)
         // Clear of the cat's ears over the refresh button; on the keys while they are up.
         .padding(.bottom, keyboardShown ? 8 : clearance + 16)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
-        .animation(.snappy(duration: 0.25), value: chipList)
     }
 
     private var placeholder: String {
@@ -185,42 +187,17 @@ struct AskView: View {
         return nil
     }
 
-    /// Questions to go on with, above the input until something is typed: the last answer's follow-ups, or ways
-    /// into the number brought here.
-    private var chipList: [String] {
-        guard text.isEmpty, ask.consented, !(ask.isOut) else { return [] }
-        if let quote = ask.quote { return quote.suggestions }
-        guard let last = conversation?.turns.last, last.status == .done else { return [] }
-        return last.answer?.followUps ?? []
+    /// Ways into the number brought here, inside the input until something is typed.
+    private var quoteSuggestions: [String] {
+        guard let quote = ask.quote, text.isEmpty, ask.consented, !ask.isOut else { return [] }
+        return quote.suggestions
     }
 
-    @ViewBuilder
-    private var chips: some View {
-        let list = chipList
-        if !list.isEmpty {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(Array(list.enumerated()), id: \.element) { index, question in
-                        Button { send(question, from: ask.quote == nil ? .followUp : .quote) } label: {
-                            Text(question)
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(Palette.ink)
-                                .lineLimit(1)
-                                .padding(.horizontal, 14)
-                                .frame(height: 36)
-                                .background(Palette.card, in: Capsule())
-                                .overlay(Capsule().strokeBorder(Palette.line))
-                        }
-                        .buttonStyle(.plain)
-                        .transition(.opacity.combined(with: .offset(y: 6)).animation(.easeOut(duration: 0.28).delay(Double(index) * 0.05)))
-                    }
-                }
-                .padding(.horizontal, 14)
-            }
-            .scrollIndicators(.hidden)
-            .padding(.horizontal, -12)
-            .accessibilityIdentifier("askFollowUps")
-        }
+    /// The newest answer's questions to go on with, at its foot in the conversation. Not while a number brought
+    /// here waits to be asked about (its own ways in are in the input), nor when no question can be asked.
+    private var followUps: [String] {
+        guard ask.quote == nil, ask.consented, !ask.isOut, let last = conversation?.turns.last, last.status == .done else { return [] }
+        return last.answer?.followUps ?? []
     }
 
     /// Asks in the open conversation, or starts one; the question flies up from the input to where it will sit.
@@ -280,6 +257,7 @@ private struct AskStart: View {
         .scrollDismissesKeyboard(.interactively)
         // Short, it sits at the bottom; long, it opens at the bottom.
         .defaultScrollAnchor(.bottom)
+        .overlay(alignment: .bottom) { AskScrim(height: bottomInset) }
         #if DEBUG
         .task { await askAtLaunch() }
         #endif
@@ -637,14 +615,23 @@ struct AskInput: View {
     var disabled: Bool
     var focused: FocusState<Bool>.Binding
     var chip: Chip?
+    /// The allowance running low or out (`AskQuotaNotice`), along the top.
+    var notice = false
+    /// Ways to ask about what the chip holds, under it.
+    var suggestions: [String] = []
     var stop: () -> Void
     var send: () -> Void
+    var pick: (String) -> Void = { _ in }
     @Environment(AskFlight.self) private var flight
 
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if notice {
+                AskQuotaNotice()
+                Divider().overlay(Palette.line)
+            }
             if let chip {
                 HStack(spacing: 6) {
                     if let project = chip.project { ProjectBadge(project: project, size: 16) }
@@ -667,6 +654,29 @@ struct AskInput: View {
                 .padding(.top, 8)
                 .transition(.opacity)
                 .accessibilityIdentifier("askInputChip")
+            }
+            if !suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(suggestions.enumerated()), id: \.element) { index, question in
+                        Button { pick(question) } label: {
+                            Label {
+                                Text(question).lineLimit(2).multilineTextAlignment(.leading)
+                            } icon: {
+                                Image(systemName: "arrow.turn.down.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.mute)
+                            }
+                            .font(.system(size: 15))
+                            .foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 18)
+                            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("askQuoteSuggestion-\(index)")
+                    }
+                }
+                .padding(.top, 4)
+                .transition(.opacity)
+                Divider().overlay(Palette.line).padding(.horizontal, 16).padding(.top, 4)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(placeholder, text: $text, axis: .vertical)
@@ -703,10 +713,15 @@ struct AskInput: View {
                 .accessibilityIdentifier(running ? "askStop" : "askSend")
             }
         }
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
+        // The shadow is the card's alone, not cast by the chip and buttons on it.
+        .background {
+            RoundedRectangle(cornerRadius: 25, style: .continuous).fill(Palette.card)
+                .shadow(color: Palette.shadow.opacity(0.1), radius: 14, y: 6)
+        }
         .overlay(RoundedRectangle(cornerRadius: 25, style: .continuous).strokeBorder(focused.wrappedValue ? Palette.faint : Palette.line))
-        .shadow(color: Palette.shadow.opacity(0.1), radius: 14, y: 6)
         .animation(.snappy(duration: 0.2), value: chip == nil)
+        .animation(.snappy(duration: 0.25), value: suggestions)
+        .animation(.snappy(duration: 0.25), value: notice)
     }
 }
 

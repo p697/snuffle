@@ -309,7 +309,7 @@ struct FlowLayout: Layout {
         for line in lines(subviews, width: bounds.width) {
             var x = bounds.minX
             for index in line.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = Self.size(of: subviews[index], width: bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y + (line.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
@@ -320,7 +320,7 @@ struct FlowLayout: Layout {
     private func lines(_ subviews: Subviews, width: CGFloat) -> [(indices: [Int], width: CGFloat, height: CGFloat)] {
         var lines: [(indices: [Int], width: CGFloat, height: CGFloat)] = []
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = Self.size(of: subviews[index], width: width)
             if let last = lines.last, last.width + spacing + size.width <= width {
                 lines[lines.count - 1].indices.append(index)
                 lines[lines.count - 1].width += spacing + size.width
@@ -330,6 +330,12 @@ struct FlowLayout: Layout {
             }
         }
         return lines
+    }
+
+    /// Its own size, or wrapped to the line's width when it is wider than that.
+    private static func size(of subview: LayoutSubview, width: CGFloat) -> CGSize {
+        let ideal = subview.sizeThatFits(.unspecified)
+        return ideal.width > width ? subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
     }
 }
 
