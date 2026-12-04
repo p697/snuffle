@@ -304,6 +304,10 @@ enum Analytics {
         capture("restore_resolved", ["source": source.rawValue, "outcome": restored ? "restored" : "not_found"])
     }
 
+    static func askDictationStarted() {
+        capture("ask_dictation_started")
+    }
+
     /// The person agreed, once, to send questions to the model.
     static func askConsented() {
         capture("ask_consented")

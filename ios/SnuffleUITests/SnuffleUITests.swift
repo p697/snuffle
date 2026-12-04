@@ -903,6 +903,56 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-quote-typing")
     }
 
+    func testMicrophoneDenialLeavesTypedDraftAvailable() {
+        let app = makeApp(["-resetState", "-demo"])
+        app.resetAuthorizationStatus(for: .microphone)
+        app.launch()
+        app.buttons["tab-ask"].tap()
+        let field = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        field.tap()
+        field.typeText("draft")
+        app.buttons["askMic"].tap()
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        prompt.buttons.element(boundBy: 0).tap()
+        let denied = app.alerts.firstMatch
+        XCTAssertTrue(denied.waitForExistence(timeout: 5))
+        XCTAssertTrue(denied.buttons["设置"].exists)
+        denied.buttons["取消"].tap()
+        XCTAssertEqual(field.value as? String, "draft")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+    }
+
+    func testDictationShowsWordsThenStopsForEditing() {
+        let app = launch(["-dictationFixture"])
+        app.buttons["tab-ask"].tap()
+        let mic = app.buttons["askMic"]
+        let send = app.buttons["askSend"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        XCTAssertLessThan(mic.frame.midX, send.frame.midX)
+        let field = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        field.tap()
+        field.typeText("Q:")
+        mic.tap()
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertTrue((field.value as? String)?.contains("weekly revenue") == true)
+        mic.tap()
+        XCTAssertTrue((field.value as? String)?.contains("weekly revenue trend") == true)
+        XCTAssertTrue((field.value as? String)?.hasPrefix("Q:") == true)
+        field.tap()
+        field.typeText("!")
+        XCTAssertTrue((field.value as? String)?.hasSuffix("!") == true)
+    }
+
+    func testDictatedSendIncludesFinalWordsAndRespectsConsent() {
+        let app = launch(["-dictationFixture"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askMic"].tap()
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.buttons["好，问吧"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "weekly revenue trend")).firstMatch.exists)
+    }
+
     /// 问问 before the first question: what leaves the phone is said once, and a suggestion tapped before agreeing waits
     /// on that card instead of being sent. Nothing is sent: the server is not part of UI tests.
     func testAskWaitsForConsent() {

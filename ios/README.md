@@ -164,6 +164,17 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   the logo in the store screenshots. Its first lines say how to run it.
 - `scripts/localization.py` — syncs, checks and fills the string catalogs (see "Localization").
 
+## Dictating a question
+
+Tap the microphone beside Send to dictate into the current draft. Tap it again to edit, or tap Send while
+speaking to include the final words. If finalization stalls for 1.2 seconds, the visible draft stays available
+for review. A session ends at the existing 800-character question limit or after two minutes.
+
+SpeechAnalyzer transcribes on device as audio arrives, preferring SpeechTranscriber and using DictationTranscriber
+where it covers additional devices or languages. First use may download the language asset. On iOS 18 the
+app requests on-device recognition from SFSpeechRecognizer. Device and language support vary. Audio stays
+in memory and the normal Ask consent applies to sending the text.
+
 ## Build and test
 
 ```bash
