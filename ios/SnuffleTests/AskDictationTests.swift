@@ -97,6 +97,16 @@ final class AskDictationTests: XCTestCase {
         XCTAssertEqual(session.cancels, 1)
     }
 
+    func testPunctuationCleanupDoesNotTruncateTheEndBeforeTheLimit() async {
+        await start()
+        let spoken = String(repeating: "A ，", count: 270) + "tail"
+        session.update?(spoken)
+        XCTAssertTrue(draft.hasSuffix("tail"))
+        XCTAssertEqual(draft.count, 544)
+        XCTAssertEqual(voice.phase, .listening)
+        voice.cancel()
+    }
+
     func testFullDraftDoesNotRequestPermission() async {
         await start(String(repeating: "a", count: AskStore.maxQuestion))
         XCTAssertEqual(session.starts, 0)
@@ -140,7 +150,8 @@ final class AskDictationTests: XCTestCase {
             ("上周", "收入", "zh-CN", "上周收入"), ("先週", "の売上", "ja", "先週の売上"),
             ("last", " week ", "en-US", "last week"), ("last ", "week", "en-GB", "last week"),
             ("", "  hello ", "en", "hello"), ("hello", " ", "en", "hello"),
-            ("last\n", "week", "en", "last\nweek")
+            ("last\n", "week", "en", "last\nweek"),
+            ("", "本周 ，收入如何 ？", "zh-CN", "本周，收入如何？")
         ] {
             XCTAssertEqual(AskDictation.join(prefix, words, locale: Locale(identifier: lang)), expected)
         }

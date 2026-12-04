@@ -57,7 +57,7 @@ final class AskDictation {
                     self.heard = !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     let joined = Self.join(draft, words, locale: locale)
                     update(String(joined.prefix(AskStore.maxQuestion)))
-                    if joined.count >= AskStore.maxQuestion { self.cancel() }
+                    if joined.count >= AskStore.maxQuestion || words.utf8.count >= Self.maxHypothesisBytes { self.cancel() }
                 } ended: { [weak self, weak current] error in
                     guard let self, let current, self.session === current else { return }
                     let action = error == nil && self.heard ? self.submit : nil
@@ -87,9 +87,17 @@ final class AskDictation {
         (pattern: try! NSRegularExpression(pattern: #"(?i)(?<![a-z0-9_])post ?ho[gk](?![a-z0-9_])"#), name: "PostHog")
     ]
 
+    // Leave room for recognition whitespace and spelling corrections before applying the visible character limit.
+    private static let maxHypothesisBytes = AskStore.maxQuestion * 16
+    private static let spaceBeforePunctuation = try! NSRegularExpression(pattern: #"[ \t]+(?=[，。！？；：、])"#) // l10n-ignore
+
     static func join(_ draft: String, _ words: String, locale: Locale) -> String {
-        let bounded = String(words.prefix(AskStore.maxQuestion)).trimmingCharacters(in: .whitespacesAndNewlines)
-        let words = productSpellings.reduce(bounded) { text, spelling in
+        let bounded = String(decoding: words.utf8.prefix(maxHypothesisBytes), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let punctuated = spaceBeforePunctuation.stringByReplacingMatches(
+            in: bounded, range: NSRange(bounded.startIndex..., in: bounded), withTemplate: ""
+        )
+        let words = productSpellings.reduce(punctuated) { text, spelling in
             spelling.pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: spelling.name)
         }
         guard !draft.isEmpty, !words.isEmpty else { return draft + words }
