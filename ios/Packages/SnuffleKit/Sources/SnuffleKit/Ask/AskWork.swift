@@ -30,7 +30,7 @@ enum AskWork {
         return words.filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }.prefix(5).map { String($0.prefix(40)) }
     }
 
-    static let searchParameter = ToolParameter("search", ToolParameter.string("Words, any of which an item must have in its title or description, as the team would write them (often English): \"sale discount promo\"."))
+    static let searchParameter = ToolParameter("search", ToolParameter.string("Up to five words, any of which an item must have in its title or description, as the team would write them (often English): \"sale discount promo\". Words past five are dropped."))
 
     // MARK: Output
 
