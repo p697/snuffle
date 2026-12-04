@@ -346,12 +346,18 @@ struct FilterChip: View {
     var selected: Bool
     var icon: String?
     var dashed = false
+    /// Waiting on what the chip started: a spinner in place of the icon, and no second tap.
+    var busy = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let icon { Image(systemName: icon).font(.system(size: 12, weight: .bold)) }
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else if let icon {
+                    Image(systemName: icon).font(.system(size: 12, weight: .bold))
+                }
                 Text(verbatim: title).lineLimit(1)
             }
             .font(.system(size: 15, weight: selected ? .bold : .semibold))
@@ -366,6 +372,7 @@ struct FilterChip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(busy)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

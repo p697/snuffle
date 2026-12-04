@@ -79,9 +79,19 @@ public enum FailureKind: String, Codable, Sendable {
 public struct HTTPClient: Sendable {
     public var session: URLSession
 
-    public init(session: URLSession = .shared) {
+    public init(session: URLSession = HTTPClient.uncached) {
         self.session = session
     }
+
+    /// Every read is a refresh, so nothing is answered from a cache: GitHub, for one, says its answers keep for 60
+    /// seconds, and a list read again right after a change on the site came back as it was. Nothing read from a
+    /// platform is written to the disk cache either.
+    public static let uncached: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }()
 
     public func send(_ request: URLRequest, connector: ConnectorID) async throws -> Data {
         let data: Data
