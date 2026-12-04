@@ -107,6 +107,14 @@ struct AskAnswerTests {
         #expect(verified.reviews == [AskReviewPick(review: "app_store:1"), AskReviewPick(review: "google_play:3")])
     }
 
+    @Test func theMoodIsReadAndDefaultsToCalm() throws {
+        #expect(AskAnswer.read(#"{"answer":"First sale!","mood":"cheer"}"#, pages: [:])?.mood == .cheer)
+        #expect(AskAnswer.read(#"{"answer":"跌了。","mood":"sad"}"#, pages: [:])?.mood == .calm, "an unknown mood")
+        #expect(AskAnswer.read("Users are up 12%.", pages: [:])?.mood == .calm)
+        let saved = try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"好"}"#.utf8))
+        #expect(saved.mood == .calm, "answers kept before there were moods")
+    }
+
     @Test func anAnswerMissingPartsStillDecodes() throws {
         let answer = try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"好","cards":[{"label":"x"}]}"#.utf8))
         #expect(answer.answer == "好")

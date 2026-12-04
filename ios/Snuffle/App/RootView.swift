@@ -156,6 +156,8 @@ struct RootView: View {
         }
         .animation(.snappy(duration: 0.3), value: landed)
         .background { CatCues(tab: tab, typing: typing, landedShown: landed != nil && !landedLeaving) }
+        // Any touch wakes the cat from a doze.
+        .background { TouchWatch { director.touched() } }
         // Over everything, for the cat in the air between two seats.
         .overlayPreferenceValue(CatSpots.self) { CatStage(spots: $0) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
@@ -312,7 +314,7 @@ private struct AnswerLandedBar: View {
             .overlay(Capsule().strokeBorder(Palette.line))
             .shadow(color: Palette.shadow.opacity(0.14), radius: 16, y: 8)
             .contentShape(Capsule())
-            .catPerch(.landed, width: 36, x: 44)
+            .catPerch(.landed, width: 36, x: 44, cat: CatState(out: true, watching: true), touchable: false)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("askLanded")

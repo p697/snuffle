@@ -14,10 +14,11 @@ enum CardStage: Equatable {
     case landed
 }
 
-/// The cat behind the refresh button.
+/// How the cat looks: the refresh's choreography behind the button, and what each seat shows (`CatDirector`).
 struct CatState: Equatable {
-    /// `look`: nothing changed anywhere; the cat looks left and right and has nothing to say.
-    enum Reaction: Equatable { case glee, cheer, blink, flat, look }
+    /// `look`: nothing changed anywhere; the cat looks left and right and has nothing to say. 问问's answers: `calm`
+    /// a slow blink, `concerned` ears back and eyes down, `puzzled` a tilt with one ear down.
+    enum Reaction: Equatable { case glee, cheer, blink, flat, look, calm, concerned, puzzled }
 
     var out = false
     var sniffing = false
@@ -25,6 +26,18 @@ struct CatState: Equatable {
     var reaction: Reaction?
     /// Bumped to replay the same reaction twice in a row.
     var reactionToken = 0
+    /// It glances aside now and then: toward 问问 while it thinks out of sight, at the question on 「回答好了」.
+    var watching = false
+    /// Ears up for what it hears (a web search).
+    var listening = false
+    /// Its eyes run over words as they are written below it.
+    var reading = false
+    /// Where it watches instead of ahead (the caret as the person types), each -1…1.
+    var gaze: CGPoint?
+    /// Changes to make its ears twitch up (a key typed).
+    var nudge = 0
+    /// Changes to make it glance at what changed beside it and flick an ear (a new step).
+    var notice = 0
 }
 
 /// App-wide state and the refresh choreography. Views read it; only its methods change it.

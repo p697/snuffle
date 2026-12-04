@@ -158,8 +158,8 @@ struct AskView: View {
             } send: {
                 send(text, from: ask.quote != nil ? .quote : conversation == nil ? .typed : .followUp)
             }
-            // The cat sits on it while the person types, under the questions to go on with.
-            .catPerch(.composer, width: 44, x: -78)
+            // The cat sits on it while the person types, under the questions to go on with, watching the caret.
+            .catPerch(.composer, width: 44, x: -78, cat: CatState(out: true, gaze: CatLife.caret(after: text), nudge: text.count))
             .zIndex(-1)
         }
         .padding(.horizontal, 12)

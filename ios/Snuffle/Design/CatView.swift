@@ -10,9 +10,11 @@ struct PeekingCat: View {
     var width: CGFloat
     /// A landing's catch (`CatCatch`).
     var motion = CatMotion()
+    /// A tap pokes it, a hold makes it purr; otherwise touches go through to what is behind.
+    var touchable = false
 
     var body: some View {
-        CatHead(state: state, ready: ready, width: width, motion: motion)
+        CatHead(state: state, ready: ready, width: width, motion: motion, touchable: touchable)
             .overlay(alignment: .topTrailing) {
                 // Nothing new: after a look to the left, a bubble with nothing in it.
                 if state.reaction == .look {
@@ -26,7 +28,7 @@ struct PeekingCat: View {
             .animation(.spring(response: 0.38, dampingFraction: state.ducking ? 1 : 0.62), value: state.out)
             .animation(.easeOut(duration: 0.1), value: state.ducking)
             .frame(width: width, alignment: .top)
-            .allowsHitTesting(false)
+            .allowsHitTesting(touchable)
     }
 
     /// Where the edge crosses the head, on its grid.
@@ -109,7 +111,7 @@ private struct CatPanel: ViewModifier {
         content
             .background(alignment: .topTrailing) {
                 ZStack(alignment: .topTrailing) {
-                    PeekingCat(state: cat, width: Self.width)
+                    PeekingCat(state: cat, width: Self.width, touchable: true)
                         .padding(.trailing, 20)
                     UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36, style: .continuous)
                         .fill(Palette.paper)
@@ -152,10 +154,22 @@ struct CatHead: View {
     var ready = false
     var width: CGFloat
     var motion = CatMotion()
+    /// A tap pokes it, a hold makes it purr.
+    var touchable = false
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(CatDirector.self) private var director: CatDirector?
+    @Environment(AppModel.self) private var model: AppModel?
     @State private var sniffStart = Date()
-    @State private var lookStart = Date()
+    @State private var reactionStart = Date()
+    /// What it is doing of its own (`CatLife`), while it lasts.
+    @State private var act: Played?
+
+    struct Played: Equatable {
+        var act: CatLife.Act
+        var start = Date.now
+    }
 
     /// Room around the grid for scent lines, turned ears and a jump's stretch.
     private static let margin: CGFloat = 14
@@ -164,9 +178,12 @@ struct CatHead: View {
 
     var body: some View {
         let unit = width / CatGeometry.size.width
-        TimelineView(.animation(paused: !(state.sniffing || ready || state.reaction == .look) || reduceMotion)) { context in
+        let dozing = dozes
+        // The clock runs only while something moves: a cat at rest draws nothing per frame.
+        let moving = state.sniffing || state.reaction == .look || state.reading || state.watching || act != nil
+        TimelineView(.animation(paused: !moving || reduceMotion)) { context in
             let sniff = sniffPhase(at: context.date)
-            let pose = pose(sniff: sniff, twitch: twitchAngle(at: context.date), look: lookSide(at: context.date))
+            let pose = pose(at: context.date, sniff: sniff, dozing: dozing)
             Canvas { canvas, _ in
                 canvas.scaleBy(x: unit, y: unit)
                 canvas.translateBy(x: Self.margin, y: Self.margin + sniff.bob)
@@ -187,14 +204,116 @@ struct CatHead: View {
             }
         }
         .onChange(of: state.sniffing) { _, sniffing in if sniffing { sniffStart = .now } }
-        .onChange(of: state.reactionToken) { if state.reaction == .look { lookStart = .now } }
+        .onChange(of: Cue(reaction: state.reaction, token: state.reactionToken)) {
+            reactionStart = .now
+            // Eases into the face, or blinks slowly: the clock runs meanwhile.
+            if [.calm, .concerned, .puzzled].contains(state.reaction) { play(.react) }
+            // An answer worth cheering (the director's, not a refresh's) gets a light tap with its hops.
+            if state.reaction == .cheer, director?.reaction == .cheer { model?.feedback.cheer() }
+        }
+        .onChange(of: state.nudge) { play(.perk) }
+        .onChange(of: state.notice) { play(.notice) }
+        .onChange(of: dozing) { _, dozing in play(dozing ? .doze : .wake) }
+        .task(id: act) { await playOut() }
+        .task(id: life) { await live(life) }
+        .modifier(CatTouch(enabled: touchable, poke: poke, purr: purr))
         .modifier(CatProbe())
     }
+
+    private struct Cue: Equatable {
+        var reaction: CatState.Reaction?
+        var token: Int
+    }
+
+    // MARK: Its own life
+
+    /// When it lives on its own: in front and not ducking.
+    private struct Life: Equatable {
+        var on: Bool
+        /// Down behind the button, only its ears showing: one flicks now and then.
+        var down: Bool
+        /// Ten minutes after the last refresh (`ready`): the right ear flicks every 3.2 s, worth another sniff.
+        var restless: Bool
+        /// Free to look about now and then.
+        var idle: Bool
+    }
+
+    private var life: Life {
+        Life(
+            on: scenePhase == .active && !reduceMotion && !state.ducking,
+            down: !state.out,
+            restless: ready,
+            idle: state.reaction == nil && !state.sniffing && !state.reading && !state.listening && state.gaze == nil
+        )
+    }
+
+    private func live(_ life: Life) async {
+        guard life.on else { return }
+        if life.down {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(life.restless ? 3.2 : .random(in: CatLife.idleGap)))
+                guard !Task.isCancelled, act == nil, !dozes else { continue }
+                play(.flick(life.restless || Bool.random() ? 1 : -1))
+            }
+            return
+        }
+        var idleAt = Date.now.addingTimeInterval(.random(in: CatLife.idleGap))
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(.random(in: CatLife.blinkGap)))
+            guard !Task.isCancelled, act == nil, !dozes else { continue }
+            if life.idle, Date.now >= idleAt {
+                play(.idle(.random(in: 0..<1)))
+                idleAt = Date.now.addingTimeInterval(.random(in: CatLife.idleGap))
+            } else {
+                play(Double.random(in: 0..<1) < CatLife.doubleBlinks ? .doubleBlink : .blink)
+            }
+        }
+    }
+
+    private func play(_ next: CatLife.Act) {
+        guard !reduceMotion else { return }
+        act = Played(act: next)
+    }
+
+    /// Ends the act once it has played; a purr beats softly all along.
+    private func playOut() async {
+        guard let played = act else { return }
+        if played.act == .purr {
+            let beats = Int(played.act.duration / 0.11)
+            for _ in 0..<beats {
+                model?.feedback.purr()
+                try? await Task.sleep(for: .milliseconds(110))
+                if Task.isCancelled { return }
+            }
+        } else {
+            try? await Task.sleep(for: .seconds(played.act.duration))
+        }
+        if !Task.isCancelled, act == played { act = nil }
+    }
+
+    /// Nothing touched for a while, nothing to watch: it dozes where it sits (`CatDirector.dozing`).
+    private var dozes: Bool {
+        director?.dozing == true && state.reaction == nil && !state.sniffing && !state.reading && !state.listening
+            && state.gaze == nil && act?.act != .purr
+    }
+
+    private func poke() {
+        director?.touched()
+        model?.feedback.poke()
+        play(.poke)
+    }
+
+    private func purr() {
+        director?.touched()
+        play(.purr)
+    }
+
+    // MARK: Moves
 
     /// Where the eyes are during `look`, from -1 (left) to 1 (right): left, hold, right, hold, back, over 1.4 s.
     private func lookSide(at date: Date) -> Double {
         guard state.reaction == .look, !reduceMotion else { return 0 }
-        let t = date.timeIntervalSince(lookStart)
+        let t = date.timeIntervalSince(reactionStart)
         func ease(_ from: Double, _ to: Double, _ start: Double, _ length: Double) -> Double {
             let x = min(1, max(0, (t - start) / length))
             return from + (to - from) * x * x * (3 - 2 * x)
@@ -206,7 +325,8 @@ struct CatHead: View {
         }
     }
 
-    private var hopHeight: CGFloat { 9 }
+    /// A hop's height for this head: 9 pt at home, less on the small seats.
+    private var hopHeight: CGFloat { min(9, max(3, width * 0.125)) }
 
     /// Hops on glee and cheer; the token makes repeated reactions hop again.
     private var hopTrigger: Int {
@@ -228,19 +348,6 @@ struct CatHead: View {
         return Sniff(bob: -3 * p, nose: 1 + 0.45 * p, puff: max(pulse(0.09), pulse(0.25)) * 1.2)
     }
 
-    /// The right ear flicks twice at the start of every 3.2 s while `ready`.
-    private func twitchAngle(at date: Date) -> Double {
-        guard ready, !state.out, !reduceMotion else { return 0 }
-        let t = date.timeIntervalSince1970.truncatingRemainder(dividingBy: 3.2) / 3.2
-        switch t {
-        case 0..<0.02: return 16 * t / 0.02
-        case 0.02..<0.04: return 16 * (1 - (t - 0.02) / 0.02)
-        case 0.04..<0.055: return 10 * (t - 0.04) / 0.015
-        case 0.055..<0.07: return 10 * (1 - (t - 0.055) / 0.015)
-        default: return 0
-        }
-    }
-
     /// How the face looks this frame.
     struct Pose {
         /// Pupils: x sideways, y down, each -1…1.
@@ -255,14 +362,16 @@ struct CatHead: View {
         var tilt: Double = 0
         var nose: CGFloat = 1
         var puff: Double = 0
+        /// Squash about the chin on top of a jump's: a purr's shiver.
+        var shiver: CGFloat = 0
     }
 
-    private func pose(sniff: Sniff, twitch: Double, look: Double) -> Pose {
+    private func pose(at date: Date, sniff: Sniff, dozing: Bool) -> Pose {
         var pose = Pose(nose: sniff.nose, puff: sniff.puff)
         if state.sniffing { pose.look.y = -0.85 }
-        pose.look.x = look
-        pose.tilt = 5 * look
-        pose.rightEar = twitch
+        let side = lookSide(at: date)
+        pose.look.x = side
+        pose.tilt = 5 * side
         switch state.reaction {
         case .glee: pose.happy = true
         case .cheer:
@@ -275,8 +384,35 @@ struct CatHead: View {
             pose.leftEar = 40
             pose.rightEar = 40
             pose.look.y = 0.35
-        case .look, nil: break
+        case .look, .calm, .concerned, .puzzled, nil: break
         }
+        if state.listening {
+            pose.leftEar -= 8
+            pose.rightEar -= 8
+        }
+        if let gaze = state.gaze { pose.look = gaze }
+        if !reduceMotion {
+            if state.reading { pose.look = CatLife.reading(at: date.timeIntervalSinceReferenceDate) }
+            if state.watching, let glance = CatLife.watching(at: date.timeIntervalSince(sniffStart)) { pose.look = glance }
+        }
+
+        var moves: [CatLife.Move] = []
+        // Dozing, once its eyes have shut; they shut and open again as acts.
+        if dozing, act?.act != .doze { moves.append(CatLife.dozing) }
+        if let reaction = CatLife.reaction(state.reaction, at: reduceMotion ? 10 : date.timeIntervalSince(reactionStart)) {
+            moves.append(reaction)
+        }
+        if let act { moves.append(CatLife.move(act.act, at: date.timeIntervalSince(act.start))) }
+        for move in moves {
+            pose.lid = max(pose.lid, move.lid)
+            if let look = move.look { pose.look = look }
+            pose.leftEar += move.leftEar
+            pose.rightEar += move.rightEar
+            pose.tilt += move.tilt
+            pose.happy = pose.happy || move.happy
+            pose.shiver += move.shiver
+        }
+
         pose.leftEar += motion.ears
         pose.rightEar += motion.ears
         pose.tilt += motion.tilt
@@ -289,7 +425,8 @@ struct CatHead: View {
         let eye = GraphicsContext.Shading.color(accent)
         canvas.translateBy(x: CatGeometry.chin.x, y: CatGeometry.chin.y)
         canvas.rotate(by: .degrees(pose.tilt))
-        canvas.scaleBy(x: 1 + 0.7 * motion.squash, y: 1 - motion.squash)
+        let squash = motion.squash + pose.shiver
+        canvas.scaleBy(x: 1 + 0.7 * squash, y: 1 - squash)
         canvas.translateBy(x: -CatGeometry.chin.x, y: -CatGeometry.chin.y)
 
         // Scent lines either side of the cheeks while sniffing.
@@ -345,6 +482,24 @@ struct CatHead: View {
             let nose = Path(CatGeometry.nose)
             layer.fill(nose, with: eye)
             layer.stroke(nose, with: eye, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+        }
+    }
+}
+
+/// A tap on the head pokes the cat, a hold makes it purr.
+private struct CatTouch: ViewModifier {
+    var enabled: Bool
+    var poke: () -> Void
+    var purr: () -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .contentShape(Rectangle())
+                .onTapGesture(perform: poke)
+                .onLongPressGesture(minimumDuration: 0.35, perform: purr)
+        } else {
+            content
         }
     }
 }

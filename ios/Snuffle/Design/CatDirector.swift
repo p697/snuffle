@@ -1,3 +1,4 @@
+import SnuffleKit
 import SwiftUI
 
 /// Where the one cat can be. It sits in one seat at a time and jumps between seats (`CatStage`).
@@ -64,6 +65,11 @@ final class CatDirector {
     /// The paywall is up and plays its own cat, so home shows none.
     private(set) var panels = 0
     private(set) var inputs = CatInputs()
+    /// How it took the latest answer, on whichever seat it sits once it gets there (`face(_:at:)`).
+    private(set) var reaction: CatState.Reaction?
+    private(set) var reactionToken = 0
+    /// Nothing touched for `CatLife.doze` seconds: it dozes where it sits until the next touch.
+    private(set) var dozing = false
 
     /// Seats on screen now, from the stage.
     @ObservationIgnored var onStage: Set<CatSeat> = []
@@ -71,6 +77,16 @@ final class CatDirector {
     @ObservationIgnored private var move: Task<Void, Never>?
     @ObservationIgnored private var settle: Task<Void, Never>?
     @ObservationIgnored private var viewing: Task<Void, Never>?
+    /// The line on screen right now, before `answerInView` waits it out: a reaction is not shown beside a line
+    /// that has gone.
+    @ObservationIgnored private var lineShown = true
+    @ObservationIgnored private var pending: (reaction: CatState.Reaction, at: Date)?
+    /// The reaction showing, as it was pending.
+    @ObservationIgnored private var shown: (reaction: CatState.Reaction, at: Date)?
+    @ObservationIgnored private var reacting: Task<Void, Never>?
+    @ObservationIgnored private var lastTouch = Date.now
+    @ObservationIgnored private var dozer: Task<Void, Never>?
+    @ObservationIgnored var dozeAfter = CatLife.doze
 
     /// Debug builds launched with `-catProbe` let UI tests find every cat drawn (`CatProbe`).
     static let probe: Bool = {
@@ -98,6 +114,7 @@ final class CatDirector {
 
     func update(_ new: CatInputs) {
         let old = inputs
+        if new != old { touched() }
         var next = new
         next.stayingWith = old.stayingWith
         next.answerInView = old.answerInView
@@ -105,6 +122,7 @@ final class CatDirector {
         if new.newest != old.newest || (new.answering != nil && new.answering != old.answering) {
             viewing?.cancel()
             next.answerInView = true
+            lineShown = true
         }
         // Done while it sat beside it: it stays,
         if let done = old.answering, new.answering == nil, new.newest == done, target == .answer(done) {
@@ -121,7 +139,10 @@ final class CatDirector {
     /// its line is in view there. Still open in 问问, the conversation is where it was left.
     func stay(with turn: UUID) {
         inputs.stayingWith = turn
-        if turn != inputs.newest { inputs.answerInView = true }
+        if turn != inputs.newest {
+            inputs.answerInView = true
+            lineShown = true
+        }
     }
 
     /// From the line of the open conversation's newest answer, followed even while the cat is elsewhere. Where it
@@ -130,6 +151,16 @@ final class CatDirector {
     /// 0.6 s, so scrolling back and forth does not set it jumping.
     func answerSeen(_ turn: UUID, _ visible: Bool, first: Bool = false) {
         guard turn == inputs.newest || turn == inputs.answering || turn == inputs.stayingWith else { return }
+        lineShown = visible
+        if visible {
+            perform()
+        } else if case .answer = seat, let reaction, let pending = shown, pending.reaction == reaction {
+            // Taken in beside a line that has just gone (an answer that ends scrolls to its bottom): it shows it
+            // again where it goes.
+            self.reaction = nil
+            self.pending = pending
+            perform()
+        }
         viewing?.cancel()
         guard visible != inputs.answerInView else { return }
         if first { return answerInView(visible) }
@@ -169,6 +200,7 @@ final class CatDirector {
         if destination == seat {
             faded = false
             poppedOut = false
+            perform()
             return
         }
         let from = seat
@@ -190,6 +222,7 @@ final class CatDirector {
             seat = destination
             poppedOut = false
             withAnimation(.easeIn(duration: 0.18)) { faded = false }
+            arrived()
             return
         }
         faded = false
@@ -202,6 +235,8 @@ final class CatDirector {
         }
         // Leaving a page that just went (another tab came to the front), it leaps from where it sat.
         let fromHidden = from.inAsk ? !inputs.askInFront : from == .home ? !homeShown : !onStage.contains(from)
+        // A reaction stays where it was shown.
+        reaction = nil
         flight = CatFlight(from: from, to: destination, fromHidden: fromHidden)
     }
 
@@ -213,6 +248,7 @@ final class CatDirector {
         lastDirection = direction
         landings += 1
         settle?.cancel()
+        arrived()
         guard seat == .home else {
             poppedOut = false
             return
@@ -223,6 +259,17 @@ final class CatDirector {
             try? await Task.sleep(for: .seconds(0.9))
             guard !Task.isCancelled, let self, seat == .home, self.flight == nil else { return }
             poppedOut = false
+        }
+    }
+
+    /// An answer it came for: it reacts once the seat has caught it.
+    private func arrived() {
+        guard pending != nil else { return }
+        reacting?.cancel()
+        reacting = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            self?.perform()
         }
     }
 
@@ -238,15 +285,116 @@ final class CatDirector {
     func landingToken(at seat: CatSeat) -> Int { flight == nil && self.seat == seat ? landings : 0 }
 
     /// The cat at home: the refresh's own choreography; out on the button thinking while an answer is found out of
-    /// sight; up while it leaves or just came back.
+    /// sight, glancing toward 问问 now and then; up while it leaves or just came back, or takes in an answer.
     func homeState(_ refresh: CatState) -> CatState {
         var state = refresh
         if inputs.thinking, seat == .home, !refresh.out {
             state.out = true
             state.sniffing = target == .home
+            state.watching = state.sniffing
         }
         if poppedOut { state.out = true }
+        guard refresh == CatState() else { return state }
+        state = face(state, at: .home)
+        if state.reaction != nil { state.out = true }
         return state
+    }
+
+    /// A seat's cat with the reaction it is showing there.
+    func face(_ cat: CatState, at seat: CatSeat) -> CatState {
+        guard let reaction, flight == nil, self.seat == seat, cat.reaction == nil else { return cat }
+        var cat = cat
+        cat.reaction = reaction
+        cat.reactionToken = reactionToken
+        return cat
+    }
+
+    // MARK: Reacting
+
+    /// An answer came back (`mood` nil: it failed). The cat reacts where it ends up: it may be on its way to 「回答好了」
+    /// or beside the answer, so it waits for the seat to settle, and for the landing if it jumps.
+    func answered(_ mood: AskMood?) {
+        let reaction: CatState.Reaction = switch mood {
+        case .calm: .calm
+        case .glad: .glee
+        case .cheer: .cheer
+        case .concerned, nil: .concerned
+        case .puzzled: .puzzled
+        }
+        touched()
+        pending = (reaction, .now)
+        reacting?.cancel()
+        reacting = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            self?.perform()
+        }
+    }
+
+    /// Shows the reaction waiting, if the cat is seated where it can be seen and the reaction is still fresh.
+    private func perform() {
+        guard let pending else { return }
+        guard Date.now.timeIntervalSince(pending.at) < 5 else {
+            self.pending = nil
+            return
+        }
+        guard flight == nil, target == seat else { return }
+        if case .answer = seat, !lineShown { return }
+        self.pending = nil
+        shown = pending
+        reaction = pending.reaction
+        reactionToken += 1
+        let token = reactionToken
+        reacting = Task { [weak self] in
+            try? await Task.sleep(for: Self.reactionStay(pending.reaction))
+            guard !Task.isCancelled, let self, reactionToken == token else { return }
+            reaction = nil
+        }
+    }
+
+    /// How long a reaction to an answer shows: a hop or two, a slow blink, or a face that lingers a little.
+    static func reactionStay(_ reaction: CatState.Reaction) -> Duration {
+        switch reaction {
+        case .cheer: .milliseconds(1400)
+        case .concerned, .puzzled: .milliseconds(2000)
+        default: .milliseconds(1100)
+        }
+    }
+
+    // MARK: Dozing
+
+    /// The person touched the screen, or the app changed: the cat wakes, and dozes off again after a while.
+    func touched() {
+        lastTouch = .now
+        if dozing { dozing = false }
+        guard dozer == nil else { return }
+        dozer = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let wait = self?.untilDoze() else { return }
+                if wait <= 0 {
+                    self?.dozeOff()
+                    return
+                }
+                try? await Task.sleep(for: .seconds(wait))
+            }
+        }
+    }
+
+    private func untilDoze() -> Double { dozeAfter - Date.now.timeIntervalSince(lastTouch) }
+
+    private func dozeOff() {
+        dozer = nil
+        dozing = true
+    }
+
+    /// The app went to the background, or came back: nothing counts toward a doze meanwhile.
+    func sceneActive(_ active: Bool) {
+        if active {
+            touched()
+        } else {
+            dozer?.cancel()
+            dozer = nil
+        }
     }
 }
 
@@ -333,9 +481,10 @@ extension View {
     }
 
     /// A seat on this view's top edge: while the cat sits here its head is behind the view and its paws over the
-    /// edge, its middle `x` in from the leading side (from the trailing side when negative).
-    func catPerch(_ seat: CatSeat, width: CGFloat, x: CGFloat) -> some View {
-        modifier(CatPerchSeat(seat: seat, width: width, x: x))
+    /// edge, its middle `x` in from the leading side (from the trailing side when negative). `cat` is how it looks
+    /// there; `touchable` lets a tap poke it rather than reach the view.
+    func catPerch(_ seat: CatSeat, width: CGFloat, x: CGFloat, cat: CatState = CatState(out: true), touchable: Bool = true) -> some View {
+        modifier(CatPerchSeat(seat: seat, width: width, x: x, cat: cat, touchable: touchable))
     }
 }
 
@@ -343,6 +492,8 @@ private struct CatPerchSeat: ViewModifier {
     var seat: CatSeat
     var width: CGFloat
     var x: CGFloat
+    var cat: CatState
+    var touchable: Bool
     @Environment(CatDirector.self) private var director
 
     func body(content: Content) -> some View {
@@ -353,7 +504,7 @@ private struct CatPerchSeat: ViewModifier {
             .background(alignment: alignment) {
                 CatCatch(token: director.landingToken(at: seat), direction: director.lastDirection) { motion in
                     if sitting {
-                        PeekingCat(state: CatState(out: true), width: width, motion: motion)
+                        PeekingCat(state: director.face(cat, at: seat), width: width, motion: motion, touchable: touchable)
                             .opacity(director.faded ? 0 : 1)
                     }
                 }
@@ -371,10 +522,16 @@ private struct CatPerchSeat: ViewModifier {
 /// The cat beside the status line of an answer. The line makes room only while the cat is there or on its way.
 struct CatSlot: View {
     var turn: UUID
-    /// Still looking for the answer, before any words.
+    /// Still looking for the answer, before any words: it sniffs, and glances at the line as each step starts.
     var sniffing = false
+    var status: String?
+    /// A web search runs: its ears are up.
+    var searching = false
+    /// The answer is being written below: its eyes run over the words.
+    var reading = false
     @Environment(CatDirector.self) private var director
     @State private var reported = false
+    @State private var steps = 0
 
     static let width: CGFloat = 26
 
@@ -383,7 +540,8 @@ struct CatSlot: View {
         let room = director.expected(at: seat)
         CatCatch(token: director.landingToken(at: seat), direction: director.lastDirection) { motion in
             if director.sitting(at: seat) {
-                CatHead(state: CatState(out: true, sniffing: sniffing), width: Self.width, motion: motion)
+                let cat = CatState(out: true, sniffing: sniffing, listening: searching, reading: reading, notice: steps)
+                CatHead(state: director.face(cat, at: seat), width: Self.width, motion: motion, touchable: true)
                     .opacity(director.faded ? 0 : 1)
             }
         }
@@ -398,6 +556,7 @@ struct CatSlot: View {
             director.answerSeen(turn, visible, first: !reported)
             reported = true
         }
+        .onChange(of: status) { steps += 1 }
         // Closed, the head's place stays at the line's start.
         .frame(width: room ? Self.width : 0, alignment: .leading)
         .padding(.trailing, room ? 8 : 0)
@@ -626,6 +785,7 @@ struct CatCues: View {
     @Environment(AskStore.self) private var ask
     @Environment(CatDirector.self) private var director
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let newest = ask.openId.flatMap { ask.conversation($0) }?.turns.last
@@ -644,5 +804,55 @@ struct CatCues: View {
             .accessibilityHidden(true)
             .onChange(of: reduceMotion, initial: true) { _, value in director.reduceMotion = value }
             .onChange(of: inputs, initial: true) { _, value in director.update(value) }
+            .onChange(of: ask.finished) { _, finished in if let finished { director.answered(finished.mood) } }
+            .onChange(of: scenePhase, initial: true) { _, phase in director.sceneActive(phase == .active) }
+    }
+}
+
+/// Tells of every touch in the window without taking part in it: a recognizer that fails as soon as a touch begins,
+/// so every other gesture, scroll and button works as before.
+struct TouchWatch: UIViewRepresentable {
+    var touched: () -> Void
+
+    func makeUIView(context: Context) -> Watcher { Watcher(touched: touched) }
+
+    func updateUIView(_ view: Watcher, context: Context) { view.recognizer.touched = touched }
+
+    final class Watcher: UIView {
+        let recognizer: Recognizer
+
+        init(touched: @escaping () -> Void) {
+            recognizer = Recognizer(touched: touched)
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            recognizer.view?.removeGestureRecognizer(recognizer)
+            window?.addGestureRecognizer(recognizer)
+        }
+    }
+
+    final class Recognizer: UIGestureRecognizer {
+        var touched: () -> Void
+
+        init(touched: @escaping () -> Void) {
+            self.touched = touched
+            super.init(target: nil, action: nil)
+            cancelsTouchesInView = false
+            delaysTouchesBegan = false
+            delaysTouchesEnded = false
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            touched()
+            state = .failed
+        }
+
+        override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
     }
 }
