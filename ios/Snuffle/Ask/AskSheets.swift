@@ -93,7 +93,6 @@ struct AskReportSheet: View {
     @State private var note = ""
     @State private var sending = false
     @State private var failed = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -104,7 +103,6 @@ struct AskReportSheet: View {
             }
             TextField(String(localized: "哪里不对？"), text: $note, axis: .vertical)
                 .lineLimit(3...6)
-                .focused($focused)
                 .font(.system(size: 16))
                 .padding(14)
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -125,7 +123,7 @@ struct AskReportSheet: View {
                     sending = false
                 }
             } label: {
-                Text("发送").frame(maxWidth: .infinity)
+                Text("发送反馈").frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
             .disabled(sending)
@@ -135,6 +133,5 @@ struct AskReportSheet: View {
         .padding(16)
         .background(Palette.paper.ignoresSafeArea())
         .presentationDetents([.medium])
-        .onAppear { focused = true }
     }
 }

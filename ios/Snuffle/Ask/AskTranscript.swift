@@ -506,6 +506,14 @@ private struct AskAnswerView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(AskText.plain(answer.answer))
                 .accessibilityIdentifier("askAnswer")
+                .contextMenu {
+                    if turn.ownKey == true, turn.byRules != true {
+                        Button { reporting = true } label: {
+                            Label(turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答"), systemImage: "flag")
+                        }
+                        .disabled(turn.reported == true)
+                    }
+                }
             ForEach(turn.memory ?? [], id: \.self) { change in MemoryChangeRow(change: change) }
             ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
             if let refusal = turn.needsPro, !model.pro.isPro { ProOfferRow(refusal: refusal) }
@@ -583,7 +591,7 @@ private struct AskAnswerView: View {
         }
     }
 
-    /// Copy; 👍👎 on an official answer; and reporting it. A brief written by rules has only the copy.
+    /// Official answers offer a rating. A new downvote also invites the person to send feedback.
     private var actions: some View {
         HStack(spacing: 2) {
             button(copied ? "checkmark" : "doc.on.doc", label: String(localized: "复制")) {
@@ -598,13 +606,6 @@ private struct AskAnswerView: View {
             if turn.ownKey != true, turn.byRules != true {
                 rate(1, systemImage: "hand.thumbsup", label: String(localized: "有用"))
                 rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))
-            }
-            if turn.byRules != true {
-                button(turn.reported == true ? "flag.fill" : "flag", label: turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答")) {
-                    reporting = true
-                }
-                .disabled(turn.reported == true)
-                .accessibilityIdentifier("askReport")
             }
         }
         .padding(.leading, -11)
@@ -625,7 +626,10 @@ private struct AskAnswerView: View {
 
     private func rate(_ rating: Int, systemImage: String, label: String) -> some View {
         let chosen = turn.rating == rating
-        return Button { ask.rate(turn.id, rating) } label: {
+        return Button {
+            ask.rate(turn.id, rating)
+            if rating == -1, !chosen, turn.reported != true { reporting = true }
+        } label: {
             Image(systemName: chosen ? systemImage + ".fill" : systemImage)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(chosen ? Palette.ink : Palette.mute)

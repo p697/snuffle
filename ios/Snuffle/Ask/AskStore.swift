@@ -187,6 +187,13 @@ final class AskStore {
             account = nil
             store.remove()
         }
+        if arguments.contains("-feedbackFixture") {
+            let turn = AskTurn(question: "Test question", status: .done, answer: AskAnswer(answer: "Test answer"),
+                               ownKey: arguments.contains("-ownKeyFixture"))
+            let conversation = AskConversation(demo: true, turns: [turn])
+            all = [conversation]
+            openId = conversation.id
+        }
         if arguments.contains("-askConsented") { consented = true }
         #endif
         model.pro.onPurchasesChanged = { [weak self] in
