@@ -108,8 +108,8 @@ a { color: inherit; }
 /* ---------- The cat, peeking over an edge (CatView.swift's proportions for a "button" of --s) ---------- */
 
 .peek { position: absolute; z-index: 3; width: var(--s); height: 0; }
-.cat-head { position: absolute; left: 11%; top: calc(var(--s) * -0.3976); width: 78%; height: auto; overflow: visible; }
-.paws { position: absolute; left: 0; right: 0; top: calc(var(--s) * -0.053); display: flex; justify-content: center; gap: calc(var(--s) * 0.32); }
+.cat-head { position: absolute; left: 11%; top: calc(var(--s) * -0.533); width: 78%; height: auto; overflow: visible; }
+.paws { position: absolute; left: 0; right: 0; top: calc(var(--s) * -0.053); display: flex; justify-content: center; gap: calc(var(--s) * 0.37); }
 .paw { position: relative; width: calc(var(--s) * 0.15); height: calc(var(--s) * 0.1); background: var(--cat);
   border-radius: calc(var(--s) * 0.075) calc(var(--s) * 0.075) calc(var(--s) * 0.063) calc(var(--s) * 0.063);
   box-shadow: 0 0 0 calc(var(--s) * 0.043) var(--outline, var(--ink)); transform-origin: bottom; rotate: -14deg; }
@@ -176,7 +176,7 @@ a { color: inherit; }
 .demo-cat { z-index: 2; }
 .demo-paws { z-index: 4; }
 .demo-cat .cat-head { transition: translate 0.5s cubic-bezier(0.3, 1.5, 0.5, 1); }
-.demo[data-state="rest"] .demo-cat .cat-head { translate: 0 calc(var(--s) * 0.33); transition-duration: 0.25s; transition-timing-function: ease-in; }
+.demo[data-state="rest"] .demo-cat .cat-head { translate: 0 calc(var(--s) * 0.45); transition-duration: 0.25s; transition-timing-function: ease-in; }
 .demo-paws .paws { transition: opacity 0.2s, translate 0.4s cubic-bezier(0.3, 1.5, 0.5, 1); }
 .demo[data-state="rest"] .demo-paws .paws { opacity: 0; translate: 0 calc(var(--s) * 0.12); }
 .demo .eyes-happy, .demo .scent { opacity: 0; }
