@@ -948,6 +948,62 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-quote-typing")
     }
 
+    func testMicrophoneDenialLeavesTypedDraftAvailable() {
+        let app = makeApp(["-resetState", "-demo"])
+        app.resetAuthorizationStatus(for: .microphone)
+        app.launch()
+        app.buttons["tab-ask"].tap()
+        let field = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        field.tap()
+        field.typeText("draft")
+        app.buttons["askMic"].tap()
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        prompt.buttons.element(boundBy: 0).tap()
+        let denied = app.alerts.firstMatch
+        XCTAssertTrue(denied.waitForExistence(timeout: 5))
+        XCTAssertTrue(denied.buttons["设置"].exists)
+        denied.buttons["取消"].tap()
+        XCTAssertEqual(field.value as? String, "draft")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+    }
+
+    func testDictationShowsWordsThenStopsForEditing() {
+        let app = launch(["-dictationFixture"])
+        app.buttons["tab-ask"].tap()
+        let mic = app.buttons["askMic"]
+        let send = app.buttons["askSend"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        XCTAssertLessThan(mic.frame.midX, send.frame.midX)
+        let field = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        field.tap()
+        field.typeText("Q:")
+        mic.tap()
+        XCTAssertTrue(send.isEnabled)
+        attach(app, name: "ask-live-dictation")
+        XCTAssertTrue((field.value as? String)?.contains("weekly revenue") == true)
+        mic.tap()
+        XCTAssertTrue((field.value as? String)?.contains("weekly revenue trend") == true)
+        XCTAssertTrue((field.value as? String)?.hasPrefix("Q:") == true)
+        let beforeEditing = field.value as? String
+        field.typeText("9")
+        let edited = field.value as? String
+        XCTAssertTrue(edited?.contains("9") == true, "Expected an editable draft: \(edited ?? "")")
+        XCTAssertEqual(edited?.replacingOccurrences(of: "9", with: ""), beforeEditing)
+    }
+
+    func testDictatedSendIncludesFinalWordsAndRespectsConsent() {
+        let app = launch(["-dictationFixture"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askMic"].tap()
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
+        app.buttons["askConsentDecline"].tap()
+        let field = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        XCTAssertEqual(field.value as? String, "weekly revenue trend")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+    }
+
     func testAskSettingsFromHomeChatAndSettings() {
         let app = launch(["-askConsented", "-askImageFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()

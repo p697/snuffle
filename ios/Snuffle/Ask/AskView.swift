@@ -13,6 +13,13 @@ struct AskView: View {
     @Environment(\.pageShown) private var shown
     @State private var flight = AskFlight()
     @State private var text = ""
+    @State private var dictation = AskDictation(makeSession: {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-dictationFixture") { return FixtureDictationSession() }
+        #endif
+        return PhoneDictationSession()
+    })
+    @Environment(\.scenePhase) private var scenePhase
     @State private var photos: [AskPhoto] = []
     @State private var accepted: AskStore.Waiting?
     @State private var loadingPhoto = false
@@ -89,7 +96,14 @@ struct AskView: View {
         .task(id: shown && ask.consented) {
             if shown, ask.consented { await ask.refreshAccount() }
         }
+        .onChange(of: shown) { if !shown { dictation.cancel() } }
+        .onChange(of: scenePhase) { if scenePhase == .background { dictation.cancel() } }
+        .onChange(of: history || settingsShown || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil || ask.waiting != nil) { _, presented in
+            if presented { dictation.cancel() }
+        }
+        .onDisappear { dictation.cancel() }
         .onChange(of: ask.openId) { _, _ in
+            dictation.cancel()
             photos.removeAll()
             loadingPhoto = false
         }
@@ -208,6 +222,7 @@ struct AskView: View {
     private var composer: some View {
         AskInput(
             text: $text,
+            dictation: dictation,
             photos: $photos,
             loadingPhoto: $loadingPhoto,
             placeholder: placeholder,
@@ -274,6 +289,7 @@ struct AskView: View {
 
     /// Asks in the open conversation, or starts one; the question flies up from the input to where it will sit.
     private func send(_ question: String, from entry: Analytics.AskEntry, attachments: [AskPhoto] = []) {
+        dictation.cancel()
         let quote = ask.quote
         let turnId: UUID?
         if let conversation, quote == nil {
@@ -677,6 +693,9 @@ struct AskInput: View {
     }
 
     @Binding var text: String
+    @Bindable var dictation: AskDictation
+    @Environment(\.locale) private var locale
+    @Environment(\.openURL) private var openURL
     @Binding var photos: [AskPhoto]
     @Binding var loadingPhoto: Bool
     @Environment(AskStore.self) private var ask
@@ -725,7 +744,7 @@ struct AskInput: View {
                 .transition(.opacity)
                 .accessibilityIdentifier("askInputChip")
             }
-            if !suggestions.isEmpty {
+            if !suggestions.isEmpty && dictation.phase == .idle {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(suggestions.enumerated()), id: \.element) { index, question in
                         Button { pick(question) } label: {
@@ -778,9 +797,11 @@ struct AskInput: View {
                 AskPhotoButton(photos: $photos, loading: $loadingPhoto)
                     .id(ask.openId)
                     .overlay { if loadingPhoto { ProgressView().background(Palette.card, in: Circle()) } }
-                    .disabled(running || disabled || loadingPhoto || photos.count >= AskPhoto.limit)
+                    .disabled(running || disabled || loadingPhoto || dictation.phase != .idle || photos.count >= AskPhoto.limit)
                     .padding(.leading, 4)
-                TextField(placeholder, text: $text, axis: .vertical)
+                TextField(voicePlaceholder, text: Binding(get: { text }, set: { value in
+                    if dictation.phase == .idle { text = value }
+                }), axis: .vertical)
                     .font(.system(size: 16))
                     .lineLimit(1...5)
                     .focused(focused)
@@ -793,9 +814,11 @@ struct AskInput: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(AskFlight.space)) } action: { flight.input = $0 }
                     .padding(.vertical, 13)
                     .disabled(disabled)
+                    .allowsHitTesting(dictation.phase == .idle)
                     .accessibilityIdentifier("askInput")
+                voiceButton
                 Button {
-                    if running { stop() } else { send() }
+                    if running { stop() } else if dictation.phase == .listening { dictation.finish(then: send) } else { send() }
                 } label: {
                     Image(systemName: running ? "stop.fill" : "arrow.up")
                         .font(.system(size: running ? 13 : 16, weight: .heavy))
@@ -807,12 +830,22 @@ struct AskInput: View {
                         .animation(.spring(duration: 0.2, bounce: 0.5), value: empty)
                 }
                 .buttonStyle(.plain)
-                .disabled(!running && (empty || disabled || loadingPhoto))
+                .disabled(!running && (empty || disabled || loadingPhoto || dictation.phase == .preparing || dictation.phase == .finishing))
                 .padding(5)
                 .accessibilityLabel(running ? Text("停止") : Text("发送"))
                 .accessibilityIdentifier(running ? "askStop" : "askSend")
             }
         }
+        .alert(item: $dictation.issue) { issue in
+            if issue == .permission {
+                Alert(title: Text(issue.message), primaryButton: .default(Text("设置")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }, secondaryButton: .cancel())
+            } else {
+                Alert(title: Text(issue.message))
+            }
+        }
+        .onChange(of: disabled || running) { _, blocked in if blocked { dictation.cancel() } }
         // The shadow is the card's alone, not cast by the chip and buttons on it.
         .background {
             RoundedRectangle(cornerRadius: 25, style: .continuous).fill(Palette.card)
@@ -823,6 +856,43 @@ struct AskInput: View {
         .animation(.snappy(duration: 0.25), value: suggestions)
         .animation(.snappy(duration: 0.25), value: notice)
     }
+    private var voicePlaceholder: String {
+        switch dictation.phase {
+        case .preparing: String(localized: "正在准备听写…")
+        case .listening: String(localized: "正在听…")
+        default: placeholder
+        }
+    }
+
+    private var voiceButton: some View {
+        Button {
+            switch dictation.phase {
+            case .idle:
+                focused.wrappedValue = false
+                dictation.start(draft: text, locale: locale) { text = $0 }
+            case .preparing: dictation.cancel()
+            case .listening: dictation.finish { focused.wrappedValue = true }
+            case .finishing: break
+            }
+        } label: {
+            Group {
+                switch dictation.phase {
+                case .preparing, .finishing: ProgressView().controlSize(.small)
+                case .listening: Image(systemName: "stop.circle.fill").foregroundStyle(.red)
+                case .idle: Image(systemName: "mic")
+                }
+            }
+            .font(.system(size: 21, weight: .medium))
+            .frame(width: 44, height: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.ink)
+        .disabled(disabled || running || loadingPhoto || dictation.phase == .finishing || (dictation.phase == .idle && text.count >= AskStore.maxQuestion))
+        .accessibilityLabel(dictation.phase == .idle ? Text("语音输入") : dictation.phase == .preparing ? Text("取消") : Text("停止听写"))
+        .accessibilityIdentifier("askMic")
+    }
+
 }
 
 /// First send only. Declining leaves the draft in the composer.

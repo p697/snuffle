@@ -308,6 +308,10 @@ enum Analytics {
         capture("restore_resolved", ["source": source.rawValue, "outcome": restored ? "restored" : "not_found"])
     }
 
+    static func askDictationStarted() {
+        capture("ask_dictation_started")
+    }
+
     enum AskSettingsEntry: String { case home, conversation, settings }
 
     static func askSettingsOpened(_ entry: AskSettingsEntry) {
