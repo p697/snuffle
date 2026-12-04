@@ -88,6 +88,8 @@ struct AskCardSheet: View {
 /// Reporting one answer: a note of their own, and what goes with it.
 struct AskReportSheet: View {
     var turnId: UUID
+    var onSent: () -> Void
+    @Environment(\.keyboardShown) private var keyboardShown
     @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
     @State private var note = ""
@@ -102,6 +104,7 @@ struct AskReportSheet: View {
                     Text("反馈这条回答").font(Typeface.title(28)).foregroundStyle(Palette.ink)
                     Spacer()
                     RoundIconButton(systemName: "xmark", label: String(localized: "取消")) { dismiss() }
+                        .disabled(sending)
                 }
                 Text("我们想了解哪里没答好。反馈会附上这次问答和用到的数据，30 天后删除。")
                     .font(.subheadline)
@@ -111,30 +114,40 @@ struct AskReportSheet: View {
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField(String(localized: "哪里不对？"), text: $note, axis: .vertical)
-                        .lineLimit(1...4)
+                        .lineLimit(keyboardShown ? 1...4 : 4...6)
                         .font(.body)
                         .padding(.vertical, 10)
+                        .disabled(sending)
                         .accessibilityIdentifier("askReportNote")
                     Button {
+                        guard !sending else { return }
+                        failed = false
                         sending = true
                         Task {
                             if await ask.report(turnId, note: note) {
+                                onSent()
                                 dismiss()
                             } else {
                                 failed = true
+                                sending = false
                             }
-                            sending = false
                         }
                     } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.body.weight(.bold))
-                            .foregroundStyle(Palette.paper)
-                            .frame(width: 44, height: 44)
-                            .background(Palette.ink, in: Circle())
+                        Group {
+                            if sending {
+                                ProgressView().tint(Palette.paper)
+                            } else {
+                                Image(systemName: "arrow.up")
+                                    .font(.body.weight(.bold))
+                                    .foregroundStyle(Palette.paper)
+                            }
+                        }
+                        .frame(width: 44, height: 44)
+                        .background(Palette.ink, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .disabled(sending)
-                    .accessibilityLabel(Text("发送反馈"))
+                    .accessibilityLabel(sending ? Text("发送中…") : Text("发送反馈"))
                     .accessibilityIdentifier("askReportSend")
                 }
                 .padding(6)
@@ -145,9 +158,10 @@ struct AskReportSheet: View {
             .padding(.bottom, 4)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .defaultScrollAnchor(.bottom, for: .alignment)
+        .defaultScrollAnchor(keyboardShown ? .bottom : .top, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
         .background(Palette.paper.ignoresSafeArea())
-        .presentationDetents([.height(contentHeight)])
+        .presentationDetents(keyboardShown ? [.height(contentHeight)] : [.medium])
+        .interactiveDismissDisabled(sending)
     }
 }
