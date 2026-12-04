@@ -62,6 +62,8 @@ final class CatDirector {
     private(set) var faded = false
     /// Up over the button to leave home, or just back.
     private(set) var poppedOut = false
+    /// The seat whose cat is ducked out of sight behind its edge, as it changes between the button and the input.
+    private(set) var ducked: CatSeat?
     /// The paywall is up and plays its own cat, so home shows none.
     private(set) var panels = 0
     private(set) var inputs = CatInputs()
@@ -196,6 +198,7 @@ final class CatDirector {
         guard destination != target else { return }
         target = destination
         move?.cancel()
+        ducked = nil
         if let flight {
             self.flight = CatFlight(from: flight.from, to: destination, fromHidden: flight.fromHidden, turning: flight.id)
             return
@@ -230,6 +233,9 @@ final class CatDirector {
             return
         }
         faded = false
+        // The keys come up or go down over the button, hiding a leap from it or to it: the cat ducks behind the one
+        // and comes up behind the other, as it does behind the button.
+        if Set([from, destination]) == [.home, .composer] { return await swap(from: from, to: destination) }
         // From its ear tips at home, it comes up over the button first.
         let homeShown = onStage.contains(.home)
         if from == .home, homeShown, !(inputs.refreshing || inputs.thinking || poppedOut) {
@@ -242,6 +248,23 @@ final class CatDirector {
         // A reaction stays where it was shown.
         reaction = nil
         flight = CatFlight(from: from, to: destination, fromHidden: fromHidden)
+    }
+
+    private func swap(from: CatSeat, to destination: CatSeat) async {
+        reaction = nil
+        poppedOut = false
+        if from == .composer {
+            ducked = .composer
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+        }
+        ducked = destination == .composer ? .composer : nil
+        seat = destination
+        // A frame down out of sight, then up.
+        try? await Task.sleep(for: .milliseconds(50))
+        guard !Task.isCancelled else { return }
+        ducked = nil
+        arrived()
     }
 
     /// From the stage, once the jump's time is up.
@@ -502,13 +525,15 @@ private struct CatPerchSeat: ViewModifier {
 
     func body(content: Content) -> some View {
         let sitting = director.sitting(at: seat)
+        let ducked = director.ducked == seat
+        let shown = ducked ? CatState(ducking: true) : director.face(cat, at: seat)
         let alignment: Alignment = x >= 0 ? .topLeading : .topTrailing
         let shift = x >= 0 ? x - width / 2 : x + width / 2
         content
             .background(alignment: alignment) {
                 CatCatch(token: director.landingToken(at: seat), direction: director.lastDirection) { motion in
                     if sitting {
-                        PeekingCat(state: director.face(cat, at: seat), width: width, motion: motion, touchable: touchable)
+                        PeekingCat(state: shown, width: width, motion: motion, touchable: touchable)
                             .opacity(director.faded ? 0 : 1)
                     }
                 }
@@ -516,7 +541,7 @@ private struct CatPerchSeat: ViewModifier {
                 .offset(x: shift)
             }
             .overlay(alignment: alignment) {
-                CatPaws(out: sitting && !director.faded, width: width)
+                CatPaws(out: sitting && !director.faded && !ducked, width: width)
                     .offset(x: shift, y: -width * CatPaws.flatDrop)
             }
             .catSpot(seat, .edge(width: width, x: x))
