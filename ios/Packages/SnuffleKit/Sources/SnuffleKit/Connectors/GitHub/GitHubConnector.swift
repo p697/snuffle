@@ -21,9 +21,6 @@ public struct GitHubConnector: Connector, ReadsNumbers {
     public static let reviewRequests = "github.review_requests"
     public static let assignedIssues = "github.assigned_issues"
 
-    /// Whether the app can sign in to GitHub: once Snuffle's GitHub App is registered (`GitHubAuth.clientId`).
-    public static var isAvailable: Bool { !GitHubAuth.clientId.isEmpty }
-
     public init() {}
 
     public func renew(_ token: OAuthToken, http: HTTPClient) async throws -> OAuthToken {

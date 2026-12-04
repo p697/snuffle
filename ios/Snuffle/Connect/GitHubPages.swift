@@ -8,7 +8,6 @@ struct GitHubConnectPage: View {
     @Environment(ConnectSession.self) private var session
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
     var linked: () -> Void
     @State private var code: GitHubAuth.DeviceCode?
     @State private var account: Connection?
@@ -25,8 +24,8 @@ struct GitHubConnectPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 BackButton()
                 SourceHeader(platform: .github, title: String(localized: "连接 GitHub"), subtitle: String(localized: "未合 PR、未关 issue，和等你 review 的"))
-                if let account, let repositories {
-                    if repositories.isEmpty { install } else { pick(repositories, account: account) }
+                if account != nil, let repositories {
+                    if repositories.isEmpty { install } else { pick(repositories) }
                 } else if let code {
                     enter(code)
                 } else {
@@ -41,13 +40,24 @@ struct GitHubConnectPage: View {
             }
             .padding(16)
         }
+        // However long the list, the way on stays in reach.
+        .safeAreaInset(edge: .bottom) {
+            if let account, let repositories, !repositories.isEmpty {
+                Button(picked.isEmpty ? "选好仓库再继续" : "用这 \(picked.count) 个仓库") { link(repositories, account: account) }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(picked.isEmpty)
+                    .accessibilityIdentifier("githubUseRepositories")
+                    .pinnedToBottom()
+            }
+        }
         .sheetPage()
         .task(id: code?.deviceCode) {
             if let code { await waitForApproval(code) }
         }
-        // Back from installing the app on GitHub: read what it can see now.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active, let account { Task { await load(account, quietly: true) } }
+        // Back from installing the app on GitHub: read what it can see now. Scene phase changes do not reach a
+        // sheet, so this listens for the app becoming active.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            if let account { Task { await load(account, quietly: true) } }
         }
     }
 
@@ -148,17 +158,17 @@ struct GitHubConnectPage: View {
         code = nil
     }
 
+    /// Runs inside the polling task, which is keyed by the code: clearing the code cancels it, so that comes last.
     private func signedIn(_ token: OAuthToken) async {
+        defer { code = nil }
         do {
             let login = try await GitHubClient(token: token.accessToken ?? "").login()
             let saved = try model.add(connection: Connection(connector: .github, title: login, subtitle: ""), credential: .oauth(token))
             session.track(.github, .deviceCode, .succeeded)
-            code = nil
             await load(saved, quietly: false)
         } catch {
             session.track(.github, .deviceCode, .failed(error))
             self.error = describe(error)
-            code = nil
         }
     }
 
@@ -186,6 +196,8 @@ struct GitHubConnectPage: View {
                 // Installed on more repositories meanwhile: keep what was ticked, of those still there.
                 picked.formIntersection(found.map(\.id))
             }
+        } catch is CancellationError {
+            // The page went away or started over: nothing to say.
         } catch {
             if !quietly { self.error = describe(error) }
         }
@@ -194,19 +206,17 @@ struct GitHubConnectPage: View {
     /// No repository yet: the GitHub App has to be installed on the account or organization that holds them.
     private var install: some View {
         VStack(alignment: .leading, spacing: 14) {
-            NumberedStep(number: 1, text: "在 GitHub 上把 **Snuffle** 装到放代码的账号或组织，选上这个产品的仓库。")
-            if let url = GitHubAuth.installURL {
-                Button("在 GitHub 选择仓库") { openURL(url) }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("githubInstall")
-            }
+            NumberedStep(number: 1, text: "在 GitHub 上把 **Snuffle.ai** 装到放代码的账号或组织，选上这个产品的仓库。")
+            Button("在 GitHub 选择仓库") { openURL(GitHubAuth.installURL) }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("githubInstall")
             NumberedStep(number: 2, text: "回到这里，选好的仓库会出现在这一页。")
         }
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    private func pick(_ repositories: [GitHubClient.Repository], account: Connection) -> some View {
+    private func pick(_ repositories: [GitHubClient.Repository]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(session.project.name.isEmpty ? String(localized: "选这个产品的仓库") : String(localized: "选 \(session.project.name) 的仓库"))
             CardGroup {
@@ -215,18 +225,11 @@ struct GitHubConnectPage: View {
                     repositoryRow(repository)
                 }
             }
-            if let url = GitHubAuth.installURL {
-                Button("在 GitHub 添加更多仓库") { openURL(url) }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.ink2)
-                    .frame(minHeight: 36)
-                    .padding(.horizontal, 4)
-            }
-            Button(picked.isEmpty ? "选好仓库再继续" : "用这 \(picked.count) 个仓库") { link(repositories, account: account) }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(picked.isEmpty)
-                .padding(.top, 6)
-                .accessibilityIdentifier("githubUseRepositories")
+            Button("在 GitHub 添加更多仓库") { openURL(GitHubAuth.installURL) }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.ink2)
+                .frame(minHeight: 36)
+                .padding(.horizontal, 4)
         }
     }
 

@@ -260,8 +260,6 @@ private struct ContinueBar: View {
         Button("继续", action: action)
             .buttonStyle(PrimaryButtonStyle())
             .accessibilityIdentifier("continue")
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .background(Palette.paper.opacity(0.95))
+            .pinnedToBottom()
     }
 }
