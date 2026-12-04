@@ -1,0 +1,230 @@
+import Foundation
+
+/// 问问 reads what a product's repositories hold (`AskWork`).
+extension GitHubConnector: ProvidesTools {
+    public var tools: [ToolSpec] { AskWork.tools }
+}
+
+/// What 问问 reads of a product's repositories, on demand: each costs GitHub a point or a few of its 5,000 an hour.
+/// Repositories are named by their GraphQL ids, which survive renames; refs carry the repository when the project reads
+/// several (`qualified`).
+extension GitHubClient {
+    /// Pull requests merged, commits pushed to the default branch outside any pull request, and releases, in `span`.
+    /// Merged pull requests are searched for by `words`; commits and releases are matched here.
+    func changes(repositories ids: [String], qualified: Bool, span: DateInterval, words: [String]) async throws -> WorkRead {
+        guard !ids.isEmpty else { return WorkRead(source: .github, items: []) }
+        let iso = ISO8601DateFormatter()
+        let repositories = try await graphql(Self.landedQuery, variables: [
+            "ids": ids, "since": iso.string(from: span.start), "until": iso.string(from: span.end)
+        ])["nodes"]?.items ?? []
+        let names = repositories.compactMap { $0["nameWithOwner"]?.string }
+        guard !names.isEmpty else { return WorkRead(source: .github, items: []) }
+        let landed = Self.landed(repositories)
+        let items = landed.items.filter { $0.matches(words) }
+        // GitHub's ranges are inclusive.
+        let range = "\(iso.string(from: span.start))..\(iso.string(from: span.end.addingTimeInterval(-1)))"
+        let query = Self.search("is:pr is:merged merged:\(range)", names: names, words: words)
+        // Two pages hold a few busy days of a big team's work.
+        var merged: [WorkItem] = []
+        var total = 0
+        var after: String?
+        for _ in 0..<2 {
+            var variables: [String: Any] = ["q": query]
+            if let after { variables["after"] = after }
+            let search = try await graphql(Self.mergedQuery, variables: variables)["search"]
+            merged += (search?["nodes"]?.items ?? []).compactMap { Self.item($0, qualified: qualified) }
+            total = search?["issueCount"]?.int ?? merged.count
+            guard search?["pageInfo"]?["hasNextPage"] == .bool(true), let cursor = search?["pageInfo"]?["endCursor"]?.string else { break }
+            after = cursor
+        }
+        return WorkRead(source: .github, items: items + merged, more: landed.more || total > merged.count, counted: ["merged": total])
+    }
+
+    /// The commits pushed straight to each default branch and the releases, from `landedQuery`'s repositories; `more`
+    /// when a branch that takes direct pushes had more commits than were read (one that only merges pull requests has
+    /// none to miss).
+    static func landed(_ repositories: [JSONValue]) -> (items: [WorkItem], more: Bool) {
+        var items: [WorkItem] = []
+        var more = false
+        for repository in repositories {
+            guard let name = repository["nameWithOwner"]?.string else { continue }
+            let history = repository["defaultBranchRef"]?["target"]?["history"]
+            let before = items.count
+            for commit in history?["nodes"]?.items ?? [] {
+                // Merges and pull requests' own commits are their pull request's.
+                guard commit["associatedPullRequests"]?["totalCount"]?.int == 0, (commit["parents"]?["totalCount"]?.int ?? 1) <= 1,
+                      let oid = commit["abbreviatedOid"]?.string, let headline = commit["messageHeadline"]?.string else { continue }
+                items.append(WorkItem(
+                    source: .github, kind: .commit, place: name, ref: oid, title: headline, text: commit["messageBody"]?.string,
+                    closed: commit["committedDate"]?.string.flatMap(ISO8601.parse), url: commit["url"]?.string.flatMap(URL.init(string:))
+                ))
+            }
+            if items.count > before, (history?["totalCount"]?.int ?? 0) > (history?["nodes"]?.items?.count ?? 0) { more = true }
+            for release in repository["releases"]?["nodes"]?.items ?? [] where release["isDraft"] != .bool(true) {
+                guard let tag = release["tagName"]?.string, let published = release["publishedAt"]?.string.flatMap(ISO8601.parse) else { continue }
+                items.append(WorkItem(
+                    source: .github, kind: .release, place: name, ref: tag, title: release["name"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? tag,
+                    text: release["description"]?.string, state: release["isPrerelease"] == .bool(true) ? "prerelease" : nil,
+                    closed: published, url: release["url"]?.string.flatMap(URL.init(string:))
+                ))
+            }
+        }
+        return (items, more)
+    }
+
+    /// Issues and pull requests in `ids` with any of `words`, the latest first.
+    func issues(repositories ids: [String], qualified: Bool, words: [String], state: WorkState, limit: Int) async throws -> WorkRead {
+        let names = try await names(of: ids)
+        guard !names.isEmpty else { return WorkRead(source: .github, items: []) }
+        let filter = switch state {
+        case .open: "is:open"
+        case .closed: "is:closed"
+        case .all: ""
+        }
+        let search = try await graphql(Self.issuesQuery, variables: ["q": Self.search(filter, names: names, words: words), "first": limit])["search"]
+        let items = (search?["nodes"]?.items ?? []).compactMap { Self.item($0, qualified: qualified) }
+        return WorkRead(source: .github, items: items, more: (search?["issueCount"]?.int ?? 0) > items.count)
+    }
+
+    /// Pull request or issue `number` of repository `id`, with its comments, links and, for a pull request, its commits
+    /// and files; nil when there is none.
+    func detail(repository id: String, number: Int, qualified: Bool) async throws -> WorkDetail? {
+        let repository = try await graphql(Self.detailQuery, variables: ["id": id, "number": number])["node"]
+        guard let name = repository?["nameWithOwner"]?.string, let node = repository?["issueOrPullRequest"], node != .null,
+              var item = Self.item(node, qualified: qualified, defaultBranch: repository?["defaultBranchRef"]?["name"]?.string) else { return nil }
+        item.place = name
+        var detail = WorkDetail(item: item)
+        detail.comments = (node["comments"]?["nodes"]?.items ?? []).compactMap { comment in
+            comment["bodyText"]?.string.map { WorkDetail.Comment(date: comment["createdAt"]?.string.flatMap(ISO8601.parse), text: $0) }
+        }
+        let linked = (node["closingIssuesReferences"]?["nodes"]?.items ?? []) + (node["closedByPullRequestsReferences"]?["nodes"]?.items ?? [])
+        detail.related = linked.compactMap { link in
+            guard let number = link["number"]?.int, let title = link["title"]?.string else { return nil }
+            return "#\(number) \(title) (\((link["state"]?.string ?? "").lowercased()))"
+        }
+        guard item.kind == .pullRequest else { return detail }
+        detail.commits = (node["commits"]?["nodes"]?.items ?? []).compactMap { $0["commit"]?["messageHeadline"]?.string }
+        struct File: Decodable {
+            let filename: String
+            let status: String
+            let additions: Int
+            let deletions: Int
+            let patch: String?
+        }
+        let files = try await http.decode([File].self, rest("repos/\(name)/pulls/\(number)/files", ["per_page": "50"]), connector: .github)
+        detail.files = WorkDetail.Files(
+            changed: node["changedFiles"]?.int ?? files.count, added: node["additions"]?.int ?? 0, removed: node["deletions"]?.int ?? 0,
+            list: files.map { WorkDetail.File(path: $0.filename, status: $0.status, added: $0.additions, removed: $0.deletions, patch: $0.patch) }
+        )
+        return detail
+    }
+
+    /// The repositories' names now, for searches, which take names.
+    func names(of ids: [String]) async throws -> [String] {
+        guard !ids.isEmpty else { return [] }
+        return (try await graphql("query($ids: [ID!]!) { nodes(ids: $ids) { ... on Repository { nameWithOwner } } }", variables: ["ids": ids])["nodes"]?.items ?? [])
+            .compactMap { $0["nameWithOwner"]?.string }
+    }
+
+    /// A search over `names` with any of `words`, the latest first. GitHub reads the words in titles, descriptions and
+    /// comments.
+    static func search(_ filter: String, names: [String], words: [String]) -> String {
+        ([filter] + names.map { "repo:\($0)" } + ["sort:updated-desc", words.joined(separator: " OR ")])
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// An issue or pull request from a search or a repository.
+    static func item(_ node: JSONValue, qualified: Bool, defaultBranch: String? = nil) -> WorkItem? {
+        guard let number = node["number"]?.int, let title = node["title"]?.string else { return nil }
+        let place = node["repository"]?["nameWithOwner"]?.string ?? ""
+        let pull = node["__typename"]?.string == "PullRequest" || node["mergedAt"] != nil || node["baseRefName"] != nil
+        let merged = node["mergedAt"]?.string.flatMap(ISO8601.parse)
+        let state: String = if merged != nil {
+            "merged"
+        } else if node["isDraft"] == .bool(true), node["state"]?.string == "OPEN" {
+            "draft"
+        } else {
+            (node["state"]?.string ?? "open").lowercased()
+        }
+        let base = node["baseRefName"]?.string
+        let main = defaultBranch ?? node["repository"]?["defaultBranchRef"]?["name"]?.string
+        return WorkItem(
+            source: .github, kind: pull ? .pullRequest : .issue, place: place, ref: qualified ? "\(place)#\(number)" : "#\(number)", title: title,
+            text: node["bodyText"]?.string, state: state,
+            labels: (node["labels"]?["nodes"]?.items ?? []).compactMap { $0["name"]?.string },
+            created: node["createdAt"]?.string.flatMap(ISO8601.parse), updated: node["updatedAt"]?.string.flatMap(ISO8601.parse),
+            closed: merged ?? node["closedAt"]?.string.flatMap(ISO8601.parse),
+            into: base != nil && main != nil && base != main ? base : nil,
+            url: node["url"]?.string.flatMap(URL.init(string:))
+        )
+    }
+
+    /// Each repository's name, its default branch's commits in a window (with whether a pull request carried them), and
+    /// its latest releases.
+    static let landedQuery = """
+    query($ids: [ID!]!, $since: GitTimestamp!, $until: GitTimestamp!) {
+      nodes(ids: $ids) {
+        ... on Repository {
+          nameWithOwner
+          defaultBranchRef { target { ... on Commit { history(since: $since, until: $until, first: 100) {
+            totalCount
+            nodes { abbreviatedOid committedDate messageHeadline messageBody url parents { totalCount } associatedPullRequests(first: 1) { totalCount } }
+          } } } }
+          releases(first: 10, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { name tagName publishedAt isDraft isPrerelease url description } }
+        }
+      }
+    }
+    """
+
+    static let mergedQuery = """
+    query($q: String!, $after: String) {
+      search(type: ISSUE, query: $q, first: 100, after: $after) {
+        issueCount
+        pageInfo { hasNextPage endCursor }
+        nodes { ... on PullRequest {
+          __typename number title bodyText url createdAt updatedAt mergedAt baseRefName
+          repository { nameWithOwner defaultBranchRef { name } }
+          labels(first: 5) { nodes { name } }
+        } }
+      }
+    }
+    """
+
+    static let issuesQuery = """
+    query($q: String!, $first: Int!) {
+      search(type: ISSUE, query: $q, first: $first) {
+        issueCount
+        nodes {
+          ... on Issue { __typename number title bodyText url state createdAt updatedAt closedAt repository { nameWithOwner } labels(first: 5) { nodes { name } } }
+          ... on PullRequest { __typename number title bodyText url state isDraft createdAt updatedAt closedAt mergedAt repository { nameWithOwner } labels(first: 5) { nodes { name } } }
+        }
+      }
+    }
+    """
+
+    static let detailQuery = """
+    query($id: ID!, $number: Int!) {
+      node(id: $id) {
+        ... on Repository {
+          nameWithOwner
+          defaultBranchRef { name }
+          issueOrPullRequest(number: $number) {
+            ... on Issue {
+              __typename number title bodyText url state createdAt updatedAt closedAt
+              labels(first: 10) { nodes { name } }
+              comments(last: 5) { nodes { bodyText createdAt } }
+              closedByPullRequestsReferences(first: 5) { nodes { number title state } }
+            }
+            ... on PullRequest {
+              __typename number title bodyText url state isDraft createdAt updatedAt closedAt mergedAt baseRefName additions deletions changedFiles
+              labels(first: 10) { nodes { name } }
+              comments(last: 5) { nodes { bodyText createdAt } }
+              commits(last: 20) { nodes { commit { messageHeadline } } }
+              closingIssuesReferences(first: 5) { nodes { number title state } }
+            }
+          }
+        }
+      }
+    }
+    """
+}

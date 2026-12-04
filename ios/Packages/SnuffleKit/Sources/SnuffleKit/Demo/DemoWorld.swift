@@ -45,7 +45,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     public static let atlasId = UUID(uuidString: "6B2B6E8A-0B4E-4F7A-9C1D-5E0B6B5D1A03")!
     static let demoAccount = UUID(uuidString: "6B2B6E8A-0B4E-4F7A-9C1D-5E0B6B5D1A99")!
 
-    /// The demo projects as the app lists them.
+    /// The demo projects as the app lists them, with their repositories and teams (`DemoWork`).
     public static let projects: [Project] = [
         Project(
             id: lumenId, name: "Lumen Notes", tint: .ink,
@@ -70,7 +70,11 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             metrics: MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: surfaces(atlasId)),
             card: CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .newWeek]])
         )
-    ]
+    ].map { project in
+        var project = project
+        project.links += DemoWork.links[project.id] ?? []
+        return project
+    }
 
     /// Each demo project's surfaces, as detection finds them, with their shares of its monthly active people (the
     /// counted ones adding up to 1).
@@ -310,7 +314,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             // Today's own sales, then the made-up days before it that the 收入 tab lists (`history`).
             let days = (0..<SalesWindows.lookbackDays).map { offset -> (revenue: Double, orders: Double?) in
                 guard offset > 0 else { return (book.revenue, Double(book.sales)) }
-                let orders = DemoWorld.history(project.id, day: Calendar.current.date(byAdding: .day, value: -offset, to: dayStart)!, pace: pace)
+                let orders = DemoWorld.history(project.id, day: Calendar.current.date(byAdding: .day, value: -offset, to: dayStart)!, today: dayStart, pace: pace)
                 return (orders.reduce(0) { $0 + $1.amount }, Double(orders.filter { !$0.isRefund }.count))
             }
             let windows = SalesWindows(newestFirst: days)
@@ -465,7 +469,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             var generator = SplitMix64(seed: UInt64(projectId.uuid.15) << 40 ^ UInt64(projectId.uuid.14) << 32 ^ UInt64(bitPattern: Int64(number)) ^ 0xB0A2D)
             let noise = Double.random(in: 0.9...1.1, using: &generator)
             let users = Int(book.pace.yesterdayTotal * trend * weekend * noise)
-            let revenue = hasRevenue ? DemoWorld.history(projectId, day: day, pace: book.pace, calendar: calendar).reduce(0) { $0 + $1.amount } : nil
+            let revenue = hasRevenue ? DemoWorld.history(projectId, day: day, today: dayStart, pace: book.pace, calendar: calendar).reduce(0) { $0 + $1.amount } : nil
             return ProjectBoard.Day(day: day, active: split(Int(book.pace.activePerDay * trend * weekend * noise)), new: split(users), revenue: revenue)
         }
         if let total {
@@ -514,7 +518,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         let takesRevenue = project.metrics.revenue != .none
         guard takesRevenue || project.revenueCat != nil else { return nil }
         let days = takesRevenue ? (0..<RevenueDetail.span).map { offset in
-            DemoWorld.day(offset == 0 ? book.orders : DemoWorld.history(project.id, day: calendar.date(byAdding: .day, value: -offset, to: dayStart)!, pace: book.pace, calendar: calendar))
+            DemoWorld.day(offset == 0 ? book.orders : DemoWorld.history(project.id, day: calendar.date(byAdding: .day, value: -offset, to: dayStart)!, today: dayStart, pace: book.pace, calendar: calendar))
         } : []
         return RevenueDetail(projectId: project.id, days: days, subscriptions: project.revenueCat == nil ? nil : DemoWorld.subscriptions(at: simulatedNow))
     }
@@ -535,8 +539,9 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     }
 
     /// The made-up orders of an earlier day, the same whenever they are asked for: about the project's usual day of
-    /// sales at its usual order size, a few less at weekends. Pocket Ferry's month has one refund.
-    static func history(_ projectId: UUID, day: Date, pace: Pace, calendar: Calendar = .current) -> [Order] {
+    /// sales at its usual order size, a few less at weekends. Pocket Ferry's month has one refund; Lumen Notes's Pro
+    /// yearly cost less before its price rise and in its launch-week sale, which brought extra orders (`DemoWork`).
+    static func history(_ projectId: UUID, day: Date, today: Date, pace: Pace, calendar: Calendar = .current) -> [Order] {
         guard pace.salesPerMinute > 0 else { return [] }
         let number = Int((day.timeIntervalSince1970 / 86_400).rounded())
         var random = SplitMix64(seed: UInt64(projectId.uuid.15) << 40 ^ UInt64(projectId.uuid.14) << 32 ^ UInt64(number))
@@ -547,6 +552,21 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         }
         if projectId == ferryId, number % 30 == 7 {
             orders.append(ferryOrder(id: "demo:\(number):refund", at: day, plan: "P1Y", kind: .new, amount: -24.99, country: "ES", store: "app_store"))
+        }
+        if projectId == lumenId {
+            let offset = -(calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: today).day ?? 0)
+            let yearly = PostHogQueries.planName("Pro", yearly: true)
+            let sale = DemoWork.saleDays.contains(offset)
+            let price = sale ? DemoWork.salePrice : offset < DemoWork.priceRiseDay ? DemoWork.oldPrice : 192
+            for index in orders.indices where orders[index].product == yearly { orders[index].amount = price }
+            if sale {
+                orders += (0..<(DemoWork.saleOrders(offset) + poisson(4, random: &random))).map { index in
+                    var order = demoOrder(projectId, at: day.addingTimeInterval(Double.random(in: 7 * 3600...23 * 3600, using: &random)), random: &random, id: "demo:\(number):sale\(index)")
+                    order.product = yearly
+                    order.amount = DemoWork.salePrice
+                    return order
+                }
+            }
         }
         return orders.sorted { $0.date > $1.date }
     }

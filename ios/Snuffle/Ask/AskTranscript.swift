@@ -117,7 +117,7 @@ struct AskTranscript: View {
         }
         .sheet(item: $shownCard) { shown in
             if let turn = conversation.turns.first(where: { $0.id == shown.turnId }), let cards = turn.answer?.cards, cards.indices.contains(shown.index - 1) {
-                AskCardSheet(card: cards[shown.index - 1], number: shown.index, step: turn.step(for: cards[shown.index - 1]), links: turn.answer?.links ?? [])
+                AskCardSheet(card: cards[shown.index - 1], number: shown.index, step: turn.step(for: cards[shown.index - 1]), links: (turn.answer?.links ?? []).filter(\.isWeb))
             }
         }
     }

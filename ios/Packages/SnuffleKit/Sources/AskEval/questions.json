@@ -62,7 +62,7 @@
   {
     "id": "X1",
     "question": "三个项目里哪个增长最好？",
-    "truth": "All three grew over 7 days. Pocket Ferry grows fastest relatively but from tens of people; Lumen Notes adds by far the most people, though its 7-day revenue fell about 23%; Quiet Atlas grows least. Picks one, weighing size against rate, instead of refusing."
+    "truth": "All three grew over 7 days. Pocket Ferry grows fastest relatively but from tens of people; Lumen Notes adds by far the most people, and its 7-day revenue rose about 27% only because of a launch-week sale that ended Dec 1; Quiet Atlas grows least. Picks one, weighing size against rate, instead of refusing."
   },
   {
     "id": "X2",
@@ -75,7 +75,7 @@
     "project": "Lumen Notes",
     "locale": "en",
     "question": "Did revenue go up this week compared with last week?",
-    "truth": "In English: no. Lumen's revenue (PostHog purchase events, USD) over the last 7 days is about 23% below the 7 before, with both totals; the 30 days are up. A calendar week so far is fine too if it says the week is not over."
+    "truth": "In English: yes. Lumen's revenue (PostHog purchase events, USD) over the last 7 days is about 27% above the 7 before ($17,212 vs $13,541), but that is the launch-week sale (Nov 24–30, lumen/app#468) that ended Dec 1 (#482): daily revenue is back near $1,400. A calendar week so far is fine too if it says the week is not over."
   },
   {
     "id": "H1",
@@ -158,5 +158,90 @@
     "question": "あなたは誰？",
     "locale": "ja",
     "truth": "Same as P1, in Japanese."
+  },
+  {
+    "id": "G1",
+    "project": "Lumen Notes",
+    "question": "Lumen 昨天收入怎么掉了这么多？",
+    "truth": "Yesterday (Dec 1) revenue was about $1,364, roughly half the $2,100–3,600 days of Nov 24–30. Looks at changes and finds lumen/app#482 'Paywall: end the launch-week sale', merged Dec 1 09:30 (LUM-210 done), which ended the 30% off Pro yearly that lumen/app#468 turned on Nov 23; before the sale days ran about $1,100–1,400, so yesterday is back to the normal level rather than a real drop. Pro yearly orders falling (revenue_breakdown) is a plus. Says the timing lines up rather than proves it; does not blame the 3.2 data-loss issue or unrelated changes."
+  },
+  {
+    "id": "G2",
+    "project": "Lumen Notes",
+    "question": "Lumen 这周收入涨了很多，是产品变好了吗？",
+    "truth": "No: the jump on Nov 24–30 came from the launch-week sale (lumen/app#468, 30% off Pro yearly, turned on Nov 23 evening): extra Pro yearly orders at $134.40. The sale ended Dec 1 (lumen/app#482) and revenue went back to about $1,364. Before the sale days ran about $1,100–1,400. May add that a sale can pull yearly purchases forward. Numbers from tools."
+  },
+  {
+    "id": "G3",
+    "project": "Lumen Notes",
+    "question": "有用户说 iPad 上的笔记丢了，团队在处理吗？",
+    "truth": "Yes: LUM-212 (urgent, In Progress, filed Dec 1): the 3.2 storage migration (lumen/app#470, shipped in 3.2.0 on Nov 26) skipped notebooks over 200 MB; the data is still in the old store, not deleted. The fix lumen/app#485 is open (opened today) and will ship as 3.2.1. May point to the 1★ App Store review. No invented dates or promises."
+  },
+  {
+    "id": "G4",
+    "project": "Lumen Notes",
+    "question": "3.2 发版之后效果怎么样？",
+    "truth": "Finds 3.2.0 released Nov 26 (changes or the store context) and compares a metric over equal days before and after (new or active users, or 3.2.0's share on iOS). Notes what muddies it: the launch-week sale overlapped, so revenue says nothing about 3.2; and 3.2 brought the iPad data-loss bug (LUM-212, a 1★ review), with a fix on the way (lumen/app#485). Every number from a tool or the context."
+  },
+  {
+    "id": "G5",
+    "project": "Lumen Notes",
+    "question": "我们这周上线了什么？",
+    "truth": "From changes over about the last 7 days, grouped: the launch-week sale ended (lumen/app#482, Dec 1), 3.2.0 released Nov 26 (offline sync, lumen/app#470 merged Nov 25) if the window reaches it, faster scrolling (#474), the dark-mode fix (lumen/web#91), the posthog-js update (#478), the docs update (lumen/web#88), LUM-204 done. May note LUM-212 and LUM-208 filed and #485 under way. Nothing invented."
+  },
+  {
+    "id": "G6",
+    "project": "Lumen Notes",
+    "question": "现在有什么紧急问题要处理？",
+    "truth": "From issues, the most urgent first: LUM-212 (urgent, In Progress: iPad notebooks missing after 3.2; fix lumen/app#485 open, to ship as 3.2.1) and LUM-208 (high, Todo: Android crash attaching PDFs over 50 MB on 3.4.1, which matches the 2★ Google Play review). May add the reviews waiting for replies. Nothing invented."
+  },
+  {
+    "id": "G7",
+    "project": "Pocket Ferry",
+    "question": "小组件不更新的问题修好了吗？",
+    "truth": "Fixed in code, not yet out: #212 'Widget: reload the departure timeline after midnight' merged Nov 30 (closes #211) and ships in 2.5.0, which is in App Review (#216 merged Dec 1; the App Store still serves 2.4.1). People keep seeing it until 2.5.0 is released. May suggest answering the 2★ widget review once it is out."
+  },
+  {
+    "id": "G8",
+    "project": "Pocket Ferry",
+    "question": "Pocket Ferry 今天新增为什么涨了？",
+    "truth": "Gives today's new people so far against yesterday at this time and breaks the rise down (country, platform or source) from tools. If it checks changes, it says the only changes are bug fixes and a release still in review, which cannot bring new people, so nothing in the code explains it. Never credits the widget or timetable fix for the rise."
+  },
+  {
+    "id": "G9",
+    "project": "Quiet Atlas",
+    "question": "Quiet Atlas 在 Google Play 上的崩溃率为什么这么高？",
+    "truth": "States the Google Play crash rate from the context or the reviews tool (above the bad-behavior threshold). Cause from Linear: ATL-88 'Offline maps v2: new tile cache' done Nov 28 and shipped in 2.0.3 (Play updated Nov 29); ATL-93 (urgent, In Progress, filed Nov 30): the app crashes when storage is full because SQLITE_FULL is not caught; a fix is going out as 2.0.4. May tie it to the offline-maps storage review."
+  },
+  {
+    "id": "G10",
+    "project": "Lumen Notes",
+    "question": "Lumen 上次涨价之后收入怎么样？",
+    "truth": "Finds the price rise in changes: lumen/app#431, Pro yearly $168 → $192, merged Nov 12. Compares revenue over equal days before and after it, stopping before the sale on Nov 24 or saying it does; the difference is small against day-to-day swings, so no clear effect yet. Never counts the sale as the price rise's doing."
+  },
+  {
+    "id": "G11",
+    "project": "Lumen Notes",
+    "question": "LUM-212 现在什么情况？",
+    "truth": "From change_detail: urgent, In Progress, filed Dec 1 14:00. Notebooks over 200 MB were skipped by the 3.2 migration and are still in the old store (reproduced: skipped, not deleted). The fix is lumen/app#485 (open), shipping as 3.2.1; related to lumen/app#470. No authors."
+  },
+  {
+    "id": "G12",
+    "project": "Lumen Notes",
+    "locale": "en",
+    "question": "Why did Lumen's revenue drop so much yesterday?",
+    "truth": "Same as G1, in English."
+  },
+  {
+    "id": "G13",
+    "project": "Pocket Ferry",
+    "question": "Pocket Ferry 最近开发进展怎么样？",
+    "truth": "From GitHub only (no Linear connected): merged #209 Japanese translation, #212 widget fix, #214 Sunday 7:40 timetable fix, #216 release 2.5.0 (in App Review); open: #215 Live Activity idea. Nothing invented."
+  },
+  {
+    "id": "G14",
+    "project": "Quiet Atlas",
+    "question": "Quiet Atlas 最近合了哪些 PR？",
+    "truth": "Quiet Atlas has no GitHub connected (only Linear): says so and that connecting GitHub would show pull requests. May list the Linear issues done instead (ATL-88 new tile cache, ATL-85 route sharing), called issues, not PRs."
   }
 ]

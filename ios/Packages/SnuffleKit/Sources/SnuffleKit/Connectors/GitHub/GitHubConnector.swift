@@ -12,7 +12,7 @@ public struct GitHubConnector: Connector, ReadsNumbers {
     public let name = "GitHub"
     public var purpose: String { String(localized: "PR、issue 和提交", bundle: .module) }
     public let wireName = "github"
-    public var sendsToModel: String { String(localized: "PR、issue 和提交的数量，不含代码", bundle: .module) }
+    public var sendsToModel: String { String(localized: "PR、issue 和提交的数量；问问用到时还有它们的标题、描述、评论和改动片段，不含作者", bundle: .module) }
     public let logo = ConnectorLogo(asset: "logo-github", scale: 0.62)
 
     public static let openPullRequests = "github.open_prs"

@@ -11,7 +11,7 @@ struct ToolRegistryTests {
     @Test func listsEveryToolOnceInConnectorOrder() {
         #expect(AskTools.all.map(\.name) == [
             "events", "metric_daily", "metric_window", "retention", "funnel", "traffic_sources",
-            "revenue", "revenue_breakdown", "reviews"
+            "revenue", "revenue_breakdown", "reviews", "changes", "issues", "change_detail"
         ] + Self.own, "a tool's place keeps the cached prefix of every request with it")
         for connector in Connectors.all {
             for tool in (connector as? any ProvidesTools)?.tools ?? [] {
@@ -34,6 +34,12 @@ struct ToolRegistryTests {
         #expect(Self.offered([event]) == posthog + ["revenue_breakdown"] + Self.own, "a PostHog revenue event breaks down too")
         #expect(Self.offered([project(posthog: false)]) == Self.own)
         #expect(Self.offered([project(posthog: false, googlePlay: true), revenueCat]) == ["revenue", "revenue_breakdown", "reviews"] + Self.own, "in registry order")
+        let work = ["changes", "issues", "change_detail"]
+        for connector in [ConnectorID.github, .linear] {
+            var built = project(posthog: false)
+            built.links.append(SourceLink(connector: connector, connectionId: UUID(), resourceId: "r", name: "n"))
+            #expect(Self.offered([built]) == work + Self.own, "\(connector.rawValue) reads the team's work")
+        }
         #expect(Self.offered(DemoWorld.projects) == AskTools.all.map(\.name))
     }
 
@@ -54,7 +60,8 @@ struct ToolRegistryTests {
         ("events", "{}"), ("metric_daily", #"{"metric":"new_users","breakdown":"platform"}"#),
         ("metric_window", #"{"metric":"active_users"}"#), ("metric_window", #"{"metric":"new_users","breakdown":"country"}"#),
         ("retention", "{}"), ("funnel", #"{"steps":["paywall_viewed","route_saved"]}"#), ("traffic_sources", "{}"),
-        ("revenue", "{}"), ("revenue_breakdown", "{}"), ("reviews", "{}")
+        ("revenue", "{}"), ("revenue_breakdown", "{}"), ("reviews", "{}"),
+        ("changes", "{}"), ("issues", "{}"), ("change_detail", #"{"ref":"LUM-212"}"#)
     ])
     func resultsComeInTheShapesTheToolDeclares(_ name: String, _ json: String) async throws {
         let tool = try #require(AskTools[name])
