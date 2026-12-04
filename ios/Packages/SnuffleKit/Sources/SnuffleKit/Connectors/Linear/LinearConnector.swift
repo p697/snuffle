@@ -21,8 +21,9 @@ public struct LinearConnector: Connector, ReadsNumbers {
     public static let assignedIssues = "linear.assigned_issues"
     public static let unreadInbox = "linear.unread_inbox"
 
-    /// Linear's lists carry no total: a number is one page of ids, so it shows "250+" at the page's size.
-    static let cap = 250
+    /// Linear's lists carry no total, so a number is counted page by page and stops here, ten pages in: past what most
+    /// teams have open, and still a few seconds' read for the largest.
+    static let cap = 2_500
 
     public init() {}
 
