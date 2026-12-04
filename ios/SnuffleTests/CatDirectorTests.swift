@@ -119,6 +119,90 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertEqual(director.target, .home)
     }
 
+    /// It takes an answer in where it sits, once settled; the face goes with that seat only.
+    func testItReactsWhereItSits() async throws {
+        let director = CatDirector()
+        director.answered(nil)
+        XCTAssertNil(director.reaction, "not before it settles")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(director.reaction, .concerned, "a failed question")
+        XCTAssertEqual(director.face(CatState(out: true), at: .home).reaction, .concerned)
+        XCTAssertNil(director.face(CatState(out: true), at: .composer).reaction)
+        XCTAssertTrue(director.homeState(CatState()).out, "it comes up to show it")
+        XCTAssertNil(director.homeState(CatState(out: true, sniffing: true)).reaction, "a refresh has the cat")
+    }
+
+    /// Jumping to 「回答好了」, it reacts once the bar has caught it, not in the air.
+    func testItReactsAfterJumpingToTheBar() async throws {
+        let director = CatDirector()
+        director.onStage = [.home, .landed]
+        director.update(CatInputs(landedShown: true))
+        director.answered(.glad)
+        try await Task.sleep(for: .milliseconds(500))
+        let flight = try XCTUnwrap(director.flight)
+        XCTAssertNil(director.reaction, "not in the air")
+        director.landed(flight.id, direction: 0)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(director.reaction, .glee)
+        XCTAssertEqual(director.face(CatState(out: true), at: .landed).reaction, .glee)
+    }
+
+    /// Beside an answer whose line was scrolled away as it ended, the cat takes the answer in where it goes instead.
+    func testItReactsWhereItCanBeSeen() async throws {
+        let director = try await besideTheAnswer()
+        director.answerSeen(turn, false)
+        director.answered(.glad)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(director.reaction, "not beside a line that has gone")
+        try await Task.sleep(for: .milliseconds(1300))
+        XCTAssertEqual(director.seat, .home)
+        XCTAssertEqual(director.reaction, .glee)
+    }
+
+    /// A reaction begun beside the line just before it scrolled away goes with the cat.
+    func testAReactionGoesWithTheCat() async throws {
+        let director = try await besideTheAnswer()
+        director.answered(.concerned)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(director.face(CatState(out: true), at: .answer(turn)).reaction, .concerned)
+        director.answerSeen(turn, false)
+        XCTAssertNil(director.reaction)
+        try await Task.sleep(for: .milliseconds(1800))
+        XCTAssertEqual(director.seat, .home)
+        XCTAssertEqual(director.reaction, .concerned)
+    }
+
+    /// Seated beside a finished answer, fading rather than jumping so there is no landing to wait for.
+    private func besideTheAnswer() async throws -> CatDirector {
+        let director = CatDirector()
+        director.onStage = [.home, .answer(turn)]
+        director.reduceMotion = true
+        director.update(CatInputs(askInFront: true, answering: turn, newest: turn))
+        try await Task.sleep(for: .milliseconds(300))
+        director.update(CatInputs(askInFront: true, newest: turn))
+        XCTAssertEqual(director.seat, .answer(turn))
+        return director
+    }
+
+    /// Untouched for a while it dozes off; any touch, or anything the app does, wakes it.
+    func testItDozesAndWakes() async throws {
+        let director = CatDirector()
+        director.dozeAfter = 0.1
+        director.touched()
+        XCTAssertFalse(director.dozing)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(director.dozing)
+        director.touched()
+        XCTAssertFalse(director.dozing)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(director.dozing)
+        director.update(CatInputs(refreshing: true))
+        XCTAssertFalse(director.dozing)
+        director.sceneActive(false)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(director.dozing, "nothing counts in the background")
+    }
+
     /// Only one seat draws the cat at a time, and none at home while the paywall plays it.
     func testOneSeatDraws() {
         let director = CatDirector()

@@ -11,6 +11,7 @@ final class Feedback {
     private let medium = UIImpactFeedbackGenerator(style: .medium)
     private let rigid = UIImpactFeedbackGenerator(style: .rigid)
     private let notice = UINotificationFeedbackGenerator()
+    private let soft = UIImpactFeedbackGenerator(style: .soft)
     private lazy var synth = ToneSynth()
 
     func press() {
@@ -41,6 +42,18 @@ final class Feedback {
             synth.play(frequency: 880, duration: 0.12)
             synth.play(frequency: 1320, duration: 0.22, delay: 0.1)
         }
+    }
+
+    /// The cat poked.
+    func poke() {
+        guard hapticsOn else { return }
+        light.impactOccurred(intensity: 0.5)
+    }
+
+    /// One beat of the cat's purr, about nine a second while it lasts.
+    func purr() {
+        guard hapticsOn else { return }
+        soft.impactOccurred(intensity: 0.35)
     }
 
     /// Wakes what a refresh plays right after the press: the release, a quiet card's beat and the digit ticks.

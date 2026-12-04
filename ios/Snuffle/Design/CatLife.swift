@@ -1,0 +1,200 @@
+import SwiftUI
+
+/// What the cat does on its own where it sits, and how each little act moves its face over time. Pure timing in
+/// seconds; `CatHead` plays it, only while an act runs, so a cat at rest draws nothing per frame.
+nonisolated enum CatLife {
+    /// Between blinks; some come two in a row.
+    static let blinkGap = 2.6...5.6
+    static let doubleBlinks = 0.22
+    /// Between looks about while nothing else goes on.
+    static let idleGap = 9.0...14.0
+    /// Untouched this long, it dozes off (`CatDirector.dozing`).
+    static let doze: Double = 40
+
+    enum Act: Equatable {
+        case blink, doubleBlink
+        /// One ear flicks: the left one when negative.
+        case flick(Double)
+        /// It looks that way, -1 (left) to 1, and back.
+        case glance(Double)
+        /// Its head tips, curious.
+        case tilt
+        /// Both ears twitch up: a key typed.
+        case perk
+        /// It glances at what changed beside it, flicking an ear: a new step.
+        case notice
+        /// Poked: a blink, ears back.
+        case poke
+        /// Held: happy eyes and a purr's shiver.
+        case purr
+        /// Its eyes shutting as it dozes off, or opening as it wakes.
+        case doze, wake
+        /// Nothing of its own: keeps the clock running while a reaction eases in or a slow blink plays.
+        case react
+
+        var duration: Double {
+            switch self {
+            case .blink: 0.2
+            case .doubleBlink: 0.44
+            case .flick: 0.22
+            case .glance, .notice: 0.95
+            case .tilt: 1.2
+            case .perk: 0.3
+            case .poke: 0.5
+            case .purr: 2.2
+            case .doze: 0.6
+            case .wake: 0.25
+            case .react: 1.2
+            }
+        }
+
+        /// A look about while nothing else goes on.
+        static func idle(_ roll: Double) -> Act {
+            switch roll {
+            case ..<0.3: .glance(-1)
+            case ..<0.6: .glance(1)
+            case ..<0.8: .flick(roll < 0.7 ? -1 : 1)
+            default: .tilt
+            }
+        }
+    }
+
+    /// How an act moves the face, on top of its pose: nil where it leaves a part alone.
+    struct Move {
+        var lid: CGFloat = 0
+        var look: CGPoint?
+        var leftEar: Double = 0
+        var rightEar: Double = 0
+        var tilt: Double = 0
+        var happy = false
+        /// Squash, quickly back and forth.
+        var shiver: CGFloat = 0
+    }
+
+    static func move(_ act: Act, at t: Double) -> Move {
+        var move = Move()
+        switch act {
+        case .blink:
+            move.lid = blink(t)
+        case .doubleBlink:
+            move.lid = max(blink(t), blink(t - 0.24))
+        case .flick(let side):
+            if side < 0 { move.leftEar = flick(t) } else { move.rightEar = flick(t) }
+        case .glance(let side):
+            let k = hold(t, rise: 0.18, stay: 0.52, fall: 0.25)
+            move.look = CGPoint(x: side * k, y: 0)
+            move.tilt = 4 * side * k
+        case .tilt:
+            let k = hold(t, rise: 0.25, stay: 0.6, fall: 0.35)
+            move.tilt = 9 * k
+            move.leftEar = 6 * k
+        case .perk:
+            move.leftEar = -9 * pulse(t, rise: 0.06, fall: 0.24)
+            move.rightEar = move.leftEar
+        case .notice:
+            let k = hold(t, rise: 0.18, stay: 0.52, fall: 0.25)
+            move.look = CGPoint(x: k, y: 0.2 * k)
+            move.rightEar = flick(t)
+        case .poke:
+            move.lid = blink(t)
+            move.leftEar = 14 * pulse(t, rise: 0.06, fall: 0.4)
+            move.rightEar = move.leftEar
+        case .purr:
+            let envelope = hold(t, rise: 0.15, stay: 1.75, fall: 0.3)
+            move.happy = envelope > 0.2
+            move.leftEar = 6 * envelope
+            move.rightEar = move.leftEar
+            move.shiver = 0.018 * envelope * CGFloat(sin(2 * .pi * 26 * t))
+        case .doze:
+            move.lid = ease(t / 0.6)
+        case .wake:
+            move.lid = 1 - ease(t / 0.22)
+        case .react:
+            break
+        }
+        return move
+    }
+
+    /// A reaction to an answer, `t` seconds in: `calm` blinks slowly, `concerned` and `puzzled` ease into their pose.
+    static func reaction(_ reaction: CatState.Reaction?, at t: Double) -> Move? {
+        switch reaction {
+        case .calm:
+            // A cat's slow blink: shut over a third of a second, held, opened again.
+            return Move(lid: hold(t, rise: 0.35, stay: 0.3, fall: 0.45))
+        case .concerned:
+            let k = ease(t / 0.3)
+            return Move(lid: 0.4 * k, look: CGPoint(x: 0, y: 0.55 * k), leftEar: 16 * k, rightEar: 16 * k)
+        case .puzzled:
+            let k = ease(t / 0.3)
+            return Move(look: CGPoint(x: -0.35 * k, y: -0.45 * k), leftEar: 24 * k, rightEar: -4 * k, tilt: 11 * k)
+        default:
+            return nil
+        }
+    }
+
+    /// Dozing: eyes shut, ears slack.
+    static let dozing = Move(lid: 1, look: CGPoint(x: 0, y: 0.3), leftEar: 8, rightEar: 8)
+
+    /// Reading words written below it, `t` seconds in: along a line, then back to the start of the next.
+    static func reading(at t: Double) -> CGPoint {
+        let phase = t.truncatingRemainder(dividingBy: 1.6) / 1.6
+        let x = phase < 0.85 ? -0.7 + 1.5 * ease(phase / 0.85) : 0.8 - 1.5 * ease((phase - 0.85) / 0.15)
+        return CGPoint(x: x, y: 0.55)
+    }
+
+    /// Thinking out of sight at home, `t` seconds on the clock: every 3.2 s a glance toward 问问, right of the button.
+    static func watching(at t: Double) -> CGPoint? {
+        let k = hold(t.truncatingRemainder(dividingBy: 3.2) - 1.4, rise: 0.18, stay: 0.5, fall: 0.22)
+        return k > 0 ? CGPoint(x: k, y: 0.25 * k) : nil
+    }
+
+    /// Where the cat on 问问's input looks while the person types: down at the caret, followed along the line from the
+    /// field's start toward the cat near its trailing end. The line wraps about every `line` points.
+    @MainActor
+    static func caret(after text: String, line: CGFloat = 290) -> CGPoint {
+        let last = text.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        let width = (last as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 16)]).width
+        let caret = width.truncatingRemainder(dividingBy: line)
+        // The cat's middle is about `line - 10` along from where the text starts.
+        return CGPoint(x: min(1, max(-1, (caret - line + 10) / 140)), y: 0.75)
+    }
+
+    // MARK: Curves
+
+    /// Shut in 0.07 s, open again in 0.11.
+    static func blink(_ t: Double) -> CGFloat {
+        switch t {
+        case ..<0: 0
+        case ..<0.07: t / 0.07
+        case ..<0.18: 1 - (t - 0.07) / 0.11
+        default: 0
+        }
+    }
+
+    /// An ear's flick, in degrees outward: a quick one and a smaller one.
+    static func flick(_ t: Double) -> Double {
+        switch t {
+        case ..<0: 0
+        case ..<0.05: 16 * t / 0.05
+        case ..<0.1: 16 * (1 - (t - 0.05) / 0.05)
+        case ..<0.15: 10 * (t - 0.1) / 0.05
+        case ..<0.2: 10 * (1 - (t - 0.15) / 0.05)
+        default: 0
+        }
+    }
+
+    /// 0 to 1 eased over `rise`, held for `stay`, back to 0 over `fall`.
+    static func hold(_ t: Double, rise: Double, stay: Double, fall: Double) -> Double {
+        if t <= 0 { return 0 }
+        if t < rise { return ease(t / rise) }
+        if t < rise + stay { return 1 }
+        return 1 - ease((t - rise - stay) / fall)
+    }
+
+    static func pulse(_ t: Double, rise: Double, fall: Double) -> Double { hold(t, rise: rise, stay: 0, fall: fall) }
+
+    static func ease(_ x: Double) -> Double {
+        let x = min(1, max(0, x))
+        return x * x * (3 - 2 * x)
+    }
+}

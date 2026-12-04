@@ -296,7 +296,7 @@ private struct AskRunningView: View {
         let text = shown ?? AskProse.streamed(turn.draft)
         VStack(alignment: .leading, spacing: 12) {
             if text.isEmpty {
-                AskThinking(turn: turn.id, status: status, paused: !ask.isVisible)
+                AskThinking(turn: turn.id, status: status, searching: searching, paused: !ask.isVisible)
                     .transition(.opacity)
             } else {
                 // Shown before any step too, so nothing moves down when the answer is done.
@@ -322,6 +322,8 @@ private struct AskRunningView: View {
         .accessibilityIdentifier("askRunning")
     }
 
+    private var searching: Bool { turn.steps.last(where: { !$0.done })?.searching == true }
+
     private var status: String {
         if let step = turn.steps.last(where: { !$0.done }) {
             return step.searching ? String(localized: "正在上网搜…") : step.title
@@ -334,13 +336,14 @@ private struct AskRunningView: View {
 private struct AskThinking: View {
     var turn: UUID
     var status: String
+    var searching = false
     /// 问问 is not on screen: the light stops.
     var paused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
-            CatSlot(turn: turn, sniffing: true)
+            CatSlot(turn: turn, sniffing: true, status: status, searching: searching)
             Group {
                 if reduceMotion {
                     Text(status).foregroundStyle(Palette.ink2)
@@ -378,7 +381,7 @@ private struct AskTrace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 0) {
-                CatSlot(turn: turn.id)
+                CatSlot(turn: turn.id, reading: turn.status == .running)
                 summaryButton
             }
             if open, !turn.steps.isEmpty {
