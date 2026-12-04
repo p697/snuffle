@@ -1,0 +1,153 @@
+import Foundation
+
+/// GitHub through the person's user token: the repositories the app was installed on, and every number a refresh shows
+/// in one GraphQL request, however many repositories and projects there are (GraphQL allows 5,000 points an hour; this
+/// costs one).
+public struct GitHubClient: Sendable {
+    let http: HTTPClient
+    let token: String
+
+    public init(http: HTTPClient = HTTPClient(), token: String) {
+        self.http = http
+        self.token = token
+    }
+
+    /// A repository a project can read, by the id GraphQL gives it, which stays the same when it is renamed or moved.
+    public struct Repository: Sendable, Hashable, Identifiable {
+        public var id: String
+        /// "owner/name", as GitHub writes it now.
+        public var fullName: String
+        public var isPrivate: Bool
+        public var pushedAt: Date?
+
+        public init(id: String, fullName: String, isPrivate: Bool = false, pushedAt: Date? = nil) {
+            self.id = id
+            self.fullName = fullName
+            self.isPrivate = isPrivate
+            self.pushedAt = pushedAt
+        }
+
+        /// The account or organization it belongs to.
+        public var owner: String { fullName.split(separator: "/").first.map(String.init) ?? "" }
+        /// The part after the owner.
+        public var name: String { fullName.split(separator: "/").last.map(String.init) ?? fullName }
+    }
+
+    /// One read of everything: each repository's counts by its id (missing when GitHub no longer shows it), and the
+    /// person's own when asked.
+    public struct Counts: Sendable, Equatable {
+        public var repositories: [String: [String: Reading]] = [:]
+        public var personal: [String: Reading] = [:]
+    }
+
+    /// The person's login, the connection's name.
+    public func login() async throws -> String {
+        struct User: Decodable { let login: String }
+        return try await http.decode(User.self, rest("user"), connector: .github).login
+    }
+
+    /// Every repository the token reaches through the app's installations, most recently pushed first. Empty until
+    /// the person installs the app somewhere (`GitHubAuth.installURL`).
+    public func repositories() async throws -> [Repository] {
+        struct Installations: Decodable {
+            struct Installation: Decodable { let id: Int }
+            let installations: [Installation]
+        }
+        struct Page: Decodable {
+            struct Repo: Decodable {
+                let node_id: String
+                let full_name: String
+                let `private`: Bool
+                let pushed_at: String?
+            }
+            let total_count: Int
+            let repositories: [Repo]
+        }
+        let installations = try await http.decode(Installations.self, rest("user/installations", ["per_page": "100"]), connector: .github).installations
+        var repositories: [Repository] = []
+        for installation in installations {
+            // A hundred a page, ten pages at most: more than anyone picks from a phone.
+            for page in 1...10 {
+                let read = try await http.decode(Page.self, rest("user/installations/\(installation.id)/repositories", ["per_page": "100", "page": String(page)]), connector: .github)
+                repositories += read.repositories.map {
+                    Repository(id: $0.node_id, fullName: $0.full_name, isPrivate: $0.private, pushedAt: $0.pushed_at.flatMap(ISO8601.parse))
+                }
+                if read.repositories.count < 100 || page * 100 >= read.total_count { break }
+            }
+        }
+        var seen = Set<String>()
+        return repositories.filter { seen.insert($0.id).inserted }
+            .sorted { ($0.pushedAt ?? .distantPast, $1.fullName) > ($1.pushedAt ?? .distantPast, $0.fullName) }
+    }
+
+    /// The counts of `repositories` (GraphQL ids), commits since `since` on each default branch, and, when `personal`,
+    /// the pull requests waiting for the person's review and the issues assigned to them, across every repository
+    /// the token reaches.
+    public func counts(repositories: [String], personal: Bool, since: Date) async throws -> Counts {
+        var request = URLRequest(url: URL(string: "https://api.github.com/graphql")!)
+        request.httpMethod = "POST"
+        request.setValue("bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "query": Self.countsQuery(personal: personal),
+            "variables": ["ids": repositories, "since": ISO8601DateFormatter().string(from: since)]
+        ])
+        return try Self.parseCounts(try await http.send(request, connector: .github))
+    }
+
+    static func countsQuery(personal: Bool) -> String {
+        var query = """
+        query($ids: [ID!]!, $since: GitTimestamp!) {
+          nodes(ids: $ids) {
+            ... on Repository {
+              id
+              pullRequests(states: OPEN) { totalCount }
+              issues(states: OPEN) { totalCount }
+              defaultBranchRef { target { ... on Commit { history(since: $since) { totalCount } } } }
+            }
+          }
+        """
+        if personal {
+            query += """
+
+              reviews: search(type: ISSUE, query: "is:pr is:open review-requested:@me archived:false", first: 0) { issueCount }
+              assigned: search(type: ISSUE, query: "is:issue is:open assignee:@me archived:false", first: 0) { issueCount }
+            """
+        }
+        return query + "\n}"
+    }
+
+    /// A repository GitHub no longer shows (deleted, or taken off the installation) comes back as null with a
+    /// NOT_FOUND or FORBIDDEN error beside the rest: it is left out, and only a read with no data at all fails.
+    static func parseCounts(_ data: Data) throws -> Counts {
+        guard let object = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+            throw SourceError.invalidResponse(.github, HTTPClient.detail(from: data))
+        }
+        guard let body = object["data"], body != .null else {
+            let message = object["errors"]?.items?.first?["message"]?.string ?? HTTPClient.detail(from: data)
+            throw SourceError.http(.github, 200, message)
+        }
+        var counts = Counts()
+        for node in body["nodes"]?.items ?? [] {
+            guard let id = node["id"]?.string else { continue }
+            var readings: [String: Reading] = [:]
+            if let open = node["pullRequests"]?["totalCount"]?.double { readings[GitHubConnector.openPullRequests] = Reading(open) }
+            if let open = node["issues"]?["totalCount"]?.double { readings[GitHubConnector.openIssues] = Reading(open) }
+            // An empty repository has no default branch, so no commits to count.
+            readings[GitHubConnector.commitsToday] = Reading(node["defaultBranchRef"]?["target"]?["history"]?["totalCount"]?.double ?? 0)
+            counts.repositories[id] = readings
+        }
+        if let reviews = body["reviews"]?["issueCount"]?.double { counts.personal[GitHubConnector.reviewRequests] = Reading(reviews) }
+        if let assigned = body["assigned"]?["issueCount"]?.double { counts.personal[GitHubConnector.assignedIssues] = Reading(assigned) }
+        return counts
+    }
+
+    private func rest(_ path: String, _ query: [String: String] = [:]) -> URLRequest {
+        let url = URL(string: "https://api.github.com/\(path)")!.appendingQuery(query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        return request
+    }
+}

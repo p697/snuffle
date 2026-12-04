@@ -108,6 +108,8 @@ enum Analytics {
 
     enum ConnectMethod: String {
         case oauth, key
+        /// A code shown on the phone and entered on the service's site (GitHub).
+        case deviceCode = "device_code"
         /// The App Store without a key: an app found by search.
         case search
         /// An account already on this phone.
@@ -144,6 +146,7 @@ enum Analytics {
             "has_revenuecat": project.revenueCat != nil,
             "has_app_store": project.appStore != nil,
             "has_google_play": project.googlePlay != nil,
+            "has_github": !project.links(.github).isEmpty,
             "project_count": projectCount,
             // How many surfaces the project's PostHog events split into, and how many its people numbers count: counts
             // only, never the surfaces (their hosts and names are the person's).

@@ -91,6 +91,7 @@ struct MoneyView: View {
                     .foregroundStyle(Palette.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .marksSeen(.money(page.scope), marked: page.marked != nil)
             RevenueBars(
                 days: page.bars,
                 range: page.range,
@@ -164,7 +165,7 @@ struct MoneyView: View {
         let peak = max(0.01, values.map { $0.1 ?? 0 }.max() ?? 0)
         return VStack(spacing: 4) {
             ForEach(values, id: \.0.id) { project, revenue in
-                let rise = day == nil && !model.marksFading ? model.marks[project.id]?[period.revenue] : nil
+                let rise = day == nil && !model.markFade.isFaded(.money(project.id)) ? model.marks[project.id]?[period.revenue] : nil
                 Button {
                     picked = project.id
                     allOrders = false
@@ -192,6 +193,7 @@ struct MoneyView: View {
                 }
                 .buttonStyle(.plain)
                 .refreshLift(model.stage(project.id), cornerRadius: 14, bleed: 8)
+                .marksSeen(.money(project.id), marked: rise != nil)
             }
         }
     }
@@ -237,10 +239,11 @@ struct MoneyView: View {
                             MoneyOrderRow(
                                 order: row.order,
                                 project: page.shown.count > 1 ? row.project : nil,
-                                fresh: model.newOrders.contains(row.order.id) && !model.marksFading
+                                fresh: model.newOrders.contains(row.order.id) && !model.markFade.isFaded(.order(row.order.id))
                             )
                         }
                         .buttonStyle(.plain)
+                        .marksSeen(.order(row.order.id), marked: model.newOrders.contains(row.order.id))
                         .accessibilityIdentifier("order")
                     }
                 }
@@ -370,9 +373,14 @@ struct MoneyPage {
         day == nil ? model.snapshot(project.id)?[period.revenue] : details[project.id]?.total(range).revenue
     }
 
-    /// What this refresh added to the period's money, while the marks are up.
+    /// What this refresh added to the period's money, until its mark fades.
     var rise: Double? {
-        guard day == nil, !model.marksFading else { return nil }
+        guard day == nil, !model.markFade.isFaded(.money(scope)) else { return nil }
+        return marked
+    }
+
+    /// What this refresh added to the period's money, faded or not.
+    var marked: Double? {
         if let scope { return model.marks[scope]?[period.revenue] }
         return model.refreshMark?[period.revenue]
     }

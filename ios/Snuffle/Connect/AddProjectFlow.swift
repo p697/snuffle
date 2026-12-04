@@ -48,6 +48,7 @@ struct AddProjectFlow: View {
         case .connect(.revenueCat): RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .connect(.appStore): AppStoreConnectPage { path.append(.done(.appStore)) }
         case .connect(.googlePlay): GooglePlayConnectPage { path.append(.done(.googlePlay)) }
+        case .connect(.github): GitHubConnectPage(linked: showConnected)
         case .connect: EmptyView()
         case .pickPostHog: PostHogPickPage(chosen: showConnected)
         case .done(.revenueCat): RevenueCatDonePage(next: showConnected)
@@ -95,8 +96,8 @@ struct AddProjectFlow: View {
 
 // MARK: Start
 
-/// "添加项目": PostHog in a big card with its sign-in right there, the other three as tiles. No explanations: the
-/// logos say what each is, and the page after shows a project holds all four.
+/// "添加项目": PostHog in a big card with its sign-in right there, the other sources as tiles. No explanations: the
+/// logos say what each is, and the page after shows a project holds them all.
 private struct StartPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -125,8 +126,8 @@ private struct StartPage: View {
                 PageTitle(title: String(localized: "添加项目"))
                     .padding(.top, 4)
                 postHogCard
-                HStack(spacing: 10) {
-                    ForEach([ConnectorID.revenueCat, .appStore, .googlePlay]) { platform in
+                LazyVGrid(columns: SourceSlots.columns, spacing: 10) {
+                    ForEach(Connectors.ids.filter { $0 != .posthog }) { platform in
                         Button {
                             open(platform)
                         } label: {
@@ -176,7 +177,7 @@ private struct StartPage: View {
 
 // MARK: Connected
 
-/// The new project: its picture and name on top, today's numbers on the real home card, and its four sources as tiles
+/// The new project: its picture and name on top, today's numbers on the real home card, and its sources as tiles
 /// with the missing ones a tap away. A product that already has a project is asked about first.
 private struct ConnectedPage: View {
     @Environment(ConnectSession.self) private var session
@@ -228,9 +229,7 @@ private struct ConnectedPage: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(session.project.name.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityIdentifier("finishProject")
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .background(Palette.paper.opacity(0.95))
+                    .pinnedToBottom()
             }
         }
         .sheetPage()
@@ -352,6 +351,7 @@ struct ConnectSourceSheet: View {
         case .revenueCat: RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .appStore: AppStoreConnectPage { path.append(.done(.appStore)) }
         case .googlePlay: GooglePlayConnectPage { path.append(.done(.googlePlay)) }
+        case .github: GitHubConnectPage(linked: done)
         default: EmptyView()
         }
     }
