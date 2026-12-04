@@ -98,6 +98,8 @@ enum Analytics {
 
     enum AddProjectSource: String {
         case welcome, home, projects
+        /// One project's sources: its tiles, its settings, a number that stopped.
+        case project
         /// An App Store Connect key file opened in Snuffle.
         case keyFile = "key_file"
     }

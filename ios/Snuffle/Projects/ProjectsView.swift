@@ -22,7 +22,7 @@ struct ProjectsView: View {
         .scrollIndicators(.hidden)
         .background(Palette.paper)
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $adding) { AddProjectFlow() }
+        .sheet(isPresented: $adding) { AddProjectFlow(target: .newProject) }
     }
 
     private var header: some View {

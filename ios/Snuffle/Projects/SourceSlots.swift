@@ -7,6 +7,10 @@ struct SourceSlots: View {
     var project: Project
     /// Sources that did not answer in the last refresh, marked instead of ticked.
     var failed: Set<ConnectorID> = []
+    /// A source just connected, ringed for a moment.
+    var highlighted: ConnectorID?
+    /// A short line under a tile (what it reads, what went wrong); nil leaves tiles to their names.
+    var detail: ((ConnectorID) -> String?)?
     /// A connected tile; nil leaves it as a picture.
     var open: ((ConnectorID) -> Void)?
     /// A missing tile; nil leaves it as a picture (demo projects cannot change).
@@ -16,10 +20,16 @@ struct SourceSlots: View {
     /// Three tiles a row, so the row never squeezes however many connectors there are.
     static let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
 
+    /// Not lazy: a handful of tiles, often below the fold of a project page, where a lazy grid would leave them unmade.
     var body: some View {
-        LazyVGrid(columns: Self.columns, spacing: 10) {
-            ForEach(Connectors.ids) { platform in
-                tile(platform)
+        let ids = Connectors.ids
+        Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+            ForEach(Array(stride(from: 0, to: ids.count, by: 3)), id: \.self) { start in
+                GridRow {
+                    ForEach(start..<start + 3, id: \.self) { index in
+                        if index < ids.count { tile(ids[index]) } else { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
+                    }
+                }
             }
         }
     }
@@ -51,10 +61,25 @@ struct SourceSlots: View {
                 .foregroundStyle(connected ? Palette.ink : Palette.ink2)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+            if let detail {
+                // Every tile keeps the line, so a row stays even when only some say something.
+                Text(verbatim: (connected ? detail(platform) : nil) ?? " ")
+                    .font(.system(size: 10, weight: failed.contains(platform) ? .bold : .regular))
+                    .foregroundStyle(failed.contains(platform) ? Palette.warn : Palette.ink2)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 6)
+                    .padding(.top, -4)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            if highlighted == platform {
+                RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.up, lineWidth: 2.5)
+            }
+        }
         .contentShape(Rectangle())
     }
 
@@ -68,61 +93,5 @@ struct SourceSlots: View {
             .frame(width: 18, height: 18)
             .background(fill, in: Circle())
             .overlay(Circle().strokeBorder(Palette.card, lineWidth: 2))
-    }
-}
-
-/// A project's sources as rows in its settings: what each connected one reads with a way to disconnect it, and the
-/// missing ones with a way to connect them.
-struct SourceRows: View {
-    @Environment(AppModel.self) private var model
-    var project: Project
-    var connect: (ConnectorID) -> Void
-    var disconnect: (ConnectorID) -> Void
-    @Environment(\.accent) private var accent
-
-    var body: some View {
-        CardGroup {
-            ForEach(Array(Connectors.ids.enumerated()), id: \.element) { index, platform in
-                if index > 0 { RowDivider() }
-                row(platform)
-            }
-        }
-    }
-
-    private func row(_ platform: ConnectorID) -> some View {
-        let linked = project.linkName(platform)
-        return HStack(spacing: 12) {
-            PlatformLogo(platform: platform, size: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(platform.displayName).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
-                if let linked {
-                    Text(verbatim: linked).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(1)
-                }
-                if let other = model.workspace.project(sharing: platform, with: project) {
-                    Text("\(other.name) 也连着它").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.warn).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-            if linked != nil {
-                Button("断开") { disconnect(platform) }
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Palette.bad)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 34)
-                    .overlay(Capsule().strokeBorder(Palette.line))
-                    .frame(minHeight: 44)
-            } else {
-                Button("接上") { connect(platform) }
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(Palette.onAccent)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 34)
-                    .background(accent, in: Capsule())
-                    .frame(minHeight: 44)
-                    .accessibilityLabel(String(localized: "接上 \(platform.displayName)"))
-            }
-        }
-        .buttonStyle(.plain)
-        .padding(.vertical, 8)
     }
 }
