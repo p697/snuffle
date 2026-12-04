@@ -649,7 +649,7 @@ private struct AskAnswerView: View {
 
     /// Official answers offer a rating. A new downvote also invites the person to send feedback.
     private var actions: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             button(copied ? "checkmark" : "doc.on.doc", label: String(localized: "复制")) {
                 UIPasteboard.general.string = AskText.plain(answer.answer)
                 copied = true
@@ -664,7 +664,7 @@ private struct AskAnswerView: View {
                 rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))
             }
         }
-        .padding(.leading, -11)
+        .padding(.leading, -9)
         .padding(.top, -6)
     }
 
@@ -674,7 +674,8 @@ private struct AskAnswerView: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Palette.mute)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 40, height: 36)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -690,7 +691,8 @@ private struct AskAnswerView: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(chosen ? Palette.ink : Palette.mute)
                 .symbolEffect(.bounce, value: chosen)
-                .frame(width: 40, height: 36)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
