@@ -68,7 +68,9 @@ struct AskAnswerTests {
         #expect(verified.answer == "新增 58[1]，上周 94，评分 4.6[2]，行业平均 3%。")
 
         var withLinks = answer
-        withLinks.links = [AskLink(title: "Benchmarks", url: "https://example.com")]
+        withLinks.links = [AskLink(title: "#482 End the sale", url: "https://github.com/lumen/app/pull/482")]
+        #expect(withLinks.verified(outputs: [:], context: "{}").cards.isEmpty, "a pull request is not the page a web number came from")
+        withLinks.links.append(AskLink(title: "Benchmarks", url: "https://example.com"))
         #expect(withLinks.verified(outputs: [:], context: "{}").cards.map(\.source) == ["web"])
     }
 

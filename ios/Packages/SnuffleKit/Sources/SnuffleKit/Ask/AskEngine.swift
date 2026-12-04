@@ -197,9 +197,7 @@ public struct AskEngine {
                 if result.visual != nil { output = AskVisual.named(output, name, key: "chart") }
                 thread.steps.append(.init(callId: call.id, name: call.name, arguments: call.arguments, output: output, visual: result.visual, listed: result.items))
                 outputs.append((call.id, output))
-                if AskTools[call.name]?.isSearch == true, let pages = Self.pages(in: result.output) {
-                    for page in pages { thread.pages[page.url] = page.title }
-                }
+                for page in Self.pages(in: result.output) { thread.pages[page.url] = page.title }
             }
             thread.items += AskDialect.outputs(thread.api, outputs)
             progress(.stepped)
@@ -261,11 +259,14 @@ public struct AskEngine {
         return AskToolResult(callId: call.id, output: output.text, title: query)
     }
 
-    static func pages(in output: String) -> [AskWebPage]? {
-        guard let results = JSONValue.parse(output)?["results"]?.items else { return nil }
-        return results.compactMap { result in
-            guard let url = result["url"]?.string.flatMap({ AskAnswer.webURL($0) }) else { return nil }
-            return AskWebPage(title: result["title"]?.string ?? "", url: url, text: "")
+    /// The pages a result names, which the answer may link to: a web search's, and the pull requests and issues the
+    /// work tools read (`AskWork`), titled by their ref.
+    static func pages(in output: String) -> [AskWebPage] {
+        guard let json = JSONValue.parse(output) else { return [] }
+        return ([json] + ["results", "changes", "items"].flatMap { json[$0]?.items ?? [] }).compactMap { entry in
+            guard let url = entry["url"]?.string.flatMap({ AskAnswer.webURL($0) }) else { return nil }
+            let title = [entry["ref"]?.string, entry["title"]?.string].compactMap { $0 }.joined(separator: " ")
+            return AskWebPage(title: title, url: url, text: "")
         }
     }
 }

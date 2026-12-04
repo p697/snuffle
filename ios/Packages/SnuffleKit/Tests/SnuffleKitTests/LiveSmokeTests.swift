@@ -187,4 +187,41 @@ struct LiveSmokeTests {
             }
         }
     }
+
+    /// 问问's GitHub reads over real repositories, `SNUFFLE_LIVE_GITHUB_REPOS=owner/name,…`, with any token that reads
+    /// them (`gh auth token`): how much three days hold and whether they fit one tool result.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SNUFFLE_LIVE_GITHUB_TOKEN"] != nil))
+    func gitHubWork() async throws {
+        let client = GitHubClient(token: env["SNUFFLE_LIVE_GITHUB_TOKEN"]!)
+        let names = (env["SNUFFLE_LIVE_GITHUB_REPOS"] ?? "").split(separator: ",").map(String.init)
+        var ids: [String] = []
+        for name in names {
+            let parts = name.split(separator: "/").map(String.init)
+            let data = try await client.graphql("query($o: String!, $n: String!) { repository(owner: $o, name: $n) { id } }", variables: ["o": parts[0], "n": parts[1]])
+            ids += [try #require(data["repository"]?["id"]?.string)]
+        }
+        var project = Project(name: "Live", tint: .ink)
+        project.links = ids.enumerated().map { SourceLink(connector: .github, connectionId: UUID(), resourceId: $1, name: names[$0]) }
+        let zone = AskOutput.zone(project)
+        let today = AskDay(Date.now, in: zone)
+        let span = AskSpan(first: today.adding(days: -3, in: zone), last: today, zone: zone, today: today)
+        let window = DateInterval(start: span.start, end: span.end)
+        let read = try await client.changes(repositories: ids, qualified: ids.count > 1, span: window, words: [])
+        let output = AskWork.changes(project: project, span: span, words: [], reads: [read], failures: [])
+        let fitted = output.json.fitted()
+        let json = try #require(JSONValue.parse(fitted))
+        print("[live] GitHub changes, 4 days: \(read.items.count) read of \(read.counted["merged"] ?? 0) merged, more \(read.more); \(json["changes"]?.items?.count ?? 0) listed in \(fitted.utf16.count) characters, truncated \(json["truncated"] != nil)")
+        let words = AskWork.words(env["SNUFFLE_LIVE_GITHUB_WORDS"] ?? "price pricing promo discount sale")
+        let found = try await client.changes(repositories: ids, qualified: ids.count > 1, span: window, words: words)
+        print("[live]   with \(words.joined(separator: " ")): \(found.items.count)")
+        let open = try await client.issues(repositories: ids, qualified: ids.count > 1, words: [], state: .open, limit: 15)
+        print("[live]   open issues and pull requests: \(open.items.count), more \(open.more)")
+        if let pull = read.items.first(where: { $0.kind == .pullRequest }), let number = Int(pull.ref.split(separator: "#").last ?? "") {
+            let repository = ids[names.firstIndex(of: pull.place) ?? 0]
+            let detail = try #require(try await client.detail(repository: repository, number: number, qualified: false))
+            let shown = AskWork.detail(project: project, detail).json.fitted()
+            print("[live]   one pull request: \(detail.files?.list.count ?? 0) files, \(detail.commits.count) commits, \(detail.comments.count) comments, \(shown.utf16.count) characters")
+        }
+        #expect(fitted.utf16.count <= AskToolResult.maxOutput)
+    }
 }

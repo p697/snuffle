@@ -12,7 +12,7 @@ public struct LinearConnector: Connector, ReadsNumbers {
     public let name = "Linear"
     public var purpose: String { String(localized: "issue 进度", bundle: .module) }
     public let wireName = "linear"
-    public var sendsToModel: String { String(localized: "issue 的数量，不含标题和内容", bundle: .module) }
+    public var sendsToModel: String { String(localized: "issue 的数量；问问用到时还有它们的标题、描述和评论，不含作者", bundle: .module) }
     public let logo = ConnectorLogo(asset: "logo-linear", scale: 0.6)
 
     public static let openIssues = "linear.open_issues"

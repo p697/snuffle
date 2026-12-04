@@ -148,6 +148,14 @@ enum AskEvalCommand {
             for question in questions { print("\(question.id): \(eval.context(question))\n") }
             return
         }
+        if let tool = options["tool"] {
+            let parts = tool.split(separator: ":", maxSplits: 1).map(String.init)
+            let call = AskToolCall(id: "tool", name: parts[0], arguments: parts.count == 2 ? JSONValue.parse(parts[1]) ?? [:] : [:])
+            for question in questions {
+                print("\(question.id): \(await eval.demo.ask(call, projects: eval.projects(question), cache: eval.cache).output)\n")
+            }
+            return
+        }
 
         let configs = try (options["configs"] ?? "openai/gpt-6.1-terra:low").split(separator: ",").map { spec in
             guard let config = Config(String(spec)) else { throw EvalError("Not a configuration: \(spec)") }

@@ -84,14 +84,7 @@ public struct GitHubClient: Sendable {
     /// the pull requests waiting for the person's review and the issues assigned to them, across every repository
     /// the token reaches.
     public func counts(repositories: [String], personal: Bool, since: Date) async throws -> Counts {
-        var request = URLRequest(url: URL(string: "https://api.github.com/graphql")!)
-        request.httpMethod = "POST"
-        request.setValue("bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "query": Self.countsQuery(personal: personal),
-            "variables": ["ids": repositories, "since": ISO8601DateFormatter().string(from: since)]
-        ])
+        let request = try graphqlRequest(Self.countsQuery(personal: personal), variables: ["ids": repositories, "since": ISO8601DateFormatter().string(from: since)])
         return try Self.parseCounts(try await http.send(request, connector: .github))
     }
 
@@ -117,16 +110,9 @@ public struct GitHubClient: Sendable {
         return query + "\n}"
     }
 
-    /// A repository GitHub no longer shows (deleted, or taken off the installation) comes back as null with a
-    /// NOT_FOUND or FORBIDDEN error beside the rest: it is left out, and only a read with no data at all fails.
+    /// A repository GitHub no longer shows is left out.
     static func parseCounts(_ data: Data) throws -> Counts {
-        guard let object = try? JSONDecoder().decode(JSONValue.self, from: data) else {
-            throw SourceError.invalidResponse(.github, HTTPClient.detail(from: data))
-        }
-        guard let body = object["data"], body != .null else {
-            let message = object["errors"]?.items?.first?["message"]?.string ?? HTTPClient.detail(from: data)
-            throw SourceError.http(.github, 200, message)
-        }
+        let body = try Self.data(from: data)
         var counts = Counts()
         for node in body["nodes"]?.items ?? [] {
             guard let id = node["id"]?.string else { continue }
@@ -142,7 +128,33 @@ public struct GitHubClient: Sendable {
         return counts
     }
 
-    private func rest(_ path: String, _ query: [String: String] = [:]) -> URLRequest {
+    /// Runs a GraphQL query and returns its `data`.
+    func graphql(_ query: String, variables: [String: Any] = [:]) async throws -> JSONValue {
+        try Self.data(from: try await http.send(try graphqlRequest(query, variables: variables), connector: .github))
+    }
+
+    private func graphqlRequest(_ query: String, variables: [String: Any]) throws -> URLRequest {
+        var request = URLRequest(url: URL(string: "https://api.github.com/graphql")!)
+        request.httpMethod = "POST"
+        request.setValue("bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["query": query, "variables": variables])
+        return request
+    }
+
+    /// A response's `data`. A node GitHub no longer shows (deleted, or taken off the installation) comes back null with
+    /// a NOT_FOUND or FORBIDDEN error beside the rest, so only a response with no data at all fails.
+    static func data(from body: Data) throws -> JSONValue {
+        guard let object = try? JSONDecoder().decode(JSONValue.self, from: body) else {
+            throw SourceError.invalidResponse(.github, HTTPClient.detail(from: body))
+        }
+        guard let data = object["data"], data != .null else {
+            throw SourceError.http(.github, 200, object["errors"]?.items?.first?["message"]?.string ?? HTTPClient.detail(from: body))
+        }
+        return data
+    }
+
+    func rest(_ path: String, _ query: [String: String] = [:]) -> URLRequest {
         let url = URL(string: "https://api.github.com/\(path)")!.appendingQuery(query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

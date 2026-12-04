@@ -12,8 +12,8 @@
   <li>不导入密钥连接 App Store 时，App 从手机直接向 Apple 的公开接口搜索 App、读取评分和评论，发出去的只有你搜索的文字、App 编号和地区。</li>
   <li>App 还会从手机直接打开 App 在 App Store 和 Google Play 上的公开商店页面，读取星级分布、安装量和更新日期，发出去的只有 App 编号、包名和地区。</li>
   <li>点开一笔 RevenueCat 订单时，如果密钥有读取客户的权限，App 从手机直接向 RevenueCat 查出付款的客户（如 App 记下的邮箱、首次打开时间、付款记录），只在这一页显示，不保存。</li>
-  <li>连接 GitHub 时，App 从手机直接读取你选的仓库里还开着的 PR 和 issue 数量、默认分支今天的提交数，以及等你 review 的 PR 和指派给你的 issue 数量。只读这些数量，不读你的代码。Snuffle 的 GitHub App 只能读，也只能读你安装它的仓库。</li>
-  <li>连接 Linear 时，App 从手机直接读取你选的团队里还没做完、正在做和近 7 天做完的 issue 数量，以及指派给你的 issue 和收件箱里没读的通知数量。只数 issue，不读标题和内容。Snuffle 的 Linear 应用只能读，也只能读你登录时选的工作区。</li>
+  <li>连接 GitHub 时，App 从手机直接读取你选的仓库里还开着的 PR 和 issue 数量、默认分支今天的提交数，以及等你 review 的 PR 和指派给你的 issue 数量。刷新只读这些数量。在问问里提问时，App 会按需读取相关的 PR、issue、提交和发布的标题、描述和评论，以及 PR 改动的代码片段（见下方「问问」）。Snuffle 的 GitHub App 只能读，也只能读你安装它的仓库。</li>
+  <li>连接 Linear 时，App 从手机直接读取你选的团队里还没做完、正在做和近 7 天做完的 issue 数量，以及指派给你的 issue 和收件箱里没读的通知数量。刷新只数 issue。在问问里提问时，App 会按需读取相关 issue 的标题、描述和评论（见下方「问问」）。Snuffle 的 Linear 应用只能读，也只能读你登录时选的工作区。</li>
   <li>回复评论时，App 从手机直接把你写的回复发到 App Store 或 Google Play。</li>
   <li>翻译评论和回复时，App 从手机直接把这段文字发给 Google 翻译。</li>
 </ul>
@@ -22,7 +22,7 @@
 <h2>问问</h2>
 <ul>
   <li>你第一次提问前，App 会先说明会发出去什么，你同意后才会发送。</li>
-  <li>提问时，App 在手机上用你连接的账号查数据，只把问题、查到的汇总数字（如某段时间的新增人数、收入合计、评论原文和星级）和上次刷新的数字发给模型来回答。不发送账号、密钥，也不发送任何单个用户的记录。</li>
+  <li>提问时，App 在手机上用你连接的账号查数据，只把问题、查到的汇总数字（如某段时间的新增人数、收入合计、评论原文和星级）、相关 PR 和 issue 的内容（标题、描述、评论和 PR 改动片段，不含作者）和上次刷新的数字发给模型来回答。不发送账号、密钥，也不发送任何单个用户的记录。</li>
   <li>用内置模型时，这些内容经 snuffle.ai 转给 OpenAI 或 Anthropic。snuffle.ai 只转发，不保存问题、数字和回答。</li>
   <li>Pro 可以改用你自己的模型（OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 或你填的地址）：密钥只存在这台 iPhone 的钥匙串里，问题和数字从手机直接发给你设置的服务商，不经过 snuffle.ai，由该服务商按它的隐私政策处理。</li>
   <li>回答需要网上的资料时（比如行业基准），搜索词经 snuffle.ai 发给搜索服务（Parallel 或 Brave）。snuffle.ai 不保存搜索词和结果。</li>

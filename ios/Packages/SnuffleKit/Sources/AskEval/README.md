@@ -28,6 +28,7 @@ PARALLEL_API_KEY=$(security find-generic-password -s snuffle-parallel-key -w) \
 | `--zone=Asia/Shanghai` | Sets the demo's time zone. |
 | `--now=2026-12-02T15:30:00+08:00` | Sets the demo's time. |
 | `--context` | Prints each question's context and exits, which helps when writing a truth note. |
+| `--tool='changes:{"from":"2026-11-25"}'` | Runs one tool on each question's projects, prints what it returns and exits. |
 | `chat/…` configurations | Take their key from `CHAT_API_KEY` and their base URL from `CHAT_BASE_URL` (OpenAI's by default). |
 
 Each question names its demo project (all three when it names none), and may carry `history` and a `locale`. Its

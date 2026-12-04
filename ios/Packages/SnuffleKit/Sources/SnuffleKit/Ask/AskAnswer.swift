@@ -141,7 +141,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             }
             switch card.source {
             // A web card comes from a page, which the app cannot check: kept only with a link to read it on.
-            case "web": guard !links.isEmpty else { continue }
+            case "web": guard links.contains(where: \.isWeb) else { continue }
             case "context": guard holds(card.value, context) else { continue }
             default:
                 // The call the card names, else one of the question's calls holding its number (and the one it is set
@@ -237,6 +237,12 @@ public struct AskLink: Codable, Hashable, Sendable {
     public init(title: String, url: String) {
         self.title = title
         self.url = url
+    }
+
+    /// A page from the web rather than a pull request or issue the team's tools returned.
+    public var isWeb: Bool {
+        guard let host = URL(string: url)?.host()?.lowercased() else { return true }
+        return !(host == "github.com" || host == "linear.app")
     }
 }
 

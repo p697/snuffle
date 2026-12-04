@@ -325,6 +325,9 @@ knows how to show: `numbers` (totals against the period before), `trend` (a valu
 | `revenue` | `project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`) | `numbers`, `trend` | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. Draws `chart`'s line a day. |
 | `revenue_breakdown` | `project`, `days` (1–15, default 7), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most. |
 | `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | `ratings`, `list` | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author. |
+| `changes` | `project`, `from`, `to` (default the last 14 days), `search` (words, any of which a change has) | `events` | Newest first: pull requests merged, commits pushed to the default branch outside a pull request, and releases (GitHub); issues completed, and urgent or high-priority issues filed (Linear): time, repository or team, ref, title, labels, priority and the start of the description (≤ 280 characters; release notes ≤ 600; none past 40 changes, of which 150 are listed), with counts by kind. Never an author. |
+| `issues` | `project`, `search` (words, any of which an item has), `state` (`open`, `closed`, `all`; default `open`), `limit` (1–30, default 15) | `list` | Issues and pull requests (GitHub) and issues (Linear), the most urgent first without `search`, else the latest: kind, repository or team, ref, title, state, priority, labels, dates and the start of the description (≤ 280 characters). Never an author or assignee. |
+| `change_detail` | `project`, `ref` (`#482`, `owner/repo#482`, `LUM-212`, or its URL) | — | One pull request or issue: title, state, dates, labels, priority, the description (≤ 2,000 characters), the latest 5 comments (≤ 400 characters each), linked issues and pull requests; for a pull request its commit messages and changed files with the start of each diff (≤ 800 characters a file, 6,000 in all; none for lock files and generated projects). Never an author. |
 | `web_search` | `query` | — | Web search results (Web search above): title, URL and text of up to 3 pages, for outside facts only. |
 <!-- /read-tools -->
 
@@ -399,7 +402,7 @@ whole object:
   with the draft to edit and publish; nothing is published without the person sending it, and a name that is not a
   listed review is dropped.
 - `followUps`: up to 3 short questions the person might ask next, in their language.
-- `links` (≤ 5): pages a web search answer relied on. The app keeps only URLs a `web_search` output returned, without
-  `utm_*` parameters.
+- `links` (≤ 5): the web pages, pull requests and issues an answer relied on. The app keeps only URLs a function
+  output returned (`web_search`, `changes`, `issues`, `change_detail`), without `utm_*` parameters.
 
 A final message that is not this JSON is shown as a plain answer without cards.
