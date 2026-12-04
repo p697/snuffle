@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Tool registry")
 struct ToolRegistryTests {
-    static let own = ["web_search", "task_create", "task_list", "task_update", "task_delete", "memory_save", "memory_forget"]
+    static let own = ["web_search", "think", "task_create", "task_list", "task_update", "task_delete"]
 
     static func offered(_ projects: [Project]) -> [String] { AskTools.offered(for: projects).map(\.name) }
 
@@ -45,12 +45,9 @@ struct ToolRegistryTests {
 
     @Test func aTasksRunChangesNothing() {
         var tasks = TaskBook(tasks: [], limit: 10, kinds: Set(ScheduledTask.Kind.allCases))
-        var memory = MemoryBook(notes: [])
         for tool in AskTools.all where tool.isPhone {
             let call = AskToolCall(id: "c", name: tool.name, arguments: [:])
-            let output = MemoryTools.handles(tool.name)
-                ? memory.run(call, projects: [], scope: nil, fromTask: true).result.output
-                : tasks.run(call, projects: [], scope: nil, fromTask: true).result.output
+            let output = tasks.run(call, projects: [], scope: nil, fromTask: true).result.output
             #expect(output.contains("not_allowed") == (tool.access == .writes), "\(tool.name)")
         }
         #expect(AskTools.all.filter { !$0.isPhone }.allSatisfy { $0.access == .reads })

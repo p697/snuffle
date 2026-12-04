@@ -34,7 +34,9 @@ public struct ToolSpec: Sendable, Identifiable {
         case source(SourceRunner)
         /// Searches the web through snuffle.ai (`AskEngine.Search`).
         case search
-        /// Changes what the phone keeps; the app runs it (`TaskBook`, `MemoryBook`). Titled by its name.
+        /// Runs nothing: a step the model takes to think before going on, answered by `AskEngine` and never shown.
+        case think
+        /// Changes what the phone keeps; the app runs it (`TaskBook`). Titled by its name.
         case phone(title: @Sendable (String) -> String)
     }
 
@@ -89,6 +91,10 @@ public struct ToolSpec: Sendable, Identifiable {
 
     public var isSearch: Bool {
         if case .search = runner { true } else { false }
+    }
+
+    public var isThink: Bool {
+        if case .think = runner { true } else { false }
     }
 
     /// Whether it changes 问问's own things on the phone, which the app runs.

@@ -287,7 +287,8 @@ users, and a tool kept to one of them (`platform`) counts that surface alone.
 
 After it, when the person has asked 问问 to keep things in mind, comes `<memory>`: their notes, oldest first, at most
 40 of at most 200 characters, kept only on the phone. A note about one project is sent only with questions that can
-read that project.
+read that project. When 40 are kept, a line after them says memory is full. Answers change the notes (`remember`,
+`forget` below), never a tool: a tool called mid-answer was a scratchpad to some models.
 
 ```json
 [{ "id": "48b59b", "note": "Lumen Notes 12 月 1 日在 Product Hunt 上线", "project": "6b5d1a01", "saved": "2026-12-01" }]
@@ -329,6 +330,7 @@ knows how to show: `numbers` (totals against the period before), `trend` (a valu
 | `issues` | `project`, `search` (words, any of which an item has), `state` (`open`, `closed`, `all`; default `open`), `limit` (1–30, default 15) | `list` | Issues and pull requests (GitHub) and issues (Linear), the most urgent first without `search`, else the latest: kind, repository or team, ref, title, state, priority, labels, dates and the start of the description (≤ 280 characters). Never an author or assignee. |
 | `change_detail` | `project`, `ref` (`#482`, `owner/repo#482`, `LUM-212`, or its URL) | — | One pull request or issue: title, state, dates, labels, priority, the description (≤ 2,000 characters), the latest 5 comments (≤ 400 characters each), linked issues and pull requests; for a pull request its commit messages and changed files with the start of each diff (≤ 800 characters a file, 6,000 in all; none for lock files and generated projects). Never an author. |
 | `web_search` | `query` | — | Web search results (Web search above): title, URL and text of up to 3 pages, for outside facts only. |
+| `think` | `thought` | — | Nothing; the app shows no step for it. |
 <!-- /read-tools -->
 
 The phone's own tools change what is kept on it rather than read a source; a scheduled task's own question may call
@@ -341,8 +343,6 @@ none of those that change anything (`{ "error": "not_allowed" }`):
 | `task_list` | — | reads | Lists the scheduled tasks: id, kind, schedule, next time, paused. |
 | `task_update` | `id`; any of `repeat`, `time`, `date`, `weekday`, `day`, `text`, `project`, `sections`, `paused` | writes | Changes only the fields given; `paused` pauses or resumes the task. |
 | `task_delete` | `id` | writes | Deletes a scheduled task. |
-| `memory_save` | `text` (one sentence in the person's words), `project` | writes | Keeps a note for every later question; the same note twice is kept once, and a full memory says `"limit"`. |
-| `memory_forget` | `id` (from `<memory>`) | writes | Drops a note. |
 <!-- /phone-tools -->
 
 `metric` is one of `active_users`, `new_users`, `pageviews`, `event` (needs `event`; `count` is `people` or
@@ -380,7 +380,9 @@ whole object:
   "reviews": [{ "review": "r3.2", "reply": "Thanks for the report! 2.4.2 fixes the crash on launch…" }],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
   "links": [{ "title": "…", "url": "https://…" }],
-  "mood": "concerned"
+  "mood": "concerned",
+  "remember": [],
+  "forget": []
 }
 ```
 
@@ -408,5 +410,10 @@ whole object:
   `calm`. Anything else, or none, is `calm`.
 - `links` (≤ 5): the web pages, pull requests and issues an answer relied on. The app keeps only URLs a function
   output returned (`web_search`, `changes`, `issues`, `change_detail`), without `utm_*` parameters.
+- `remember` (≤ 3) and `forget`: what the person wrote in this message to keep in mind (`text` in their words,
+  `project` an id from the context or null), and the `<memory>` ids of notes they say no longer hold. Once the answer
+  is done the app drops those notes, then keeps the new ones (one line each, the same note once; an unknown project
+  is the question's), and shows each change under the answer with an undo; with memory full it shows the note as not
+  kept. A scheduled task's own question changes nothing.
 
 A final message that is not this JSON is shown as a plain answer without cards.
