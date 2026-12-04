@@ -6,6 +6,9 @@
 	<string>en</string>
 	<key>AppIdentifierPrefix</key>
 	<string>$(AppIdentifierPrefix)</string>
+	<!-- The widget's refresh renews GitHub tokens too. -->
+	<key>SnuffleGitHubClientSecret</key>
+	<string>$(SNUFFLE_GITHUB_CLIENT_SECRET)</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>
