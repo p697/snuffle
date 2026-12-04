@@ -177,14 +177,15 @@ struct MemoryChangeRow: View {
 
     var body: some View {
         let kept = ask.memory.note(change.note.id) != nil
+        let full = change.full == true
         // What 问问 did still stands: the note it kept is there, or the one it dropped is gone.
-        let standing = change.saved == kept
+        let standing = change.saved == kept && !full
         HStack(spacing: 12) {
             Button { ask.memory.listShown = true } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "brain")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(standing ? Palette.ink : Palette.mute)
+                        .foregroundStyle(standing || full ? Palette.ink : Palette.mute)
                         .frame(width: 28, height: 28)
                         .background(Palette.pill, in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
@@ -194,7 +195,7 @@ struct MemoryChangeRow: View {
                         Text(change.note.text)
                             .font(.system(size: 14))
                             .foregroundStyle(kept ? Palette.ink : Palette.mute)
-                            .strikethrough(!kept, color: Palette.mute)
+                            .strikethrough(!kept && !full, color: Palette.mute)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -220,7 +221,8 @@ struct MemoryChangeRow: View {
     }
 
     private func status(standing: Bool) -> String {
-        switch (change.saved, standing) {
+        if change.full == true { return String(localized: "已经记满了，先删掉几件") }
+        return switch (change.saved, standing) {
         case (true, true): String(localized: "记住了")
         case (true, false): String(localized: "已忘掉")
         case (false, true): String(localized: "忘掉了")

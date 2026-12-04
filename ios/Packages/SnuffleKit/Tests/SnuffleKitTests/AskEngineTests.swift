@@ -291,7 +291,7 @@ struct AskEngineTests {
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: tools, locale: nil, timeZone: nil)
         _ = try await engine(model).answer(&thread) { _ in }
         #expect(model.requests[0]["tools"]?.items?.compactMap { $0["name"]?.string } == tools.map(\.name))
-        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, web_search, task_create, task_list, task_update, task_delete, memory_save, memory_forget."}"#)
+        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, web_search, think, task_create, task_list, task_update, task_delete."}"#)
 
         // A thread kept before tools were chosen per question has every tool.
         var kept = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(thread)) as? [String: Any])
@@ -299,6 +299,27 @@ struct AskEngineTests {
         let read = try JSONDecoder().decode(AskThread.self, from: JSONSerialization.data(withJSONObject: kept))
         #expect(read.offered.map(\.name) == AskTools.all.map(\.name))
         #expect(thread.restarted(in: .messages).tools == thread.tools)
+    }
+
+    @Test func aThoughtRunsNothingAndShowsNoStep() async throws {
+        let model = ScriptedModel([
+            Responses.toolCall(id: "t1", name: "think", arguments: #"{"thought":"write answer"}"#),
+            Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])
+        ])
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
+        var shown: [String] = []
+        let engine = AskEngine(
+            send: { _, request in model.send(request) },
+            run: { call in Issue.record("ran \(call.name)"); return AskToolResult(callId: call.id, output: "{}", title: call.name) },
+            search: { _ in [] }
+        )
+        let answer = try await engine.answer(&thread) { event in
+            if case .tools(let calls) = event { shown += calls.map(\.name) }
+            if case .result(let result) = event { shown.append(result.callId) }
+        }
+        #expect(answer.answer == "ok")
+        #expect(shown.isEmpty)
+        #expect(thread.steps.map(\.output) == ["{}"], "the model still gets its result")
     }
 
     @Test func aStreamThatEndsEarlyOrFailsIsAnError() async throws {

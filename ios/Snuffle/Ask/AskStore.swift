@@ -463,11 +463,14 @@ final class AskStore {
             }
             file.save(thread)
             let seconds = Date.now.timeIntervalSince(started)
+            // Only the person's words become notes: a task's own question changes none.
+            let changes = turn.fromTask == true ? [] : memory.apply(answer, projects: projects, scope: conversation.projectId)
             finish(turnId, in: conversationId) { turn in
                 turn.answer = answer
                 for index in turn.steps.indices { turn.steps[index].done = true }
                 turn.status = .done
                 turn.seconds = seconds
+                if !changes.isEmpty { turn.memory = changes.map(MemoryChange.init) }
             }
             // GitHub signs a private repository's pictures for minutes only: they are kept as soon as the answer lands.
             for id in answer.images { Task { _ = await image(id, of: turnId) } }
@@ -519,7 +522,7 @@ final class AskStore {
             },
             run: { [weak self] call in
                 guard AskTools[call.name]?.isPhone == true else { return await provider.ask(call, projects: projects, cache: cache) }
-                return await self?.ownTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
+                return await self?.taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
                     ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
             },
             search: { query in
@@ -627,13 +630,6 @@ final class AskStore {
         endBackground(turnId)
     }
 
-    /// A tool that changes 问问's own things (tasks, memory) rather than reading a source.
-    private func ownTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) -> AskToolResult {
-        MemoryTools.handles(call.name)
-            ? memoryTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
-            : taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
-    }
-
     // MARK: Scheduled tasks
 
     /// A task tool the model called, run against the person's tasks; a task it created shows under the answer.
@@ -652,17 +648,9 @@ final class AskStore {
 
     // MARK: Memory
 
-    /// A memory tool the model called; the note it kept or dropped shows under the answer.
-    private func memoryTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) -> AskToolResult {
-        let outcome = memory.run(call, projects: projects, scope: scope, fromTask: fromTask)
-        if let note = outcome.saved ?? outcome.forgotten {
-            update(turnId) { $0.memory = ($0.memory ?? []) + [MemoryChange(note: note, saved: outcome.saved != nil)] }
-        }
-        return outcome.result
-    }
-
     /// Takes back what 问问 did to a note while answering.
     func undo(_ change: MemoryChange) {
+        guard change.full != true else { return }
         if change.saved {
             memory.delete(change.note.id, undo: true)
         } else {

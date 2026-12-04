@@ -14,8 +14,13 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     public var links: [AskLink]
     /// How the news lands for the person, which the cat shows when the answer comes back.
     public var mood: AskMood
+    /// What the person wrote in this message to keep in mind, and the notes they say no longer hold (`<memory>` ids).
+    /// The app changes the notes once the answer is done (`MemoryBook.apply`): an answer, written once at the end, is
+    /// no scratchpad, where a tool called mid-answer was one.
+    public var remember: [AskNote]
+    public var forget: [String]
 
-    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], reviews: [AskReviewPick] = [], images: [String] = [], followUps: [String] = [], links: [AskLink] = [], mood: AskMood = .calm) {
+    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], reviews: [AskReviewPick] = [], images: [String] = [], followUps: [String] = [], links: [AskLink] = [], mood: AskMood = .calm, remember: [AskNote] = [], forget: [String] = []) {
         self.answer = answer
         self.cards = cards
         self.charts = charts
@@ -24,9 +29,11 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         self.followUps = followUps
         self.links = links
         self.mood = mood
+        self.remember = remember
+        self.forget = forget
     }
 
-    enum CodingKeys: String, CodingKey { case answer, cards, charts, reviews, images, followUps, links, mood }
+    enum CodingKeys: String, CodingKey { case answer, cards, charts, reviews, images, followUps, links, mood, remember, forget }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -38,6 +45,8 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         followUps = (try? container.decodeIfPresent([String].self, forKey: .followUps)) ?? []
         links = (try? container.decodeIfPresent([AskLink].self, forKey: .links)) ?? []
         mood = (try? container.decodeIfPresent(AskMood.self, forKey: .mood)) ?? .calm
+        remember = (try? container.decodeIfPresent([AskNote].self, forKey: .remember)) ?? []
+        forget = (try? container.decodeIfPresent([String].self, forKey: .forget)) ?? []
     }
 
     /// The model's final message read as `server/PROTOCOL.md` ("Answer") describes it: unusable cards and those past
@@ -102,10 +111,19 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             let title = item["title"]?.string ?? (found.isEmpty ? URL(string: url)?.host() ?? url : found)
             links.append(AskLink(title: title, url: url))
         }
+        var remember: [AskNote] = []
+        for item in raw["remember"]?.items ?? [] {
+            let text = MemoryNote.clean(item["text"]?.string ?? "")
+            let project = item["project"]?.string?.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty, !remember.contains(where: { $0.text == text }) else { continue }
+            remember.append(AskNote(text: text, project: project?.isEmpty == false ? project : nil))
+        }
+        let forget = (raw["forget"]?.items ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
         return AskAnswer(
             answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(2)), reviews: Array(reviews.prefix(AskReviewPick.limit)),
             images: Array(images.prefix(AskImage.limit)), followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)),
-            mood: raw["mood"]?.text.flatMap(AskMood.init(rawValue:)) ?? .calm
+            mood: raw["mood"]?.text.flatMap(AskMood.init(rawValue:)) ?? .calm,
+            remember: Array(remember.prefix(AskNote.limit)), forget: forget.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         )
     }
 
@@ -184,6 +202,21 @@ public struct AskAnswer: Codable, Hashable, Sendable {
 /// review or a failure (`concerned`), a question the data cannot answer (`puzzled`), or none of these (`calm`).
 public enum AskMood: String, Codable, CaseIterable, Sendable {
     case calm, glad, cheer, concerned, puzzled
+}
+
+/// A note an answer asks to keep: one sentence in the person's words, and the project it is about by its id in the
+/// context.
+public struct AskNote: Codable, Hashable, Sendable {
+    public var text: String
+    public var project: String?
+
+    public init(text: String, project: String? = nil) {
+        self.text = text
+        self.project = project
+    }
+
+    /// At most this many from one answer.
+    static let limit = 3
 }
 
 /// A review an answer shows (`Review.id` once checked; "r3.2" as the model names it), with the reply 问问 drafted

@@ -8,68 +8,74 @@ struct AskMemoryTests {
     static let lumen = ScheduledTaskTests.lumen
     static let now = Date(timeIntervalSince1970: 1_796_000_000)
 
-    static func run(_ book: inout MemoryBook, _ name: String, _ json: String, scope: UUID? = nil, fromTask: Bool = false) throws -> (json: [String: Any], outcome: MemoryBook.Outcome) {
-        let outcome = book.run(ScheduledTaskTests.call(name, json), projects: [ferry, lumen], scope: scope, fromTask: fromTask, now: now)
-        return (try AskToolsTests.object(outcome.result.output), outcome)
+    static func apply(_ book: inout MemoryBook, remember: [AskNote] = [], forget: [String] = [], scope: UUID? = nil) -> [MemoryBook.Change] {
+        book.apply(AskAnswer(answer: "OK", remember: remember, forget: forget), projects: [ferry, lumen], scope: scope, now: now)
     }
 
-    @Test func savesANoteForTheProjectNamedOrInScope() throws {
+    @Test func keepsANoteForTheProjectNamedOrInScope() throws {
         var book = MemoryBook(notes: [])
-        let (json, outcome) = try Self.run(&book, MemoryTools.save, #"{"text":"Released 3.2 on Dec 1\nwith offline sync","project":"\#(AskRun.id(of: Self.lumen))"}"#)
+        let changes = Self.apply(&book, remember: [AskNote(text: "Released 3.2 on Dec 1", project: AskRun.id(of: Self.lumen))])
         let note = try #require(book.notes.first)
-        #expect(note.text == "Released 3.2 on Dec 1 with offline sync", "one line")
         #expect(note.projectId == Self.lumen.id)
         #expect(note.fromChat)
-        #expect(outcome.saved == note)
-        #expect(json["saved"] as? String == MemoryTools.shortId(note))
-        #expect(outcome.result.detail == note.text)
+        #expect(note.created == Self.now)
+        #expect(changes == [MemoryBook.Change(note: note, kind: .saved)])
 
-        _ = try Self.run(&book, MemoryTools.save, #"{"text":"Keep answers short"}"#, scope: Self.ferry.id)
+        _ = Self.apply(&book, remember: [AskNote(text: "Keep answers short")], scope: Self.ferry.id)
         #expect(book.notes.last?.projectId == Self.ferry.id, "with no project given, the question's")
-        _ = try Self.run(&book, MemoryTools.save, #"{"text":"Weeks start on Monday"}"#)
-        #expect(book.notes.last?.projectId == nil, "and with none in scope, every project's")
+        _ = Self.apply(&book, remember: [AskNote(text: "Weeks start on Monday", project: "nope")])
+        #expect(book.notes.last?.projectId == nil, "an unknown project is the question's, here every project's")
     }
 
-    @Test func keepsTheSameNoteOnce() throws {
+    @Test func keepsTheSameNoteOnce() {
         var book = MemoryBook(notes: [])
-        _ = try Self.run(&book, MemoryTools.save, #"{"text":"Keep answers short"}"#)
-        let (json, outcome) = try Self.run(&book, MemoryTools.save, #"{"text":"keep answers short "}"#)
+        _ = Self.apply(&book, remember: [AskNote(text: "Keep answers short")])
+        #expect(Self.apply(&book, remember: [AskNote(text: "keep answers short")]).isEmpty)
         #expect(book.notes.count == 1)
-        #expect(json["kept"] as? String == MemoryTools.shortId(book.notes[0]))
-        #expect(outcome.saved == nil)
     }
 
-    @Test func refusesWhatItCannotKeep() throws {
-        var book = MemoryBook(notes: [])
-        #expect(try Self.run(&book, MemoryTools.save, #"{"text":"  "}"#).json["error"] as? String == "invalid")
-        #expect(try Self.run(&book, MemoryTools.save, #"{"text":"A note","project":"nope"}"#).json["error"] as? String == "invalid")
-        #expect(try Self.run(&book, MemoryTools.save, #"{"text":"A note"}"#, fromTask: true).json["error"] as? String == "not_allowed")
-        #expect(book.notes.isEmpty)
-
+    @Test func aFullMemoryKeepsNothingMoreAndSaysSo() throws {
         var full = MemoryBook(notes: (0..<MemoryNote.limit).map { MemoryNote(text: "Note \($0)", fromChat: false) })
-        #expect(try Self.run(&full, MemoryTools.save, #"{"text":"One more"}"#).json["error"] as? String == "limit")
+        let changes = Self.apply(&full, remember: [AskNote(text: "One more")])
+        #expect(changes.map(\.kind) == [.full])
+        #expect(changes.first?.note.text == "One more")
         #expect(full.notes.count == MemoryNote.limit)
         #expect(MemoryNote.clean(String(repeating: "长", count: 300)).count == MemoryNote.maxLength)
+
+        let context = try #require(MemoryBook.context([], projects: [Self.ferry], full: true))
+        #expect(context.contains("Memory is full"), "the model knows before it promises")
     }
 
-    @Test func forgetsANoteByTheStartOfItsId() throws {
+    @Test func forgetsANoteByTheStartOfItsIdThenKeepsTheNewOne() {
         let note = MemoryNote(text: "Android does not count", projectId: Self.ferry.id, fromChat: true)
         var book = MemoryBook(notes: [note, MemoryNote(text: "Keep answers short", fromChat: false)])
-        #expect(try Self.run(&book, MemoryTools.forget, #"{"id":"nope"}"#).json["error"] as? String == "invalid")
-        #expect(try Self.run(&book, MemoryTools.forget, #"{"id":"x"}"#, fromTask: true).json["error"] as? String == "not_allowed")
-        let (json, outcome) = try Self.run(&book, MemoryTools.forget, #"{"id":"\#(MemoryTools.shortId(note).uppercased())"}"#)
-        #expect(json["forgot"] as? String == MemoryTools.shortId(note))
-        #expect(outcome.forgotten == note)
-        #expect(book.notes.map(\.text) == ["Keep answers short"])
+        #expect(Self.apply(&book, forget: ["nope"]).isEmpty)
+        #expect(Self.apply(&book, forget: [""]).isEmpty, "an empty id names every note, so none")
+        let changes = Self.apply(&book, remember: [AskNote(text: "Android counts too", project: AskRun.id(of: Self.ferry))], forget: [MemoryBook.shortId(note)])
+        #expect(changes.map(\.kind) == [.forgotten, .saved])
+        #expect(changes.first?.note == note)
+        #expect(book.notes.map(\.text) == ["Keep answers short", "Android counts too"])
+    }
+
+    @Test func comesFromTheAnswerOnly() throws {
+        let answer = try #require(AskAnswer.read(#"""
+        {"answer":"记住了。","cards":[],"followUps":[],"links":[],"mood":"calm",
+         "remember":[{"text":"3.2 shipped\non Dec 1","project":"p1"},{"text":"  ","project":null},{"text":"3.2 shipped on Dec 1","project":null}],
+         "forget":["AB12CD"," ab12cd ",""]}
+        """#, pages: [:]))
+        #expect(answer.remember == [AskNote(text: "3.2 shipped on Dec 1", project: "p1")], "one line, no empty or repeated note")
+        #expect(answer.forget == ["ab12cd"])
+        #expect(AskAnswer.read(#"{"answer":"OK"}"#, pages: [:])?.remember == [])
+        #expect(!AskTools.all.contains { $0.name.hasPrefix("memory") }, "no tool to keep notes mid-answer")
     }
 
     @Test func goesWithTheQuestionAsMemory() throws {
-        #expect(MemoryTools.context([], projects: [Self.ferry]) == nil)
+        #expect(MemoryBook.context([], projects: [Self.ferry]) == nil)
         let note = MemoryNote(text: "Released 3.2", projectId: Self.lumen.id, created: Self.now, fromChat: true)
-        let context = try #require(MemoryTools.context([note, MemoryNote(text: "Short answers", fromChat: false)], projects: [Self.ferry, Self.lumen]))
+        let context = try #require(MemoryBook.context([note, MemoryNote(text: "Short answers", fromChat: false)], projects: [Self.ferry, Self.lumen]))
         let notes = try #require(JSONSerialization.jsonObject(with: Data(context.utf8)) as? [[String: Any]])
         #expect(notes.count == 2)
-        #expect(notes[0]["id"] as? String == MemoryTools.shortId(note))
+        #expect(notes[0]["id"] as? String == MemoryBook.shortId(note))
         #expect(notes[0]["note"] as? String == "Released 3.2")
         #expect(notes[0]["project"] as? String == AskRun.id(of: Self.lumen))
         #expect((notes[0]["saved"] as? String)?.count == 10)
@@ -78,10 +84,5 @@ struct AskMemoryTests {
         let opening = AskPrompt.opening(context: "{}", memory: context, question: "Why?", locale: "en", timeZone: "UTC").joined(separator: "\n")
         #expect(opening.contains("<memory>\n\(context)\n</memory>"))
         #expect(!AskPrompt.opening(context: "{}", question: "Why?", locale: "en", timeZone: "UTC").joined().contains("<memory>"))
-    }
-
-    @Test func showsItsStepByName() {
-        let call = AskToolCall(id: "c1", name: MemoryTools.save, arguments: [:])
-        #expect(call.title(in: [Self.ferry]) == MemoryTools.title(MemoryTools.save))
     }
 }
