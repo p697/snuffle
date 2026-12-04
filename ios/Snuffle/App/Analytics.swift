@@ -427,13 +427,34 @@ enum Analytics {
         case none
     }
 
-    /// A cell of 待你处理 on 总览 is opened: `kind` is `reviews` or the id of a connection's number.
+    /// A cell of 待你处理 on 总览 is opened: `kind` is `reviews` (every project's), `project_reviews` (one project's)
+    /// or the id of a connection's number.
     static func toDoOpened(_ todo: ToDo) {
         let kind: String = switch todo.kind {
-        case .reviews: "reviews"
+        case .reviews(nil): "reviews"
+        case .reviews: "project_reviews"
         case .number(let id, _): id
         }
         capture("todo_opened", ["kind": kind, "new": todo.new > 0])
+    }
+
+    enum ToDosSource: String { case home, settings }
+
+    /// 待你处理 is taken off 总览 (its menu's 隐藏, or 设置 › 项目) or put back (设置 › 项目).
+    static func toDosShown(_ shown: Bool, from source: ToDosSource) {
+        capture("todo_card_shown", ["shown": shown, "source": source.rawValue])
+    }
+
+    /// 编辑卡片 on 待你处理 is saved: how many cells it holds and how they were changed. Never their names or counts.
+    static func toDosEdited(_ cells: [ToDo], layout: ToDoLayout) {
+        capture("todo_card_edited", [
+            "cells": cells.count,
+            "reordered": !layout.order.isEmpty,
+            "removed": layout.shown.values.filter { !$0 }.count,
+            "added": layout.shown.values.filter { $0 }.count,
+            "renamed": layout.names.count,
+            "folds_when_clear": layout.foldsWhenClear
+        ])
     }
 
     static func reviewSetAside(_ platform: ConnectorID) {

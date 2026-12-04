@@ -334,8 +334,8 @@ final class RootSheets {
     var sources: SourcesRequest?
     /// Signing in to a source again, from the note about failed sources.
     var signIn: SignInRequest?
-    /// Counts each time 待你处理 sends the person to the reviews waiting for a reply: the 商店 tab, every project.
-    private(set) var reviewsToAnswer = 0
+    /// Each time 待你处理 sends the person to the reviews waiting for a reply on the 商店 tab: every project's, or one's.
+    private(set) var reviewsToAnswer: ReviewsRequest?
 
     init(paywall: PaywallReason? = nil) {
         self.paywall = paywall
@@ -348,7 +348,13 @@ final class RootSheets {
         Analytics.addProjectOpened(.project)
     }
     func openSignIn(to platform: ConnectorID, of project: Project) { signIn = SignInRequest(project: project, platform: platform) }
-    func openReviewsToAnswer() { reviewsToAnswer += 1 }
+    func openReviewsToAnswer(of project: UUID? = nil) { reviewsToAnswer = ReviewsRequest(project: project) }
+}
+
+struct ReviewsRequest: Equatable {
+    /// A new one each time, so asking twice for the same reviews still scrolls back to them.
+    let id = UUID()
+    var project: UUID?
 }
 
 struct SourcesRequest: Identifiable {
