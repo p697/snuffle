@@ -50,11 +50,12 @@ final class AppModel {
     /// While a refresh runs, when the one before it finished: it is recorded before the cat's last reaction.
     private(set) var refreshBefore: Date?
     private(set) var stages: [UUID: CardStage] = [:]
-    /// What went up on each card in the latest refresh; shown as the highlighter and "+N" until it fades.
+    /// What went up on each card in the latest refresh; shown as the highlighter and "+N" until it fades (`markFade`).
     private(set) var marks: [UUID: SnapshotChange] = [:]
     /// Cards whose latest refresh read nothing new (`SnapshotChange.nothing`); they show "+0" while the marks stay.
     private(set) var unchanged: Set<UUID> = []
-    private(set) var marksFading = false
+    /// Where the latest refresh's marks have faded: each place once it has been seen for `markStay`.
+    let markFade = MarkFade(stay: AppModel.markStay)
     /// Sum of this refresh's changes across projects, for the 收入 tab.
     private(set) var refreshMark: SnapshotChange?
     /// New store ratings this refresh found, per project and store; shown as "+N" on the 商店 tab with the marks.
@@ -73,9 +74,8 @@ final class AppModel {
     /// Every card of the running refresh has landed: only its end (the cat's reaction) is left, which a tap cuts short.
     private(set) var cardsLanded = false
 
-    private var fadeTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
-    /// Counts the marks shown and cleared, so store ratings read after a refresh's marks are gone get none.
+    /// Counts refreshes' marks, so store ratings read for an earlier refresh get none.
     @ObservationIgnored private var markRound = 0
     @ObservationIgnored private var listingsRead: Task<Void, Never>?
     /// The 收入 tab's detail being read (`readRevenueDetails`).
@@ -108,7 +108,8 @@ final class AppModel {
     /// How many connect flows are on screen, so an opened key file joins one instead of starting another.
     var openConnectFlows = 0
 
-    /// Mark stay time chosen with the user: twelve seconds after the last card lands.
+    /// Mark stay time chosen with the user: twelve seconds on screen, counted for each place they show once the last
+    /// card has landed (`MarkFade`).
     static let markStay: Duration = .seconds(12)
     /// Ten minutes after a refresh the cat starts flicking an ear: time to refresh again.
     static let chargeDuration: TimeInterval = 600
@@ -371,7 +372,7 @@ final class AppModel {
             wentUp: total.isUp, sale: anySale, duration: ContinuousClock.now - refreshStarted
         )
         WidgetCenter.shared.reloadAllTimelines()
-        scheduleFade()
+        markFade.run()
         readListings(projects, marked: true)
         let problem = SourceProblem(projects: projects, snapshot: snapshot(_:), muted: settings.mutedSources)
 
@@ -463,7 +464,7 @@ final class AppModel {
 
     /// Reads the store listings of `projects` that are due (`StoreListing.readInterval`), all at once, after the cards:
     /// they are not on 总览, so they neither compete with the cards' reads nor hold up the refresh. Each lands as it
-    /// comes; with `marked`, new ratings are marked on the 商店 tab if this refresh's marks are still showing.
+    /// comes; with `marked`, new ratings are marked on the 商店 tab unless another refresh has started since.
     private func readListings(_ projects: [Project], marked: Bool) {
         guard listingsRead == nil else { return }
         let provider = self.provider
@@ -534,7 +535,7 @@ final class AppModel {
     }
 
     private func clearMarks() {
-        fadeTask?.cancel()
+        markFade.reset()
         markRound += 1
         marks = [:]
         unchanged = []
@@ -542,26 +543,6 @@ final class AppModel {
         ratingMarks = [:]
         newReviews = []
         newOrders = []
-        marksFading = false
-    }
-
-    private func scheduleFade() {
-        fadeTask?.cancel()
-        fadeTask = Task {
-            try? await Task.sleep(for: Self.markStay)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.4)) { marksFading = true }
-            try? await Task.sleep(for: .milliseconds(450))
-            guard !Task.isCancelled else { return }
-            markRound += 1
-            marks = [:]
-            unchanged = []
-            refreshMark = nil
-            ratingMarks = [:]
-            newReviews = []
-            newOrders = []
-            marksFading = false
-        }
     }
 
     // MARK: 收入 detail
@@ -611,8 +592,8 @@ final class AppModel {
             revenueDetails[project.id] = detail
             revenueDetailRead[project.id] = (key, Date())
             revenueDetailFailures[project.id] = nil
-            // Orders a refresh brought are marked while its marks are up; a first read has nothing new.
-            if let previous, let detail, refreshMark != nil, !marksFading {
+            // Orders a refresh brought are marked with its marks; a first read has nothing new.
+            if let previous, let detail, refreshMark != nil {
                 let known = Set(previous.days.flatMap(\.sales).map(\.id))
                 newOrders.formUnion(detail.days.flatMap(\.sales).map(\.id).filter { !known.contains($0) })
             }

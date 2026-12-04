@@ -20,9 +20,10 @@ struct ListingPair: View {
                         platform: platform,
                         listing: model.listings(project.id)?[platform],
                         region: region,
-                        added: model.marksFading || region != nil ? nil : model.ratingMarks[project.id]?[platform],
+                        added: model.markFade.isFaded(.rating(project.id, platform)) || region != nil ? nil : model.ratingMarks[project.id]?[platform],
                         stars: $stars
                     )
+                    .marksSeen(.rating(project.id, platform), marked: region == nil && model.ratingMarks[project.id]?[platform] != nil)
                 } else {
                     ConnectSlot(project: project, platform: platform)
                 }
@@ -294,7 +295,7 @@ struct StoreOverview: View {
     private func cell(_ project: Project, _ platform: ConnectorID) -> some View {
         let connected = platform == .appStore ? project.appStore != nil : project.googlePlay != nil
         let shown = ShownRating(connected ? model.listings(project.id)?[platform] : nil, platform: platform, region: nil)
-        let added = model.marksFading ? nil : model.ratingMarks[project.id]?[platform]
+        let added = model.markFade.isFaded(.rating(project.id, platform)) ? nil : model.ratingMarks[project.id]?[platform]
         return HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(verbatim: shown.rating.map(Format.rating) ?? "—")
                 .font(Typeface.number(24))
@@ -307,6 +308,7 @@ struct StoreOverview: View {
             }
         }
         .frame(width: Self.cellWidth, alignment: .leading)
+        .marksSeen(.rating(project.id, platform), marked: model.ratingMarks[project.id]?[platform] != nil)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: platform.displayName))
         .accessibilityValue(Text(verbatim: shown.rating.map { Format.rating($0) + " · " + Format.number(shown.count ?? 0) } ?? "—"))
