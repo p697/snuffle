@@ -14,6 +14,11 @@ struct GitHubConnectPage: View {
     /// The repositories the account reaches; nil until read.
     @State private var repositories: [GitHubClient.Repository]?
     @State private var picked: Set<String> = []
+    /// What was ticked when the list was read, kept at the top: ticking more doesn't move rows under the finger.
+    @State private var pinned: Set<String> = []
+    @State private var query = ""
+    /// The account or organization the list is narrowed to; nil for all.
+    @State private var owner: String?
     @State private var busy = false
     @State private var busyAccount: UUID?
     @State private var error: String?
@@ -105,6 +110,7 @@ struct GitHubConnectPage: View {
             if fresh {
                 let linked = Set(session.project.links(.github).filter { $0.connectionId == saved.id }.map(\.resourceId))
                 picked = linked.isEmpty ? Set(session.likelyRepositories(found).map(\.id)) : linked
+                pinned = picked
             } else {
                 // Installed on more repositories meanwhile: keep what was ticked, of those still there.
                 picked.formIntersection(found.map(\.id))
@@ -143,22 +149,97 @@ struct GitHubConnectPage: View {
         if let account { await load(account, quietly: true) }
     }
 
+    /// Past a handful of repositories (people often reach hundreds, across organizations), a search and a row of
+    /// accounts narrow the list; the ticked ones lead it, then the most recently pushed.
     private func pick(_ repositories: [GitHubClient.Repository]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let many = repositories.count > Self.searchFrom
+        let shown = GitHubClient.Repository.narrow(repositories, query: query, owner: owner, first: pinned)
+        return VStack(alignment: .leading, spacing: 10) {
             SectionLabel(session.project.name.isEmpty ? String(localized: "选这个产品的仓库") : String(localized: "选 \(session.project.name) 的仓库"))
-            CardGroup {
-                ForEach(Array(repositories.enumerated()), id: \.element.id) { index, repository in
-                    if index > 0 { RowDivider() }
-                    repositoryRow(repository)
+            if many {
+                search
+                owners(repositories)
+            }
+            if shown.isEmpty {
+                Text("没找到「\(query)」")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Palette.ink2)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 4)
+            } else {
+                CardGroup {
+                    ForEach(Array(shown.prefix(Self.rowCap).enumerated()), id: \.element.id) { index, repository in
+                        if index > 0 { RowDivider() }
+                        repositoryRow(repository)
+                    }
+                }
+                if shown.count > Self.rowCap {
+                    Text("还有 \(shown.count - Self.rowCap) 个，搜一下名字")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.ink2)
+                        .padding(.horizontal, 4)
                 }
             }
-            Button("在 GitHub 添加更多仓库") { Task { await install() } }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.ink2)
-                .frame(minHeight: 36)
-                .padding(.horizontal, 4)
+            // Repositories in an account the app isn't installed on, or left out when it was, are added on GitHub.
+            if !many || shown.isEmpty {
+                Button("在 GitHub 添加更多仓库") { Task { await install() } }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(minHeight: 36)
+                    .padding(.horizontal, 4)
+            }
         }
     }
+
+    private var search: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink2)
+            TextField("搜索仓库", text: $query)
+                .font(.system(size: 16))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("githubSearch")
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(Palette.faint)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("清除"))
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 6)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    /// 全部, then each account in the order of its latest push, then the way to add more on GitHub.
+    private func owners(_ repositories: [GitHubClient.Repository]) -> some View {
+        var seen = Set<String>()
+        let owners = repositories.map(\.owner).filter { seen.insert($0).inserted }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if owners.count > 1 {
+                    FilterChip(title: String(localized: "全部"), selected: owner == nil) { owner = nil }
+                    ForEach(owners, id: \.self) { name in
+                        FilterChip(title: name, selected: owner == name) { owner = owner == name ? nil : name }
+                            .accessibilityIdentifier("githubOwner-\(name)")
+                    }
+                }
+                FilterChip(title: String(localized: "添加仓库"), selected: false, icon: "plus", dashed: true) { Task { await install() } }
+                    .accessibilityIdentifier("githubAddRepositories")
+            }
+            .padding(.horizontal, 16)
+        }
+        .scrollClipDisabled()
+        .padding(.horizontal, -16)
+    }
+
+    /// A search past this many repositories.
+    static let searchFrom = 8
+    /// Rows drawn at once: enough to scroll through, few enough to stay quick with a thousand repositories.
+    static let rowCap = 60
 
     private func repositoryRow(_ repository: GitHubClient.Repository) -> some View {
         let on = picked.contains(repository.id)
