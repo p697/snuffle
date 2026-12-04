@@ -201,14 +201,14 @@ private struct TabBar: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            item(.today, String(localized: "总览"), "house")
-            item(.money, String(localized: "收入"), "dollarsign.circle")
+            item(.today, String(localized: "总览"))
+            item(.money, String(localized: "收入"))
             Color.clear.frame(width: 104, height: 50)
             // New reviews waiting for a reply, not every unanswered one: one left on purpose stops counting once seen.
-            item(.store, String(localized: "商店"), "star", dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
+            item(.store, String(localized: "商店"), dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
             // Still answering while another tab is in front; or an answer that landed while its conversation was not
             // on screen.
-            item(.ask, String(localized: "问问"), "bubble.left.and.text.bubble.right", dot: ask.hasUnread ? Palette.ink : nil, sniffing: tab != .ask && ask.isAnswering)
+            item(.ask, String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, sniffing: tab != .ask && ask.isAnswering)
                 .accessibilityValue(tab != .ask && ask.isAnswering ? Text("正在回答…") : ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
         }
         .padding(.horizontal, 12)
@@ -230,16 +230,26 @@ private struct TabBar: View {
         }
     }
 
+    @ViewBuilder
+    private func icon(for tab: Tab, selected: Bool) -> some View {
+        switch tab {
+        case .today: Image(systemName: selected ? "house.fill" : "house")
+        case .money: TabBarGlyph.coin.image(selected: selected)
+        case .store: Image(systemName: selected ? "star.fill" : "star")
+        case .ask: TabBarGlyph.trendBubble.image(selected: selected)
+        }
+    }
+
     /// Outlined and grey at rest; the selected tab fills its symbol and sits in an ink capsule, the same ink as the
     /// primary buttons. A filled symbol's cut-out (the $ of the coin) lets the capsule show through.
-    private func item(_ value: Tab, _ title: String, _ symbol: String, dot: Color? = nil, sniffing: Bool = false) -> some View {
+    private func item(_ value: Tab, _ title: String, dot: Color? = nil, sniffing: Bool = false) -> some View {
         let selected = tab == value
         return Button {
             tab = value
         } label: {
             VStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .symbolVariant(selected ? .fill : .none)
+                icon(for: value, selected: selected)
+                    .accessibilityHidden(true)
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(selected ? Palette.card : Palette.mute)
                     .frame(width: 56, height: 32)
