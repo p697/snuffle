@@ -147,6 +147,7 @@ enum Analytics {
             "has_app_store": project.appStore != nil,
             "has_google_play": project.googlePlay != nil,
             "has_github": !project.links(.github).isEmpty,
+            "has_linear": !project.links(.linear).isEmpty,
             "project_count": projectCount,
             // How many surfaces the project's PostHog events split into, and how many its people numbers count: counts
             // only, never the surfaces (their hosts and names are the person's).
