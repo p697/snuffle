@@ -25,7 +25,7 @@ struct AskView: View {
     @State private var loadingPhoto = false
     @State private var feedbackSent = false
     @State private var receipt: UUID?
-    @State private var quota = false
+    @State private var settingsShown = false
     @State private var history = false
     @State private var composerHeight: CGFloat = 0
     /// Bumped on each question sent, for its tap.
@@ -98,7 +98,7 @@ struct AskView: View {
         }
         .onChange(of: shown) { if !shown { dictation.cancel() } }
         .onChange(of: scenePhase) { if scenePhase == .background { dictation.cancel() } }
-        .onChange(of: history || quota || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil || ask.waiting != nil) { _, presented in
+        .onChange(of: history || settingsShown || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil || ask.waiting != nil) { _, presented in
             if presented { dictation.cancel() }
         }
         .onDisappear { dictation.cancel() }
@@ -126,7 +126,10 @@ struct AskView: View {
         }) { turn in
             AskReportSheet(turnId: turn.id) { feedbackSent = true }
         }
-        .sheet(isPresented: $quota) { AskQuotaSheet() }
+        .sheet(isPresented: $settingsShown) {
+            NavigationStack { AskSettingsView() }
+                .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $history) { AskHistorySheet() }
     }
 
@@ -141,6 +144,7 @@ struct AskView: View {
                     .accessibilityIdentifier("askHistory")
                 title(of: conversation)
                     .frame(maxWidth: .infinity)
+                settingsButton(compact: true)
                 RoundIconButton(systemName: "square.and.pencil", label: String(localized: "新对话")) {
                     focused = false
                     ask.open(nil)
@@ -159,7 +163,7 @@ struct AskView: View {
                     Text("示例").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).fixedSize()
                 }
                 Spacer(minLength: 8)
-                AskQuotaButton(quota: $quota)
+                settingsButton(compact: false)
                 RoundIconButton(systemName: tasks.tasks.contains { !$0.paused } ? "alarm.fill" : "alarm", label: String(localized: "定时")) {
                     tasks.listShown = true
                 }
@@ -173,6 +177,14 @@ struct AskView: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
             .padding(.bottom, 4)
+        }
+    }
+
+    private func settingsButton(compact: Bool) -> some View {
+        AskQuotaButton(compact: compact) {
+            focused = false
+            Analytics.askSettingsOpened(compact ? .conversation : .home)
+            settingsShown = true
         }
     }
 

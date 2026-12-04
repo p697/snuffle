@@ -28,11 +28,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   `Sources/AskEval` is 问问's evaluation, a macOS command that runs questions through the real engine (its README).
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
-  into the refresh's count while it runs). The button and every pull to refresh mean the same: read every project,
-  revealed one by one on whichever page is open (`refreshLift`), with a project page's own project first; a pull
-  there lets go once that project has landed. A tap is never lost: while the cards are read it joins that refresh;
-  once they have landed, or while another refresh runs, the next starts right after it, cutting the cat's reaction
-  short. Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit. Only
+  into the refresh's count while it runs). A button tap or pull reads all included projects, revealed one by one
+  on whichever page is open (`refreshLift`), with a project page's own project first. Pulls join an ongoing full
+  refresh; pulling on a project page lets go once its project lands. Tapping the yellow button while reading
+  cancels the outstanding reads and saves the cards already revealed. The notice reports how many landed. The
+  next tap starts from the beginning. Once all cards land, a tap cuts the cat's finale short and starts again.
+  Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit. Only
   what the person starts gets the show (button, pull, 重试, a new connection, or coming back with "打开 App 时自动刷新"
   on); a project read again because its counting, sources, card or followed dashboard changed lands quietly
   (`AppModel.reread`): no cat, no lifted cards, not counted.
@@ -153,7 +154,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   while another tab is in front says 回答好了 above the tab bar. Holding a card on 总览 offers 问问这个数: the number
   rides along with the next question. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
   only, demo mode apart): every question carries the notes (`<memory>`), an answer keeps and drops them once it is
-  done (`remember`, `forget`; shown under it with an undo), and 问问记得的事 on its home and in 设置 lists them.
+  done (`remember`, `forget`; shown under it with an undo), and 问问记得的事 on its home and in 问问设置 lists them.
+  Ask settings opens from general settings and from the allowance or own-key button on the Ask home and conversation headers. It shows the official allowance, the active model provider and local memory. Model provider marks are adapted from LobeHub Icons (see `Snuffle/ProviderIcons-LICENSE.txt`).
   Outside the app, 问问 is an App Shortcut (`AskIntent`: Spotlight, Siri, the Shortcuts app, the Action button) that
   asks the question it carries about every project, or opens 问问 ready to type; its phrases are in
   `AppShortcuts.xcstrings`, checked like the rest by `scripts/localization.py`.

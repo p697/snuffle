@@ -99,18 +99,10 @@ final class AppModel {
     @ObservationIgnored private var revenueDetailTried: [UUID: RevenueDetailKey] = [:]
     /// Counts mode switches, so a detail read for the other mode is dropped.
     @ObservationIgnored private var revenueDetailRound = 0
-    /// The full refresh `refreshAll` started or queued; calls while it waits or reads its cards join it.
-    @ObservationIgnored private var refreshTask: Task<Void, Never>?
-    /// Tells `refreshTask`s apart, so one that ends after the next was queued leaves that one alone.
-    @ObservationIgnored private var refreshRound = 0
-    /// `refreshTask` is waiting for the refresh running to end.
-    @ObservationIgnored private var refreshQueued = false
-    /// Callers waiting for the refresh running to end (`untilIdle`).
-    @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
-    /// The pause at the end of a refresh, cancelled when a tap queues the next one.
+    @ObservationIgnored private var activeRefresh: RefreshRun?
+    @ObservationIgnored private var queuedRefresh: RefreshRun?
+    /// The final pause, shortened when another refresh is queued.
     @ObservationIgnored private var endWait: Task<Void, Never>?
-    /// Pulls waiting for one project to land (`refreshAll(until:)`).
-    @ObservationIgnored private var landingWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
     /// The project page open on each tab (总览 and 项目 both push them): a refresh started there reads it first.
     @ObservationIgnored var openProjects: [Tab: UUID] = [:]
     /// The project whose page was opened last, which 添加 connects to first.
@@ -309,83 +301,147 @@ final class AppModel {
 
     // MARK: Refresh
 
-    /// Whether a tap on the refresh button starts a refresh, now or right after the one running. Not while a full
-    /// refresh waits its turn or is still reading its cards: the tap would only join it.
-    var takesRefreshTap: Bool { refreshTask == nil || (!refreshQueued && cardsLanded) }
+    var canStopRefresh: Bool { isRefreshing && !cardsLanded }
 
-    /// Finger down on the button: the cat ducks. False when the tap would only join the refresh running.
-    func pressBegan() -> Bool {
-        guard takesRefreshTap else { return false }
+    func pressBegan() {
         cat.ducking = true
         feedback.press()
         feedback.prepare()
-        return true
     }
 
     func pressEnded() {
         cat.ducking = false
     }
 
-    /// Refreshes every included project, revealing them one after another with `first` first, on whichever page is
-    /// open. A full refresh waiting its turn or still reading its cards is joined; otherwise this one starts now, or
-    /// right after the refresh running, whose end is cut short. Returns once `until` has landed, so pulling on a
-    /// project's page lets go when that page is done, or else when every project has.
-    func refreshAll(first: UUID? = nil, until: UUID? = nil, trigger: Analytics.RefreshTrigger = .manual) async {
-        if takesRefreshTap {
-            refreshRound += 1
-            let round = refreshRound
-            refreshQueued = true
-            endWait?.cancel()
-            refreshTask = Task {
-                await untilIdle()
-                refreshQueued = false
-                // Which projects are read follows what StoreKit said last time (`ProStore.isPro`), never waiting for it.
-                let list = refreshable
-                await refresh(list.filter { $0.id == first } + list.filter { $0.id != first }, trigger: trigger)
-                guard round == refreshRound else { return }
-                refreshTask = nil
-                // Projects this refresh did not read (left out, or locked) have nothing more to wait for.
-                landingWaiters.values.joined().forEach { $0.resume() }
-                landingWaiters = [:]
-            }
-        }
-        if let until, refreshTask != nil {
-            await withCheckedContinuation { landingWaiters[until, default: []].append($0) }
+    /// Only an explicit button press stops a run. Pulls and automatic requests can still join it.
+    func tapRefresh(first: UUID? = nil) {
+        if canStopRefresh, let run = activeRefresh {
+            stop(run)
         } else {
-            await refreshTask?.value
+            _ = requestFullRefresh(first: first, trigger: .manual)
         }
     }
 
+    func refreshAll(first: UUID? = nil, until: UUID? = nil, trigger: Analytics.RefreshTrigger = .manual) async {
+        await requestFullRefresh(first: first, trigger: trigger).wait(until: until)
+    }
+
+    private func requestFullRefresh(first: UUID?, trigger: Analytics.RefreshTrigger) -> RefreshRun {
+        if let queuedRefresh { return queuedRefresh }
+        if let activeRefresh, case .all = activeRefresh.selection, !cardsLanded { return activeRefresh }
+        let run = RefreshRun(.all(first: first), trigger: trigger)
+        if activeRefresh == nil {
+            start(run)
+        } else {
+            queuedRefresh = run
+            endWait?.cancel()
+        }
+        return run
+    }
+
     func refresh(_ projects: [Project], trigger: Analytics.RefreshTrigger) async {
-        guard !isRefreshing, !projects.isEmpty else { return }
+        guard activeRefresh == nil else { return }
+        let run = RefreshRun(.projects(projects), trigger: trigger)
+        start(run)
+        await run.wait()
+    }
+
+    private func start(_ run: RefreshRun) {
+        let projects: [Project]
+        switch run.selection {
+        case .all(let first):
+            let list = refreshable
+            projects = list.filter { $0.id == first } + list.filter { $0.id != first }
+        case .projects(let selected): projects = selected
+        }
+        guard !projects.isEmpty else { run.finish(); return }
+        activeRefresh = run
         isRefreshing = true
         refreshBefore = cache.lastRefresh
-        defer { endRefresh() }
-        let refreshStarted = ContinuousClock.now
-
         feedback.release()
         clearMarks()
-        if trigger != .retry { show(nil) }
+        if run.trigger != .retry { show(nil) }
         refreshProgress = 0
         cat = CatState(out: true, sniffing: true)
         for project in projects { stages[project.id] = .waiting }
+        run.task = Task {
+            guard !Task.isCancelled else { return }
+            await reveal(projects, run: run)
+            if activeRefresh === run { finish(run) }
+        }
+    }
+
+    private func stop(_ run: RefreshRun) {
+        let completed = run.completed.count
+        cancel(run)
+        if completed > 0 {
+            saveCache()
+            WidgetCenter.shared.reloadAllTimelines()
+            markFade.run()
+        }
+        feedback.release()
+        cat = CatState(out: true, reaction: .puzzled)
+        let round = markRound
+        Task {
+            try? await Task.sleep(for: .milliseconds(550))
+            if markRound == round { cat = CatState() }
+        }
+        show(.stopped(completed))
+        Analytics.refreshStopped(trigger: run.trigger, completed: completed)
+    }
+
+    private func cancel(_ run: RefreshRun) {
+        run.task?.cancel()
+        endWait?.cancel()
+        endWait = nil
+        queuedRefresh?.finish()
+        queuedRefresh = nil
+        stages = [:]
+        refreshProgress = 0
+        refreshDone = false
+        finish(run)
+    }
+
+    private func finish(_ run: RefreshRun) {
+        run.finish()
+        activeRefresh = nil
+        isRefreshing = false
+        cardsLanded = false
+        if let next = queuedRefresh {
+            queuedRefresh = nil
+            start(next)
+        }
+    }
+
+    private func reveal(_ projects: [Project], run: RefreshRun) async {
+        let refreshStarted = ContinuousClock.now
 
         if let demo { await demo.advance() }
-        // Every project is fetched at once; only the reveal is sequential.
-        let fetches = read(projects)
+        guard !Task.isCancelled else { return }
+        let batch = read(projects)
+        await withTaskCancellationHandler {
+            await revealCards(projects, batch: batch, run: run, started: refreshStarted)
+        } onCancel: {
+            batch.cancel()
+        }
+    }
+
+    private func revealCards(_ projects: [Project], batch: RefreshBatch, run: RefreshRun, started refreshStarted: ContinuousClock.Instant) async {
         try? await Task.sleep(for: .milliseconds(380))
 
         var total = SnapshotChange.none
         var anySale = false
         var failedProjects = 0
         var quietProjects = 0
-        for (index, (project, fetch)) in fetches.enumerated() {
+        for (index, project) in projects.enumerated() {
+            guard !Task.isCancelled else { return }
             stages[project.id] = .loading
             let started = ContinuousClock.now
-            let result = await fetch.value
+            let result = await batch.tasks[index].value
             let lifted = ContinuousClock.now - started
             if lifted < Self.liftFloor { try? await Task.sleep(for: Self.liftFloor - lifted) }
 
+            guard !Task.isCancelled else { return }
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = land(result, for: project)
@@ -407,38 +463,39 @@ final class AppModel {
                 let headline = layout.big[0]
                 playTicks(columns: headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count)
             }
-            // Changed or not, every card keeps the same beat.
-            try? await Task.sleep(for: Self.handOver)
-
+            run.landed(project.id)
+            cardsLanded = run.completed.count == projects.count
             if change.isNews {
                 marks[project.id] = change
                 total.add(change)
                 refreshMark = total
-                // New reviews get a mark but no celebration: they are not always good news.
-                if change.isUp { react(.glee) }
-                if change.hasSale {
-                    anySale = true
-                    feedback.sale()
-                }
             }
             if !snapshot.failures.isEmpty {
                 failedProjects += 1
                 result.snapshot.failures.forEach(Analytics.refreshSourceFailed)
             }
-            refreshProgress = Double(index + 1) / Double(fetches.count)
+            // Changed or not, every card keeps the same beat.
+            try? await Task.sleep(for: Self.handOver)
+            guard !Task.isCancelled else { return }
+            // New reviews get a mark but no celebration: they are not always good news.
+            if change.isUp { react(.glee) }
+            if change.hasSale {
+                anySale = true
+                feedback.sale()
+            }
+            refreshProgress = Double(index + 1) / Double(projects.count)
             stages[project.id] = .rest
-            landingWaiters.removeValue(forKey: project.id)?.forEach { $0.resume() }
         }
-        cardsLanded = true
         // The last card's rise is seen before the cat's own reaction takes over.
         await endPause(.milliseconds(300))
+        guard !Task.isCancelled else { return }
 
         cache.recordRefresh(at: Date())
         saveCache()
         followDashboards(projects)
         rereadFollowedDashboards()
         Analytics.refreshCompleted(
-            trigger: trigger, projects: projects.count, failedProjects: failedProjects,
+            trigger: run.trigger, projects: projects.count, failedProjects: failedProjects,
             wentUp: total.isUp, sale: anySale, duration: ContinuousClock.now - refreshStarted
         )
         WidgetCenter.shared.reloadAllTimelines()
@@ -452,11 +509,12 @@ final class AppModel {
         let finale: CatState.Reaction = anySale ? .cheer : total.isUp ? .glee : problem != nil ? .flat : nothingNew ? .look : .blink
         react(finale)
         await endPause(finale == .cheer ? .milliseconds(1250) : finale == .look ? .milliseconds(1600) : .milliseconds(900))
+        guard !Task.isCancelled else { return }
         cat = CatState()
         refreshProgress = 0
         refreshDone = false
         // The refresh queued next says how it went instead.
-        guard !refreshQueued else { return }
+        guard queuedRefresh == nil else { return }
         // Once the cat is back in, so it never covers the note.
         if case .retrying(let tried) = notice, problem == nil {
             show(.fixed(tried))
@@ -473,11 +531,11 @@ final class AppModel {
     func reread(_ projects: [Project]) async {
         guard !projects.isEmpty else { return }
         await untilIdle()
-        let lastRefresh = cache.lastRefresh
+        let round = markRound
         var results: [(Project, RefreshResult)] = []
-        for (project, read) in read(projects) { results.append((project, await read.value)) }
+        for (project, read) in zip(projects, read(projects).tasks) { results.append((project, await read.value)) }
         await untilIdle()
-        guard cache.lastRefresh == lastRefresh else { return }
+        guard markRound == round else { return }
         for (project, result) in results { land(result, for: project) }
         saveCache()
         WidgetCenter.shared.reloadAllTimelines()
@@ -490,12 +548,12 @@ final class AppModel {
     }
 
     /// Starts reading every one of `projects` at once, each connection's numbers once for all of them.
-    private func read(_ projects: [Project]) -> [(Project, Task<RefreshResult, Never>)] {
+    private func read(_ projects: [Project]) -> RefreshBatch {
         let reads = projects.map { project in
             ProjectRead(project: project, metrics: metricsInUse(project), previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
         }
         cache.readings.prune(projects: self.projects, connections: personalConnections)
-        return Array(zip(projects, provider.refresh(reads, personal: personalConnections, readings: cache.readings, now: Date())))
+        return provider.refreshBatch(reads, personal: personalConnections, readings: cache.readings, now: Date())
     }
 
     /// The connections whose own numbers a refresh reads and 待你处理 shows: none in demo mode, which has made-up
@@ -512,24 +570,15 @@ final class AppModel {
 
     /// A pause at the end of a refresh, skipped once a tap has queued the next refresh.
     private func endPause(_ duration: Duration) async {
-        guard !refreshQueued else { return }
+        guard queuedRefresh == nil else { return }
         let pause = Task<Void, Never> { try? await Task.sleep(for: duration) }
         endWait = pause
         await pause.value
-        endWait = nil
+        if !Task.isCancelled { endWait = nil }
     }
 
-    private func endRefresh() {
-        isRefreshing = false
-        cardsLanded = false
-        let waiters = idleWaiters
-        idleWaiters = []
-        waiters.forEach { $0.resume() }
-    }
-
-    /// Returns once no refresh is running.
     private func untilIdle() async {
-        while isRefreshing { await withCheckedContinuation { idleWaiters.append($0) } }
+        while let activeRefresh { await activeRefresh.wait() }
     }
 
     /// Reads the store listings of `projects` that are due (`StoreListing.readInterval`), all at once, after the cards:
@@ -577,9 +626,11 @@ final class AppModel {
     static let handOver: Duration = .milliseconds(450)
 
     private func playTicks(columns: Int) {
+        let round = markRound
         for column in 0..<columns {
-            Task { [feedback] in
+            Task {
                 try? await Task.sleep(for: .milliseconds(column * 110))
+                guard isRefreshing, markRound == round else { return }
                 feedback.tick(column: column)
             }
         }
@@ -589,9 +640,10 @@ final class AppModel {
         cat.reaction = reaction
         cat.reactionToken += 1
         let token = cat.reactionToken
+        let round = markRound
         Task {
             try? await Task.sleep(for: Self.reactionStay(reaction))
-            if cat.reactionToken == token { cat.reaction = nil }
+            if markRound == round, cat.reactionToken == token { cat.reaction = nil }
         }
     }
 
@@ -1179,6 +1231,10 @@ final class AppModel {
         change(&next)
         guard next != settings else { return }
         let modeChanged = next.demoMode != settings.demoMode
+        if modeChanged, let run = activeRefresh {
+            cancel(run)
+            if !run.completed.isEmpty { saveCache() }
+        }
         settings = next
         feedback.hapticsOn = next.haptics
         feedback.soundOn = next.sound
@@ -1192,6 +1248,8 @@ final class AppModel {
     }
 
     private func switchMode() {
+        cat = CatState()
+        show(nil)
         clearMarks()
         forgetRevenueDetails()
         // Listings still being read belong to the other mode's cache.

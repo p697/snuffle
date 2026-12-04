@@ -67,6 +67,7 @@ enum RefreshNotice: Equatable {
     case retrying(SourceProblem)
     /// A retry read every source it tried.
     case fixed(SourceProblem)
+    case stopped(Int)
 
     /// How long it stays before hiding itself; nil until closed. A sign-in waits for the person.
     var stay: Duration? {
@@ -74,6 +75,7 @@ enum RefreshNotice: Equatable {
         case .problem(let problem): problem.kind == .signIn ? nil : .seconds(6)
         case .retrying: nil
         case .fixed: .seconds(2.5)
+        case .stopped: .seconds(4)
         }
     }
 }
@@ -124,6 +126,13 @@ struct RefreshNoticeBar: View {
                 } else {
                     action(String(localized: "重试")) { Task { await model.retry() } }
                 }
+                close
+            case .stopped(let completed):
+                Image(systemName: "stop.circle")
+                    .font(.system(size: 20))
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                lines(Self.stoppedText(completed), nil)
                 close
             case .retrying(let problem):
                 ProgressView().controlSize(.small).tint(accent).frame(width: 24)
@@ -226,11 +235,16 @@ struct RefreshNoticeBar: View {
         problem.connectors.isEmpty ? String(localized: "数字已经更新") : String(localized: "\(problem.names) 连上了")
     }
 
+    private static func stoppedText(_ completed: Int) -> String {
+        String(localized: "刷新已停止，已完成 \(Format.number(completed)) 项")
+    }
+
     private static func announcement(_ notice: RefreshNotice) -> String {
         switch notice {
         case .problem(let problem): [title(problem), detail(problem)].compactMap { $0 }.joined(separator: "\n")
         case .retrying(let problem): retryingText(problem)
         case .fixed(let problem): fixedText(problem)
+        case .stopped(let completed): stoppedText(completed)
         }
     }
 }
