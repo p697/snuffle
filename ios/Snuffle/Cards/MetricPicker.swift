@@ -95,7 +95,7 @@ struct CardMetricPicker: View {
     var pick: (LibraryPick) -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var tab: Tab = .users
+    @State private var tab: Tab = .shelf(.users)
     /// The surface the users' numbers are counted on; nil for the users.
     @State private var scope: String?
     @State private var chosen: Choice?
@@ -106,7 +106,8 @@ struct CardMetricPicker: View {
     @State private var boardError: String?
     @State private var board: DashboardRef?
 
-    enum Tab: Hashable { case users, revenue, store, board }
+    /// A shelf of numbers (`NumberSpec.Shelf`), or the project's PostHog dashboards.
+    enum Tab: Hashable { case shelf(NumberSpec.Shelf), board }
 
     /// The row picked, waiting for its name.
     enum Choice: Equatable {
@@ -129,9 +130,10 @@ struct CardMetricPicker: View {
                     ChoiceBar<Tab>(options: tabs, selection: $tab)
                         .accessibilityIdentifier("libraryTabs")
                     switch tab {
-                    case .users: usersTab
-                    case .revenue: revenueTab
-                    case .store: storeTab
+                    case .shelf(.users): usersTab
+                    case .shelf(.revenue): revenueTab
+                    case .shelf(.store): storeTab
+                    case .shelf(let shelf): CardGroup { connectorRows(shelf) }
                     case .board: boardTab
                     }
                 }
@@ -164,7 +166,11 @@ struct CardMetricPicker: View {
     }
 
     private var tabs: [(value: Tab, label: LocalizedStringKey)] {
-        var tabs: [(value: Tab, label: LocalizedStringKey)] = [(.users, "用户"), (.revenue, "收入"), (.store, "商店")]
+        var tabs: [(value: Tab, label: LocalizedStringKey)] = [(.shelf(.users), "用户"), (.shelf(.revenue), "收入"), (.shelf(.store), "商店")]
+        // A shelf of its own once some connector reads numbers for it.
+        let shelves = Set(Connectors.numbers.filter { $0.owner == .product }.map(\.shelf))
+        if shelves.contains(.code) { tabs.append((.shelf(.code), "代码")) }
+        if shelves.contains(.work) { tabs.append((.shelf(.work), "任务")) }
         if project.posthog != nil { tabs.append((.board, "看板")) }
         return tabs
     }
@@ -241,6 +247,7 @@ struct CardMetricPicker: View {
                     ForEach([Metric.mrr, .activeSubscriptions, .activeTrials, .revenueLast28Days], id: \.self) { row($0) }
                 }
             }
+            connectorRows(.revenue)
         }
     }
 
@@ -255,16 +262,22 @@ struct CardMetricPicker: View {
                     reason: project.appStore == nil ? nil : String(localized: "App Store 导入密钥后才知道哪些没回复")
                 ) { connecting = .appStore }
             }
-            if project.appStore != nil {
-                row(.rating)
+            connectorRows(.store)
+        }
+    }
+
+    /// The numbers connectors read for `shelf`, each connector's together: its rows when the project links it, else
+    /// what connecting it would add.
+    @ViewBuilder
+    private func connectorRows(_ shelf: NumberSpec.Shelf) -> some View {
+        ForEach(Connectors.readers.map(\.id), id: \.self) { id in
+            let specs = Connectors.numbers.filter { $0.connector == id && $0.shelf == shelf && $0.owner == .product }
+            if specs.isEmpty {
+                EmptyView()
+            } else if project.link(id) != nil {
+                ForEach(specs.map { Metric.reading($0.id) }, id: \.self) { row($0) }
             } else {
-                MissingSourceRow(titles: Metric.rating.title, platform: .appStore) { connecting = .appStore }
-            }
-            if project.googlePlay != nil {
-                row(.crashRate)
-                row(.anrRate)
-            } else {
-                MissingSourceRow(titles: [Metric.crashRate, .anrRate].map(\.title).joined(separator: " · "), platform: .googlePlay) { connecting = .googlePlay }
+                MissingSourceRow(titles: specs.map(\.title).joined(separator: " · "), platform: id) { connecting = id }
             }
         }
     }
@@ -429,7 +442,7 @@ struct CardMetricPicker: View {
     /// numbers, and every number that follows counting once it changed.
     private func measure() async {
         let events = layout.metrics.filter { if case .event = $0 { true } else { false } }
-        let rows: [Metric] = scope.map { id in SurfaceNumber.allCases.map { Metric.surface(id, $0) } } ?? (Metric.fixed + events)
+        let rows: [Metric] = scope.map { id in SurfaceNumber.allCases.map { Metric.surface(id, $0) } } ?? (Metric.library + events)
         let settings = project.metrics
         let known = cached.merging(measured.values(countedAs: settings)) { $1 }
         let missing = Set(rows.filter { $0.isAvailable(in: project) && known[$0] == nil })

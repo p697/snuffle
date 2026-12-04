@@ -1056,8 +1056,7 @@ struct GooglePlayConnectPage: View {
         appsUnavailable = false
         defer { loadingApps = false }
         do {
-            let token = try await TokenBroker(store: model.credentials).googleToken(account.id)
-            session.googleApps = try await GooglePlayClient { token }.apps()
+            session.googleApps = try await TokenBroker(store: model.credentials).withGoogle(account.id, http: HTTPClient()) { try await $0.apps() }
             if let only = session.obvious(session.free(session.googleApps, .googlePlay, id: \.packageName, in: model.workspace), names: { [$0.displayName, $0.packageName] }) {
                 await link(only.packageName)
             }
@@ -1101,8 +1100,8 @@ struct GooglePlayConnectPage: View {
         error = nil
         defer { busyApp = nil }
         do {
-            let token = try await TokenBroker(store: model.credentials).googleToken(account.id)
-            _ = try await GooglePlayClient { token }.reviews(packageName: name, projectId: session.project.id)
+            let projectId = session.project.id
+            _ = try await TokenBroker(store: model.credentials).withGoogle(account.id, http: HTTPClient()) { try await $0.reviews(packageName: name, projectId: projectId) }
             session.project.googlePlay = GooglePlayLink(connectionId: account.id, packageName: name)
             session.name(fromStore: session.googleApps.first { $0.packageName == name }?.displayName ?? name)
             linked()

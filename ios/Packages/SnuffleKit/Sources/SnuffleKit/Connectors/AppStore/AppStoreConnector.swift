@@ -5,14 +5,52 @@ extension ConnectorID {
 }
 
 /// The App Store: ratings and reviews, public without a key; with an App Store Connect key, replies and release state.
-public struct AppStoreConnector: Connector {
+public struct AppStoreConnector: Connector, ReadsNumbers {
     public let id = ConnectorID.appStore
     public let name = "App Store"
     public var purpose: String { String(localized: "评分和评论", bundle: .module) }
     public let wireName = "app_store"
     public let logo = ConnectorLogo(asset: "logo-appstore", isSquare: true)
 
+    public static let ratingId = "app_store_rating"
+
     public init() {}
+
+    /// The average rating in the app's storefronts (`AppStoreLink.countries`), weighted by how many ratings each has.
+    /// Public, so it needs no key.
+    public var numbers: [NumberSpec] {
+        [
+            NumberSpec(
+                id: Self.ratingId, connector: id, shelf: .store, unit: .rating, hourly: true, rise: .ignore,
+                title: String(localized: "App Store 评分", bundle: .module),
+                detail: { project in
+                    let count = project.appStore?.countries.count ?? 0
+                    return count > 1
+                        ? String(localized: "\(count) 个地区的平均分，按评分数加权 · 每小时更新", bundle: .module)
+                        : String(localized: "App Store 平均分 · 每小时更新", bundle: .module)
+                },
+                reads: { $0.appStore?.countries.isEmpty == false }
+            )
+        ]
+    }
+
+    public func read(_ request: NumberRequest, context: NumberContext) async throws -> NumberValues {
+        let client = PublicAppStoreClient(http: context.http)
+        return try await request.eachLink { link, _ in
+            let app = AppStoreLink(link)
+            guard !app.countries.isEmpty, let rating = try await client.rating(appId: app.appId, countries: app.countries) else { return [:] }
+            return [Self.ratingId: Reading(rating)]
+        }
+    }
+
+    public func demo(_ request: NumberRequest, at now: Date) -> NumberValues {
+        var values = NumberValues()
+        for link in request.links.keys {
+            guard let regions = DemoWorld.appStoreRegions[link.resourceId] else { continue }
+            values.links[link.id] = DemoWorld.rating(regions).map { [Self.ratingId: Reading($0)] } ?? [:]
+        }
+        return values
+    }
 }
 
 /// An App Store app, read with an App Store Connect key (`connectionId`: the newest reviews with their replies, and

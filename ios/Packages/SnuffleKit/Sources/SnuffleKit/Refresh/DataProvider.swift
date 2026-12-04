@@ -15,10 +15,13 @@ public struct RefreshResult: Sendable {
     /// The project's surfaces, found from its events when it had none yet; the app saves them, so this is read once
     /// per project.
     public var surfaces: [ProjectSurface]?
+    /// The connector numbers this refresh read for every project at once (`NumberPlan`), which the project's own
+    /// come from when it lands (`RefreshCache.land`).
+    public var numbers: NumberResults?
 
     public init(
         snapshot: ProjectSnapshot, reviews: [ConnectorID: [Review]] = [:], deletedReviews: Set<String> = [], posthogTimeZone: String? = nil,
-        posthogCurrency: String? = nil, surfaces: [ProjectSurface]? = nil
+        posthogCurrency: String? = nil, surfaces: [ProjectSurface]? = nil, numbers: NumberResults? = nil
     ) {
         self.snapshot = snapshot
         self.reviews = reviews
@@ -26,13 +29,19 @@ public struct RefreshResult: Sendable {
         self.posthogTimeZone = posthogTimeZone
         self.posthogCurrency = posthogCurrency
         self.surfaces = surfaces
+        self.numbers = numbers
     }
 }
 
 extension DataProvider {
-    /// A refresh with no reviews kept yet, as when a project is being connected.
+    /// A refresh of `project` on its own with no reviews kept yet, as when it is being connected: its snapshot
+    /// already holds its connector numbers.
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async -> RefreshResult {
-        await refresh(project, metrics: metrics, previous: previous, kept: [])
+        var result = await refresh([ProjectRead(project: project, metrics: metrics, previous: previous)], readings: ReadingStore(), now: Date())[0].value
+        var store = ReadingStore()
+        if let numbers = result.numbers { store.land(numbers) }
+        result.snapshot.take(store, result.numbers, for: project)
+        return result
     }
 
     /// Reads `metrics` under a counting no snapshot was read with.
@@ -50,8 +59,11 @@ extension DataProvider {
 public protocol DataProvider: Sendable {
     /// Reads `project` for a refresh: today's numbers every time, `metrics` that are hourly only when `previous` has
     /// them older than an hour, and its reviews. `kept` are the reviews kept from earlier refreshes; a few older
-    /// Google Play ones still waiting for a reply are looked up again (`Review.toLookUp`).
+    /// Google Play ones still waiting for a reply are looked up again (`Review.toLookUp`). Connector numbers
+    /// (`Metric.reading`) are left to `read(_:)`.
     func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult
+    /// Reads `plan`: each connection once, all at once, each failing on its own.
+    func read(_ plan: NumberPlan) async -> NumberResults
     /// Reads `metrics` now, hourly ones included, to show what a choice would show before it is made. `previous`, the
     /// project's last snapshot, saves reading every first sighting again when it was counted the same way.
     func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double]

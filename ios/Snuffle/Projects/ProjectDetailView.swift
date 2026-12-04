@@ -349,7 +349,7 @@ struct ProjectDetailView: View {
     /// Numbers the project reads besides the four above: revenue, orders, subscriptions, reviews.
     private var otherMetrics: [Metric] {
         let shown = Set(heroMetrics)
-        let library = Metric.fixed.filter { !shown.contains($0) && $0.isAvailable(in: current) && snapshot?[$0] != nil && !$0.isScoped && $0 != .newWeek }
+        let library = Metric.library.filter { !shown.contains($0) && $0.isAvailable(in: current) && snapshot?[$0] != nil && !$0.isScoped && $0 != .newWeek }
         let card = current.card.metrics.filter { !shown.contains($0) && $0.isAvailable(in: current) }
         var seen = Set<Metric>()
         return (card + library).filter { seen.insert($0).inserted }

@@ -110,7 +110,7 @@ struct ConnectorTests {
         let store = MemoryCredentialStore([id: .token(APIToken(value: "sk_test"))])
         let broker = TokenBroker(store: store)
         #expect(try await broker.revenueCatKey(id) == "sk_test")
-        await #expect(throws: SourceError.missingCredential(.googlePlay)) { try await broker.googleToken(UUID()) }
+        await #expect(throws: SourceError.missingCredential(.googlePlay)) { try await broker.withGoogle(UUID(), http: HTTPClient()) { _ in 0 } }
         // A key never needs renewing, even when asked to.
         #expect(try await broker.fresh(id, for: .revenueCat, force: true) == .token(APIToken(value: "sk_test")))
     }

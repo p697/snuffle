@@ -395,16 +395,17 @@ final class AppModel {
         }
     }
 
-    /// Starts reading every one of `projects` at once.
+    /// Starts reading every one of `projects` at once, each connection's numbers once for all of them.
     private func read(_ projects: [Project]) -> [(Project, Task<RefreshResult, Never>)] {
-        let provider = self.provider
-        return projects.map { project in
-            let metrics = metricsInUse(project)
-            let previous = cache.snapshots[project.id]
-            let kept = cache.reviews[project.id] ?? []
-            return (project, Task { await provider.refresh(project, metrics: metrics, previous: previous, kept: kept) })
+        let reads = projects.map { project in
+            ProjectRead(project: project, metrics: metricsInUse(project), previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
         }
+        cache.readings.prune(projects: self.projects, connections: connections)
+        return Array(zip(projects, provider.refresh(reads, personal: connections, readings: cache.readings, now: Date())))
     }
+
+    /// The connections whose own numbers a refresh reads: none in demo mode, which has made-up projects only.
+    private var connections: [Connection] { settings.demoMode ? [] : workspace.connections }
 
     /// Keeps what a read of `project` found, and the settings it learned on the way.
     @discardableResult

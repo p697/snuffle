@@ -47,25 +47,33 @@ struct RefreshAllIntent: AppIntent {
         var cache = store.load() ?? RefreshCache()
         let provider: any DataProvider
         let projects: [Project]
+        let connections: [Connection]
         if settings.demoMode {
             let demo = DemoProvider(world: SharedContainer.demoWorld.load(), latency: .zero) { SharedContainer.demoWorld.save($0) }
             await demo.advance()
             provider = demo
             projects = DemoWorld.projects
+            connections = []
         } else {
             let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String
             let credentials = KeychainCredentialStore(accessGroup: prefix.map { $0 + SharedContainer.keychainGroupSuffix })
             provider = LiveProvider(tokens: TokenBroker(store: credentials))
-            projects = SharedContainer.workspace.load()?.projects ?? []
+            let workspace = SharedContainer.workspace.load()
+            projects = workspace?.projects ?? []
+            connections = workspace?.connections ?? []
         }
         let widgets = SharedContainer.widgetMetrics()
         var found: [UUID: [ProjectSurface]] = [:]
-        for project in projects where project.includeInRefresh {
-            let metrics = MetricsInUse.forProject(project, widgets: widgets)
-            let result = await provider.refresh(project, metrics: metrics, previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
+        let included = projects.filter(\.includeInRefresh)
+        let reads = included.map { project in
+            ProjectRead(project: project, metrics: MetricsInUse.forProject(project, widgets: widgets), previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
+        }
+        for (project, read) in zip(included, provider.refresh(reads, personal: connections, readings: cache.readings, now: Date())) {
+            let result = await read.value
             cache.land(result, for: project)
             found[project.id] = result.surfaces
         }
+        cache.readings.prune(projects: projects, connections: connections)
         cache.recordRefresh(at: Date())
         store.save(cache)
         // Surfaces found here are kept, as the app keeps them, so they are not looked for on every tap.
