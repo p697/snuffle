@@ -801,6 +801,36 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["connection-posthog"].exists)
     }
 
+    func testDownvoteOffersOptionalFeedback() {
+        let app = launch(["-feedbackFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let up = app.buttons["askRateUp"]
+        let down = app.buttons["askRateDown"]
+        XCTAssertTrue(up.waitForExistence(timeout: 5))
+        up.tap()
+        XCTAssertTrue(up.isSelected)
+        down.tap()
+        XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.buttons["取消"].tap()
+        XCTAssertTrue(down.isSelected)
+        XCTAssertFalse(up.isSelected)
+        down.tap()
+        XCTAssertFalse(down.isSelected)
+        XCTAssertFalse(app.buttons["askReportSend"].exists)
+    }
+
+    func testOwnKeyAnswerOffersFeedbackOnLongPress() {
+        let app = launch(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let answer = app.descendants(matching: .any)["askAnswer"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askRateDown"].exists)
+        answer.press(forDuration: 1)
+        app.buttons["反馈这条回答"].tap()
+        XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
+    }
+
     /// 问问 before the first question: what leaves the phone is said once, and a suggestion tapped before agreeing waits
     /// on that card instead of being sent. Nothing is sent: the server is not part of UI tests.
     func testAskWaitsForConsent() {
