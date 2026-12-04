@@ -101,7 +101,7 @@ final class PhoneDictationSession: DictationSession {
     private func prepareLegacy(locale: Locale, update: @escaping @MainActor (String) -> Void, ended: @escaping @MainActor (DictationIssue?) -> Void) async throws {
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition else { throw DictationIssue.unavailable }
         let authorization = await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+            SFSpeechRecognizer.requestAuthorization { @Sendable status in continuation.resume(returning: status) }
         }
         try Task.checkCancellation()
         guard authorization == .authorized else { throw DictationIssue.permission }
@@ -114,14 +114,11 @@ final class PhoneDictationSession: DictationSession {
         request.contextualStrings = Self.vocabulary
         engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: source, block: Self.legacyTap(request))
         tapped = true
+        recognizer.queue = .main
         let recognition = recognizer.recognitionTask(with: request) { result, error in
-            let words = result?.bestTranscription.formattedString
-            let final = result?.isFinal == true
-            let failed = error != nil
-            Task { @MainActor in
-                if let words { update(words) }
-                if final || failed { ended(final ? nil : .interrupted) }
-            }
+            if let result { update(result.bestTranscription.formattedString) }
+            if result?.isFinal == true { ended(nil) }
+            else if error != nil { ended(.interrupted) }
         }
         endInput = { request.endAudio() }
         abort = { recognition.cancel() }
