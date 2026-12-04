@@ -964,9 +964,13 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-settings")
         app.buttons["askSettingsQuotaDetails"].tap()
         XCTAssertTrue(app.buttons["askBuyPack"].waitForExistence(timeout: 5))
-        app.buttons["完成"].tap()
+        app.buttons["askQuotaDetailsClose"].tap()
         app.buttons["settingsAskModel"].tap()
         XCTAssertTrue(app.buttons["askProvider-official"].waitForExistence(timeout: 5))
+        for provider in ["openai", "anthropic", "gemini", "deepseek", "openrouter", "custom"] {
+            XCTAssertTrue(app.buttons["askProvider-" + provider].exists)
+        }
+        attach(app, name: "ask-providers")
         app.buttons["返回"].tap()
         app.buttons["settingsAskMemory"].tap()
         XCTAssertTrue(app.buttons["memoryAdd"].waitForExistence(timeout: 5))

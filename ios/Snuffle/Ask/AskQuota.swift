@@ -267,6 +267,7 @@ struct AskQuotaSheet: View {
                 }
                 Spacer()
                 RoundIconButton(systemName: "xmark", label: String(localized: "完成")) { dismiss() }
+                    .accessibilityIdentifier("askQuotaDetailsClose")
             }
             if let account = ask.account {
                 CardGroup {
