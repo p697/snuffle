@@ -85,12 +85,30 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertEqual(director.target, .answer(turn), "another answer's line")
     }
 
+    /// A question just asked is laid out below the screen and scrolled up to: the cat goes straight to its line, not
+    /// home first. Left out of view, its line counts as gone like any other.
+    func testANewQuestionsLineIsOnItsWay() async throws {
+        let director = CatDirector()
+        director.onStage = [.home, .composer, .answer(turn)]
+        director.update(CatInputs(askInFront: true, typingInAsk: true, newest: other))
+        director.update(CatInputs(askInFront: true, answering: turn, newest: turn))
+        director.answerSeen(turn, false, first: true)
+        XCTAssertEqual(director.target, .answer(turn), "below the screen as it is sent")
+        director.answerSeen(turn, true)
+        try await Task.sleep(for: .seconds(1.1))
+        XCTAssertEqual(director.target, .answer(turn), "scrolled up to it")
+        director.answerSeen(turn, false)
+        try await Task.sleep(for: .seconds(1.1))
+        XCTAssertEqual(director.target, .home, "scrolled away")
+    }
+
     /// Left with its line scrolled away, the conversation is still that way when 「回答好了」 opens it.
-    func testALineLeftOutOfViewStaysOut() {
+    func testALineLeftOutOfViewStaysOut() async throws {
         let director = CatDirector()
         var inputs = CatInputs(askInFront: true, answering: turn, newest: turn)
         director.update(inputs)
         director.answerSeen(turn, false, first: true)
+        try await Task.sleep(for: .seconds(1.1))
         XCTAssertEqual(director.target, .home)
         inputs.askInFront = false
         director.update(inputs)
