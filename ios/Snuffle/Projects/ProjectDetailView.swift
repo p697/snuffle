@@ -136,15 +136,15 @@ struct ProjectDetailView: View {
         let chips = shelf + (openBoard.map { open in shelf.contains { $0.id == open.id } ? [] : [open] } ?? [])
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                BoardChip(title: String(localized: "核心数据"), selected: openBoard == nil) { model.openBoards[project.id] = nil }
+                FilterChip(title: String(localized: "核心数据"), selected: openBoard == nil) { model.openBoards[project.id] = nil }
                     .accessibilityIdentifier("boardChip-overview")
                 ForEach(chips, id: \.id) { ref in
-                    BoardChip(title: DashboardShelf.name(ref.name, in: current.name), selected: openBoard?.id == ref.id) { open(ref, from: .chip) }
+                    FilterChip(title: DashboardShelf.name(ref.name, in: current.name), selected: openBoard?.id == ref.id) { open(ref, from: .chip) }
                         .accessibilityIdentifier("boardChip-\(ref.id)")
                 }
-                BoardChip(
+                FilterChip(
                     title: model.dashboardLists[project.id].map { String(localized: "全部 \($0.count)") } ?? String(localized: "全部"),
-                    selected: false, all: true
+                    selected: false, icon: "square.grid.2x2.fill", dashed: true
                 ) { showingAll = true }
                     .accessibilityIdentifier("boardChip-all")
             }
@@ -383,35 +383,6 @@ struct ProjectDetailView: View {
             )
         }
         .padding(.top, thin ? 0 : 8)
-    }
-}
-
-/// A chip under the project's name: the overview, a dashboard, or every dashboard (dashed, with a grid).
-private struct BoardChip: View {
-    var title: String
-    var selected: Bool
-    var all = false
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if all { Image(systemName: "square.grid.2x2.fill").font(.system(size: 12, weight: .bold)) }
-                Text(verbatim: title).lineLimit(1)
-            }
-            .font(.system(size: 15, weight: selected ? .bold : .semibold))
-            .foregroundStyle(selected ? Palette.card : Palette.ink)
-            .padding(.horizontal, 15)
-            .frame(height: 40)
-            .background(selected ? Palette.ink : all ? Color.clear : Palette.card, in: Capsule())
-            .overlay {
-                if all { Capsule().strokeBorder(Palette.faint, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) }
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

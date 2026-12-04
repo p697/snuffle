@@ -29,6 +29,21 @@ struct GitHubTests {
         #expect(throws: SourceError.self) { try token("<html>") }
     }
 
+    @Test func narrowingByWordsAndAccountKeepsTheTickedFirst() {
+        let repositories = ["p697/lumen-ios", "Acme/lumen_web", "Acme/billing", "p697/notes"].enumerated().map {
+            GitHubClient.Repository(id: "R\($0.offset)", fullName: $0.element)
+        }
+        func names(_ query: String, owner: String? = nil, first: Set<String> = []) -> [String] {
+            GitHubClient.Repository.narrow(repositories, query: query, owner: owner, first: first).map(\.fullName)
+        }
+        #expect(names("") == repositories.map(\.fullName))
+        #expect(names("Lumen") == ["p697/lumen-ios", "Acme/lumen_web"])
+        #expect(names("lumen web") == ["Acme/lumen_web"], "every word, separators ignored")
+        #expect(names("acme") == ["Acme/lumen_web", "Acme/billing"], "the account's name counts")
+        #expect(names("", owner: "p697") == ["p697/lumen-ios", "p697/notes"])
+        #expect(names("", first: ["R3"]) == ["p697/notes", "p697/lumen-ios", "Acme/lumen_web", "Acme/billing"])
+    }
+
     @Test func oneRequestReadsEveryRepositoryAndThePerson() throws {
         #expect(!GitHubClient.countsQuery(personal: false).contains("search("))
         let query = GitHubClient.countsQuery(personal: true)
