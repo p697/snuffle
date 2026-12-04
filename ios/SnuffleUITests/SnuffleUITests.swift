@@ -990,23 +990,109 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settingsAsk"].waitForExistence(timeout: 5))
     }
 
-    /// 问问 before the first question: what leaves the phone is said once, and a suggestion tapped before agreeing waits
-    /// on that card instead of being sent. Nothing is sent: the server is not part of UI tests.
+    /// The first send opens consent; dismissing stays put, accepting resumes once and persists.
     func testAskWaitsForConsent() {
-        let app = launch()
+        let app = launch(["-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
-        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
+        let allow = app.buttons["askConsent"]
         let suggestion = app.buttons["askSuggestion-0"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
-        attach(app, name: "ask-home")
+        XCTAssertFalse(allow.exists)
         suggestion.tap()
-        XCTAssertTrue(app.buttons["好，问吧"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textFields["askInput"].exists || app.textViews["askInput"].exists)
-        attach(app, name: "ask-waiting")
-        // Projects and accounts moved into 设置; 总览's long press reaches the order there.
-        app.buttons["tab-today"].tap()
-        app.buttons["settings"].tap()
-        XCTAssertTrue(app.buttons["settingsProjects"].waitForExistence(timeout: 5))
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        attach(app, name: "ask-ai-consent")
+        app.buttons["askConsentDecline"].tap()
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 5))
+        suggestion.tap()
+        allow.tap()
+        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 8))
+        app.buttons["askNew"].tap()
+        suggestion.tap()
+        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 8))
+        XCTAssertFalse(allow.exists)
+    }
+
+    func testAskPhotoMenuCameraAndPickerCancellation() {
+        let app = makeApp(["-resetState", "-demo"])
+        app.launch()
+        app.buttons["tab-ask"].tap()
+        let add = app.buttons["askAddPhoto"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.buttons["照片"].exists)
+        attach(app, name: "ask-photo-menu")
+        app.buttons["相机"].tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let permission = springboard.alerts.firstMatch
+        if permission.waitForExistence(timeout: 3) {
+            let deny = permission.buttons.element(boundBy: 0)
+            deny.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        // With camera access denied the app offers Settings; on an authorized device
+        // the system camera offers Cancel.
+        let closeCamera = app.buttons.matching(NSPredicate(format: "label IN %@", ["好", "取消", "Cancel", "OK"])).firstMatch
+        XCTAssertTrue(closeCamera.waitForExistence(timeout: 12))
+        closeCamera.tap()
+        add.tap()
+        app.buttons["照片"].tap()
+        let picker = app.otherElements["PHPickerViewController"]
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel", "关闭", "Close"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), picker.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askSend"].isEnabled)
+    }
+
+    /// Runs with a seeded simulator library. The photo is held at the consent gate, so no account is needed.
+    func testAskSelectRemoveAndSendPhotoWithoutText() throws {
+        let app = launch(["-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let add = app.buttons["askAddPhoto"]
+        func selectPhotos(_ count: Int) throws {
+            add.tap()
+            app.buttons["照片"].tap()
+            let assets = app.images.matching(identifier: "PXGGridLayout-Info")
+            let first = assets.firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 45), app.debugDescription)
+            try XCTSkipUnless(assets.count >= count, "This check needs ten photos in the simulator library")
+            // The out-of-process picker reports its tile frames even on runtimes where XCTest
+            // cannot derive a hittable point for the image accessibility element.
+            for i in 0..<count {
+                let frame = assets.element(boundBy: i).frame
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            }
+            let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["添加", "Add", "完成", "Done", "确定", "好"])).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
+            done.tap()
+        }
+        try selectPhotos(1)
+        let remove = app.buttons.matching(identifier: "askRemovePhoto").firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+        attach(app, name: "ask-photo-draft")
+        remove.tap()
+        XCTAssertFalse(app.buttons["askSend"].isEnabled)
+        try selectPhotos(5)
+        let send = app.buttons["askSend"]
+        func waitForCount(_ count: Int) {
+            let loaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", count),
+                                                   object: app.buttons.matching(identifier: "askRemovePhoto"))
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: send)
+            XCTAssertEqual(XCTWaiter.wait(for: [loaded, ready], timeout: 30), .completed)
+        }
+        waitForCount(5)
+        try selectPhotos(5)
+        waitForCount(10)
+        XCTAssertFalse(add.isEnabled)
+        attach(app, name: "ask-multiple-photos")
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
+        app.buttons["askConsentDecline"].tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        app.buttons["askSend"].tap()
+        app.buttons["askConsent"].tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "askSentPhoto").firstMatch.waitForExistence(timeout: 12))
+        XCTAssertFalse(remove.exists)
     }
 
     /// Pictures under an answer: fetched once (from snuffle.ai here), wide and tall side by side, one that cannot be
@@ -1204,13 +1290,6 @@ final class SnuffleUITests: XCTestCase {
             XCTAssertLessThanOrEqual(cats.count, 1, "while refreshing")
             Thread.sleep(forTimeInterval: 0.4)
         }
-
-        app.buttons["tab-ask"].tap()
-        let consent = app.buttons["askConsent"]
-        XCTAssertTrue(consent.waitForExistence(timeout: 5))
-        one("on the consent card")
-        XCTAssertLessThan(settled().maxY, consent.frame.minY, "it came up to the card")
-        attach(app, name: "cat-consent")
 
         app = launch(["-catProbe", "-askConsented"])
         app.buttons["tab-ask"].tap()

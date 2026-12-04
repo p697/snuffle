@@ -107,7 +107,7 @@ struct AskImagesView: View {
 }
 
 /// A picture alone, to look at closely: pinch or double-tap to zoom, swipe to the next, share.
-private struct AskImageViewer: View {
+struct AskImageViewer: View {
     struct Shown: Identifiable {
         var id: String
         var image: UIImage

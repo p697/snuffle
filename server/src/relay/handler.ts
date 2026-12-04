@@ -12,12 +12,13 @@ import type { CallRecord, Claim, ClaimRefusal, Config, Finish, WalletState } fro
 import {
   bookedTokens,
   costUsd,
+  estimatedInputChars,
   meterFor,
   type Metered,
   type Official,
   PROTOCOL_OF,
   type Upstream,
-  upstreamRequest,
+  prepareUpstream,
 } from "./providers.ts";
 import { SseParser, sseEvent } from "./sse.ts";
 
@@ -56,7 +57,7 @@ export async function handleModel(caller: Caller, body: Uint8Array, config: Conf
   if (request.protocol !== protocol) throw new ApiError("model_changed", `this run now uses ${protocol}`);
   const official: Official = { model, effort, apiKey };
   // Checked before anything is claimed; the last call's tool choice is set once the claim says which call it is.
-  upstreamRequest(protocol, request.request, official, false);
+  const upstream = prepareUpstream(protocol, request.request, official);
 
   const claim = await deps.store.claimCall({
     runId: request.runId,
@@ -85,7 +86,7 @@ export async function handleModel(caller: Caller, body: Uint8Array, config: Conf
     asker,
     claim,
     official,
-    upstream: upstreamRequest(protocol, request.request, official, final),
+    upstream: upstream(final),
     startedAt: deps.now(),
     started: Date.now(),
   };
@@ -293,7 +294,9 @@ function relay(call: Call, opened: Opened, disconnect: AbortSignal): Response {
     } else if (metered.outcome !== "tools") {
       status = metered.outcome === "answered" ? "answered" : "failed";
     }
-    const { tokens, estimated } = bookedTokens(metered, call.upstream.body.length, meter.streamed);
+    const bodyChars = call.upstream.body.length;
+    const inputChars = metered.tokens?.input === undefined ? estimatedInputChars(call.request.request, bodyChars) : bodyChars;
+    const { tokens, estimated } = bookedTokens(metered, inputChars, meter.streamed);
     try {
       await book(call, metered, { status, firstByteMs: opened.firstByteMs, tokens, estimated });
       if (!parser.atBoundary) send(new TextEncoder().encode("\n\n"));

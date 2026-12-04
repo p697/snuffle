@@ -11,13 +11,11 @@ nonisolated enum CatSeat: Hashable {
     case composer
     /// On 「回答好了」 above the tab bar, for an answer that came back while 问问 was not in front.
     case landed
-    /// On the card that asks before 问问's first question.
-    case consent
 
     /// A seat on 问问's page, gone from the screen when another tab is in front.
     var inAsk: Bool {
         switch self {
-        case .answer, .composer, .consent: true
+        case .answer, .composer: true
         case .home, .landed: false
         }
     }
@@ -37,7 +35,6 @@ nonisolated struct CatInputs: Equatable {
     /// The newest turn of the conversation 问问 has open, while it has a line for the cat (`AskTurn.hasCatLine`).
     var newest: UUID?
     var landedShown = false
-    var consentShown = false
     /// The answer it stays beside once done, until the person does something else (the director's).
     var stayingWith: UUID?
     /// The newest answer's line is in view, settled a moment after a scroll (the director's).
@@ -104,7 +101,6 @@ final class CatDirector {
 
     /// The seat for a moment of the app: what the person is doing now, then whatever is still going, else home.
     static func seat(for inputs: CatInputs) -> CatSeat {
-        if inputs.consentShown, inputs.askInFront { return .consent }
         if inputs.typingInAsk, inputs.answering == nil { return .composer }
         if inputs.refreshing { return .home }
         if let turn = inputs.answering {
@@ -825,8 +821,7 @@ struct CatCues: View {
             answering: newest.flatMap { $0.isRunning ? $0.id : nil },
             thinking: ask.isAnswering,
             newest: newest.flatMap { $0.hasCatLine ? $0.id : nil },
-            landedShown: landedShown,
-            consentShown: ask.openId == nil && (!ask.consented || ask.waiting != nil)
+            landedShown: landedShown
         )
         Color.clear
             .allowsHitTesting(false)
