@@ -988,13 +988,17 @@ final class SnuffleUITests: XCTestCase {
         field.typeText("Q:")
         mic.tap()
         XCTAssertTrue(send.isEnabled)
+        attach(app, name: "ask-live-dictation")
         XCTAssertTrue((field.value as? String)?.contains("weekly revenue") == true)
         mic.tap()
         XCTAssertTrue((field.value as? String)?.contains("weekly revenue trend") == true)
         XCTAssertTrue((field.value as? String)?.hasPrefix("Q:") == true)
+        let beforeEditing = field.value as? String
         field.tap()
-        field.typeText("!")
-        XCTAssertTrue((field.value as? String)?.hasSuffix("!") == true)
+        field.typeText("9")
+        let edited = field.value as? String
+        XCTAssertTrue(edited?.contains("9") == true, "Expected an editable draft: \(edited ?? "")")
+        XCTAssertEqual(edited?.replacingOccurrences(of: "9", with: ""), beforeEditing)
     }
 
     func testDictatedSendIncludesFinalWordsAndRespectsConsent() {
