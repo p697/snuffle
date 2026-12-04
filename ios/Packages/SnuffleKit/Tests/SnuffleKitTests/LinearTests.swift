@@ -70,7 +70,11 @@ struct LinearTests {
         project.links = [SourceLink(connector: .linear, connectionId: UUID(), resourceId: "T1", name: "Mobile")]
         #expect(linear.numbers.filter { $0.isRead(in: project) }.map(\.id) == [LinearConnector.openIssues, LinearConnector.inProgress, LinearConnector.doneWeek])
         #expect(linear.numbers.first?.detail(in: project).contains("Mobile") == true)
-        #expect(linear.numbers.filter { $0.owner == .person }.allSatisfy { $0.link != nil }, "待你处理 opens each where it is dealt with")
+        let workspace = Connection(connector: .linear, title: "Lumen", subtitle: "", home: URL(string: "https://linear.app/lumen/"))
+        #expect(linear.numbers.filter { $0.owner == .person }.compactMap { $0.link(for: workspace)?.absoluteString }
+                == ["https://linear.app/lumen/my-issues/assigned", "https://linear.app/lumen/inbox"], "待你处理 opens each in its workspace")
+        #expect(linear.numbers[4].link(for: Connection(connector: .linear, title: "Old", subtitle: "")) == nil)
+        #expect(GitHubConnector().numbers[3].link(for: workspace)?.absoluteString == "https://github.com/pulls/review-requested", "an absolute link stays")
         #expect(linear.numbers[0].format(250) == "250+")
 
         let request = NumberRequest(connector: .linear, connectionId: UUID(), links: [project.links[0]: [LinearConnector.doneWeek]], personal: [LinearConnector.unreadInbox])

@@ -9,13 +9,16 @@ public struct Connection: Codable, Identifiable, Hashable, Sendable {
     /// One line of context, e.g. "美国区" or "密钥 S59L…".
     public var subtitle: String
     public var createdAt: Date
+    /// Where the account's pages are on the service, for links that depend on it (a Linear workspace's).
+    public var home: URL?
 
-    public init(id: UUID = UUID(), connector: ConnectorID, title: String, subtitle: String, createdAt: Date = .now) {
+    public init(id: UUID = UUID(), connector: ConnectorID, title: String, subtitle: String, createdAt: Date = .now, home: URL? = nil) {
         self.id = id
         self.connector = connector
         self.title = title
         self.subtitle = subtitle
         self.createdAt = createdAt
+        self.home = home
     }
 }
 

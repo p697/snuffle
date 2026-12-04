@@ -16,6 +16,8 @@ public struct LinearClient: Sendable {
     public struct Account: Sendable, Equatable {
         public var workspace: String
         public var person: String
+        /// The workspace's pages: linear.app/<its url key>/.
+        public var home: URL
     }
 
     /// A team a project can read, by its id, which stays the same when it is renamed or its key changes.
@@ -39,11 +41,12 @@ public struct LinearClient: Sendable {
     }
 
     public func account() async throws -> Account {
-        let data = try await query("query { viewer { name email } organization { name } }")
-        guard let viewer = data["viewer"], let workspace = data["organization"]?["name"]?.string else {
+        let data = try await query("query { viewer { name email } organization { name urlKey } }")
+        guard let viewer = data["viewer"], let workspace = data["organization"]?["name"]?.string,
+              let key = data["organization"]?["urlKey"]?.string, let home = URL(string: "https://linear.app/\(key)/") else {
             throw SourceError.invalidResponse(.linear, "no viewer")
         }
-        return Account(workspace: workspace, person: viewer["email"]?.string ?? viewer["name"]?.string ?? "")
+        return Account(workspace: workspace, person: viewer["email"]?.string ?? viewer["name"]?.string ?? "", home: home)
     }
 
     /// The workspace's teams the person can see, by name.

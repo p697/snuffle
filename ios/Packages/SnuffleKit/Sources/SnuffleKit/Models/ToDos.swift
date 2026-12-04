@@ -22,14 +22,17 @@ public struct ToDo: Identifiable, Hashable, Sendable {
     /// Of those, how many came in since the person last looked: reviews not seen on the 商店 tab, or how much a
     /// number rose since the refresh before.
     public var new: Int
+    /// Where a number's cell opens on the service (`NumberSpec.link(for:)`); nil for reviews, answered on 商店.
+    public var link: URL?
 
-    public init(kind: Kind, title: String, connectors: [ConnectorID], count: Int, text: String? = nil, new: Int = 0) {
+    public init(kind: Kind, title: String, connectors: [ConnectorID], count: Int, text: String? = nil, new: Int = 0, link: URL? = nil) {
         self.kind = kind
         self.title = title
         self.connectors = connectors
         self.count = count
         self.text = text ?? Format.number(count)
         self.new = min(new, count)
+        self.link = link
     }
 
     public var id: String {
@@ -79,7 +82,8 @@ public enum ToDos {
                     kind: .number(id: spec.id, connection: connection.id),
                     title: twin ? "\(spec.title) · \(connection.title)" : spec.title,
                     connectors: [connection.connector], count: count, text: spec.format(Double(count)),
-                    new: reading.previous.map { max(0, count - Int($0.rounded())) } ?? 0
+                    new: reading.previous.map { max(0, count - Int($0.rounded())) } ?? 0,
+                    link: spec.link(for: connection)
                 )))
             }
         }

@@ -67,7 +67,7 @@ struct LinearConnectPage: View {
             )
             let token = try await LinearAuth.exchange(code: try LinearAuth.code(from: callback, pkce: pkce), pkce: pkce)
             let who = try await LinearClient(token: token.accessToken ?? "").account()
-            let saved = try model.add(connection: Connection(connector: .linear, title: who.workspace, subtitle: who.person), credential: .oauth(token))
+            let saved = try model.add(connection: Connection(connector: .linear, title: who.workspace, subtitle: who.person, home: who.home), credential: .oauth(token))
             session.track(.linear, .oauth, .succeeded)
             await load(saved)
         } catch let authError as ASWebAuthenticationSessionError where authError.code == .canceledLogin {

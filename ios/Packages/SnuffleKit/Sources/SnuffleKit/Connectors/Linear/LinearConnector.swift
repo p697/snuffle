@@ -51,13 +51,14 @@ public struct LinearConnector: Connector, ReadsNumbers {
             NumberSpec(
                 id: Self.assignedIssues, connector: id, owner: .person, shelf: .work, better: .down, cap: Self.cap,
                 title: String(localized: "指派给你", bundle: .module),
-                link: URL(string: "https://linear.app/my-issues/assigned"),
+                // Pages of the connection's workspace (`Connection.home`).
+                link: URL(string: "my-issues/assigned"),
                 detail: { _ in String(localized: "Linear · 指派给你、排上日程还没做完的 issue", bundle: .module) }
             ),
             NumberSpec(
                 id: Self.unreadInbox, connector: id, owner: .person, shelf: .work, better: .down, cap: Self.cap,
                 title: String(localized: "收件箱未读", bundle: .module),
-                link: URL(string: "https://linear.app/inbox"),
+                link: URL(string: "inbox"),
                 detail: { _ in String(localized: "Linear · 收件箱里还没读的通知", bundle: .module) }
             )
         ]
