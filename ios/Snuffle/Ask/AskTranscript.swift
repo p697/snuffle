@@ -546,7 +546,6 @@ private struct AskAnswerView: View {
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
     @State private var replying: ShownReview?
-    @State private var reporting = false
     @State private var copied = false
 
     var body: some View {
@@ -563,7 +562,7 @@ private struct AskAnswerView: View {
                 .accessibilityIdentifier("askAnswer")
                 .contextMenu {
                     if turn.ownKey == true, turn.byRules != true {
-                        Button { reporting = true } label: {
+                        Button { ask.feedbackTurn = turn } label: {
                             Label(turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答"), systemImage: "flag")
                         }
                         .disabled(turn.reported == true)
@@ -614,7 +613,6 @@ private struct AskAnswerView: View {
             }
             actions
         }
-        .sheet(isPresented: $reporting) { AskReportSheet(turnId: turn.id) }
         .sheet(item: $replying) { ReplyView(review: $0.review, draft: $0.draft) }
     }
 
@@ -685,7 +683,7 @@ private struct AskAnswerView: View {
         let chosen = turn.rating == rating
         return Button {
             ask.rate(turn.id, rating)
-            if rating == -1, !chosen, turn.reported != true { reporting = true }
+            if rating == -1, !chosen, turn.reported != true { ask.feedbackTurn = turn }
         } label: {
             Image(systemName: chosen ? systemImage + ".fill" : systemImage)
                 .font(.system(size: 15, weight: .medium))

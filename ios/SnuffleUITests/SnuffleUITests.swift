@@ -1,3 +1,4 @@
+import Network
 import StoreKitTest
 import XCTest
 
@@ -828,6 +829,9 @@ final class SnuffleUITests: XCTestCase {
         down.tap()
         XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let title = app.staticTexts["反馈这条回答"]
+        XCTAssertLessThan(title.frame.minY, app.frame.height * 0.6, "the sheet opens at least halfway up the screen")
+        attach(app, name: "feedback-open")
         let note = app.descendants(matching: .any)["askReportNote"].firstMatch
         note.tap()
         let keyboard = app.keyboards.firstMatch
@@ -859,6 +863,55 @@ final class SnuffleUITests: XCTestCase {
         answer.press(forDuration: 1)
         app.buttons["反馈这条回答"].tap()
         XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
+    }
+
+    /// Hold each loopback response until the sending state has been checked, then fail once and retry.
+    func testFeedbackRetryAndReceipt() async throws {
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: params)
+        let ready = expectation(description: "feedback listener ready")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        let replies = AsyncStream<String>.makeStream()
+        let queue = DispatchQueue(label: "feedback-test")
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+                Task {
+                    var iterator = replies.stream.makeAsyncIterator()
+                    guard let status = await iterator.next() else { connection.cancel(); return }
+                    let response = "HTTP/1.1 \(status)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+                }
+            }
+        }
+        listener.start(queue: queue)
+        defer { listener.cancel(); replies.continuation.finish() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = try XCTUnwrap(listener.port)
+        let app = launch(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:\(port.rawValue)"])
+        app.buttons["tab-ask"].tap()
+        app.descendants(matching: .any)["askAnswer"].firstMatch.press(forDuration: 1)
+        app.buttons["反馈这条回答"].tap()
+        let note = app.descendants(matching: .any)["askReportNote"].firstMatch
+        note.tap()
+        note.typeText("Missing chart")
+        let send = app.buttons["askReportSend"]
+        send.tap()
+        XCTAssertEqual(send.label, "发送中…")
+        XCTAssertFalse(send.isEnabled)
+        attach(app, name: "feedback-sending")
+        replies.continuation.yield("503 Service Unavailable")
+        XCTAssertTrue(app.staticTexts["没发出去，稍后再试"].waitForExistence(timeout: 8))
+        XCTAssertEqual(note.value as? String, "Missing chart")
+        XCTAssertFalse(app.staticTexts["感谢反馈"].exists)
+        send.tap()
+        replies.continuation.yield("204 No Content")
+        let thanks = app.descendants(matching: .any)["askFeedbackThanks"].firstMatch
+        XCTAssertTrue(thanks.waitForExistence(timeout: 8))
+        XCTAssertFalse(send.exists)
+        attach(app, name: "feedback-thanks")
+        XCTAssertTrue(thanks.waitForNonExistence(timeout: 6))
     }
 
     /// The questions to go on with sit at the foot of the newest answer, above the input and clear of its top edge
