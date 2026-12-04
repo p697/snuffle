@@ -235,8 +235,8 @@ it.
 
 The person chose to send one answer: `transcript` is `{ "question", "context", "model", "steps": [{ "name",
 "arguments", "output" }], "answer" }` as the phone had it (`model`: `official` or `<provider>:<model id>` for an own
-key), at most 256 KB of JSON; `note` is their own words, at most 1,000 characters, or null. Kept 30 days, then
-deleted. At most `feedback_daily` per account and UTC day (429 `busy`).
+key; the answer's `images` as the source each was from, not their addresses), at most 256 KB of JSON; `note` is
+their own words, at most 1,000 characters, or null. Kept 30 days, then deleted. At most `feedback_daily` per account and UTC day (429 `busy`).
 
 ## The question on the phone
 
@@ -310,8 +310,9 @@ tables below are written from it (`ToolRegistryTests`; `SNUFFLE_UPDATE_PROTOCOL=
 ToolRegistryTests` rewrites them). A question is given only the tools the connections of its projects can read, and
 Snuffle's own, in this order; another tool is refused like an unknown one. A result comes in one or more shapes the app
 knows how to show: `numbers` (totals against the period before), `trend` (a value a day), `split` (a total's parts),
-`list` (items numbered `n` that an answer may show by "rN.k"), `events` (dated happenings), and `funnel`,
-`retention` and `ratings`, drawn as the app draws them elsewhere.
+`list` (items numbered `n` that an answer may show by "rN.k"), `images` (pictures marked `[image k]` in the text,
+shown the same way), `events` (dated happenings), and `funnel`, `retention` and `ratings`, drawn as the app draws
+them elsewhere.
 
 <!-- read-tools: generated from AskTools by ToolRegistryTests -->
 | Tool | Arguments | Shape | Returns |
@@ -327,7 +328,7 @@ knows how to show: `numbers` (totals against the period before), `trend` (a valu
 | `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | `ratings`, `list` | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author. |
 | `changes` | `project`, `from`, `to` (default the last 14 days), `search` (words, any of which a change has) | `events` | Newest first: pull requests merged, commits pushed to the default branch outside a pull request, and releases (GitHub); issues completed, and urgent or high-priority issues filed (Linear): time, repository or team, ref, title, labels, priority and the start of the description (≤ 280 characters; release notes ≤ 600; none past 40 changes, of which 150 are listed), with counts by kind. Never an author. |
 | `issues` | `project`, `search` (words, any of which an item has), `state` (`open`, `closed`, `all`; default `open`), `limit` (1–30, default 15) | `list` | Issues and pull requests (GitHub) and issues (Linear), the most urgent first without `search`, else the latest: kind, repository or team, ref, title, state, priority, labels, dates and the start of the description (≤ 280 characters). Never an author or assignee. |
-| `change_detail` | `project`, `ref` (`#482`, `owner/repo#482`, `LUM-212`, or its URL) | — | One pull request or issue: title, state, dates, labels, priority, the description (≤ 2,000 characters), the latest 5 comments (≤ 400 characters each), linked issues and pull requests; for a pull request its commit messages and changed files with the start of each diff (≤ 800 characters a file, 6,000 in all; none for lock files and generated projects). Never an author. |
+| `change_detail` | `project`, `ref` (`#482`, `owner/repo#482`, `LUM-212`, or its URL) | `images` | One pull request or issue: title, state, dates, labels, priority, the description (≤ 2,000 characters), the latest 5 comments (≤ 400 characters each) with each picture in them as "[image n]" for the answer to show, linked issues and pull requests; for a pull request its commit messages and changed files with the start of each diff (≤ 800 characters a file, 6,000 in all; none for lock files and generated projects). Never an author. |
 | `web_search` | `query` | — | Web search results (Web search above): title, URL and text of up to 3 pages, for outside facts only. |
 <!-- /read-tools -->
 
@@ -378,6 +379,7 @@ whole object:
   }],
   "charts": ["r2"],
   "reviews": [{ "review": "r3.2", "reply": "Thanks for the report! 2.4.2 fixes the crash on launch…" }],
+  "images": ["r4.2"],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
   "links": [{ "title": "…", "url": "https://…" }],
   "mood": "concerned"
@@ -402,6 +404,11 @@ whole object:
   review in the reviewer's language (≤ 350 characters), else null. The app shows the review as the phone holds it,
   with the draft to edit and publish; nothing is published without the person sending it, and a name that is not a
   listed review is dropped.
+- `images` (≤ 4): pictures from a pull request or issue to show under the answer. A `change_detail` output carries
+  `"ref": "rN"` and has each picture in the description and comments as `[image k]`; the model names one as `"r4.2"`
+  and never sees it or its address. The phone fetches it from where it was, Linear's uploads with the connection's
+  token and GitHub's from the signed address in its HTML, and keeps it with the conversation; a name that is not a
+  listed picture is dropped.
 - `followUps`: up to 3 short questions the person might ask next, in their language.
 - `mood`: how the news lands for the person, which the app's cat shows as the answer comes back: `cheer` (a first
   sale, a new high), `glad`, `concerned` (a drop, a bad review, a failure), `puzzled` (the data cannot answer it) or

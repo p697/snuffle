@@ -73,5 +73,7 @@ public struct AskItems: Codable, Hashable, Sendable {
         }
 
         public static let review = Kind(rawValue: "review")
+        /// Pictures in a pull request or issue, by `AskImage.id`.
+        public static let image = Kind(rawValue: "image")
     }
 }
