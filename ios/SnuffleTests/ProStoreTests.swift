@@ -23,6 +23,9 @@ final class ProStoreTests: XCTestCase {
     }
 
     func testYearlyTrialUnlocksProUntilItExpires() async throws {
+        // The trial lapses on its own, as it does for real: `expireSubscription` is unreliable on the iOS 27.2 simulator
+        // (StoreKit keeps reporting the subscription as active about half the time).
+        session.timeRate = .oneRenewalEveryTenSeconds
         let store = ProStore()
         await store.loadProducts()
         XCTAssertEqual(Set(store.products.map(\.id)), Set(ProStore.productIds + [ProStore.askPack]))
@@ -41,8 +44,9 @@ final class ProStoreTests: XCTestCase {
         XCTAssertTrue(store.isPro)
         XCTAssertEqual(store.activeProductId, ProStore.yearly)
 
-        try session.expireSubscription(productIdentifier: ProStore.yearly)
-        await Self.waitUntilNotPro(store)
+        let transaction = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == ProStore.yearly })
+        try session.disableAutoRenewForTransaction(identifier: transaction.identifier)
+        await Self.waitUntilNotPro(store, within: .seconds(20))
         XCTAssertFalse(store.isPro, "an expired subscription takes Pro away")
         XCTAssertFalse(store.trialEligible, "the trial is offered once per Apple account")
         XCTAssertNil(store.availableTrialDays)
@@ -120,8 +124,9 @@ final class ProStoreTests: XCTestCase {
     }
 
     /// StoreKit's local entitlement cache catches up a moment after expiry or refund.
-    private static func waitUntilNotPro(_ store: ProStore) async {
-        for _ in 0..<40 where store.isPro {
+    private static func waitUntilNotPro(_ store: ProStore, within limit: Duration = .seconds(4)) async {
+        let deadline = ContinuousClock.now + limit
+        while store.isPro, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(100))
             await store.refreshEntitlements()
         }

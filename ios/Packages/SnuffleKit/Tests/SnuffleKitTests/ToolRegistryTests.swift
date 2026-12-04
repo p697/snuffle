@@ -74,7 +74,9 @@ struct ToolRegistryTests {
             guard !result.output.contains(#""error""#) else { continue }
             read = true
             if let kind = result.visual?.kind { #expect(tool.shapes.contains(shapes[kind]!), "\(name) on \(project.name) draws \(kind)") }
-            if result.items?.ids.isEmpty == false { #expect(tool.shapes.contains(.list), "\(name) lists items") }
+            if let items = result.items, !items.ids.isEmpty {
+                #expect(tool.shapes.contains(items.kind == .image ? .images : .list), "\(name) lists \(items.kind.rawValue)s")
+            }
         }
         #expect(read, "a demo project reads \(name)")
     }
