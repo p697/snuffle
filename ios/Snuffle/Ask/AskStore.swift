@@ -154,6 +154,8 @@ final class AskStore {
     var quote: AskQuote?
     /// Bumped to bring 问问 to the front.
     private(set) var showToken = 0
+    /// Bumped to take 问问 back to its home from any page pushed over it, the list of conversations included.
+    private(set) var homeToken = 0
     /// The input takes the cursor once 问问 is on screen: a shortcut opened it to type.
     var wantsTyping = false
     /// A question asked before the person agreed to send questions out: asked once they do.
@@ -259,6 +261,8 @@ final class AskStore {
             UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
         }
         if arguments.contains("-askImageFixture") { all.append(Self.imageFixture(demo: model.settings.demoMode)) }
+        // Past conversations enough to fill 最近 and send the rest to the list: one a day, the newest first.
+        if arguments.contains("-askHistoryFixture") { all += Self.historyFixture(demo: model.settings.demoMode) }
         if arguments.contains("-askFollowUpFixture") {
             let conversation = Self.followUpFixture(demo: model.settings.demoMode)
             all.append(conversation)
@@ -402,15 +406,21 @@ final class AskStore {
     /// 问问 in front, a new question about `quote` ready to be typed.
     func ask(about quote: AskQuote) {
         self.quote = quote
-        openId = nil
+        goHome()
         showToken += 1
     }
 
     /// 问问's home, about `scope`, in front.
     func openHome(scope: UUID?) {
         self.scope = scope
-        openId = nil
+        goHome()
         showToken += 1
+    }
+
+    /// 问问's home, whatever page is open over it.
+    func goHome() {
+        openId = nil
+        homeToken += 1
     }
 
     /// From a shortcut (`AskIntent`): asks `question` about every project, or opens 问问's home with the keyboard up.
@@ -1140,6 +1150,16 @@ final class AskStore {
             "这些地区的新增用户有多少？", "Google 带来的流量最近有变化吗？", "哈萨克斯坦逆势涨了 8.4%，新增用户都是从哪个渠道来的？", // l10n-ignore
         ])
         return AskConversation(demo: demo, turns: [turn])
+    }
+
+    private static func historyFixture(demo: Bool) -> [AskConversation] {
+        let questions = ["退款率最近怎么样？", "这周的评论在说什么？", "收入是从哪些国家来的？", "新用户的留存怎么样？", "哪个渠道带来的人最多？"] // l10n-ignore
+        return questions.enumerated().map { index, question in
+            var turn = AskTurn(question: question)
+            turn.status = .done
+            turn.answer = AskAnswer(answer: index == 2 ? "主要来自美国和日本。" : "和上周差不多。") // l10n-ignore
+            return AskConversation(demo: demo, turns: [turn], updatedAt: .now.addingTimeInterval(-Double(index + 1) * 86_400))
+        }
     }
 
     private static func imageFixture(demo: Bool) -> AskConversation {
