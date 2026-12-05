@@ -58151,6 +58151,118 @@
         }
       }
     },
+    "改到一半 App 关了，不确定改好没有。到 PostHog 看一眼。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أُغلق التطبيق أثناء إجراء التغيير، فلا نعرف إن كان قد تم. تحقّق في PostHog."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die App wurde während der Änderung geschlossen. Ob sie übernommen wurde, ist unklar. Sieh in PostHog nach."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app closed while making this change, so it may or may not have been made. Check in PostHog."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La app se cerró mientras hacía el cambio, así que no se sabe si se aplicó. Compruébalo en PostHog."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La app se cerró mientras hacía el cambio, así que no se sabe si se aplicó. Revísalo en PostHog."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’app s’est fermée pendant la modification : impossible de savoir si elle a été appliquée. Vérifiez dans PostHog."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बदलाव करते समय ऐप बंद हो गया, इसलिए पक्का नहीं कि बदलाव हुआ या नहीं। PostHog में देख लें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’app si è chiusa durante la modifica, quindi non è certo che sia stata applicata. Controlla in PostHog."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更の途中でアプリが閉じたため、反映されたか分かりません。PostHog で確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "변경하는 도중 앱이 닫혀서 적용됐는지 확실하지 않아요. PostHog에서 확인해 보세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O app fechou durante a alteração, então não dá para saber se ela foi feita. Confira no PostHog."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A app fechou durante a alteração, por isso não se sabe se foi feita. Verifique no PostHog."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приложение закрылось во время изменения, поэтому неясно, применилось ли оно. Проверьте в PostHog."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แอปปิดไประหว่างที่กำลังแก้ไข จึงไม่แน่ใจว่าแก้สำเร็จหรือไม่ ลองตรวจสอบใน PostHog"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değişiklik yapılırken uygulama kapandı, uygulanıp uygulanmadığı belli değil. PostHog’da kontrol edin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Застосунок закрився під час зміни, тож невідомо, чи її застосовано. Перевірте в PostHog."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ứng dụng đã đóng khi đang thay đổi nên không chắc thay đổi đã được áp dụng. Hãy kiểm tra trong PostHog."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改到一半 App 關了，不確定改好沒有。到 PostHog 看一眼。"
+          }
+        }
+      }
+    },
     "改动" : {
       "localizations" : {
         "ar" : {

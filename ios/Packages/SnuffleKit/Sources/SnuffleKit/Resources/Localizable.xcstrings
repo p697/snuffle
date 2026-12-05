@@ -15307,6 +15307,118 @@
         }
       }
     },
+    "PostHog 没给改动权限" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يسمح PostHog بالتغييرات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog erlaubt keine Änderungen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog didn’t allow changes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog no permite cambios"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog no permite cambios"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog n’autorise pas les modifications"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog ने बदलाव की अनुमति नहीं दी"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog non consente modifiche"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog が変更を許可していません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog에서 변경 권한이 없어요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O PostHog não permitiu alterações"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O PostHog não permitiu alterações"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog не разрешил изменения"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog ไม่อนุญาตให้แก้ไข"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog değişikliğe izin vermedi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog не дозволив зміни"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog không cho phép thay đổi"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PostHog 沒給修改權限"
+          }
+        }
+      }
+    },
     "RevenueCat 收入和订阅" : {
       "localizations" : {
         "ar" : {
@@ -36714,6 +36826,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這不是有效的 .p8 密鑰檔案內容"
+          }
+        }
+      }
+    },
+    "这个 PostHog 连接还不能改东西。重新登录一次，允许 Snuffle 修改。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن لاتصال PostHog هذا إجراء تغييرات بعد. سجّل الدخول مجددًا واسمح لـ Snuffle بإجراء التغييرات."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese PostHog-Verbindung darf noch nichts ändern. Melde dich erneut an und erlaube Snuffle Änderungen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This PostHog connection can’t make changes yet. Sign in again and allow Snuffle to make changes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conexión de PostHog aún no puede hacer cambios. Vuelve a iniciar sesión y permite que Snuffle los haga."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conexión de PostHog aún no puede hacer cambios. Vuelve a iniciar sesión y permite que Snuffle los haga."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette connexion PostHog ne peut pas encore modifier quoi que ce soit. Reconnectez-vous et autorisez Snuffle à faire des modifications."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह PostHog कनेक्शन अभी बदलाव नहीं कर सकता। फिर से साइन इन करें और Snuffle को बदलाव की अनुमति दें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa connessione a PostHog non può ancora fare modifiche. Accedi di nuovo e consenti a Snuffle di modificare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この PostHog 接続ではまだ変更できません。もう一度ログインして、Snuffle に変更を許可してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 PostHog 연결은 아직 변경할 수 없어요. 다시 로그인해 Snuffle의 변경을 허용해 주세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conexão do PostHog ainda não pode fazer alterações. Entre novamente e permita que o Snuffle faça alterações."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta ligação ao PostHog ainda não pode fazer alterações. Inicie sessão novamente e permita que o Snuffle faça alterações."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это подключение к PostHog пока не может ничего менять. Войдите снова и разрешите Snuffle вносить изменения."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "การเชื่อมต่อ PostHog นี้ยังแก้ไขอะไรไม่ได้ เข้าสู่ระบบอีกครั้งแล้วอนุญาตให้ Snuffle แก้ไข"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu PostHog bağlantısı henüz değişiklik yapamıyor. Yeniden giriş yapıp Snuffle’ın değişiklik yapmasına izin verin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Це підключення до PostHog поки не може нічого змінювати. Увійдіть знову й дозвольте Snuffle вносити зміни."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối PostHog này chưa thể thay đổi gì. Hãy đăng nhập lại và cho phép Snuffle thay đổi."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個 PostHog 連結還不能改東西。重新登入一次，允許 Snuffle 修改。"
           }
         }
       }
