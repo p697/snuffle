@@ -296,6 +296,8 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
   question worth asking of that kind once 问问 shows, for the App Store screenshots.
 - `-askHistoryFixture` (debug) adds five past conversations, one a day, so 问问's home has 最近 and the list of
   every conversation has something to search.
+- `-askAttachFixture` (debug) opens 问问's home with a dashboard chart attached to the next question, its ways in
+  under it; `-askAttachedFixture` (debug) opens a conversation whose question carried one.
 - `-fakeTranslation` (debug) stands in for Google and iOS in UI tests: reviews read as "[译] …", and the Spanish and
   Ukrainian demo reviews act as if Google were out of reach.
 - `-noAnalytics` keeps the PostHog SDK off (UI tests pass it; unit tests never start it).

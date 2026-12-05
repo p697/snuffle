@@ -27,10 +27,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
 
     var id = UUID()
     var question: String
-    /// What the question is about, brought from another tab (a number held down): shown above it and sent before it.
-    var quote: String?
-    /// What the quote points at for the model only (`AskQuote.reference`).
-    var reference: String?
+    /// What the person attached to it (charts, numbers): shown above it and sent before it (`AskAttachment.context`).
+    var attachments: [AskAttachment]?
     var photoCount: Int?
     var askedAt = Date.now
     /// The run id the server knows the question by; a new one when it is asked again from the start.
@@ -64,24 +62,14 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
 
     var isRunning: Bool { status == .running }
     var searches: Int { steps.count(where: \.searching) }
-    /// The question as the model gets it: what it is about first.
-    var asked: String {
-        let about = [quote, reference.map { "[\($0)]" }].compactMap { $0 }.joined(separator: " ")
-        return about.isEmpty ? question : "\(about)\n\(question)"
+    /// The question as a later one's history has it: with what it had attached named, not shown again.
+    func asked(projects: [Project]) -> String {
+        AskAttachment.mention(attachments ?? [], projects: projects).map { "\(question)\n(\($0))" } ?? question
     }
 
     func step(for card: AskCard) -> AskStep? {
         card.callId.flatMap { id in steps.first { $0.id == id } }
     }
-}
-
-/// A number held down on another tab, to ask about: how it reads, the project it is from, and questions to start with.
-struct AskQuote: Equatable {
-    var label: String
-    var projectId: UUID?
-    var suggestions: [String] = []
-    /// What the model is told it is beyond its label, never shown: a dashboard chart's ids.
-    var reference: String?
 }
 
 nonisolated struct AskConversation: Codable, Hashable, Identifiable {
@@ -150,8 +138,11 @@ final class AskStore {
     var feedbackTurn: AskTurn?
     /// The project a new question on 问问's home is about; nil for every project.
     var scope: UUID?
-    /// What the next new question is about, held down on another tab: shown in the input until sent or removed.
-    var quote: AskQuote?
+    /// What the next question carries, attached on another tab or in the input: shown in the input until sent or
+    /// removed. Attached from elsewhere, it starts a new conversation; in a conversation, it goes with the follow-up.
+    private(set) var attached: [AskAttachment] = []
+    /// Questions to start with, from where something was attached (a number's 「为什么？」).
+    private(set) var attachedSuggestions: [String] = []
     /// Bumped to bring 问问 to the front.
     private(set) var showToken = 0
     /// Bumped to take 问问 back to its home from any page pushed over it, the list of conversations included.
@@ -187,8 +178,7 @@ final class AskStore {
         var conversationId: UUID?
         var photos: [AskPhoto]
         var question: String
-        var quote: String?
-        var reference: String?
+        var attachments: [AskAttachment]
         var projectId: UUID?
         var entry: Analytics.AskEntry
     }
@@ -271,6 +261,11 @@ final class AskStore {
             conversation.turns[0].answer?.followUps = []
             all.append(conversation)
         }
+        if arguments.contains("-askAttachedFixture") {
+            let conversation = Self.attachedFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
+            all.append(conversation)
+            openId = conversation.id
+        }
         if arguments.contains("-askImageFixture") { all.append(Self.imageFixture(demo: model.settings.demoMode)) }
         // Past conversations enough to fill 最近 and send the rest to the list: one a day, the newest first.
         if arguments.contains("-askHistoryFixture") { all += Self.historyFixture(demo: model.settings.demoMode) }
@@ -286,10 +281,11 @@ final class AskStore {
                                  resetsAt: .now.addingTimeInterval(6 * 86_400), state: state, proMultiple: 10, features: [:], tasks: 0,
                                  byok: false)
         }
-        // As `ask(about:)` leaves it: no conversation open, the number waiting in the input.
-        if arguments.contains("-askQuoteFixture") {
+        // As `attach(_:)` from another tab leaves it: no conversation open, a chart waiting in the input.
+        if arguments.contains("-askAttachFixture") {
             openId = nil
-            quote = AskQuote(label: "印度 · 7 日活跃 7,655", suggestions: ["为什么跌了？", "和上周比哪里变了？", "这个数是怎么算的？"]) // l10n-ignore
+            attached = [Self.chartFixture(project: model.projects.first?.id ?? UUID())]
+            attachedSuggestions = ["最近为什么在涨？", "这张图是怎么算的？", "去掉模拟器和测试账号"] // l10n-ignore
         }
         #endif
         model.pro.onPurchasesChanged = { [weak self] in
@@ -353,20 +349,20 @@ final class AskStore {
     /// Asks `question` about one project or all of them, in `conversationId` or a new conversation, and brings 问问
     /// to the front on it. Returns the new turn; nil when it waits for consent.
     @discardableResult
-    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, quote: String? = nil, reference: String? = nil, photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
+    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, attachments: [AskAttachment] = [], photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
         var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
-        guard photos.count <= AskPhoto.limit else { return nil }
+        guard photos.count <= AskPhoto.limit, attachments.count <= AskAttachment.limit else { return nil }
+        if text.isEmpty, !attachments.isEmpty { text = String(localized: "说说这个") }
         if text.isEmpty, !photos.isEmpty { text = String(localized: "解读图片") }
         guard !text.isEmpty else { return nil }
         guard consented, photos.isEmpty || UserDefaults.standard.bool(forKey: Self.photoConsentKey) else {
             guard waiting == nil else { return nil }
-            waiting = Waiting(conversationId: conversationId, photos: photos, question: text, quote: quote, reference: reference, projectId: projectId, entry: entry)
+            waiting = Waiting(conversationId: conversationId, photos: photos, question: text, attachments: attachments, projectId: projectId, entry: entry)
             showToken += 1
             return nil
         }
         var turn = AskTurn(question: text)
-        turn.quote = quote
-        turn.reference = reference
+        turn.attachments = attachments.isEmpty ? nil : attachments
         if !photos.isEmpty {
             let directory = imagesDirectory(turn.id)
             do {
@@ -397,7 +393,7 @@ final class AskStore {
         openId = id
         showToken += 1
         save()
-        Analytics.askStarted(entry, scoped: projectId != nil, ownKey: ownModel != nil, hasPhoto: !photos.isEmpty)
+        Analytics.askStarted(entry, scoped: projectId != nil, ownKey: ownModel != nil, hasPhoto: !photos.isEmpty, attachments: attachments)
         run(turn.id, in: id)
         return turn.id
     }
@@ -414,11 +410,34 @@ final class AskStore {
         return pending
     }
 
-    /// 问问 in front, a new question about `quote` ready to be typed.
-    func ask(about quote: AskQuote) {
-        self.quote = quote
+    /// Brought from another tab: 问问's home in front, a new question about `item` ready to be typed, with
+    /// `suggestions` to start with.
+    func attach(_ item: AskAttachment, suggestions: [String] = [], from entry: Analytics.AttachEntry) {
         goHome()
+        attached = [item]
+        attachedSuggestions = suggestions
         showToken += 1
+        Analytics.askAttached(item.kind, from: entry)
+    }
+
+    /// Picked in the input (@) or from an answer: goes with the next question where the person is. The same thing
+    /// twice is once, and past `AskAttachment.limit` nothing more is added.
+    func attachHere(_ item: AskAttachment, from entry: Analytics.AttachEntry) {
+        guard !attached.contains(where: { $0.id == item.id }), attached.count < AskAttachment.limit else { return }
+        attached.append(item)
+        attachedSuggestions = []
+        Analytics.askAttached(item.kind, from: entry)
+    }
+
+    func detach(_ id: String) {
+        attached.removeAll { $0.id == id }
+        attachedSuggestions = []
+    }
+
+    /// Sent, or left behind: the input starts empty.
+    func clearAttached() {
+        attached = []
+        attachedSuggestions = []
     }
 
     /// 问问's home, about `scope`, in front.
@@ -521,8 +540,8 @@ final class AskStore {
         openId = conversationId
         if let conversationId {
             markRead(conversationId)
-            // A number brought from another tab was for a new question, not this conversation.
-            quote = nil
+            // What was attached elsewhere was for a question there, not in this conversation.
+            clearAttached()
         }
     }
 
@@ -547,9 +566,10 @@ final class AskStore {
         var thread = file.load() ?? AskThread(
             api: own?.model.provider.api ?? account?.officialAPI ?? .responses,
             model: own?.model.transcriptName ?? "official",
-            question: turn.asked,
+            question: turn.question,
             context: AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) },
             memory: memory.context(for: projects),
+            attached: AskAttachment.context(turn.attachments ?? [], projects: projects),
             history: history(before: turnId, in: conversation),
             tools: AskTools.offered(for: projects, fromTask: turn.fromTask == true),
             locale: Bundle.main.preferredLocalizations.first,
@@ -708,10 +728,11 @@ final class AskStore {
 
     /// The last four answered turns before `turnId`, for a follow-up.
     private func history(before turnId: UUID, in conversation: AskConversation) -> [AskHistoryTurn] {
+        let projects = projects(for: conversation.projectId)
         let earlier = conversation.turns.prefix { $0.id != turnId }
         return earlier.reversed().lazy.compactMap { turn -> AskHistoryTurn? in
             guard turn.status == .done, let answer = turn.answer else { return nil }
-            return AskHistoryTurn(question: turn.asked, answer: String(AskText.plain(answer.answer).prefix(2_000)), photoTurnId: turn.photoCount == nil ? nil : turn.id, photoCount: turn.photoCount)
+            return AskHistoryTurn(question: turn.asked(projects: projects), answer: String(AskText.plain(answer.answer).prefix(2_000)), photoTurnId: turn.photoCount == nil ? nil : turn.id, photoCount: turn.photoCount)
         }
         .prefix(4).reversed()
     }
@@ -1053,6 +1074,7 @@ final class AskStore {
         let transcript: JSONValue = [
             "question": .string(thread.question),
             "context": .string(thread.context),
+            "attached": thread.attached.map(JSONValue.string) ?? .null,
             "model": .string(thread.model),
             "steps": .array(thread.steps.map { ["name": .string($0.name), "arguments": $0.arguments, "output": .string($0.output)] }),
             "answer": answer
@@ -1171,6 +1193,29 @@ final class AskStore {
             turn.answer = AskAnswer(answer: index == 2 ? "主要来自美国和日本。" : "和上周差不多。") // l10n-ignore
             return AskConversation(demo: demo, turns: [turn], updatedAt: .now.addingTimeInterval(-Double(index + 1) * 86_400))
         }
+    }
+
+    /// A dashboard chart as the input holds it once attached: weekly users per feature, five lines.
+    static func chartFixture(project: UUID) -> AskAttachment {
+        let days = (0..<9).map { Calendar.current.date(byAdding: .weekOfYear, value: $0 - 8, to: .now)! }
+        let labels = days.map { $0.formatted(.iso8601.year().month().day()) }
+        let series = [("entity_opened", 714.0), ("codex_search", 406), ("tools_action", 271), ("recognition", 203), ("assistant", 316)].enumerated().map { index, item in
+            InsightResult.Series(label: item.0, key: "\(index)", labels: labels, values: (0..<9).map { item.1 * pow(Double($0 + 1) / 9, 2) })
+        }
+        let nodes: [JSONValue] = series.map { ["kind": "EventsNode", "event": JSONValue.string($0.label), "math": "dau"] }
+        let query: JSONValue = ["kind": "TrendsQuery", "series": .array(nodes), "interval": "week"]
+        let tile = InsightTile(id: 4_242, name: "Weekly users per core feature", kind: .trends, display: "ActionsLineGraph", query: query, // l10n-ignore
+                               dashboard: DashboardRef(id: 77, name: "Overview")) // l10n-ignore
+        return .dashboardChart(tile, name: tile.name, result: InsightResult(series: series, fetchedAt: .now), project: project)
+    }
+
+    private static func attachedFixture(demo: Bool, project: UUID) -> AskConversation {
+        var turn = AskTurn(question: "这张图是怎么算的？") // l10n-ignore
+        turn.attachments = [chartFixture(project: project)]
+        turn.status = .done
+        turn.seconds = 4
+        turn.answer = AskAnswer(answer: "每条线是一个功能每周用过它的人数（按人去重），周一开始算一周。最近一周最高的是 entity_opened，714 人。") // l10n-ignore
+        return AskConversation(projectId: project, demo: demo, turns: [turn])
     }
 
     private static func imageFixture(demo: Bool) -> AskConversation {
