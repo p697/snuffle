@@ -4,7 +4,7 @@
 // as history. What a call costs is not here: each model's multiplier is on 设置 › 模型 (config.ts).
 import { compare, DAY_MS, parsePolicy, PLANS, POINTS_PER_USD, type Policy, PolicyError } from "../src/policy.ts";
 import { type ModelRow, utcDay } from "../src/store.ts";
-import { count, type Html, html, money, page, table, time } from "./html.ts";
+import { count, type Html, html, money, page, sectionLinks, table, time } from "./html.ts";
 
 const DAYS_PER_MONTH = 365.25 / 12;
 
@@ -84,7 +84,7 @@ export async function rulesPage(db: D1Database, url: URL, now: Date) {
 
   const error = url.searchParams.get("error");
   const saved = url.searchParams.get("saved");
-  const flash = error ? html`<div class="note">${error}</div>` : saved ? html`<p class="good">${saved}</p>` : "";
+  const flash = error ? html`<div class="note">${error}</div>` : saved ? html`<p class="notice" role="status">${saved}</p>` : "";
 
   const problems = checked && "problems" in checked
     ? html`<div class="note"><b>还不能发布：</b><ul>${checked.problems.map((problem) => html`<li>${problem}</li>`)}</ul></div>`
@@ -104,7 +104,7 @@ export async function rulesPage(db: D1Database, url: URL, now: Date) {
     <form method="post" action="/rules/publish">
       <input type="hidden" name="based_on" value="${current.version}">
       <p class="muted">发布后立即对所有人生效，这一期也按新额度算${changes?.tighter.length ? html`；<span class="bad">给得少的部分，已经用超的人会马上用完</span>` : ""}。</p>
-      <p><input name="note" placeholder="说明（可不填）" maxlength="500" style="width:100%"></p>
+      <p><input aria-label="发布说明" name="note" placeholder="说明（可不填）" maxlength="500" style="width:100%"></p>
       <button>发布</button>
     </form>` : "";
 
@@ -117,14 +117,15 @@ export async function rulesPage(db: D1Database, url: URL, now: Date) {
   return page("规则", html`${flash}
     <p class="muted">现行 v${current.version}（${time(current.published_at)}），每 ${policy.cycleDays} 天恢复一次额度。改了就对所有人立即生效。
       积分 = 成本 × ${count(POINTS_PER_USD)} × 模型倍率（在<a href="/config">设置</a>里按模型改，下一次调用就生效），联网 = 成本 × ${count(POINTS_PER_USD)} × ${state.searchMultiplier}。</p>
-    <h2>草稿</h2>${stale}
+    ${sectionLinks([["draft", "草稿"], ["preview", "用量估算"], ["versions", "版本"]])}
+    <h2 id="draft">草稿</h2>${stale}
     <form method="post" action="/rules/draft">
-      <textarea name="body" spellcheck="false">${text}</textarea>
+      <textarea aria-label="规则草稿 JSON" name="body" spellcheck="false">${text}</textarea>
       <div class="filters"><button>检查并保存草稿</button>${draft ? html`<span class="muted">存于 ${time(draft.saved_at)}</span>` : ""}</div>
     </form>
     ${draft ? html`<form method="post" action="/rules/discard"><button class="link">丢掉草稿</button></form>` : ""}
     ${problems}${changeView}${preview}${publish}
-    <h2>版本</h2>
+    <h2 id="versions">版本</h2>
     ${table(["版本", "说明", "发布"], versions)}
     <details><summary>现行 v${current.version} 全文</summary><pre>${JSON.stringify(policy, null, 2)}</pre></details>`, "/rules");
 }
@@ -229,7 +230,7 @@ function previewOf(current: Policy, draft: Policy | null, usage: Usage[], models
     pair(money(worstMonth(current, plan, models), 2), draft ? money(worstMonth(draft, plan, models), 2) : null),
   ]);
 
-  return html`<h2>每次运行的积分</h2>
+  return html`<h2 id="preview">每次运行的积分</h2>
     <p class="muted">近 7 天答完和中止的运行，按现在的倍率重新计价；失败的已全额退回，不算。</p>
     ${table(["功能", "模型", "次数", "每次成本", "每次联网", "每次积分"], usageRows, "近 7 天没有运行")}
     <h2>一期够用几次</h2>

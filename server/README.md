@@ -140,14 +140,15 @@ curl "http://localhost:8793/__scheduled?cron=*/10+*+*+*+*"    # runs the cron on
 ## Admin
 
 `snuffle-admin` (`admin/`, `wrangler.admin.jsonc`) serves admin.snuffle.ai from the same D1. Pages are server-rendered
-HTML without script, every value escaped, posts accepted only from its own origin.
+HTML without script, every value escaped, posts accepted only from its own origin. The grouped navigation becomes a compact tab row on phones. Search by
+account ID prefix from the page header or the account list.
 
 - 概览: today against each pool's ceiling, how this cycle is being used per plan, the last 7 days per plan and feature,
-  the last 14 UTC days (runs by outcome, people, credits, spend, searches, feedback), latency, Pro purchases and packs.
+  a 14-day run chart linking to each UTC day and expandable daily totals (runs by outcome, people, credits, spend, searches, feedback), latency, Pro purchases and packs.
 - 规则: the draft editor, its problems, what it gives more or less, credits per run and runs per cycle before and after
   on real usage, the worst monthly cost per plan, publishing, and every version.
 - 运行: each route and arm over 7 days (answered, failed and stopped shares, latency, credits, cost, 👍 share, follow-up
-  share); runs with filters; a run with its calls, searches, credit adjustments and conversation.
+  share); the filterable list comes first; a run with its calls, searches, credit adjustments and conversation.
 - 账户: accounts by last use with filters; one account's cycles, credit adjustments, runs, purchases, packs and
   feedback, and the owner's actions on it, each with a reason: grant credits, give the cycle back, override its
   allowance, block.

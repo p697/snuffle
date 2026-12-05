@@ -54,17 +54,17 @@ export async function accountsPage(db: D1Database, url: URL, now: Date) {
     html`<span class="bad">${row.blocked_at ? "封禁" : ""}</span>`,
   ]);
   const select = (name: string, options: Record<string, string>, current: string, all: string) =>
-    html`<select name="${name}"><option value="">${all}</option>${Object.entries(options).map(([value, label]) =>
-      html`<option value="${value}"${value === current ? html` selected` : ""}>${label}</option>`)}</select>`;
+    html`<label>${name === "plan" ? "套餐" : "账户状态"}<select name="${name}"><option value="">${all}</option>${Object.entries(options).map(([value, label]) =>
+      html`<option value="${value}"${value === current ? html` selected` : ""}>${label}</option>`)}</select></label>`;
   const more = results.length === PAGE
     ? html`<p><a href="?${new URLSearchParams({ q, plan, filter, before: results.at(-1)!.seen_at })}">更早 →</a></p>`
     : "";
   return page("账户", html`
-    <form class="filters" method="get">
-      <input name="q" placeholder="账户 id 开头" value="${q}">
+    <form class="filters controls" method="get">
+      <label>账户 ID<input type="search" name="q" placeholder="输入 ID 开头" value="${q}"></label>
       ${select("plan", { free: "free", trial: "trial", pro: "pro", lifetime: "lifetime" }, plan, "全部套餐")}
       ${select("filter", FILTERS, filter, "全部")}
-      <button>筛选</button></form>
+      <button>筛选</button>${q || plan || filter || before ? html`<a href="/accounts">清除筛选</a>` : ""}</form>
     ${table(["账户", "套餐", "这一期", "加油包积分", "最近", ""], rows, "没有账户")}
     ${more}
     <p class="muted">按最近一次使用排列；账户是 Apple 账户的 AppTransaction id。</p>`, "/accounts");
@@ -132,12 +132,12 @@ export async function accountPage(db: D1Database, id: string, url: URL, now: Dat
 
   const action = (name: string, label: string, fields: unknown, danger = false) =>
     html`<form class="filters" method="post" action="/accounts/${encodeURIComponent(id)}/${name}">${fields}
-      <input name="note" placeholder="原因（必填）" required maxlength="300" size="28"><button${danger ? html` class="danger"` : ""}>${label}</button></form>`;
+      <input name="note" aria-label="${label}的原因" placeholder="原因（必填）" required maxlength="300" size="28"><button${danger ? html` class="danger"` : ""}>${label}</button></form>`;
   const error = url.searchParams.get("error");
   const saved = url.searchParams.get("saved");
 
   return page(`账户 ${short(id)}`, html`
-    ${error ? html`<div class="note">没做成：${error}</div>` : saved ? html`<p class="good">${saved}</p>` : ""}
+    ${error ? html`<div class="note">没做成：${error}</div>` : saved ? html`<p class="notice" role="status">${saved}</p>` : ""}
     <p class="muted">${id} · 首次 ${time(account.created_at)} · 最近 ${time(account.seen_at)}</p>
     <div class="cards">
       <div class="card">套餐<b>${account.plan}</b><span class="muted">${account.allowance_override !== null ? `额度改成每期 ${count(account.allowance_override)}` : "按规则"}</span></div>
@@ -147,12 +147,12 @@ export async function accountPage(db: D1Database, id: string, url: URL, now: Dat
       <div class="card">今天<b>${count(day.runs)} 次</b><span class="muted">${money(day.cost, 3)} · 自带模型联网 ${count(day.byok)}</span></div>
       ${account.blocked_at ? html`<div class="card">已封禁<b class="bad">${time(account.blocked_at)}</b></div>` : ""}
     </div>
-    <h2>操作</h2>
-    ${action("grant", "赠送积分", html`<input name="points" type="number" min="1" max="100000" step="1" placeholder="积分" required>`)}
+    <details><summary>管理账户</summary>
+    ${action("grant", "赠送积分", html`<input aria-label="赠送积分数" name="points" type="number" min="1" max="100000" step="1" placeholder="积分" required>`)}
     ${action("reset", "重置这一期", html``)}
-    ${action("override", "改每期额度", html`<input name="allowance" type="number" min="0" max="10000000" step="1" placeholder="留空恢复按规则" value="${account.allowance_override ?? ""}">`)}
+    ${action("override", "改每期额度", html`<input aria-label="每期额度，留空恢复按规则" name="allowance" type="number" min="0" max="10000000" step="1" placeholder="留空恢复按规则" value="${account.allowance_override ?? ""}">`)}
     ${account.blocked_at ? action("unblock", "解除封禁", html``) : action("block", "封禁", html``, true)}
-    <p class="muted">赠送的积分进加油包，这一期用完后再用；重置把这一期用掉的退回；封禁后不能开始新的运行和联网。</p>
+    <p class="muted">赠送的积分进加油包，这一期用完后再用；重置把这一期用掉的退回；封禁后不能开始新的运行和联网。</p></details>
     <h2>每期</h2>${table(["这一期", "套餐", "用了 / 额度"], weekRows, "还没有")}
     <h2>积分调整</h2>${table(["时间", "种类", "这一期 ±", "加油包 ±", "运行", "原因"], moveRows, "没有")}
     ${changeRows.length ? html`<h2>改动</h2>${table(["时间", "改动", "原因"], changeRows)}` : ""}
