@@ -256,7 +256,8 @@ final class AskStore {
             let days = (21...30).map { "2026-11-\($0)" } + (1...5).map { "2026-12-0\($0)" }
             let points = zip(days, counts).map { AskVisual.Point(label: $0, value: Double($1)) }
             let visual = AskVisual(kind: .trend, points: points, partialLast: true)
-            conversation.turns[0].steps = [AskStep(id: "days", title: String(localized: "新增"), source: .posthog, visual: visual, done: true)]
+            conversation.turns[0].steps = [AskStep(id: "days", title: String(localized: "新增"), source: .posthog,
+                                                  projectId: model.projects.first?.id ?? UUID(), visual: visual, done: true)]
             conversation.turns[0].answer?.charts = ["days"]
             conversation.turns[0].answer?.followUps = []
             all.append(conversation)

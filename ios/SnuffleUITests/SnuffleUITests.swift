@@ -1415,6 +1415,11 @@ final class SnuffleUITests: XCTestCase {
         let start = point(7)
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 140)))
         XCTAssertTrue(!plot.exists || plot.frame.midY > y + 50)
+        app.swipeUp()
+        let followUp = app.buttons["askAttachChart"]
+        XCTAssertTrue(followUp.isEnabled)
+        followUp.tap()
+        XCTAssertFalse(followUp.isEnabled)
     }
 
     /// The deck and viewer keep the same order, including unavailable pictures.
