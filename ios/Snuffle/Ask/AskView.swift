@@ -128,10 +128,7 @@ struct AskView: View {
         }) { turn in
             AskReportSheet(turnId: turn.id) { feedbackSent = true }
         }
-        .sheet(isPresented: $settingsShown) {
-            NavigationStack { AskSettingsView() }
-                .presentationDragIndicator(.visible)
-        }
+        .askPanel(isPresented: $settingsShown)
         .sheet(isPresented: $history) { AskHistorySheet() }
     }
 

@@ -1181,15 +1181,16 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["askSend"].isEnabled)
     }
 
+    /// 问问's one sheet: the allowance and a pack at once, the model pushed inside it, the notes opened in place; the
+    /// same sheet from the chat and from 设置.
     func testAskSettingsFromHomeChatAndSettings() {
         let app = launch(["-askConsented", "-askImageFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         app.buttons["askQuota"].tap()
         XCTAssertTrue(app.buttons["settingsAskModel"].waitForExistence(timeout: 5))
-        attach(app, name: "ask-settings")
-        app.buttons["askSettingsQuotaDetails"].tap()
-        XCTAssertTrue(app.buttons["askBuyPack"].waitForExistence(timeout: 5))
-        app.buttons["askQuotaDetailsClose"].tap()
+        XCTAssertTrue(app.buttons["askBuyPack"].exists)
+        XCTAssertFalse(app.buttons["memoryAdd"].exists)
+        attach(app, name: "ask-panel")
         app.buttons["settingsAskModel"].tap()
         XCTAssertTrue(app.buttons["askProvider-official"].waitForExistence(timeout: 5))
         for provider in ["openai", "anthropic", "gemini", "deepseek", "openrouter", "custom"] {
@@ -1199,7 +1200,9 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["返回"].tap()
         app.buttons["settingsAskMemory"].tap()
         XCTAssertTrue(app.buttons["memoryAdd"].waitForExistence(timeout: 5))
-        app.buttons["返回"].tap()
+        attach(app, name: "ask-panel-memory")
+        app.buttons["settingsAskMemory"].tap()
+        XCTAssertTrue(app.buttons["memoryAdd"].waitForNonExistence(timeout: 5))
         app.buttons["askSettingsClose"].tap()
         app.buttons["askHistory"].tap()
         app.buttons["askRecent-0"].tap()
@@ -1211,7 +1214,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["settings"].tap()
         app.buttons["settingsAsk"].tap()
         XCTAssertTrue(app.buttons["settingsAskModel"].waitForExistence(timeout: 5))
-        app.buttons["返回"].tap()
+        app.buttons["askSettingsClose"].tap()
         XCTAssertTrue(app.buttons["settingsAsk"].waitForExistence(timeout: 5))
     }
 
