@@ -192,8 +192,10 @@ private struct HomeHeader: View {
         ZStack(alignment: .leading) {
             content(.resting).hidden().accessibilityHidden(true)
             content(.refreshing).hidden().accessibilityHidden(true)
-            content(.live)
         }
+        // The two hidden phases reserve the space. Keep the live title and status out of sizing so
+        // switching to the counter doesn't lay out every card in the scroll view again.
+        .overlay(alignment: .leading) { content(.live) }
     }
 
     @ViewBuilder
