@@ -171,8 +171,6 @@ struct CatHead: View {
         var start = Date.now
     }
 
-    /// Room around the grid for scent lines, turned ears and a jump's stretch.
-    private static let margin: CGFloat = 14
     /// The chin in the head's frame.
     static let chinAnchor = UnitPoint(x: CatGeometry.chin.x / CatGeometry.size.width, y: CatGeometry.chin.y / CatGeometry.size.height)
 
@@ -184,12 +182,8 @@ struct CatHead: View {
         TimelineView(.animation(paused: !moving || reduceMotion)) { context in
             let sniff = sniffPhase(at: context.date)
             let pose = pose(at: context.date, sniff: sniff, dozing: dozing)
-            Canvas { canvas, _ in
-                canvas.scaleBy(x: unit, y: unit)
-                canvas.translateBy(x: Self.margin, y: Self.margin + sniff.bob)
-                draw(&canvas, pose: pose)
-            }
-            .frame(width: (CatGeometry.size.width + 2 * Self.margin) * unit, height: (CatGeometry.size.height + 2 * Self.margin) * unit)
+            CatFace(pose: pose, unit: unit, bob: sniff.bob, squash: motion.squash, accent: accent)
+                .equatable()
         }
         .frame(width: width, height: CatGeometry.size.height * unit)
         .keyframeAnimator(initialValue: 0.0, trigger: hopTrigger) { content, lift in
@@ -349,7 +343,7 @@ struct CatHead: View {
     }
 
     /// How the face looks this frame.
-    struct Pose {
+    nonisolated struct Pose: Equatable {
         /// Pupils: x sideways, y down, each -1…1.
         var look = CGPoint.zero
         /// Eyelids, 0 open to 1 shut.
@@ -425,13 +419,34 @@ struct CatHead: View {
         if let look = motion.look { pose.look = look }
         return pose
     }
+}
 
-    private func draw(_ canvas: inout GraphicsContext, pose: Pose) {
+/// Between sniffs the clock advances but the drawing often stays identical. Reuse it until the pose changes.
+private struct CatFace: View, nonisolated Equatable {
+    let pose: CatHead.Pose
+    let unit: CGFloat
+    let bob: CGFloat
+    let squash: CGFloat
+    let accent: Color
+
+    /// Room around the grid for scent lines, turned ears and a jump's stretch.
+    private static let margin: CGFloat = 14
+
+    var body: some View {
+        Canvas { canvas, _ in
+            canvas.scaleBy(x: unit, y: unit)
+            canvas.translateBy(x: Self.margin, y: Self.margin + bob)
+            draw(&canvas)
+        }
+        .frame(width: (CatGeometry.size.width + 2 * Self.margin) * unit, height: (CatGeometry.size.height + 2 * Self.margin) * unit)
+    }
+
+    private func draw(_ canvas: inout GraphicsContext) {
         let cat = GraphicsContext.Shading.color(Palette.cat)
         let eye = GraphicsContext.Shading.color(accent)
         canvas.translateBy(x: CatGeometry.chin.x, y: CatGeometry.chin.y)
         canvas.rotate(by: .degrees(pose.tilt))
-        let squash = motion.squash + pose.shiver
+        let squash = self.squash + pose.shiver
         canvas.scaleBy(x: 1 + 0.7 * squash, y: 1 - squash)
         canvas.translateBy(x: -CatGeometry.chin.x, y: -CatGeometry.chin.y)
 

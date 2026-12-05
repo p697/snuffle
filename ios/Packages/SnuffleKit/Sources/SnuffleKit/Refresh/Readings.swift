@@ -148,14 +148,19 @@ public struct ReadingStore: Codable, Sendable, Equatable {
         (personal[connection] ?? [:]).compactMapValues(\.reading)
     }
 
-    /// Forgets what nothing reads any more: links no project has, connections that were removed.
-    public mutating func prune(projects: [Project], connections: [Connection]) {
-        let linked = Set(projects.flatMap(\.links).map(\.id))
+    /// Forget removed links and connections. Return whether the caller needs to publish a changed store.
+    @discardableResult
+    public mutating func prune(projects: [Project], connections: [Connection]) -> Bool {
+        guard !links.isEmpty || !personal.isEmpty || !failures.isEmpty else { return false }
+        let sources = projects.flatMap(\.links)
+        let linked = Set(sources.map(\.id))
         let ids = Set(connections.map(\.id))
+        let keys = Set(sources.map { NumberRequest.key($0.connector, $0.connectionId) } + connections.map { NumberRequest.key($0.connector, $0.id) })
+        guard !linked.isSuperset(of: links.keys) || !ids.isSuperset(of: personal.keys) || !keys.isSuperset(of: failures.keys) else { return false }
         links = links.filter { linked.contains($0.key) }
         personal = personal.filter { ids.contains($0.key) }
-        let keys = Set(projects.flatMap(\.links).map { NumberRequest.key($0.connector, $0.connectionId) } + connections.map { NumberRequest.key($0.connector, $0.id) })
         failures = failures.filter { keys.contains($0.key) }
+        return true
     }
 }
 

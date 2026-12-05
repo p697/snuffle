@@ -288,11 +288,6 @@ final class AppModel {
     /// What a project's card shows, leaving out numbers from sources it does not have.
     func layout(_ project: Project) -> CardLayout { project.card.visible(in: project) }
 
-    /// The numbers a refresh reads for `project`: its card, its board's four and the placed widgets.
-    func metricsInUse(_ project: Project) -> Set<Metric> {
-        MetricsInUse.forProject(project, widgets: SharedContainer.widgetMetrics())
-    }
-
     var lastRefresh: Date? { cache.lastRefresh }
 
     var refreshCountToday: Int {
@@ -550,11 +545,18 @@ final class AppModel {
 
     /// Starts reading every one of `projects` at once, each connection's numbers once for all of them.
     private func read(_ projects: [Project]) -> RefreshBatch {
+        let widgets = SharedContainer.widgetMetrics()
         let reads = projects.map { project in
-            ProjectRead(project: project, metrics: metricsInUse(project), previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
+            ProjectRead(
+                project: project, metrics: MetricsInUse.forProject(project, widgets: widgets),
+                previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? []
+            )
         }
-        cache.readings.prune(projects: self.projects, connections: personalConnections)
-        return provider.refreshBatch(reads, personal: personalConnections, readings: cache.readings, now: Date())
+        // Mutating a nested value invalidates every cache observer, even when pruning removes nothing.
+        let personal = personalConnections
+        var readings = cache.readings
+        if readings.prune(projects: self.projects, connections: personal) { cache.readings = readings }
+        return provider.refreshBatch(reads, personal: personal, readings: readings, now: Date())
     }
 
     /// The connections whose own numbers a refresh reads and 待你处理 shows: none in demo mode, which has made-up

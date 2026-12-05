@@ -128,7 +128,11 @@ struct NumberTests {
         #expect(store.reading(count, in: project) == nil, "not a number this build knows")
         #expect(store.reading(GooglePlayConnector.anrRateId, in: project) == nil)
 
-        store.prune(projects: [Project(name: "Lumen", tint: .ink, googlePlay: ios)], connections: [])
+        let kept = [Project(name: "Lumen", tint: .ink, googlePlay: ios)]
+        let removed = store.prune(projects: kept, connections: [])
+        let prunedAgain = store.prune(projects: kept, connections: [])
+        #expect(removed)
+        #expect(!prunedAgain)
         #expect(store.links.keys.sorted() == [ios.sourceLink.id])
     }
 
