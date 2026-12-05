@@ -1,7 +1,7 @@
 // Safety valves and the model catalogue (prices and multipliers). The ask Worker reads both on every request, so a
 // change here applies to the next request; each change is logged in admin_changes. The rules (plans, routes): rules.ts.
 import { parsePolicy, type Policy } from "../src/policy.ts";
-import { html, money, page, seconds, table, time } from "./html.ts";
+import { html, money, page, sectionLinks, seconds, table, time } from "./html.ts";
 
 type Kind = "int" | "usd" | "search" | "paused";
 
@@ -50,10 +50,10 @@ export async function configPage(db: D1Database, url: URL, now: Date) {
   const input = (key: string, value: string | number) => {
     const kind = VALVES[key]?.kind ?? (typeof value === "number" ? "usd" : "paused");
     if (kind === "search") {
-      return html`<select name="value">${["parallel", "brave"].map((choice) => html`<option${choice === String(value) ? html` selected` : ""}>${choice}</option>`)}</select>`;
+      return html`<select aria-label="${VALVES[key]?.label ?? key}" name="value">${["parallel", "brave"].map((choice) => html`<option${choice === String(value) ? html` selected` : ""}>${choice}</option>`)}</select>`;
     }
-    if (kind === "paused") return html`<input name="value" value="${value}" placeholder="不停">`;
-    return html`<input name="value" value="${value}" type="number" min="0" step="${kind === "int" ? 1 : "any"}" required>`;
+    if (kind === "paused") return html`<input aria-label="${VALVES[key]?.label ?? key}" name="value" value="${value}" placeholder="不停">`;
+    return html`<input aria-label="${VALVES[key]?.label ?? key}" name="value" value="${value}" type="number" min="0" step="${kind === "int" ? 1 : "any"}" required>`;
   };
   const valveRows = keys.map((key) => {
     const row = values.get(key)!;
@@ -68,7 +68,7 @@ export async function configPage(db: D1Database, url: URL, now: Date) {
     html`<b>${model.id}</b>${inUse.has(model.id) ? html` <span class="good">在用</span>` : ""}`,
     html`${model.provider}`,
     html`${money(model.input_usd, 3)} / ${money(model.cached_usd, 3)} / ${money(model.written_usd, 3)} / ${money(model.output_usd, 3)}`,
-    html`<form class="inline" method="post" action="/models/multiplier"><input type="hidden" name="id" value="${model.id}"><input name="multiplier" type="number" step="any" min="0.01" max="10" value="${model.multiplier}" style="width:5em" required><button>保存</button></form>
+    html`<form class="inline" method="post" action="/models/multiplier"><input type="hidden" name="id" value="${model.id}"><input aria-label="${model.id} 倍率" name="multiplier" type="number" step="any" min="0.01" max="10" value="${model.multiplier}" style="width:5em" required><button>保存</button></form>
       ${model.multiplier < 1 ? html`<span class="bad">补贴</span>` : model.multiplier > 1 ? html`<span class="good">赚</span>` : html`<span class="muted">按成本</span>`}`,
     html`${model.efforts}`,
     html`${model.eval_score ?? "–"} · ${model.eval_usd === null ? "–" : money(model.eval_usd)} · ${seconds(model.eval_ms)}
@@ -87,30 +87,32 @@ export async function configPage(db: D1Database, url: URL, now: Date) {
   const error = url.searchParams.get("error");
   const saved = url.searchParams.get("saved");
   return page("设置", html`
-    ${error ? html`<div class="note">没保存：${error}</div>` : saved ? html`<p class="good">已保存 ${saved}</p>` : ""}
-    <h2>安全阀</h2>
+    ${error ? html`<div class="note">没保存：${error}</div>` : saved ? html`<p class="notice" role="status">已保存 ${saved}</p>` : ""}
+    ${sectionLinks([["valves", "安全阀"], ["models", "模型目录"], ["history", "改动记录"], ["alerts", "告警邮件"]])}
+    <h2 id="valves">安全阀</h2>
     <p class="muted">不进规则版本，随时生效；只拒绝新的请求，不改用户已经用掉的。</p>
     ${table(["阀门", "值", "改于"], valveRows)}
-    <h2>模型目录</h2>
+    <h2 id="models">模型目录</h2>
     <p class="muted">积分 = 成本 × 1000 × 倍率：大于 1 赚钱，小于 1 补贴用户。改了下一次调用就按新倍率扣。</p>
     ${table(["模型", "服务商", "每百万 token：输入 / 缓存读 / 缓存写 / 输出", "倍率", "档位", "AskEval 分数 · 每题成本 · 耗时", ""], modelTable)}
+    <details><summary>添加或更新模型</summary>
     <form class="filters" method="post" action="/models">
-      <input name="id" placeholder="模型 id" required>
-      <select name="provider"><option>openai</option><option>anthropic</option></select>
-      <input name="input_usd" type="number" step="any" min="0" placeholder="输入" required>
-      <input name="cached_usd" type="number" step="any" min="0" placeholder="缓存读" required>
-      <input name="written_usd" type="number" step="any" min="0" placeholder="缓存写" required>
-      <input name="output_usd" type="number" step="any" min="0" placeholder="输出" required>
-      <input name="efforts" placeholder="low,medium,high" required>
-      <input name="eval_score" type="number" step="any" min="0" placeholder="AskEval 分数">
-      <input name="eval_usd" type="number" step="any" min="0" placeholder="每题成本">
-      <input name="eval_ms" type="number" step="1" min="0" placeholder="耗时 ms">
+      <label>模型 ID<input name="id" required></label>
+      <label>服务商<select name="provider"><option>openai</option><option>anthropic</option></select></label>
+      <label>输入<input name="input_usd" type="number" step="any" min="0" required></label>
+      <label>缓存读<input name="cached_usd" type="number" step="any" min="0" required></label>
+      <label>缓存写<input name="written_usd" type="number" step="any" min="0" required></label>
+      <label>输出<input name="output_usd" type="number" step="any" min="0" required></label>
+      <label>推理档位<input name="efforts" placeholder="low,medium,high" required></label>
+      <label>AskEval 分数<input name="eval_score" type="number" step="any" min="0"></label>
+      <label>每题成本<input name="eval_usd" type="number" step="any" min="0"></label>
+      <label>耗时 ms<input name="eval_ms" type="number" step="1" min="0"></label>
       <button>添加或更新</button>
     </form>
-    <p class="muted">价格用来记账、算积分和池子上限；填错会让用户的额度和上限一起失准。新模型的倍率先是 1.5。规则还在用的模型不能删。</p>
-    <h2>改动记录</h2>
+    <p class="muted">价格用来记账、算积分和池子上限；填错会让用户的额度和上限一起失准。新模型的倍率先是 1.5。规则还在用的模型不能删。</p></details>
+    <h2 id="history">改动记录</h2>
     ${table(["时间", "项", "原来", "改成"], changeRows, "还没改过")}
-    <h2>告警邮件</h2>
+    <h2 id="alerts">告警邮件</h2>
     ${table(["发出", "告警"], alertRows, "还没发过")}
     <form method="post" action="/alerts/test"><button>发一封测试邮件</button></form>`, "/config");
 }

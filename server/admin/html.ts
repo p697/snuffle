@@ -1,5 +1,7 @@
 // Server-rendered pages: every interpolated value is escaped unless it is already `Html`, and no page runs script.
 
+import { styles } from "./styles.ts";
+
 export class Html {
   constructor(readonly value: string) {}
 }
@@ -33,26 +35,65 @@ const HEADERS = {
   "x-content-type-options": "nosniff",
 };
 
-const NAV: [path: string, label: string][] = [
-  ["/", "概览"],
-  ["/rules", "规则"],
-  ["/runs", "运行"],
-  ["/accounts", "账户"],
-  ["/feedback", "反馈"],
-  ["/config", "设置"],
+const NAV = [
+  { group: "工作台", items: [
+    { path: "/", label: "概览", glyph: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" },
+  ] },
+  { group: "排查", items: [
+    { path: "/runs", label: "运行", glyph: "M2 12h5l3-8 4 16 3-8h5" },
+    { path: "/accounts", label: "账户", glyph: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a8 6 0 0 1 16 0v2" },
+    { path: "/feedback", label: "反馈", glyph: "M4 4h16v13H10l-6 4z M8 9h8 M8 12h5" },
+  ] },
+  { group: "管理", items: [
+    { path: "/rules", label: "规则", glyph: "M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6" },
+    { path: "/config", label: "设置", glyph: "M3 7h7m5 0h6 M3 17h12m5 0h1 M14 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M19 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0" },
+  ] },
 ];
 
-/** A page; `nav` is the current section, or null for the signed-out pages. */
+function icon(path: string) {
+  return html`<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+}
+
+// The cat from the app's model-official asset, in the default lemon accent.
+const brand = html`<span class="mark" aria-hidden="true"><svg viewBox="4 2 112 102" width="32" height="32">
+  <g fill="#121210"><path d="M17 54Q15 31 22 15Q25 6 33 12Q44 22 54 35Z M103 54Q105 31 98 15Q95 6 87 12Q76 22 66 35Z"/>
+  <path d="M50 30H70C92 30 110 42 110 58V64C110 86 93 97 60 97S10 86 10 64V58C10 42 28 30 50 30Z"/></g>
+  <g fill="#ffdd33"><rect x="32" y="50" width="16" height="22" rx="8"/><rect x="72" y="50" width="16" height="22" rx="8"/></g>
+  <path stroke="#121210" stroke-width="4.8" stroke-linecap="round" d="M40 56v10m40-10v10"/></svg></span>
+  <span class="wordmark">Snuffle<small>问问后台</small></span>`;
+
+function workspace(title: string, body: Html, path: string) {
+  const section = NAV.flatMap(group => group.items).find(item => item.path === path)!;
+  return html`<a class="skip" href="#main">跳到内容</a><div class="shell"><aside>
+    <a class="brand" href="/">${brand}</a>
+    <nav class="navigation" aria-label="主导航">${NAV.map(({ group, items }) => html`<div class="nav-group">
+      <span class="nav-label">${group}</span>${items.map(item => html`<a href="${item.path}"${path === item.path ? html` aria-current="page"` : ""}>
+      ${icon(item.glyph)}${item.label}</a>`)}</div>`)}</nav>
+    <form method="post" action="/logout"><button class="link">退出登录</button></form></aside>
+    <main id="main"><header class="page-heading"><div>
+    ${title !== section.label ? html`<a class="back" href="${path}">← ${section.label}</a>` : ""}
+    <h1>${title}</h1></div>
+    ${path !== "/accounts" ? html`<form class="lookup" role="search" method="get" action="/accounts">
+      ${icon("M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0 M15 15l5 5")}
+      <input type="search" name="q" aria-label="按账户 ID 开头查找" placeholder="查找账户 ID" required>
+      <button aria-label="查找账户">→</button></form>` : ""}</header>${body}</main></div>`;
+}
+
+/** A page; nav is the current section, or null for a standalone message or sign-in page. */
 export function page(title: string, body: Html, nav: string | null, status = 200, headers: Record<string, string> = {}) {
-  const links = nav === null
-    ? ""
-    : html`<nav>${NAV.map(([path, label]) => html`<a href="${path}"${path === nav ? new Html(' class="on"') : ""}>${label}</a>`)}
-        <form method="post" action="/logout"><button class="link">退出</button></form></nav>`;
+  const content = nav === null
+    ? html`<main class="standalone"><div class="auth-card"><div class="brand">${brand}</div><h1>${title}</h1>${body}</div></main>`
+    : workspace(title, body, nav);
   const document = html`<!doctype html>
 <html lang="zh-Hans"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>${title} · Snuffle 后台</title><style>${new Html(CSS)}</style></head>
-<body>${links}<main><h1>${title}</h1>${body}</main></body></html>`;
+<meta name="robots" content="noindex"><title>${title} · Snuffle 后台</title><style>${new Html(styles)}</style></head>
+<body>${content}</body></html>`;
   return new Response(document.value, { status, headers: { ...HEADERS, ...headers } });
+}
+
+export function sectionLinks(items: [id: string, label: string][]) {
+  return html`<nav class="section-links" aria-label="页内导航">${items.map(([id, label]) => html`<a href="#${id}">${label}</a>`)}</nav>`;
 }
 
 export function redirect(location: string, headers: Record<string, string> = {}) {
@@ -71,8 +112,8 @@ export const short = (id: string) => (id.length > 14 ? `${id.slice(0, 12)}…` :
 export const percent = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : "–");
 
 export function table(head: string[], rows: Html[][], empty = "没有记录") {
-  if (rows.length === 0) return html`<p class="muted">${empty}</p>`;
-  return html`<div class="scroll"><table><thead><tr>${head.map((h) => html`<th>${h}</th>`)}</tr></thead>
+  if (rows.length === 0) return html`<p class="empty">${empty}</p>`;
+  return html`<div class="scroll"><table><thead><tr>${head.map((h) => html`<th scope="col">${h}</th>`)}</tr></thead>
     <tbody>${rows.map((row) => html`<tr>${row.map((cell) => html`<td>${cell}</td>`)}</tr>`)}</tbody></table></div>`;
 }
 
@@ -84,26 +125,3 @@ export function pretty(json: string | null | undefined) {
     return json;
   }
 }
-
-const CSS = `
-:root{color-scheme:light dark;--ink:#141414;--muted:#77736c;--line:#e4e1da;--card:#fff;--bg:#f5f4f0;--accent:#ffdc2e;--bad:#b3261e;--good:#18794e}
-@media (prefers-color-scheme:dark){:root{--ink:#f1efe9;--muted:#a19d95;--line:#34322e;--card:#1d1c1a;--bg:#121110;--bad:#ff8a80;--good:#6fdc9c}}
-*{box-sizing:border-box}body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--ink);background:var(--bg)}
-nav{display:flex;gap:4px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0}
-nav a{color:var(--ink);text-decoration:none;padding:6px 12px;border-radius:99px;font-weight:600}nav a.on{background:var(--ink);color:var(--bg)}
-nav form{margin-left:auto}main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}h1{font-size:26px;margin:4px 0 18px}
-h2{font-size:17px;margin:28px 0 10px}a{color:inherit}.muted{color:var(--muted)}.bad{color:var(--bad)}.good{color:var(--good)}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}.card b{display:block;font-size:22px}
-.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:14px}
-table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;vertical-align:top}
-th{font-weight:600;color:var(--muted);font-size:12px}tr:last-child td{border-bottom:0}.wrap{white-space:normal;min-width:240px;max-width:520px}
-pre{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;font-size:12.5px}
-details{margin:6px 0}summary{cursor:pointer;font-weight:600}
-form.inline{display:flex;gap:6px;align-items:center;margin:0}input,select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
-input[type=number]{width:110px}button{font:inherit;font-weight:600;padding:6px 14px;border-radius:99px;border:0;background:var(--ink);color:var(--bg);cursor:pointer}
-button.link{background:none;color:var(--muted);padding:6px 8px}button.danger{background:var(--bad)}.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-textarea{width:100%;min-height:460px;font:12.5px/1.45 ui-monospace,Menlo,monospace;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
-ul{margin:6px 0;padding-left:20px}.note ul{margin:6px 0 0}
-.note{background:var(--accent);color:#141414;border-radius:12px;padding:10px 14px;margin-bottom:14px}.step{border-left:3px solid var(--line);padding-left:12px;margin:12px 0}
-`;

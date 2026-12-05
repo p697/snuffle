@@ -1,0 +1,135 @@
+// Mirrors the app's paper, ink, strip and lemon palette from ios/Snuffle/Design/Theme.swift.
+export const styles = `
+:root {
+  color-scheme: light dark;
+  --paper: #f4f4f1; --card: #fff; --ink: #121210; --secondary: #55554f;
+  --line: #e4e4de; --track: #ebebe5; --accent: #ffdd33; --on-accent: #121210;
+  --good: #0b7a43; --good-soft: #e3f3ea; --bad: #8c2413; --bad-soft: #fbe3dd;
+  --strip: #121210; --strip-text: #fff; --strip-muted: #b9b9b0; --bar: #797972;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0e0e0c; --card: #1a1a17; --ink: #f4f4f1; --secondary: #b9b9b0;
+    --line: #2e2e29; --track: #262622; --good: #6fd69b; --good-soft: #16301f;
+    --bad: #ffc2b5; --bad-soft: #3a1a14; --strip: #f4f4f1; --strip-text: #121210;
+    --strip-muted: #55554f; --bar: #888880;
+  }
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif }
+a { color: inherit; text-underline-offset: 3px }
+a:hover { text-decoration-thickness: 2px }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
+.skip { position: fixed; left: 1rem; top: -8rem; z-index: 3; padding: 10px; background: var(--card) }
+.skip:focus { top: 1rem }
+.shell { display: grid; grid-template-columns: 210px minmax(0,1fr); min-height: 100vh }
+aside { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; padding: 30px 16px 18px; background: var(--card); border-right: 1px solid var(--line) }
+.brand { display: inline-flex; align-items: center; gap: 11px; text-decoration: none }
+aside .brand { margin: 0 8px 30px }
+.mark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--accent); flex: none }
+.wordmark { font-size: 23px; line-height: 1; letter-spacing: -.055em; font-weight: 850 }
+.wordmark small { display: block; margin-top: 6px; font-size: 11px; letter-spacing: .08em; color: var(--secondary) }
+.nav-label { display: block; color: var(--secondary); font-size: 11px; font-weight: 700; margin: 18px 12px 6px }
+.navigation a { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; text-decoration: none; font-weight: 600; color: var(--secondary) }
+.navigation a:hover, .section-links a:hover { background: var(--track) }
+.navigation a[aria-current], .navigation a[aria-current]:hover { color: var(--on-accent); background: var(--accent) }
+aside > form { margin-top: auto; padding-top: 24px }
+main { width: 100%; max-width: 1490px; margin-inline: auto; padding: clamp(24px,3.4vw,54px); min-width: 0; overflow-wrap: anywhere }
+.page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px }
+h1, h2 { line-height: 1.2; font-weight: 850 }
+h1 { margin: 0; font-size: clamp(30px,3vw,44px); letter-spacing: -.045em }
+h2 { margin: 30px 0 12px; font-size: 20px; scroll-margin-top: 16px }
+.back { display: inline-block; margin-bottom: 7px; color: var(--secondary); font-weight: 600; text-decoration: none }
+.lookup { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--card); padding: 3px 5px 3px 12px; border-radius: 30px; color: var(--secondary) }
+.lookup input { min-width: 0; width: 10em; border: 0; padding: 5px; background: transparent }
+.lookup button { background: var(--track); color: var(--ink); min-height: 32px; padding: 4px 10px }
+.muted, .empty { color: var(--secondary) }
+.bad { color: var(--bad) } .good { color: var(--good) }
+.activity { display: grid; grid-template-columns: minmax(210px,.85fr) minmax(0,1.15fr); align-items: center; gap: clamp(22px,4vw,68px);
+  padding: clamp(22px,2.6vw,38px); border-radius: 22px; background: var(--strip); color: var(--strip-text) }
+.eyeline, figcaption, .axis, .outcomes { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-weight: 650 }
+.eyeline time, figcaption span, .axis { font: 11px/1.5 ui-monospace,monospace; color: var(--strip-muted) }
+.total { display: block; font-size: clamp(50px,5.5vw,86px); line-height: 1.14; font-weight: 850; letter-spacing: -.06em; font-variant-numeric: tabular-nums }
+.total a, .outcomes a { text-decoration: none }
+.total a:hover, .outcomes a:hover { text-decoration: underline }
+.outcomes { gap: 14px; color: var(--strip-muted); font-size: 12px }
+.outcomes b { color: var(--strip-text) }
+figure { margin: 0; min-width: 0 }
+figcaption, .axis { justify-content: space-between }
+.plot { height: 74px; display: flex; gap: clamp(2px,.5vw,8px); margin: 8px 0 3px; border-bottom: 1px solid var(--bar);
+  background: repeating-linear-gradient(to top,transparent 0 calc(50% - 1px),color-mix(in srgb,var(--bar) 32%,transparent) calc(50% - 1px) 50%) }
+.plot a { display: flex; flex: 1; align-items: end; padding-inline: 1px }
+.plot i { width: 100%; background: var(--bar); border-radius: 4px 4px 0 0 }
+.plot a:last-child i, .plot a:hover i, .plot a:focus-visible i { background: var(--accent) }
+.cards, .pair { display: grid; gap: 12px }
+.cards { grid-template-columns: repeat(auto-fit,minmax(min(170px,100%),1fr)) }
+.metrics { grid-template-columns: repeat(4,minmax(0,1fr)); margin-top: 12px }
+.card, .empty, .scroll, .facts, .controls, details, pre { border: 1px solid var(--line); background: var(--card); border-radius: 16px }
+.card { display: flex; flex-direction: column; padding: 17px; font-weight: 650; gap: 4px }
+.card b { display: block; font-size: clamp(23px,2.4vw,38px); line-height: 1.2; font-weight: 800; letter-spacing: -.045em; font-variant-numeric: tabular-nums }
+.card small { font-size: 12px; font-weight: 500; margin-top: auto }
+.meter { display: block; background: var(--track); border-radius: 4px; overflow: hidden; height: 4px; margin: 3px 0 }
+.meter i { display: block; height: 100%; background: var(--ink) }
+.policy-strip { display: flex; align-items: center; gap: 14px; font-size: 13px; margin: 14px 2px }
+.policy-strip a { text-decoration: none; border-bottom: 1px solid var(--line) }
+.pair { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.scroll { overflow-x: auto; max-width: 100% }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
+th, td { text-align: left; padding: 10px 14px; white-space: nowrap; border-bottom: 1px solid var(--line); vertical-align: middle }
+th { font-size: 12px; color: var(--secondary); background: color-mix(in srgb,var(--paper) 65%,var(--card)) }
+tr:last-child td { border-bottom: 0 } tbody tr:hover { background: var(--paper) }
+td a { font-weight: 600 }
+.wrap { white-space: normal; min-width: 130px; max-width: 470px }
+.empty { padding: 22px 16px; margin: 0 }
+.facts { margin: 0; padding: 4px 18px }
+.facts div { display: grid; grid-template-columns: minmax(108px,24%) 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.facts div:last-child { border: 0 } dt { color: var(--secondary) } dd { margin: 0 }
+.status { display: inline-block; padding: 3px 9px; border-radius: 20px; background: var(--track); font-weight: 650; font-size: 12px }
+.status.good { background: var(--good-soft) } .status.bad { background: var(--bad-soft) }
+details { margin: 12px 0; padding: 13px 16px }
+summary { cursor: pointer; font-weight: 700 }
+details[open] > summary { margin-bottom: 12px }
+.daily { margin-top: 24px }
+.section-links { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 20px }
+.section-links a { padding: 6px 12px; border: 1px solid var(--line); border-radius: 24px; background: var(--card); text-decoration: none; font-weight: 650 }
+.filters, .inline { display: flex; flex-wrap: wrap; align-items: end; gap: 8px }
+.filters { margin: 12px 0 } .inline { flex-wrap: nowrap; align-items: center }
+.controls { padding: 14px }
+label { display: grid; gap: 4px; font-size: 12px; color: var(--secondary); font-weight: 600 }
+input, select, textarea { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); max-width: 100% }
+input[type=number] { width: 110px } input, select { min-height: 36px }
+button { border: 0; border-radius: 99px; min-height: 36px; padding: 7px 16px; cursor: pointer; font: inherit; font-weight: 650; background: var(--ink); color: var(--paper) }
+button:hover { filter: contrast(.84) }
+button.link { background: transparent; color: var(--secondary) }
+button.danger { background: var(--bad-soft); color: var(--bad) }
+textarea, pre { width: 100%; font: 13px/1.6 ui-monospace,Menlo,monospace; padding: 16px }
+textarea { min-height: 390px; resize: vertical } pre { overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere }
+.note, .notice { border-radius: 12px; padding: 12px 16px; margin-bottom: 14px }
+.note { color: var(--bad); background: var(--bad-soft) } .notice { color: var(--good); background: var(--good-soft) }
+ul { margin: 6px 0; padding-left: 20px }.step { padding-left: 16px; border-left: 3px solid var(--line); margin: 12px 0 }
+.feedback-note { margin: 0; padding: 12px 16px; border-left: 4px solid var(--accent); background: var(--card) }
+.standalone { display: grid; place-items: center; min-height: 100svh }
+.auth-card { padding: clamp(24px,5vw,44px); width: min(100%,430px); background: var(--card); border: 1px solid var(--line); border-radius: 24px }
+.auth-card .brand { margin-bottom: 32px }
+.auth-card h1 { margin-bottom: 16px }
+.auth-card button { background: var(--accent); color: var(--on-accent); width: 100%; margin-top: 12px }
+@media (max-width: 1080px) {
+  .shell { grid-template-columns: 164px minmax(0,1fr) }
+  aside { padding-inline: 10px } .metrics { grid-template-columns: repeat(2,minmax(0,1fr)) }
+}
+@media (max-width: 720px) {
+  .shell { display: block }
+  aside { position: static; height: auto; display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 14px 16px 8px; border: 0; border-bottom: 1px solid var(--line) }
+  aside .brand { margin: 0 } aside > form { grid-column: 2; grid-row: 1; margin: auto 0; padding: 0 }
+  .mark { width: 36px; height: 36px; border-radius: 11px } .mark svg { width: 27px }
+  .wordmark { font-size: 20px } .wordmark small { margin-top: 3px }
+  .navigation { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 2px }
+  .nav-group { display: contents } .nav-label { display: none }
+  .navigation a { flex-direction: column; gap: 3px; padding: 6px 0; font-size: 12px }
+  main { padding: 20px 14px 48px } .page-heading { margin-bottom: 16px }
+  .lookup { gap: 2px } .lookup input { width: 8em; font-size: 12px }
+  .activity { grid-template-columns: minmax(0,1fr); gap: 18px }
+  .plot { height: 58px } .pair { grid-template-columns: minmax(0,1fr) }
+  .card { padding: 14px } .cards { gap: 8px } th, td { padding: 9px 11px }
+}
+`;

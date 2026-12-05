@@ -45,7 +45,7 @@ export interface Run {
 export const STATUS: Record<string, string> = { running: "进行中", answered: "答完", failed: "失败", stopped: "中止" };
 
 export const status = (row: { status: string }) =>
-  html`<span class="${row.status === "failed" ? "bad" : row.status === "answered" ? "good" : ""}">${STATUS[row.status] ?? row.status}</span>`;
+  html`<span class="status ${row.status === "failed" ? "bad" : row.status === "answered" ? "good" : ""}">${STATUS[row.status] ?? row.status}</span>`;
 
 export const points = (row: { points: number; bonus: number }) =>
   html`${row.points.toFixed(1)}${row.bonus ? html` <span class="muted">（包 ${row.bonus.toFixed(1)}）</span>` : ""}`;
@@ -55,11 +55,11 @@ const rating = (value: number | null) => (value === 1 ? "👍" : value === -1 ? 
 export function runRow(row: Run, withAccount = true): Html[] {
   return [
     html`<a href="/runs/${row.id}">${time(row.created_at)}</a>`,
+    status(row),
     ...(withAccount ? [html`<a href="/accounts/${encodeURIComponent(row.account_id)}">${short(row.account_id)}</a>`] : []),
     html`${row.plan}`,
     html`${row.feature}`,
     html`${row.arm}${row.model ? html` <span class="muted">${row.model} · ${row.effort}</span>` : ""}`,
-    status(row),
     html`${row.calls}`,
     html`<div class="wrap">${row.tools ?? ""}</div>`,
     html`${row.web_searches}`,
@@ -71,7 +71,7 @@ export function runRow(row: Run, withAccount = true): Html[] {
   ];
 }
 
-export const RUN_HEAD = ["时间", "账户", "套餐", "功能", "分组", "状态", "调用", "工具", "联网", "积分", "成本", "耗时", "评价", "错误"];
+export const RUN_HEAD = ["时间", "状态", "账户", "套餐", "功能", "分组", "调用", "工具", "联网", "积分", "成本", "耗时", "评价", "错误"];
 
 interface Quality {
   route: string;
@@ -156,21 +156,20 @@ export async function runsPage(db: D1Database, url: URL, now: Date) {
   ).bind(...params).all<Run>();
 
   const field = (name: keyof typeof filters, placeholder: string) =>
-    html`<input name="${name}" placeholder="${placeholder}" value="${filters[name]}" size="12">`;
+    html`<label>${placeholder}<input name="${name}" type="${name === "day" ? "date" : "text"}" value="${filters[name]}" size="10"></label>`;
   const more = results.length === PAGE
     ? html`<p><a href="?${new URLSearchParams({ ...filters, before: results.at(-1)!.created_at })}">更早 →</a></p>`
     : "";
   return page("运行", html`
-    ${await quality(db, now)}
-    <h2>运行</h2>
-    <form class="filters" method="get">
-      <select name="status"><option value="">全部状态</option>${Object.entries(STATUS).map(([value, label]) =>
-        html`<option value="${value}"${value === filters.status ? html` selected` : ""}>${label}</option>`)}</select>
+    <form class="filters controls" method="get">
+      <label>状态<select name="status"><option value="">全部状态</option>${Object.entries(STATUS).map(([value, label]) =>
+        html`<option value="${value}"${value === filters.status ? html` selected` : ""}>${label}</option>`)}</select></label>
       ${field("plan", "套餐")}${field("feature", "功能")}${field("route", "路由")}${field("arm", "分组")}${field("day", "UTC 日期")}
-      <button>筛选</button></form>
+      <button>筛选</button>${Object.values(filters).some(Boolean) ? html`<a href="/runs">清除筛选</a>` : ""}</form>
     ${table(RUN_HEAD, results.map((row) => runRow(row)))}
     ${more}
-    <p class="muted">官方模型和规则的运行；自带模型的提问不经过服务器。时间是 UTC。</p>`, "/runs");
+    <p class="muted">官方模型和规则的运行；自带模型的提问不经过服务器。时间是 UTC。</p>
+    ${await quality(db, now)}`, "/runs");
 }
 
 export async function runPage(db: D1Database, id: string) {
@@ -216,7 +215,7 @@ export async function runPage(db: D1Database, id: string) {
   const reports = (feedback.results as { id: number; created_at: string }[])
     .map((report) => html`<a href="/feedback/${report.id}">反馈 #${report.id}（${time(report.created_at)}）</a> `);
   return page(`运行 ${short(id)}`, html`
-    ${table(["", ""], facts.map(([label, value]) => [html`${label}`, html`${value}`]))}
+    <dl class="facts">${facts.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}</dl>
     ${reports.length ? html`<p>${reports}</p>` : ""}
     <h2>调用和联网</h2>
     ${table(["#", "开始", "用时", "首字节", "模型或服务", "结果", "工具", "输入/缓存读/缓存写/输出", "积分", "成本", "错误"], callRows, "明细已过 30 天")}

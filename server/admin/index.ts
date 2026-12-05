@@ -100,7 +100,7 @@ function loginPage(url: URL, status = 200) {
   const sent = url.searchParams.get("sent") === "1";
   return page("登录", sent
     ? html`<p>登录链接已发到负责人的邮箱，15 分钟内有效，只能用一次。</p>`
-    : html`<form method="post" action="/login"><button>把登录链接发到邮箱</button></form>`, null, status);
+    : html`<p class="muted">使用负责人邮箱的登录链接进入后台。</p><form method="post" action="/login"><button>把登录链接发到邮箱</button></form>`, null, status);
 }
 
 async function sendLink(env: AdminEnv, url: URL, now: Date) {
