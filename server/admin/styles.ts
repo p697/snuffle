@@ -32,7 +32,7 @@ aside .brand { margin: 0 8px 30px }
 .nav-label { display: block; color: var(--secondary); font-size: 11px; font-weight: 700; margin: 18px 12px 6px }
 .navigation a { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; text-decoration: none; font-weight: 600; color: var(--secondary) }
 .navigation a:hover, .section-links a:hover { background: var(--track) }
-.navigation a[aria-current], .navigation a[aria-current]:hover { color: var(--on-accent); background: var(--accent) }
+.section-links a[aria-current], .navigation a[aria-current], .navigation a[aria-current]:hover { color: var(--on-accent); background: var(--accent) }
 aside > form { margin-top: auto; padding-top: 24px }
 main { width: 100%; max-width: 1490px; margin-inline: auto; padding: clamp(24px,3.4vw,54px); min-width: 0; overflow-wrap: anywhere }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px }
