@@ -145,8 +145,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   问问 makes, changes and deletes tasks from what the person asks (`TaskTools`); a task's own question may not. A
   task the plan does not allow gets what the plan can do instead (a reminder at that time) and, under the answer, the
   way to Pro.
-  问问 (`Ask/`) shows one conversation at a time: 对话记录 lists the rest (kept on the phone only) and 新对话 goes
-  back to its home of questions worth asking. A sent question flies from the input to the top of the screen and the
+  问问 (`Ask/`) opens on a home of its latest three conversations (最近, scheduled tasks' among them) over the
+  questions worth asking; 全部 lists every conversation kept on the phone, searched by question or answer and deleted
+  by swiping. Each conversation opens over the page it came from, with a back button and the left-edge swipe; 问问's
+  tab again goes home, and 新对话 goes home with the keyboard up. A sent question flies from the input to the top of the screen and the
   answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in); the transcript
   follows the answer until the person scrolls up. Under the text it draws up to two of the results the answer points
   at (`AskChartView`: days as bars, a split ranked against the window before, a funnel or weekly cohorts drawn as the
@@ -288,6 +290,8 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
   presses the refresh button two seconds in. `marketing/app-store/capture.sh` uses them for the App Store screenshots.
 - `-askConsented` skips 问问's first-use notice; `-askSuggestion rise` (or `drop`, `reviews`, `compare`) asks the first
   question worth asking of that kind once 问问 shows, for the App Store screenshots.
+- `-askHistoryFixture` (debug) adds five past conversations, one a day, so 问问's home has 最近 and the list of
+  every conversation has something to search.
 - `-fakeTranslation` (debug) stands in for Google and iOS in UI tests: reviews read as "[译] …", and the Spanish and
   Ukrainian demo reviews act as if Google were out of reach.
 - `-noAnalytics` keeps the PostHog SDK off (UI tests pass it; unit tests never start it).
