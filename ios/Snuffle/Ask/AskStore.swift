@@ -250,6 +250,18 @@ final class AskStore {
             consented = true
             UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
         }
+        if arguments.contains("-askTrendFixture") {
+            var conversation = Self.followUpFixture(demo: model.settings.demoMode)
+            let counts = [12, 7, 3, 0, 9, 312, 83, 176, 408, 1540, 8, 0, 13, 35, 24]
+            let days = (21...30).map { "2026-11-\($0)" } + (1...5).map { "2026-12-0\($0)" }
+            let points = zip(days, counts).map { AskVisual.Point(label: $0, value: Double($1)) }
+            let visual = AskVisual(kind: .trend, points: points, partialLast: true)
+            conversation.turns[0].steps = [AskStep(id: "days", title: String(localized: "新增"), source: .posthog,
+                                                  projectId: model.projects.first?.id ?? UUID(), visual: visual, done: true)]
+            conversation.turns[0].answer?.charts = ["days"]
+            conversation.turns[0].answer?.followUps = []
+            all.append(conversation)
+        }
         if arguments.contains("-askAttachedFixture") {
             let conversation = Self.attachedFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
             all.append(conversation)
