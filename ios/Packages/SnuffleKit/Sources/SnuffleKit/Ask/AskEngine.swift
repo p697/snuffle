@@ -128,10 +128,12 @@ public struct AskThread: Codable, Sendable {
 /// (`server/PROTOCOL.md`, "The question on the phone"). Calls go out through `send`, which is the relay for the
 /// official model and the provider itself for an own key.
 public struct AskEngine {
-    public static let maxCalls = 6
-    public static let maxToolCalls = 8
+    /// As the relay's `callsMax`: room for work that builds on what it read. Simple questions still take one or two
+    /// calls; the instructions keep them there.
+    public static let maxCalls = 16
+    public static let maxToolCalls = 10
     /// Past this the conversation is long enough: the next call answers.
-    public static let finalCharacters = 200_000
+    public static let finalCharacters = 300_000
 
     public enum Progress {
         /// A model call starts; whatever text the last one streamed was not the answer.
@@ -206,8 +208,9 @@ public struct AskEngine {
             let repeats = Self.repeats(reply.calls, after: thread.steps, offered: offered)
             let shown = reply.calls.filter { call in !repeats.contains(call.id) && !offered.contains { $0.name == call.name && $0.isThink } }
             if !shown.isEmpty { progress(.tools(shown)) }
+            // Every call gets its result into the thread before a stop is heeded: a thread kept with a call and no
+            // result is one no model takes up again (`resumeInterrupted`).
             let results = await tools(reply.calls, offered: offered, repeats: repeats, progress: progress)
-            try Task.checkCancellation()
             var outputs: [(String, String)] = []
             for (call, result) in zip(reply.calls, results) {
                 // A result the app can draw, or whose items it can show, carries the name an answer points at it by.
@@ -220,16 +223,19 @@ public struct AskEngine {
                 for page in Self.pages(in: result.output) { thread.pages[page.url] = page.title }
             }
             thread.items += AskDialect.outputs(thread.api, outputs)
+            try Task.checkCancellation()
             progress(.stepped)
         }
     }
 
     /// The reads (a source or the web) this question already made with the same arguments, earlier or in the same
     /// step: they are not made again, so a model that repeats itself costs no source quota. One that failed may be
-    /// tried again.
+    /// tried again, and so may any read made before a change, which may read differently since.
     static func repeats(_ calls: [AskToolCall], after steps: [AskThread.Step], offered: [ToolSpec]) -> Set<String> {
         let reads = Set(offered.filter { $0.readsSource || $0.isSearch }.map(\.name))
-        var made = Set(steps.filter { !$0.output.hasPrefix(#"{"error""#) }.map { AskToolCall(id: "", name: $0.name, arguments: $0.arguments) })
+        let changes = Set(offered.filter(\.isChange).map(\.name))
+        let since = steps.lastIndex { changes.contains($0.name) }.map { steps.index(after: $0) } ?? steps.startIndex
+        var made = Set(steps[since...].filter { !$0.output.hasPrefix(#"{"error""#) }.map { AskToolCall(id: "", name: $0.name, arguments: $0.arguments) })
         return Set(calls.filter { call in
             reads.contains(call.name) && !made.insert(AskToolCall(id: "", name: call.name, arguments: call.arguments)).inserted
         }.map(\.id))

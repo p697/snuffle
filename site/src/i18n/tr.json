@@ -49,7 +49,7 @@
       },
       {
         "q": "Verilerim güvende mi?",
-        "a": "Bağladığın hesaplar ve anahtarlar telefonunda kalır; uygulama verileri doğrudan her platformdan ister. Yapay zekâya soru sorduğunda, soru ve yanıt için gereken toplamlar sunucumuz üzerinden OpenAI veya Anthropic’e gider; bir yanıtı bildirmedikçe bunları saklamayız. Anonim kullanım istatistiklerimiz hesaplarını, anahtarlarını, sayılarını ya da yorumlarını asla içermez. Kod GitHub’da açık kaynak."
+        "a": "Bağladığın hesaplar ve anahtarlar telefonunda kalır; uygulama verileri doğrudan her platformdan ister. Yapay zekâya soru sorduğunda, soru ve yanıt için gereken veriler sunucumuz üzerinden OpenAI veya Anthropic’e gider; bir yanıtı bildirmedikçe bunları saklamayız. Anonim kullanım istatistiklerimiz hesaplarını, anahtarlarını, sayılarını ya da yorumlarını asla içermez. Kod GitHub’da açık kaynak."
       },
       {
         "q": "Ücretsiz mi?",

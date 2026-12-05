@@ -8,6 +8,10 @@
   "response_types": ["code"],
   "token_endpoint_auth_method": "none",
   "com.posthog": {
-    "scopes": ["user:read", "organization:read", "project:read", "query:read", "dashboard:read", "insight:read"]
+    "scopes": [
+      "user:read", "organization:read", "project:read", "query:read", "dashboard:read", "insight:read",
+      "dashboard:write", "insight:write", "annotation:read", "annotation:write", "project:write",
+      "cohort:read", "action:read", "feature_flag:read", "experiment:read", "survey:read", "person:read", "session_recording:read"
+    ]
   }
 }

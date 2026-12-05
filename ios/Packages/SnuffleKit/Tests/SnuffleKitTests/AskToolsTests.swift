@@ -57,7 +57,7 @@ struct AskToolsTests {
     // MARK: Arguments
 
     @Test func refusesWhatTheProtocolDoesNotAllow() {
-        #expect(Self.refusal("sql")?.contains("metric_daily") == true, "lists the tools")
+        #expect(Self.refusal("no_such_tool")?.contains("metric_daily") == true, "lists the tools")
         #expect(Self.refusal("metric_daily")?.contains("\"metric\" is required") == true)
         #expect(Self.refusal("metric_daily", #"{"metric":"sessions"}"#)?.contains("must be one of") == true)
         #expect(Self.refusal("metric_window", #"{"metric":"event"}"#)?.contains("needs \"event\"") == true)

@@ -5,8 +5,9 @@ extension PostHogConnector: ProvidesTools {
     public var tools: [ToolSpec] {
         [
             ToolSpec(EventsTool()), ToolSpec(EventPropertiesTool()), ToolSpec(MetricDailyTool()), ToolSpec(MetricWindowTool()),
-            ToolSpec(PropertyStatsTool()), ToolSpec(RetentionTool()), ToolSpec(FunnelTool()), ToolSpec(TrafficSourcesTool())
-        ]
+            ToolSpec(PropertyStatsTool()), ToolSpec(RetentionTool()), ToolSpec(FunnelTool()), ToolSpec(TrafficSourcesTool()),
+            ToolSpec(DashboardsTool()), ToolSpec(InsightTool()), ToolSpec(ChartTool()), ToolSpec(SQLTool()), ToolSpec(PostHogReadTool())
+        ] + changeTools
     }
 }
 

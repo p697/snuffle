@@ -6,7 +6,7 @@ import { alert, purge } from "../admin/cron.ts";
 import { type AdminEnv, handle } from "../admin/index.ts";
 import type { PlanName } from "../src/policy.ts";
 import { type Finish, type SearchRecord, Store } from "../src/store.ts";
-import { publishRules, resetDb } from "./fixtures.ts";
+import { BASE_VERSION, publishRules, resetDb } from "./fixtures.ts";
 
 const ORIGIN = "https://admin.snuffle.ai";
 const NOW = new Date("2026-12-03T12:00:00.000Z");
@@ -103,7 +103,7 @@ async function run(account: string, options: {
     installId: INSTALL,
     wallet: state,
     limit: null,
-    version: 2,
+    version: BASE_VERSION,
     plan,
     feature: "ask",
     route: { key: "*/ask", arm: "default", model: "gpt-6.1-terra", effort: "low", searches: options.searches?.length ?? 2 },
@@ -343,11 +343,11 @@ describe("rules", () => {
     page = (await o.get("/rules")).body;
     expect(page).toContain("不到免费版的 10 倍");
     expect(page).toContain("不在模型目录里");
-    expect(await o.post("/rules/publish", { based_on: "2" })).toContain("草稿有问题");
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION) })).toContain("草稿有问题");
 
     expect(await o.post("/rules/discard")).toBe("/rules");
     expect(await first("SELECT * FROM policy_draft")).toBeNull();
-    expect(await o.post("/rules/publish", { based_on: "2" })).toContain("没有草稿");
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION) })).toContain("没有草稿");
   });
 
   it("prices the last week of real runs at today's multipliers, and what a cycle buys under the draft", async () => {
@@ -383,23 +383,23 @@ describe("rules", () => {
       rules.plans.lifetime.allowance = 1000;
     });
     expect((await o.get("/rules")).body).toContain("pro 每期积分 2000 → 3000");
-    expect(await o.post("/rules/publish", { based_on: "1" })).toContain("规则刚变成 v2");
-    expect(await o.post("/rules/publish", { based_on: "2", note: "调额度" })).toBe("/rules?saved=已发布");
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION - 1) })).toContain(`规则刚变成 v${BASE_VERSION}`);
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION), note: "调额度" })).toBe("/rules?saved=已发布");
 
-    expect(await version()).toBe(3);
-    expect(await first("SELECT note FROM policies WHERE version = 3")).toEqual({ note: "调额度" });
+    expect(await version()).toBe(BASE_VERSION + 1);
+    expect(await first(`SELECT note FROM policies WHERE version = ${BASE_VERSION + 1}`)).toEqual({ note: "调额度" });
     expect(await all("SELECT wallet_id, limit_points FROM periods ORDER BY wallet_id")).toEqual([
       { wallet_id: ALICE, limit_points: 3000 },
       { wallet_id: BOB, limit_points: 100 },
     ]);
     expect(await first("SELECT * FROM policy_draft")).toBeNull();
     expect(await first("SELECT kind, key, old_value, new_value, note FROM admin_changes"))
-      .toEqual({ kind: "policy", key: "v3", old_value: 2, new_value: 3, note: "调额度" });
+      .toEqual({ kind: "policy", key: `v${BASE_VERSION + 1}`, old_value: BASE_VERSION, new_value: BASE_VERSION + 1, note: "调额度" });
     // The ask Worker reads the new version. (Read from the table: this isolate's Store may have cached another test's.)
-    expect(JSON.parse((await first<{ body: string }>("SELECT body FROM policies WHERE version = 3"))!.body).plans.pro.allowance).toBe(3000);
+    expect(JSON.parse((await first<{ body: string }>(`SELECT body FROM policies WHERE version = ${BASE_VERSION + 1}`))!.body).plans.pro.allowance).toBe(3000);
     // Publishing the same rules again is refused.
     await draft(o, () => {});
-    expect(await o.post("/rules/publish", { based_on: "3" })).toContain("一样");
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION + 1) })).toContain("一样");
   });
 
   it("moves open cycles to a new length at once, ending the ones already past it", async () => {
@@ -410,7 +410,7 @@ describe("rules", () => {
       rules.cycleDays = 7;
     });
     expect((await o.get("/rules")).body).toContain("每期天数 30 → 7");
-    expect(await o.post("/rules/publish", { based_on: "2" })).toBe("/rules?saved=已发布");
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION) })).toBe("/rules?saved=已发布");
     expect(await all("SELECT wallet_id, start_ms, end_ms FROM periods ORDER BY wallet_id")).toEqual([
       { wallet_id: ALICE, start_ms: daysAgo(10).getTime(), end_ms: NOW.getTime() },
       { wallet_id: BOB, start_ms: NOW.getTime(), end_ms: NOW.getTime() + 7 * 86_400_000 },
@@ -474,7 +474,7 @@ describe("cron", () => {
     const idle = await store.claimCall({
       runId: "30000000-0000-4000-8000-000000000001", accountId: ALICE, installId: INSTALL, wallet: state, limit: null, plan: "free",
       feature: "ask", route: { key: "*/ask", arm: "default", model: "gpt-6.1-terra", effort: "low", searches: 2 },
-      conversationId: null, build: 400, now: minutes(-11), callsMax: 6, dailyRuns: 60, poolUsd: 20, version: 2,
+      conversationId: null, build: 400, now: minutes(-11), callsMax: 6, dailyRuns: 60, poolUsd: 20, version: BASE_VERSION,
     });
     if (typeof idle === "string") throw new Error(idle);
 

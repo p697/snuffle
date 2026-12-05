@@ -1,7 +1,7 @@
 import Foundation
 
 /// One tool call the model made while answering a question (`server/PROTOCOL.md`, "Tools"). The phone runs it
-/// against the project's own sources; only the aggregate result goes back.
+/// against the project's own sources and sends back what it found.
 public struct AskToolCall: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String

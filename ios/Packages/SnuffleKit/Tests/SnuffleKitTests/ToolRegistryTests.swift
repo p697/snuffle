@@ -4,18 +4,24 @@ import Testing
 
 @Suite("Tool registry")
 struct ToolRegistryTests {
-    static let own = ["web_search", "think", "task_create", "task_list", "task_update", "task_delete"]
+    static let own = ["counting", "web_search", "think", "task_create", "task_list", "task_update", "task_delete"]
+    static let posthogChanges = ["insight_save", "dashboard_save", "annotation_save", "posthog_delete", "project_settings_update"]
+    static let posthogReads = [
+        "events", "event_properties", "metric_daily", "metric_window", "property_stats", "retention", "funnel", "traffic_sources",
+        "dashboards", "insight", "chart", "sql", "posthog_read"
+    ]
+    /// Snuffle's own with PostHog connected: its counting can be changed too.
+    static let ownWithPostHog = ["counting", "counting_update"] + own.dropFirst()
 
     static func offered(_ projects: [Project]) -> [String] { AskTools.offered(for: projects).map(\.name) }
 
     @Test func listsEveryToolOnceInConnectorOrder() {
-        #expect(AskTools.all.map(\.name) == [
-            "events", "event_properties", "metric_daily", "metric_window", "property_stats", "retention", "funnel", "traffic_sources",
+        #expect(AskTools.all.map(\.name) == Self.posthogReads + Self.posthogChanges + [
             "revenue", "revenue_breakdown", "reviews", "changes", "issues", "change_detail"
-        ] + Self.own, "a tool's place keeps the cached prefix of every request with it")
+        ] + Self.ownWithPostHog, "a tool's place keeps the cached prefix of every request with it")
         for connector in Connectors.all {
             for tool in (connector as? any ProvidesTools)?.tools ?? [] {
-                #expect(AskTools[tool.name]?.readsSource == true, "\(connector.name) lists \(tool.name)")
+                #expect(AskTools[tool.name]?.readsSource == true || AskTools[tool.name]?.isChange == true, "\(connector.name) lists \(tool.name)")
             }
         }
     }
@@ -25,13 +31,13 @@ struct ToolRegistryTests {
             metrics.map { AskToolsTests.project(posthog: posthog, revenueCat: revenueCat, appStore: appStore, googlePlay: googlePlay, metrics: $0) }
                 ?? AskToolsTests.project(posthog: posthog, revenueCat: revenueCat, appStore: appStore, googlePlay: googlePlay)
         }
-        let posthog = ["events", "event_properties", "metric_daily", "metric_window", "property_stats", "retention", "funnel", "traffic_sources"]
-        #expect(Self.offered([project()]) == posthog + Self.own)
+        let posthog = Self.posthogReads + Self.posthogChanges
+        #expect(Self.offered([project()]) == posthog + Self.ownWithPostHog)
         #expect(Self.offered([project(posthog: false, appStore: true)]) == ["reviews"] + Self.own)
         let revenueCat = project(posthog: false, revenueCat: true, metrics: MetricSettings(newUsers: .firstSeen, revenue: .revenueCat))
         #expect(Self.offered([revenueCat]) == ["revenue", "revenue_breakdown"] + Self.own)
         let event = project(metrics: MetricSettings(newUsers: .firstSeen, revenue: .posthogEvent(event: "purchase", valueProperty: "value")))
-        #expect(Self.offered([event]) == posthog + ["revenue_breakdown"] + Self.own, "a PostHog revenue event breaks down too")
+        #expect(Self.offered([event]) == posthog + ["revenue_breakdown"] + Self.ownWithPostHog, "a PostHog revenue event breaks down too")
         #expect(Self.offered([project(posthog: false)]) == Self.own)
         #expect(Self.offered([project(posthog: false, googlePlay: true), revenueCat]) == ["revenue", "revenue_breakdown", "reviews"] + Self.own, "in registry order")
         let work = ["changes", "issues", "change_detail"]
@@ -43,6 +49,12 @@ struct ToolRegistryTests {
         #expect(Self.offered(DemoWorld.projects) == AskTools.all.map(\.name))
     }
 
+    @Test func aTasksOwnQuestionIsGivenNoChangeTools() {
+        let offered = AskTools.offered(for: DemoWorld.projects, fromTask: true).map(\.name)
+        #expect(!offered.contains { (Self.posthogChanges + ["counting_update"]).contains($0) })
+        #expect(offered.contains("insight") && offered.contains("counting"))
+    }
+
     @Test func aTasksRunChangesNothing() {
         var tasks = TaskBook(tasks: [], limit: 10, kinds: Set(ScheduledTask.Kind.allCases))
         for tool in AskTools.all where tool.isPhone {
@@ -50,7 +62,8 @@ struct ToolRegistryTests {
             let output = tasks.run(call, projects: [], scope: nil, fromTask: true).result.output
             #expect(output.contains("not_allowed") == (tool.access == .writes), "\(tool.name)")
         }
-        #expect(AskTools.all.filter { !$0.isPhone }.allSatisfy { $0.access == .reads })
+        #expect(AskTools.all.filter { !$0.isPhone && !$0.isChange }.allSatisfy { $0.access == .reads })
+        #expect(AskTools.all.filter(\.isChange).allSatisfy { $0.access == .changes })
     }
 
     @Test(arguments: [
@@ -64,7 +77,7 @@ struct ToolRegistryTests {
     ])
     func resultsComeInTheShapesTheToolDeclares(_ name: String, _ json: String) async throws {
         let tool = try #require(AskTools[name])
-        let shapes: [AskVisual.Kind: ToolResultShape] = [.trend: .trend, .bars: .split, .funnel: .funnel, .retention: .retention, .ratings: .ratings]
+        let shapes: [AskVisual.Kind: ToolResultShape] = [.trend: .trend, .bars: .split, .funnel: .funnel, .retention: .retention, .ratings: .ratings, .insight: .chart]
         var read = false
         for project in DemoWorld.projects where tool.isOffered(to: [project]) {
             let result = await AskToolsTests.demo(name, json, project: project)
@@ -101,13 +114,17 @@ struct ToolRegistryTests {
     /// The protocol's tool tables, as the registry has them.
     static func tables() -> [(name: String, text: String)] {
         func cell(_ text: String) -> String { text.isEmpty ? "—" : text.replacingOccurrences(of: "|", with: "\\|") }
-        let reads = AskTools.all.filter { !$0.isPhone }.map { tool in
+        let reads = AskTools.all.filter { !$0.isPhone && !$0.isChange }.map { tool in
             "| `\(tool.name)` | \(cell(tool.doc.arguments)) | \(cell(tool.shapes.map { "`\($0.rawValue)`" }.joined(separator: ", "))) | \(cell(tool.doc.result)) |"
         }
         let phone = AskTools.all.filter(\.isPhone).map { tool in
             "| `\(tool.name)` | \(cell(tool.doc.arguments)) | \(tool.access.rawValue) | \(cell(tool.doc.result)) |"
         }
+        let changes = AskTools.all.filter(\.isChange).map { tool in
+            "| `\(tool.name)` | \(cell(tool.doc.arguments)) | \(cell(tool.doc.result)) |"
+        }
         return [
+            ("change-tools", (["| Tool | Arguments | Does |", "| --- | --- | --- |"] + changes).joined(separator: "\n")),
             ("read-tools", (["| Tool | Arguments | Shape | Returns |", "| --- | --- | --- | --- |"] + reads).joined(separator: "\n")),
             ("phone-tools", (["| Tool | Arguments | Access | Does |", "| --- | --- | --- | --- |"] + phone).joined(separator: "\n"))
         ]

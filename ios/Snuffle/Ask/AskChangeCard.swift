@@ -1,0 +1,196 @@
+import SnuffleKit
+import SwiftUI
+
+/// Something 问问 changed, or asks to change, in the person's PostHog or counting (`AskChange`): what it is, each
+/// field from what it was to what it becomes, then the go-ahead while it waits, or what was done with a way to look at
+/// it and to take it back.
+struct AskChangeCard: View {
+    var change: AskChange
+    var turnId: UUID
+    @Environment(AskStore.self) private var ask
+    @Environment(AppModel.self) private var model
+    @Environment(RootSheets.self) private var sheets: RootSheets?
+    @Environment(\.openURL) private var openURL
+    @State private var board: Board?
+
+    private struct Board: Identifiable {
+        var ref: DashboardRef
+        var id: Int { ref.id }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(change.verb == .delete ? Palette.bad : Palette.ink)
+                    .frame(width: 28, height: 28)
+                    .background(Palette.pill, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(status).font(.system(size: 12, weight: .bold)).foregroundStyle(statusColor)
+                    Text(verbatim: change.summary.isEmpty ? change.name : change.summary)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(change.status == .undone || change.status == .declined ? Palette.mute : Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if change.status == .applying || ask.undoing.contains(change.id) { ProgressView().controlSize(.small) }
+            }
+            if !change.lines.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(change.lines.enumerated()), id: \.offset) { _, line in row(line) }
+                }
+                .padding(.leading, 38)
+            }
+            if let error = change.error, change.status == .failed || change.status == .applied {
+                Text(verbatim: error).font(.system(size: 12)).foregroundStyle(Palette.bad).padding(.leading, 38).lineLimit(4)
+            }
+            actions.padding(.leading, 38)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(change.status == .pending ? Palette.ink.opacity(0.35) : Palette.line))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("askChange")
+        .sheet(item: $board) { board in AskBoardSheet(projectId: change.projectId, ref: board.ref) }
+    }
+
+    private func row(_ line: AskChange.Line) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: line.label).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.ink2)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let before = line.before {
+                    Text(verbatim: before)
+                        .foregroundStyle(Palette.mute)
+                        .strikethrough(line.after != nil || change.verb == .delete, color: Palette.mute)
+                    if line.after != nil { Image(systemName: "arrow.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.mute) }
+                }
+                if let after = line.after { Text(verbatim: after).foregroundStyle(Palette.ink) }
+            }
+            .font(.system(size: 13))
+            .lineLimit(4)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        switch change.status {
+        case .pending:
+            HStack(spacing: 8) {
+                Button(change.verb == .delete ? String(localized: "删除") : String(localized: "改")) {
+                    withAnimation(.snappy) { ask.approve(change, in: turnId) }
+                }
+                .buttonStyle(PillButtonStyle(filled: true, destructive: change.verb == .delete))
+                .accessibilityIdentifier("askChangeApprove")
+                Button("不改") { withAnimation(.snappy) { ask.decline(change, in: turnId) } }
+                    .buttonStyle(PillButtonStyle(filled: false))
+                    .accessibilityIdentifier("askChangeDecline")
+            }
+        case .applied:
+            HStack(spacing: 8) {
+                if let ref = change.dashboardRef, change.verb != .delete {
+                    Button("看看板") { board = Board(ref: ref) }.buttonStyle(PillButtonStyle(filled: false))
+                } else if let url = change.url {
+                    Button("在 PostHog 打开") { openURL(url) }.buttonStyle(PillButtonStyle(filled: false))
+                }
+                if change.undo != nil {
+                    Button("撤销") { withAnimation(.snappy) { ask.undo(change, in: turnId) } }
+                        .buttonStyle(PillButtonStyle(filled: false))
+                        .disabled(ask.undoing.contains(change.id))
+                        .accessibilityIdentifier("askChangeUndo")
+                }
+            }
+        case .failed where change.needsSignIn == true:
+            if let sheets, let project = model.projects.first(where: { $0.id == change.projectId }) {
+                Button("重新登录") { sheets.openSignIn(to: .posthog, of: project) }.buttonStyle(PillButtonStyle(filled: true))
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private var icon: String {
+        switch change.object {
+        case .chart: "chart.xyaxis.line"
+        case .dashboard: "square.grid.2x2"
+        case .annotation: "flag"
+        case .projectSettings: "gearshape"
+        case .counting: "ruler"
+        }
+    }
+
+    private var status: String {
+        switch change.status {
+        case .pending: String(localized: "等你点头")
+        case .applying: String(localized: "正在改…")
+        case .applied:
+            switch change.verb {
+            case .create: String(localized: "建好了")
+            case .update: String(localized: "改好了")
+            case .delete: String(localized: "删掉了")
+            }
+        case .declined: String(localized: "没改")
+        case .failed: String(localized: "没改成")
+        case .undone: String(localized: "已撤销")
+        }
+    }
+
+    private var statusColor: Color {
+        switch change.status {
+        case .failed: Palette.bad
+        case .pending: Palette.ink
+        default: Palette.ink2
+        }
+    }
+}
+
+/// A dashboard 问问 made or changed, drawn as its project's page draws it, without leaving the conversation.
+private struct AskBoardSheet: View {
+    var projectId: UUID
+    var ref: DashboardRef
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var skim = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let project = model.projects.first(where: { $0.id == projectId }) {
+                    let run = model.dashboardRun(for: project, ref)
+                    DashboardBoard(project: project, run: run, skim: $skim)
+                        .padding(16)
+                        .task { await run.reload(project, provider: model.provider) }
+                }
+            }
+            .background(Palette.paper)
+            .navigationTitle(Text(verbatim: ref.name))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+            }
+        }
+    }
+}
+
+/// A PostHog chart 问问 drew under an answer (`chart`, `insight`, `sql`), as the dashboards draw it: its menu puts its
+/// number on the overview or opens it in PostHog when it is a saved chart.
+struct AskInsightView: View {
+    var visual: AskVisual
+    var title: String
+    var projectId: UUID?
+    @Environment(AppModel.self) private var model
+    @State private var shape: InsightResult.Shape?
+
+    var body: some View {
+        if let tile = visual.insight, let result = visual.result, let project = model.projects.first(where: { $0.id == projectId }) {
+            InsightCard(project: project, tile: tile, shape: shape, failure: nil, name: title)
+                .task(id: visual) {
+                    let currency = project.posthog?.baseCurrency
+                    shape = await Task.detached(priority: .userInitiated) { result.shape(for: tile, currency: currency) }.value
+                }
+        }
+    }
+}

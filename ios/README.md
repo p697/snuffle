@@ -24,7 +24,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   how it runs live and in the demo); `AskTools` (`Ask/Tools/`) is the one list, which the request, the checks, the
   steps' titles and `server/PROTOCOL.md`'s tables read, and a question is given only the tools its projects'
   connections can read. What an answer may propose doing with an item a result listed is an `ActionSpec`
-  (`AskActions`: the review reply), done only by the person's tap.
+  (`AskActions`: the review reply), done only by the person's tap. A tool that changes something outside the
+  conversation is a `ChangeTool` (`Ask/AskChange.swift`; PostHog's in `PostHogChangeTools.swift`, counting's in
+  `CountingTools.swift`): it reads what it would change first and returns an `AskChange` (each field before and
+  after), which the app shows as a card, waits on for the person's go-ahead when it alters or deletes something that
+  exists, then makes, with the requests or counting that take it back. A scheduled task's own question is never given
+  one.
   `Sources/AskEval` is 问问's evaluation, a macOS command that runs questions through the real engine (its README).
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
@@ -152,7 +157,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   reviewers say shows up to three of them as the store's cards, each unanswered one with a reply 问问 drafted in the
   reviewer's language that opens the reply editor filled in; nothing is published until the person sends it. An answer that lands
   while another tab is in front says 回答好了 above the tab bar. Holding a card on 总览 offers 问问这个数: the number
-  rides along with the next question. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
+  rides along with the next question; a dashboard chart's menu offers 问问这张图 the same way, with the chart's id so
+  问问 can explain, filter or rebuild it. Charts 问问 draws from PostHog (`chart`, `insight`, `sql`) render as the
+  dashboards do, and a change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
   only, demo mode apart): every question carries the notes (`<memory>`), an answer keeps and drops them once it is
   done (`remember`, `forget`; shown under it with an undo), and 问问记得的事 on its home and in 问问设置 lists them.
   Ask settings opens from general settings and from the allowance or own-key button on the Ask home and conversation headers. It shows the official allowance, the active model provider and local memory. Model provider marks are adapted from LobeHub Icons (see `Snuffle/ProviderIcons-LICENSE.txt`).

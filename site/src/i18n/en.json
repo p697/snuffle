@@ -49,7 +49,7 @@
       },
       {
         "q": "Is my data safe?",
-        "a": "The accounts and keys you connect stay on your phone, and the app asks each platform for your data directly. When you ask the AI a question, the question and the totals it needs pass through our server to OpenAI or Anthropic; unless you report an answer, we don't keep them. Our anonymous usage analytics never include your accounts, keys, numbers or reviews. The code is open source on GitHub."
+        "a": "The accounts and keys you connect stay on your phone, and the app asks each platform for your data directly. When you ask the AI a question, the question and the data it needs pass through our server to OpenAI or Anthropic; unless you report an answer, we don't keep them. Our anonymous usage analytics never include your accounts, keys, numbers or reviews. The code is open source on GitHub."
       },
       {
         "q": "Is it free?",

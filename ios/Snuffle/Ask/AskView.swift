@@ -280,7 +280,7 @@ struct AskView: View {
         guard let pending = accepted else { return }
         accepted = nil
         guard ask.ask(pending.question, about: pending.projectId, in: pending.conversationId,
-                      quote: pending.quote, photos: pending.photos, from: pending.entry) != nil else { return }
+                      quote: pending.quote, reference: pending.reference, photos: pending.photos, from: pending.entry) != nil else { return }
         text = ""
         photos.removeAll()
         ask.quote = nil
@@ -295,7 +295,7 @@ struct AskView: View {
         if let conversation, quote == nil {
             turnId = ask.ask(question, about: conversation.projectId, in: conversation.id, photos: attachments, from: entry)
         } else {
-            turnId = ask.ask(question, about: quote?.projectId ?? scope, quote: quote?.label, photos: attachments, from: entry)
+            turnId = ask.ask(question, about: quote?.projectId ?? scope, quote: quote?.label, reference: quote?.reference, photos: attachments, from: entry)
         }
         guard let turnId else { return }
         photos.removeAll()
@@ -914,7 +914,7 @@ private struct AskConsentSheet: View {
                     VStack(alignment: .leading) { links }
                 }
                 if details {
-                    Text(ask.ownModel == nil ? String(localized: "问题、附上的照片和所需的汇总数据会经 snuffle.ai 发给 OpenAI 或 Anthropic。你连接的账号和密钥留在本机。") : String(localized: "问题、附上的照片和所需的汇总数据会从这台 iPhone 直接发给你设置的模型。"))
+                    Text(ask.ownModel == nil ? String(localized: "问题、附上的照片和回答所需的数据会经 snuffle.ai 发给 OpenAI 或 Anthropic。你连接的账号和密钥留在本机。") : String(localized: "问题、附上的照片和回答所需的数据会从这台 iPhone 直接发给你设置的模型。"))
                         .font(.subheadline)
                 }
                 Button(action: accept) {

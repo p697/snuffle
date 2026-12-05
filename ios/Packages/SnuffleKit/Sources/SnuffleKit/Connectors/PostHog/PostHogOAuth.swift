@@ -9,7 +9,13 @@ public enum PostHogOAuth {
     public static let callbackHost = "snuffle.ai"
     public static let callbackPath = "/oauth/posthog"
     public static let redirectURI = "https://\(callbackHost)\(callbackPath)"
-    public static let scopes = ["user:read", "organization:read", "project:read", "query:read", "dashboard:read", "insight:read"]
+    /// Reading, and what 问问 changes when asked (`PostHogChangeTools`): charts, dashboards, annotations and the
+    /// project's settings.
+    public static let scopes = [
+        "user:read", "organization:read", "project:read", "query:read", "dashboard:read", "insight:read",
+        "dashboard:write", "insight:write", "annotation:read", "annotation:write", "project:write",
+        "cohort:read", "action:read", "feature_flag:read", "experiment:read", "survey:read", "person:read", "session_recording:read"
+    ]
 
     public enum Region: String, CaseIterable, Sendable, Identifiable {
         case us, eu

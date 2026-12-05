@@ -11,6 +11,7 @@ import {
   appTransaction,
   chunked,
   type Harness,
+  BASE_VERSION,
   harness,
   messagesEvents,
   pack,
@@ -25,6 +26,9 @@ import {
   sseText,
   toolCallEvents,
 } from "./fixtures.ts";
+
+/** The model calls a run may make under the starting rules: the last is made to answer. */
+const CALLS_MAX = 16;
 
 const INSTALL = "0f1e2d3c-4b5a-4968-8776-655443322110";
 let counter = 0;
@@ -118,7 +122,7 @@ describe("Responses", () => {
       account_id: `install:${INSTALL}`, feature: "ask", route: "*/ask", arm: "default", plan: "free", pool: "free",
       status: "answered", calls: 1, input_tokens: 1000, cached_tokens: 1000, output_tokens: 300, reasoning_tokens: 200,
       build: 300, model: "gpt-6.1-terra", effort: "low", conversation_id: conversationId, points: ANSWER_POINTS,
-      allowance: ANSWER_POINTS, bonus: 0, policy_version: 2,
+      allowance: ANSWER_POINTS, bonus: 0, policy_version: BASE_VERSION,
     });
     expect((await run(runId)).cost_usd).toBeCloseTo(0.00255, 8);
     expect(await calls(runId)).toMatchObject([{ n: 1, outcome: "answered", estimated: 0, error: null, points: ANSWER_POINTS }]);
@@ -161,20 +165,20 @@ describe("Responses", () => {
       sse(sent.body.tool_choice === "none" ? answerEvents('{"answer":"done"}') : toolCallEvents([{ id: "c1", name: "metric_window", arguments: {} }]))
     );
     const runId = nextId();
-    for (let call = 1; call <= 5; call++) {
+    for (let call = 1; call < CALLS_MAX; call++) {
       expect(await asked(h, runId, responsesRequest())).toEqual(["snuffle.done", expect.objectContaining({ outcome: "tools" })]);
     }
     const last = await asked(h, runId, responsesRequest());
-    expect(h.sent.map((sent) => sent.body.tool_choice)).toEqual(["auto", "auto", "auto", "auto", "auto", "none"]);
+    expect(h.sent.map((sent) => sent.body.tool_choice)).toEqual([...Array(CALLS_MAX - 1).fill("auto"), "none"]);
     expect(last[1].outcome).toBe("answered");
     expect(await run(runId)).toMatchObject({
-      status: "answered", calls: 6, tool_calls: 5, tools: "metric_window,metric_window,metric_window,metric_window,metric_window",
-      points: expect.closeTo(ANSWER_POINTS * 6, 8),
+      status: "answered", calls: CALLS_MAX, tool_calls: CALLS_MAX - 1, tools: Array(CALLS_MAX - 1).fill("metric_window").join(","),
+      points: expect.closeTo(ANSWER_POINTS * CALLS_MAX, 8),
     });
 
-    const seventh = await ask(h, runId, responsesRequest());
-    expect(seventh.status).toBe(409);
-    expect(await seventh.json()).toMatchObject({ code: "state" });
+    const past = await ask(h, runId, responsesRequest());
+    expect(past.status).toBe(409);
+    expect(await past.json()).toMatchObject({ code: "state" });
   });
 
   it("forces an answer once a run reaches the rules' most credits", async () => {
@@ -341,11 +345,11 @@ describe("Messages", () => {
     );
     const runId = nextId();
     const messages = { protocol: "messages" };
-    for (let call = 1; call <= 5; call++) expect((await asked(h, runId, messagesRequest(), messages))[1].outcome).toBe("tools");
+    for (let call = 1; call < CALLS_MAX; call++) expect((await asked(h, runId, messagesRequest(), messages))[1].outcome).toBe("tools");
     const last = await asked(h, runId, messagesRequest(), messages);
     expect(h.sent.at(-1)!.body.tool_choice).toEqual({ type: "none" });
     expect(last[0]).toBe("snuffle.error");
-    expect(await run(runId)).toMatchObject({ status: "failed", error: "max_tokens", tool_calls: 10, points: 0 });
+    expect(await run(runId)).toMatchObject({ status: "failed", error: "max_tokens", tool_calls: 2 * (CALLS_MAX - 1), points: 0 });
   });
 
   it("refuses server tools", async () => {

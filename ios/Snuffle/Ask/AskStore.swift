@@ -29,6 +29,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var question: String
     /// What the question is about, brought from another tab (a number held down): shown above it and sent before it.
     var quote: String?
+    /// What the quote points at for the model only (`AskQuote.reference`).
+    var reference: String?
     var photoCount: Int?
     var askedAt = Date.now
     /// The run id the server knows the question by; a new one when it is asked again from the start.
@@ -52,6 +54,9 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var needsPro: TaskBook.Refusal?
     /// Notes 问问 kept or dropped while answering, shown under the answer with an undo.
     var memory: [MemoryChange]?
+    /// What 问问 changed, or asks to change, in the person's PostHog or counting while answering (`AskChange`), in
+    /// the order it came: waiting for their go-ahead while the question runs, then with an undo.
+    var changes: [AskChange]?
     /// Asked by a scheduled task, not the person: it may not make tasks, and is charged as a task's question.
     var fromTask: Bool?
     /// A brief written on the phone by rules, not by a model: there is nothing to rate or report.
@@ -60,7 +65,10 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var isRunning: Bool { status == .running }
     var searches: Int { steps.count(where: \.searching) }
     /// The question as the model gets it: what it is about first.
-    var asked: String { quote.map { "\($0)\n\(question)" } ?? question }
+    var asked: String {
+        let about = [quote, reference.map { "[\($0)]" }].compactMap { $0 }.joined(separator: " ")
+        return about.isEmpty ? question : "\(about)\n\(question)"
+    }
 
     func step(for card: AskCard) -> AskStep? {
         card.callId.flatMap { id in steps.first { $0.id == id } }
@@ -72,6 +80,8 @@ struct AskQuote: Equatable {
     var label: String
     var projectId: UUID?
     var suggestions: [String] = []
+    /// What the model is told it is beyond its label, never shown: a dashboard chart's ids.
+    var reference: String?
 }
 
 nonisolated struct AskConversation: Codable, Hashable, Identifiable {
@@ -158,6 +168,7 @@ final class AskStore {
         var photos: [AskPhoto]
         var question: String
         var quote: String?
+        var reference: String?
         var projectId: UUID?
         var entry: Analytics.AskEntry
     }
@@ -169,6 +180,10 @@ final class AskStore {
     @ObservationIgnored private let client = AskClient()
     @ObservationIgnored private let store = FileStore<[AskConversation]>(directory: AskStore.directory, name: "conversations.json")
     @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
+    /// Changes waiting for the person's go-ahead, by change id: true to make it, false or nil (too long) not to.
+    @ObservationIgnored private var approvals: [String: CheckedContinuation<Bool?, Never>] = [:]
+    /// Changes being taken back now.
+    private(set) var undoing: Set<String> = []
     @ObservationIgnored private var backgroundTasks: [UUID: UIBackgroundTaskIdentifier] = [:]
     @ObservationIgnored private var accountRead: Date?
     /// Pictures being fetched, by their file, so a picture on screen and the fetch after its answer share one.
@@ -182,11 +197,23 @@ final class AskStore {
         consented = UserDefaults.standard.bool(forKey: Self.consentKey)
         account = UserDefaults.standard.data(forKey: Self.accountKey).flatMap { try? AskClient.decoder.decode(AskAccount.self, from: $0) }
         var loaded = store.load() ?? []
-        // A question that was running when the app was closed did not finish.
         for c in loaded.indices {
-            for t in loaded[c].turns.indices where loaded[c].turns[t].isRunning {
-                loaded[c].turns[t].status = .failed
-                loaded[c].turns[t].failure = .interrupted
+            for t in loaded[c].turns.indices {
+                // A question that was running when the app was closed did not finish.
+                if loaded[c].turns[t].isRunning {
+                    loaded[c].turns[t].status = .failed
+                    loaded[c].turns[t].failure = .interrupted
+                }
+                // A change still waiting was never made; one being made may or may not have been.
+                loaded[c].turns[t].changes = loaded[c].turns[t].changes?.map { change in
+                    var change = change
+                    if change.status == .pending { change.status = .declined }
+                    if change.status == .applying {
+                        change.status = .failed
+                        change.error = String(localized: "改到一半 App 关了，不确定改好没有。到 PostHog 看一眼。")
+                    }
+                    return change
+                }
             }
         }
         all = loaded
@@ -292,19 +319,20 @@ final class AskStore {
     /// Asks `question` about one project or all of them, in `conversationId` or a new conversation, and brings 问问
     /// to the front on it. Returns the new turn; nil when it waits for consent.
     @discardableResult
-    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, quote: String? = nil, photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
+    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, quote: String? = nil, reference: String? = nil, photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
         var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
         guard photos.count <= AskPhoto.limit else { return nil }
         if text.isEmpty, !photos.isEmpty { text = String(localized: "解读图片") }
         guard !text.isEmpty else { return nil }
         guard consented, photos.isEmpty || UserDefaults.standard.bool(forKey: Self.photoConsentKey) else {
             guard waiting == nil else { return nil }
-            waiting = Waiting(conversationId: conversationId, photos: photos, question: text, quote: quote, projectId: projectId, entry: entry)
+            waiting = Waiting(conversationId: conversationId, photos: photos, question: text, quote: quote, reference: reference, projectId: projectId, entry: entry)
             showToken += 1
             return nil
         }
         var turn = AskTurn(question: text)
         turn.quote = quote
+        turn.reference = reference
         if !photos.isEmpty {
             let directory = imagesDirectory(turn.id)
             do {
@@ -483,7 +511,7 @@ final class AskStore {
             context: AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) },
             memory: memory.context(for: projects),
             history: history(before: turnId, in: conversation),
-            tools: AskTools.offered(for: projects),
+            tools: AskTools.offered(for: projects, fromTask: turn.fromTask == true),
             locale: Bundle.main.preferredLocalizations.first,
             timeZone: TimeZone.current.identifier
         )
@@ -579,6 +607,12 @@ final class AskStore {
                 }
             },
             run: { [weak self] call in
+                // As they are now: a change earlier in this question may have changed one.
+                let projects = await self?.current(projects) ?? projects
+                if AskTools[call.name]?.isChange == true {
+                    return await self?.changeTool(call, turnId: turnId, projects: projects)
+                        ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
+                }
                 guard AskTools[call.name]?.isPhone == true else { return await provider.ask(call, projects: projects, cache: cache) }
                 return await self?.taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
                     ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
@@ -702,6 +736,139 @@ final class AskStore {
             update(turnId) { $0.needsPro = refusal }
         }
         return outcome.result
+    }
+
+    // MARK: Changes
+
+    /// How long a change waits for the person: past it, it is not made. Under the relay's 10 minutes, after which a run
+    /// that made no call counts as stopped.
+    static let approvalWait: Duration = .seconds(8 * 60)
+
+    /// A change tool the model called: what it would change is read and shown, waits for the person's go-ahead when
+    /// it alters what exists, then is made, with what takes it back kept on the change.
+    private func changeTool(_ call: AskToolCall, turnId: UUID, projects: [Project]) async -> AskToolResult {
+        let provider = model.provider
+        let prepared: PreparedChange
+        switch await provider.prepare(call, projects: projects) {
+        case .refused(let result): return result
+        case .ready(let ready): prepared = ready
+        }
+        update(turnId) { $0.changes = ($0.changes ?? []) + [prepared.change] }
+        save()
+        if prepared.change.confirm {
+            let approved = await approval(prepared.change.id)
+            guard approved == true, !Task.isCancelled else {
+                setChange(prepared.change.id, in: turnId) { $0.status = .declined }
+                save()
+                Analytics.askChange(prepared.change, outcome: approved == nil ? .timedOut : .declined)
+                return .declined(prepared.change, title: prepared.title, timedOut: approved == nil)
+            }
+            setChange(prepared.change.id, in: turnId) { $0.status = .applying }
+            save()
+        }
+        if let counting = prepared.counting, !keepCounting(from: counting.before, to: counting.after, of: prepared.change.projectId) {
+            setChange(prepared.change.id, in: turnId) { $0.status = .failed }
+            return AskToolResult(callId: call.id, output: #"{"error":"failed","detail":"The project is gone."}"#, title: prepared.title)
+        }
+        let (result, change) = await provider.perform(prepared)
+        setChange(change.id, in: turnId) { $0 = change }
+        save()
+        Analytics.askChange(change, outcome: change.status == .applied ? .applied : .failed)
+        // The model's next call need not wait for the dashboards to read again.
+        if change.status == .applied { Task { await changed(change) } }
+        return result
+    }
+
+    /// Waits for the person to say yes or no to a change; nil when they did not answer in time, or the question was
+    /// stopped or cut off before they did (it may go on later and ask again).
+    private func approval(_ id: String) async -> Bool? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                approvals[id] = continuation
+                Task { [weak self] in
+                    try? await Task.sleep(for: Self.approvalWait)
+                    self?.answer(id, nil)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.answer(id, nil) }
+        }
+    }
+
+    private func answer(_ id: String, _ approved: Bool?) {
+        approvals.removeValue(forKey: id)?.resume(returning: approved)
+    }
+
+    /// The person's go-ahead for a change waiting in `turnId`.
+    func approve(_ change: AskChange, in turnId: UUID) {
+        guard approvals[change.id] != nil else { return }
+        setChange(change.id, in: turnId) { $0.status = .applying }
+        save()
+        answer(change.id, true)
+    }
+
+    func decline(_ change: AskChange, in turnId: UUID) {
+        answer(change.id, false)
+    }
+
+    /// Takes a made change back: PostHog's things as they were, or the counting the project had.
+    func undo(_ change: AskChange, in turnId: UUID) {
+        guard change.status == .applied, let undo = change.undo, !undoing.contains(change.id) else { return }
+        undoing.insert(change.id)
+        Task {
+            defer { undoing.remove(change.id) }
+            do {
+                switch undo {
+                case .counting(let before, let after):
+                    guard keepCounting(from: after, to: before, of: change.projectId) else { return }
+                case .posthog:
+                    try await model.provider.undo(undo)
+                }
+                setChange(change.id, in: turnId) {
+                    $0.status = .undone
+                    $0.error = nil
+                }
+                save()
+                Analytics.askChange(change, outcome: .undone)
+                await changed(change)
+            } catch {
+                setChange(change.id, in: turnId) { $0.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
+            }
+        }
+    }
+
+    /// Makes what changed from `before` to `after` on the project's counting as it is now, which reads it again.
+    /// False when the project is gone.
+    private func keepCounting(from before: MetricSettings, to after: MetricSettings, of projectId: UUID) -> Bool {
+        guard let original = model.projects.first(where: { $0.id == projectId }) else { return false }
+        var edited = original
+        edited.metrics = original.metrics.carrying(from: before, to: after)
+        model.saveEdits(edited, from: original, source: .ask)
+        return true
+    }
+
+    /// What shows the project reads again after a change or its undo: its dashboards after a PostHog one (a dashboard
+    /// it made is starred), its numbers after its settings (a new time zone moves "today").
+    private func changed(_ change: AskChange) async {
+        guard let project = model.projects.first(where: { $0.id == change.projectId }) else { return }
+        let made = change.object == .dashboard && change.verb == .create && change.status == .applied ? change.dashboardRef : nil
+        switch change.object {
+        case .counting: break
+        case .projectSettings: await model.reread([project])
+        case .chart, .dashboard, .annotation: await model.posthogChanged(project, dashboard: made)
+        }
+    }
+
+    /// `projects` as the person's projects are now.
+    private func current(_ projects: [Project]) -> [Project] {
+        projects.map { project in model.projects.first { $0.id == project.id } ?? project }
+    }
+
+    private func setChange(_ id: String, in turnId: UUID, _ edit: (inout AskChange) -> Void) {
+        update(turnId) { turn in
+            guard let index = turn.changes?.firstIndex(where: { $0.id == id }) else { return }
+            edit(&turn.changes![index])
+        }
     }
 
     // MARK: Memory

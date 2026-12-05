@@ -174,7 +174,7 @@ enum Analytics {
 
     /// Where a project's counting came from: its PostHog dashboard, the person's own edits, or Snuffle's standard.
     enum CountingSource: String {
-        case dashboard, manual, standard
+        case dashboard, manual, standard, ask
     }
 
     /// The shape of the counting only: whether it has an event, how many conditions, the unit. Never the event, the
@@ -364,6 +364,16 @@ enum Analytics {
         }
         if let seconds { properties["duration_s"] = Int(seconds.rounded()) }
         capture("ask_resolved", properties)
+    }
+
+    enum ChangeOutcome: String {
+        case applied, declined, timedOut = "timed_out", failed, undone
+    }
+
+    /// What became of a change 问问 made or asked to make: what kind of thing, made, changed or deleted, and whether
+    /// the person was asked. Never its name, query or values.
+    static func askChange(_ change: AskChange, outcome: ChangeOutcome) {
+        capture("ask_change", ["object": change.object.rawValue, "verb": change.verb.rawValue, "asked": change.confirm, "outcome": outcome.rawValue])
     }
 
     /// The person picked the model 问问 asks: the official one or a provider for their own key. Never the key or

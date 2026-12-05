@@ -33,6 +33,9 @@ struct AskChartView: View {
             case .bars: bars
             case .funnel: if let funnel = visual.funnel { FunnelView(funnel: funnel) }
             case .retention: if let retention = visual.retention { RetentionView(retention: retention) }
+            case .insight:
+                // Drawn by `AskInsightView`, as the project's dashboards draw it.
+                EmptyView()
             case .ratings:
                 HStack(alignment: .top, spacing: 16) {
                     ForEach(visual.ratings ?? []) { rating in
