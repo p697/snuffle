@@ -36,6 +36,9 @@ final class ProStore {
     /// or any subscription in the group, pays from day one.
     private(set) var trialEligible = false
 
+    @ObservationIgnored private var entitlementRead: Task<Transaction?, Never>?
+    private var hasReadEntitlements = false
+    private var entitlementExpiresAt: Date?
     private var updates: Task<Void, Never>?
 
     init() {
@@ -166,7 +169,36 @@ final class ProStore {
         onPurchasesChanged?()
     }
 
+    /// A relay request must wait for the local StoreKit proof, including on a cold start. Prices and renewal
+    /// preferences can need the network and are independent of that proof.
+    func askEntitlement(refresh: Bool = false) async -> String? {
+        if refresh || !hasReadEntitlements || entitlementRead != nil || entitlementExpiresAt.map({ $0 <= .now }) == true {
+            _ = await readEntitlements()
+        }
+        return entitlement
+    }
+
     func refreshEntitlements() async {
+        // A purchase or refund may arrive during an older read. Scan again after that read completes.
+        if let entitlementRead { _ = await entitlementRead.value }
+        let subscription = await readEntitlements()
+        let proof = entitlement
+        let renews = if let subscription { await Self.renews(subscription) } else { false }
+        if entitlement == proof { subscriptionRenews = renews }
+        await refreshTrialEligibility()
+    }
+
+    private func readEntitlements() async -> Transaction? {
+        if let entitlementRead { return await entitlementRead.value }
+        let read = Task {
+            defer { entitlementRead = nil }
+            return await loadEntitlements()
+        }
+        entitlementRead = read
+        return await read.value
+    }
+
+    private func loadEntitlements() async -> Transaction? {
         var lifetime: String?
         var subscription: (transaction: Transaction, jws: String)?
         for await result in Transaction.currentEntitlements {
@@ -180,6 +212,7 @@ final class ProStore {
             }
         }
         // Lifetime outranks a subscription, however recently that renewed, so 问问's server counts the lifetime plan.
+        entitlementExpiresAt = lifetime == nil ? subscription?.transaction.expirationDate : nil
         entitlement = lifetime ?? subscription?.jws
         var active = lifetime != nil ? Self.lifetime : subscription?.transaction.productID
         subscriptionId = subscription?.transaction.productID
@@ -187,14 +220,13 @@ final class ProStore {
         if ProcessInfo.processInfo.arguments.contains("-forcePro") { active = active ?? Self.lifetime }
         #endif
         activeProductId = active
-        isPro = active != nil
-        Analytics.setPro(isPro)
-        UserDefaults(suiteName: SharedContainer.appGroup)?.set(isPro, forKey: Self.sharedFlag)
-        // Read after the plan is set, so a refresh running at the same time never writes back an older plan.
-        var renews = false
-        if let subscription { renews = await Self.renews(subscription.transaction) }
-        subscriptionRenews = renews
-        await refreshTrialEligibility()
+        if !hasReadEntitlements || isPro != (active != nil) {
+            isPro = active != nil
+            Analytics.setPro(isPro)
+            UserDefaults(suiteName: SharedContainer.appGroup)?.set(isPro, forKey: Self.sharedFlag)
+        }
+        hasReadEntitlements = true
+        return subscription?.transaction
     }
 
     private static func renews(_ transaction: Transaction) async -> Bool {
