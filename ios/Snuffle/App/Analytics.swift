@@ -312,7 +312,11 @@ enum Analytics {
         capture("ask_dictation_started")
     }
 
-    enum AskSettingsEntry: String { case home, settings }
+    enum AskSettingsEntry: String {
+        case home, settings
+        /// The pack button on the low or out notice over the input.
+        case notice
+    }
 
     static func askSettingsOpened(_ entry: AskSettingsEntry) {
         capture("ask_settings_opened", ["entry": entry.rawValue])

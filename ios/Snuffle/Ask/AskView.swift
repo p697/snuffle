@@ -145,10 +145,7 @@ struct AskView: View {
         .sheet(isPresented: $picking) {
             AskAttachPicker(projects: ask.projects(for: conversation?.projectId ?? scope), conversation: conversation)
         }
-        .sheet(isPresented: $settingsShown) {
-            NavigationStack { AskSettingsView() }
-                .presentationDragIndicator(.visible)
-        }
+        .askPanel(isPresented: $settingsShown)
     }
 
     /// Opens a conversation from a list on 问问, sliding it in over the list.
