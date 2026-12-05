@@ -107,7 +107,19 @@ final class AskStore {
 
     let model: AppModel
     private(set) var all: [AskConversation]
-    private(set) var account: AskAccount?
+    private var lastAccount: AskAccount?
+    private var confirmedBalance = false
+    var account: AskAccount? {
+        guard let lastAccount, lastAccount.isFree != model.pro.isPro else { return nil }
+        return lastAccount
+    }
+
+    /// A previous cycle or an unconfirmed cached zero cannot lock the composer. The plan's other terms still apply.
+    var balance: AskAccount? {
+        guard let account, account.resetsAt > .now else { return nil }
+        if account.state == .out, !confirmedBalance { return nil }
+        return account
+    }
     private(set) var accountFailure: AskFailure?
     /// Whether this build may take free test packs (`ProStore.isTestBuild`); read once the server offers them.
     private(set) var testBuild = false
@@ -180,7 +192,7 @@ final class AskStore {
         self.model = model
         memory = MemoryStore(model: model)
         consented = UserDefaults.standard.bool(forKey: Self.consentKey)
-        account = UserDefaults.standard.data(forKey: Self.accountKey).flatMap { try? AskClient.decoder.decode(AskAccount.self, from: $0) }
+        lastAccount = UserDefaults.standard.data(forKey: Self.accountKey).flatMap { try? AskClient.decoder.decode(AskAccount.self, from: $0) }
         var loaded = store.load() ?? []
         // A question that was running when the app was closed did not finish.
         for c in loaded.indices {
@@ -196,7 +208,7 @@ final class AskStore {
             all = []
             consented = false
             UserDefaults.standard.removeObject(forKey: Self.photoConsentKey)
-            account = nil
+            lastAccount = nil
             store.remove()
             try? FileManager.default.removeItem(at: Self.directory.appending(path: "images"))
         }
@@ -221,7 +233,8 @@ final class AskStore {
         }
         // `-askQuotaFixture low` or `out`: the allowance as an account read would leave it.
         if let state = UserDefaults.standard.string(forKey: "askQuotaFixture").flatMap(AskAccount.State.init) {
-            account = AskAccount(plan: .free, credits: .init(left: state == .out ? 0 : 16, allowance: 200, today: 0, bonus: 0, pack: 500),
+            confirmedBalance = true
+            lastAccount = AskAccount(plan: .free, credits: .init(left: state == .out ? 0 : 16, allowance: 200, today: 0, bonus: 0, pack: 500),
                                  resetsAt: .now.addingTimeInterval(6 * 86_400), state: state, proMultiple: 10, features: [:], tasks: 0,
                                  byok: false)
         }
@@ -261,11 +274,11 @@ final class AskStore {
     func project(_ id: UUID?) -> Project? { id.flatMap { id in model.projects.first { $0.id == id } } }
 
     /// Nothing left to ask with, as of the last account read, and no own key to ask with instead.
-    var isOut: Bool { account?.state == .out && ownModel == nil }
+    var isOut: Bool { balance?.state == .out && ownModel == nil }
 
     /// Under a fifth of the allowance left, and the person has not closed the notice this cycle.
     var showsLow: Bool {
-        guard let account, account.state == .low, ownModel == nil else { return false }
+        guard let account = balance, account.state == .low, ownModel == nil else { return false }
         return lowClosed != account.resetsAt
     }
 
@@ -392,10 +405,10 @@ final class AskStore {
 
     /// Tells the server a question stopped or was given up, so it takes no more searches; it keeps what it used.
     private func release(_ questionId: UUID) {
-        let entitlement = model.pro.entitlement
         Task {
+            let entitlement = await model.pro.askEntitlement()
             guard let account = try? await client.stop(runId: questionId.uuidString.lowercased(), entitlement: entitlement) else { return }
-            remember(account)
+            remember(account, entitlement: entitlement)
         }
     }
 
@@ -566,7 +579,7 @@ final class AskStore {
         let scope = conversation.projectId
         let fromTask = turn.fromTask == true
         let client = client
-        let entitlement = model.pro.entitlement
+        let pro = model.pro
         let provider = model.provider
         let cache = model.cache
         let ownKey = own != nil
@@ -574,8 +587,10 @@ final class AskStore {
             send: { [weak self] api, request in
                 guard let self else { throw CancellationError() }
                 if let own { return self.own.send(own.model, key: own.key, request: request) }
+                let entitlement = await pro.askEntitlement()
+                try Task.checkCancellation()
                 return client.model(runId: runId, feature: feature, conversationId: conversationId, entitlement: entitlement, api: api, request: request) { [weak self] account in
-                    self?.remember(account)
+                    self?.remember(account, entitlement: entitlement)
                 }
             },
             run: { [weak self] call in
@@ -585,7 +600,7 @@ final class AskStore {
             },
             search: { query in
                 do {
-                    return try await client.search(runId: runId, entitlement: entitlement, query: query, ownKey: ownKey)
+                    return try await client.search(runId: runId, entitlement: pro.askEntitlement(), query: query, ownKey: ownKey)
                 } catch let failure as AskFailure where failure.code == "busy" {
                     throw AskSearchLimit(ownKey ? "No more web searches today." : "No more web searches for this question.")
                 }
@@ -784,22 +799,26 @@ final class AskStore {
     /// unless `force`.
     func refreshAccount(force: Bool = false) async {
         if !force, let accountRead, Date.now.timeIntervalSince(accountRead) < 30 { return }
-        accountRead = .now
+        let started = Date.now
+        accountRead = started
         var packs: [(transaction: StoreKit.Transaction, jws: String)] = []
         for await result in StoreKit.Transaction.unfinished {
             guard case .verified(let transaction) = result, transaction.productID == ProStore.askPack else { continue }
             packs.append((transaction, result.jwsRepresentation))
         }
         do {
-            let account = try await client.account(entitlement: model.pro.entitlement, packs: packs.map(\.jws))
-            accountFailure = nil
-            remember(account)
+            let entitlement = await model.pro.askEntitlement(refresh: true)
+            try Task.checkCancellation()
+            let account = try await client.account(entitlement: entitlement, packs: packs.map(\.jws))
+            if accountRead == started { remember(account, entitlement: entitlement) }
             if account.testPacks != nil, !testBuild { testBuild = await ProStore.isTestBuild() }
             let redeemed = Set(account.redeemed ?? [])
             for pack in packs where redeemed.contains(String(pack.transaction.id)) {
                 await pack.transaction.finish()
             }
         } catch {
+            guard accountRead == started else { return }
+            if Task.isCancelled { accountRead = nil; return }
             accountFailure = (error as? AskFailure) ?? .offline
         }
     }
@@ -816,7 +835,8 @@ final class AskStore {
     /// read again so the sheet shows what is left.
     func takeTestPack() async -> Bool {
         do {
-            remember(try await client.testPack(entitlement: model.pro.entitlement))
+            let entitlement = await model.pro.askEntitlement()
+            remember(try await client.testPack(entitlement: entitlement), entitlement: entitlement)
             accountRead = .now
             return true
         } catch {
@@ -864,13 +884,22 @@ final class AskStore {
         update(turnId) { $0.rating = value == 0 ? nil : value }
         save()
         Analytics.askRated(value)
-        let entitlement = model.pro.entitlement
         let runId = turn.questionId.uuidString.lowercased()
-        Task { try? await client.rate(runId: runId, entitlement: entitlement, rating: value) }
+        Task { try? await client.rate(runId: runId, entitlement: model.pro.askEntitlement(), rating: value) }
     }
 
-    private func remember(_ account: AskAccount) {
-        self.account = account
+    func remember(_ account: AskAccount, entitlement: String?) {
+        // A slow account, stop or stream response can outlive its proof. A signed request can also come back
+        // as free if the relay couldn't verify it. Neither is a balance for the current subscription.
+        guard entitlement == model.pro.entitlement else { return }
+        guard account.isFree == (entitlement == nil) else {
+            confirmedBalance = false
+            accountFailure = AskFailure(code: "plan")
+            return
+        }
+        accountFailure = nil
+        confirmedBalance = true
+        lastAccount = account
         UserDefaults.standard.set(try? AskClient.encoder.encode(account), forKey: Self.accountKey)
         // The allowance running low or out, once per cycle and state.
         guard account.state != .ok, ownModel == nil else { return }

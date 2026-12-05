@@ -30,14 +30,14 @@ struct AskSettingsView: View {
                         Image(systemName: "key.fill").accessibilityHidden(true)
                         Text(provider.name).font(Typeface.title(28))
                         Text("使用自己的模型时，不消耗官方额度。").font(.subheadline)
-                    } else if ask.consented, let account = ask.account {
+                    } else if ask.consented, let account = ask.balance {
                         allowance(account)
                     } else {
                         Text("额度").font(Typeface.title(24))
                         if !ask.consented {
                             Text("启用问问后可查看额度。").font(.subheadline)
-                        } else if ask.accountFailure != nil {
-                            Text("连不上 snuffle.ai，检查网络后再试")
+                        } else if let failure = ask.accountFailure {
+                            Text(AskQuota.readError(failure))
                             Button("重试") {
                                 retrying = true
                                 Task {
@@ -51,7 +51,7 @@ struct AskSettingsView: View {
                             ProgressView().tint(Palette.stripText)
                         }
                     }
-                    if ask.consented, provider != nil || ask.account != nil {
+                    if ask.consented, provider != nil || ask.balance != nil {
                         Divider().overlay(Palette.stripMuted.opacity(0.4))
                         Button {
                             details = true
