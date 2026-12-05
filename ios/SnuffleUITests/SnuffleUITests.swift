@@ -1392,6 +1392,39 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-sent-gallery")
     }
 
+    func testAskDenseTrendSelectionAndScrolling() {
+        let app = launch(["-askConsented", "-askTrendFixture"])
+        app.buttons["tab-ask"].tap()
+        let recent = app.buttons["askRecent-0"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        recent.tap()
+        let plot = app.descendants(matching: .any)["askTrendPlot"].firstMatch
+        let reading = app.descendants(matching: .any)["askTrendReading"].firstMatch
+        XCTAssertTrue(plot.waitForExistence(timeout: 6))
+        XCTAssertTrue(reading.label.contains("1,540"), reading.label)
+        XCTAssertTrue(reading.label.contains("今天"), reading.label)
+        attach(app, name: "dense-trend")
+        func point(_ index: Int) -> XCUICoordinate {
+            plot.coordinate(withNormalizedOffset: CGVector(dx: (Double(index) + 0.5) / 15, dy: 0.4))
+        }
+        point(3).tap()
+        XCTAssertTrue(reading.label.contains("11/24"), reading.label)
+        point(3).tap()
+        XCTAssertTrue(reading.label.contains("1,540"), reading.label)
+        point(3).press(forDuration: 0.1, thenDragTo: point(8))
+        XCTAssertTrue(reading.label.contains("408"), reading.label)
+        attach(app, name: "dense-trend-selected")
+        let y = plot.frame.midY
+        let start = point(7)
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 140)))
+        XCTAssertTrue(!plot.exists || plot.frame.midY > y + 50)
+        app.swipeUp()
+        let followUp = app.buttons["askAttachChart"]
+        XCTAssertTrue(followUp.isEnabled)
+        followUp.tap()
+        XCTAssertFalse(followUp.isEnabled)
+    }
+
     /// The deck and viewer keep the same order, including unavailable pictures.
     func testAskAnswerShowsPictures() {
         let app = launch(["-askConsented", "-askImageFixture"])

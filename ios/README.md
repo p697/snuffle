@@ -78,6 +78,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   starred the home dashboard, the ones Snuffle follows and recently opened pinned ones (`DashboardShelf.starters`), plus
   every dashboard (`AllBoards.swift`). Its charts are drawn natively by `InsightCharts.swift` from what
   `InsightShape.swift` reads of each result (trends and SQL charts, funnels, retention, lifecycle, stickiness, paths).
+  The board, dashboard series and lifecycle charts, and daily trends in 问问 share `Design/CategoryChart.swift`.
+  The x-axis shows as many evenly spaced labels as fit. Tap or drag horizontally to inspect any point,
+  including unlabeled days. Tap the same point again to return to the default reading. Daily trends in 问问
+  show the highest complete day and the latest day above the bars. The board and dashboards start on the latest point.
   A dashboard opens from PostHog's cached results; a chart without a fresh one is
   run only once it scrolls into view, three at a time (`DashboardRun`), since the query allowance is the whole team's,
   and a pull computes the charts in view afresh. Dashboards over 20 charts open in 速览, one row per chart with its

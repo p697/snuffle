@@ -177,9 +177,7 @@ struct SeriesChartView: View {
     private let names: [String]
     private let colors: [Color]
     private let plotted: [[Double]]
-    private let labelWidth: CGFloat
     @State private var selected: String?
-    @State private var plotWidth: CGFloat = 300
 
     init(chart: InsightResult.Chart, title: String) {
         self.chart = chart
@@ -187,9 +185,6 @@ struct SeriesChartView: View {
         names = chart.series.map(\.name)
         colors = SeriesStyle.colors(names)
         plotted = chart.plotted
-        // The longest axis label's width in the axis font.
-        let longest = chart.labels.map { AxisText.short($0, chart.axis) }.max { $0.count < $1.count } ?? ""
-        labelWidth = ceil((longest as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .caption2)]).width)
     }
 
     private var stacks: Bool { chart.style == .stackedBars || chart.style == .areas }
@@ -254,8 +249,7 @@ struct SeriesChartView: View {
     }
 
     private var plot: some View {
-        let placed = StackedChart.axisLabels(chart.labels, plotWidth: plotWidth, labelWidth: labelWidth)
-        return Chart {
+        CategoryChart(labels: chart.labels, selected: $selected, caption: { AxisText.short($0, chart.axis) }) {
             ForEach(Array(chart.series.enumerated()), id: \.offset) { offset, series in
                 ForEach(Array(chart.labels.enumerated()), id: \.offset) { index, label in
                     mark(series, label: label, value: plotted[offset][index])
@@ -269,20 +263,8 @@ struct SeriesChartView: View {
                         .interpolationMethod(.monotone)
                 }
             }
-            if let selected {
-                RuleMark(x: .value("横轴", selected)).foregroundStyle(Palette.faint).lineStyle(StrokeStyle(lineWidth: 1))
-            }
         }
         .chartForegroundStyleScale(domain: names, range: colors)
-        .chartLegend(.hidden)
-        .chartXSelection(value: $selected)
-        .chartXAxis {
-            AxisMarks(values: chart.labels) { value in
-                if let label = value.as(String.self), let anchor = placed[label] {
-                    AxisValueLabel(anchor: anchor) { Text(verbatim: AxisText.short(label, chart.axis)) }
-                }
-            }
-        }
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                 AxisGridLine().foregroundStyle(Palette.line)
@@ -292,9 +274,6 @@ struct SeriesChartView: View {
                     }
                 }
             }
-        }
-        .chartPlotStyle { plot in
-            plot.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { plotWidth = $0 }
         }
     }
 
@@ -494,7 +473,6 @@ struct LifecycleView: View {
     var lifecycle: InsightResult.Lifecycle
     var title: String
     @State private var selected: String?
-    @State private var plotWidth: CGFloat = 300
 
     private struct Part: Identifiable {
         var id: String
@@ -515,7 +493,6 @@ struct LifecycleView: View {
     var body: some View {
         let index = selected.flatMap { lifecycle.labels.firstIndex(of: $0) } ?? lifecycle.labels.count - 1
         let axis = InsightResult.Chart.Axis.dates(interval: lifecycle.interval)
-        let placed = StackedChart.axisLabels(lifecycle.labels, plotWidth: plotWidth, labelWidth: 34)
         VStack(alignment: .leading, spacing: 10) {
             if index >= 0 {
                 VStack(alignment: .leading, spacing: 4) {
@@ -534,7 +511,7 @@ struct LifecycleView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            Chart {
+            CategoryChart(labels: lifecycle.labels, selected: $selected, caption: { AxisText.short($0, axis) }) {
                 ForEach(parts) { part in
                     ForEach(Array(lifecycle.labels.enumerated()), id: \.offset) { offset, label in
                         BarMark(x: .value("横轴", label), y: .value("数", part.values[safe: offset] ?? 0))
@@ -545,15 +522,6 @@ struct LifecycleView: View {
                 RuleMark(y: .value("数", 0)).foregroundStyle(Palette.ink2).lineStyle(StrokeStyle(lineWidth: 1))
             }
             .chartForegroundStyleScale(domain: parts.map(\.name), range: parts.map(\.color))
-            .chartLegend(.hidden)
-            .chartXSelection(value: $selected)
-            .chartXAxis {
-                AxisMarks(values: lifecycle.labels) { value in
-                    if let label = value.as(String.self), let anchor = placed[label] {
-                        AxisValueLabel(anchor: anchor) { Text(verbatim: AxisText.short(label, axis)) }
-                    }
-                }
-            }
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
                     AxisGridLine().foregroundStyle(Palette.line)
@@ -561,9 +529,6 @@ struct LifecycleView: View {
                         if let number = value.as(Double.self) { Text(verbatim: Format.compact(Int(number.rounded()))) }
                     }
                 }
-            }
-            .chartPlotStyle { plot in
-                plot.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { plotWidth = $0 }
             }
             .frame(height: 160)
             .accessibilityLabel(Text(verbatim: title))
