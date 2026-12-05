@@ -58,7 +58,7 @@ async function signedInRoute(request: Request, env: AdminEnv, url: URL, now: Dat
   const [, section, id, action] = path.split("/");
   const key = id ? decodeURIComponent(id) : "";
   if (request.method === "GET") {
-    if (path === "/") return overview(db, now);
+    if (path === "/") return overview(db, url, now);
     if (path === "/rules") return rulesPage(db, url, now);
     if (path === "/runs") return runsPage(db, url, now);
     if (section === "runs" && id && !action) return runPage(db, key);
