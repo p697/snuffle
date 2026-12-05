@@ -2,7 +2,7 @@ import SnuffleKit
 import SwiftUI
 
 /// Pages pushed inside 设置.
-enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), ask }
+enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID) }
 
 /// 设置: Pro, the projects, the connections, 问问's model and memory, how the app looks and refreshes, and demo mode.
 struct SettingsView: View {
@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var manage = false
     @State private var scenario = DemoWorld.Scenario.natural
     @State private var path: [SettingsRoute]
+    @State private var askShown = false
 
     /// `path` opens on a page inside, as 总览's 调整顺序 does with the projects.
     init(path: [SettingsRoute] = []) {
@@ -33,8 +34,6 @@ struct SettingsView: View {
                         ConnectionsView()
                     case .connection(let id):
                         if let connection = model.workspace.connections.first(where: { $0.id == id }) { ConnectionView(connection: connection) }
-                    case .ask:
-                        AskSettingsView(pushed: true)
                     }
                 }
         }
@@ -74,6 +73,7 @@ struct SettingsView: View {
         }
         .background(Palette.paper.ignoresSafeArea())
         .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
+        .askPanel(isPresented: $askShown)
         .manageSubscriptionsSheet(isPresented: $manage)
     }
 
@@ -179,7 +179,7 @@ struct SettingsView: View {
             RowDivider()
             Button {
                 Analytics.askSettingsOpened(.settings)
-                path.append(.ask)
+                askShown = true
             } label: {
                 placeRow(String(localized: "问问设置"), symbol: "bubble.left.and.text.bubble.right",
                          subtitle: String(localized: "额度、模型与记忆"))
