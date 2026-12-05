@@ -1,217 +1,255 @@
+import ImageIO
 import SnuffleKit
 import SwiftUI
-import UIKit
 
-/// The pictures an answer shows from pull requests and issues (a design, a screenshot): one across the answer, several
-/// side by side. Tapped, they open full screen to zoom and share. Each is fetched with the person's own sign-in and
-/// kept with its turn (`AskStore.image`).
-struct AskImagesView: View {
-    var turnId: UUID
-    var ids: [String]
-    @State private var pictures: [String: Picture] = [:]
-    @State private var opened: Opened?
+enum AskPicture: Equatable {
+    case draft(UUID, Data)
+    case sent(UUID, Int)
+    case answer(UUID, String)
 
-    enum Picture: Equatable {
-        case loading, shown(UIImage), failed
+    func data(from store: AskStore) async -> Data? {
+        switch self {
+        case .draft(_, let data): return data
+        case .sent(let turn, let index):
+            let url = store.photoURL(turn, index)
+            return await Task.detached { try? Data(contentsOf: url) }.value
+        case .answer(let turn, let id): return await store.image(id, of: turn)
+        }
     }
+}
 
-    struct Opened: Identifiable {
-        var index: Int
-        var id: Int { index }
+@Observable final class AskPicturePreview {
+    let source: AskPicture
+    var thumbnail: UIImage?
+    var ratio: CGFloat?
+    var failed = false
+
+    init(_ source: AskPicture) { self.source = source }
+
+    func load(from store: AskStore) async {
+        guard thumbnail == nil, !failed, !Task.isCancelled else { return }
+        let data = await source.data(from: store)
+        guard !Task.isCancelled else { return }
+        let edge: Int = if case .draft = source { 384 } else { 768 }
+        let image = await Task.detached(priority: .utility) {
+            guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceThumbnailMaxPixelSize: edge
+                  ] as CFDictionary) else { return nil as UIImage? }
+            return UIImage(cgImage: pixels)
+        }.value
+        guard !Task.isCancelled else { return }
+        if let image { ratio = image.size.width / image.size.height }
+        thumbnail = image
+        failed = image == nil
     }
+}
+
+struct AskPictureTile: View {
+    let preview: AskPicturePreview
+    let size: CGSize
+    var radius: CGFloat = 20
 
     var body: some View {
-        Group {
-            if ids.count == 1 {
-                tile(0, height: nil)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(ids.indices, id: \.self) { tile($0, height: 180) }
-                    }
-                    .padding(.horizontal, 20)
+        let shape = RoundedRectangle(cornerRadius: radius)
+        Palette.card
+            .frame(width: size.width, height: size.height)
+            .overlay {
+                if let image = preview.thumbnail {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if preview.failed {
+                    Image(systemName: "photo.badge.exclamationmark").foregroundStyle(Palette.mute)
+                } else {
+                    ProgressView()
                 }
-                .padding(.horizontal, -20)
-                .scrollClipDisabled()
+            }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.primary.opacity(0.12), lineWidth: 1) }
+            .contentShape(shape)
+            .contentShape(.contextMenuPreview, shape)
+    }
+}
+
+struct AskImagesView: View {
+    let sources: [AskPicture]
+    var remove: ((UUID) -> Void)?
+    @Environment(AskStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.layoutDirection) private var direction
+    @Namespace private var zoom
+    @State private var previews: [AskPicturePreview] = []
+    @State private var slot: Int?
+    @State private var visible = false
+    @State private var opened = false
+    @State private var actions = AskPictureActions()
+
+    private var sent: Bool { if case .sent = sources.first { true } else { false } }
+    private var count: Int { previews.count }
+    private var stacked: Bool { remove == nil && count > 1 }
+    private var current: Int { (slot ?? 0) % max(count, 1) }
+
+    var body: some View {
+        ScrollViewReader { reader in
+            VStack(alignment: sent ? .trailing : .leading, spacing: 8) {
+                if let remove {
+                    draft(remove: remove)
+                } else if stacked {
+                    deck(reader)
+                    Label {
+                        Text(verbatim: "\(Format.number(current + 1)) / \(Format.number(count))")
+                            .monospacedDigit()
+                    } icon: { Image(systemName: "photo.stack") }
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.mute)
+                    .accessibilityIdentifier("askAlbumPosition")
+                } else if let first = previews.first {
+                    let ratio = min(5, max(0.2, first.ratio ?? 1))
+                    let width = min(280, 320 * ratio)
+                    tile(0, size: CGSize(width: width, height: width / ratio))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: sent ? .trailing : .leading)
+            .modifier(AskPictureFeedback(actions: actions))
+            .fullScreenCover(isPresented: $opened) {
+                let viewer = AskImageViewer(previews: previews, index: current) { index in
+                    place(stacked ? count + index : index, reader)
+                }
+                .presentationBackground(.clear)
+                if reduced { viewer }
+                else { viewer.navigationTransition(.zoom(sourceID: slot ?? 0, in: zoom)) }
+            }
+            .onChange(of: sources, initial: true) { _, items in
+                previews = items.map { item in previews.first { $0.source == item } ?? AskPicturePreview(item) }
+                if !opened { slot = stacked ? count : 0 }
+            }
+            // The transcript measures every turn. Keep its geometry, but release offscreen pixels.
+            .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
+            .task(id: visible || opened || remove != nil ? previews.map(\.source) : []) {
+                guard visible || opened || remove != nil else {
+                    for preview in previews { preview.thumbnail = nil }
+                    return
+                }
+                await withTaskGroup(of: Void.self) { group in
+                    for preview in previews {
+                        group.addTask { await preview.load(from: store) }
+                    }
+                }
             }
         }
-        .fullScreenCover(item: $opened) { opened in
-            AskImageViewer(images: shown, start: shown.firstIndex { $0.id == ids[opened.index] } ?? 0)
-        }
     }
 
-    /// The pictures that loaded, in the answer's order, for the viewer.
-    private var shown: [AskImageViewer.Shown] {
-        ids.compactMap { id in
-            if case .shown(let image) = pictures[id] { AskImageViewer.Shown(id: id, image: image) } else { nil }
-        }
-    }
-
-    /// A picture: across the answer (`height` nil) or in a row of that height.
-    private func tile(_ index: Int, height: CGFloat?) -> some View {
-        let id = ids[index]
-        let picture = pictures[id] ?? .loading
+    private func tile(_ position: Int, size: CGSize) -> some View {
+        let index = position % count
+        let preview = previews[index]
         return Button {
-            if case .shown = picture { opened = Opened(index: index) }
+            slot = position
+            opened = true
         } label: {
-            Group {
-                switch picture {
-                case .shown(let image):
-                    if let height {
-                        // In a row, as wide as the picture is at the row's height, within reason, so the next peeks in.
-                        let ratio = image.size.height > 0 ? image.size.width / image.size.height : 1
-                        Image(uiImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: height * min(max(ratio, 0.5), 1.78), height: height)
-                            .clipped()
-                    } else {
-                        Image(uiImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(maxHeight: 440)
-                    }
-                case .loading:
-                    placeholder(height: height).overlay(ProgressView())
-                case .failed:
-                    placeholder(height: height).overlay(
-                        Image(systemName: "photo.badge.exclamationmark")
-                            .font(.system(size: 22))
-                            .foregroundStyle(Palette.mute)
-                    )
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5))
-            .frame(maxWidth: height == nil ? .infinity : nil, alignment: .leading)
-            .contentShape(Rectangle())
+            AskPictureTile(preview: preview, size: size, radius: remove == nil ? 20 : 15)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(picture == .failed ? String(localized: "读不出这张图片") : String(localized: "图片"))
-        .accessibilityIdentifier("askImage-\(index + 1)")
-        .task(id: id) {
-            guard pictures[id] == nil else { return }
-            pictures[id] = .loading
-            let data = await ask.image(id, of: turnId)
-            let image = await data.flatMap(UIImage.init(data:))?.byPreparingForDisplay()
-            pictures[id] = image.map(Picture.shown) ?? .failed
+        .matchedTransitionSource(id: position, in: zoom)
+        .accessibilityLabel(preview.failed ? String(localized: "读不出这张图片") : String(localized: "图片"))
+        .accessibilityValue(Text(verbatim: count > 1 ? "\(Format.number(index + 1)) / \(Format.number(count))" : ""))
+        .accessibilityIdentifier(sent ? "askSentPhoto" : "askImage-\(index + 1)")
+        .contextMenu {
+            AskPictureMenu(preview: preview, actions: actions)
         }
     }
 
-    /// Where a picture goes while it loads, or when it cannot be read.
-    private func placeholder(height: CGFloat?) -> some View {
-        Palette.pill.frame(width: height.map { $0 * 0.75 }, height: height ?? 200)
-    }
-
-    @Environment(AskStore.self) private var ask
-}
-
-/// A picture alone, to look at closely: pinch or double-tap to zoom, swipe to the next, share.
-struct AskImageViewer: View {
-    struct Shown: Identifiable {
-        var id: String
-        var image: UIImage
-    }
-
-    var images: [Shown]
-    @State var start: Int
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()
-            TabView(selection: $start) {
-                ForEach(images.indices, id: \.self) { index in
-                    ZoomableImage(image: images[index].image)
-                        .ignoresSafeArea()
-                        .tag(index)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: images.count > 1 ? .automatic : .never))
-            .ignoresSafeArea()
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                        .background(.black.opacity(0.5), in: Circle())
-                }
-                .accessibilityLabel(String(localized: "关闭"))
-                .accessibilityIdentifier("askImageClose")
-                Spacer()
-                if images.indices.contains(start) {
-                    let image = Image(uiImage: images[start].image)
-                    ShareLink(item: image, preview: SharePreview(String(localized: "图片"), image: image)) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(width: 44, height: 44)
-                            .background(.black.opacity(0.5), in: Circle())
+    private func draft(remove: @escaping (UUID) -> Void) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(previews.indices, id: \.self) { index in
+                    if case .draft(let id, _) = previews[index].source {
+                        tile(index, size: CGSize(width: 88, height: 88))
+                            .overlay(alignment: .topTrailing) {
+                                Button { remove(id) } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 23, height: 23)
+                                        .background(.black.opacity(0.65), in: Circle())
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(Text("移除"))
+                                .accessibilityIdentifier("askRemovePhoto")
+                            }
+                            .id(index)
                     }
                 }
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 8)
         }
-        .statusBarHidden()
-    }
-}
-
-/// A picture in a scroll view that zooms: pinch, or double-tap to zoom in and back.
-private struct ZoomableImage: UIViewRepresentable {
-    var image: UIImage
-
-    func makeUIView(context: Context) -> ZoomingView {
-        let view = ZoomingView()
-        view.picture.image = image
-        return view
+        .scrollIndicators(.hidden)
+        .padding(.top, 8)
     }
 
-    func updateUIView(_ view: ZoomingView, context: Context) {
-        view.picture.image = image
-    }
-
-    final class ZoomingView: UIScrollView, UIScrollViewDelegate {
-        let picture = UIImageView()
-        private var fitted = CGSize.zero
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            delegate = self
-            maximumZoomScale = 4
-            showsVerticalScrollIndicator = false
-            showsHorizontalScrollIndicator = false
-            contentInsetAdjustmentBehavior = .never
-            picture.contentMode = .scaleAspectFit
-            picture.isAccessibilityElement = true
-            picture.accessibilityLabel = String(localized: "图片")
-            addSubview(picture)
-            let tap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
-            tap.numberOfTapsRequired = 2
-            addGestureRecognizer(tap)
-        }
-
-        required init?(coder: NSCoder) { fatalError() }
-
-        /// At zoom 1 the picture fits the screen, whenever the screen's size changes.
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            guard bounds.size != fitted, bounds.width > 0 else { return }
-            fitted = bounds.size
-            zoomScale = 1
-            picture.frame = CGRect(origin: .zero, size: bounds.size)
-            contentSize = bounds.size
-        }
-
-        func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
-
-        @objc private func doubleTapped(_ tap: UITapGestureRecognizer) {
-            if zoomScale > 1 {
-                setZoomScale(1, animated: true)
-            } else {
-                let point = tap.location(in: picture)
-                let size = CGSize(width: bounds.width / 2.5, height: bounds.height / 2.5)
-                zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
+    /// Three runs share one thumbnail per image. Recenter at rest for continuous paging.
+    private func deck(_ reader: ScrollViewProxy) -> some View {
+        let ratio = min(2, max(2.0 / 3, previews[0].ratio ?? 0.75))
+        let width = min(204, 286 * ratio)
+        let size = CGSize(width: width.rounded(), height: (width / ratio).rounded())
+        let depth = CGFloat(min(2, count - 1))
+        let side: CGFloat = sent == (direction == .leftToRight) ? -1 : 1
+        let reduced = reduced
+        return ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                ForEach(0..<(3 * count), id: \.self) { position in
+                    tile(position, size: size)
+                        .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+                        .visualEffect { card, geometry in
+                            let x = geometry.frame(in: .scrollView(axis: .horizontal)).minX
+                            let page = x / size.width
+                            let layer = min(depth, max(0, page))
+                            let exit = min(1, max(0, -page))
+                            return card
+                                .scaleEffect(1 - layer * 0.04)
+                                .rotationEffect(.degrees(reduced ? 0 : side * layer * 4))
+                                .offset(x: -x + side * layer * 21 - (reduced ? 0 : exit * size.width * 0.35),
+                                        y: layer * 25)
+                                .opacity(max(0, min(1 - exit * 1.4, depth + 1 - page)))
+                        }
+                        .allowsHitTesting(position == slot)
+                        .accessibilityHidden(position != slot)
+                        .accessibilityAdjustableAction { direction in
+                            place(count + (current + count + (direction == .increment ? 1 : -1)) % count, reader)
+                        }
+                        .zIndex(-Double(position))
+                        .id(position)
+                }
             }
+            .scrollTargetLayout()
+        }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $slot)
+        .scrollClipDisabled()
+        .frame(width: size.width, height: size.height)
+        .padding(side < 0 ? .leading : .trailing, 53)
+        .padding(.bottom, depth * 25 + 6)
+        .padding(.top, 6)
+        .environment(\.layoutDirection, .leftToRight)
+        .sensoryFeedback(.selection, trigger: current)
+        .onAppear { place(count + current, reader) }
+        .onScrollPhaseChange { _, phase in
+            if phase == .idle, !opened, !(count..<2 * count).contains(slot ?? 0) {
+                place(count + current, reader)
+            }
+        }
+    }
+
+    private func place(_ position: Int, _ reader: ScrollViewProxy) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            reader.scrollTo(position, anchor: stacked ? .leading : .center)
+            slot = position
         }
     }
 }
