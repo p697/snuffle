@@ -139,10 +139,7 @@ struct AskView: View {
         }) { turn in
             AskReportSheet(turnId: turn.id) { feedbackSent = true }
         }
-        .sheet(isPresented: $settingsShown) {
-            NavigationStack { AskSettingsView() }
-                .presentationDragIndicator(.visible)
-        }
+        .askPanel(isPresented: $settingsShown)
     }
 
     /// Opens a conversation from a list on 问问, sliding it in over the list.
