@@ -265,6 +265,7 @@ export const b64 = (bytes: Uint8Array) => toBase64(bytes);
 
 export interface Sent {
   url: string;
+  redirect?: RequestInit["redirect"];
   headers: Record<string, string>;
   body: any;
 }
@@ -291,7 +292,7 @@ export function harness(script: Script = () => new Response("{}", { status: 500 
     requireAttest: false,
     providerKeys: { openai: "test-openai", anthropic: "test-anthropic", parallel: "test-parallel", brave: "test-brave" },
     fetch: async (input, init) => {
-      const request = { url: String(input), headers: Object.fromEntries(new Headers(init?.headers).entries()), body: JSON.parse(String(init?.body)) };
+      const request = { url: String(input), redirect: init?.redirect, headers: Object.fromEntries(new Headers(init?.headers).entries()), body: JSON.parse(String(init?.body)) };
       sent.push(request);
       return script(request, sent.length);
     },

@@ -34,7 +34,10 @@ function post(h: Harness, path: string, body: Record<string, unknown>, install =
   return route(
     new Request(`https://snuffle.ai${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-snuffle-install": install, "x-snuffle-build": "300" },
+      headers: {
+        "content-type": "application/json", "x-snuffle-install": install, "x-snuffle-build": "300",
+        "cf-ipcountry": "XX", "x-forwarded-for": "192.0.2.1", "cf-connecting-ip": "192.0.2.1",
+      },
       body: JSON.stringify(body),
     }),
     h.deps,
@@ -103,7 +106,7 @@ describe("Responses", () => {
 
     const [sent] = h.sent;
     expect(sent.url).toBe("https://api.openai.com/v1/responses");
-    expect(sent.headers.authorization).toBe("Bearer test-openai");
+    expect(sent.headers).toEqual({ "content-type": "application/json", authorization: "Bearer test-openai" });
     expect(sent.body).toEqual({
       ...responsesRequest(),
       model: "gpt-6.1-terra",
@@ -230,6 +233,24 @@ describe("Responses", () => {
     expect((await run(runId)).status).toBe("failed");
   });
 
+  it("stops a provider redirect before sending the conversation to another endpoint", async () => {
+    const h = harness(() => Response.redirect("https://other.example/path", 307));
+    const runId = nextId();
+    const response = await ask(h, runId, responsesRequest());
+    expect(h.sent).toMatchObject([{ url: "https://api.openai.com/v1/responses", redirect: "manual" }]);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "unavailable" });
+    expect(await calls(runId)).toMatchObject([{ error: "openai_307", points: 0 }]);
+  });
+
+  it("keeps a 403 with a different provider code distinct from a region refusal", async () => {
+    const body = { error: { code: "permission_denied", message: "See unsupported_country checks" } };
+    const h = harness(() => Response.json(body, { status: 403 }));
+    const response = await ask(h, nextId(), responsesRequest());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "unavailable" });
+  });
+
   it("tells the app when the provider does not serve the asker's region, without charging", async () => {
     const body = { error: { code: "unsupported_country_region_territory", type: "request_forbidden", message: "Country, region, or territory not supported" } };
     const h = harness(() => Response.json(body, { status: 403 }));
@@ -317,7 +338,7 @@ describe("Messages", () => {
 
     const [sent] = h.sent;
     expect(sent.url).toBe("https://api.anthropic.com/v1/messages");
-    expect(sent.headers).toMatchObject({ "x-api-key": "test-anthropic", "anthropic-version": "2026-10-21" });
+    expect(sent.headers).toEqual({ "content-type": "application/json", "x-api-key": "test-anthropic", "anthropic-version": "2026-10-21" });
     const { output_config, cache_control, ...rest } = messagesRequest();
     expect(sent.body).toEqual({
       ...rest,
