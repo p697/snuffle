@@ -32,8 +32,9 @@ PARALLEL_API_KEY=$(security find-generic-password -s snuffle-parallel-key -w) \
 | `--live=<file>` | Asks about real projects (GitHub, RevenueCat, PostHog) through the app's live provider instead of the demo; see `Live.swift` for the file and keys. Keep the file, its questions and the results outside the repository: they name real products and hold their numbers. |
 | `chat/…` configurations | Take their key from `CHAT_API_KEY` and their base URL from `CHAT_BASE_URL` (OpenAI's by default). |
 
-Each question names its demo project (all three when it names none), and may carry `history` and a `locale`. Its
-`truth` says what a good answer contains.
+Each question names its demo project (all three when it names none), and may carry `history`, a `locale` and
+`attach`: what the person attached, as the app builds it (`"chart:101/1012"` is chart 1012 on dashboard 101 with the
+result the dashboard holds, `"number:new_week"` a number on the card). Its `truth` says what a good answer contains.
 
 `<dir>/results.json` holds, for every question and configuration:
 
@@ -247,3 +248,20 @@ What came out of them:
   - too short a lookback ("are refunds high?")
   - stopping before the related metric that explains a change
   - refusing to pick a winner across projects
+
+## Attached charts, 2026-12-05
+
+C1–C5 attach a dashboard chart or a card number and ask how it is counted, to change it, to build a new chart from
+it, why it rose, and whether two attachments agree.
+
+| Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- |
+| openai/gpt-6.1-terra:low | 5/5 | $0.0088 | 9.4 s | 2.2 | 2.6 |
+| anthropic/claude-sonnet-5-5:low | 5/5 | $0.0441 | 13.0 s | 2.4 | 2.0 |
+
+- Both models answered "this chart" from the snapshot and took its ids: a counting question needed no tool (C1).
+  Asked to change the chart, Sonnet called `insight_save` on chart 1012 with an edited query (C2). Asked for a new
+  chart, GPT edited the attached query for `chart` (C3).
+- The demo has no PostHog to save to or chart with. Neither model claimed a change it could not make.
+- The demo dashboards count `app_opened` and filter `environment`. The demo's events have neither, so "why did it rise"
+  leans on the card's tools (C4).
