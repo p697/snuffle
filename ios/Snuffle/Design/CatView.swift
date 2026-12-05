@@ -389,6 +389,12 @@ struct CatHead: View {
         if state.listening {
             pose.leftEar -= 8
             pose.rightEar -= 8
+            if let level = state.voiceLevel {
+                let lift = reduceMotion ? 0 : level
+                pose.tilt = -4 - 5 * lift
+                pose.leftEar += 12 + 8 * lift
+                pose.rightEar -= 5 + 10 * lift
+            }
         }
         if let gaze = state.gaze { pose.look = gaze }
         if !reduceMotion {

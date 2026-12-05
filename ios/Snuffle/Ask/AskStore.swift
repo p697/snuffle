@@ -114,6 +114,12 @@ final class AskStore {
     /// Conversations kept on the phone; the oldest go first.
     static let keep = 60
     static let maxQuestion = 800
+    let dictation = AskDictation(makeSession: {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-dictationFixture") { return FixtureDictationSession() }
+        #endif
+        return PhoneDictationSession()
+    })
 
     let model: AppModel
     private(set) var all: [AskConversation]

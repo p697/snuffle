@@ -1,5 +1,6 @@
 import Network
 import StoreKitTest
+import Vision
 import XCTest
 
 /// End-to-end checks in demo mode, where every number is made up and every scenario is reproducible.
@@ -922,7 +923,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["tab-ask"].tap()
         let followUps = app.descendants(matching: .any)["askFollowUps"].firstMatch
         XCTAssertTrue(followUps.waitForExistence(timeout: 5))
-        let input = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        let input = askField(in: app)
         XCTAssertLessThanOrEqual(followUps.frame.maxY, input.frame.minY)
         attach(app, name: "ask-followups")
         input.tap()
@@ -944,7 +945,7 @@ final class SnuffleUITests: XCTestCase {
         let suggestion = app.buttons["askQuoteSuggestion-0"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
         let low = app.descendants(matching: .any)["askLow"].firstMatch
-        let input = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        let input = askField(in: app)
         XCTAssertLessThan(low.frame.maxY, suggestion.frame.minY)
         XCTAssertLessThan(suggestion.frame.maxY, input.frame.minY + 1)
         attach(app, name: "ask-quote-low")
@@ -974,7 +975,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [current], timeout: 10), .completed)
         app.buttons["closePaywall"].tap()
         app.buttons["tab-ask"].tap()
-        let field = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        let field = askField(in: app)
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(field.isEnabled)
         field.tap()
@@ -989,7 +990,7 @@ final class SnuffleUITests: XCTestCase {
         app.resetAuthorizationStatus(for: .microphone)
         app.launch()
         app.buttons["tab-ask"].tap()
-        let field = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        let field = askField(in: app)
         field.tap()
         field.typeText("draft")
         app.buttons["askMic"].tap()
@@ -1011,7 +1012,7 @@ final class SnuffleUITests: XCTestCase {
         let send = app.buttons["askSend"]
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
         XCTAssertLessThan(mic.frame.midX, send.frame.midX)
-        let field = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        let field = askField(in: app)
         field.tap()
         field.typeText("Q:")
         mic.tap()
@@ -1028,6 +1029,77 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(edited?.replacingOccurrences(of: "9", with: ""), beforeEditing)
     }
 
+    /// The accessibility value includes offscreen words. Inspect the actual pixels, including
+    /// after a shorter replacement, and after the keyboard takes over from live recognition.
+    func testLongDictationFollowsRevisionsAndStopsAtEnd() throws {
+        let app = launch(["-dictationFixture", "-longDictation", "-catProbe"])
+        app.buttons["tab-ask"].tap()
+        let mic = app.buttons["askMic"]
+        mic.tap()
+        let field = askField(in: app)
+
+        try checkTail("REVENUE", in: app, field: field)
+        try checkTail("PostHog", in: app, field: field)
+        let cats = app.descendants(matching: .any).matching(identifier: "snuffle")
+        XCTAssertEqual(cats.count, 1)
+        XCTAssertLessThan(abs(cats.firstMatch.frame.maxY - field.frame.minY), 40)
+        mic.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        try checkTail("RevenueCat", in: app, field: field)
+        field.typeText("9")
+        XCTAssertTrue((field.value as? String)?.hasSuffix("RevenueCat9") == true)
+    }
+
+    func testArabicDictationFollowsTail() throws {
+        let app = makeApp(["-resetState", "-demo", "-dictationFixture", "-arabicDictation"], language: "ar")
+        app.launch()
+        app.buttons["tab-ask"].tap()
+        app.buttons["askMic"].tap()
+        let field = askField(in: app)
+        try checkTail("PostHog", in: app, field: field)
+        app.buttons["askDiscardVoice"].tap()
+        XCTAssertFalse(app.buttons["askSend"].isEnabled)
+    }
+
+    func testFullDictationStaysAtEnd() throws {
+        let app = launch(["-dictationFixture", "-fullDictation"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askMic"].tap()
+        let field = askField(in: app)
+        try checkTail("REVENUE", in: app, field: field)
+        XCTAssertFalse(app.buttons["askMic"].isEnabled)
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+    }
+
+    private func askField(in app: XCUIApplication) -> XCUIElement {
+        app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+    }
+
+    private func checkTail(_ word: String, in app: XCUIApplication, field: XCUIElement) throws {
+        let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value ENDSWITH %@", word), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [value], timeout: 15), .completed)
+        attach(app, name: "ask-tail-" + word)
+        let image = try XCTUnwrap(field.screenshot().image.cgImage)
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let bottom = (request.results ?? []).filter { $0.boundingBox.midY < 0.35 }
+            .compactMap { $0.topCandidates(1).first?.string }.joined()
+        XCTAssertTrue(bottom.localizedCaseInsensitiveContains(word), "Visible bottom: \(bottom)")
+    }
+
+    func testDiscardDictationRestoresTypedDraft() {
+        let app = launch(["-dictationFixture"])
+        app.buttons["tab-ask"].tap()
+        let field = askField(in: app)
+        field.tap()
+        field.typeText("42")
+        app.buttons["askMic"].tap()
+        app.buttons["askDiscardVoice"].tap()
+        XCTAssertEqual(field.value as? String, "42")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+    }
+
     func testDictatedSendIncludesFinalWordsAndRespectsConsent() {
         let app = launch(["-dictationFixture"])
         app.buttons["tab-ask"].tap()
@@ -1035,7 +1107,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["askSend"].tap()
         XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
         app.buttons["askConsentDecline"].tap()
-        let field = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        let field = askField(in: app)
         XCTAssertEqual(field.value as? String, "weekly revenue trend")
         XCTAssertTrue(app.buttons["askSend"].isEnabled)
     }

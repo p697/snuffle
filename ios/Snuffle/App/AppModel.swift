@@ -30,6 +30,7 @@ struct CatState: Equatable {
     var watching = false
     /// Ears up for what it hears (a web search).
     var listening = false
+    var voiceLevel: Double?
     /// Its eyes run over words as they are written below it.
     var reading = false
     /// Where it watches instead of ahead (the caret as the person types), each -1…1.

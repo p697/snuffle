@@ -13,12 +13,7 @@ struct AskView: View {
     @Environment(\.pageShown) private var shown
     @State private var flight = AskFlight()
     @State private var text = ""
-    @State private var dictation = AskDictation(makeSession: {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-dictationFixture") { return FixtureDictationSession() }
-        #endif
-        return PhoneDictationSession()
-    })
+    private var dictation: AskDictation { ask.dictation }
     @Environment(\.scenePhase) private var scenePhase
     @State private var photos: [AskPhoto] = []
     @State private var accepted: AskStore.Waiting?
@@ -239,8 +234,7 @@ struct AskView: View {
         } pick: {
             send($0, from: .quote)
         }
-        // The cat sits on it while the person types, watching the caret.
-        .catPerch(.composer, width: 44, x: -78, cat: CatState(out: true, gaze: CatLife.caret(after: text), nudge: text.count))
+        .modifier(ComposerPerch(voice: dictation, text: text))
         .padding(.horizontal, 12)
         // Clear of the cat's ears over the refresh button; on the keys while they are up.
         .padding(.bottom, keyboardShown ? 8 : clearance + 16)
@@ -694,6 +688,12 @@ struct AskInput: View {
 
     @Binding var text: String
     @Bindable var dictation: AskDictation
+    @State private var selection: TextSelection?
+    @State private var followsVoice = false
+    private var showsTail: Bool {
+        !text.isEmpty && (dictation.phase != .idle || (followsVoice && !focused.wrappedValue))
+    }
+    @Environment(\.accent) private var accent
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     @Binding var photos: [AskPhoto]
@@ -773,20 +773,54 @@ struct AskInput: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 4) {
-                AskPhotoButton(photos: $photos, loading: $loadingPhoto)
-                    .id(ask.openId)
-                    .overlay { if loadingPhoto { ProgressView().background(Palette.card, in: Circle()) } }
-                    .disabled(running || disabled || loadingPhoto || dictation.phase != .idle || photos.count >= AskPhoto.limit)
+                if dictation.phase != .idle {
+                    Button { dictation.discard() } label: {
+                        Image(systemName: "xmark").font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Palette.ink2).frame(width: 44, height: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("取消"))
                     .padding(.leading, 4)
+                    .accessibilityIdentifier("askDiscardVoice")
+                } else {
+                    AskPhotoButton(photos: $photos, loading: $loadingPhoto)
+                        .id(ask.openId)
+                        .overlay { if loadingPhoto { ProgressView().background(Palette.card, in: Circle()) } }
+                        .disabled(running || disabled || loadingPhoto || photos.count >= AskPhoto.limit)
+                        .padding(.leading, 4)
+                }
                 TextField(voicePlaceholder, text: Binding(get: { text }, set: { value in
                     if dictation.phase == .idle { text = value }
-                }), axis: .vertical)
+                }), selection: $selection, axis: .vertical)
                     .font(.system(size: 16))
                     .lineLimit(1...5)
                     .focused(focused)
+                    .foregroundStyle(showsTail ? Color.clear : Palette.ink)
+                    .overlay(alignment: .bottomLeading) {
+                        if showsTail {
+                            // A non-focused field can keep its old scroll offset. Pin the complete
+                            // hypothesis to its lower edge on every layout, even after shorter revisions.
+                            Text(liveDraft)
+                                .font(.system(size: 16))
+                                .foregroundStyle(Palette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .clipped()
+                    .onChange(of: focused.wrappedValue) { _, editing in
+                        if editing { followsVoice = false }
+                    }
+                    .onChange(of: dictation.phase) { _, phase in
+                        if phase == .idle { selection = TextSelection(insertionPoint: text.endIndex) }
+                    }
                     .submitLabel(.send)
-                    .onSubmit { if !empty, !running, !disabled, !loadingPhoto { send() } }
+                    .onSubmit { if dictation.phase == .idle, !empty, !running, !disabled, !loadingPhoto { send() } }
                     .onChange(of: text) { _, value in
+                        if value.isEmpty { followsVoice = false }
                         if value.count > AskStore.maxQuestion { text = String(value.prefix(AskStore.maxQuestion)) }
                     }
                     // Where a question sent from here sets off.
@@ -835,6 +869,13 @@ struct AskInput: View {
         .animation(.snappy(duration: 0.25), value: suggestions)
         .animation(.snappy(duration: 0.25), value: notice)
     }
+    private var liveDraft: AttributedString {
+        var draft = AttributedString(text)
+        let start = draft.characters.index(draft.endIndex, offsetBy: -min(dictation.tentativeCount, text.count))
+        draft[start...].underlineStyle = Text.LineStyle(pattern: .solid, color: accent)
+        return draft
+    }
+
     private var voicePlaceholder: String {
         switch dictation.phase {
         case .preparing: String(localized: "正在准备听写…")
@@ -848,7 +889,10 @@ struct AskInput: View {
             switch dictation.phase {
             case .idle:
                 focused.wrappedValue = false
-                dictation.start(draft: text, locale: locale) { text = $0 }
+                dictation.start(draft: text, locale: locale) {
+                    text = $0
+                    followsVoice = true
+                }
             case .preparing: dictation.cancel()
             case .listening: dictation.finish { focused.wrappedValue = true }
             case .finishing: break
@@ -857,7 +901,7 @@ struct AskInput: View {
             Group {
                 switch dictation.phase {
                 case .preparing, .finishing: ProgressView().controlSize(.small)
-                case .listening: Image(systemName: "stop.circle.fill").foregroundStyle(.red)
+                case .listening: VoiceStop(voice: dictation)
                 case .idle: Image(systemName: "mic")
                 }
             }
@@ -1007,5 +1051,64 @@ struct AskEntryRow: View {
             result[range].foregroundColor = kind == .drop ? Palette.bad : kind == .rise ? Palette.up : Palette.ink
         }
         return result
+    }
+}
+
+/// The only views that follow the audio envelope. Text layout and the conversation
+/// update on recognition results, never on audio buffers.
+private struct ComposerPerch: ViewModifier {
+    let voice: AskDictation
+    let text: String
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        let active = voice.phase != .idle
+        let listening = voice.phase == .listening
+        let cat = active
+            ? CatState(out: true, listening: true, voiceLevel: still || !listening ? 0 : voice.levels.last, gaze: CGPoint(x: 0.35, y: 0.2))
+            : CatState(out: true, gaze: CatLife.caret(after: text), nudge: text.count)
+        content
+            .catPerch(.composer, width: 44, x: active ? 110 : -78, cat: cat)
+            .overlay(alignment: .topLeading) {
+                if active {
+                    HStack(spacing: 3) {
+                        ForEach(0..<5) { i in
+                            let amplitude = listening ? voice.levels[i] : 0
+                            Capsule().fill(Palette.ink)
+                                .frame(width: 3, height: still ? 4 : 3 + amplitude * Double(18 - 4 * abs(i - 2)))
+                                .opacity(still ? 0.35 + amplitude * 0.65 : 1)
+                        }
+                    }
+                    .frame(height: 22)
+                    .padding(.leading, 138)
+                    .offset(y: -26)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .padding(.top, active ? 30 : 0)
+            .task(id: listening) {
+                while listening && !Task.isCancelled {
+                    voice.sampleLevel()
+                    try? await Task.sleep(for: .milliseconds(67))
+                }
+            }
+    }
+}
+
+private struct VoiceStop: View {
+    let voice: AskDictation
+    @Environment(\.accent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 3).fill(Palette.onAccent)
+            .frame(width: 12, height: 12)
+            .frame(width: 36, height: 36)
+            .background(accent, in: Circle())
+            .background {
+                Circle().fill(accent.opacity(0.36))
+                    .scaleEffect(still ? 1 : 1 + 0.27 * (voice.levels.last ?? 0))
+            }
     }
 }
