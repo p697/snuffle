@@ -22,7 +22,7 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    header
+                    HomeHeader(adding: $adding, showSettings: $showSettings)
                     ForEach(cards, id: \.self) { card in
                         switch card {
                         case .toDos:
@@ -112,12 +112,20 @@ struct HomeView: View {
     private func animate(_ change: () -> Void) {
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, change)
     }
+}
+
+/// Keep refresh status changes local so the list and its to-dos do not rebuild when the title rolls over.
+private struct HomeHeader: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var adding: Bool
+    @Binding var showSettings: Bool
 
     /// 总览, the way out of demo mode, then a short muted line with when the last refresh was. While a refresh runs
     /// the title rolls over to its count ("第 12 次") and the line says when the one before it was. Where the title and
     /// the status do not fit on one line (long languages), the status sits under the title instead of shrinking away.
     /// Each layout is sized for the widest the header gets, resting or refreshing, so it never switches mid-refresh.
-    private var header: some View {
+    var body: some View {
         HStack(spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 steady { phase in
@@ -167,8 +175,10 @@ struct HomeView: View {
         ZStack(alignment: .leading) {
             content(.resting).hidden().accessibilityHidden(true)
             content(.refreshing).hidden().accessibilityHidden(true)
-            content(.live)
         }
+        // The two hidden phases reserve the space. Keep the live title and status out of sizing so
+        // switching to the counter doesn't lay out every card in the scroll view again.
+        .overlay(alignment: .leading) { content(.live) }
     }
 
     @ViewBuilder
@@ -365,27 +375,23 @@ private struct AskNumberMenu: View {
     @Environment(AskStore.self) private var ask
 
     var body: some View {
-        let quotes = quotes
-        if !quotes.isEmpty {
-            Menu("问问这个数", systemImage: "bubble.left.and.text.bubble.right") {
-                ForEach(quotes, id: \.label) { quote in
-                    Button(quote.label) { ask.ask(about: quote) }
+        let numbers = AskAttachment.cardNumbers(project, model: model)
+        if !numbers.isEmpty {
+            Menu("问问这个数", systemImage: "at") {
+                ForEach(numbers) { item in
+                    Button("\(item.title) \(item.subtitle)") { ask.attach(item, suggestions: suggestions(item), from: .cardMenu) }
                 }
             }
         }
     }
 
-    private var quotes: [AskQuote] {
-        guard !model.isLocked(project), let snapshot = model.snapshot(project.id) else { return [] }
-        let metrics = project.card.visible(in: project).metrics
-        // The card's own 「为什么？」: only against a comparable window, and not for a number whose source stopped.
-        let read = metrics.filter { snapshot.staleNote(for: $0, in: project) == nil }
-        let whys = AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }
+    /// Ways in to a number: the card's own 「为什么？」 when it moved, how it is counted, its days, its parts.
+    private func suggestions(_ item: AskAttachment) -> [String] {
         let ways = [String(localized: "这个数怎么算的？"), String(localized: "按天看看走势"), String(localized: "拆开看看")]
-        return metrics.compactMap { metric in
-            guard let value = snapshot[metric] else { return nil }
-            let why = whys.first { $0.metric == metric }.map { [$0.suggestion.text] } ?? []
-            return AskQuote(label: "\(metric.title(in: project)) \(metric.text(value))", projectId: project.id, suggestions: why + ways)
-        }
+        guard let snapshot = model.snapshot(project.id) else { return ways }
+        // Only against a comparable window, and not for a number whose source stopped.
+        let read = project.card.visible(in: project).metrics.filter { snapshot.staleNote(for: $0, in: project) == nil }
+        let why = AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }.first { $0.metric.id == item.number?.metric }
+        return (why.map { [$0.suggestion.text] } ?? []) + ways
     }
 }

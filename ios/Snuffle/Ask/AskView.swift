@@ -29,6 +29,8 @@ struct AskView: View {
     @State private var receipt: UUID?
     @State private var settingsShown = false
     @State private var composerHeight: CGFloat = 0
+    /// The @ list is open.
+    @State private var picking = false
     /// Bumped on each question sent, for its tap.
     @State private var sent = 0
     @FocusState private var focused: Bool
@@ -94,9 +96,10 @@ struct AskView: View {
             focused = false
         }
         .onChange(of: ask.homeToken) { path.removeAll() }
-        // A number held down on another tab: type the question about it.
-        .onChange(of: ask.quote, initial: true) { _, quote in
-            if quote != nil { focused = true }
+        // Something attached, here or on another tab: type the question about it.
+        // On first showing, old and new are the same count.
+        .onChange(of: ask.attached.count, initial: true) { old, count in
+            if count > 0, count >= old { focused = true }
         }
         // Opened by a shortcut to type: the keyboard comes up once the tab has settled.
         .task(id: ask.wantsTyping) {
@@ -138,6 +141,9 @@ struct AskView: View {
             }
         }) { turn in
             AskReportSheet(turnId: turn.id) { feedbackSent = true }
+        }
+        .sheet(isPresented: $picking) {
+            AskAttachPicker(projects: ask.projects(for: conversation?.projectId ?? scope), conversation: conversation)
         }
         .askPanel(isPresented: $settingsShown)
     }
@@ -287,14 +293,18 @@ struct AskView: View {
             disabled: ask.isOut && ask.consented,
             focused: $focused,
             chip: chip,
+            attachments: ask.attached,
             notice: ask.consented && running == nil && ask.account != nil && (ask.isOut || ask.showsLow),
-            suggestions: quoteSuggestions
+            suggestions: attachedSuggestions
         ) {
             if let running { ask.stop(running.id) }
         } send: {
-            send(text, from: ask.quote != nil ? .quote : conversation == nil ? .typed : .followUp, attachments: photos)
+            send(text, from: entry, attachments: photos)
         } pick: {
-            send($0, from: .quote)
+            send($0, from: entry)
+        } attach: {
+            focused = false
+            picking = true
         }
         .modifier(ComposerPerch(voice: dictation, text: text))
         .padding(.horizontal, 12)
@@ -305,30 +315,29 @@ struct AskView: View {
 
     private var placeholder: String {
         if ask.isOut, ask.consented { return String(localized: "额度恢复后再问") }
-        return conversation == nil || ask.quote != nil ? String(localized: "问问你的数据…") : String(localized: "接着问…")
+        return conversation == nil ? String(localized: "问问你的数据…") : String(localized: "接着问…")
     }
 
-    /// What the next question is about: a number brought from another tab, or the project 问问 was opened for.
+    private var entry: Analytics.AskEntry {
+        conversation != nil ? .followUp : ask.attached.isEmpty ? .typed : .attached
+    }
+
+    /// The project 问问 was opened for, on its home while nothing attached says which project the question is about.
     private var chip: AskInput.Chip? {
-        if let quote = ask.quote {
-            return AskInput.Chip(label: quote.label, project: ask.project(quote.projectId)) { ask.quote = nil }
-        }
-        if conversation == nil, let project = ask.project(scope) {
-            return AskInput.Chip(label: project.name, project: project) { ask.scope = nil }
-        }
-        return nil
+        guard conversation == nil, ask.attached.isEmpty, let project = ask.project(scope) else { return nil }
+        return AskInput.Chip(label: project.name, project: project) { ask.scope = nil }
     }
 
-    /// Ways into the number brought here, inside the input until something is typed.
-    private var quoteSuggestions: [String] {
-        guard photos.isEmpty, !loadingPhoto, let quote = ask.quote, text.isEmpty, ask.consented, !ask.isOut else { return [] }
-        return quote.suggestions
+    /// Ways into what was brought here, inside the input until something is typed.
+    private var attachedSuggestions: [String] {
+        guard photos.isEmpty, !loadingPhoto, text.isEmpty, ask.consented, !ask.isOut else { return [] }
+        return ask.attachedSuggestions
     }
 
-    /// The newest answer's questions to go on with, at its foot in the conversation. Not while a number brought
-    /// here waits to be asked about (its own ways in are in the input), nor when no question can be asked.
+    /// The newest answer's questions to go on with, at its foot in the conversation. Not while something attached
+    /// waits to be asked about, nor when no question can be asked.
     private var followUps: [String] {
-        guard ask.quote == nil, ask.consented, !ask.isOut, let last = conversation?.turns.last, last.status == .done else { return [] }
+        guard ask.attached.isEmpty, ask.consented, !ask.isOut, let last = conversation?.turns.last, last.status == .done else { return [] }
         return last.answer?.followUps ?? []
     }
 
@@ -336,28 +345,30 @@ struct AskView: View {
         guard let pending = accepted else { return }
         accepted = nil
         guard ask.ask(pending.question, about: pending.projectId, in: pending.conversationId,
-                      quote: pending.quote, reference: pending.reference, photos: pending.photos, from: pending.entry) != nil else { return }
+                      attachments: pending.attachments, photos: pending.photos, from: pending.entry) != nil else { return }
         text = ""
         photos.removeAll()
-        ask.quote = nil
+        ask.clearAttached()
         focused = false
     }
 
     /// Asks in the open conversation, or starts one; the question flies up from the input to where it will sit.
     private func send(_ question: String, from entry: Analytics.AskEntry, attachments: [AskPhoto] = []) {
         dictation.cancel()
-        let quote = ask.quote
+        let attached = ask.attached
         let turnId: UUID?
-        if let conversation, quote == nil {
-            turnId = ask.ask(question, about: conversation.projectId, in: conversation.id, photos: attachments, from: entry)
+        if let conversation {
+            turnId = ask.ask(question, about: conversation.projectId, in: conversation.id, attachments: attached, photos: attachments, from: entry)
         } else {
-            turnId = ask.ask(question, about: quote?.projectId ?? scope, quote: quote?.label, reference: quote?.reference, photos: attachments, from: entry)
+            // About the one project everything attached is from, else the project 问问 was opened for.
+            let projects = Set(attached.map(\.projectId))
+            turnId = ask.ask(question, about: projects.count == 1 ? projects.first : scope, attachments: attached, photos: attachments, from: entry)
         }
         guard let turnId else { return }
         photos.removeAll()
-        ask.quote = nil
+        ask.clearAttached()
         if attachments.isEmpty {
-            flight.start(turnId, question: question.trimmingCharacters(in: .whitespacesAndNewlines), quote: quote?.label)
+            flight.start(turnId, question: question.trimmingCharacters(in: .whitespacesAndNewlines))
             sent += 1
         }
         text = ""
@@ -676,7 +687,6 @@ final class AskFlight {
     struct Trip: Equatable {
         var turnId: UUID
         var question: String
-        var quote: String?
         var from: CGRect
         var to: CGRect?
     }
@@ -686,9 +696,9 @@ final class AskFlight {
     @ObservationIgnored var top: CGFloat = 0
     @ObservationIgnored var input: CGRect = .zero
 
-    func start(_ turnId: UUID, question: String, quote: String?) {
+    func start(_ turnId: UUID, question: String) {
         guard input != .zero else { return }
-        trip = Trip(turnId: turnId, question: question, quote: quote, from: input)
+        trip = Trip(turnId: turnId, question: question, from: input)
         // Never left hidden, should its bubble not be laid out.
         Task {
             try? await Task.sleep(for: .seconds(1.2))
@@ -729,7 +739,7 @@ private struct AskFlyingQuestion: View {
             // The input's text sits 14 and 10 in from where its bubble's text will be.
             let dx = trip.from.minX - (to.minX + 14)
             let dy = trip.from.minY - (to.minY + 10)
-            AskQuestionBubble(question: trip.question, quote: trip.quote, fill: false)
+            AskQuestionBubble(question: trip.question, fill: false)
                 .animation(.easeOut(duration: 0.25)) { content in
                     content.background(Palette.track.opacity(arrived ? 1 : 0), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
@@ -920,6 +930,8 @@ struct AskInput: View {
     var disabled: Bool
     var focused: FocusState<Bool>.Binding
     var chip: Chip?
+    /// What the next question carries (`AskAttachment`), as chips above the field.
+    var attachments: [AskAttachment] = []
     /// The allowance running low or out (`AskQuotaNotice`), along the top.
     var notice = false
     /// Ways to ask about what the chip holds, under it.
@@ -927,9 +939,11 @@ struct AskInput: View {
     var stop: () -> Void
     var send: () -> Void
     var pick: (String) -> Void = { _ in }
+    /// Opens the @ list.
+    var attach: () -> Void = {}
     @Environment(AskFlight.self) private var flight
 
-    private var empty: Bool { photos.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var empty: Bool { photos.isEmpty && attachments.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -960,6 +974,9 @@ struct AskInput: View {
                 .transition(.opacity)
                 .accessibilityIdentifier("askInputChip")
             }
+            if !attachments.isEmpty {
+                AskAttachmentChips(attachments: attachments) { ask.detach($0) }
+            }
             if !suggestions.isEmpty && dictation.phase == .idle {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(suggestions.enumerated()), id: \.element) { index, question in
@@ -976,7 +993,7 @@ struct AskInput: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("askQuoteSuggestion-\(index)")
+                        .accessibilityIdentifier("askAttachedSuggestion-\(index)")
                     }
                 }
                 .padding(.top, 4)
@@ -1004,6 +1021,17 @@ struct AskInput: View {
                         .id(ask.openId)
                         .overlay { if loadingPhoto { ProgressView().frame(width: 36, height: 36).background(Palette.card, in: Circle()) } }
                         .disabled(running || disabled || loadingPhoto || photos.count >= AskPhoto.limit)
+                    Button(action: attach) {
+                        Image(systemName: "at")
+                            .font(.navIcon)
+                            .foregroundStyle(Palette.ink)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(running || disabled || attachments.count >= AskAttachment.limit)
+                    .accessibilityLabel(Text("附上图表或数字"))
+                    .accessibilityIdentifier("askAttach")
                 }
                 TextField(voicePlaceholder, text: Binding(get: { text }, set: { value in
                     if dictation.phase == .idle { text = value }
@@ -1034,14 +1062,21 @@ struct AskInput: View {
                     }
                     .submitLabel(.send)
                     .onSubmit { if dictation.phase == .idle, !empty, !running, !disabled, !loadingPhoto { send() } }
-                    .onChange(of: text) { _, value in
+                    .onChange(of: text) { old, value in
                         if value.isEmpty { followsVoice = false }
+                        // "@" typed at the end, on its own or after a space, opens the list in its place; an email's
+                        // "@" stays.
+                        if value.count > old.count, value.hasPrefix(old), value.hasSuffix("@"),
+                           value.dropLast().last.map(\.isWhitespace) ?? true,
+                           dictation.phase == .idle, attachments.count < AskAttachment.limit {
+                            text = String(value.dropLast())
+                            attach()
+                        }
                         if value.count > AskStore.maxQuestion { text = String(value.prefix(AskStore.maxQuestion)) }
                     }
                     // Where a question sent from here sets off.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(AskFlight.space)) } action: { flight.input = $0 }
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 2)
+                    .padding(.vertical, 13)
                     .disabled(disabled)
                     .allowsHitTesting(dictation.phase == .idle)
                     .accessibilityIdentifier("askInput")
@@ -1077,6 +1112,7 @@ struct AskInput: View {
         }
         .overlay(RoundedRectangle(cornerRadius: 25, style: .continuous).strokeBorder(focused.wrappedValue ? Palette.faint : Palette.line))
         .animation(.snappy(duration: 0.2), value: chip == nil)
+        .animation(.snappy(duration: 0.25), value: attachments)
         .animation(.snappy(duration: 0.25), value: suggestions)
         .animation(.snappy(duration: 0.25), value: notice)
     }

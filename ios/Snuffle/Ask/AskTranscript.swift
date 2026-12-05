@@ -298,9 +298,14 @@ private struct AskTurnView: View, Equatable {
             if let count = turn.photoCount, count > 0 {
                 AskImagesView(sources: (0..<min(count, AskPhoto.limit)).map { .sent(turn.id, $0) })
             }
+            // What it carried, above it: each chart or number opens to what went with the question.
+            if let attachments = turn.attachments, !attachments.isEmpty {
+                AskAttachedStack(attachments: attachments)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             HStack(spacing: 0) {
                 Spacer(minLength: 64)
-                AskQuestionBubble(question: turn.question, quote: turn.quote)
+                AskQuestionBubble(question: turn.question)
                     .textSelection(.enabled)
                     // Hidden while its copy flies up from the input; the copy lands where this is.
                     .opacity(flight.trip?.turnId == turn.id ? 0 : 1)
@@ -312,30 +317,19 @@ private struct AskTurnView: View, Equatable {
     }
 }
 
-/// A question as it sits in the conversation, with what it is about above it.
+/// A question as it sits in the conversation.
 struct AskQuestionBubble: View {
     var question: String
-    var quote: String?
     /// Off while it flies in, so its bubble can fill in on the way.
     var fill = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if let quote {
-                HStack(spacing: 7) {
-                    Capsule().fill(Palette.faint).frame(width: 3)
-                    Text(quote).font(.system(size: 13)).foregroundStyle(Palette.ink2).lineLimit(2)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(question)
-                .font(.system(size: 16))
-                .lineSpacing(3)
-                .foregroundStyle(Palette.ink)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Palette.track.opacity(fill ? 1 : 0), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        Text(question)
+            .font(.system(size: 16))
+            .lineSpacing(3)
+            .foregroundStyle(Palette.ink)
+            .padding(.vertical, 10)
+            .background(Palette.track.opacity(fill ? 1 : 0), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -582,10 +576,13 @@ private struct AskAnswerView: View {
             if let refusal = turn.needsPro, !model.pro.isPro { ProOfferRow(refusal: refusal) }
             ForEach(charts) { step in
                 if let visual = step.visual {
+                    let attachment = step.projectId.map {
+                        AskAttachment.answerChart(step: step.id, title: step.title, visual: visual, query: step.query, project: $0, at: turn.askedAt)
+                    }
                     if visual.kind == .insight {
-                        AskInsightView(visual: visual, title: step.title, projectId: step.projectId)
+                        AskInsightView(visual: visual, title: step.title, projectId: step.projectId, attachment: attachment)
                     } else {
-                        AskChartView(visual: visual, title: step.title, source: step.source)
+                        AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment)
                     }
                 }
             }

@@ -347,14 +347,35 @@ enum Analytics {
         case store
         /// A follow-up in a conversation, typed or tapped.
         case followUp = "follow_up"
-        /// A question about a number held down on another tab (「问问这个数」 on 总览).
-        case quote
+        /// A question about what was attached on another tab (「问问这个数」, 「问问这张图」), typed or one of its
+        /// suggested questions.
+        case attached
         /// A shortcut's question: Siri, Spotlight, the Shortcuts app or the Action button (`AskIntent`).
         case shortcut
     }
 
-    static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool, hasPhoto: Bool) {
-        capture("ask_started", ["entry": entry.rawValue, "scoped": scoped, "own_key": ownKey, "has_photo": hasPhoto])
+    static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool, hasPhoto: Bool, attachments: [AskAttachment]) {
+        capture("ask_started", [
+            "entry": entry.rawValue, "scoped": scoped, "own_key": ownKey, "has_photo": hasPhoto,
+            "attachments": attachments.count, "attachment_kinds": Array(Set(attachments.map(\.kind.rawValue))).sorted()
+        ])
+    }
+
+    /// Where something was attached to a question from.
+    enum AttachEntry: String {
+        /// 「问问这张图」 in a dashboard chart's menu.
+        case chartMenu = "chart_menu"
+        /// 「问问这个数」 in a project card's menu.
+        case cardMenu = "card_menu"
+        /// The input's @ list.
+        case picker
+        /// Held down on a chart under an answer.
+        case answer
+    }
+
+    /// The person attached a chart or a number to their next question. Never what it is or shows.
+    static func askAttached(_ kind: AskAttachment.Kind, from entry: AttachEntry) {
+        capture("ask_attached", ["kind": kind.rawValue, "entry": entry.rawValue])
     }
 
     enum AskOutcome {

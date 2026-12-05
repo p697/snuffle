@@ -23,10 +23,11 @@ final class SnuffleUITests: XCTestCase {
         return app
     }
 
-    private func refresh(_ app: XCUIApplication) {
+    private func refresh(_ app: XCUIApplication, during: () -> Void = {}) {
         let button = app.otherElements["refreshButton"].firstMatch.exists ? app.otherElements["refreshButton"] : app.buttons["refreshButton"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.tap()
+        during()
         // Three cards reveal one after another; wait for the status line to report the finished refresh.
         let status = app.staticTexts["refreshStatus"]
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚'"), object: status)
@@ -115,10 +116,12 @@ final class SnuffleUITests: XCTestCase {
     func testQuietRefreshSaysNothingChanged() {
         let app = launch(["-scenario", "quiet"])
         refresh(app)
-        refresh(app)
+        refresh(app) {
+            // Watch the first card as it lands. Its mark can fade before a slow status query finishes.
+            let marked = app.buttons.matching(NSPredicate(format: "identifier == 'card-Lumen Notes' AND label CONTAINS '没变化'"))
+            XCTAssertTrue(marked.firstMatch.waitForExistence(timeout: 10))
+        }
         XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 2 次"))
-        // The first refresh has nothing to compare with; the second read the same numbers.
-        XCTAssertTrue(app.buttons["card-Lumen Notes"].label.contains("没变化"))
     }
 
     func testStopRefreshShowsNoticeAndRestarts() {
@@ -937,12 +940,12 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
     }
 
-    /// A number brought from another tab offers its questions inside the input, under it, until something is
-    /// typed; the allowance running low shows along the input's top.
-    func testQuoteAndAllowanceSitInsideTheInput() {
-        let app = launch(["-askConsented", "-askQuoteFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
+    /// A chart brought from another tab offers its questions inside the input, under it, until something is typed;
+    /// the allowance running low shows along the input's top.
+    func testAttachedChartAndAllowanceSitInsideTheInput() {
+        let app = launch(["-askConsented", "-askAttachFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
-        let suggestion = app.buttons["askQuoteSuggestion-0"]
+        let suggestion = app.buttons["askAttachedSuggestion-0"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
         let low = app.descendants(matching: .any)["askLow"].firstMatch
         let input = askField(in: app)
@@ -953,7 +956,7 @@ final class SnuffleUITests: XCTestCase {
         input.typeText("为什么")
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: suggestion)
         XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
-        let chip = app.descendants(matching: .any)["askInputChip"].firstMatch
+        let chip = app.descendants(matching: .any)["askAttachment-chart-4242"].firstMatch
         XCTAssertTrue(chip.exists)
         attach(app, name: "ask-quote-typing")
     }
@@ -1295,18 +1298,16 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(allow.exists)
     }
 
-    func testAskPhotoPanelCameraAndDismiss() {
+    func testAskPhotoMenuCameraAndPickerCancellation() {
         let app = makeApp(["-resetState", "-demo"])
         app.launch()
         app.buttons["tab-ask"].tap()
         let add = app.buttons["askAddPhoto"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
-        let camera = app.buttons["askPhotoCamera"]
-        XCTAssertTrue(camera.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["askPhotoAdd"].isEnabled)
-        attach(app, name: "ask-photo-panel")
-        camera.tap()
+        XCTAssertTrue(app.buttons["从相册选"].exists)
+        attach(app, name: "ask-photo-menu")
+        app.buttons["拍照"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let permission = springboard.alerts.firstMatch
         if permission.waitForExistence(timeout: 3) {
@@ -1319,14 +1320,11 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(closeCamera.waitForExistence(timeout: 12))
         closeCamera.tap()
         add.tap()
-        XCTAssertTrue(camera.waitForExistence(timeout: 5))
-        _ = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch.waitForExistence(timeout: 45)
-        attach(app, name: "ask-photo-panel-again")
-        // Flick the sheet down by its bar, between the two buttons.
-        camera.coordinate(withNormalizedOffset: CGVector(dx: 2, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)),
-                   withVelocity: .fast, thenHoldForDuration: 0)
-        XCTAssertTrue(camera.waitForNonExistence(timeout: 5))
+        app.buttons["从相册选"].tap()
+        let picker = app.otherElements["PHPickerViewController"]
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel", "关闭", "Close"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), picker.debugDescription)
+        cancel.tap()
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["askSend"].exists)
     }
@@ -1338,16 +1336,10 @@ final class SnuffleUITests: XCTestCase {
         let add = app.buttons["askAddPhoto"]
         func selectPhotos(_ count: Int) throws {
             add.tap()
+            app.buttons["从相册选"].tap()
             let assets = app.images.matching(identifier: "PXGGridLayout-Info")
             let first = assets.firstMatch
             XCTAssertTrue(first.waitForExistence(timeout: 45), app.debugDescription)
-            attach(app, name: "ask-photo-panel-loaded")
-            // The inline picker explains limited access once per app.
-            let notice = app.buttons.matching(NSPredicate(format: "label IN %@", ["好", "OK"])).firstMatch
-            if notice.waitForExistence(timeout: 3) {
-                notice.tap()
-                attach(app, name: "ask-photo-panel-notice-closed")
-            }
             try XCTSkipUnless(assets.count >= count, "This check needs ten photos in the simulator library")
             // The out-of-process picker reports its tile frames even on runtimes where XCTest
             // cannot derive a hittable point for the image accessibility element.
@@ -1355,9 +1347,8 @@ final class SnuffleUITests: XCTestCase {
                 let frame = assets.element(boundBy: i).frame
                 app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
             }
-            let done = app.buttons["askPhotoAdd"]
+            let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["添加", "Add", "完成", "Done", "确定", "好"])).firstMatch
             XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
-            attach(app, name: "ask-photo-panel-picked")
             done.tap()
         }
         try selectPhotos(1)
@@ -1512,11 +1503,88 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(number.waitForExistence(timeout: 5))
         attach(app, name: "numbers")
         number.tap()
-        let chip = app.descendants(matching: .any)["askInputChip"].firstMatch
+        let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-metric-'")).firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
-        XCTAssertTrue(chip.label.contains("累计用户") || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '累计用户'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '累计用户'")).firstMatch.exists)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the quoted number opens the input ready to type")
         attach(app, name: "ask-number")
+    }
+
+    /// A dashboard chart's menu takes it to 问问, in the input, ready to type. Sent, it sits above the question and
+    /// opens to what it showed then.
+    func testAskAboutADashboardChart() {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-askConsented", "-askServer", "http://127.0.0.1:1"])
+        app.launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let board = app.buttons["boardChip-101"]
+        XCTAssertTrue(board.waitForExistence(timeout: 10))
+        board.tap()
+        let menu = app.buttons["chartMenu-1011"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        app.buttons["问问这张图"].tap()
+
+        let chip = app.descendants(matching: .any)["askAttachment-chart-1011"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the chart opens the input ready to type")
+        XCTAssertTrue(app.buttons["askAttachedSuggestion-0"].exists, "ways in to the chart wait in the input")
+        attach(app, name: "chart-attached")
+        askField(in: app).typeText("这张图是怎么算的？")
+        app.buttons["askSend"].tap()
+
+        let sent = app.buttons["askAttached-chart-1011"]
+        XCTAssertTrue(sent.waitForExistence(timeout: 5))
+        XCTAssertFalse(chip.exists, "the input starts empty again")
+        attach(app, name: "chart-sent")
+        sent.tap()
+        let done = app.buttons["完成"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        attach(app, name: "chart-as-it-was")
+        done.tap()
+    }
+
+    /// The input's @ lists what can go with the question: a number from a card goes in as a chip, and "@" typed at
+    /// the end opens the list in its place.
+    func testAtAttachesFromTheList() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        let at = app.buttons["askAttach"]
+        XCTAssertTrue(at.waitForExistence(timeout: 5))
+        at.tap()
+        let project = app.buttons["askAttachProject-Lumen Notes"]
+        XCTAssertTrue(project.waitForExistence(timeout: 5))
+        attach(app, name: "at-projects")
+        project.tap()
+        let number = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-'")).firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        attach(app, name: "at-numbers")
+        number.tap()
+        let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-metric-'")).firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["askSend"].isEnabled, "a number alone can be asked about")
+        attach(app, name: "at-chip")
+
+        let field = askField(in: app)
+        field.tap()
+        field.typeText("对比 @")
+        XCTAssertTrue(app.navigationBars["附上"].waitForExistence(timeout: 5))
+        app.buttons["取消"].tap()
+        XCTAssertEqual(field.value as? String, "对比 ", "the @ that opened the list is not kept")
+    }
+
+    /// A question with a chart attached shows the chart above it, and the chart opens as it was.
+    func testAnAttachedChartOpensAsItWas() {
+        let app = launch(["-askConsented", "-askAttachedFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let attached = app.buttons["askAttached-chart-4242"]
+        XCTAssertTrue(attached.waitForExistence(timeout: 5))
+        attach(app, name: "attached-question")
+        attached.tap()
+        XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5))
+        attach(app, name: "attached-opened")
     }
 
     /// Every tab scrolls its last row clear of the tab bar and the refresh button.

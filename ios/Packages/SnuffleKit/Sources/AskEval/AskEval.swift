@@ -13,6 +13,9 @@ struct Question: Codable, Sendable {
     var locale: String?
     /// Notes the person asked 问问 to keep, all projects', sent as `<memory>`.
     var memory: [String]?
+    /// What the person attached, from the question's project: "chart:101/1011" (dashboard 101's chart 1011, with the
+    /// result the dashboard holds for it) or "number:new_week" (a number on the card).
+    var attach: [String]?
     /// What a good answer says, for grading. Not shown to the model.
     var truth: String
 }
@@ -41,6 +44,7 @@ struct Eval: Sendable {
     var cache = RefreshCache()
     var clock: @Sendable () -> Date
     var read: @Sendable (AskToolCall, [Project], RefreshCache) async -> AskToolResult
+    var dashboard: @Sendable (Int, Project) async throws -> DashboardDetail
 
     init(environment: [String: String], zone: TimeZone, now: Date) {
         self.environment = environment
@@ -58,6 +62,10 @@ struct Eval: Sendable {
         let simulated = world.simulatedNow
         clock = { simulated }
         read = { call, projects, cache in await demo.ask(call, projects: projects, cache: cache) }
+        dashboard = { id, project in
+            let name = try await demo.dashboards(for: project).first { $0.id == id }?.name ?? ""
+            return try await demo.dashboard(DashboardRef(id: id, name: name), for: project)
+        }
     }
 
     /// Real projects, refreshed once as the app would before the first question.
@@ -71,6 +79,10 @@ struct Eval: Sendable {
         all = projects
         clock = { Date() }
         read = { call, projects, cache in await provider.ask(call, projects: projects, cache: cache) }
+        dashboard = { id, project in
+            let name = try await provider.dashboards(for: project).first { $0.id == id }?.name ?? ""
+            return try await provider.dashboard(DashboardRef(id: id, name: name), for: project)
+        }
     }
 
     func projects(_ question: Question) -> [Project] {
@@ -81,13 +93,48 @@ struct Eval: Sendable {
         AskContext.make(projects: projects(question), cache: cache, now: clock())
     }
 
+    /// The question's attachments, as the app makes them when the person picks them.
+    func attachments(_ question: Question) async throws -> [AskAttachment] {
+        guard let project = projects(question).first else { return [] }
+        var made: [AskAttachment] = []
+        for item in question.attach ?? [] {
+            let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
+            switch (parts.first, parts.count == 2 ? parts[1] : nil) {
+            case ("chart", let ids?):
+                let ids = ids.split(separator: "/").compactMap { Int($0) }
+                guard ids.count == 2 else { throw EvalError("chart attachments are chart:<dashboard>/<chart>") }
+                let detail = try await dashboard(ids[0], project)
+                guard let tile = detail.tiles.first(where: { $0.id == ids[1] }) else { throw EvalError("no chart \(ids[1]) on dashboard \(ids[0])") }
+                // The demo draws its results at the wall clock, after the demo's own now.
+                var result = detail.cachedResult(for: tile)
+                if let read = result?.fetchedAt, read > clock() { result?.fetchedAt = clock() }
+                made.append(.dashboardChart(tile, name: tile.name, result: result, project: project.id, now: clock()))
+            case ("number", let id?):
+                guard let metric = Metric(id: id), let snapshot = cache.snapshots[project.id],
+                      let number = AskAttachment.cardNumber(metric, label: metric.title, text: Format.number(Int(snapshot[metric] ?? 0)), project: project, snapshot: snapshot)
+                else { throw EvalError("no number \(id) on \(project.name)'s card") }
+                made.append(number)
+            default:
+                throw EvalError("unknown attachment \(item)")
+            }
+        }
+        return made
+    }
+
     func ask(_ question: Question, _ config: Config) async -> Result {
         let projects = projects(question)
         let now = clock()
+        let attached: [AskAttachment]
+        do {
+            attached = try await attachments(question)
+        } catch {
+            return Result(id: question.id, config: config.id, question: question.question, error: String(describing: error), steps: [], calls: 0, usage: Usage(), seconds: 0)
+        }
         let notes = (question.memory ?? []).map { MemoryNote(text: $0, created: now.addingTimeInterval(-86_400), fromChat: true) }
         var thread = AskThread(
             api: config.api, model: config.id, question: question.question, context: context(question),
             memory: MemoryBook.context(notes, projects: projects),
+            attached: AskAttachment.context(attached, projects: projects),
             history: question.history ?? [], tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
         )
         let meter = Meter()
@@ -154,7 +201,10 @@ enum AskEvalCommand {
             throw EvalError("\(question.id): no project named \(question.project!)")
         }
         if options["context"] != nil {
-            for question in questions { print("\(question.id): \(eval.context(question))\n") }
+            for question in questions {
+                let attached = try AskAttachment.context(await eval.attachments(question), projects: eval.projects(question))
+                print("\(question.id): \(eval.context(question))\n\(attached.map { "\($0)\n" } ?? "")")
+            }
             return
         }
         if let tool = options["tool"] {

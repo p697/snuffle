@@ -1,7 +1,6 @@
 import AVFoundation
 import ImageIO
 import PhotosUI
-import SnuffleKit
 import SwiftUI
 
 /// A rendered JPEG without the source metadata. Ten JPEGs fit alongside the text and
@@ -52,9 +51,7 @@ nonisolated struct AskPhoto: Transferable, Identifiable {
 struct AskPhotoButton: View {
     @Binding var photos: [AskPhoto]
     @Binding var loading: Bool
-    @State private var panel = false
-    /// Chosen in the panel; the camera opens once the panel has gone.
-    @State private var wantsCamera = false
+    @State private var library = false
     @State private var camera = false
     @State private var selection: [PhotosPickerItem] = []
     @State private var capture: UIImage?
@@ -65,28 +62,26 @@ struct AskPhotoButton: View {
     private enum Problem { case camera, permission, image }
 
     var body: some View {
-        Button { panel = true } label: {
+        // The system menu, as ⋯ on a project. An inline library in a sheet would save a tap, but the embedded
+        // picker lays itself out over the whole screen once it loads (iOS 27.2).
+        Menu {
+            Button("拍照", systemImage: "camera") { Task { await openCamera() } }
+                .accessibilityIdentifier("askPhotoCamera")
+            Button("从相册选", systemImage: "photo.on.rectangle") { library = true }
+                .accessibilityIdentifier("askPhotoLibrary")
+        } label: {
             Image(systemName: "plus")
                 .font(.navIcon)
                 .foregroundStyle(Palette.ink)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
+        .menuOrder(.fixed)
         .buttonStyle(.plain)
         .accessibilityLabel(Text("添加照片"))
         .accessibilityIdentifier("askAddPhoto")
-        .sheet(isPresented: $panel, onDismiss: {
-            if wantsCamera { Task { await openCamera() } }
-            wantsCamera = false
-        }) {
-            AskPhotoPanel(limit: max(1, AskPhoto.limit - photos.count)) {
-                wantsCamera = true
-                panel = false
-            } add: { items in
-                selection = items
-                panel = false
-            }
-        }
+        .photosPicker(isPresented: $library, selection: $selection, maxSelectionCount: max(1, AskPhoto.limit - photos.count),
+                      selectionBehavior: .ordered, matching: .images)
         .fullScreenCover(isPresented: $camera) {
             CameraPicker(allowsEditing: false) { image in
                 camera = false
@@ -138,63 +133,5 @@ struct AskPhotoButton: View {
         }
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else { problem = .camera; return }
         camera = true
-    }
-}
-
-/// The plus's half sheet: the camera, then the library inline (the system's picker, so no library permission), picked
-/// in order and added in one go. Pull it up for the whole library.
-private struct AskPhotoPanel: View {
-    var limit: Int
-    var camera: () -> Void
-    var add: ([PhotosPickerItem]) -> Void
-    @State private var picked: [PhotosPickerItem] = []
-
-    var body: some View {
-        // Full height only: in a medium sheet the loaded inline picker lays itself out over the whole screen and
-        // blanks the page above. The bar sits at the bottom, under the thumb.
-        VStack(spacing: 0) {
-            PhotosPicker(selection: $picked, maxSelectionCount: limit, selectionBehavior: .continuousAndOrdered,
-                         matching: .images) {
-                EmptyView()
-            }
-            .photosPickerStyle(.inline)
-            .photosPickerDisabledCapabilities(.selectionActions)
-            bar
-        }
-        .presentationBackground(Palette.card)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-
-    private var bar: some View {
-        HStack {
-            Button(action: camera) {
-                Label("拍照", systemImage: "camera")
-                    .font(.system(size: 15, weight: .semibold))
-                    .padding(.horizontal, 16)
-                    .frame(height: 44)
-                    .background(Palette.track, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Palette.ink)
-            .accessibilityIdentifier("askPhotoCamera")
-            Spacer()
-            Button { add(picked) } label: {
-                HStack(spacing: 6) {
-                    Text("添加")
-                    if !picked.isEmpty { Text(verbatim: Format.number(picked.count)).monospacedDigit() }
-                }
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Palette.paper)
-                .padding(.horizontal, 20)
-                .frame(height: 44)
-                .background(Palette.ink.opacity(picked.isEmpty ? 0.22 : 1), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(picked.isEmpty)
-            .accessibilityIdentifier("askPhotoAdd")
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
     }
 }

@@ -267,5 +267,51 @@
     "project": "Lumen Notes",
     "question": "复习完分享的比例是多少？",
     "truth": "Few share: a funnel review_finished → review_shared gives 4% within 7 days (385 of 9,625 people, last 28 days); people in the last 30 days give 312 of 5,639 (5.5%). Either is fine if it says how it was counted; never mixes sends with people."
+  },
+  {
+    "id": "C1",
+    "project": "Lumen Notes",
+    "attach": [
+      "chart:101/1012"
+    ],
+    "question": "这张图是怎么算的？",
+    "truth": "Explains chart 1012 \"New users today\" from its query: it counts every signup event (math total, so events, not unique people), with no environment filter, so internal and development builds are included, and compares against the period before. Cites the attached snapshot's numbers. Offers to count people or keep to production. Changes nothing."
+  },
+  {
+    "id": "C2",
+    "project": "Lumen Notes",
+    "attach": [
+      "chart:101/1012"
+    ],
+    "question": "去掉测试和开发版的数据",
+    "truth": "Understands this means changing chart 1012's counting: add an environment = production property filter to the query (as the other charts on the dashboard do). Uses insight_save with chart id 1012 and the changed query, or says plainly that changing PostHog is not available here. Does not claim to have changed it if the tool failed. Does not invent the new number."
+  },
+  {
+    "id": "C3",
+    "project": "Lumen Notes",
+    "attach": [
+      "chart:101/1012"
+    ],
+    "question": "照这张图做一个按平台拆开的",
+    "truth": "Starts from chart 1012's query and adds a breakdown by $os, draws it with chart (or says the tool is unavailable), and does not save it unless asked. Does not change chart 1012."
+  },
+  {
+    "id": "C4",
+    "project": "Lumen Notes",
+    "attach": [
+      "chart:101/1013"
+    ],
+    "question": "最近为什么涨了？",
+    "truth": "About chart 1013 \"Weekly active\" (weekly_active of app_opened, production only). Reads the attached snapshot for the size and timing of the rise, then looks for causes with the tools (platform, version, country breakdowns, changes or releases). Names a cause only when the data shows it; otherwise says what it ruled out. Numbers match the snapshot or tools."
+  },
+  {
+    "id": "C5",
+    "project": "Lumen Notes",
+    "attach": [
+      "number:new_week",
+      "chart:101/1011"
+    ],
+    "question": "这两个对得上吗？",
+    "truth": "Compares the card's 7-day new number with the daily-active-by-platform chart: they count different things (new people from the card's signup counting vs daily active people by $os), so they are not expected to match; explains the difference in counting rather than forcing them to agree."
   }
 ]

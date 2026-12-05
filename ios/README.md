@@ -168,9 +168,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   dashboards do, and a change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
   only, demo mode apart): every question carries the notes (`<memory>`), an answer keeps and drops them once it is
   done (`remember`, `forget`; shown under it with an undo), and 问问记得的事 on its home and in 问问设置 lists them.
-  The + beside the input opens a sheet of the photo library inline (the system's picker, so no library permission)
-  with 拍照 and 添加 under it, up to ten pictures added in one go. It is full height only: in a medium sheet the
-  loaded picker covers the page above it.
+  The + beside the input is a system menu: 拍照, or 从相册选 in the system's picker (no library permission), up to ten
+  pictures in one go. An inline library in a sheet was tried and dropped: once loaded, the embedded picker lays
+  itself out over the whole screen.
   Ask settings opens from general settings and from the allowance or own-key button on the Ask home and conversation headers. It shows the official allowance, the active model provider and local memory. Model provider marks are adapted from LobeHub Icons (see `Snuffle/ProviderIcons-LICENSE.txt`).
   Outside the app, 问问 is an App Shortcut (`AskIntent`: Spotlight, Siri, the Shortcuts app, the Action button) that
   asks the question it carries about every project, or opens 问问 ready to type; its phrases are in
@@ -300,6 +300,8 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
   question worth asking of that kind once 问问 shows, for the App Store screenshots.
 - `-askHistoryFixture` (debug) adds five past conversations, one a day, so 问问's home has 最近 and the list of
   every conversation has something to search.
+- `-askAttachFixture` (debug) opens 问问's home with a dashboard chart attached to the next question, its ways in
+  under it; `-askAttachedFixture` (debug) opens a conversation whose question carried one.
 - `-fakeTranslation` (debug) stands in for Google and iOS in UI tests: reviews read as "[译] …", and the Spanish and
   Ukrainian demo reviews act as if Google were out of reach.
 - `-noAnalytics` keeps the PostHog SDK off (UI tests pass it; unit tests never start it).

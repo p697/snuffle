@@ -177,12 +177,14 @@ struct AskInsightView: View {
     var visual: AskVisual
     var title: String
     var projectId: UUID?
+    /// The chart as its answer drew it, for the next follow-up to carry.
+    var attachment: AskAttachment?
     @Environment(AppModel.self) private var model
     @State private var shape: InsightResult.Shape?
 
     var body: some View {
         if let tile = visual.insight, let result = visual.result, let project = model.projects.first(where: { $0.id == projectId }) {
-            InsightCard(project: project, tile: tile, shape: shape, failure: nil, name: title)
+            InsightCard(project: project, tile: tile, shape: shape, failure: nil, name: title, result: result, fromAnswer: attachment)
                 .task(id: visual) {
                     let currency = project.posthog?.baseCurrency
                     shape = await Task.detached(priority: .userInitiated) { result.shape(for: tile, currency: currency) }.value
