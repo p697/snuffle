@@ -49,7 +49,7 @@
       },
       {
         "q": "Meus dados estão seguros?",
-        "a": "As contas e chaves que você conecta ficam no seu celular, e o app pede seus dados diretamente a cada plataforma. Quando você faz uma pergunta à IA, a pergunta e os totais de que ela precisa passam pelo nosso servidor até a OpenAI ou a Anthropic; a menos que você denuncie uma resposta, não os guardamos. Nossas estatísticas de uso anônimas nunca incluem suas contas, chaves, números ou avaliações. O código é aberto e está no GitHub."
+        "a": "As contas e chaves que você conecta ficam no seu celular, e o app pede seus dados diretamente a cada plataforma. Quando você faz uma pergunta à IA, a pergunta e os dados de que ela precisa passam pelo nosso servidor até a OpenAI ou a Anthropic; a menos que você denuncie uma resposta, não os guardamos. Nossas estatísticas de uso anônimas nunca incluem suas contas, chaves, números ou avaliações. O código é aberto e está no GitHub."
       },
       {
         "q": "É grátis?",

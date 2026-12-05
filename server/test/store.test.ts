@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DAY_MS } from "../src/policy.ts";
 import { type CallRecord, type RunRow, Store, sweepIdle, type WalletState } from "../src/store.ts";
 import type { SignedTransaction } from "../src/storekit.ts";
-import { resetDb, setValve } from "./fixtures.ts";
+import { BASE_VERSION, resetDb, setValve } from "./fixtures.ts";
 
 const store = new Store(env.DB);
 const alice = "705000000000001";
@@ -30,7 +30,7 @@ async function claim(wallet: WalletState, overrides: Partial<Parameters<Store["c
     installId: install,
     wallet,
     limit: null,
-    version: 2,
+    version: BASE_VERSION,
     plan: "free",
     feature: "ask",
     route: { key: "*/ask", arm: "default", model: "gpt-6.1-terra", effort: "low", searches: 2 },
@@ -289,8 +289,8 @@ describe("config", () => {
   it("reads every valve with its type, the current rules and the models", async () => {
     await setValve("paused", "brief");
     const config = await store.config();
-    expect(config).toMatchObject({ paused: "brief", pool_free_usd: 5, promised_multiple: 10, search_provider: "parallel", search_multiplier: 1, version: 2 });
-    expect(config.policy).toMatchObject({ cycleDays: 30, pack: 1000, runMax: 60, callsMax: 6 });
+    expect(config).toMatchObject({ paused: "brief", pool_free_usd: 5, promised_multiple: 10, search_provider: "parallel", search_multiplier: 1, version: BASE_VERSION });
+    expect(config.policy).toMatchObject({ cycleDays: 30, pack: 1000, runMax: 200, callsMax: 16 });
     expect(config.policy.plans.free.allowance).toBe(200);
     expect(config.policy.plans.pro.allowance).toBe(2000);
     expect(config.policy.routes["*/ask"]).toEqual([{ name: "default", weight: 1, model: "gpt-6.1-terra", effort: "low", searches: 2 }]);

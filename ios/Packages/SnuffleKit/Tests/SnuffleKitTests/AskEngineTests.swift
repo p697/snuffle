@@ -291,14 +291,14 @@ struct AskEngineTests {
         #expect(thread.items[2] == ["role": "tool", "tool_call_id": "c1", "content": .string(Self.output)])
     }
 
-    @Test func atMostEightToolsRunAtOnce() async throws {
-        let calls = (1...9).map { Responses.call(id: "c\($0)", name: "events", arguments: #"{"days":\#($0)}"#) }
+    @Test func atMostTenToolsRunAtOnce() async throws {
+        let calls = (1...11).map { Responses.call(id: "c\($0)", name: "events", arguments: #"{"days":\#($0)}"#) }
         let model = ScriptedModel([Responses.completed(calls), Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])])
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         _ = try await engine(model).answer(&thread) { _ in }
-        #expect(thread.steps.count == 9)
-        #expect(thread.steps.prefix(8).allSatisfy { $0.output == Self.output })
-        #expect(thread.steps[8].output.contains("At most 8"))
+        #expect(thread.steps.count == 11)
+        #expect(thread.steps.prefix(10).allSatisfy { $0.output == Self.output })
+        #expect(thread.steps[10].output.contains("At most 10"))
     }
 
     /// The app updates its UI from `progress`, so it must come on the caller's actor, tool results included.
@@ -330,7 +330,7 @@ struct AskEngineTests {
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: tools, locale: nil, timeZone: nil)
         _ = try await engine(model).answer(&thread) { _ in }
         #expect(model.requests[0]["tools"]?.items?.compactMap { $0["name"]?.string } == tools.map(\.name))
-        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, web_search, think, task_create, task_list, task_update, task_delete."}"#)
+        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, counting, web_search, think, task_create, task_list, task_update, task_delete."}"#)
 
         // A thread kept before tools were chosen per question has every tool.
         var kept = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(thread)) as? [String: Any])
@@ -414,6 +414,13 @@ struct AskEngineTests {
         #expect(AskEngine.repeats(again, after: failed, offered: AskTools.all).isEmpty)
         let note = AskToolCall(id: "m", name: "memory_save", arguments: ["text": "x"])
         #expect(AskEngine.repeats([note, note], after: [], offered: AskTools.all).isEmpty)
+
+        // A change makes every read before it worth making again: the model checks what it changed.
+        let read = AskThread.Step(callId: "r", name: "insight", arguments: ["chart": "7"], output: "{}")
+        let change = AskThread.Step(callId: "w", name: "insight_save", arguments: ["chart": "7"], output: "{}")
+        let reread = [AskToolCall(id: "b", name: "insight", arguments: ["chart": "7"])]
+        #expect(AskEngine.repeats(reread, after: [read], offered: AskTools.all) == ["b"])
+        #expect(AskEngine.repeats(reread, after: [read, change], offered: AskTools.all).isEmpty)
     }
 
     @Test func restartingInAnotherAPIKeepsTheCallsMade() {

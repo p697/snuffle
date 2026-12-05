@@ -190,7 +190,7 @@ the rest:
 | `messages` | `system`, `messages`, `tools` (custom tools only), `tool_choice` (`auto` or `none`), `output_config.format`, `cache_control` | `model`, `output_config.effort`, `max_tokens` 16,000, `stream: true` |
 
 The model and effort are the route's when the run starts and stay the run's. A run's last allowed call (its
-`callsMax`th, 6, or the first after it has taken `runMax` credits) has `tool_choice` set to `none`. A
+`callsMax`th, 16, or the first after it has taken `runMax` credits) has `tool_choice` set to `none`. A
 `protocol` other than the run's model speaks is 409 `model_changed`: the app reads the account again and starts the
 run's conversation again in the new protocol, under the same run id.
 
@@ -253,9 +253,10 @@ blocks or Chat Completions messages) and appends every model output and tool res
 Own-key calls use the provider's adapter for its protocol: OpenAI Responses, Anthropic Messages, or OpenAI-compatible
 Chat Completions for Gemini, DeepSeek, OpenRouter and custom endpoints.
 
-- At most `callsMax` (6) model calls; the last, or any call once the conversation passes 200,000 characters,
-  may not call tools.
-- At most 8 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
+- At most `callsMax` (16) model calls; the last, or any call once the conversation passes 300,000 characters,
+  may not call tools. Most questions take one or two: the budget is for work that builds on what it read (a chart
+  checked, changed and checked again).
+- At most 10 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
   output without running anything. A read (a source or the web) the question already made with the same arguments
   and that did not fail is not made again: it gets a note pointing at the earlier result.
 - History: up to 4 earlier turns of the conversation, each answer cut to 2,000 characters. Question ≤ 800
@@ -311,8 +312,9 @@ held there. Today is partial and says so (`"partialDay"`; today's window says `"
 to). Every output says what it counted (`"definition"`). A tool that cannot answer returns `{ "error":
 "not_available" | "sign_in" | "failed" | "limit", "source", "detail" }` instead of throwing; arguments the protocol
 does not allow return `{ "error": "invalid", "detail" }` (an unknown or shared project id also lists the valid ids in
-`"projects"`). `project` may be left out when only one project is in scope. Outputs never hold a person's id, name,
-email or any single user's row. Optional arguments a provider sends as null count as absent.
+`"projects"`). `project` may be left out when only one project is in scope. The counting tools return aggregates; `sql`,
+`posthog_read` and `insight` return what PostHog answers, which can include single users' events or persons when
+the question asks for them. Optional arguments a provider sends as null count as absent.
 
 Each connector lists its tools in its folder (`ProvidesTools`), and the registry (`AskTools`) is the only list: the
 tables below are written from it (`ToolRegistryTests`; `SNUFFLE_UPDATE_PROTOCOL=1 swift test --filter
@@ -334,12 +336,18 @@ them elsewhere.
 | `retention` | `project`, `weeks` (4–12, default 8) | `retention` | Weekly cohorts of new people (as the project counts new users) and how many came back in each later week; the current week is partial, weeks not yet come are null. Weeks start on the PostHog project's first weekday. |
 | `funnel` | `project`, `steps` (2–4 event names, or `{event, where}`), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`) | `funnel` | People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion. |
 | `traffic_sources` | `project`, `from`, `to` (default the last 7 days), `breakdown` (`referring_domain`, `utm_source`, `country`) | `split` | Web visitors and sessions by the source of each session's first page view (≤ 15 rows); PostHog web page views only. |
+| `dashboards` | `project`, `dashboard` | — | Without `dashboard`, the project's dashboards (≤ 200): id, name, description, pinned, `home`, tags. With it, its tiles in layout order: `tile` (tile id), `chart` (insight id), name, kind, display, description, the query (≤ 1,500 characters) and layout, or a text card's Markdown. |
+| `insight` | `project`, `chart` (id or short id) | `chart` | The insight: id, short id, name, description, the full query, `dashboards` (ids), tags, last modified, its URL, and its result now (series with labels and totals, funnel steps, cohorts or rows; ≤ 92 points, 200 rows). Drawn as the dashboard draws it. |
+| `chart` | `project`, `query` (a query node as JSON text), `title` | `chart` | The query's result as `insight` returns it, and the query as run. Drawn as the dashboard draws that kind; nothing is saved. |
+| `sql` | `project`, `query` (HogQL `SELECT`) | `chart` | `columns` and `rows` (≤ 200), or PostHog's error to fix the query by. Drawn as a table. |
+| `posthog_read` | `project`, `path` (under `api/projects/<id>/`, starting with one of `PostHogReadTool.paths`: the project's analytics, never its settings or integrations) | — | PostHog's JSON as it came, keys sorted, without any credential-like key, cut to fit (a long `results` list keeps its first items). |
 | `revenue` | `project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`) | `numbers`, `trend` | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. Draws `chart`'s line a day. |
 | `revenue_breakdown` | `project`, `days` (1–15, default 7), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most. |
 | `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | `ratings`, `list` | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author. |
 | `changes` | `project`, `from`, `to` (default the last 14 days), `search` (words, any of which a change has) | `events` | Newest first: pull requests merged, commits pushed to the default branch outside a pull request, and releases (GitHub); issues completed, and urgent or high-priority issues filed (Linear): time, repository or team, ref, title, labels, priority and the start of the description (≤ 280 characters; release notes ≤ 600; none past 40 changes, of which 150 are listed), with counts by kind. Never an author. |
 | `issues` | `project`, `search` (words, any of which an item has), `state` (`open`, `closed`, `all`; default `open`), `limit` (1–30, default 15) | `list` | Issues and pull requests (GitHub) and issues (Linear), the most urgent first without `search`, else the latest: kind, repository or team, ref, title, state, priority, labels, dates and the start of the description (≤ 280 characters). Never an author or assignee. |
 | `change_detail` | `project`, `ref` (`#482`, `owner/repo#482`, `LUM-212`, or its URL) | `images` | One pull request or issue: title, state, dates, labels, priority, the description (≤ 2,000 characters), the latest 5 comments (≤ 400 characters each) with each picture in them as "[image n]" for the answer to show, linked issues and pull requests; for a pull request its commit messages and changed files with the start of each diff (≤ 800 characters a file, 6,000 in all; none for lock files and generated projects). Never an author. |
+| `counting` | `project` | — | The counting (`unit`, `activityEvent`, `newUsers`, `revenue`, `conditions`, `since`, `platformProperty`, `surfaces` with roles, the dashboard it follows), `definitions` of the card's numbers, the HogQL of today's and the last days' people and of new users, and with PostHog its project settings (`timezone`, `weekStart`, `testAccountFilters`, `filterTestAccountsByDefault`). |
 | `web_search` | `query` | — | Web search results (Web search above): title, URL and text of up to 3 pages, for outside facts only. |
 | `think` | `thought` | — | Nothing; the app shows no step for it. |
 <!-- /read-tools -->
@@ -355,6 +363,27 @@ none of those that change anything (`{ "error": "not_allowed" }`):
 | `task_update` | `id`; any of `repeat`, `time`, `date`, `weekday`, `day`, `text`, `project`, `sections`, `paused` | writes | Changes only the fields given; `paused` pauses or resumes the task. |
 | `task_delete` | `id` | writes | Deletes a scheduled task. |
 <!-- /phone-tools -->
+
+Change tools change something outside the conversation: the project's PostHog (charts, dashboards, annotations,
+its settings) or how Snuffle counts the project. Each first reads what it would change and shows the person each
+field from what it was to what it becomes (`change`, the line the model writes, heads it). Making something new goes
+ahead at once; changing or deleting what exists waits in the app for the person's go-ahead, for at most 8 minutes,
+while the model call that asked waits for the result (`{ "declined": true }` when they say no or do not answer; the
+relay counts a run idle for 10 minutes as stopped). Every change keeps what takes it back: PostHog deletes softly, so
+the app undoes with the requests that put each thing as it was (a deleted chart goes back on its dashboards), and a
+counting change keeps the counting before it. A scheduled task's own question is given none of them. Feature flags,
+experiments, surveys, persons and anything that reaches the product's own users stay in PostHog.
+
+<!-- change-tools: generated from AskTools by ToolRegistryTests -->
+| Tool | Arguments | Does |
+| --- | --- | --- |
+| `insight_save` | `project`, `chart`, `name`, `description`, `query`, `add_to`, `remove_from`, `change` | The chart as saved: id, short id, name, dashboards and its URL. Made at once with an undo; a change to a saved chart waits for the person (`"declined"` when they say no). |
+| `dashboard_save` | `project`, `dashboard`, `name`, `description`, `pinned`, `filters`, `text`, `remove`, `order`, `change` | The dashboard as saved: id, name, its tiles (as `dashboards` lists them) and URL. |
+| `annotation_save` | `project`, `annotation`, `content`, `date`, `change` | The annotation as saved: id, content, date. |
+| `posthog_delete` | `project`, `kind` (`chart`, `dashboard`, `annotation`), `id`, `change` | `{"deleted": true}` once the person said yes (`"declined"` when not). |
+| `project_settings_update` | `project`, `timezone`, `week_start` (`monday`, `sunday`), `test_account_filters` (JSON text), `filter_test_accounts`, `change` | The settings as saved. Waits for the person; Snuffle reads the project again after. |
+| `counting_update` | `project`, `activity_event`, `new_users`, `unit` (`person`, `install`), `conditions`, `since`, `platform_property`, `surfaces` (`{id, role}`), `change` | The counting as it now is, once the person said yes; the app reads the project's numbers again. |
+<!-- /change-tools -->
 
 `metric` is one of `active_users`, `new_users`, `pageviews`, `event` (needs `event`; `count` is `people` or
 `times`, default `people`), `revenue` and `orders` (a PostHog event that carries revenue; for revenue counted by

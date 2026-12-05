@@ -51,6 +51,80 @@ struct LiveSmokeTests {
         #expect(play.installs != nil && play.updated != nil)
     }
 
+    /// 问问's PostHog tools end to end on a real project, with a key that may write (`SNUFFLE_LIVE_POSTHOG_WRITE_KEY`,
+    /// `SNUFFLE_LIVE_POSTHOG_PROJECT`): reads its dashboards, draws a chart, then makes a chart and a dashboard, changes
+    /// them, deletes the chart, takes each change back, and deletes what it made. The project's time zone goes to Tokyo
+    /// and back. Prints ids and counts only.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SNUFFLE_LIVE_POSTHOG_WRITE_KEY"] != nil))
+    func posthogChanges() async throws {
+        let account = UUID()
+        let host = env["SNUFFLE_LIVE_POSTHOG_HOST"] ?? "https://us.posthog.com"
+        let tokens = TokenBroker(store: MemoryCredentialStore([account: .token(APIToken(host: host, value: env["SNUFFLE_LIVE_POSTHOG_WRITE_KEY"]!))]))
+        let projectId = try #require(Int(env["SNUFFLE_LIVE_POSTHOG_PROJECT"] ?? ""))
+        let project = Project(
+            name: "live", tint: .ink,
+            posthog: PostHogLink(connectionId: account, projectId: projectId, projectName: "live", timeZone: "UTC"),
+            metrics: MetricSettings(newUsers: .firstSeen, revenue: .none)
+        )
+        let provider = LiveProvider(tokens: tokens)
+        var n = 0
+        func call(_ name: String, _ arguments: JSONValue) -> AskToolCall {
+            n += 1
+            return AskToolCall(id: "live\(n)", name: name, arguments: arguments)
+        }
+        func read(_ name: String, _ arguments: JSONValue) async -> JSONValue {
+            let result = await provider.ask(call(name, arguments), projects: [project], cache: RefreshCache())
+            print("[live] \(name): \(result.output.prefix(160))")
+            return JSONValue.parse(result.output) ?? .null
+        }
+        func change(_ name: String, _ arguments: JSONValue) async throws -> AskChange {
+            var arguments = arguments
+            arguments.set("change", "live test")
+            guard case .ready(let prepared) = await provider.prepare(call(name, arguments), projects: [project]) else {
+                Issue.record("\(name) was refused"); throw CancellationError()
+            }
+            print("[live] \(name) \(prepared.change.verb.rawValue) \(prepared.change.object.rawValue) confirm=\(prepared.change.confirm) lines=\(prepared.change.lines.map(\.label))")
+            let (result, made) = await provider.perform(prepared)
+            print("[live]   → \(made.status.rawValue) \(result.output.prefix(160))")
+            #expect(made.status == .applied, "\(name): \(made.error ?? "")")
+            return made
+        }
+
+        let boards = await read("dashboards", [:])
+        #expect(boards["dashboards"]?.items?.isEmpty == false)
+        let counting = await read("counting", [:])
+        #expect(counting["posthogProject"]?["timezone"] != nil)
+        let trend: JSONValue = ["kind": "TrendsQuery", "series": [["kind": "EventsNode", "event": "$pageview", "math": "dau"]], "dateRange": ["date_from": "-14d"]]
+        let drawn = await provider.ask(call("chart", ["query": .string(trend.json), "title": "Snuffle live"]), projects: [project], cache: RefreshCache())
+        #expect(drawn.visual?.kind == .insight && drawn.visual?.result?.series.isEmpty == false)
+        let rows = await read("sql", ["query": "SELECT event, count() FROM events WHERE timestamp > now() - INTERVAL 1 DAY GROUP BY event ORDER BY 2 DESC LIMIT 5"])
+        #expect(rows["rows"]?.items?.isEmpty == false)
+
+        let board = try await change("dashboard_save", ["name": "Snuffle live test", "text": "## Live"])
+        let boardId = try #require(board.objectId)
+        let chart = try await change("insight_save", ["name": "Snuffle live chart", "query": .string(trend.json), "add_to": [.number(Double(boardId))]])
+        let chartId = try #require(chart.objectId)
+        #expect(chart.confirm == false)
+        let filtered: JSONValue = ["kind": "TrendsQuery", "series": [["kind": "EventsNode", "event": "$pageview", "math": "dau"]], "dateRange": ["date_from": "-30d"], "filterTestAccounts": true]
+        let edited = try await change("insight_save", ["chart": .string(String(chartId)), "name": "Snuffle live chart 2", "query": .string(filtered.json)])
+        #expect(edited.confirm)
+        let detail = await read("dashboards", ["dashboard": .number(Double(boardId))])
+        let tiles = detail["tiles"]?.items?.compactMap { $0["tile"]?.int } ?? []
+        #expect(tiles.count == 2)
+        let reordered = try await change("dashboard_save", ["dashboard": .number(Double(boardId)), "order": .array(tiles.reversed().map { .number(Double($0)) }), "filters": #"{"date_from":"-7d"}"#])
+        let deleted = try await change("posthog_delete", ["kind": "chart", "id": .string(String(chartId))])
+        for done in [deleted, reordered, edited] {
+            try await provider.undo(try #require(done.undo))
+        }
+        let back = await read("insight", ["chart": .string(String(chartId))])
+        #expect(back["name"]?.string == "Snuffle live chart" && back["dashboards"]?.items?.first?.int == boardId, "undo puts the chart back as it was, on its dashboard")
+        let tokyo = try await change("project_settings_update", ["timezone": "Asia/Tokyo"])
+        try await provider.undo(try #require(tokyo.undo))
+        let settings = await read("counting", [:])
+        #expect(settings["posthogProject"]?["timezone"] == counting["posthogProject"]?["timezone"])
+        for made in [chart, board] { try await provider.undo(try #require(made.undo)) }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SNUFFLE_LIVE_POSTHOG_KEY"] != nil))
     func posthogRefresh() async throws {
         let account = UUID()

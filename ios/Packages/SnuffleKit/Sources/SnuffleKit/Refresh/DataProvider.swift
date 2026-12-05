@@ -101,4 +101,26 @@ public protocol DataProvider: Sendable {
     /// question's scope, `cache` holds the reviews and store listings the phone kept. Never throws: a failure is in
     /// the result.
     func ask(_ call: AskToolCall, projects: [Project], cache: RefreshCache) async -> AskToolResult
+    /// Checks a change tool's call and reads what it would change (`ChangeTool`), for the app to show and, when it must,
+    /// ask about before `perform`. The demo changes nothing.
+    func prepare(_ call: AskToolCall, projects: [Project]) async -> ChangeStep
+    /// Makes a prepared change: the model's result and the change as it now stands.
+    func perform(_ prepared: PreparedChange) async -> (result: AskToolResult, change: AskChange)
+    /// Takes a change back (`AskChange.undo`).
+    func undo(_ undo: AskUndo) async throws
+}
+
+extension DataProvider {
+    public func prepare(_ call: AskToolCall, projects: [Project]) async -> ChangeStep {
+        let detail = "This is the demo: nothing can be changed. Say what would change instead."
+        return .refused(AskToolResult(callId: call.id, output: AskJSON.obj(["error": "not_available", "detail": .string(detail)]).text, title: call.title(in: projects)))
+    }
+
+    public func perform(_ prepared: PreparedChange) async -> (result: AskToolResult, change: AskChange) {
+        var change = prepared.change
+        change.status = .failed
+        return (AskToolResult(callId: change.id, output: AskJSON.obj(["error": "not_available"]).text, title: prepared.title), change)
+    }
+
+    public func undo(_ undo: AskUndo) async throws {}
 }

@@ -27,6 +27,10 @@ public struct ToolSpec: Sendable, Identifiable {
         /// Changes what the phone keeps (tasks, memory) at once, with an undo. A scheduled task's own question may
         /// not: only the person's words change anything.
         case writes
+        /// Changes something outside the conversation: the person's PostHog, or how Snuffle counts a project
+        /// (`ChangeTool`). Shown as a change the person can take back, asked about first when it alters what exists;
+        /// never offered to a scheduled task's own question.
+        case changes
     }
 
     enum Runner: Sendable {
@@ -38,6 +42,8 @@ public struct ToolSpec: Sendable, Identifiable {
         case think
         /// Changes what the phone keeps; the app runs it (`TaskBook`). Titled by its name.
         case phone(title: @Sendable (String) -> String)
+        /// Changes something outside the conversation (`ChangeTool`); the app runs it, asking first when it must.
+        case change(ChangeRunner)
     }
 
     /// A source tool's own parts, its arguments' type erased.
@@ -102,11 +108,19 @@ public struct ToolSpec: Sendable, Identifiable {
         if case .phone = runner { true } else { false }
     }
 
+    /// Whether it changes something outside the conversation (`ChangeTool`).
+    public var isChange: Bool {
+        if case .change = runner { true } else { false }
+    }
+
     /// Whether the model is given it for a question about `projects`: a source tool when one of them can use it,
     /// the rest always.
     func isOffered(to projects: [Project]) -> Bool {
-        guard case .source(let source) = runner else { return true }
-        return projects.contains(where: source.offered)
+        switch runner {
+        case .source(let source): projects.contains(where: source.offered)
+        case .change(let change): projects.contains(where: change.offered)
+        default: true
+        }
     }
 
     /// The parameters as a JSON schema. Strict (OpenAI Structured Outputs) lists every property as required and
@@ -177,6 +191,8 @@ public enum ToolResultShape: String, Sendable, CaseIterable {
     case retention
     /// Each store's rating, drawn as the 商店 tab draws it.
     case ratings
+    /// A PostHog chart of any kind, drawn as the project's dashboards draw it.
+    case chart
 }
 
 /// A tool's row in `server/PROTOCOL.md`'s tables, in Markdown.

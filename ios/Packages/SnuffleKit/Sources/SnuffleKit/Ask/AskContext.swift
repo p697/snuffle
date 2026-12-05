@@ -71,6 +71,10 @@ public enum AskContext {
             case .event(let name): fields["newUsers"] = .string("people who sent \(name)")
             case .firstSeen: fields["newUsers"] = .string("first seen")
             }
+            if !settings.conditions.isEmpty { fields["conditions"] = .array(settings.conditions.map(JSONValue.string)) }
+            if let since = settings.since { fields["since"] = .string(stamp(since)) }
+            if let property = settings.platformProperty { fields["platformProperty"] = .string(property) }
+            if let dashboard = settings.dashboard { fields["followsDashboard"] = .string(dashboard.name) }
             if let surfaces = settings.surfaces {
                 fields["platforms"] = .array(surfaces.counted.map { .string($0.id) })
                 // Shown on the card with their own numbers but never counted as users (`SurfaceRole.alone`).

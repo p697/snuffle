@@ -428,7 +428,7 @@ const TABLES = [
 export async function resetDb() {
   await env.DB.batch([
     ...TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
-    env.DB.prepare("DELETE FROM policies WHERE version > 2"),
+    env.DB.prepare(`DELETE FROM policies WHERE version > ${BASE_VERSION}`),
     env.DB.prepare("DELETE FROM models WHERE id LIKE 'test-%'"),
     env.DB.prepare("UPDATE models SET multiplier = 1.5"),
     env.DB.prepare(
@@ -445,14 +445,17 @@ export async function setValve(key: string, value: number | string) {
   await env.DB.prepare("UPDATE valves SET value = ?2 WHERE key = ?1").bind(key, value).run();
 }
 
-/** The starting rules (version 2, the first in credits), as JSON to edit. */
+/** The policy version the migrations leave current, which every test starts from. */
+export const BASE_VERSION = 3;
+
+/** The starting rules (`BASE_VERSION`), as JSON to edit. */
 export async function startingRules(): Promise<any> {
-  const row = await env.DB.prepare("SELECT body FROM policies WHERE version = 2").first<{ body: string }>();
+  const row = await env.DB.prepare("SELECT body FROM policies WHERE version = ?1").bind(BASE_VERSION).first<{ body: string }>();
   return JSON.parse(row!.body);
 }
 
 // Versions are cached per isolate once read, so every test publishes under a version no other test used.
-let nextVersion = 3 + Math.floor(Math.random() * 1_000) * 1_000;
+let nextVersion = BASE_VERSION + 1 + Math.floor(Math.random() * 1_000) * 1_000;
 
 /** Publishes the starting rules changed by `edit` as the current version; returns the version. */
 export async function publishRules(edit: (rules: any) => void): Promise<number> {

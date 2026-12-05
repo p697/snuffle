@@ -52,7 +52,7 @@ describe("reading rules", () => {
       "路由 */weekly 的第 1 组 的模型 gpt-6-luna 没有 max 档",
       "路由 team/ask 要写成 套餐/功能 或 */功能",
       "cycleDays 要是 1 到 366 之间的整数",
-      "callsMax 要是 1 到 10 之间的整数",
+      "callsMax 要是 1 到 30 之间的整数",
     ]));
   });
 
@@ -124,7 +124,7 @@ describe("comparing versions", () => {
     tighter.runMax = 40;
     tighter.plans.free.tasks = 2;
     expect(compare(old, parsePolicy(tighter))).toEqual({
-      tighter: ["每期天数 30 → 31", "free 去掉 brief", "每次运行最多积分 60 → 40"],
+      tighter: ["每期天数 30 → 31", "free 去掉 brief", "每次运行最多积分 200 → 40"],
       looser: ["free 定时任务 1 → 2"],
     });
   });

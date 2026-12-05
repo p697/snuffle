@@ -1103,6 +1103,18 @@ final class AppModel {
         return run
     }
 
+    /// After 问问 changed the project's PostHog: its dashboards listed again and each one open read again. A dashboard
+    /// it made joins the page's chips.
+    func posthogChanged(_ project: Project, dashboard made: DashboardRef? = nil) async {
+        _ = try? await listDashboards(project, again: true)
+        if let made, let current = projects.first(where: { $0.id == project.id }), !(shelf(for: current) ?? []).contains(where: { $0.id == made.id }) {
+            star(made, true, in: current)
+        }
+        for (key, run) in dashboardRuns where key.hasPrefix("\(project.id)-") {
+            await run.reload(project, provider: provider)
+        }
+    }
+
     @discardableResult
     func listDashboards(_ project: Project, again: Bool = false) async throws -> [DashboardSummary] {
         if !again, let known = dashboardLists[project.id] { return known }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Snuffle's own tools, in every request whatever is connected: the web search snuffle.ai runs, a step to think, and
+/// Snuffle's own tools, in every request whatever is connected: the project's counting, the web search snuffle.ai runs, a step to think, and
 /// the phone's scheduled tasks. Memory changes come with the answer instead (`AskAnswer.remember`).
 public enum SnuffleTools {
     public static let webSearch = ToolSpec(
@@ -27,5 +27,8 @@ public enum SnuffleTools {
         runner: .think
     )
 
-    static let all: [ToolSpec] = [webSearch, think] + TaskTools.tools
+    /// How the project counts, read and changed (`CountingTools`).
+    static let counting = [ToolSpec(CountingTool()), ToolSpec(change: CountingUpdateTool())]
+
+    static let all: [ToolSpec] = counting + [webSearch, think] + TaskTools.tools
 }

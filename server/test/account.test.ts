@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest";
 import { accountOf, type Asker, type Wallet } from "../src/account.ts";
 import { parsePolicy } from "../src/policy.ts";
 import type { Config, WalletState } from "../src/store.ts";
-import { startingRules } from "./fixtures.ts";
+import { BASE_VERSION, startingRules } from "./fixtures.ts";
 
 const policy = parsePolicy(await startingRules());
 const config = {
   paused: "", pool_free_usd: 5, pool_paid_usd: 20, promised_multiple: 10, search_provider: "parallel", search_usd_parallel: 0.001,
   search_usd_brave: 0.005, search_multiplier: 1, byok_daily_searches: 30, feedback_daily: 20, test_packs_per_month: 0, min_build: 1,
-  version: 2, policy,
+  version: BASE_VERSION, policy,
   models: new Map([["gpt-6.1-terra", { id: "gpt-6.1-terra", provider: "openai", input_usd: 1, cached_usd: 0.05, written_usd: 0, output_usd: 5, efforts: "low", multiplier: 1.5 }]]),
 } as Config;
 const free: Asker = { accountId: "a", plan: "free", transaction: null };

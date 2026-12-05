@@ -33,12 +33,16 @@ struct InsightCard: View {
     /// The name to show, when shorter than the chart's own.
     var name: String?
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
     @Environment(\.openURL) private var openURL
     @State private var pinning = false
 
+    /// A chart PostHog keeps; one 问问 drew without saving has no id, nothing to pin or open.
+    private var saved: Bool { tile.id > 0 }
+
     /// The numbers this chart can put on the project's card.
     private var choices: [ChartChoice] {
-        guard project.posthog != nil, let shape else { return [] }
+        guard saved, project.posthog != nil, let shape else { return [] }
         return shape.choices(zone: project.zone, people: tile.countsPeople)
     }
 
@@ -52,7 +56,7 @@ struct InsightCard: View {
 
     /// The chart as the days of a surface row on the card, when it is a count by day and the card has such rows.
     private var days: [Int]? {
-        guard !project.surfaceRows(in: model.snapshot(project.id)).isEmpty else { return nil }
+        guard saved, !project.surfaceRows(in: model.snapshot(project.id)).isEmpty else { return nil }
         return shape?.surfaceDays(zone: project.zone)
     }
 
@@ -72,8 +76,11 @@ struct InsightCard: View {
                 Text(verbatim: name ?? tile.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 let pinnable = !choices.isEmpty || days != nil
-                if posthogURL != nil || pinnable {
+                if saved, !model.settings.demoMode || posthogURL != nil || pinnable {
                     Menu {
+                        if !model.settings.demoMode {
+                            Button("问问这张图", systemImage: "bubble.left.and.text.bubble.right") { ask.ask(about: quote) }
+                        }
                         if pinnable {
                             Button("放到总览", systemImage: "rectangle.stack.badge.plus") { pinning = true }
                         }
@@ -103,8 +110,18 @@ struct InsightCard: View {
         }
     }
 
+    /// The chart to ask about: its name, and its ids for the model to read and change it by.
+    private var quote: AskQuote {
+        let dashboard = tile.dashboard.id > 0 ? ", on dashboard \(tile.dashboard.id) \"\(tile.dashboard.name)\"" : ""
+        return AskQuote(
+            label: name ?? tile.name, projectId: project.id,
+            suggestions: [String(localized: "这张图是怎么算的？"), String(localized: "去掉模拟器和测试账号"), String(localized: "按平台拆开看")],
+            reference: "PostHog chart \(tile.id)\(dashboard)"
+        )
+    }
+
     private var posthogURL: URL? {
-        guard let link = project.posthog, let account = model.workspace.connection(link.connectionId) else { return nil }
+        guard saved, let link = project.posthog, let account = model.workspace.connection(link.connectionId) else { return nil }
         // Accounts are labelled with their region when connected.
         let host = account.subtitle == PostHogOAuth.Region.eu.label ? PostHogOAuth.Region.eu.host : PostHogOAuth.Region.us.host
         return tile.url(host: host, projectId: link.projectId)

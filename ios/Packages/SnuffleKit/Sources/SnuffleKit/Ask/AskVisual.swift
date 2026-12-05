@@ -16,6 +16,8 @@ public struct AskVisual: Codable, Hashable, Sendable {
         case retention
         /// Each store's rating (`ratings`), drawn as the 商店 tab draws it.
         case ratings
+        /// A PostHog chart (`chart`, `insight`, `sql`): its tile and result, drawn as the dashboards draw them.
+        case insight
     }
 
     /// A store's rating under an answer.
@@ -52,13 +54,17 @@ public struct AskVisual: Codable, Hashable, Sendable {
     public var partialLast = false
     /// The `RevenueDetail.Split` bars of revenue are parts of, which names their labels; nil for other bars.
     public var split: String?
-    /// A funnel's, retention's or ratings' own shape; their points are empty.
+    /// A funnel's, retention's, ratings' or PostHog chart's own shape; their points are empty.
     public var funnel: InsightResult.Funnel?
     public var retention: InsightResult.Retention?
     public var ratings: [Rating]?
+    /// A PostHog chart's tile (its kind, display and query) and the result read for it.
+    public var insight: InsightTile?
+    public var result: InsightResult?
 
     public init(kind: Kind, points: [Point], money: Bool = false, partialLast: Bool = false, split: String? = nil,
-                funnel: InsightResult.Funnel? = nil, retention: InsightResult.Retention? = nil, ratings: [Rating]? = nil) {
+                funnel: InsightResult.Funnel? = nil, retention: InsightResult.Retention? = nil, ratings: [Rating]? = nil,
+                insight: InsightTile? = nil, result: InsightResult? = nil) {
         self.kind = kind
         self.points = points
         self.money = money
@@ -67,6 +73,8 @@ public struct AskVisual: Codable, Hashable, Sendable {
         self.funnel = funnel
         self.retention = retention
         self.ratings = ratings
+        self.insight = insight
+        self.result = result
     }
 
     /// The most a chart shows: bars past the eighth are too thin to read, and a trend is never longer than a function

@@ -49,7 +49,7 @@
       },
       {
         "q": "Sind meine Daten sicher?",
-        "a": "Die Konten und Schlüssel, die du verbindest, bleiben auf deinem Handy, und die App fragt deine Daten direkt bei jeder Plattform ab. Wenn du der KI eine Frage stellst, gehen die Frage und die Summen, die sie dafür braucht, über unseren Server an OpenAI oder Anthropic; solange du keine Antwort meldest, speichern wir sie nicht. Unsere anonymen Nutzungsstatistiken enthalten nie deine Konten, Schlüssel, Zahlen oder Bewertungen. Der Code ist Open Source auf GitHub."
+        "a": "Die Konten und Schlüssel, die du verbindest, bleiben auf deinem Handy, und die App fragt deine Daten direkt bei jeder Plattform ab. Wenn du der KI eine Frage stellst, gehen die Frage und die Daten, die sie dafür braucht, über unseren Server an OpenAI oder Anthropic; solange du keine Antwort meldest, speichern wir sie nicht. Unsere anonymen Nutzungsstatistiken enthalten nie deine Konten, Schlüssel, Zahlen oder Bewertungen. Der Code ist Open Source auf GitHub."
       },
       {
         "q": "Ist Snuffle kostenlos?",
