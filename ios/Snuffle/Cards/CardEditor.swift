@@ -148,7 +148,7 @@ struct CardEditor: View {
                             .lineLimit(2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+                    Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)
                 }
                 .frame(minHeight: 60)
                 .contentShape(Rectangle())

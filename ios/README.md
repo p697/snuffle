@@ -42,7 +42,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   what the person starts gets the show (button, pull, 重试, a new connection, or coming back with "打开 App 时自动刷新"
   on); a project read again because its counting, sources, card or followed dashboard changed lands quietly
   (`AppModel.reread`): no cat, no lifted cards, not counted.
-  `Design/` holds the odometer, the cat and the refresh button. There is one cat in the app: `CatDirector` decides
+  `Design/` holds the odometer, the cat, the refresh button and the icon rules (`Icons.swift`): every icon speaks like
+  the tab bar (SF Symbols at medium weight, outlined, filled only while a state is on) in three sizes (`.navIcon` 20 for
+  headers and the composer, `.rowIcon` 17 on a `RowIcon` tile, `.metaIcon` 13 for chevrons and small clears; inside a
+  label an icon takes the label's font), and a button stands on glass (`RoundIconButton`, like the navigation bar's
+  own), ink (a screen's one primary action) or nothing (secondary actions inside a card). There is one cat in the app: `CatDirector` decides
   where it sits (behind the refresh button, beside 问问's newest answer, on 问问's input while typing, or on 「回答好了」)
   and `CatStage` draws it jumping between those seats; between the button and the input, which the keyboard covers
   and uncovers, it ducks behind one and comes up behind the other. Where it sits it lives on its own
@@ -168,6 +172,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   dashboards do, and a change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
   only, demo mode apart): every question carries the notes (`<memory>`), an answer keeps and drops them once it is
   done (`remember`, `forget`; shown under it with an undo), and 问问记得的事 on its home and in 问问设置 lists them.
+  The + beside the input is a system menu: 拍照, or 从相册选 in the system's picker (no library permission), up to ten
+  pictures in one go. An inline library in a sheet was tried and dropped: once loaded, the embedded picker lays
+  itself out over the whole screen.
   Ask settings opens from general settings and from the allowance or own-key button on the Ask home and conversation headers. It shows the official allowance, the active model provider and local memory. Model provider marks are adapted from LobeHub Icons (see `Snuffle/ProviderIcons-LICENSE.txt`).
   Outside the app, 问问 is an App Shortcut (`AskIntent`: Spotlight, Siri, the Shortcuts app, the Action button) that
   asks the question it carries about every project, or opens 问问 ready to type; its phrases are in
@@ -182,8 +189,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 
 ## Dictating a question
 
-Tap the microphone beside Send to dictate into the current draft. Tap it again to edit, or tap Send while
-speaking to include the final words. If finalization stalls for 1.2 seconds, the visible draft stays available
+With nothing typed or attached, the composer's ink button is the microphone; once there is a draft it becomes Send
+and the microphone steps beside it. Tap the microphone to dictate into the current draft. Tap it again to edit, or
+tap Send while speaking to include the final words. If finalization stalls for 1.2 seconds, the visible draft stays available
 for review. A session ends at the existing 800-character question limit or after two minutes.
 
 From preparation through finalization, the composer takes the cat immediately,

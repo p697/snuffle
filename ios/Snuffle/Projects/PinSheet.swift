@@ -158,7 +158,7 @@ struct PinSheet: View {
             } label: {
                 HStack(spacing: 0) {
                     info("rectangle.grid.1x2", text)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.ink2)
+                    Image(systemName: "chevron.up.chevron.down").font(.metaIcon).foregroundStyle(Palette.ink2)
                 }
                 .contentShape(Rectangle())
             }

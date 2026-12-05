@@ -133,7 +133,7 @@ private struct ProjectRow: View {
             if model.isLocked(project) {
                 Image(systemName: "lock.fill").foregroundStyle(Palette.ink2)
             }
-            Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.faint)
+            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
         }
         .frame(minHeight: 72)
         .contentShape(Rectangle())
@@ -182,7 +182,7 @@ private struct ToDosRow: View {
                     Analytics.toDosShown(hidden, from: .settings)
                 } label: {
                     Image(systemName: hidden ? "eye.slash" : "eye")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.rowIcon)
                         .foregroundStyle(hidden ? Palette.mute : Palette.ink2)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -197,7 +197,7 @@ private struct ToDosRow: View {
     private func label(hidden: Bool) -> some View {
         HStack(spacing: 14) {
             Image(systemName: "checklist")
-                .font(.system(size: 20, weight: .bold))
+                .font(.navIcon)
                 .foregroundStyle(Palette.paper)
                 .frame(width: 44, height: 44)
                 .background(Palette.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

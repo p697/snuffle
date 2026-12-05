@@ -65,7 +65,7 @@ struct ProjectEditor: View {
             HStack(spacing: 8) {
                 ForEach(draft.connectors) { PlatformLogo(platform: $0, size: 30) }
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+                Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)
             }
             .padding(.horizontal, 18)
             .frame(minHeight: 60)

@@ -107,7 +107,7 @@ struct AskAttachmentChips: View {
                         AskAttachmentLabel(attachment: item, project: model.projects.first { $0.id == item.projectId })
                             .frame(maxWidth: 200, alignment: .leading)
                         Button { remove(item.id) } label: {
-                            Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Palette.mute)
+                            Image(systemName: "xmark").font(.metaIcon).foregroundStyle(Palette.mute)
                                 .frame(width: 30, height: 44)
                                 .contentShape(Rectangle())
                         }
@@ -201,7 +201,7 @@ struct AskAttachButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: attached ? "checkmark" : "at")
-                .font(.system(size: 15, weight: .bold))
+                .font(.rowIcon)
                 .foregroundStyle(attached ? Palette.onAccent : Palette.ink2)
                 .frame(width: 26, height: 26)
                 .background(attached ? accent : .clear, in: Circle())
@@ -303,7 +303,7 @@ private struct AskAttachRow: View {
             HStack {
                 AskAttachmentLabel(attachment: item, project: nil)
                 Spacer(minLength: 8)
-                if attached { Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.ink) }
+                if attached { Image(systemName: "checkmark").font(.metaIcon).foregroundStyle(Palette.ink) }
             }
             .contentShape(Rectangle())
         }

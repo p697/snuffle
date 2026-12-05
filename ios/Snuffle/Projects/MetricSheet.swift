@@ -205,7 +205,7 @@ struct MetricSheet: View {
                         Text("让 Snuffle 从你的看板读口径，数字就按看板的条件算。").font(.system(size: 13)).foregroundStyle(Palette.ink2)
                     }
                     Spacer()
-                    Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+                    Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)
                 }
                 .padding(16)
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))

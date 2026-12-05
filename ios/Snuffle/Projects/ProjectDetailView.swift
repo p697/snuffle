@@ -420,7 +420,7 @@ private struct OfferRow: View {
             .accessibilityIdentifier("offerAction")
             Button(action: close) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.metaIcon)
                     .foregroundStyle(Palette.stripMuted)
                     .frame(width: 32, height: 44)
                     .contentShape(Rectangle())
@@ -500,7 +500,7 @@ private struct PlatformCard: View {
                 Text("平台占比").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                 Spacer()
                 Text("累计").font(.system(size: 12)).foregroundStyle(Palette.ink2)
-                if chevron { Image(systemName: "chevron.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.ink2) }
+                if chevron { Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2) }
             }
             SplitBar(platforms: platforms, style: style, height: 12, labels: false)
             HStack(alignment: .top, spacing: 16) {

@@ -211,7 +211,7 @@ struct CardMetricPicker: View {
                             Image(systemName: "plus").font(.system(size: 11, weight: .heavy)).foregroundStyle(Palette.ink2).frame(width: 10)
                             Text("某个事件今天几次").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+                            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)
                         }
                         .frame(minHeight: 54)
                         .contentShape(Rectangle())

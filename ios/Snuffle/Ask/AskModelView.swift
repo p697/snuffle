@@ -101,7 +101,7 @@ struct AskModelView: View {
                         }
                     } label: {
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.metaIcon)
                             .foregroundStyle(Palette.ink)
                             .frame(width: 44, height: 44)
                     }

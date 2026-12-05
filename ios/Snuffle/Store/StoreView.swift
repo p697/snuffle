@@ -148,7 +148,7 @@ struct StoreView: View {
                 Image(systemName: "globe").font(.system(size: 12, weight: .bold))
                 Text(verbatim: region.map { Format.place($0) ?? $0.uppercased() } ?? String(localized: "全部地区"))
                     .lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .heavy))
+                Image(systemName: "chevron.down").font(.metaIcon)
             }
             .font(.system(size: 13, weight: .bold))
             .foregroundStyle(region == nil ? Palette.ink : Palette.onAccent)
@@ -199,7 +199,7 @@ struct StoreView: View {
                     Button { self.stars = nil } label: {
                         HStack(spacing: 6) {
                             Text("\(stars) 星")
-                            Image(systemName: "xmark").font(.system(size: 11, weight: .heavy))
+                            Image(systemName: "xmark").font(.metaIcon)
                         }
                         .font(.system(size: 13, weight: .heavy))
                         .foregroundStyle(Palette.onAccent)
@@ -230,7 +230,7 @@ struct StoreView: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Palette.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+                Image(systemName: "chevron.right").font(.metaIcon).foregroundStyle(Palette.ink2)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 52)

@@ -70,21 +70,19 @@ struct AskQuotaButton: View {
         let account = ask.consented ? ask.balance : nil
         Button(action: open) {
             if let provider {
-                Label(provider.name, systemImage: "key.fill")
-                    .font(.system(size: 13, weight: .bold))
+                Label(provider.name, systemImage: "key")
+                    .font(.system(size: 15, weight: .semibold))
                     .lineLimit(1)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 32)
-                    .background(Palette.card, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Palette.line))
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .glassBackground(in: Capsule())
             } else if let account {
                 AskQuotaBadge(account: account)
             } else {
                 Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.navIcon)
                     .frame(width: 44, height: 44)
-                    .background(Palette.card, in: Circle())
-                    .overlay(Circle().strokeBorder(Palette.line))
+                    .glassBackground(in: Circle())
             }
         }
         .buttonStyle(.plain)
@@ -98,15 +96,18 @@ struct AskQuotaButton: View {
     }
 }
 
-/// A thin fuel gauge and its figure.
+/// The bolt, a thin fuel gauge and its figure.
 struct AskQuotaBadge: View {
     var account: AskAccount
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
+            RoundBolt()
+                .stroke(account.gaugeColor, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+                .frame(width: 16, height: 16)
             AskLevelBar(account: account, height: 6).frame(width: 40)
             Text(verbatim: account.gaugeText)
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 14, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
@@ -114,12 +115,10 @@ struct AskQuotaBadge: View {
                 .contentTransition(.numericText(value: account.gauge))
         }
         .animation(.snappy, value: account.gauge)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 32)
-        .background(Palette.card, in: Capsule())
-        .overlay(Capsule().strokeBorder(Palette.line))
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .glassBackground(in: Capsule())
+        .contentShape(Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("额度还剩 \(account.gaugeText)", comment: "The share of Ask's allowance left."))
     }
@@ -167,7 +166,7 @@ struct AskQuotaNotice: View {
             action(account, filled: false)
             Button { withAnimation(.snappy) { ask.closeLow() } } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.metaIcon)
                     .foregroundStyle(Palette.ink2)
                     .frame(width: 32, height: 36)
                     .contentShape(Rectangle())

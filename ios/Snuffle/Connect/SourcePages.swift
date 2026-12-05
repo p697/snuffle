@@ -54,7 +54,7 @@ struct ChoiceRow: View {
                         .padding(.vertical, 3)
                         .background(Palette.pill, in: Capsule())
                 } else {
-                    Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.faint)
+                    Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
                 }
             }
             .frame(minHeight: 60)
@@ -217,7 +217,7 @@ struct PostHogSignIn: View {
                     HStack(spacing: 4) {
                         Text("数据在").foregroundStyle(Palette.ink2)
                         Text(region.label).fontWeight(.bold).foregroundStyle(Palette.ink)
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(Palette.ink)
+                        Image(systemName: "chevron.down").font(.metaIcon).foregroundStyle(Palette.ink)
                     }
                     .font(.system(size: 13))
                     .frame(minHeight: 36)
@@ -936,7 +936,7 @@ private struct PublicAppRow: View {
                         .padding(.vertical, 3)
                         .background(Palette.pill, in: Capsule())
                 } else {
-                    Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.faint)
+                    Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
                 }
             }
             .frame(minHeight: 64)

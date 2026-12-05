@@ -156,31 +156,14 @@ private struct HomeHeader: View {
             Spacer(minLength: 0)
             // Demo projects are fixed; the way out is the 示例 button.
             if !model.settings.demoMode {
-                Button {
+                RoundIconButton(systemName: "plus", label: String(localized: "添加"), primary: true) {
                     adding = true
                     Analytics.addProjectOpened(.home)
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Palette.paper)
-                        .frame(width: 44, height: 44)
-                        .background(Palette.ink, in: Circle())
                 }
-                .accessibilityLabel("添加")
                 .accessibilityIdentifier("homeAddProject")
             }
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .frame(width: 44, height: 44)
-                    .background(Palette.card, in: Circle())
-                    .overlay(Circle().strokeBorder(Palette.line))
-            }
-            .accessibilityLabel("设置")
-            .accessibilityIdentifier("settings")
+            RoundIconButton(systemName: "gearshape", label: String(localized: "设置")) { showSettings = true }
+                .accessibilityIdentifier("settings")
         }
         .padding(.horizontal, 4)
     }
@@ -343,7 +326,7 @@ private struct LeaveDemoButton: View {
                 Circle().fill(accent).frame(width: 7, height: 7)
                 Text("示例").foregroundStyle(Palette.ink2)
                 Text("退出").fontWeight(.bold).foregroundStyle(Palette.ink)
-                Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Palette.ink)
+                Image(systemName: "xmark").font(.metaIcon).foregroundStyle(Palette.ink)
             }
             .font(.system(size: 13, weight: .semibold))
             .padding(.horizontal, 10)

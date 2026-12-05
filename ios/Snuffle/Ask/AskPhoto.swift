@@ -51,8 +51,6 @@ nonisolated struct AskPhoto: Transferable, Identifiable {
 struct AskPhotoButton: View {
     @Binding var photos: [AskPhoto]
     @Binding var loading: Bool
-    @State private var menu = false
-    @State private var next: Source?
     @State private var library = false
     @State private var camera = false
     @State private var selection: [PhotosPickerItem] = []
@@ -61,36 +59,25 @@ struct AskPhotoButton: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var phase
 
-    private enum Source { case camera, photos }
     private enum Problem { case camera, permission, image }
 
     var body: some View {
-        Button { menu = true } label: {
+        // The system menu, as ⋯ on a project. An inline library in a sheet would save a tap, but the embedded
+        // picker lays itself out over the whole screen once it loads (iOS 27.2).
+        Menu {
+            Button("拍照", systemImage: "camera") { Task { await openCamera() } }
+                .accessibilityIdentifier("askPhotoCamera")
+            Button("从相册选", systemImage: "photo.on.rectangle") { library = true }
+                .accessibilityIdentifier("askPhotoLibrary")
+        } label: {
             Image(systemName: "plus")
-                .font(.system(size: 19, weight: .medium))
+                .font(.navIcon)
                 .foregroundStyle(Palette.ink)
-                .frame(width: 36, height: 36)
-                .background(Palette.pill, in: Circle())
-                .frame(width: 44, height: 46)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
+        .menuOrder(.fixed)
         .buttonStyle(.plain)
-        .popover(isPresented: $menu, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 0) {
-                row(String(localized: "相机"), icon: "camera", source: .camera)
-                row(String(localized: "照片"), icon: "photo", source: .photos)
-            }
-            .padding(8)
-            .presentationCompactAdaptation(.popover)
-            .onDisappear {
-                switch next {
-                case .camera: Task { await openCamera() }
-                case .photos: library = true
-                case nil: break
-                }
-                next = nil
-            }
-        }
         .accessibilityLabel(Text("添加照片"))
         .accessibilityIdentifier("askAddPhoto")
         .photosPicker(isPresented: $library, selection: $selection, maxSelectionCount: max(1, AskPhoto.limit - photos.count),
@@ -132,27 +119,6 @@ struct AskPhotoButton: View {
             }
             Button("好", role: .cancel) {}
         }
-    }
-
-    private func row(_ label: String, icon: String, source: Source) -> some View {
-        Button {
-            next = source
-            menu = false
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.body.weight(.medium))
-                    .frame(width: 34, height: 34)
-                    .background(Palette.pill, in: Circle())
-                Text(label)
-                    .font(.body.weight(.medium))
-            }
-            .foregroundStyle(Palette.ink)
-            .padding(.horizontal, 8)
-            .frame(minWidth: 192, minHeight: 52, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private func openCamera() async {

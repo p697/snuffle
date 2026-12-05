@@ -338,7 +338,7 @@ private struct TargetRow: View {
                     RoundedRectangle(cornerRadius: Self.size * 0.29, style: .continuous)
                         .strokeBorder(Palette.faint, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
                         .frame(width: Self.size, height: Self.size)
-                        .overlay(Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(Palette.ink2))
+                        .overlay(Image(systemName: "plus").font(.navIcon).foregroundStyle(Palette.ink2))
                 } action: {
                     pick(nil)
                 }

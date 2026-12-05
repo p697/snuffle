@@ -177,7 +177,7 @@ private struct TaskRow: View {
             } else if let last = task.runs.first {
                 TaskRunDot(outcome: last.outcome)
             }
-            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
         }
         .frame(minHeight: 58)
         .opacity(task.paused ? 0.55 : 1)
@@ -543,11 +543,7 @@ struct ProOfferRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .frame(width: 28, height: 28)
-                .background(Palette.pill, in: Circle())
+            RowIcon(symbol: "lock.fill")
             Text(refusal == .plan ? String(localized: "定时提问是 Pro 功能") : String(localized: "Pro 能建更多定时任务"))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Palette.ink)

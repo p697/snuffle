@@ -37,10 +37,7 @@ struct AskCardSheet: View {
                         if let platform = card.platform {
                             PlatformLogo(platform: platform, size: 32)
                         } else {
-                            Image(systemName: card.source == "web" ? "globe" : "clock.arrow.circlepath")
-                                .font(.system(size: 14, weight: .bold))
-                                .frame(width: 32, height: 32)
-                                .background(Palette.pill, in: Circle())
+                            RowIcon(symbol: card.source == "web" ? "globe" : "clock.arrow.circlepath")
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(source).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)

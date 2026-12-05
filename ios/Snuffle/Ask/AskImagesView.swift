@@ -169,9 +169,9 @@ struct AskImagesView: View {
                             .overlay(alignment: .topTrailing) {
                                 Button { remove(id) } label: {
                                     Image(systemName: "xmark")
-                                        .font(.system(size: 11, weight: .bold))
+                                        .font(.system(size: 10, weight: .bold))
                                         .foregroundStyle(.white)
-                                        .frame(width: 23, height: 23)
+                                        .frame(width: 22, height: 22)
                                         .background(.black.opacity(0.65), in: Circle())
                                         .frame(width: 44, height: 44)
                                         .contentShape(Rectangle())

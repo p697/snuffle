@@ -467,9 +467,9 @@ private struct CardContent: View {
                 if !slot.isBig {
                     Button { editing.remove(slot) } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .heavy))
+                            .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Palette.paper)
-                            .frame(width: 20, height: 20)
+                            .frame(width: 22, height: 22)
                             .background(Palette.ink2, in: Circle())
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())

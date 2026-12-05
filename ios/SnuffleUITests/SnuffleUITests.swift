@@ -154,7 +154,7 @@ final class SnuffleUITests: XCTestCase {
         order.tap()
         XCTAssertTrue(app.staticTexts["累计付款"].waitForExistence(timeout: 10))
         attach(app, name: "order")
-        app.buttons["完成"].tap()
+        app.buttons["关闭"].tap()
         app.buttons["今天"].tap()
         XCTAssertTrue(app.buttons["今天"].isSelected)
         app.buttons["tab-store"].tap()
@@ -1064,10 +1064,12 @@ final class SnuffleUITests: XCTestCase {
         let mic = app.buttons["askMic"]
         let send = app.buttons["askSend"]
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
-        XCTAssertLessThan(mic.frame.midX, send.frame.midX)
+        // Empty, the microphone is the ink button; with words it steps left of send.
+        XCTAssertFalse(send.exists)
         let field = askField(in: app)
         field.tap()
         field.typeText("Q:")
+        XCTAssertLessThan(mic.frame.midX, send.frame.midX)
         tapMicAboveKeyboard(in: app)
         XCTAssertTrue(send.isEnabled)
         attach(app, name: "ask-live-dictation")
@@ -1111,7 +1113,7 @@ final class SnuffleUITests: XCTestCase {
         let field = askField(in: app)
         try checkTail("PostHog", in: app, field: field)
         app.buttons["askDiscardVoice"].tap()
-        XCTAssertFalse(app.buttons["askSend"].isEnabled)
+        XCTAssertFalse(app.buttons["askSend"].exists)
     }
 
     func testFullDictationStaysAtEnd() throws {
@@ -1303,9 +1305,9 @@ final class SnuffleUITests: XCTestCase {
         let add = app.buttons["askAddPhoto"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
-        XCTAssertTrue(app.buttons["照片"].exists)
+        XCTAssertTrue(app.buttons["从相册选"].exists)
         attach(app, name: "ask-photo-menu")
-        app.buttons["相机"].tap()
+        app.buttons["拍照"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let permission = springboard.alerts.firstMatch
         if permission.waitForExistence(timeout: 3) {
@@ -1318,13 +1320,13 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(closeCamera.waitForExistence(timeout: 12))
         closeCamera.tap()
         add.tap()
-        app.buttons["照片"].tap()
+        app.buttons["从相册选"].tap()
         let picker = app.otherElements["PHPickerViewController"]
         let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel", "关闭", "Close"])).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 10), picker.debugDescription)
         cancel.tap()
         XCTAssertTrue(add.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["askSend"].isEnabled)
+        XCTAssertFalse(app.buttons["askSend"].exists)
     }
 
     /// Runs with a seeded simulator library. The photo is held at the consent gate, so no account is needed.
@@ -1334,7 +1336,7 @@ final class SnuffleUITests: XCTestCase {
         let add = app.buttons["askAddPhoto"]
         func selectPhotos(_ count: Int) throws {
             add.tap()
-            app.buttons["照片"].tap()
+            app.buttons["从相册选"].tap()
             let assets = app.images.matching(identifier: "PXGGridLayout-Info")
             let first = assets.firstMatch
             XCTAssertTrue(first.waitForExistence(timeout: 45), app.debugDescription)
@@ -1362,7 +1364,7 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-single-pinch")
         app.buttons["askImageClose"].tap()
         remove.tap()
-        XCTAssertFalse(app.buttons["askSend"].isEnabled)
+        XCTAssertFalse(app.buttons["askSend"].exists)
         try selectPhotos(5)
         let send = app.buttons["askSend"]
         func waitForCount(_ count: Int) {

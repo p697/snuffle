@@ -265,10 +265,7 @@ private struct AskPanelPage: View {
             RowDivider()
             Button(action: toggleMemory) {
                 row(String(localized: "记得的事"), value: Format.number(ask.memory.notes.count), chevron: "chevron.up", flipped: expanded) {
-                    Image(systemName: "brain")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 34, height: 34)
-                        .background(Palette.pill, in: RoundedRectangle(cornerRadius: 10))
+                    RowIcon(symbol: "brain")
                 }
             }
             .accessibilityIdentifier("settingsAskMemory")
@@ -285,7 +282,7 @@ private struct AskPanelPage: View {
             Spacer(minLength: 4)
             Text(verbatim: value).font(.system(size: 15)).foregroundStyle(Palette.ink2).lineLimit(1)
             Image(systemName: chevron)
-                .font(.caption.bold())
+                .font(.metaIcon)
                 .foregroundStyle(Palette.mute)
                 .rotationEffect(.degrees(flipped ? 180 : 0))
                 .accessibilityHidden(true)

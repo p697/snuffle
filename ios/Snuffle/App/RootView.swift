@@ -334,7 +334,7 @@ private struct AnswerLandedBar: View {
                 Text("回答好了").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.ink).fixedSize()
                 Text(landed.question).font(.system(size: 14)).foregroundStyle(Palette.ink2).lineLimit(1)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.mute)
+                Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.mute)
             }
             .padding(.horizontal, 14)
             .frame(height: 52)

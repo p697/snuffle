@@ -174,11 +174,10 @@ struct AskTranscript: View {
                 withAnimation(.easeOut(duration: 0.22)) { position.scrollTo(edge: .bottom) }
             } label: {
                 Image(systemName: "arrow.down")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.navIcon)
                     .foregroundStyle(Palette.ink)
-                    .frame(width: 40, height: 40)
-                    .background(Palette.card, in: Circle())
-                    .overlay(Circle().strokeBorder(Palette.line))
+                    .frame(width: 44, height: 44)
+                    .glassBackground(in: Circle())
                     .shadow(color: Palette.shadow.opacity(0.12), radius: 8, y: 3)
             }
             .buttonStyle(.plain)
@@ -461,7 +460,7 @@ private struct AskTrace: View {
                 Text(summary)
                 if !turn.steps.isEmpty {
                     Image(systemName: "chevron.forward")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.metaIcon)
                         .rotationEffect(.degrees(open ? 90 : 0))
                 }
             }
