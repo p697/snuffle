@@ -59,17 +59,17 @@ extension AskAccount {
     var gaugeText: String { onBonus ? "+" + AskQuota.share(bonus) : AskQuota.share(left) }
 }
 
-/// Entry to Ask settings. Before account data is available the neutral icon still opens the local preferences.
+/// Entry to Ask settings on 问问's home: the model in use, or the allowance left. Before account data is available
+/// the neutral icon still opens the local preferences.
 struct AskQuotaButton: View {
     @Environment(AskStore.self) private var ask
-    var compact: Bool
     var open: () -> Void
 
     var body: some View {
         let provider = ask.ownModel?.model.provider
         let account = ask.consented ? ask.balance : nil
         Button(action: open) {
-            if let provider, !compact {
+            if let provider {
                 Label(provider.name, systemImage: "key.fill")
                     .font(.system(size: 13, weight: .bold))
                     .lineLimit(1)
@@ -77,26 +77,14 @@ struct AskQuotaButton: View {
                     .frame(minHeight: 32)
                     .background(Palette.card, in: Capsule())
                     .overlay(Capsule().strokeBorder(Palette.line))
-            } else if let account, provider == nil, !compact {
+            } else if let account {
                 AskQuotaBadge(account: account)
             } else {
-                ZStack {
-                    if provider != nil {
-                        Image(systemName: "key.fill")
-                    } else if let account {
-                        Circle().stroke(Palette.track, lineWidth: 3)
-                        Circle().trim(from: 0, to: account.gauge)
-                            .stroke(account.gaugeColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                        Image(systemName: "bolt.fill").font(.system(size: 10))
-                    } else {
-                        Image(systemName: "slider.horizontal.3")
-                    }
-                }
-                .frame(width: 22, height: 22)
-                .frame(width: 44, height: 44)
-                .background(Palette.card, in: Circle())
-                .overlay(Circle().strokeBorder(Palette.line))
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 15, weight: .bold))
+                    .frame(width: 44, height: 44)
+                    .background(Palette.card, in: Circle())
+                    .overlay(Circle().strokeBorder(Palette.line))
             }
         }
         .buttonStyle(.plain)

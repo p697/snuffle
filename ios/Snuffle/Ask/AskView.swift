@@ -1,9 +1,15 @@
 import SnuffleKit
 import SwiftUI
 
-/// 问问: the tab is the conversation. With none open it offers questions worth asking near the thumb; asking one,
-/// or typing, turns it into the conversation, under the same header and over the same input. Past conversations are
-/// in the history sheet; the tab bar stays, so the numbers on the other tabs are one tap away while an answer comes.
+/// Where 问问 is, over its home: the list of every conversation, or one conversation.
+enum AskRoute: Hashable {
+    case all
+    case conversation(UUID)
+}
+
+/// 问问: a home with the latest conversations and the questions worth asking near the thumb, and each conversation
+/// pushed over it, with a way back. Asking from the home opens the new conversation in place, under the same input;
+/// the tab bar stays, so the numbers on the other tabs are one tap away while an answer comes.
 struct AskView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
@@ -12,6 +18,7 @@ struct AskView: View {
     @Environment(\.keyboardShown) private var keyboardShown
     @Environment(\.pageShown) private var shown
     @State private var flight = AskFlight()
+    @State private var path: [AskRoute] = []
     @State private var text = ""
     private var dictation: AskDictation { ask.dictation }
     @Environment(\.scenePhase) private var scenePhase
@@ -21,7 +28,6 @@ struct AskView: View {
     @State private var feedbackSent = false
     @State private var receipt: UUID?
     @State private var settingsShown = false
-    @State private var history = false
     @State private var composerHeight: CGFloat = 0
     /// Bumped on each question sent, for its tap.
     @State private var sent = 0
@@ -30,46 +36,33 @@ struct AskView: View {
     private var conversation: AskConversation? { ask.openId.flatMap { ask.conversation($0) } }
     private var running: AskTurn? { conversation?.turns.last { $0.isRunning } }
     private var scope: UUID? { ask.scope.flatMap { id in model.projects.contains { $0.id == id } ? id : nil } }
+    /// The conversation on top of the pages, if one is.
+    private var pathConversation: UUID? {
+        if case .conversation(let id)? = path.last { id } else { nil }
+    }
+    /// The input belongs to the home and to a conversation, not to the list, which has its own search field.
+    private var showsComposer: Bool { path.last != .all }
 
     var body: some View {
         @Bindable var ask = ask
-        VStack(spacing: 0) {
-            header
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(AskFlight.space)).maxY } action: { flight.top = $0 }
-            Group {
-                if let conversation {
-                    AskTranscript(conversation: conversation, bottomInset: composerHeight + 16, followUps: followUps) {
-                        send($0, from: .followUp)
+        NavigationStack(path: $path) {
+            home
+                .navigationDestination(for: AskRoute.self) { route in
+                    switch route {
+                    case .all:
+                        AskConversationList { open($0, from: .list) }
+                    case .conversation(let id):
+                        conversationPage(id)
                     }
-                    .id(conversation.id)
-                } else {
-                    AskStart(scope: scope, bottomInset: composerHeight + 16)
                 }
-            }
-            .frame(maxHeight: .infinity)
-            .overlay(alignment: .top) {
-                if let receipt {
-                    Label("感谢反馈", systemImage: "checkmark")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .foregroundStyle(Palette.paper)
-                        .background(Palette.ink, in: Capsule())
-                        .padding(.top, 8)
-                        .allowsHitTesting(false)
-                        .accessibilityIdentifier("askFeedbackThanks")
-                        .task(id: receipt) {
-                            AccessibilityNotification.Announcement(String(localized: "感谢反馈")).post()
-                            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-                            self.receipt = nil
-                        }
-                }
-            }
-            .transition(.opacity)
         }
-        .animation(.easeOut(duration: 0.2), value: conversation?.id)
         .background(Palette.paper)
-        .overlay(alignment: .bottom) { composer }
+        .overlay(alignment: .bottom) {
+            if showsComposer {
+                composer.transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: showsComposer)
         .overlay(alignment: .bottom) {
             if shown && !keyboardShown && dictation.phase != .idle {
                 RefreshNoticeBar()
@@ -83,6 +76,24 @@ struct AskView: View {
         .sensoryFeedback(trigger: sent) { _, _ in
             model.settings.haptics ? .impact(weight: .light, intensity: 0.7) : nil
         }
+        // The pages follow the conversation open in the store: a question asked, an answer landing, a shortcut.
+        // One opens in place, the question flying up from the input rather than the page sliding in; going home
+        // slides back.
+        .onChange(of: ask.openId, initial: true) { _, id in
+            guard id != pathConversation else { return }
+            guard let id else { return path.removeAll() }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                path = (path.first == .all ? [.all] : []) + [.conversation(id)]
+            }
+        }
+        // And the store follows the pages: back, the edge swipe, a conversation opened from a list.
+        .onChange(of: path) { _, _ in
+            if ask.openId != pathConversation { ask.open(pathConversation) }
+            focused = false
+        }
+        .onChange(of: ask.homeToken) { path.removeAll() }
         // A number held down on another tab: type the question about it.
         .onChange(of: ask.quote, initial: true) { _, quote in
             if quote != nil { focused = true }
@@ -100,7 +111,7 @@ struct AskView: View {
         }
         .onChange(of: shown) { if !shown { dictation.cancel() } }
         .onChange(of: scenePhase) { if scenePhase == .background { dictation.cancel() } }
-        .onChange(of: history || settingsShown || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil || ask.waiting != nil) { _, presented in
+        .onChange(of: settingsShown || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil || ask.waiting != nil) { _, presented in
             if presented { dictation.cancel() }
         }
         .onDisappear { dictation.cancel() }
@@ -129,72 +140,99 @@ struct AskView: View {
             AskReportSheet(turnId: turn.id) { feedbackSent = true }
         }
         .askPanel(isPresented: $settingsShown)
-        .sheet(isPresented: $history) { AskHistorySheet() }
     }
 
-    // MARK: Header
+    /// Opens a conversation from a list on 问问, sliding it in over the list.
+    private func open(_ id: UUID, from list: Analytics.AskListEntry) {
+        Analytics.askConversationOpened(from: list)
+        path.append(.conversation(id))
+    }
+
+    // MARK: Home
+
+    private var home: some View {
+        VStack(spacing: 0) {
+            homeHeader
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(AskFlight.space)).maxY } action: { flight.top = $0 }
+            AskStart(scope: scope, bottomInset: composerHeight + 16) {
+                open($0, from: .home)
+            } showAll: {
+                path.append(.all)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .background(Palette.paper)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var homeHeader: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text("问问").font(Typeface.title(34)).foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .fixedSize()
+            if model.marksDemo {
+                Text("示例").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).fixedSize()
+            }
+            Spacer(minLength: 8)
+            AskQuotaButton {
+                focused = false
+                Analytics.askSettingsOpened(.home)
+                settingsShown = true
+            }
+            RoundIconButton(systemName: tasks.tasks.contains { !$0.paused } ? "alarm.fill" : "alarm", label: String(localized: "定时")) {
+                tasks.listShown = true
+            }
+            .accessibilityIdentifier("askTasks")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+    }
+
+    // MARK: Conversation
 
     @ViewBuilder
-    private var header: some View {
-        if let conversation {
-            HStack(spacing: 10) {
-                RoundIconButton(systemName: "clock.arrow.circlepath", label: String(localized: "对话记录")) { history = true }
-                    .overlay(alignment: .topTrailing) { if hasOtherUnread { unreadDot } }
-                    .accessibilityIdentifier("askHistory")
-                title(of: conversation)
-                    .frame(maxWidth: .infinity)
-                settingsButton(compact: true)
-                RoundIconButton(systemName: "square.and.pencil", label: String(localized: "新对话")) {
-                    focused = false
-                    ask.open(nil)
+    private func conversationPage(_ id: UUID) -> some View {
+        VStack(spacing: 0) {
+            if let conversation = ask.conversation(id) {
+                conversationHeader(conversation)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(AskFlight.space)).maxY } action: { flight.top = $0 }
+                AskTranscript(conversation: conversation, bottomInset: composerHeight + 16,
+                              followUps: id == ask.openId ? followUps : []) {
+                    send($0, from: .followUp)
                 }
-                .accessibilityIdentifier("askNew")
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .top) { feedbackReceipt }
+            } else {
+                // Deleted while open: nothing to show on the way back.
+                Spacer()
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 6)
-        } else {
-            HStack(alignment: .center, spacing: 10) {
-                Text("问问").font(Typeface.title(34)).foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                    .fixedSize()
-                if model.marksDemo {
-                    Text("示例").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).fixedSize()
-                }
-                Spacer(minLength: 8)
-                settingsButton(compact: false)
-                RoundIconButton(systemName: tasks.tasks.contains { !$0.paused } ? "alarm.fill" : "alarm", label: String(localized: "定时")) {
-                    tasks.listShown = true
-                }
-                .accessibilityIdentifier("askTasks")
-                if !ask.conversations.isEmpty {
-                    RoundIconButton(systemName: "clock.arrow.circlepath", label: String(localized: "对话记录")) { history = true }
-                        .overlay(alignment: .topTrailing) { if ask.hasUnread { unreadDot } }
-                        .accessibilityIdentifier("askHistory")
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
         }
+        .background(Palette.paper)
+        .toolbar(.hidden, for: .navigationBar)
+        .swipesBack()
     }
 
-    private func settingsButton(compact: Bool) -> some View {
-        AskQuotaButton(compact: compact) {
-            focused = false
-            Analytics.askSettingsOpened(compact ? .conversation : .home)
-            settingsShown = true
+    /// Back to where it was opened from, with a dot while another conversation has an answer not yet read; the task's
+    /// name or the first question; and a new question, asked from the home.
+    private func conversationHeader(_ conversation: AskConversation) -> some View {
+        HStack(spacing: 10) {
+            AskBackButton(unread: ask.conversations.contains { $0.unread && $0.id != conversation.id })
+            title(of: conversation)
+                .frame(maxWidth: .infinity)
+            RoundIconButton(systemName: "square.and.pencil", label: String(localized: "新对话")) {
+                ask.goHome()
+                // The keyboard once the home is back in front.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    focused = true
+                }
+            }
+            .accessibilityIdentifier("askNew")
         }
-    }
-
-    private var hasOtherUnread: Bool { ask.conversations.contains { $0.unread && $0.id != ask.openId } }
-
-    private var unreadDot: some View {
-        Circle().fill(Palette.ink).frame(width: 9, height: 9)
-            .padding(2)
-            .background(Palette.paper, in: Circle())
-            .offset(x: 1, y: -1)
-            .accessibilityLabel(Text("有新回答"))
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
     }
 
     /// The task's name or the first question, with what it is about.
@@ -212,6 +250,26 @@ struct AskView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private var feedbackReceipt: some View {
+        if let receipt {
+            Label("感谢反馈", systemImage: "checkmark")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .foregroundStyle(Palette.paper)
+                .background(Palette.ink, in: Capsule())
+                .padding(.top, 8)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("askFeedbackThanks")
+                .task(id: receipt) {
+                    AccessibilityNotification.Announcement(String(localized: "感谢反馈")).post()
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    self.receipt = nil
+                }
+        }
     }
 
     // MARK: Input
@@ -311,15 +369,20 @@ struct AskView: View {
     }
 }
 
-/// 问问 with no conversation open: the brief on offer, what
-/// 问问 keeps in mind and the questions worth asking from the last refresh, low on the screen where the thumb is.
+/// 问问's home below its header: the brief on offer, the latest conversations and the questions worth asking from the
+/// last refresh, low on the screen where the thumb is.
 private struct AskStart: View {
     var scope: UUID?
     var bottomInset: CGFloat
+    var open: (UUID) -> Void
+    var showAll: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
     @AppStorage("briefOfferHidden") private var briefOfferHidden = false
+
+    /// Conversations on the home; the rest are a tap away, in the list.
+    static let recent = 3
 
     private var projects: [Project] { ask.projects(for: scope) }
 
@@ -327,7 +390,7 @@ private struct AskStart: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 briefOffer
-                memoryRow
+                recent
                 suggestions
             }
             .padding(.horizontal, 16)
@@ -389,32 +452,43 @@ private struct AskStart: View {
         }
     }
 
-    /// What 问问 keeps in mind, once it keeps something: the way to see and change it.
+    /// The latest conversations, scheduled tasks' among them, and the way to all of them past the first few.
     @ViewBuilder
-    private var memoryRow: some View {
-        let count = ask.memory.notes.count
-        if count > 0 {
-            Button { ask.memory.listShown = true } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "brain")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                        .frame(width: 28, height: 28)
-                        .background(Palette.pill, in: Circle())
-                    Text("问问记得的事")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(Format.number(count)).font(.system(size: 15)).foregroundStyle(Palette.ink2)
-                    Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+    private var recent: some View {
+        let all = ask.conversations
+        if !all.isEmpty {
+            HStack(alignment: .firstTextBaseline) {
+                SectionLabel(String(localized: "最近"))
+                if all.count > Self.recent {
+                    Button(action: showAll) {
+                        HStack(spacing: 3) {
+                            Text("全部 \(min(all.count, AskStore.keep))")
+                            Image(systemName: "chevron.forward").font(.system(size: 10, weight: .bold))
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.ink2)
+                        .frame(minHeight: 32)
+                        .padding(.horizontal, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("askAll")
                 }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 52)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("askMemory")
+            .padding(.top, 4)
+            CardGroup {
+                ForEach(Array(all.prefix(Self.recent).enumerated()), id: \.element.id) { index, conversation in
+                    if index > 0 { RowDivider() }
+                    Button { open(conversation.id) } label: {
+                        RecentRow(conversation: conversation, project: ask.project(conversation.projectId))
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button("删除", systemImage: "trash", role: .destructive) { ask.delete(conversation.id) }
+                    }
+                    .accessibilityIdentifier("askRecent-\(index)")
+                }
+            }
         }
     }
 
@@ -429,7 +503,7 @@ private struct AskStart: View {
                     Button {
                         ask.ask(suggestion.question(in: projects, scoped: scope != nil), about: suggestion.projectId ?? scope, from: .suggestion)
                     } label: {
-                        SuggestionRow(suggestion: suggestion, project: scope == nil ? ask.project(suggestion.projectId) : nil)
+                        SuggestionRow(suggestion: suggestion, about: about(suggestion))
                     }
                     .buttonStyle(.plain)
                     .disabled(ask.isOut && ask.consented)
@@ -438,66 +512,156 @@ private struct AskStart: View {
             }
         }
     }
+
+    /// What a suggestion is about, over its question, when the home covers more than one project.
+    private func about(_ suggestion: AskSuggestions.Suggestion) -> String? {
+        guard scope == nil, projects.count > 1 else { return nil }
+        if let project = ask.project(suggestion.projectId) { return project.name }
+        return suggestion.kind == .compare ? String(localized: "\(projects.count) 个项目") : String(localized: "全部项目")
+    }
 }
 
-/// Every conversation on this phone, today's first; tapping one opens it in the tab.
-private struct AskHistorySheet: View {
-    @Environment(AskStore.self) private var ask
+/// Back to the page under this one, with a dot while another conversation has an answer not yet read.
+private struct AskBackButton: View {
+    var unread = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let all = Array(ask.conversations.prefix(AskStore.keep))
-        let today = all.filter { Calendar.current.isDateInToday($0.updatedAt) }
-        let earlier = all.filter { !Calendar.current.isDateInToday($0.updatedAt) }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("对话").font(Typeface.title(28)).foregroundStyle(Palette.ink)
-                    Spacer()
-                    RoundIconButton(systemName: "square.and.pencil", label: String(localized: "新对话")) {
-                        ask.open(nil)
-                        dismiss()
-                    }
+        RoundIconButton(systemName: "chevron.backward", label: String(localized: "返回")) { dismiss() }
+            .overlay(alignment: .topTrailing) {
+                if unread {
+                    Circle().fill(Palette.ink).frame(width: 9, height: 9)
+                        .padding(2)
+                        .background(Palette.paper, in: Circle())
+                        .offset(x: 1, y: -1)
+                        .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 4)
-                .padding(.bottom, 4)
-                if !today.isEmpty { group(String(localized: "今天"), today, offset: 0) }
-                if !earlier.isEmpty { group(String(localized: "更早"), earlier, offset: today.count) }
-                Label("只在本机", systemImage: "iphone")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.mute)
-                    .padding(.horizontal, 6)
-                    .padding(.top, 4)
+            }
+            .accessibilityValue(unread ? Text("有新回答") : Text(verbatim: ""))
+            .accessibilityIdentifier("askBack")
+    }
+}
+
+/// Every conversation on this phone, today's first, found by what was asked or answered; swiping one away deletes it.
+private struct AskConversationList: View {
+    var open: (UUID) -> Void
+    @Environment(AskStore.self) private var ask
+    @Environment(TaskStore.self) private var tasks
+    @State private var query = ""
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        let found = matches
+        let today = found.filter { Calendar.current.isDateInToday($0.updatedAt) }
+        let earlier = found.filter { !Calendar.current.isDateInToday($0.updatedAt) }
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                AskBackButton()
+                PageTitle(title: String(localized: "对话"))
+                searchField
             }
             .padding(.horizontal, 16)
-            .padding(.top, 20)
-            .padding(.bottom, 24)
-        }
-        .scrollIndicators(.hidden)
-        .background(Palette.paper)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-
-    private func group(_ title: String, _ conversations: [AskConversation], offset: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(title)
-            CardGroup {
-                ForEach(Array(conversations.enumerated()), id: \.element.id) { index, conversation in
-                    if index > 0 { RowDivider() }
-                    Button {
-                        ask.open(conversation.id)
-                        dismiss()
-                    } label: {
-                        RecentRow(conversation: conversation, project: ask.project(conversation.projectId), current: conversation.id == ask.openId)
+            .padding(.top, 4)
+            .padding(.bottom, 6)
+            List {
+                if !today.isEmpty { section(String(localized: "今天"), today, offset: 0) }
+                if !earlier.isEmpty { section(String(localized: "更早"), earlier, offset: today.count) }
+                Section {
+                    Group {
+                        if found.isEmpty {
+                            Text("没有找到相关对话")
+                                .font(.system(size: 15))
+                                .foregroundStyle(Palette.ink2)
+                                .frame(maxWidth: .infinity, minHeight: 80)
+                        }
+                        HStack(spacing: 4) {
+                            Image(systemName: "iphone")
+                            Text("只在本机")
+                        }
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.mute)
+                        .padding(.horizontal, 6)
                     }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button("删除", systemImage: "trash", role: .destructive) { ask.delete(conversation.id) }
-                    }
-                    .accessibilityIdentifier("askRecent-\(offset + index)")
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
             }
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(14)
+            .environment(\.defaultMinListRowHeight, 0)
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
+            .contentMargins(.top, 8, for: .scrollContent)
+            .clearsTabBar()
+        }
+        .background(Palette.paper)
+        .toolbar(.hidden, for: .navigationBar)
+        .swipesBack()
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Palette.mute)
+            TextField("搜索问题和回答", text: $query)
+                .focused($searching)
+                .submitLabel(.search)
+                .accessibilityIdentifier("askSearch")
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.faint)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("清除"))
+            }
+        }
+        .font(.system(size: 16))
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
+        .background(Palette.track, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    /// The kept conversations whose questions, answers or task name hold every word typed. At most `AskStore.keep`
+    /// conversations, read on the phone.
+    private var matches: [AskConversation] {
+        let all = Array(ask.conversations.prefix(AskStore.keep))
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return all }
+        return all.filter { conversation in
+            let name = conversation.taskId.flatMap { tasks.task($0) }.map(TaskText.name)
+            return words.allSatisfy { word in
+                name?.localizedStandardContains(word) == true || conversation.turns.contains {
+                    $0.question.localizedStandardContains(word) || $0.answer?.answer.localizedStandardContains(word) == true
+                }
+            }
+        }
+    }
+
+    private func section(_ title: String, _ conversations: [AskConversation], offset: Int) -> some View {
+        Section {
+            ForEach(Array(conversations.enumerated()), id: \.element.id) { index, conversation in
+                Button {
+                    searching = false
+                    open(conversation.id)
+                } label: {
+                    RecentRow(conversation: conversation, project: ask.project(conversation.projectId))
+                }
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                .listRowBackground(Palette.card)
+                .listRowSeparatorTint(Palette.line)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button("删除", systemImage: "trash", role: .destructive) { ask.delete(conversation.id) }
+                }
+                .accessibilityIdentifier("askRecent-\(offset + index)")
+            }
+        } header: {
+            SectionLabel(title)
+                .textCase(nil)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
         }
     }
 }
@@ -584,40 +748,66 @@ private struct AskFlyingQuestion: View {
     }
 }
 
-/// A question worth asking, its telling part in bold, with the project's badge when every project is in scope.
+/// A question worth asking, its telling part in bold: led by which way it points, and, when the home covers more
+/// than one project, what it is about over it.
 private struct SuggestionRow: View {
     var suggestion: AskSuggestions.Suggestion
-    var project: Project?
+    var about: String?
 
     var body: some View {
         HStack(spacing: 12) {
-            if let project {
-                ProjectBadge(project: project, size: 28)
-            } else {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .bold))
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .heavy))
+                .foregroundStyle(tint)
+                .frame(width: 30, height: 30)
+                .background(wash, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                if let about {
+                    Text(verbatim: about)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Palette.mute)
+                        .lineLimit(1)
+                }
+                Text(attributed)
+                    .font(.system(size: 15))
                     .foregroundStyle(Palette.ink)
-                    .frame(width: 28, height: 28)
-                    .background(Palette.pill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .multilineTextAlignment(.leading)
             }
-            Text(attributed)
-                .font(.system(size: 15))
-                .foregroundStyle(Palette.ink)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "arrow.up.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.faint)
         }
+        .padding(.vertical, 8)
         .frame(minHeight: 52)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     private var icon: String {
         switch suggestion.kind {
         case .drop: "arrow.down.right"
         case .rise: "arrow.up.right"
-        case .reviews: "star.leadinghalf.filled"
-        case .compare: "square.grid.2x2"
+        case .reviews: "star.fill"
+        case .compare: "chart.bar.fill"
         case .general: "sparkle"
+        }
+    }
+
+    private var tint: Color {
+        switch suggestion.kind {
+        case .drop: Palette.bad
+        case .rise: Palette.up
+        case .reviews: Palette.warn
+        case .compare, .general: Palette.ink
+        }
+    }
+
+    private var wash: Color {
+        switch suggestion.kind {
+        case .drop: Palette.badSoft
+        case .rise: Palette.upSoft
+        case .reviews: Palette.warnSoft
+        case .compare, .general: Palette.pill
         }
     }
 
@@ -631,18 +821,15 @@ private struct SuggestionRow: View {
     }
 }
 
+/// A conversation in a list: the task or project it is about, its name or first question, and when it last moved.
 private struct RecentRow: View {
     @Environment(TaskStore.self) private var tasks
     var conversation: AskConversation
     var project: Project?
-    /// The one open in the tab.
-    var current = false
 
     var body: some View {
         HStack(spacing: 12) {
-            if let id = conversation.taskId {
-                TaskBadge(kind: tasks.task(id)?.kind ?? .brief)
-            }
+            badge
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.system(size: 15, weight: conversation.unread ? .bold : .semibold))
@@ -661,22 +848,51 @@ private struct RecentRow: View {
                 .foregroundStyle(Palette.ink2)
                 .lineLimit(1)
             }
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if conversation.unread {
                 Circle().fill(Palette.ink).frame(width: 8, height: 8).accessibilityLabel(Text("有新回答"))
             }
-            Image(systemName: current ? "checkmark" : "chevron.forward")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(current ? Palette.ink : Palette.faint)
         }
-        .accessibilityAddTraits(current ? .isSelected : [])
         .frame(minHeight: 56)
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var badge: some View {
+        if let id = conversation.taskId {
+            TaskBadge(kind: tasks.task(id)?.kind ?? .brief, size: 30)
+        } else if let project {
+            ProjectBadge(project: project, size: 30)
+        } else {
+            AllProjectsBadge(size: 30)
+        }
     }
 
     /// A task's conversation goes by the task's name; one whose task was deleted keeps its first run's title.
     private var title: String {
         conversation.taskId.flatMap { tasks.task($0) }.map(TaskText.name) ?? conversation.title
+    }
+}
+
+/// Every project at once: the first two projects' badges, one over the other.
+private struct AllProjectsBadge: View {
+    var size: CGFloat
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let projects = model.projects.prefix(2)
+        let small = size * 0.7
+        ZStack {
+            ForEach(Array(projects.enumerated()), id: \.element.id) { index, project in
+                ProjectBadge(project: project, size: small)
+                    .padding(1.5)
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: (small + 3) * 0.29, style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: index == 0 ? .topLeading : .bottomTrailing)
+                    .zIndex(Double(-index))
+            }
+        }
+        .frame(width: size + 2, height: size + 2)
+        .accessibilityHidden(true)
     }
 }
 

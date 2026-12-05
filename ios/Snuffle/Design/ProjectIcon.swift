@@ -12,7 +12,11 @@ struct ProjectBadge: View {
         let shape = RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
         Group {
             if let image = ProjectIcons.image(for: project) {
+                // On a white tile with a hairline, like an icon on the Home Screen: pictures with a clear or white
+                // ground keep their edge, whatever is behind the badge.
                 Image(uiImage: image).resizable().scaledToFill()
+                    .background(Color.white)
+                    .overlay(shape.strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5))
             } else {
                 Text(project.monogram)
                     .font(.system(size: size * 0.54, weight: .heavy))
