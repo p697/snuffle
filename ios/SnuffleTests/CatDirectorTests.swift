@@ -13,6 +13,59 @@ final class CatDirectorTests: XCTestCase {
         return CatDirector.seat(for: inputs)
     }
 
+    func testVoiceTakesTheComposerImmediatelyWithoutStageOrKeyboard() {
+        for reduced in [false, true] {
+            let director = CatDirector()
+            director.reduceMotion = reduced
+            var inputs = CatInputs(askInFront: true, dictatingInAsk: true, refreshing: true,
+                                   answering: turn, thinking: true, newest: turn, landedShown: true)
+            director.update(inputs)
+            for typing in [false, true, false] {
+                inputs.typingInAsk = typing
+                director.update(inputs)
+                director.answerSeen(turn, false, first: true)
+                XCTAssertTrue(director.sitting(at: .composer))
+                XCTAssertFalse(director.sitting(at: .home))
+                XCTAssertFalse(director.faded)
+                XCTAssertNil(director.ducked)
+            }
+            inputs.dictatingInAsk = false
+            director.update(inputs)
+            XCTAssertEqual(director.target, .home, "refresh resumes after dictation")
+        }
+    }
+
+    func testVoicePreemptsFlightAndIgnoresObsoleteLandingAndAnswer() async throws {
+        let director = CatDirector()
+        director.onStage = [.home, .answer(turn), .composer]
+        var inputs = CatInputs(askInFront: true, answering: turn, thinking: true, newest: turn)
+        director.update(inputs)
+        for _ in 0..<100 where director.flight == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let old = try XCTUnwrap(director.flight)
+        inputs.dictatingInAsk = true
+        director.update(inputs)
+        director.landed(old.id, direction: 1)
+        director.answered(.cheer)
+        try await Task.sleep(for: .milliseconds(450))
+        XCTAssertNil(director.flight)
+        XCTAssertNil(director.reaction)
+        XCTAssertTrue(director.sitting(at: .composer))
+    }
+
+    func testVoicePreemptsKeyboardSwapWithTheSameTarget() async throws {
+        let director = CatDirector()
+        director.update(CatInputs(askInFront: true, typingInAsk: true))
+        XCTAssertEqual(director.target, .composer)
+        director.update(CatInputs(askInFront: true, dictatingInAsk: true))
+        XCTAssertTrue(director.sitting(at: .composer))
+        try await Task.sleep(for: .milliseconds(450))
+        XCTAssertFalse(director.faded)
+        XCTAssertNil(director.ducked)
+        XCTAssertTrue(director.sitting(at: .composer))
+        director.update(CatInputs(askInFront: true, typingInAsk: true))
+        XCTAssertTrue(director.sitting(at: .composer), "stopping to edit keeps the same seat")
+    }
+
     func testSeats() {
         XCTAssertEqual(seat { _ in }, .home)
         XCTAssertEqual(seat { $0.askInFront = true; $0.typingInAsk = true }, .composer)

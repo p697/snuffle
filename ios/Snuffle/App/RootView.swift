@@ -145,9 +145,12 @@ struct RootView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                     .transition(.move(edge: .bottom))
                 // Clear of the cat's ears at rest; it only comes out further while a refresh runs.
-                RefreshNoticeBar()
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, barHeight + 16)
+                // During dictation AskView places this above the live draft and its stop button.
+                if tab != .ask || ask.dictation.phase == .idle {
+                    RefreshNoticeBar()
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, barHeight + 16)
+                }
                 if let landed {
                     AnswerLandedBar(landed: landed) {
                         tab = .ask

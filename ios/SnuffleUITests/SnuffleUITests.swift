@@ -993,7 +993,7 @@ final class SnuffleUITests: XCTestCase {
         let field = askField(in: app)
         field.tap()
         field.typeText("draft")
-        app.buttons["askMic"].tap()
+        tapMicAboveKeyboard(in: app)
         let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         prompt.buttons.element(boundBy: 0).tap()
@@ -1003,6 +1003,56 @@ final class SnuffleUITests: XCTestCase {
         denied.buttons["取消"].tap()
         XCTAssertEqual(field.value as? String, "draft")
         XCTAssertTrue(app.buttons["askSend"].isEnabled)
+    }
+
+    /// No text or level updates to incidentally redraw the seat. Start with the tab bar
+    /// visible, refresh during recording, then repeat from the keyboard.
+    func testSilentDictationOwnsTheCatWithoutKeyboard() {
+        let app = launch(["-dictationFixture", "-silentDictation", "-catProbe"])
+        app.buttons["tab-ask"].tap()
+        let mic = app.buttons["askMic"]
+        let discard = app.buttons["askDiscardVoice"]
+        let field = askField(in: app)
+        let cats = app.descendants(matching: .any).matching(identifier: "snuffle")
+
+        func checkPerch() {
+            XCTAssertTrue(discard.waitForExistence(timeout: 3))
+            XCTAssertFalse(app.keyboards.firstMatch.exists)
+            XCTAssertEqual(cats.count, 1)
+            let head = cats.firstMatch.frame
+            XCTAssertLessThan(abs(head.maxY - field.frame.minY), 40)
+            XCTAssertLessThan(head.midX, field.frame.midX)
+        }
+
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        mic.tap()
+        checkPerch()
+        attach(app, name: "ask-voice-before-words")
+        app.buttons["refreshButton"].tap()
+        checkPerch()
+        attach(app, name: "ask-voice-refresh")
+        discard.tap()
+        XCTAssertFalse(discard.exists)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        mic.tap()
+        checkPerch()
+        discard.tap()
+        XCTAssertFalse(discard.exists)
+    }
+
+    func testRefreshFailureDoesNotCoverLiveDictation() {
+        let app = launch(["-dictationFixture", "-catProbe", "-scenario", "failure"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askMic"].tap()
+        app.buttons["refreshButton"].tap()
+        let close = app.buttons["noticeClose"]
+        XCTAssertTrue(close.waitForExistence(timeout: 25))
+        let cat = app.descendants(matching: .any).matching(identifier: "snuffle").firstMatch
+        XCTAssertLessThan(close.frame.maxY, cat.frame.minY)
+        attach(app, name: "ask-voice-refresh-notice")
+        XCTAssertTrue(app.buttons["askMic"].isHittable)
+        XCTAssertTrue(app.buttons["askDiscardVoice"].isHittable)
     }
 
     func testDictationShowsWordsThenStopsForEditing() {
@@ -1015,7 +1065,7 @@ final class SnuffleUITests: XCTestCase {
         let field = askField(in: app)
         field.tap()
         field.typeText("Q:")
-        mic.tap()
+        tapMicAboveKeyboard(in: app)
         XCTAssertTrue(send.isEnabled)
         attach(app, name: "ask-live-dictation")
         XCTAssertTrue((field.value as? String)?.contains("weekly revenue") == true)
@@ -1071,6 +1121,23 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["askSend"].isEnabled)
     }
 
+    /// XCTest can briefly replace the software keyboard while injecting typeText. A tap
+    /// using that temporary layout lands on the keys when they return. Wait for the
+    /// actual button above the keyboard, then send exactly one tap.
+    private func tapMicAboveKeyboard(in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        let mic = app.buttons["askMic"]
+        let deadline = Date.now.addingTimeInterval(10)
+        while Date.now < deadline {
+            if keyboard.exists, mic.isHittable, mic.frame.maxY < keyboard.frame.minY {
+                mic.tap()
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTFail("Microphone did not return above the keyboard after typing")
+    }
+
     private func askField(in app: XCUIApplication) -> XCUIElement {
         app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
     }
@@ -1096,7 +1163,7 @@ final class SnuffleUITests: XCTestCase {
         let field = askField(in: app)
         field.tap()
         field.typeText("42")
-        app.buttons["askMic"].tap()
+        tapMicAboveKeyboard(in: app)
         app.buttons["askDiscardVoice"].tap()
         XCTAssertEqual(field.value as? String, "42")
         XCTAssertTrue(app.buttons["askSend"].isEnabled)

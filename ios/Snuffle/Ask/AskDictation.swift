@@ -161,11 +161,16 @@ final class AskDictation {
 #if DEBUG
 /// UI tests drive the same stop/send callbacks without requiring a microphone or downloaded assets.
 final class FixtureDictationSession: DictationSession {
-    var level: Double { 0.55 + 0.43 * sin(Date.timeIntervalSinceReferenceDate * 17) }
+    private let silent = ProcessInfo.processInfo.arguments.contains("-silentDictation")
+    var level: Double { silent ? 0 : 0.55 + 0.43 * sin(Date.timeIntervalSinceReferenceDate * 17) }
     var provisional = "revenue"
     private var revision: Task<Void, Never>?
     private var complete: (() -> Void)?
     func start(locale: Locale, update: @escaping @MainActor (String) -> Void, ended: @escaping @MainActor (DictationIssue?) -> Void) async throws {
+        if silent {
+            complete = { ended(nil) }
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("-fullDictation") {
             let end = "\nREVENUE"
             update(String(repeating: "a", count: AskStore.maxQuestion - end.count) + end)
