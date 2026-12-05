@@ -213,7 +213,7 @@ struct ConnectSlot: View {
         Button(action: connect) {
             VStack(spacing: 10) {
                 Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.navIcon)
                     .foregroundStyle(Palette.ink2)
                     .frame(width: 40, height: 40)
                     .background(Palette.pill, in: Circle())

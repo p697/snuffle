@@ -161,7 +161,7 @@ struct AllBoardsView: View {
                 HStack {
                     Text("自动生成 \(rows.count)")
                     Spacer()
-                    Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold))
+                    Image(systemName: "chevron.down").font(.metaIcon)
                 }
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Palette.mute)
@@ -182,7 +182,7 @@ struct AllBoardsView: View {
                 model.star(dashboard.ref, !on, in: project)
             } label: {
                 Image(systemName: on ? "star.fill" : "star")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.rowIcon)
                     .foregroundStyle(on ? Color(hex: 0xF5C400) : Palette.faint)
                     .frame(width: 40, height: 48)
                     .contentShape(Rectangle())

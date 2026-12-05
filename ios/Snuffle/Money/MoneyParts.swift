@@ -139,7 +139,7 @@ struct MoneyOrderRow: View {
                 .foregroundStyle(order.isRefund ? Palette.bad : Palette.ink)
                 .fixedSize()
             Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .bold))
+                .font(.metaIcon)
                 .foregroundStyle(Palette.faint)
                 .accessibilityHidden(true)
         }

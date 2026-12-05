@@ -88,7 +88,7 @@ struct PaywallView: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.navIcon)
                     .frame(width: 44, height: 44)
             }
             .padding(.trailing, -14)

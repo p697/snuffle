@@ -21,11 +21,7 @@ struct AskChangeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(change.verb == .delete ? Palette.bad : Palette.ink)
-                    .frame(width: 28, height: 28)
-                    .background(Palette.pill, in: Circle())
+                RowIcon(symbol: icon, tint: change.verb == .delete ? Palette.bad : Palette.ink)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(status).font(.system(size: 12, weight: .bold)).foregroundStyle(statusColor)
                     Text(verbatim: change.summary.isEmpty ? change.name : change.summary)
@@ -169,7 +165,7 @@ private struct AskBoardSheet: View {
             .navigationTitle(Text(verbatim: ref.name))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("关闭", systemImage: "xmark") { dismiss() } }
             }
         }
     }

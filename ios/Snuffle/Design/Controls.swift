@@ -33,20 +33,26 @@ struct PlatformLogo: View {
     }
 }
 
-/// A 44 pt round button on a white disc: close, back.
+/// A 44 pt round header button: glass like the navigation bar's own (close, back, history), or ink for the screen's
+/// one primary action.
 struct RoundIconButton: View {
     var systemName: String
     var label: String
+    var primary = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Palette.ink)
+            let icon = Image(systemName: systemName)
+                .font(.navIcon)
+                .foregroundStyle(primary ? Palette.paper : Palette.ink)
                 .frame(width: 44, height: 44)
-                .background(Palette.card, in: Circle())
-                .overlay(Circle().strokeBorder(Palette.line))
+                .contentShape(Circle())
+            if primary {
+                icon.background(Palette.ink, in: Circle())
+            } else {
+                icon.glassBackground(in: Circle())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -247,7 +253,7 @@ struct OutLink: View {
             HStack(spacing: 6) {
                 // A page's title can run long: one line in the pill.
                 Text(title).lineLimit(1)
-                Image(systemName: "arrow.up.forward").font(.system(size: 12, weight: .heavy))
+                Image(systemName: "arrow.up.forward").font(.metaIcon)
             }
             .font(.system(size: 14, weight: .bold))
             .foregroundStyle(Palette.ink)

@@ -182,7 +182,7 @@ struct RefreshNoticeBar: View {
             model.dismissNotice()
         } label: {
             Image(systemName: "xmark")
-                .font(.system(size: 13, weight: .bold))
+                .font(.metaIcon)
                 .foregroundStyle(Palette.stripMuted)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

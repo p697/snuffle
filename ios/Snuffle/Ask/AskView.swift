@@ -399,17 +399,13 @@ private struct AskStart: View {
         if count > 0 {
             Button { ask.memory.listShown = true } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "brain")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                        .frame(width: 28, height: 28)
-                        .background(Palette.pill, in: Circle())
+                    RowIcon(symbol: "brain")
                     Text("问问记得的事")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(Format.number(count)).font(.system(size: 15)).foregroundStyle(Palette.ink2)
-                    Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+                    Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 52)
@@ -595,20 +591,16 @@ private struct SuggestionRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if let project {
-                ProjectBadge(project: project, size: 28)
+                ProjectBadge(project: project, size: 32)
             } else {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Palette.ink)
-                    .frame(width: 28, height: 28)
-                    .background(Palette.pill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                RowIcon(symbol: icon)
             }
             Text(attributed)
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "arrow.up.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.faint)
+            Image(systemName: "arrow.up.forward").font(.metaIcon).foregroundStyle(Palette.faint)
         }
         .frame(minHeight: 52)
         .contentShape(Rectangle())
@@ -733,7 +725,7 @@ struct AskInput: View {
                     if let project = chip.project { ProjectBadge(project: project, size: 16) }
                     Text(chip.label).lineLimit(1)
                     Button(action: chip.remove) {
-                        Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Palette.mute)
+                        Image(systemName: "xmark").font(.metaIcon).foregroundStyle(Palette.mute)
                             .frame(width: 26, height: 26)
                             .contentShape(Rectangle())
                     }
@@ -779,23 +771,22 @@ struct AskInput: View {
                     photos.removeAll { $0.id == id }
                 }
             }
-            HStack(alignment: .bottom, spacing: 4) {
+            // Every button is a 36 pt mark in a 44 pt square, 7 pt in from the card's edge, on the last line of text.
+            HStack(alignment: .bottom, spacing: 0) {
                 if dictation.phase != .idle {
                     Button { dictation.discard() } label: {
-                        Image(systemName: "xmark").font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(Palette.ink2).frame(width: 44, height: 48)
+                        Image(systemName: "xmark").font(.navIcon)
+                            .foregroundStyle(Palette.ink2).frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("取消"))
-                    .padding(.leading, 4)
                     .accessibilityIdentifier("askDiscardVoice")
                 } else {
                     AskPhotoButton(photos: $photos, loading: $loadingPhoto)
                         .id(ask.openId)
-                        .overlay { if loadingPhoto { ProgressView().background(Palette.card, in: Circle()) } }
+                        .overlay { if loadingPhoto { ProgressView().frame(width: 36, height: 36).background(Palette.card, in: Circle()) } }
                         .disabled(running || disabled || loadingPhoto || photos.count >= AskPhoto.limit)
-                        .padding(.leading, 4)
                 }
                 TextField(voicePlaceholder, text: Binding(get: { text }, set: { value in
                     if dictation.phase == .idle { text = value }
@@ -832,29 +823,25 @@ struct AskInput: View {
                     }
                     // Where a question sent from here sets off.
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(AskFlight.space)) } action: { flight.input = $0 }
-                    .padding(.vertical, 13)
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 2)
                     .disabled(disabled)
                     .allowsHitTesting(dictation.phase == .idle)
                     .accessibilityIdentifier("askInput")
-                voiceButton
-                Button {
-                    if running { stop() } else if dictation.phase == .listening { dictation.finish(then: send) } else { send() }
-                } label: {
-                    Image(systemName: running ? "stop.fill" : "arrow.up")
-                        .font(.system(size: running ? 13 : 16, weight: .heavy))
-                        .foregroundStyle(Palette.paper)
-                        .frame(width: 38, height: 38)
-                        .background(Palette.ink.opacity(running || !empty ? 1 : 0.22), in: Circle())
-                        .scaleEffect(!running && !empty ? 1.04 : 1)
-                        .contentTransition(.symbolEffect(.replace))
-                        .animation(.spring(duration: 0.2, bounce: 0.5), value: empty)
+                // Empty, the ink button speaks; once there is something to send it sends, and the microphone steps
+                // aside to keep adding by voice.
+                if voiceLeads {
+                    voiceButton(primary: true)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                } else {
+                    voiceButton(primary: false)
+                        .transition(.opacity)
+                    sendButton
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
-                .buttonStyle(.plain)
-                .disabled(!running && (empty || disabled || loadingPhoto || dictation.phase == .preparing || dictation.phase == .finishing))
-                .padding(5)
-                .accessibilityLabel(running ? Text("停止") : Text("发送"))
-                .accessibilityIdentifier(running ? "askStop" : "askSend")
             }
+            .padding(3)
+            .animation(.snappy(duration: 0.2), value: voiceLeads)
         }
         .alert(item: $dictation.issue) { issue in
             if issue == .permission {
@@ -891,7 +878,33 @@ struct AskInput: View {
         }
     }
 
-    private var voiceButton: some View {
+    /// Nothing typed, attached or being answered: the microphone takes the send button's place.
+    private var voiceLeads: Bool { dictation.phase == .idle && empty && !running }
+
+    private var sendButton: some View {
+        Button {
+            if running { stop() } else if dictation.phase == .listening { dictation.finish(then: send) } else { send() }
+        } label: {
+            Image(systemName: running ? "stop.fill" : "arrow.up")
+                .font(.system(size: running ? 14 : 18, weight: .semibold))
+                .foregroundStyle(Palette.paper)
+                .frame(width: 36, height: 36)
+                .background(Palette.ink.opacity(running || !empty ? 1 : 0.22), in: Circle())
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!running && (empty || disabled || loadingPhoto || dictation.phase == .preparing || dictation.phase == .finishing))
+        .accessibilityLabel(running ? Text("停止") : Text("发送"))
+        .accessibilityIdentifier(running ? "askStop" : "askSend")
+    }
+
+    private var voiceOff: Bool {
+        disabled || running || loadingPhoto || dictation.phase == .finishing || (dictation.phase == .idle && text.count >= AskStore.maxQuestion)
+    }
+
+    private func voiceButton(primary: Bool) -> some View {
         Button {
             switch dictation.phase {
             case .idle:
@@ -909,16 +922,17 @@ struct AskInput: View {
                 switch dictation.phase {
                 case .preparing, .finishing: ProgressView().controlSize(.small)
                 case .listening: VoiceStop(voice: dictation)
-                case .idle: Image(systemName: "mic")
+                case .idle: Image(systemName: "mic").font(primary ? .system(size: 18, weight: .semibold) : .navIcon)
                 }
             }
-            .font(.system(size: 21, weight: .medium))
-            .frame(width: 44, height: 48)
+            .frame(width: 36, height: 36)
+            .background(primary ? Palette.ink.opacity(voiceOff ? 0.22 : 1) : .clear, in: Circle())
+            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Palette.ink)
-        .disabled(disabled || running || loadingPhoto || dictation.phase == .finishing || (dictation.phase == .idle && text.count >= AskStore.maxQuestion))
+        .foregroundStyle(primary ? Palette.paper : Palette.ink)
+        .disabled(voiceOff)
         .accessibilityLabel(dictation.phase == .idle ? Text("语音输入") : dictation.phase == .preparing ? Text("取消") : Text("停止听写"))
         .accessibilityIdentifier("askMic")
     }
@@ -1033,17 +1047,13 @@ struct AskEntryRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: kind == nil ? "bubble.left.and.text.bubble.right" : "sparkle")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Palette.ink)
-                    .frame(width: 28, height: 28)
-                    .background(Palette.pill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                RowIcon(symbol: kind == nil ? "bubble.left.and.text.bubble.right" : "sparkle")
                 Text(attributed)
                     .font(.system(size: 15))
                     .foregroundStyle(kind == nil ? Palette.ink2 : Palette.ink)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "arrow.up.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.faint)
+                Image(systemName: "arrow.up.forward").font(.metaIcon).foregroundStyle(Palette.faint)
             }
             .frame(minHeight: 50)
             .contentShape(Rectangle())

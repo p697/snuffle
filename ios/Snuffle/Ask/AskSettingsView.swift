@@ -83,6 +83,7 @@ struct AskSettingsView: View {
                     NavigationLink { MemoryView(pushed: true) } label: {
                         preference(String(localized: "问问记得的事"), value: Format.number(ask.memory.notes.count)) {
                             Image(systemName: "brain")
+                                .font(.rowIcon)
                                 .frame(width: 34, height: 34)
                                 .background(Palette.pill, in: RoundedRectangle(cornerRadius: 10))
                         }

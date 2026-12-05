@@ -363,7 +363,7 @@ struct CountingForm<Header: View>: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(surface.shown ? Palette.ink : Palette.ink2)
                     .monospacedDigit()
-                Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+                Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
             }
             .frame(minHeight: 58)
             .contentShape(Rectangle())
@@ -576,7 +576,7 @@ private struct DashboardRow: View {
                         if reading {
                             ProgressView().controlSize(.small)
                         } else {
-                            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+                            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)
                         }
                     }
                     .frame(minHeight: 56)

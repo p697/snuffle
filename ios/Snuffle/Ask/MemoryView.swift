@@ -65,7 +65,7 @@ struct MemoryView: View {
                 .accessibilityIdentifier("memoryField")
             Button(action: add) {
                 Image(systemName: "arrow.up")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Palette.card)
                     .frame(width: 32, height: 32)
                     .background(canAdd ? Palette.ink : Palette.faint, in: Circle())
@@ -156,7 +156,7 @@ struct MemoryView: View {
                 .accessibilityElement(children: .combine)
                 Button(action: delete) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.metaIcon)
                         .foregroundStyle(Palette.mute)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
@@ -183,11 +183,7 @@ struct MemoryChangeRow: View {
         HStack(spacing: 12) {
             Button { ask.memory.listShown = true } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "brain")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(standing || full ? Palette.ink : Palette.mute)
-                        .frame(width: 28, height: 28)
-                        .background(Palette.pill, in: Circle())
+                    RowIcon(symbol: "brain", tint: standing || full ? Palette.ink : Palette.mute)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(status(standing: standing))
                             .font(.system(size: 12, weight: .bold))

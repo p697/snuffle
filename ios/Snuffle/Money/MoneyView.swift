@@ -118,7 +118,7 @@ struct MoneyView: View {
         } label: {
             HStack(spacing: 6) {
                 Text(verbatim: MoneyText.day(day))
-                Image(systemName: "xmark").font(.system(size: 11, weight: .heavy))
+                Image(systemName: "xmark").font(.metaIcon)
             }
             .font(.system(size: 13, weight: .heavy))
             .foregroundStyle(Palette.onAccent)

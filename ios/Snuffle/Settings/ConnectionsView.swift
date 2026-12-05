@@ -50,7 +50,7 @@ struct ConnectionsView: View {
                 }
             }
             Spacer(minLength: 8)
-            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
         }
         .padding(.vertical, 10)
         .contentShape(Rectangle())
@@ -182,7 +182,7 @@ struct ConnectionView: View {
                                 }
                             }
                             Spacer(minLength: 8)
-                            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+                            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
                         }
                         .frame(minHeight: 52)
                         .contentShape(Rectangle())

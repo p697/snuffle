@@ -133,7 +133,7 @@ struct SettingsView: View {
                             .frame(minHeight: 36)
                             .background(accent, in: Capsule())
                     } else if opensPaywall {
-                        Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.stripMuted)
+                        Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.stripMuted)
                     }
                 }
                 .foregroundStyle(Palette.stripText)
@@ -196,10 +196,7 @@ struct SettingsView: View {
 
     private func placeRow(_ title: String, symbol: String, value: String = "", subtitle: String? = nil, warning: String? = nil) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .frame(width: 30)
+            RowIcon(symbol: symbol)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                 if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(Palette.ink2) }
@@ -212,7 +209,7 @@ struct SettingsView: View {
             }
             Spacer(minLength: 8)
             Text(value).font(.system(size: 15)).foregroundStyle(Palette.ink2)
-            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
         }
         .frame(minHeight: 52)
         .contentShape(Rectangle())

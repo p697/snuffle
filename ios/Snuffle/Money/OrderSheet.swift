@@ -29,7 +29,7 @@ struct OrderSheet: View {
             }
             .background(Palette.paper)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("关闭", systemImage: "xmark") { dismiss() } }
             }
             .task(id: attempt) { await look() }
         }

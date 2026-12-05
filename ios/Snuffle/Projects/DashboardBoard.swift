@@ -395,7 +395,7 @@ private struct TileSheet: View {
             }
             .background(Palette.paper)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("关闭", systemImage: "xmark") { dismiss() } }
             }
             .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
         }
