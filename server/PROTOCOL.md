@@ -50,7 +50,7 @@ Errors are JSON `{ "code", "message" }` with an HTTP status:
 | `model_changed` | 409 | The request is for another protocol than the run's model speaks. |
 | `upgrade` | 426 | This build is too old. |
 | `busy` | 429 | A daily or per-run limit. |
-| `region` | 451 | The model's provider does not serve the asker's country: its edge sees where the request to snuffle.ai came from (OpenAI's `unsupported_country_region_territory`). Not charged. |
+| `region` | 451 | The provider returned HTTP 403 with error code `unsupported_country_region_territory`. The run is refunded. |
 | `model` | 502 | The provider failed; the same call may be sent again. |
 | `paused` | 503 | The feature is paused, or the plan's pool reached its daily spending ceiling. Nothing is charged; try later. |
 | `unavailable` | 503 | The model or search is not configured, or both search providers failed. |
@@ -175,6 +175,11 @@ while they are off (`test_packs_per_month` is 0).
 - `runId`: the app's UUID for the run (one question, or one run of a task); every model call of the run sends it.
 - `feature`: `ask` when left out. One the plan does not have is 402 `plan`.
 - `conversationId`: the conversation the question belongs to, so follow-ups share it; or null.
+
+The relay posts directly to the provider's fixed HTTPS endpoint and refuses redirects. It builds fresh headers
+with the server's provider credential, JSON content type and, for Anthropic, the API version. The incoming
+headers and App Attest credentials stay at Snuffle. Cloudflare can add its own metadata to outbound requests.
+The app includes its display language and time zone in the model input for language and date context.
 
 `request` is the provider's own request body for one model call. The server keeps only these fields of it, and sets
 the rest:
