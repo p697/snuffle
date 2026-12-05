@@ -50,6 +50,8 @@ public struct AskThread: Codable, Sendable {
     public var context: String
     /// The person's notes (`MemoryBook.context`), sent after the context.
     public var memory: String?
+    /// What they attached to the question (`AskAttachment.context`), sent just before it.
+    public var attached: String?
     public var history: [AskHistoryTurn]
     public var locale: String?
     public var timeZone: String?
@@ -63,28 +65,32 @@ public struct AskThread: Codable, Sendable {
     public var pages: [String: String] = [:]
 
     public init(
-        api: AskAPI, model: String, question: String, context: String, memory: String? = nil, history: [AskHistoryTurn],
-        tools: [ToolSpec], locale: String?, timeZone: String?
+        api: AskAPI, model: String, question: String, context: String, memory: String? = nil, attached: String? = nil,
+        history: [AskHistoryTurn], tools: [ToolSpec], locale: String?, timeZone: String?
     ) {
         self.api = api
         self.model = model
         self.question = question
         self.context = context
         self.memory = memory
+        self.attached = attached
         self.history = history
         self.tools = tools.map(\.name)
         self.locale = locale
         self.timeZone = timeZone
-        items = AskDialect.start(api, history: history, opening: AskPrompt.opening(context: context, memory: memory, question: question, locale: locale, timeZone: timeZone))
+        items = AskDialect.start(api, history: history, opening: AskPrompt.opening(context: context, memory: memory, attached: attached, question: question, locale: locale, timeZone: timeZone))
     }
 
     /// The same question begun again in another API (the official model changed while it ran). Earlier steps are
     /// dropped with the conversation they were part of; the calls made still count.
     public func restarted(in api: AskAPI) -> AskThread {
-        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, history: history, tools: offered, locale: locale, timeZone: timeZone)
+        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, attached: attached, history: history, tools: offered, locale: locale, timeZone: timeZone)
         thread.calls = calls
         return thread
     }
+
+    /// What a `context` card's number may come from: the context and what the person attached.
+    var readable: String { [context, attached].compactMap { $0 }.joined(separator: "\n") }
 
     /// The tools the model is given, in registry order.
     public var offered: [ToolSpec] { AskTools.named(tools) }
@@ -203,7 +209,7 @@ public struct AskEngine {
             thread.items += reply.items
             guard !reply.calls.isEmpty, !final else {
                 guard let answer = AskAnswer.read(reply.message, pages: thread.pages) else { throw AskModelError("no answer") }
-                return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts, reviews: thread.listed(.review), images: thread.listed(.image))
+                return answer.verified(outputs: thread.outputs, context: thread.readable, charts: thread.charts, reviews: thread.listed(.review), images: thread.listed(.image))
             }
             let repeats = Self.repeats(reply.calls, after: thread.steps, offered: offered)
             let shown = reply.calls.filter { call in !repeats.contains(call.id) && !offered.contains { $0.name == call.name && $0.isThink } }

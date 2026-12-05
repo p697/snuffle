@@ -107,7 +107,7 @@ struct DashboardBoard: View {
             let state = run.state(of: tile)
             switch state {
             case .ready, .failed:
-                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: run.name(of: tile))
+                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: run.name(of: tile), result: run.results[tile.id])
             case .computing, .waiting:
                 PendingCard(name: run.name(of: tile), computing: state == .computing)
             }
@@ -390,7 +390,7 @@ private struct TileSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: name)
+                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: name, result: run.results[tile.id])
                     .padding(16)
             }
             .background(Palette.paper)

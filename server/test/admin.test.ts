@@ -254,6 +254,7 @@ describe("pages", () => {
     await addFeedback("<script>alert(1)</script>", NOW, {
       question: "<img src=x onerror=alert(2)>",
       context: "{\"projects\":[]}",
+      attached: "<attached>\n[{\"what\":\"dashboard_chart\",\"title\":\"</pre><script>alert(3)</script>\"}]\n</attached>",
       model: "official",
       steps: [{ name: "events", arguments: { "</pre><b>": 1 }, output: "<iframe>" }],
       answer: { answer: "</pre><script>", cards: [], followUps: ["<a href=javascript:1>"], links: [] },
@@ -270,6 +271,8 @@ describe("pages", () => {
       expect(response.body, path).not.toMatch(/<script|<img|<iframe|<a href=javascript/i);
     }
     expect((await o.get(`/feedback/${id}`)).body).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect((await o.get(`/feedback/${id}`)).body).toContain("用户附上的图表和数字");
+    expect((await o.get(`/feedback/${id}`)).body).toContain("&lt;script&gt;alert(3)&lt;/script&gt;");
     const detail = (await o.get(`/runs/${answered}`)).body;
     expect(detail).toContain("parallel_402");
     expect(detail).toContain("同一段对话");
