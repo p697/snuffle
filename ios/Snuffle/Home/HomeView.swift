@@ -382,27 +382,23 @@ private struct AskNumberMenu: View {
     @Environment(AskStore.self) private var ask
 
     var body: some View {
-        let quotes = quotes
-        if !quotes.isEmpty {
-            Menu("问问这个数", systemImage: "bubble.left.and.text.bubble.right") {
-                ForEach(quotes, id: \.label) { quote in
-                    Button(quote.label) { ask.ask(about: quote) }
+        let numbers = AskAttachment.cardNumbers(project, model: model)
+        if !numbers.isEmpty {
+            Menu("问问这个数", systemImage: "at") {
+                ForEach(numbers) { item in
+                    Button("\(item.title) \(item.subtitle)") { ask.attach(item, suggestions: suggestions(item), from: .cardMenu) }
                 }
             }
         }
     }
 
-    private var quotes: [AskQuote] {
-        guard !model.isLocked(project), let snapshot = model.snapshot(project.id) else { return [] }
-        let metrics = project.card.visible(in: project).metrics
-        // The card's own 「为什么？」: only against a comparable window, and not for a number whose source stopped.
-        let read = metrics.filter { snapshot.staleNote(for: $0, in: project) == nil }
-        let whys = AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }
+    /// Ways in to a number: the card's own 「为什么？」 when it moved, how it is counted, its days, its parts.
+    private func suggestions(_ item: AskAttachment) -> [String] {
         let ways = [String(localized: "这个数怎么算的？"), String(localized: "按天看看走势"), String(localized: "拆开看看")]
-        return metrics.compactMap { metric in
-            guard let value = snapshot[metric] else { return nil }
-            let why = whys.first { $0.metric == metric }.map { [$0.suggestion.text] } ?? []
-            return AskQuote(label: "\(metric.title(in: project)) \(metric.text(value))", projectId: project.id, suggestions: why + ways)
-        }
+        guard let snapshot = model.snapshot(project.id) else { return ways }
+        // Only against a comparable window, and not for a number whose source stopped.
+        let read = project.card.visible(in: project).metrics.filter { snapshot.staleNote(for: $0, in: project) == nil }
+        let why = AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }.first { $0.metric.id == item.number?.metric }
+        return (why.map { [$0.suggestion.text] } ?? []) + ways
     }
 }

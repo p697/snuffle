@@ -10,6 +10,9 @@ struct AskChartView: View {
     /// The step's title: what was read, in the person's language.
     var title: String
     var source: ConnectorID?
+    /// The chart as its answer drew it, which the @ beside the title attaches to the next follow-up.
+    var attachment: AskAttachment?
+    @Environment(AskStore.self) private var ask
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The bars grow in once the chart is on screen.
@@ -26,6 +29,13 @@ struct AskChartView: View {
                         .lineLimit(2)
                     Spacer(minLength: 8)
                     if let source { PlatformLogo(platform: source, size: 16) }
+                    if let attachment {
+                        AskAttachButton(attached: ask.attached.contains { $0.id == attachment.id }) {
+                            ask.attachHere(attachment, from: .answer)
+                        }
+                        .padding(.vertical, -12)
+                        .padding(.trailing, -10)
+                    }
                 }
             }
             switch visual.kind {
