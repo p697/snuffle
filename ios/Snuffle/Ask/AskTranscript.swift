@@ -297,15 +297,7 @@ private struct AskTurnView: View, Equatable {
                 .frame(maxWidth: .infinity)
         } else {
             if let count = turn.photoCount, count > 0 {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        ForEach(0..<min(count, AskPhoto.limit), id: \.self) { index in
-                            AskTurnPhoto(id: turn.id, index: index)
-                        }
-                    }
-                }
-                .defaultScrollAnchor(.trailing, for: .alignment)
-                .scrollIndicators(.hidden)
+                AskImagesView(sources: (0..<min(count, AskPhoto.limit)).map { .sent(turn.id, $0) })
             }
             HStack(spacing: 0) {
                 Spacer(minLength: 64)
@@ -607,7 +599,7 @@ private struct AskAnswerView: View {
                     }
                 }
             }
-            if !answer.images.isEmpty { AskImagesView(turnId: turn.id, ids: answer.images) }
+            if !answer.images.isEmpty { AskImagesView(sources: answer.images.map { .answer(turn.id, $0) }) }
             if !answer.cards.isEmpty {
                 // Two to a row, the pair the same height.
                 Grid(horizontalSpacing: 10, verticalSpacing: 10) {

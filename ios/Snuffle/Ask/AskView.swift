@@ -768,30 +768,9 @@ struct AskInput: View {
                 Divider().overlay(Palette.line).padding(.horizontal, 16).padding(.top, 4)
             }
             if !photos.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(photos) { photo in
-                            AskPhotoThumbnail(data: photo.jpeg, size: 112)
-                                .overlay(alignment: .topTrailing) {
-                                    Button { photos.removeAll { $0.id == photo.id } } label: {
-                                        Image(systemName: "xmark")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(.white)
-                                            .frame(width: 23, height: 23)
-                                            .background(.black.opacity(0.65), in: Circle())
-                                            .frame(width: 44, height: 44)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel(Text("移除"))
-                                    .accessibilityIdentifier("askRemovePhoto")
-                                }
-                        }
-                    }
-                    .padding(.horizontal, 8)
+                AskImagesView(sources: photos.map { .draft($0.id, $0.jpeg) }) { id in
+                    photos.removeAll { $0.id == id }
                 }
-                .scrollIndicators(.hidden)
-                .padding(.top, 8)
             }
             HStack(alignment: .bottom, spacing: 4) {
                 AskPhotoButton(photos: $photos, loading: $loadingPhoto)

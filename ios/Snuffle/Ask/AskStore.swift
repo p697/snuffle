@@ -1110,7 +1110,11 @@ final class AskStore {
     /// What the phone keeps of a turn that is gone: its thread and the pictures its answer showed.
     private func forget(_ turnId: UUID) {
         thread(turnId).remove()
-        try? FileManager.default.removeItem(at: imagesDirectory(turnId))
+        let directory = imagesDirectory(turnId)
+        for (file, load) in imageLoads where file.deletingLastPathComponent().path == directory.path {
+            load.cancel()
+        }
+        try? FileManager.default.removeItem(at: directory)
     }
 
     private func save() {
@@ -1155,12 +1159,13 @@ final class AskStore {
     func image(_ id: String, of turnId: UUID) async -> Data? {
         let name = SHA256.hash(data: Data(id.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
         let file = imagesDirectory(turnId).appending(path: name)
-        if let kept = try? Data(contentsOf: file) { return kept }
         if let running = imageLoads[file] { return await running.value }
-        guard let image = AskImage(id: id) else { return nil }
         let model = model
         let load = Task { () -> Data? in
-            guard let data = try? await model.askImage(image) else { return nil }
+            let kept = await Task.detached { try? Data(contentsOf: file) }.value
+            if let kept { return kept }
+            guard !Task.isCancelled, let image = AskImage(id: id),
+                  let data = try? await model.askImage(image), !Task.isCancelled else { return nil }
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             return data
