@@ -93,8 +93,8 @@ struct AskView: View {
             ask.wantsTyping = false
         }
         // Nothing goes to snuffle.ai before the person agreed to ask.
-        .task(id: shown && ask.consented) {
-            if shown, ask.consented { await ask.refreshAccount() }
+        .task(id: shown && ask.consented && scenePhase == .active) {
+            if shown, ask.consented, scenePhase == .active { await ask.refreshAccount() }
         }
         .onChange(of: shown) { if !shown { dictation.cancel() } }
         .onChange(of: scenePhase) { if scenePhase == .background { dictation.cancel() } }

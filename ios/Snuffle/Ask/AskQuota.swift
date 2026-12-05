@@ -20,6 +20,10 @@ enum AskQuota {
     /// "10" in "×10": Pro's allowance against the free one.
     static func multiple(_ value: Double) -> String { Format.decimal(value) }
 
+    static func readError(_ failure: AskFailure) -> String {
+        failure.code == "plan" ? String(localized: "暂时无法确认订阅额度，请稍后重试") : String(localized: "连不上 snuffle.ai，检查网络后再试")
+    }
+
     static func plan(_ plan: AskAccount.Plan) -> String {
         switch plan {
         case .free: String(localized: "免费版")
@@ -63,7 +67,7 @@ struct AskQuotaButton: View {
 
     var body: some View {
         let provider = ask.ownModel?.model.provider
-        let account = ask.consented ? ask.account : nil
+        let account = ask.consented ? ask.balance : nil
         Button(action: open) {
             if let provider, !compact {
                 Label(provider.name, systemImage: "key.fill")
@@ -158,9 +162,9 @@ struct AskQuotaNotice: View {
 
     var body: some View {
         Group {
-            if let account = ask.account, ask.isOut {
+            if let account = ask.balance, ask.isOut {
                 out(account)
-            } else if let account = ask.account, ask.showsLow {
+            } else if let account = ask.balance, ask.showsLow {
                 low(account)
             }
         }
@@ -262,14 +266,14 @@ struct AskQuotaSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("额度").font(Typeface.title(28)).foregroundStyle(Palette.ink)
-                if let account = ask.account {
+                if let account = ask.balance {
                     Text(verbatim: AskQuota.plan(account.plan)).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink2)
                 }
                 Spacer()
                 RoundIconButton(systemName: "xmark", label: String(localized: "完成")) { dismiss() }
                     .accessibilityIdentifier("askQuotaDetailsClose")
             }
-            if let account = ask.account {
+            if let account = ask.balance {
                 CardGroup {
                     gauge(account).padding(.vertical, 14)
                     RowDivider()
@@ -286,8 +290,8 @@ struct AskQuotaSheet: View {
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("askQuotaPro")
                 }
-            } else if ask.accountFailure != nil {
-                Text("连不上 snuffle.ai，检查网络后再试").font(.system(size: 15)).foregroundStyle(Palette.ink2)
+            } else if let failure = ask.accountFailure {
+                Text(AskQuota.readError(failure)).font(.system(size: 15)).foregroundStyle(Palette.ink2)
             } else {
                 ProgressView().frame(maxWidth: .infinity)
             }
@@ -299,7 +303,7 @@ struct AskQuotaSheet: View {
                     Text(packTitle)
                 }
             }
-            .buttonStyle(PrimaryButtonStyle(filled: ask.account?.isFree == false))
+            .buttonStyle(PrimaryButtonStyle(filled: ask.balance?.isFree == false))
             .disabled(buying || !canBuy)
             .accessibilityIdentifier("askBuyPack")
             if let note = message ?? testPacksGone {
@@ -364,16 +368,16 @@ struct AskQuotaSheet: View {
     }
 
     private var canBuy: Bool {
-        ask.offersTestPacks ? (ask.account?.testPacks?.left ?? 0) > 0 : model.pro.product(ProStore.askPack) != nil
+        ask.offersTestPacks ? (ask.balance?.testPacks?.left ?? 0) > 0 : model.pro.product(ProStore.askPack) != nil
     }
 
     private var testPacksGone: String? {
-        ask.offersTestPacks && ask.account?.testPacks?.left == 0 ? String(localized: "这个月的测试加油包领完了") : nil
+        ask.offersTestPacks && ask.balance?.testPacks?.left == 0 ? String(localized: "这个月的测试加油包领完了") : nil
     }
 
     /// "买加油包 · +50% · $0.99": what a pack adds to this plan's allowance, and its price.
     private var packTitle: String {
-        guard let adds = ask.account.map({ "+" + AskQuota.share($0.pack) }) else { return String(localized: "买加油包") }
+        guard let adds = ask.balance.map({ "+" + AskQuota.share($0.pack) }) else { return String(localized: "买加油包") }
         if ask.offersTestPacks { return String(localized: "领测试加油包 · \(adds)") }
         guard let price = model.pro.product(ProStore.askPack)?.displayPrice else { return String(localized: "买加油包 · \(adds)") }
         return String(localized: "买加油包 · \(adds) · \(price)", comment: "Buy a pack: what it adds to the allowance, and its price.")

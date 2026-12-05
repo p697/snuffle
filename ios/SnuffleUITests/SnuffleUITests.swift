@@ -957,6 +957,33 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-quote-typing")
     }
 
+    func testSubscriberCanTypeWithStaleFreeQuotaAndOfflineRelay() async throws {
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        try XCTSkipIf(os.majorVersion == 26 && os.minorVersion == 5, "StoreKitTest is unavailable on iOS 26.5")
+        let session = try SKTestSession(configurationFileNamed: "Products")
+        session.resetToDefaultState()
+        session.disableDialogs = true
+        session.clearTransactions()
+        defer { session.clearTransactions() }
+        _ = try await session.buyProduct(identifier: "ai.snuffle.pro.monthly", options: [])
+
+        let app = launch(["-askConsented", "-askQuotaFixture", "out", "-askServer", "http://127.0.0.1:1", "-paywall", "ask"])
+        let monthly = app.buttons["plan-ai.snuffle.pro.monthly"]
+        XCTAssertTrue(monthly.waitForExistence(timeout: 10))
+        let current = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: monthly)
+        XCTAssertEqual(XCTWaiter.wait(for: [current], timeout: 10), .completed)
+        app.buttons["closePaywall"].tap()
+        app.buttons["tab-ask"].tap()
+        let field = app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.isEnabled)
+        field.tap()
+        field.typeText("draft")
+        XCTAssertEqual(field.value as? String, "draft")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+        XCTAssertFalse(app.buttons["askOutPro"].exists)
+    }
+
     func testMicrophoneDenialLeavesTypedDraftAvailable() {
         let app = makeApp(["-resetState", "-demo"])
         app.resetAuthorizationStatus(for: .microphone)
