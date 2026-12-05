@@ -22,7 +22,7 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    header
+                    HomeHeader(adding: $adding, showSettings: $showSettings)
                     ForEach(cards, id: \.self) { card in
                         switch card {
                         case .toDos:
@@ -112,12 +112,20 @@ struct HomeView: View {
     private func animate(_ change: () -> Void) {
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, change)
     }
+}
+
+/// Keep refresh status changes local so the list and its to-dos do not rebuild when the title rolls over.
+private struct HomeHeader: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var adding: Bool
+    @Binding var showSettings: Bool
 
     /// 总览, the way out of demo mode, then a short muted line with when the last refresh was. While a refresh runs
     /// the title rolls over to its count ("第 12 次") and the line says when the one before it was. Where the title and
     /// the status do not fit on one line (long languages), the status sits under the title instead of shrinking away.
     /// Each layout is sized for the widest the header gets, resting or refreshing, so it never switches mid-refresh.
-    private var header: some View {
+    var body: some View {
         HStack(spacing: 8) {
             ViewThatFits(in: .horizontal) {
                 steady { phase in
@@ -184,8 +192,10 @@ struct HomeView: View {
         ZStack(alignment: .leading) {
             content(.resting).hidden().accessibilityHidden(true)
             content(.refreshing).hidden().accessibilityHidden(true)
-            content(.live)
         }
+        // The two hidden phases reserve the space. Keep the live title and status out of sizing so
+        // switching to the counter doesn't lay out every card in the scroll view again.
+        .overlay(alignment: .leading) { content(.live) }
     }
 
     @ViewBuilder
