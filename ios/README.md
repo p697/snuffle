@@ -180,6 +180,11 @@ Tap the microphone beside Send to dictate into the current draft. Tap it again t
 speaking to include the final words. If finalization stalls for 1.2 seconds, the visible draft stays available
 for review. A session ends at the existing 800-character question limit or after two minutes.
 
+While listening, the cat and five bars follow microphone volume. Each tap samples up to 128 frames,
+and only the recording controls read the envelope, at up to 15 Hz. Reduce Motion keeps the ears,
+halo and bar heights still. The live preview pins the newest lines to the bottom and underlines
+up to ten provisional characters. Stop resumes editing at the end. Cancel restores the original draft.
+
 SpeechAnalyzer transcribes on device as audio arrives, preferring SpeechTranscriber and using DictationTranscriber
 where it covers additional devices or languages. First use may download the language asset. On iOS 18 the
 app requests on-device recognition from SFSpeechRecognizer. Device and language support vary. Audio stays

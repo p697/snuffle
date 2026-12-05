@@ -816,7 +816,7 @@ struct CatCues: View {
         let newest = ask.openId.flatMap { ask.conversation($0) }?.turns.last
         let inputs = CatInputs(
             askInFront: tab == .ask,
-            typingInAsk: typing && tab == .ask,
+            typingInAsk: tab == .ask && (typing || ask.dictation.phase != .idle),
             refreshing: model.isRefreshing || model.cat.out,
             answering: newest.flatMap { $0.isRunning ? $0.id : nil },
             thinking: ask.isAnswering,

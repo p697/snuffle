@@ -9,6 +9,8 @@ final class AskDictationTests: XCTestCase {
         var update: (@MainActor (String) -> Void)?
         var ended: (@MainActor (DictationIssue?) -> Void)?
         var startError: DictationIssue?
+        var provisional = ""
+        var level = 0.0
         var starts = 0
         var stops = 0
         var cancels = 0
@@ -164,6 +166,58 @@ final class AskDictationTests: XCTestCase {
         voice.cancel()
         voice.cancel()
         XCTAssertEqual(session.cancels, 1)
+    }
+
+    func testDiscardWhileFinishingRestoresPrefixAndCannotSend() async {
+        await start("original")
+        session.update?("more words")
+        voice.finish { XCTFail("cancelled send") }
+        voice.discard()
+        session.update?("late")
+        session.ended?(nil)
+        XCTAssertEqual(draft, "original")
+        XCTAssertEqual(voice.phase, .idle)
+    }
+
+    func testOnlyTheUnconfirmedTailIsMarkedAndCancellationClearsTheMeter() async {
+        await start("typed")
+        session.provisional = "post hok"
+        session.update?("confirmed post hok")
+        XCTAssertEqual(String(draft.suffix(voice.tentativeCount)), "PostHog")
+        session.provisional = ""
+        session.update?("confirmed PostHog")
+        XCTAssertEqual(voice.tentativeCount, 0)
+        session.level = 0.75
+        for _ in 0..<100 { voice.sampleLevel() }
+        XCTAssertEqual(voice.levels, Array(repeating: 0.75, count: 5))
+        voice.cancel()
+        XCTAssertEqual(voice.levels, Array(repeating: 0, count: 5))
+    }
+
+    func testMeterRespondsToLoudnessAndReturnsToSilence() {
+        for format in [AVAudioCommonFormat.pcmFormatInt16, .pcmFormatFloat32] {
+            let pcm = AVAudioFormat(commonFormat: format, sampleRate: 48_000, channels: 2, interleaved: true)!
+            let meter = DictationMeter()
+            for length in [1, 127, 128, 129, 2048, 4800] {
+                let buffer = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: UInt32(length))!
+                buffer.frameLength = UInt32(length)
+                func feed(_ value: Float) {
+                    for frame in 0..<length {
+                        buffer.floatChannelData?[0][frame * 2] = value
+                        buffer.int16ChannelData?[0][frame * 2] = Int16(value * 32767)
+                    }
+                    meter.receive(buffer)
+                }
+                feed(0.01)
+                let quiet = meter.level
+                XCTAssertGreaterThan(quiet, 0)
+                feed(0.8)
+                XCTAssertGreaterThan(meter.level, quiet)
+                XCTAssertLessThanOrEqual(meter.level, 1)
+                for _ in 0..<20 { feed(0) }
+                XCTAssertEqual(meter.level, 0)
+            }
+        }
     }
 
     func testHundredsOfPartialRevisionsRemainBounded() async {

@@ -4,6 +4,9 @@ import Speech
 /// Captures only after permissions and any language assets are ready. Neither engine has a network fallback.
 @MainActor
 final class PhoneDictationSession: DictationSession {
+    private let meter = DictationMeter()
+    var level: Double { meter.level }
+    private(set) var provisional = ""
     private let engine = AVAudioEngine()
     private var activated = false
     private var tapped = false
@@ -73,7 +76,7 @@ final class PhoneDictationSession: DictationSession {
         try Task.checkCancellation()
         let source = try activate()
         let bridge = try DictationAudioBridge(source: source, target: format, continuation: continuation)
-        engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: source, block: bridge.receive)
+        engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: source, block: Self.metered(meter, tap: bridge.receive))
         tapped = true
         endInput = {
             bridge.finish()
@@ -82,12 +85,14 @@ final class PhoneDictationSession: DictationSession {
                 catch { ended(.interrupted) }
             }
         }
-        results = Task {
+        results = Task { [weak self] in
             var committed = ""
             do {
                 for try await result in module.results {
                     try Task.checkCancellation()
-                    let full = committed + String(result[keyPath: text].characters)
+                    let segment = String(result[keyPath: text].characters)
+                    self?.provisional = result.isFinal ? "" : segment
+                    let full = committed + segment
                     if result.isFinal { committed = full }
                     update(full)
                 }
@@ -112,16 +117,27 @@ final class PhoneDictationSession: DictationSession {
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.contextualStrings = Self.vocabulary
-        engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: source, block: Self.legacyTap(request))
+        engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: source, block: Self.metered(meter, tap: Self.legacyTap(request)))
         tapped = true
         recognizer.queue = .main
-        let recognition = recognizer.recognitionTask(with: request) { result, error in
-            if let result { update(result.bestTranscription.formattedString) }
+        let recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            if let result {
+                let words = result.bestTranscription.formattedString
+                self?.provisional = result.isFinal ? "" : words
+                update(words)
+            }
             if result?.isFinal == true { ended(nil) }
             else if error != nil { ended(.interrupted) }
         }
         endInput = { request.endAudio() }
         abort = { recognition.cancel() }
+    }
+
+    private nonisolated static func metered(_ meter: DictationMeter, tap: @escaping AVAudioNodeTapBlock) -> AVAudioNodeTapBlock {
+        { buffer, time in
+            meter.receive(buffer)
+            tap(buffer, time)
+        }
     }
 
     private nonisolated static func legacyTap(_ request: SFSpeechAudioBufferRecognitionRequest) -> AVAudioNodeTapBlock {
