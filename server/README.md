@@ -141,7 +141,17 @@ curl "http://localhost:8793/__scheduled?cron=*/10+*+*+*+*"    # runs the cron on
 
 `snuffle-admin` (`admin/`, `wrangler.admin.jsonc`) serves admin.snuffle.ai from the same D1. Pages are server-rendered
 HTML without script, every value escaped, posts accepted only from its own origin. The grouped navigation becomes a compact tab row on phones. Search by
-account ID prefix from the page header or the account list.
+account ID prefix across environments from the page header or within the selected environment from the account list.
+
+Overview, accounts and runs default to Production. The environment tabs also show Sandbox (including TestFlight),
+local tests (Xcode or install accounts), unknown and all environments. The verified AppTransaction and active
+entitlement determine the account's latest environment and each run's initial environment. Test evidence takes
+precedence. Cycle usage follows the wallet owner's latest environment. Migration 0006 classifies old records once
+from consistent purchase or pack evidence, leaving ambiguous records unknown. This changes reporting only.
+
+Purchase counts represent original transactions verified by Ask, grouped by their own StoreKit environment.
+Validity reflects the last verified dates. Free test packs appear only under all environments. Shared pool spend,
+searches and feedback totals always cover all environments.
 
 - 概览: today against each pool's ceiling, how this cycle is being used per plan, the last 7 days per plan and feature,
   a 14-day run chart linking to each UTC day and expandable daily totals (runs by outcome, people, credits, spend, searches, feedback), latency, Pro purchases and packs.
