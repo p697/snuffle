@@ -23,10 +23,11 @@ final class SnuffleUITests: XCTestCase {
         return app
     }
 
-    private func refresh(_ app: XCUIApplication) {
+    private func refresh(_ app: XCUIApplication, during: () -> Void = {}) {
         let button = app.otherElements["refreshButton"].firstMatch.exists ? app.otherElements["refreshButton"] : app.buttons["refreshButton"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.tap()
+        during()
         // Three cards reveal one after another; wait for the status line to report the finished refresh.
         let status = app.staticTexts["refreshStatus"]
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚'"), object: status)
@@ -115,10 +116,12 @@ final class SnuffleUITests: XCTestCase {
     func testQuietRefreshSaysNothingChanged() {
         let app = launch(["-scenario", "quiet"])
         refresh(app)
-        refresh(app)
+        refresh(app) {
+            // Watch the first card as it lands. Its mark can fade before a slow status query finishes.
+            let marked = app.buttons.matching(NSPredicate(format: "identifier == 'card-Lumen Notes' AND label CONTAINS '没变化'"))
+            XCTAssertTrue(marked.firstMatch.waitForExistence(timeout: 10))
+        }
         XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 2 次"))
-        // The first refresh has nothing to compare with; the second read the same numbers.
-        XCTAssertTrue(app.buttons["card-Lumen Notes"].label.contains("没变化"))
     }
 
     func testStopRefreshShowsNoticeAndRestarts() {
