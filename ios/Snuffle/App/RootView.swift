@@ -259,6 +259,8 @@ private struct TabBar: View {
     private func item(_ value: Tab, _ title: String, dot: Color? = nil, sniffing: Bool = false) -> some View {
         let selected = tab == value
         return Button {
+            // Tapped again, 问问 goes back to its home, as a tab's stack goes back to its root.
+            if selected, value == .ask { ask.goHome() }
             tab = value
         } label: {
             VStack(spacing: 4) {

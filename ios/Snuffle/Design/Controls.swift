@@ -92,6 +92,9 @@ struct PageTitle: View {
 }
 
 extension View {
+    /// The left-edge swipe back on a pushed page whose navigation bar is hidden, which UIKit turns off with the bar.
+    func swipesBack() -> some View { background(SwipeBack()) }
+
     /// The paper page every sheet in the connect flow sits on, without the system navigation bar.
     func sheetPage() -> some View {
         background(Palette.paper.ignoresSafeArea())
@@ -380,5 +383,25 @@ struct FilterChip: View {
         .buttonStyle(.plain)
         .disabled(busy)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Turns the navigation controller's edge swipe back on while the page holding it shows, for as long as there is a
+/// page to go back to.
+private struct SwipeBack: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let pop = navigationController?.interactivePopGestureRecognizer else { return }
+            pop.isEnabled = true
+            pop.delegate = self
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            (navigationController?.viewControllers.count ?? 0) > 1
+        }
     }
 }

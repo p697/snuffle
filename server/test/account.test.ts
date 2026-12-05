@@ -1,6 +1,6 @@
 // The account the app shows: whole credits of the cycle, the packs held and when the cycle comes back.
 import { describe, expect, it } from "vitest";
-import { accountOf, type Asker, type Wallet } from "../src/account.ts";
+import { accountOf, reportingEnvironment, type Asker, type Wallet } from "../src/account.ts";
 import { parsePolicy } from "../src/policy.ts";
 import type { Config, WalletState } from "../src/store.ts";
 import { BASE_VERSION, startingRules } from "./fixtures.ts";
@@ -12,12 +12,12 @@ const config = {
   version: BASE_VERSION, policy,
   models: new Map([["gpt-6.1-terra", { id: "gpt-6.1-terra", provider: "openai", input_usd: 1, cached_usd: 0.05, written_usd: 0, output_usd: 5, efforts: "low", multiplier: 1.5 }]]),
 } as Config;
-const free: Asker = { accountId: "a", plan: "free", transaction: null };
+const free: Asker = { environment: "Production", accountId: "a", plan: "free", transaction: null };
 
 function wallet(state: Partial<WalletState>, limit = 200): Wallet {
   return {
     state: {
-      walletId: "a", periodId: 1, endMs: Date.parse("2026-12-07T01:30:00.250Z"), plan: "free", limit, used: 0, bonus: 0,
+      environment: "Production", walletId: "a", periodId: 1, endMs: Date.parse("2026-12-07T01:30:00.250Z"), plan: "free", limit, used: 0, bonus: 0,
       today: 0, allowanceOverride: null, blocked: false, testPacks: 0, run: null, ...state,
     },
     policy,
@@ -55,4 +55,14 @@ describe("account", () => {
     // A model the catalogue lacks cannot be called.
     expect(account.features.weekly.protocol).toBeNull();
   });
+});
+
+it("requires production evidence for production usage, including on the free plan", () => {
+  expect(reportingEnvironment("Production")).toBe("Production");
+  expect(reportingEnvironment("Sandbox")).toBe("Sandbox");
+  expect(reportingEnvironment("Production", "Sandbox")).toBe("Sandbox");
+  expect(reportingEnvironment("Sandbox", "Production")).toBe("Sandbox");
+  expect(reportingEnvironment("Xcode", "Production")).toBe("Xcode");
+  expect(reportingEnvironment("Production", "")).toBe("Unknown");
+  expect(reportingEnvironment("future")).toBe("Unknown");
 });

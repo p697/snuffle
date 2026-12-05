@@ -20,7 +20,7 @@ const nextId = () => `10000000-0000-4000-8000-${String(++counter).padStart(12, "
 const CYCLE_MS = 30 * DAY_MS;
 
 function open(at = t0, overrides: Partial<Parameters<Store["open"]>[0]> = {}) {
-  return store.open({ accountId: alice, plan: "free", now: at, dayStart: midnight(at), cycleMs: CYCLE_MS, limit: 200, ...overrides });
+  return store.open({ environment: "Production", accountId: alice, plan: "free", now: at, dayStart: midnight(at), cycleMs: CYCLE_MS, limit: 200, ...overrides });
 }
 
 async function claim(wallet: WalletState, overrides: Partial<Parameters<Store["claimCall"]>[0]> = {}) {

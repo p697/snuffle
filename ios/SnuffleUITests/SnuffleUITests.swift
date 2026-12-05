@@ -1183,15 +1183,16 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["askSend"].isEnabled)
     }
 
+    /// 问问's one sheet: the allowance and a pack at once, the model pushed inside it, the notes opened in place; the
+    /// same sheet from the chat and from 设置.
     func testAskSettingsFromHomeChatAndSettings() {
         let app = launch(["-askConsented", "-askImageFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         app.buttons["askQuota"].tap()
         XCTAssertTrue(app.buttons["settingsAskModel"].waitForExistence(timeout: 5))
-        attach(app, name: "ask-settings")
-        app.buttons["askSettingsQuotaDetails"].tap()
-        XCTAssertTrue(app.buttons["askBuyPack"].waitForExistence(timeout: 5))
-        app.buttons["askQuotaDetailsClose"].tap()
+        XCTAssertTrue(app.buttons["askBuyPack"].exists)
+        XCTAssertFalse(app.buttons["memoryAdd"].exists)
+        attach(app, name: "ask-panel")
         app.buttons["settingsAskModel"].tap()
         XCTAssertTrue(app.buttons["askProvider-official"].waitForExistence(timeout: 5))
         for provider in ["openai", "anthropic", "gemini", "deepseek", "openrouter", "custom"] {
@@ -1201,20 +1202,75 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["返回"].tap()
         app.buttons["settingsAskMemory"].tap()
         XCTAssertTrue(app.buttons["memoryAdd"].waitForExistence(timeout: 5))
-        app.buttons["返回"].tap()
+        attach(app, name: "ask-panel-memory")
+        app.buttons["settingsAskMemory"].tap()
+        XCTAssertTrue(app.buttons["memoryAdd"].waitForNonExistence(timeout: 5))
         app.buttons["askSettingsClose"].tap()
-        app.buttons["askHistory"].tap()
         app.buttons["askRecent-0"].tap()
         XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 5))
-        app.buttons["askQuota"].tap()
-        app.buttons["askSettingsClose"].tap()
-        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askQuota"].exists, "settings are on the home, the allowance in the input")
+        app.buttons["askBack"].tap()
+        XCTAssertTrue(app.buttons["askQuota"].waitForExistence(timeout: 5))
         app.buttons["tab-today"].tap()
         app.buttons["settings"].tap()
         app.buttons["settingsAsk"].tap()
         XCTAssertTrue(app.buttons["settingsAskModel"].waitForExistence(timeout: 5))
-        app.buttons["返回"].tap()
+        app.buttons["askSettingsClose"].tap()
         XCTAssertTrue(app.buttons["settingsAsk"].waitForExistence(timeout: 5))
+    }
+
+    /// The home lists the latest conversations; each opens over it, and back, the left edge or 问问's tab again
+    /// return to the home. Past three, the rest are in a list that searches answers too and deletes by swiping.
+    func testAskConversationsFromHome() {
+        let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let recent = app.buttons["askRecent-0"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askRecent-3"].exists, "the home keeps three")
+        attach(app, name: "ask-home")
+        recent.tap()
+        let back = app.buttons["askBack"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        attach(app, name: "ask-conversation")
+        back.tap()
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        // The left edge, as on any pushed page.
+        recent.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        // 问问's tab again goes home.
+        recent.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        app.buttons["tab-ask"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        // Every conversation, found by its answer.
+        app.buttons["askAll"].tap()
+        XCTAssertTrue(app.buttons["askRecent-4"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askNew"].exists)
+        attach(app, name: "ask-all")
+        let search = app.textFields["askSearch"]
+        search.tap()
+        search.typeText("日本")
+        XCTAssertTrue(app.buttons["askRecent-0"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askRecent-1"].exists)
+        attach(app, name: "ask-search")
+        app.buttons["askRecent-0"].tap()
+        XCTAssertTrue(app.staticTexts["收入是从哪些国家来的？"].waitForExistence(timeout: 5))
+        back.tap()
+        // Back on the list, its search kept, once the conversation has slid away.
+        XCTAssertTrue(app.buttons["askNew"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "日本")
+        back.tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        // Swiped away in the list.
+        app.buttons["askAll"].tap()
+        let last = app.buttons["askRecent-4"]
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        last.swipeLeft()
+        app.buttons["删除"].tap()
+        XCTAssertTrue(last.waitForNonExistence(timeout: 5))
     }
 
     /// The first send opens consent; dismissing stays put, accepting resumes once and persists.
@@ -1233,7 +1289,7 @@ final class SnuffleUITests: XCTestCase {
         suggestion.tap()
         allow.tap()
         XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 8))
-        app.buttons["askNew"].tap()
+        app.buttons["askBack"].tap()
         suggestion.tap()
         XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 8))
         XCTAssertFalse(allow.exists)
@@ -1264,6 +1320,7 @@ final class SnuffleUITests: XCTestCase {
         closeCamera.tap()
         add.tap()
         XCTAssertTrue(camera.waitForExistence(timeout: 5))
+        _ = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch.waitForExistence(timeout: 45)
         attach(app, name: "ask-photo-panel-again")
         // Flick the sheet down by its bar, between the two buttons.
         camera.coordinate(withNormalizedOffset: CGVector(dx: 2, dy: 0.5))
@@ -1350,7 +1407,6 @@ final class SnuffleUITests: XCTestCase {
     func testAskAnswerShowsPictures() {
         let app = launch(["-askConsented", "-askImageFixture"])
         app.buttons["tab-ask"].tap()
-        app.buttons["askHistory"].firstMatch.tap()
         let recent = app.buttons["askRecent-0"]
         XCTAssertTrue(recent.waitForExistence(timeout: 5))
         recent.tap()
@@ -1421,12 +1477,13 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["askRateUp"].exists, "a brief written by rules has nothing to rate")
         attach(app, name: "brief")
-        app.buttons["askHistory"].tap()
+        app.buttons["askBack"].tap()
         let recent = app.buttons["askRecent-0"]
         XCTAssertTrue(recent.waitForExistence(timeout: 5))
-        attach(app, name: "history")
+        attach(app, name: "recent")
         recent.tap()
-        app.buttons["askNew"].tap()
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        app.buttons["askBack"].tap()
         XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
         XCTAssertFalse(offer.exists, "offered only until there is a task")
         app.buttons["askTasks"].tap()

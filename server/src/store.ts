@@ -60,6 +60,7 @@ export interface Tokens {
 
 /** A wallet's current cycle as an account sees it. */
 export interface WalletState {
+  environment: string;
   walletId: string;
   periodId: number;
   endMs: number;
@@ -220,6 +221,7 @@ export class Store {
    */
   async open(input: {
     accountId: string;
+    environment: string;
     plan: PlanName;
     now: Date;
     dayStart: Date;
@@ -239,10 +241,10 @@ export class Store {
          ON CONFLICT DO NOTHING`,
       ).bind(...params.slice(0, 4)),
       this.db.prepare(
-        `INSERT INTO accounts (id, wallet_id, plan, created_at, seen_at) VALUES (?1, ?1, ?2, ?4, ?4)
-         ON CONFLICT (id) DO UPDATE SET plan = excluded.plan, seen_at = excluded.seen_at
-          WHERE accounts.plan <> excluded.plan OR accounts.seen_at < ?5`,
-      ).bind(...params.slice(0, 5)),
+        `INSERT INTO accounts (id, wallet_id, plan, created_at, seen_at, environment) VALUES (?1, ?1, ?2, ?4, ?4, ?6)
+         ON CONFLICT (id) DO UPDATE SET plan = excluded.plan, seen_at = excluded.seen_at, environment = excluded.environment
+          WHERE accounts.plan <> excluded.plan OR accounts.seen_at < ?5 OR accounts.environment <> excluded.environment`,
+      ).bind(...params.slice(0, 5), input.environment),
       // Whole cycles on from the end of the last one (or the first use), in integer milliseconds, so every request
       // computes the same start; nothing is inserted while the last cycle still runs.
       this.db.prepare(
@@ -282,6 +284,7 @@ export class Store {
       test_packs: number;
     };
     return {
+      environment: input.environment,
       walletId: row.wallet_id,
       periodId: row.period_id,
       endMs: row.end_ms,
@@ -346,8 +349,8 @@ export class Store {
       ).bind(input.runId, input.accountId, now.toISOString(), input.callsMax),
       this.db.prepare(
         `INSERT INTO runs (id, wallet_id, account_id, install_id, period_id, policy_version, plan, pool, feature, route,
-                           arm, model, effort, searches_max, conversation_id, day, build, calls, created_at, active_at)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 1, ?18, ?18
+                           arm, model, effort, searches_max, conversation_id, day, build, calls, created_at, active_at, environment)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 1, ?18, ?18, ?21
           WHERE NOT EXISTS (SELECT 1 FROM runs WHERE id = ?1)
             AND ${hasPoints("?5", "?2")}
             AND (SELECT count(*) FROM runs WHERE account_id = ?3 AND day = ?16) < ?19
@@ -374,6 +377,7 @@ export class Store {
         now.toISOString(),
         input.dailyRuns,
         input.poolUsd,
+        wallet.environment,
       ),
       // Read in the same transaction as the refused writes, so a refusal is explained by the state that caused it.
       this.db.prepare(
@@ -588,7 +592,7 @@ export class Store {
                               account_id)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
        ON CONFLICT (original_transaction_id) DO UPDATE
-          SET product_id = excluded.product_id, purchase_date = excluded.purchase_date,
+          SET environment = excluded.environment, product_id = excluded.product_id, purchase_date = excluded.purchase_date,
               expires_at = excluded.expires_at, revoked_at = excluded.revoked_at, account_id = excluded.account_id,
               last_verified_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
     ).bind(

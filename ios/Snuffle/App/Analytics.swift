@@ -312,10 +312,21 @@ enum Analytics {
         capture("ask_dictation_started")
     }
 
-    enum AskSettingsEntry: String { case home, conversation, settings }
+    enum AskSettingsEntry: String {
+        case home, settings
+        /// The pack button on the low or out notice over the input.
+        case notice
+    }
 
     static func askSettingsOpened(_ entry: AskSettingsEntry) {
         capture("ask_settings_opened", ["entry": entry.rawValue])
+    }
+
+    /// Where a past conversation was opened from: 最近 on 问问's home, or the list of them all.
+    enum AskListEntry: String { case home, list }
+
+    static func askConversationOpened(from entry: AskListEntry) {
+        capture("ask_conversation_opened", ["from": entry.rawValue])
     }
 
     /// The person agreed, once, to send questions to the model.

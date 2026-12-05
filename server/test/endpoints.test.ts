@@ -102,6 +102,7 @@ describe("account", () => {
       testPacks: { left: 3 },
       redeemed: ["4000000001"],
     });
+    expect(await env.DB.prepare("SELECT environment FROM accounts").first("environment")).toBe("Xcode");
     const purchase = await env.DB.prepare("SELECT account_id, product_id FROM purchases").first();
     expect(purchase).toEqual({ account_id: "705000000000003", product_id: "ai.snuffle.pro.lifetime" });
   });

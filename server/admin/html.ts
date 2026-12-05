@@ -63,25 +63,30 @@ const brand = html`<span class="mark" aria-hidden="true"><svg viewBox="4 2 112 1
   <path stroke="#121210" stroke-width="4.8" stroke-linecap="round" d="M40 56v10m40-10v10"/></svg></span>
   <span class="wordmark">Snuffle<small>问问后台</small></span>`;
 
-function workspace(title: string, body: Html, path: string) {
+type Section = string | { path: string; env: string };
+
+function workspace(title: string, body: Html, nav: Section) {
+  const { path, env } = typeof nav === "string" ? { path: nav, env: "Production" } : nav;
+  const link = (to: string) => env !== "Production" && ["/", "/accounts", "/runs"].includes(to)
+    ? `${to}?${new URLSearchParams({ env })}` : to;
   const section = NAV.flatMap(group => group.items).find(item => item.path === path)!;
   return html`<a class="skip" href="#main">跳到内容</a><div class="shell"><aside>
-    <a class="brand" href="/">${brand}</a>
+    <a class="brand" href="${link("/")}">${brand}</a>
     <nav class="navigation" aria-label="主导航">${NAV.map(({ group, items }) => html`<div class="nav-group">
-      <span class="nav-label">${group}</span>${items.map(item => html`<a href="${item.path}"${path === item.path ? html` aria-current="page"` : ""}>
+      <span class="nav-label">${group}</span>${items.map(item => html`<a href="${link(item.path)}"${path === item.path ? html` aria-current="page"` : ""}>
       ${icon(item.glyph)}${item.label}</a>`)}</div>`)}</nav>
     <form method="post" action="/logout"><button class="link">退出登录</button></form></aside>
     <main id="main"><header class="page-heading"><div>
-    ${title !== section.label ? html`<a class="back" href="${path}">← ${section.label}</a>` : ""}
+    ${title !== section.label ? html`<a class="back" href="${link(path)}">← ${section.label}</a>` : ""}
     <h1>${title}</h1></div>
     ${path !== "/accounts" ? html`<form class="lookup" role="search" method="get" action="/accounts">
       ${icon("M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0 M15 15l5 5")}
-      <input type="search" name="q" aria-label="按账户 ID 开头查找" placeholder="查找账户 ID" required>
+      <input type="hidden" name="env" value="all"><input type="search" name="q" aria-label="按账户 ID 开头查找" placeholder="跨环境查找账户 ID" required>
       <button aria-label="查找账户">→</button></form>` : ""}</header>${body}</main></div>`;
 }
 
 /** A page; nav is the current section, or null for a standalone message or sign-in page. */
-export function page(title: string, body: Html, nav: string | null, status = 200, headers: Record<string, string> = {}) {
+export function page(title: string, body: Html, nav: Section | null, status = 200, headers: Record<string, string> = {}) {
   const content = nav === null
     ? html`<main class="standalone"><div class="auth-card"><div class="brand">${brand}</div><h1>${title}</h1>${body}</div></main>`
     : workspace(title, body, nav);

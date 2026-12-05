@@ -153,21 +153,16 @@ private struct AskPhotoPanel: View {
         // Full height only: in a medium sheet the loaded inline picker lays itself out over the whole screen and
         // blanks the page above. The bar sits at the bottom, under the thumb.
         VStack(spacing: 0) {
-            GeometryReader { space in
-                PhotosPicker(selection: $picked, maxSelectionCount: limit, selectionBehavior: .continuousAndOrdered,
-                             matching: .images) {
-                    EmptyView()
-                }
-                .photosPickerStyle(.inline)
-                .photosPickerDisabledCapabilities(.selectionActions)
-                .photosPickerAccessoryVisibility(.hidden, edges: .all)
-                .frame(width: space.size.width, height: space.size.height)
+            PhotosPicker(selection: $picked, maxSelectionCount: limit, selectionBehavior: .continuousAndOrdered,
+                         matching: .images) {
+                EmptyView()
             }
-            .clipped()
+            .photosPickerStyle(.inline)
+            .photosPickerDisabledCapabilities(.selectionActions)
             bar
         }
         .presentationBackground(Palette.card)
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 

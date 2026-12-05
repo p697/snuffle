@@ -77,14 +77,15 @@ const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000);
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
 const midnight = (at: Date) => new Date(`${at.toISOString().slice(0, 10)}T00:00:00.000Z`);
 
-function wallet(account: string, plan: PlanName = "free", at = NOW) {
-  return store.open({ accountId: account, plan, now: at, dayStart: midnight(at), cycleMs: 30 * 86_400_000, limit: plan === "free" ? 200 : 2000 });
+function wallet(account: string, plan: PlanName = "free", at = NOW, environment = "Production") {
+  return store.open({ environment, accountId: account, plan, now: at, dayStart: midnight(at), cycleMs: 30 * 86_400_000, limit: plan === "free" ? 200 : 2000 });
 }
 
 let counter = 0;
 
 /** A run of one model call (and its searches) that ends `status`; returns its id. */
 async function run(account: string, options: {
+  environment?: string;
   plan?: PlanName;
   at?: Date;
   points?: number;
@@ -96,7 +97,7 @@ async function run(account: string, options: {
 } = {}) {
   const at = options.at ?? NOW;
   const plan = options.plan ?? "free";
-  const state = await wallet(account, plan, at);
+  const state = await wallet(account, plan, at, options.environment);
   const claimed = await store.claimCall({
     runId: `20000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`,
     accountId: account,
@@ -217,6 +218,33 @@ describe("signing in", () => {
 });
 
 describe("pages", () => {
+  it("defaults to production and keeps sandbox purchases, usage and local accounts separate", async () => {
+    const o = await owner();
+    const testRun = await run(ALICE, { plan: "lifetime", environment: "Sandbox" });
+    await run(BOB);
+    await wallet("install:local", "free", NOW, "Xcode");
+    await wallet("legacy", "free", NOW, "Unknown");
+    await env.DB.prepare(`INSERT INTO purchases (original_transaction_id, product_id, environment, purchase_date, account_id)
+      VALUES ('1', 'ai.snuffle.pro.lifetime', 'Sandbox', ?1, ?2)`).bind(NOW.toISOString(), ALICE).run();
+    const production = (await o.get("/")).body;
+    expect(production).not.toContain("lifetime");
+    expect(production).toContain("今日付费池 · 全部环境");
+    const sandbox = (await o.get("/?env=Sandbox")).body;
+    expect(sandbox).toContain("ai.snuffle.pro.lifetime");
+    expect(sandbox).toContain("/runs?env=Sandbox&amp;plan=lifetime");
+    expect(sandbox).toContain("/accounts?env=Sandbox");
+    expect((await o.get("/accounts?env=invalid")).body).not.toContain(ALICE);
+    expect((await o.get("/accounts")).body).toContain(BOB);
+    expect((await o.get("/accounts?env=Sandbox&plan=lifetime")).body).toContain(ALICE);
+    expect((await o.get("/accounts?env=Xcode")).body).toContain("install:local");
+    expect((await o.get("/accounts?env=Unknown")).body).toContain("legacy");
+    expect((await o.get("/accounts?env=all")).body).toContain(ALICE);
+    await wallet(ALICE, "lifetime");
+    expect((await o.get("/accounts")).body).toContain(ALICE);
+    expect((await o.get("/runs")).body).not.toContain(testRun);
+    expect((await o.get("/runs?env=Sandbox")).body).toContain(testRun);
+  });
+
   it("renders every page and escapes what people sent", async () => {
     const o = await owner();
     const answered = await run(ALICE, { searches: [search({ provider: "brave", fallback: true, error: "parallel_402" })], conversationId: "c0000000-0000-4000-8000-000000000001" });
@@ -416,7 +444,7 @@ describe("rules", () => {
       { wallet_id: BOB, start_ms: NOW.getTime(), end_ms: NOW.getTime() + 7 * 86_400_000 },
     ]);
     // Alice's next request opens a fresh 7-day cycle from now.
-    const next = await store.open({ accountId: ALICE, plan: "free", now: minutes(1), dayStart: midnight(NOW), cycleMs: 7 * 86_400_000, limit: 200 });
+    const next = await store.open({ environment: "Production", accountId: ALICE, plan: "free", now: minutes(1), dayStart: midnight(NOW), cycleMs: 7 * 86_400_000, limit: 200 });
     expect(next).toMatchObject({ used: 0, endMs: NOW.getTime() + 7 * 86_400_000 });
   });
 });
