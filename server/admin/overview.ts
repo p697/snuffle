@@ -76,20 +76,39 @@ export async function overview(db: D1Database, now: Date) {
   const speed = latency.results[0] as { p50: number | null; p90: number | null; answered: number };
   const current = version.results[0] as { version: number; published_at: string };
 
-  const now0 = byDay.get(today);
+  const daily = byDay.get(today);
   const pool = (name: "free" | "paid", label: string) => {
     const cap = Number(settings[`pool_${name}_usd`] ?? 0);
     const used = spent.get(today)?.[name] ?? 0;
-    return html`<div class="card">${label}今天<b class="${used >= cap * 0.8 ? "bad" : ""}">${money(used, 2)}</b>
-      <span class="muted">上限 ${money(cap, 0)} · ${percent(used, cap)}</span></div>`;
+    const share = cap > 0 ? Math.min(100, used / cap * 100) : 0;
+    return html`<div class="card">${label}<b>${money(used, 2)}</b>
+      <span class="meter" aria-hidden="true"><i style="width:${share}%"></i></span>
+      <small class="${used > 0 && used >= cap * 0.8 ? "bad" : "muted"}">上限 ${money(cap, 2)} · ${percent(used, cap)}</small></div>`;
   };
-  const cards = html`<div class="cards">
-    <div class="card">今天运行<b>${count(now0?.runs)}</b><span class="muted">答完 ${count(now0?.answered)} · 失败 ${count(now0?.failed)}</span></div>
-    <div class="card">今天用的人<b>${count(now0?.accounts)}</b><span class="muted">免费版的运行 ${count(now0?.free)}</span></div>
-    ${pool("free", "免费池")}${pool("paid", "付费池")}
-    <div class="card">7 天回答耗时<b>${seconds(speed.p50)}</b><span class="muted">p90 ${seconds(speed.p90)} · ${count(speed.answered)} 次</span></div>
-    <div class="card">规则<b><a href="/rules">v${current.version}</a></b><span class="muted">${settings.paused ? html`<span class="bad">暂停 ${settings.paused}</span>` : `联网 ${settings.search_provider ?? ""}`}</span></div>
-  </div>`;
+  const trend = Array.from({ length: DAYS }, (_, i) => {
+    const day = utcDay(new Date(now.getTime() - (DAYS - 1 - i) * 86_400_000));
+    return { day, runs: byDay.get(day)?.runs ?? 0 };
+  });
+  const peak = Math.max(...trend.map(item => item.runs));
+  const cards = html`<section class="activity" aria-label="运行概况">
+    <div><span class="eyeline">今日运行 <time datetime="${today}">${today} UTC</time></span>
+      <strong class="total"><a href="/runs?day=${today}" aria-label="查看今日 ${count(daily?.runs)} 次运行">${count(daily?.runs)}</a></strong>
+      <div class="outcomes"><a href="/runs?day=${today}&amp;status=answered">答完 <b>${count(daily?.answered)}</b></a>
+      <a href="/runs?day=${today}&amp;status=failed">失败 <b>${count(daily?.failed)}</b></a></div></div>
+    <figure><figcaption>近 14 天运行 <span>峰值 ${count(peak)}</span></figcaption>
+      <div class="plot">${trend.map(({ day, runs }) => {
+        const label = `${day} · ${count(runs)} 次运行`;
+        return html`<a href="/runs?day=${day}" aria-label="${label}" title="${label}">
+          <i style="height:${peak ? runs / peak * 100 : 0}%"></i></a>`;
+      })}</div><div class="axis"><span>${start.slice(5)}</span><span>${today.slice(5)}</span></div>
+    </figure></section>
+    <div class="cards metrics">
+      <div class="card">今日使用人数<b>${count(daily?.accounts)}</b><small class="muted">免费版运行 ${count(daily?.free)} 次</small></div>
+      ${pool("free", "今日免费池")}${pool("paid", "今日付费池")}
+      <div class="card">7 天回答耗时 · p50<b>${seconds(speed.p50)}</b><small class="muted">p90 ${seconds(speed.p90)} · ${count(speed.answered)} 次</small></div>
+    </div>
+    <div class="policy-strip"><a href="/rules">现行规则 <b>v${current.version}</b> →</a>
+    <span class="${settings.paused ? "bad" : "muted"}">${settings.paused ? `暂停 ${settings.paused}` : `联网 ${settings.search_provider ?? ""}`}</span></div>`;
 
   const weekRows = (weeks.results as { plan: string; n: number; spent: number; share: number }[]).map((row) => [
     html`${row.plan}`, html`${count(row.n)}`, html`${percent(row.share, 1)}`, html`<span class="${row.spent ? "bad" : ""}">${count(row.spent)}（${percent(row.spent, row.n)}）</span>`,
@@ -101,13 +120,11 @@ export async function overview(db: D1Database, now: Date) {
       html`${(row.points / row.runs).toFixed(1)}`, html`${money(row.cost / row.runs)}`,
     ]);
 
-  const rows: Html[][] = [];
-  for (let i = 0; i < DAYS; i++) {
-    const day = utcDay(new Date(now.getTime() - i * 86_400_000));
+  const rows: Html[][] = trend.toReversed().map(({ day }) => {
     const r = byDay.get(day);
     const s = searched.get(day);
     const money2 = spent.get(day);
-    rows.push([
+    return [
       html`<a href="/runs?day=${day}">${day.slice(5)}</a>`,
       html`${count(r?.runs)}`,
       html`${count(r?.answered)}`,
@@ -119,8 +136,8 @@ export async function overview(db: D1Database, now: Date) {
       html`${count(s?.official)} / ${count(s?.own)}`,
       html`<span class="${s?.failed ? "bad" : ""}">${count(s?.fallbacks)} / ${count(s?.failed)}</span>`,
       html`${count(reported.get(day))}`,
-    ]);
-  }
+    ];
+  });
 
   const bought = (purchases.results as { product_id: string; n: number; active: number }[])
     .map((row) => [html`${row.product_id}`, html`${count(row.n)}`, html`${count(row.active)}`]);
@@ -128,15 +145,15 @@ export async function overview(db: D1Database, now: Date) {
     .map((row) => [html`${row.test ? "测试包（免费）" : "ai.snuffle.ask.pack"}`, html`${count(row.n)}`, html`${count(row.recent)}`, html`${count(row.points)}`]);
 
   return page("概览", html`${cards}
-    <h2>这一期</h2>
+    <h2>本期额度使用</h2>
     ${table(["套餐", "用过的账户", "平均用掉", "用完的"], weekRows, "这一期还没人用")}
-    <h2>近 7 天按功能</h2>
+    <h2>近 7 天功能用量</h2>
     ${table(["套餐", "功能", "运行", "人数", "答完", "每次积分", "每次成本"], featureRows, "近 7 天没有运行")}
-    <h2>最近 ${DAYS} 天（UTC）</h2>
-    ${table(["日期", "运行", "答完", "失败", "中止", "人数", "积分", "花费 免费池/付费池", "联网 官方/自带", "换 Brave/失败", "反馈"], rows)}
-    <h2>Pro 购买</h2>
+    <details class="daily"><summary>最近 ${DAYS} 天明细（UTC）</summary>
+    ${table(["日期", "运行", "答完", "失败", "中止", "人数", "积分", "花费 免费池/付费池", "联网 官方/自带", "换 Brave/失败", "反馈"], rows)}</details>
+    <div class="pair"><section><h2>Pro 购买</h2>
     ${table(["产品", "见过", "有效"], bought, "还没有人买")}
-    <h2>加油包</h2>
-    ${table(["种类", "兑换", "近 7 天", "积分"], packRows, "还没有兑换")}
+    </section><section><h2>加油包</h2>
+    ${table(["种类", "兑换", "近 7 天", "积分"], packRows, "还没有兑换")}</section></div>
     <p class="muted">花费含官方模型调用和所有网页搜索；自带模型的提问不经过服务器，只有它们的联网记在这里。</p>`, "/");
 }
