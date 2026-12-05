@@ -46,7 +46,7 @@ struct ToDoCard: View {
         Button { open(todo) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
-                    Logos(connectors: todo.connectors, size: 18)
+                    Logos(connectors: todo.connectors, size: 21)
                     if todo.isDone {
                         // Done: the card's aim is to empty, so no zero to read.
                         Image(systemName: "checkmark")
