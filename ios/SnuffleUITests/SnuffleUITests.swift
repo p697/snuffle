@@ -1081,6 +1081,8 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-tail-" + word)
         let image = try XCTUnwrap(field.screenshot().image.cgImage)
         let request = VNRecognizeTextRequest()
+        // Mixed Han and Latin on a dark background can lose letters with English-only OCR.
+        request.recognitionLanguages = ["zh-Hans", "en-US"]
         request.usesLanguageCorrection = false
         try VNImageRequestHandler(cgImage: image).perform([request])
         let bottom = (request.results ?? []).filter { $0.boundingBox.midY < 0.35 }
