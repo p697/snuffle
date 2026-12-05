@@ -70,6 +70,13 @@ struct AskView: View {
         .animation(.easeOut(duration: 0.2), value: conversation?.id)
         .background(Palette.paper)
         .overlay(alignment: .bottom) { composer }
+        .overlay(alignment: .bottom) {
+            if shown && !keyboardShown && dictation.phase != .idle {
+                RefreshNoticeBar()
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, composerHeight + 12)
+            }
+        }
         .overlay { AskFlyingQuestion() }
         .coordinateSpace(.named(AskFlight.space))
         .environment(flight)

@@ -26,6 +26,8 @@ nonisolated struct CatInputs: Equatable {
     var askInFront = false
     /// The keyboard is up over 问问.
     var typingInAsk = false
+    /// Owns the composer from microphone preparation through finalization, even in silence.
+    var dictatingInAsk = false
     /// A refresh runs, or the cat still reacts to the last one.
     var refreshing = false
     /// The question being answered in the conversation 问问 has open.
@@ -101,6 +103,7 @@ final class CatDirector {
 
     /// The seat for a moment of the app: what the person is doing now, then whatever is still going, else home.
     static func seat(for inputs: CatInputs) -> CatSeat {
+        if inputs.dictatingInAsk { return .composer }
         if inputs.typingInAsk, inputs.answering == nil { return .composer }
         if inputs.refreshing { return .home }
         if let turn = inputs.answering {
@@ -131,7 +134,7 @@ final class CatDirector {
             next.stayingWith = done
         }
         // until the person leaves 问问, types, refreshes, asks again or opens another conversation.
-        if !new.askInFront || new.typingInAsk || (new.refreshing && !old.refreshing) || new.answering != nil || new.newest != next.stayingWith {
+        if !new.askInFront || new.typingInAsk || new.dictatingInAsk || (new.refreshing && !old.refreshing) || new.answering != nil || new.newest != next.stayingWith {
             next.stayingWith = nil
         }
         apply(next)
@@ -183,8 +186,25 @@ final class CatDirector {
     func panelClosed() { panels = max(0, panels - 1) }
 
     private func apply(_ next: CatInputs) {
+        let startingVoice = next.dictatingInAsk && !inputs.dictatingInAsk
         if next != inputs { inputs = next }
-        go(to: Self.seat(for: next))
+        let destination = Self.seat(for: next)
+        if startingVoice {
+            // A short utterance can finish before a jump, fade or keyboard swap lands.
+            // Take the seat now, even if a pending move already targets the composer.
+            move?.cancel()
+            settle?.cancel()
+            flight = nil
+            ducked = nil
+            faded = false
+            poppedOut = false
+            reaction = nil
+            pending = nil
+            target = destination
+            seat = destination
+        } else {
+            go(to: destination)
+        }
     }
 
     // MARK: Moving
@@ -337,6 +357,7 @@ final class CatDirector {
     /// An answer came back (`mood` nil: it failed). The cat reacts where it ends up: it may be on its way to 「回答好了」
     /// or beside the answer, so it waits for the seat to settle, and for the landing if it jumps.
     func answered(_ mood: AskMood?) {
+        guard !inputs.dictatingInAsk else { return }
         let reaction: CatState.Reaction = switch mood {
         case .calm: .calm
         case .glad: .glee
@@ -705,7 +726,7 @@ struct CatStage: View {
             let perches = spots.mapValues { $0.place.perch(in: proxy[$0.bounds]) }
             ZStack(alignment: .topLeading) {
                 Color.clear
-                if let trip, let end = perches[trip.flight.to] ?? seen.perches[trip.flight.to] {
+                if let trip, trip.flight.id == director.flight?.id, let end = perches[trip.flight.to] ?? seen.perches[trip.flight.to] {
                     FlyingCat(trip: trip, end: end)
                 }
             }
@@ -816,7 +837,8 @@ struct CatCues: View {
         let newest = ask.openId.flatMap { ask.conversation($0) }?.turns.last
         let inputs = CatInputs(
             askInFront: tab == .ask,
-            typingInAsk: tab == .ask && (typing || ask.dictation.phase != .idle),
+            typingInAsk: tab == .ask && typing,
+            dictatingInAsk: tab == .ask && ask.dictation.phase != .idle,
             refreshing: model.isRefreshing || model.cat.out,
             answering: newest.flatMap { $0.isRunning ? $0.id : nil },
             thinking: ask.isAnswering,
