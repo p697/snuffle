@@ -572,6 +572,10 @@ struct RevenueCatConnectPage: View {
 /// gives its rating and newest reviews but no replies; a new link starts there. A key file adds replies and
 /// replying: an individual key from the person's own profile is enough on its own (its name carries the key ID, and
 /// individual keys need no issuer ID); a team key, with its issuer ID, is still accepted.
+///
+/// Making a key is too much for most people, so the page leads with a prompt for an AI agent on their computer
+/// (`AgentKeyPrompt`), which walks them through it and shows the key as a QR code the Camera opens here. Choosing
+/// the file by hand stays below it.
 struct AppStoreConnectPage: View {
     @Environment(ConnectSession.self) private var session
     @Environment(AppModel.self) private var model
@@ -586,6 +590,10 @@ struct AppStoreConnectPage: View {
     @State private var keyId = ""
     @State private var pem = ""
     @State private var importing = false
+    /// How the key in `pem` arrived, for analytics.
+    @State private var method: Analytics.ConnectMethod = .key
+    @State private var copied = false
+    @State private var manualSteps = false
     @State private var busy = false
     @State private var busyAccount: UUID?
     @State private var error: String?
@@ -717,8 +725,16 @@ struct AppStoreConnectPage: View {
     private var keyForm: some View {
         VStack(alignment: .leading, spacing: 18) {
             SavedAccounts(platform: .appStore, busyId: busyAccount) { saved in Task { await reuse(saved) } }
-            steps
+            if teamKey {
+                steps
+            } else if pem.isEmpty {
+                agentCard
+            }
             fileButton
+            if !teamKey, pem.isEmpty {
+                manualLink
+                if manualSteps { steps }
+            }
             if teamKey || (!pem.isEmpty && keyId.isEmpty) {
                 fields
                 Button(busy ? "验证中…" : "导入并读取 App 列表") { Task { await connect() } }
@@ -752,6 +768,67 @@ struct AppStoreConnectPage: View {
         }
     }
 
+    /// The way most people get a key: an agent on their computer does it with them.
+    private var agentCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles").font(.navIcon)
+                Text("让电脑上的 AI 帮你").font(.system(size: 18, weight: .heavy))
+            }
+            .foregroundStyle(Palette.ink)
+            NumberedStep(number: 1, text: "把指令发给电脑上的 **Claude Code** 或 **Codex**")
+            NumberedStep(number: 2, text: "跟着它做，最后用 iPhone **相机** 扫屏幕上的二维码")
+            HStack(spacing: 10) {
+                Button {
+                    UIPasteboard.general.string = AgentKeyPrompt.text
+                    Analytics.agentPromptShared(.appStore, via: .copy)
+                    withAnimation(.snappy) { copied = true }
+                } label: {
+                    Label(copied ? "已复制" : "复制指令", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("ascCopyPrompt")
+                ShareLink(item: AgentKeyPrompt.text) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.navIcon)
+                        .foregroundStyle(Palette.ink)
+                        .frame(width: 56, height: 56)
+                        .background(Palette.pill, in: Circle())
+                }
+                .simultaneousGesture(TapGesture().onEnded { Analytics.agentPromptShared(.appStore, via: .share) })
+                .accessibilityLabel("发到电脑")
+                .accessibilityIdentifier("ascSharePrompt")
+            }
+            .padding(.top, 4)
+        }
+        .padding(18)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .task(id: copied) {
+            guard copied, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            withAnimation(.snappy) { copied = false }
+        }
+    }
+
+    /// The old way, folded under the file button.
+    private var manualLink: some View {
+        Button {
+            withAnimation(.snappy) { manualSteps.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Text("自己生成密钥")
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                    .rotationEffect(.degrees(manualSteps ? 180 : 0))
+            }
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(Palette.ink2)
+        .frame(minHeight: 36)
+        .padding(.horizontal, 4)
+        .accessibilityIdentifier("ascManualSteps")
+    }
+
     private var steps: some View {
         VStack(alignment: .leading, spacing: 14) {
             if teamKey {
@@ -770,6 +847,7 @@ struct AppStoreConnectPage: View {
 
     private var fileButton: some View {
         Button {
+            method = .key
             importing = true
         } label: {
             HStack(spacing: 12) {
@@ -846,6 +924,7 @@ struct AppStoreConnectPage: View {
 
     /// An individual key with its ID in the file name connects straight away.
     private func use(_ file: KeyFile) {
+        method = file.fromLink ? .agent : .key
         pem = file.pem
         if let id = file.keyId { keyId = id }
         error = nil
@@ -863,10 +942,10 @@ struct AppStoreConnectPage: View {
                 connection: Connection(connector: .appStore, title: found.first.map { String(localized: "\($0.name) 等 \(found.count) 个 App") } ?? "App Store Connect", subtitle: token.isIndividual ? String(localized: "个人密钥 \(token.keyId)") : String(localized: "团队密钥 \(token.keyId)")),
                 credential: .signingKey(SigningKey(issuerId: token.issuerId, keyId: token.keyId, privateKeyPEM: pem))
             )
-            session.track(.appStore, .key, .succeeded)
+            session.track(.appStore, method, .succeeded)
             use(saved, apps: found)
         } catch {
-            session.track(.appStore, .key, .failed(error))
+            session.track(.appStore, method, .failed(error))
             self.error = describe(error)
         }
     }
