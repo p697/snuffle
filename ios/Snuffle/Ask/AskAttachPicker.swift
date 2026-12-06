@@ -4,8 +4,8 @@ import SwiftUI
 // MARK: The picker
 
 /// What can go with the next question, behind the input's @ and +: the charts this conversation's answers drew, and
-/// for the project picked at the top its card's numbers, its dashboards' charts and Snuffle's own charts of it, each
-/// drawn small as it is. Several can be picked, up to `AskAttachment.limit`, in the order they go with the question;
+/// for the project picked at the top its card's numbers, its dashboards' charts (the shelf's as tabs, any other opened
+/// from "全部") and Snuffle's own charts of it, each drawn small as it is. Several can be picked, up to `AskAttachment.limit`, in the order they go with the question;
 /// search finds them across every project. Held down, a chart opens large.
 struct AskAttachPicker: View {
     /// The projects the question can read.
@@ -19,6 +19,10 @@ struct AskAttachPicker: View {
     @State private var searching = false
     @State private var query = ""
     @State private var refused = 0
+    /// Per project, the dashboards opened from "全部" or a search that are not on its shelf, as tabs after the shelf's.
+    @State private var opened: [UUID: [DashboardRef]] = [:]
+    /// Per project, the tab shown, kept while another project is looked at.
+    @State private var tabs: [UUID: AskAttachProject.Tab] = [:]
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -28,10 +32,16 @@ struct AskAttachPicker: View {
             ScrollView {
                 Group {
                     if searching {
-                        AskAttachSearch(projects: projects, answerCharts: answerCharts, query: query, picking: picking)
+                        AskAttachSearch(projects: projects, answerCharts: answerCharts, opened: opened, query: query, picking: picking) { ref, project in
+                            open(ref, in: project)
+                        }
                     } else if let project {
-                        AskAttachProject(project: project, answerCharts: answerCharts, picking: picking)
-                            .id(project.id)
+                        AskAttachProject(
+                            project: project, answerCharts: answerCharts, opened: opened[project.id] ?? [], picking: picking,
+                            tab: Binding { tabs[project.id] } set: { tabs[project.id] = $0 },
+                            open: { open($0, in: project) }
+                        )
+                        .id(project.id)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -56,6 +66,16 @@ struct AskAttachPicker: View {
 
     private var picking: AskPicking {
         AskPicking(order: { id in picked.firstIndex { $0.id == id }.map { $0 + 1 } }, toggle: toggle)
+    }
+
+    /// Shows a dashboard's charts as a tab of its project, after the shelf's when it is not on it.
+    private func open(_ ref: DashboardRef, in project: Project) {
+        let shown = (model.shelf(for: project) ?? []) + (opened[project.id] ?? [])
+        if !shown.contains(where: { $0.id == ref.id }) { opened[project.id, default: []].append(ref) }
+        tabs[project.id] = .board(ref)
+        projectId = project.id
+        query = ""
+        searching = false
     }
 
     private func toggle(_ item: AskAttachment) {
@@ -212,15 +232,18 @@ struct AskPicking {
 
 // MARK: One project
 
-/// A project's page in the picker: this conversation's charts, its card's numbers, then one tab per dashboard and one
-/// for Snuffle's own charts of it.
+/// A project's page in the picker: this conversation's charts, its card's numbers, then one tab per dashboard on its
+/// shelf and per one opened here, one for Snuffle's own charts of it, and "全部" for every dashboard it has.
 private struct AskAttachProject: View {
     var project: Project
     var answerCharts: [AskAttachment]
+    var opened: [DashboardRef]
     var picking: AskPicking
+    @Binding var tab: Tab?
+    var open: (DashboardRef) -> Void
     @Environment(AppModel.self) private var model
     @State private var listed: [DashboardRef]?
-    @State private var tab: Tab?
+    @State private var showsAll = false
 
     enum Tab: Hashable {
         case board(DashboardRef)
@@ -262,55 +285,104 @@ private struct AskAttachProject: View {
             }
         }
         .task {
-            // The shelf needs the list until any dashboard was starred.
-            guard project.posthog != nil, model.shelf(for: project) == nil else { return }
+            // Read once a session: the shelf needs it until any dashboard was starred, and "全部" counts it.
+            guard project.posthog != nil else { return }
             listed = (try? await model.listDashboards(project))?.map(\.ref) ?? []
+        }
+        .sheet(isPresented: $showsAll) {
+            NavigationStack {
+                AllBoardsView(project: project) { ref in
+                    open(ref)
+                    showsAll = false
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { showsAll = false } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel(Text("关闭"))
+                            .accessibilityIdentifier("askAttachAllBoardsClose")
+                    }
+                }
+            }
         }
     }
 
     private var tabs: [Tab] {
-        let boards = project.posthog == nil ? [] : (model.shelf(for: project) ?? listed ?? [])
-        return boards.map(Tab.board) + (model.isLocked(project) ? [] : [.snuffle])
+        let shelf = project.posthog == nil ? [] : (model.shelf(for: project) ?? listed ?? [])
+        let more = opened.filter { ref in !shelf.contains { $0.id == ref.id } }
+        return (shelf + more).map(Tab.board) + (model.isLocked(project) ? [] : [.snuffle])
     }
 
-    /// A dashboard's name without the project's name it starts with: "Isaac Codex · Launch" is "Launch" here.
-    static func shortName(_ name: String, project: String) -> String {
-        guard name.count > project.count, name.lowercased().hasPrefix(project.lowercased()) else { return name }
-        let rest = name.dropFirst(project.count).trimmingCharacters(in: CharacterSet(charactersIn: " ·•:：|｜-–—/>›»_,，"))
-        return rest.isEmpty ? name : rest
+    /// Every dashboard of the project, once listed; none without PostHog.
+    private var allCount: Int? {
+        project.posthog == nil ? nil : model.dashboardLists[project.id]?.count
     }
 
     private func tabBar(_ tabs: [Tab], shown: Tab) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 18) {
-                ForEach(tabs, id: \.self) { item in
-                    let selected = item == shown
-                    Button { tab = item } label: {
-                        Group {
-                            switch item {
-                            case .board(let ref): Text(verbatim: Self.shortName(ref.name, project: project.name))
-                            case .snuffle: Text(verbatim: "Snuffle")
-                            }
-                        }
-                        .font(.system(size: 14, weight: selected ? .bold : .semibold))
-                        .foregroundStyle(selected ? Palette.ink : Palette.mute)
-                        .lineLimit(1)
-                        .padding(.vertical, 10)
-                        .overlay(alignment: .bottom) { if selected { Rectangle().fill(Palette.ink).frame(height: 2) } }
-                        .contentShape(Rectangle())
+        HStack(spacing: 0) {
+            tabStrip(tabs, shown: shown)
+            if let allCount, allCount > 0 {
+                // Kept in sight however many tabs scroll beside it.
+                Button { showsAll = true } label: {
+                    HStack(spacing: 3) {
+                        Text("全部 \(allCount)")
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier(item == .snuffle ? "askAttachTab-snuffle" : "askAttachTab")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.leading, 14)
+                    .frame(minHeight: 44)
+                    .background(alignment: .leading) {
+                        LinearGradient(colors: [Palette.paper.opacity(0), Palette.paper], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 18)
+                            .offset(x: -18)
+                    }
+                    .background(Palette.paper)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("askAttachAllBoards")
             }
-            .padding(.horizontal, 16)
         }
-        .scrollIndicators(.hidden)
-        .padding(.horizontal, -16)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
         .padding(.top, 4)
         .padding(.bottom, 4)
+    }
+
+    private func tabStrip(_ tabs: [Tab], shown: Tab) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 18) {
+                    ForEach(tabs, id: \.self) { item in
+                        let selected = item == shown
+                        Button { tab = item } label: {
+                            Group {
+                                switch item {
+                                case .board(let ref): Text(verbatim: DashboardShelf.name(ref.name, in: project.name))
+                                case .snuffle: Text(verbatim: "Snuffle")
+                                }
+                            }
+                            .font(.system(size: 14, weight: selected ? .bold : .semibold))
+                            .foregroundStyle(selected ? Palette.ink : Palette.mute)
+                            .lineLimit(1)
+                            .padding(.vertical, 10)
+                            .overlay(alignment: .bottom) { if selected { Rectangle().fill(Palette.ink).frame(height: 2) } }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier(item == .snuffle ? "askAttachTab-snuffle" : "askAttachTab")
+                        .id(item)
+                    }
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 8)
+            }
+            .scrollIndicators(.hidden)
+            .padding(.leading, -16)
+            // A dashboard just opened from "全部" sits at the end, maybe out of sight.
+            .onAppear { proxy.scrollTo(shown) }
+            .onChange(of: shown) { proxy.scrollTo(shown) }
+        }
     }
 }
 
@@ -534,12 +606,15 @@ extension AskAttachment {
 // MARK: Search
 
 /// What matches the words typed, in every project: numbers, charts of this conversation, of the dashboards on each
-/// project's shelf, and of Snuffle's pages. Dashboards not yet read are read as the search opens.
+/// project's shelf or opened here, and of Snuffle's pages; then every dashboard whose name matches, to open. Shelves
+/// not yet read are read as the search opens; other dashboards only by name, so the search costs one list per project.
 private struct AskAttachSearch: View {
     var projects: [Project]
     var answerCharts: [AskAttachment]
+    var opened: [UUID: [DashboardRef]]
     var query: String
     var picking: AskPicking
+    var open: (DashboardRef, Project) -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
     @State private var reading = 0
@@ -569,6 +644,12 @@ private struct AskAttachSearch: View {
                     ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { Rectangle().fill(Palette.line).frame(height: 1).padding(.leading, 88) }
                         resultRow(row)
+                    }
+                    if let project = group.project {
+                        ForEach(Array(group.boards.enumerated()), id: \.element.id) { index, board in
+                            if index > 0 || !group.rows.isEmpty { Rectangle().fill(Palette.line).frame(height: 1).padding(.leading, 88) }
+                            boardRow(board, in: project)
+                        }
                     }
                 }
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
@@ -627,13 +708,39 @@ private struct AskAttachSearch: View {
         }
     }
 
-    private func found(_ words: String) -> [(title: String, project: Project?, rows: [Found])] {
+    /// A dashboard whose name matches: opens as a tab of its project, its charts to pick from.
+    private func boardRow(_ board: DashboardSummary, in project: Project) -> some View {
+        Button { open(board.ref, project) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "rectangle.grid.2x2")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    .frame(width: 64, height: 48)
+                    .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: DashboardShelf.name(board.name, in: project.name))
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(2)
+                    Text("看板").font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.mute)
+                    .frame(width: 22, height: 22)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("askAttachBoard-\(board.id)")
+    }
+
+    private func found(_ words: String) -> [(title: String, project: Project?, rows: [Found], boards: [DashboardSummary])] {
         func matches(_ text: String?) -> Bool { text?.localizedStandardContains(words) ?? false }
         var left = Self.limit
-        var groups: [(title: String, project: Project?, rows: [Found])] = []
+        var groups: [(title: String, project: Project?, rows: [Found], boards: [DashboardSummary])] = []
         let conversation = answerCharts.filter { matches($0.title) }.prefix(left)
         if !conversation.isEmpty {
-            groups.append((String(localized: "这次对话"), nil, conversation.map { Found(item: $0, place: $0.subtitle, thumb: $0.thumb(in: model)) }))
+            groups.append((String(localized: "这次对话"), nil, conversation.map { Found(item: $0, place: $0.subtitle, thumb: $0.thumb(in: model)) }, []))
             left -= conversation.count
         }
         for project in projects where left > 0 {
@@ -644,7 +751,9 @@ private struct AskAttachSearch: View {
             for item in AskAttachment.pageCharts(project, model: model) where matches(item.title) {
                 rows.append(Found(item: item, place: "Snuffle", thumb: item.thumb(in: model)))
             }
-            for ref in project.posthog == nil ? [] : model.shelf(for: project) ?? [] {
+            let boards = project.posthog == nil ? [] : (model.shelf(for: project) ?? []) + (opened[project.id] ?? [])
+            var seen = Set<Int>()
+            for ref in boards where seen.insert(ref.id).inserted {
                 let run = model.dashboardRun(for: project, ref)
                 for tile in run.tiles where rows.count < left && tile.kind != .text && (matches(run.name(of: tile)) || matches(ref.name)) {
                     let item = AskAttachment.dashboardChart(tile, name: run.name(of: tile), result: run.results[tile.id], project: project.id)
@@ -653,7 +762,12 @@ private struct AskAttachSearch: View {
             }
             rows = Array(rows.prefix(left))
             left -= rows.count
-            if !rows.isEmpty { groups.append((project.name, project, rows)) }
+            // Dashboards by name, generated ones last: what is opened most often comes first.
+            let named = project.posthog == nil ? [] : (model.dashboardLists[project.id] ?? []).filter { matches($0.name) }
+                .sorted { ($0.generated ? 1 : 0, $1.lastSeen ?? .distantPast) < ($1.generated ? 1 : 0, $0.lastSeen ?? .distantPast) }
+                .prefix(left)
+            left -= named.count
+            if !rows.isEmpty || !named.isEmpty { groups.append((project.name, project, rows, Array(named))) }
         }
         return groups
     }
@@ -662,7 +776,8 @@ private struct AskAttachSearch: View {
     private func readShelves() async {
         var boards: [(Project, DashboardRef)] = []
         for project in projects where project.posthog != nil {
-            if model.shelf(for: project) == nil { _ = try? await model.listDashboards(project) }
+            // Every dashboard's name, for those found by name; the shelf needs it until any was starred.
+            _ = try? await model.listDashboards(project)
             for ref in model.shelf(for: project) ?? [] where model.dashboardRun(for: project, ref).detail == nil {
                 boards.append((project, ref))
             }
