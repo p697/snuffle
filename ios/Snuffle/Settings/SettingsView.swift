@@ -2,7 +2,7 @@ import SnuffleKit
 import SwiftUI
 
 /// Pages pushed inside 设置.
-enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID) }
+enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), changes }
 
 /// 设置: Pro, the projects, the connections, 问问's model and memory, how the app looks and refreshes, and demo mode.
 struct SettingsView: View {
@@ -34,6 +34,8 @@ struct SettingsView: View {
                         ConnectionsView()
                     case .connection(let id):
                         if let connection = model.workspace.connections.first(where: { $0.id == id }) { ConnectionView(connection: connection) }
+                    case .changes:
+                        ChangeLogView()
                     }
                 }
         }
@@ -185,6 +187,11 @@ struct SettingsView: View {
                          subtitle: String(localized: "额度、模型与记忆"))
             }
             .accessibilityIdentifier("settingsAsk")
+            RowDivider()
+            NavigationLink(value: SettingsRoute.changes) {
+                placeRow(String(localized: "改动记录"), icon: RowIcon(symbol: "clock.arrow.circlepath"), subtitle: String(localized: "你和问问改过的设置"))
+            }
+            .accessibilityIdentifier("settingsChanges")
         }
         .buttonStyle(.plain)
     }

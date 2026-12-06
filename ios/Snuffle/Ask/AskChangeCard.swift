@@ -1,9 +1,9 @@
 import SnuffleKit
 import SwiftUI
 
-/// Something 问问 changed, or asks to change, in the person's PostHog or counting (`AskChange`): what it is, each
+/// Something 问问 changed, or asks to change, in the person's PostHog, counting or app (`AskChange`): what it is, each
 /// field from what it was to what it becomes, then the go-ahead while it waits, or what was done with a way to look at
-/// it and to take it back.
+/// it and to take it back. A project's card it rearranged shows as it now is.
 struct AskChangeCard: View {
     var change: AskChange
     var turnId: UUID
@@ -18,6 +18,11 @@ struct AskChangeCard: View {
         var id: Int { ref.id }
     }
 
+    /// Taken back here or in 改动记录, which keeps the app's changes and the counting's.
+    private var state: AskChange.Status {
+        change.status == .applied && model.change(change.id)?.isUndone == true ? .undone : change.status
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
@@ -26,7 +31,7 @@ struct AskChangeCard: View {
                     Text(status).font(.system(size: 12, weight: .bold)).foregroundStyle(statusColor)
                     Text(verbatim: change.summary.isEmpty ? change.name : change.summary)
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(change.status == .undone || change.status == .declined ? Palette.mute : Palette.ink)
+                        .foregroundStyle(state == .undone || state == .declined ? Palette.mute : Palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -38,10 +43,15 @@ struct AskChangeCard: View {
                 }
                 .padding(.leading, 38)
             }
-            if let numbers = change.numbers, !numbers.isEmpty, [.pending, .applying, .applied].contains(change.status) {
+            if let numbers = change.numbers, !numbers.isEmpty, [.pending, .applying, .applied].contains(state) {
                 moved(numbers).padding(.leading, 38)
             }
-            if let error = change.error, change.status == .failed || change.status == .applied {
+            if change.object == .card, state == .applied, let project = model.projects.first(where: { $0.id == change.projectId }) {
+                ProjectCard(project: project, preview: model.snapshot(project.id) ?? ProjectSnapshot(projectId: project.id, fetchedAt: .now, dayStart: .now))
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("askChangeCard")
+            }
+            if let error = change.error, state == .failed || state == .applied {
                 Text(verbatim: error).font(.system(size: 12)).foregroundStyle(Palette.bad).padding(.leading, 38).lineLimit(4)
             }
             actions.padding(.leading, 38)
@@ -49,7 +59,7 @@ struct AskChangeCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(change.status == .pending ? Palette.ink.opacity(0.35) : Palette.line))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(state == .pending ? Palette.ink.opacity(0.35) : Palette.line))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("askChange")
         .sheet(item: $board) { board in AskBoardSheet(projectId: change.projectId, ref: board.ref) }
@@ -77,7 +87,7 @@ struct AskChangeCard: View {
     /// What a counting change does to the project's main numbers: each now, and after it.
     private func moved(_ numbers: [AskChange.Line]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(change.status == .applied ? "数字变成了" : "改了以后").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.ink2)
+            Text(state == .applied ? "数字变成了" : "改了以后").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.ink2)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10, alignment: .leading), GridItem(.flexible(), spacing: 10, alignment: .leading)], alignment: .leading, spacing: 8) {
                 ForEach(Array(numbers.enumerated()), id: \.offset) { _, line in
                     let same = line.before == line.after
@@ -108,7 +118,7 @@ struct AskChangeCard: View {
 
     @ViewBuilder
     private var actions: some View {
-        switch change.status {
+        switch state {
         case .pending:
             HStack(spacing: 8) {
                 Button(change.verb == .delete ? String(localized: "删除") : String(localized: "改")) {
@@ -144,17 +154,17 @@ struct AskChangeCard: View {
     }
 
     private var icon: String {
+        if let part = change.object.appPart { return AppEditText.symbol(part) }
         switch change.object {
-        case .chart: "chart.xyaxis.line"
-        case .dashboard: "square.grid.2x2"
-        case .annotation: "flag"
-        case .projectSettings: "gearshape"
-        case .counting: "ruler"
+        case .chart: return "chart.xyaxis.line"
+        case .dashboard: return "square.grid.2x2"
+        case .annotation: return "flag"
+        default: return "gearshape"
         }
     }
 
     private var status: String {
-        switch change.status {
+        switch state {
         case .pending: String(localized: "等你点头")
         case .applying: String(localized: "正在改…")
         case .applied:
@@ -170,7 +180,7 @@ struct AskChangeCard: View {
     }
 
     private var statusColor: Color {
-        switch change.status {
+        switch state {
         case .failed: Palette.bad
         case .pending: Palette.ink
         default: Palette.ink2
@@ -180,7 +190,7 @@ struct AskChangeCard: View {
 
 /// A dashboard 问问 made or changed, drawn as its project's page draws it, without leaving the conversation.
 private struct AskBoardSheet: View {
-    var projectId: UUID
+    var projectId: UUID?
     var ref: DashboardRef
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss

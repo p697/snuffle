@@ -102,6 +102,8 @@ enum Analytics {
         case project
         /// An App Store Connect key file opened in Snuffle.
         case keyFile = "key_file"
+        /// 问问's button under an answer (`AppOffer`).
+        case ask
     }
 
     static func addProjectOpened(_ source: AddProjectSource) {
@@ -174,7 +176,8 @@ enum Analytics {
 
     /// Where a project's counting came from: its PostHog dashboard, the person's own edits, or Snuffle's standard.
     enum CountingSource: String {
-        case dashboard, manual, standard, ask
+        /// `undo`: taken back from 改动记录 or a change's card.
+        case dashboard, manual, standard, ask, undo
     }
 
     /// The shape of the counting only: whether it has an event, how many conditions, the unit. Never the event, the
@@ -352,6 +355,9 @@ enum Analytics {
         case attached
         /// A shortcut's question: Siri, Spotlight, the Shortcuts app or the Action button (`AskIntent`).
         case shortcut
+        /// Asked by itself once the person did what a button under an answer offered without waiting (connected a
+        /// service, signed in, started a project, got Pro), so the answer catches up.
+        case offer
     }
 
     static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool, hasPhoto: Bool, attachments: [AskAttachment]) {
@@ -412,6 +418,17 @@ enum Analytics {
     /// the person was asked. Never its name, query or values.
     static func askChange(_ change: AskChange, outcome: ChangeOutcome) {
         capture("ask_change", ["object": change.object.rawValue, "verb": change.verb.rawValue, "asked": change.confirm, "outcome": outcome.rawValue])
+    }
+
+    /// What became of a button 问问 put under an answer for what only the person can do (`AppOffer`): its kind, and
+    /// whether they did it, closed it, let it wait, or it only opened a screen. Never the service or project.
+    static func askOffer(_ kind: AppOffer.Kind, outcome: AppOffer.Status) {
+        capture("ask_offer", ["kind": kind.rawValue, "outcome": outcome.rawValue])
+    }
+
+    /// The person took back a change from 改动记录: which part of the app, and whether they or 问问 made it.
+    static func changeUndone(_ part: AppPart, by source: ChangeLog.Entry.Source) {
+        capture("change_undone", ["part": part.rawValue, "by": source.rawValue])
     }
 
     /// The person picked the model 问问 asks: the official one or a provider for their own key. Never the key or

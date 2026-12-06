@@ -109,6 +109,18 @@ final class AppModel {
     /// The project whose page was opened last, which 添加 connects to first.
     @ObservationIgnored var recentProjectId: UUID?
 
+    // MARK: Arranging
+
+    /// 改动记录 (`ChangeLog`); demo mode keeps its own until it is left.
+    private var changeLog: ChangeLog
+    private var demoChangeLog = ChangeLog()
+    /// Demo mode's projects and 待你处理 as the person or 问问 arranged them since it was turned on.
+    private var demoProjects: [Project]?
+    private var demoToDos: ToDoLayout?
+    /// A change is being made: what it changes is kept once, by the outermost call (`recorded`).
+    @ObservationIgnored private var recording = false
+    private static let changeStore = FileStore<ChangeLog>(directory: .applicationSupportDirectory, name: "changes.json")
+
     // MARK: Connecting
 
     /// A key file opened in Snuffle from Files or AirDrop, waiting for the App Store connect page to take it.
@@ -129,6 +141,7 @@ final class AppModel {
         let settings = SharedContainer.settings.load() ?? AppSettings()
         self.settings = settings
         workspace = SharedContainer.workspace.load() ?? Workspace()
+        changeLog = Self.changeStore.load() ?? ChangeLog()
         cache = (settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache).load() ?? RefreshCache()
         live = LiveProvider(tokens: TokenBroker(store: credentials))
         feedback.hapticsOn = settings.haptics
@@ -151,7 +164,20 @@ final class AppModel {
     /// A picture an answer shows, fetched with the person's own sign-in (`AskImage`).
     func askImage(_ image: AskImage) async throws -> Data { try await live.image(image) }
 
-    var projects: [Project] { settings.demoMode ? DemoWorld.projects : workspace.projects }
+    var projects: [Project] { settings.demoMode ? demoProjects ?? DemoWorld.projects : workspace.projects }
+
+    /// The projects a change is made to: the person's, or demo mode's own, in memory for as long as it lasts.
+    private var editableProjects: [Project] {
+        get { projects }
+        set {
+            if settings.demoMode { demoProjects = newValue } else { workspace.projects = newValue }
+        }
+    }
+
+    /// Keeps the workspace; demo mode's arrangement lives in memory only.
+    private func saveWorkspace() {
+        if !settings.demoMode { SharedContainer.workspace.save(workspace) }
+    }
 
     /// Projects a refresh reads: the person's choice, and at most two without Pro.
     var refreshable: [Project] {
@@ -217,16 +243,21 @@ final class AppModel {
     /// 待你处理 as the card holds it (`card`) and what could go on it (`more`). Demo mode has the standard card.
     var toDos: (card: [ToDo], more: [ToDo]) { toDoLayout.arrange(allToDos) }
 
-    var toDoLayout: ToDoLayout { settings.demoMode ? ToDoLayout() : workspace.toDos }
+    var toDoLayout: ToDoLayout { settings.demoMode ? demoToDos ?? ToDoLayout() : workspace.toDos }
 
     /// The person changes how 待你处理 sits on 总览 or what it holds.
     func updateToDos(_ change: (inout ToDoLayout) -> Void) {
-        guard !settings.demoMode else { return }
-        var next = workspace.toDos
-        change(&next)
-        guard next != workspace.toDos else { return }
-        workspace.toDos = next
-        SharedContainer.workspace.save(workspace)
+        recorded {
+            var next = toDoLayout
+            change(&next)
+            guard next != toDoLayout else { return }
+            setToDos(next)
+            saveWorkspace()
+        }
+    }
+
+    private func setToDos(_ layout: ToDoLayout) {
+        if settings.demoMode { demoToDos = layout } else { workspace.toDos = layout }
     }
 
     /// 总览's cards top to bottom: the projects, with 待你处理 in its place when `toDos` (it is on 总览).
@@ -259,14 +290,25 @@ final class AppModel {
 
     /// Saves 总览's cards in `cards` order: the projects', and where 待你处理 sits among them.
     private func arrangeHome(_ cards: [HomeCard]) {
-        guard !settings.demoMode else { return }
-        let ids = cards.compactMap { card -> UUID? in if case .project(let id) = card { id } else { nil } }
-        let byId = Dictionary(uniqueKeysWithValues: workspace.projects.map { ($0.id, $0) })
+        recorded {
+            let ids = cards.compactMap { card -> UUID? in if case .project(let id) = card { id } else { nil } }
+            guard reorder(ids) else { return }
+            if let slot = cards.firstIndex(of: .toDos) {
+                var toDos = toDoLayout
+                toDos.place(at: slot, among: ids.count)
+                setToDos(toDos)
+            }
+            saveWorkspace()
+        }
+    }
+
+    /// Puts the projects in `ids` order; false, changing nothing, unless it names each once.
+    private func reorder(_ ids: [UUID]) -> Bool {
+        let byId = Dictionary(uniqueKeysWithValues: editableProjects.map { ($0.id, $0) })
         let ordered = ids.compactMap { byId[$0] }
-        guard ordered.count == workspace.projects.count else { return }
-        workspace.projects = ordered
-        if let slot = cards.firstIndex(of: .toDos) { workspace.toDos.place(at: slot, among: ordered.count) }
-        SharedContainer.workspace.save(workspace)
+        guard ordered.count == editableProjects.count, Set(ids).count == ids.count else { return false }
+        editableProjects = ordered
+        return true
     }
 
     /// Whether a review waiting for a reply came in since the 商店 tab was last open: the tab's dot.
@@ -807,7 +849,7 @@ final class AppModel {
 
     /// The person says the product is not on `platform`: the 商店 tab stops offering to connect it.
     func leaveOut(_ platform: ConnectorID, of project: Project) {
-        guard var current = workspace.projects.first(where: { $0.id == project.id }) else { return }
+        guard var current = projects.first(where: { $0.id == project.id }) else { return }
         current.storesLeftOut.insert(platform)
         save(project: current)
     }
@@ -858,8 +900,17 @@ final class AppModel {
     }
 
     func save(project: Project) {
+        recorded { keep(project) }
+    }
+
+    private func keep(_ project: Project) {
         var project = project
         project.keepCardChartsInUse()
+        // A sample project changes in memory, for as long as demo mode lasts.
+        if settings.demoMode, let index = editableProjects.firstIndex(where: { $0.id == project.id }) {
+            editableProjects[index] = project
+            return
+        }
         let index = workspace.projects.firstIndex { $0.id == project.id }
         if let index {
             let before = workspace.projects[index]
@@ -888,9 +939,14 @@ final class AppModel {
     /// on its own card), then reads any number that is now shown but was never read, and `project` again when its
     /// sources or counting changed (`countingChanged`).
     func saveCard(_ layout: CardLayout, for project: Project, everywhere: Bool, dragged: Bool = false, countingChanged: Bool = false, measured: [Metric: Double] = [:]) {
+        recorded { keepCard(layout, for: project, everywhere: everywhere, dragged: dragged, countingChanged: countingChanged, measured: measured) }
+    }
+
+    private func keepCard(_ layout: CardLayout, for project: Project, everywhere: Bool, dragged: Bool, countingChanged: Bool, measured: [Metric: Double]) {
         var changed: [Project] = []
-        for index in workspace.projects.indices {
-            var target = workspace.projects[index]
+        var all = editableProjects
+        for index in all.indices {
+            var target = all[index]
             if target.id == project.id {
                 target = project
                 target.card = layout
@@ -906,10 +962,11 @@ final class AppModel {
                 continue
             }
             target.keepCardChartsInUse()
-            workspace.projects[index] = target
+            all[index] = target
             changed.append(target)
         }
-        SharedContainer.workspace.save(workspace)
+        editableProjects = all
+        saveWorkspace()
         // What the library just read is today's number too: keep it rather than reading it again.
         if !countingChanged, !measured.isEmpty, var snapshot = cache.snapshots[project.id] {
             // Unless the cache was read under other counting, whose numbers the next refresh replaces anyway.
@@ -932,7 +989,7 @@ final class AppModel {
     /// refresh reads it again. What the chart shows now is the number until then. False when the card has no room.
     @discardableResult
     func pinNumber(_ number: ChartNumber, chart tile: InsightTile, reading: ChartReading, on project: Project) -> Bool {
-        guard var current = workspace.projects.first(where: { $0.id == project.id }), let card = layout(current).pinning(number) else { return false }
+        guard var current = projects.first(where: { $0.id == project.id }), let card = layout(current).pinning(number) else { return false }
         current.cardCharts.removeAll { $0.id == tile.id }
         current.cardCharts.append(tile)
         saveCard(card, for: current, everywhere: false, measured: [.chart(number): reading.value])
@@ -946,7 +1003,7 @@ final class AppModel {
     /// Has a surface's card row show a dashboard chart's days (`ProjectSurface.chart`), from what the chart shows now
     /// until the next refresh reads it again. A chart has no split by system, so the row's goes.
     func followChart(_ tile: InsightTile, days: [Int], surface id: String, on project: Project) {
-        guard var current = workspace.projects.first(where: { $0.id == project.id }), let index = current.metrics.surfaces?.firstIndex(where: { $0.id == id }) else { return }
+        guard var current = projects.first(where: { $0.id == project.id }), let index = current.metrics.surfaces?.firstIndex(where: { $0.id == id }) else { return }
         current.metrics.surfaces?[index].chart = tile.id
         current.metrics.surfaces?[index].splitBySystem = false
         current.cardCharts.removeAll { $0.id == tile.id }
@@ -1093,8 +1150,6 @@ final class AppModel {
     private(set) var dashboardLists: [UUID: [DashboardSummary]] = [:]
     /// The dashboard each project's page shows; none is its overview. Going back to the project shows it again.
     var openBoards: [UUID: DashboardRef] = [:]
-    /// Stars given in the demo, which saves nothing.
-    private var demoShelves: [UUID: [DashboardRef]] = [:]
     /// Dashboards read on project pages while the app is open, so going back to one shows it at once.
     @ObservationIgnored private var dashboardRuns: [String: DashboardRun] = [:]
 
@@ -1131,7 +1186,9 @@ final class AppModel {
     /// the list is read; nil while there is nothing to show yet.
     func shelf(for project: Project) -> [DashboardRef]? {
         let list = dashboardLists[project.id]
-        guard let saved = settings.demoMode ? demoShelves[project.id] : project.boards else {
+        // As kept now: the page may hold the project from before a change.
+        let project = projects.first { $0.id == project.id } ?? project
+        guard let saved = project.boards else {
             let following = [project.metrics.dashboard].compactMap { $0 } + project.cardCharts.map(\.dashboard)
             return list.map { DashboardShelf.starters($0, following: following) }
         }
@@ -1142,16 +1199,15 @@ final class AppModel {
 
     /// Adds a dashboard to the chips, at the end, or takes it off.
     func star(_ ref: DashboardRef, _ on: Bool, in project: Project) {
-        var refs = shelf(for: project) ?? []
-        refs.removeAll { $0.id == ref.id }
-        if on { refs.append(ref) }
-        if settings.demoMode {
-            demoShelves[project.id] = refs
-        } else if let index = workspace.projects.firstIndex(where: { $0.id == project.id }) {
-            workspace.projects[index].boards = refs
-            SharedContainer.workspace.save(workspace)
+        recorded {
+            var refs = shelf(for: project) ?? []
+            refs.removeAll { $0.id == ref.id }
+            if on { refs.append(ref) }
+            guard let index = editableProjects.firstIndex(where: { $0.id == project.id }) else { return }
+            editableProjects[index].boards = refs
+            saveWorkspace()
+            Analytics.dashboardStarred(on, count: refs.count)
         }
-        Analytics.dashboardStarred(on, count: refs.count)
     }
 
     /// Keeps what the card editor, the counting page or project settings changed in a project: its card (on every
@@ -1159,6 +1215,10 @@ final class AppModel {
     /// counting, the surfaces its card reads one by one or its sources (`sourcesChanged`) changed; names, pictures and
     /// rows only moved keep their numbers.
     func saveEdits(_ edited: Project, from original: Project, source: Analytics.CountingSource, everywhere: Bool = false, dragged: Bool = false, measured: [Metric: Double] = [:], sourcesChanged: Bool = false) {
+        recorded { keepEdits(edited, from: original, source: source, everywhere: everywhere, dragged: dragged, measured: measured, sourcesChanged: sourcesChanged) }
+    }
+
+    private func keepEdits(_ edited: Project, from original: Project, source: Analytics.CountingSource, everywhere: Bool, dragged: Bool, measured: [Metric: Double], sourcesChanged: Bool) {
         var project = edited
         project.metrics.surfaces = project.metrics.surfaces?.map(\.tidied)
         let counting = project.metrics.inEffect != original.metrics.inEffect
@@ -1188,6 +1248,8 @@ final class AppModel {
 
     func delete(project: Project) {
         workspace.projects.removeAll { $0.id == project.id }
+        changeLog.forget(project: project.id)
+        Self.changeStore.save(changeLog)
         SharedContainer.removeProjectIcons(project.id)
         cache.snapshots[project.id] = nil
         cache.reviews[project.id] = nil
@@ -1198,6 +1260,9 @@ final class AppModel {
         syncAnalytics()
         Analytics.projectDeleted(project, projectCount: workspace.projects.count)
     }
+
+    /// Connections saved since launch, new or signed in to again: 问问's sign-in button waits for the next.
+    private(set) var signIns = 0
 
     /// Saves a new connection, reusing an existing one with the same title on the same service.
     @discardableResult
@@ -1210,6 +1275,7 @@ final class AppModel {
         workspace.connections.removeAll { $0.id == connection.id }
         workspace.connections.append(connection)
         SharedContainer.workspace.save(workspace)
+        signIns += 1
         return connection
     }
 
@@ -1242,6 +1308,10 @@ final class AppModel {
     // MARK: Settings
 
     func update(_ change: (inout AppSettings) -> Void) {
+        recorded { keep(change) }
+    }
+
+    private func keep(_ change: (inout AppSettings) -> Void) {
         var next = settings
         change(&next)
         guard next != settings else { return }
@@ -1271,6 +1341,10 @@ final class AppModel {
         listingsRead?.cancel()
         listingsRead = nil
         stages = [:]
+        // Demo mode starts from the sample arrangement each time.
+        demoProjects = nil
+        demoToDos = nil
+        demoChangeLog = ChangeLog()
         if settings.demoMode {
             startDemo()
         } else {
@@ -1320,6 +1394,8 @@ final class AppModel {
             workspace = Workspace()
             cache = RefreshCache()
             demo = nil
+            Self.changeStore.remove()
+            changeLog = ChangeLog()
         }
         if arguments.contains("-demo") {
             settings.demoMode = true
@@ -1360,6 +1436,119 @@ final class AppModel {
         if let index = arguments.firstIndex(of: "-scenario"), index + 1 < arguments.count,
            let scenario = DemoWorld.Scenario(rawValue: arguments[index + 1]) {
             Task { await demo?.setScenario(scenario) }
+        }
+    }
+}
+
+// MARK: Arranging
+
+/// Who makes a change, for 改动记录: the person in a screen, or 问问 in a conversation with its line for it.
+struct ChangeAuthor {
+    var source: ChangeLog.Entry.Source
+    /// The change's id in its conversation, so its card and its entry are one.
+    var id: String?
+    var summary: String?
+    var conversationId: UUID?
+
+    static let person = ChangeAuthor(source: .person)
+}
+
+extension AppModel {
+    /// 改动记录, newest first: demo mode's own while it lasts.
+    var changes: [ChangeLog.Entry] { (settings.demoMode ? demoChangeLog : changeLog).entries }
+
+    func change(_ id: String) -> ChangeLog.Entry? { (settings.demoMode ? demoChangeLog : changeLog).entry(id) }
+
+    /// The app as the table reads it (`AppActions`). `titled` names each number as the cards do, for 问问.
+    func arrangement(titled: Bool = false) -> AppState {
+        let projects = projects
+        var shelves: [UUID: [DashboardRef]] = [:]
+        var titles: [String: String] = [:]
+        if titled {
+            for project in projects {
+                shelves[project.id] = shelf(for: project)
+                for metric in Metric.library + project.card.metrics + CardLayout.perSurfaceChoices {
+                    titles[project.id.uuidString + metric.id] = metric.title(in: project)
+                }
+            }
+        }
+        let named = titles
+        return AppState(settings: settings, projects: projects, toDos: toDoLayout, cells: allToDos, shelves: shelves) { metric, project in
+            named[project.id.uuidString + metric.id] ?? metric.title
+        }
+    }
+
+    /// Runs a change and keeps in 改动记录 what it did to the table's fields, by `author`; nil keeps nothing (taking a
+    /// change back). A change made inside another is kept with it.
+    @discardableResult
+    func recorded<T>(by author: ChangeAuthor? = .person, _ body: () -> T) -> T {
+        guard !recording else { return body() }
+        recording = true
+        defer { recording = false }
+        let demo = settings.demoMode
+        let before = author == nil ? nil : arrangement()
+        let result = body()
+        // Switching demo mode swaps every project: nothing to compare.
+        if let author, let before, demo == settings.demoMode {
+            record(AppActions.diff(from: before, to: arrangement()), by: author)
+        }
+        return result
+    }
+
+    private func record(_ edits: [AppEdit], by author: ChangeAuthor) {
+        guard !edits.isEmpty else { return }
+        for (index, edit) in edits.enumerated() {
+            let id = author.id.map { index == 0 ? $0 : "\($0)-\(index)" } ?? UUID().uuidString
+            if settings.demoMode {
+                demoChangeLog.add(edit, source: author.source, id: id, summary: author.summary, conversationId: author.conversationId)
+            } else {
+                changeLog.add(edit, source: author.source, id: id, summary: author.summary, conversationId: author.conversationId)
+            }
+        }
+        if !settings.demoMode { Self.changeStore.save(changeLog) }
+    }
+
+    /// Makes `state`, as 问问's change left it (`AppActions.change`), the app's, and keeps `edit` in 改动记录.
+    func apply(_ state: AppState, edit: AppEdit, by author: ChangeAuthor) {
+        recorded(by: nil) { arrange(state, part: edit.part, projectId: edit.projectId, source: .ask) }
+        record([edit], by: author)
+    }
+
+    /// Saves one part of `state` as the screens save it.
+    private func arrange(_ state: AppState, part: AppPart, projectId: UUID?, source: Analytics.CountingSource) {
+        switch part {
+        case .appearance:
+            let next = state.settings
+            update { $0 = next }
+        case .home:
+            guard reorder(state.projects.map(\.id)) else { return }
+            setToDos(state.toDos)
+            saveWorkspace()
+        case .card, .project, .counting:
+            guard let edited = state.project(projectId), let original = projects.first(where: { $0.id == projectId }) else { return }
+            saveEdits(edited, from: original, source: source)
+        }
+    }
+
+    /// Takes back `keys` of a change (every field when nil) that are still as it left them, and marks them in
+    /// 改动记录 under `entry`. Returns the keys taken back.
+    @discardableResult
+    func undo(_ edit: AppEdit, keys: Set<String>? = nil, entry id: String?) -> [String] {
+        var state = arrangement()
+        let undone = AppActions.undo(edit, keys: keys, in: &state)
+        guard !undone.isEmpty else { return [] }
+        recorded(by: nil) { arrange(state, part: edit.part, projectId: edit.projectId, source: .undo) }
+        if let id { undid(undone, of: id) }
+        return undone
+    }
+
+    /// Marks fields of an entry taken back.
+    func undid(_ keys: [String], of id: String) {
+        if settings.demoMode {
+            demoChangeLog.undid(keys, of: id)
+        } else {
+            changeLog.undid(keys, of: id)
+            Self.changeStore.save(changeLog)
         }
     }
 }

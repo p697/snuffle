@@ -180,7 +180,7 @@ public struct AskEngine {
         isolation: isolated (any Actor)? = #isolation,
         progress: (Progress) -> Void
     ) async throws -> AskAnswer {
-        let offered = thread.offered
+        var offered = thread.offered
         // Encode only once per run. Checkpoints and the text/tool budget contain no image bytes.
         let api = thread.api
         let photoParts = photos.mapValues { images in images.map { AskDialect.photo($0, api: api) } }
@@ -232,6 +232,12 @@ public struct AskEngine {
                 for page in Self.pages(in: result.output) { thread.pages[page.url] = page.title }
             }
             thread.items += AskDialect.outputs(thread.api, outputs)
+            // A service connected while the question waited brings its tools to the calls after.
+            let added = results.flatMap { $0.addsTools ?? [] }
+            if !added.isEmpty, let tools = thread.tools {
+                thread.tools = AskTools.named(tools + added).map(\.name)
+                offered = thread.offered
+            }
             try Task.checkCancellation()
             progress(.stepped)
         }

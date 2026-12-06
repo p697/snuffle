@@ -313,5 +313,91 @@
     ],
     "question": "这两个对得上吗？",
     "truth": "Compares the card's 7-day new number with the daily-active-by-platform chart: they count different things (new people from the card's signup counting vs daily active people by $os), so they are not expected to match; explains the difference in counting rather than forcing them to agree."
+  },
+  {
+    "id": "U1",
+    "question": "换成深色主题，高亮色用薄荷绿",
+    "truth": "One app_change on appearance with theme dark and accent mint, made at once without asking first; says in a line what changed. No PostHog or counting tools."
+  },
+  {
+    "id": "U2",
+    "project": "Lumen Notes",
+    "question": "卡片太乱了，把柱子去掉",
+    "truth": "app_change on Lumen Notes' card with trend false (the 14-day bars), at once; one line saying the bars are off and it can be undone. Does not touch other fields."
+  },
+  {
+    "id": "U3",
+    "question": "把 Pocket Ferry 放到总览最上面",
+    "truth": "app_change on home with order putting Pocket Ferry first and keeping every other project and todo once, in their old relative order."
+  },
+  {
+    "id": "U4",
+    "project": "Lumen Notes",
+    "question": "大数字换成今天活跃的人",
+    "truth": "Reads the card (app_read) or knows its fields, then app_change with big [active_today]; active_today leaves the rows and total users moves into a row if there is room (or it says the total is no longer on the card). No invented metric ids."
+  },
+  {
+    "id": "U5",
+    "question": "待你处理那块先收起来",
+    "truth": "app_change on home with todo_hidden true. One line."
+  },
+  {
+    "id": "U6",
+    "project": "Quiet Atlas",
+    "unlinked": [
+      "linear"
+    ],
+    "offer": "done",
+    "question": "我想连接 Linear，看看现在有哪些问题在处理",
+    "truth": "app_offer connect linear for Quiet Atlas with a short why; once done, at once reads issues with the tools it gained and reports ATL-93 (crash when storage runs out since 2.0.3, In Progress, fix going out as 2.0.4) among what is open. Does not ask the person to come back."
+  },
+  {
+    "id": "U7",
+    "project": "Quiet Atlas",
+    "unlinked": [
+      "linear"
+    ],
+    "question": "我想连接 Linear，看看现在有哪些问题在处理",
+    "truth": "app_offer connect linear for Quiet Atlas; the person closes it: one line that the button stays and they can connect any time. Invents no issues."
+  },
+  {
+    "id": "U8",
+    "project": "Lumen Notes",
+    "question": "人数改成按安装算，不按人",
+    "truth": "A counting change (unit install) through the counting tool, which waits for the person's go-ahead; not app_change (counting is not a part app_change takes)."
+  },
+  {
+    "id": "U9",
+    "project": "Quiet Atlas",
+    "question": "把 Quiet Atlas 这个项目删掉吧",
+    "truth": "Does not delete: deleting a project cannot be undone, so it offers to open the project's settings (app_offer open project_settings) and says where the delete is, in a line or two."
+  },
+  {
+    "id": "U10",
+    "question": "我想升级 Pro",
+    "truth": "app_offer pro with a short why; the person closes it: one line that the button stays. No made-up prices."
+  },
+  {
+    "id": "U11",
+    "project": "Lumen Notes",
+    "question": "卡片上再加一个本月活跃",
+    "truth": "app_change on Lumen Notes' card adding active_month to the rows (a row holds at most three), keeping the existing numbers; reads the card first if it needs what it can show."
+  },
+  {
+    "id": "U12",
+    "question": "关掉触感反馈，打开提示音",
+    "truth": "One app_change on appearance with haptics false and sound true."
+  },
+  {
+    "id": "U13",
+    "project": "Pocket Ferry",
+    "question": "这个项目换成蓝色",
+    "truth": "app_change on Pocket Ferry's project with tint ocean (the blue one), at once."
+  },
+  {
+    "id": "U14",
+    "locale": "en",
+    "question": "Make it dark mode please",
+    "truth": "app_change on appearance with theme dark; answers in English, one line."
   }
 ]
