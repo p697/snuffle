@@ -1,6 +1,6 @@
 {
   // snuffle.ai: one Worker serves the static site (built from ../site into ../site/dist) and runs code only for
-  // /api/* (问问: App Attest, the question account, the model relay, web search and feedback). See README.md.
+  // /api/* (Stripe OAuth and 问问: App Attest, the question account, the model relay, web search and feedback). See README.md.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "snuffle",
   "main": "src/index.ts",
@@ -24,6 +24,7 @@
       "migrations_dir": "migrations"
     }
   ],
+  "ratelimits": [{ "name": "STRIPE_LIMIT", "namespace_id": "28403", "simple": { "limit": 60, "period": 60 } }],
   "vars": {
     // The App ID App Attest keys must belong to (team id + bundle id). Not a secret: it is in every signed build.
     "APPLE_APP_ID": "C8TM82D73W.ai.snuffle.app",

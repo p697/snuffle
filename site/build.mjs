@@ -312,8 +312,11 @@ function home(language) {
   const m = (name) => media(language, name);
   const stickers = [["posthog", "s1"], ["revenuecat", "s2"], ["appstore", "s3"], ["googleplay", "s4"]]
     .map(([key, place]) => `<span class="sticker-logo ${place}"><img src="${asset(logo(key)).url}" width="64" height="64" alt=""></span>`).join("");
-  const ways = platforms.map((platform, index) =>
-    `<li class="way"><img src="${asset(platform.logo).url}" width="56" height="56" alt=""><b>${platform.name}</b><span>${esc(copy.connect.ways[index])}</span></li>`).join("");
+  const ways = platforms.map((platform, index) => {
+    const signIn = platform.key === "stripe" && process.env.STRIPE_SIGN_IN === "1";
+    const method = signIn ? copy.connect.ways[0] : copy.connect.ways[index];
+    return `<li class="way"><img src="${asset(platform.logo).url}" width="56" height="56" alt=""><b>${platform.name}</b><span>${esc(method)}</span></li>`;
+  }).join("");
   const feature = (key, shot, sticker) => {
     const f = copy.features[key];
     return `<article class="feature">
@@ -488,6 +491,7 @@ const pages = () => ({
   ...Object.fromEntries(Object.keys(legal).flatMap((name) =>
     [english, chinese].map((language) => [`${legalPath(language, name).slice(1)}index.html`, legalPage(name, language)]))),
   "oauth/posthog.html": signInFallback("PostHog"),
+  "oauth/stripe.html": signInFallback("Stripe"),
   "oauth/linear.html": signInFallback("Linear"),
   "404.html": simple(english, { path: "/404", title: "Snuffle · 404", noindex: true, body: pageFile("404.html") }),
 });
