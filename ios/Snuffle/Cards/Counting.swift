@@ -268,12 +268,19 @@ struct EventPicker: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var events: [EventStat] = []
+    @State private var eventsByTimes: [EventStat] = []
     @State private var loading = true
     @State private var error: String?
     @State private var search = ""
     @State private var byPeople = true
 
     var body: some View {
+        let typed = search.trimmingCharacters(in: .whitespaces)
+        let query = typed.lowercased()
+        let ordered = byPeople ? events : eventsByTimes
+        let filtered = query.isEmpty ? ordered : ordered.filter { $0.name.lowercased().contains(query) }
+        let signupLike = purpose == .newUsers ? filtered.filter(\.looksLikeSignup) : []
+        let matching = purpose == .newUsers ? filtered.filter { !$0.looksLikeSignup } : filtered
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 BackButton()
@@ -319,20 +326,6 @@ struct EventPicker: View {
         }
     }
 
-    private var typed: String { search.trimmingCharacters(in: .whitespaces) }
-
-    private var filtered: [EventStat] {
-        let query = typed.lowercased()
-        let list = query.isEmpty ? events : events.filter { $0.name.lowercased().contains(query) }
-        return byPeople ? list : list.sorted { $0.times > $1.times }
-    }
-
-    private var signupLike: [EventStat] { filtered.filter(\.looksLikeSignup) }
-
-    private var matching: [EventStat] {
-        purpose == .newUsers ? filtered.filter { !$0.looksLikeSignup } : filtered
-    }
-
     private func section(_ title: String, _ list: [EventStat]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel(title)
@@ -372,6 +365,7 @@ struct EventPicker: View {
         defer { loading = false }
         do {
             events = try await model.provider.events(for: project)
+            if purpose == .metric { eventsByTimes = events.sorted { $0.times > $1.times } }
         } catch {
             self.error = describe(error)
         }

@@ -15,7 +15,7 @@ struct ProjectPicker<Extra: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
+                LazyHStack(spacing: 8) {
                     chip(nil) {
                         Text("全部项目")
                     }

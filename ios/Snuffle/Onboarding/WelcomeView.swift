@@ -37,7 +37,7 @@ struct WelcomeView: View {
             panel
         }
         .background(colors.fill.ignoresSafeArea())
-        .sheet(isPresented: $adding) { AddProjectFlow(offersDemo: true) }
+        .sheet(isPresented: $adding) { AddProjectFlow(model: model, offersDemo: true) }
         .task { await play() }
     }
 
