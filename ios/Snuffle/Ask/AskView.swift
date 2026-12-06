@@ -33,6 +33,7 @@ struct AskView: View {
     @State private var composerTop: CGFloat = 0
     /// The @ list is open.
     @State private var picking = false
+    @State private var resumeTypingAfterPicker = false
     /// Bumped on each question sent, for its tap.
     @State private var sent = 0
     @FocusState private var focused: Bool
@@ -143,7 +144,9 @@ struct AskView: View {
         }) { turn in
             AskReportSheet(turnId: turn.id) { feedbackSent = true }
         }
-        .sheet(isPresented: $picking) {
+        .sheet(isPresented: $picking, onDismiss: {
+            if resumeTypingAfterPicker { focused = true }
+        }) {
             AskAttachPicker(projects: ask.projects(for: conversation?.projectId ?? scope), conversation: conversation)
         }
         .askPanel(isPresented: $settingsShown)
@@ -302,6 +305,7 @@ struct AskView: View {
         } pick: {
             send($0, from: entry)
         } attach: {
+            resumeTypingAfterPicker = focused
             focused = false
             picking = true
         }
@@ -363,9 +367,10 @@ struct AskView: View {
         if let conversation {
             turnId = ask.ask(question, about: conversation.projectId, in: conversation.id, attachments: attached, photos: attachments, from: entry)
         } else {
-            // About the one project everything attached is from, else the project 问问 was opened for.
+            // About the one project everything attached is from (every project for a chart of them all), else the
+            // project 问问 was opened for.
             let projects = Set(attached.map(\.projectId))
-            turnId = ask.ask(question, about: projects.count == 1 ? projects.first : scope, attachments: attached, photos: attachments, from: entry)
+            turnId = ask.ask(question, about: projects.count == 1 ? projects.first.flatMap { $0 } : scope, attachments: attached, photos: attachments, from: entry)
         }
         guard let turnId else { return }
         photos.removeAll()
@@ -783,7 +788,7 @@ private struct SuggestionRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            RowIcon(symbol: icon, tint: tint, fill: wash)
+            suggestion.kind.icon
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 if let about {
@@ -806,41 +811,29 @@ private struct SuggestionRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var icon: String {
-        switch suggestion.kind {
-        case .drop: "arrow.down.right"
-        case .rise: "arrow.up.right"
-        case .reviews: "star.fill"
-        case .compare: "chart.bar.fill"
-        case .general: "sparkle"
+    private var attributed: AttributedString { suggestion.kind.text(suggestion.text, highlight: suggestion.highlight) }
+}
+
+/// A suggested question as it shows wherever it is offered: led by which way it points, its telling part in bold in
+/// the same colour.
+extension AskSuggestions.Kind {
+    var icon: RowIcon {
+        switch self {
+        case .drop: RowIcon(symbol: "arrow.down.right", tint: Palette.bad, fill: Palette.badSoft)
+        case .rise: RowIcon(symbol: "arrow.up.right", tint: Palette.up, fill: Palette.upSoft)
+        case .reviews: RowIcon(symbol: "star", tint: Palette.warn, fill: Palette.warnSoft)
+        case .compare: RowIcon(symbol: "chart.bar")
+        case .general: RowIcon(symbol: "questionmark")
         }
     }
 
-    private var tint: Color {
-        switch suggestion.kind {
-        case .drop: Palette.bad
-        case .rise: Palette.up
-        case .reviews: Palette.warn
-        case .compare, .general: Palette.ink
+    func text(_ text: String, highlight: String?) -> AttributedString {
+        var result = AttributedString(text)
+        if let highlight, let range = result.range(of: highlight) {
+            result[range].font = .system(size: 15, weight: .heavy)
+            result[range].foregroundColor = self == .drop ? Palette.bad : self == .rise ? Palette.up : Palette.ink
         }
-    }
-
-    private var wash: Color {
-        switch suggestion.kind {
-        case .drop: Palette.badSoft
-        case .rise: Palette.upSoft
-        case .reviews: Palette.warnSoft
-        case .compare, .general: Palette.pill
-        }
-    }
-
-    private var attributed: AttributedString {
-        var text = AttributedString(suggestion.text)
-        if let highlight = suggestion.highlight, let range = text.range(of: highlight) {
-            text[range].font = .system(size: 15, weight: .heavy)
-            text[range].foregroundColor = suggestion.kind == .drop ? Palette.bad : suggestion.kind == .rise ? Palette.up : Palette.ink
-        }
-        return text
+        return result
     }
 }
 
@@ -1034,21 +1027,10 @@ struct AskInput: View {
                     .accessibilityLabel(Text("取消"))
                     .accessibilityIdentifier("askDiscardVoice")
                 } else {
-                    AskPhotoButton(photos: $photos, loading: $loadingPhoto)
+                    AskAttachmentMenu(photos: $photos, loading: $loadingPhoto,
+                                      canAttachData: attachments.count < AskAttachment.limit, attachData: attach)
                         .id(ask.openId)
-                        .overlay { if loadingPhoto { ProgressView().frame(width: 36, height: 36).background(Palette.card, in: Circle()) } }
-                        .disabled(running || disabled || loadingPhoto || photos.count >= AskPhoto.limit)
-                    Button(action: attach) {
-                        Image(systemName: "at")
-                            .font(.navIcon)
-                            .foregroundStyle(Palette.ink)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(running || disabled || attachments.count >= AskAttachment.limit)
-                    .accessibilityLabel(Text("附上图表或数字"))
-                    .accessibilityIdentifier("askAttach")
+                        .disabled(running || disabled)
                 }
                 TextField(voicePlaceholder, text: Binding(get: { text }, set: { value in
                     if dictation.phase == .idle { text = value }
@@ -1156,7 +1138,7 @@ struct AskInput: View {
             if running { stop() } else if dictation.phase == .listening { dictation.finish(then: send) } else { send() }
         } label: {
             Image(systemName: running ? "stop.fill" : "arrow.up")
-                .font(.system(size: running ? 14 : 18, weight: .semibold))
+                .font(running ? .system(size: 14, weight: .semibold) : .primaryIcon)
                 .foregroundStyle(Palette.paper)
                 .frame(width: 36, height: 36)
                 .background(Palette.ink.opacity(running || !empty ? 1 : 0.22), in: Circle())
@@ -1192,7 +1174,7 @@ struct AskInput: View {
                 switch dictation.phase {
                 case .preparing, .finishing: ProgressView().controlSize(.small)
                 case .listening: VoiceStop(voice: dictation)
-                case .idle: Image(systemName: "mic").font(primary ? .system(size: 18, weight: .semibold) : .navIcon)
+                case .idle: Image(systemName: "mic").font(primary ? .primaryIcon : .navIcon)
                 }
             }
             .frame(width: 36, height: 36)
@@ -1317,7 +1299,9 @@ struct AskEntryRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                RowIcon(symbol: kind == nil ? "bubble.left.and.text.bubble.right" : "sparkle")
+                // A suggestion leads with which way it points; the open question with 问问's own bubble.
+                (kind?.icon ?? RowIcon(glyph: .trendBubble))
+                    .accessibilityHidden(true)
                 Text(attributed)
                     .font(.system(size: 15))
                     .foregroundStyle(kind == nil ? Palette.ink2 : Palette.ink)
@@ -1331,14 +1315,7 @@ struct AskEntryRow: View {
         .buttonStyle(.plain)
     }
 
-    private var attributed: AttributedString {
-        var result = AttributedString(text)
-        if let highlight, let range = result.range(of: highlight) {
-            result[range].font = .system(size: 15, weight: .heavy)
-            result[range].foregroundColor = kind == .drop ? Palette.bad : kind == .rise ? Palette.up : Palette.ink
-        }
-        return result
-    }
+    private var attributed: AttributedString { (kind ?? .general).text(text, highlight: highlight) }
 }
 
 /// The only views that follow the audio envelope. Text layout and the conversation

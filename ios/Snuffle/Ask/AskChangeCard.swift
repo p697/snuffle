@@ -38,6 +38,9 @@ struct AskChangeCard: View {
                 }
                 .padding(.leading, 38)
             }
+            if let numbers = change.numbers, !numbers.isEmpty, [.pending, .applying, .applied].contains(change.status) {
+                moved(numbers).padding(.leading, 38)
+            }
             if let error = change.error, change.status == .failed || change.status == .applied {
                 Text(verbatim: error).font(.system(size: 12)).foregroundStyle(Palette.bad).padding(.leading, 38).lineLimit(4)
             }
@@ -60,7 +63,7 @@ struct AskChangeCard: View {
                     Text(verbatim: before)
                         .foregroundStyle(Palette.mute)
                         .strikethrough(line.after != nil || change.verb == .delete, color: Palette.mute)
-                    if line.after != nil { Image(systemName: "arrow.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.mute) }
+                    if line.after != nil { Image(systemName: "arrow.right").font(.metaIcon).foregroundStyle(Palette.mute) }
                 }
                 if let after = line.after { Text(verbatim: after).foregroundStyle(Palette.ink) }
             }
@@ -69,6 +72,38 @@ struct AskChangeCard: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// What a counting change does to the project's main numbers: each now, and after it.
+    private func moved(_ numbers: [AskChange.Line]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(change.status == .applied ? "数字变成了" : "改了以后").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.ink2)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10, alignment: .leading), GridItem(.flexible(), spacing: 10, alignment: .leading)], alignment: .leading, spacing: 8) {
+                ForEach(Array(numbers.enumerated()), id: \.offset) { _, line in
+                    let same = line.before == line.after
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: line.label).font(.system(size: 11)).foregroundStyle(Palette.ink2).lineLimit(1)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            if same {
+                                Text(verbatim: line.after ?? "").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.mute)
+                                Text("不变").font(.system(size: 11)).foregroundStyle(Palette.mute)
+                            } else {
+                                Text(verbatim: line.before ?? "").font(.system(size: 13)).foregroundStyle(Palette.mute)
+                                Image(systemName: "arrow.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.mute)
+                                Text(verbatim: line.after ?? "").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
+                            }
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityIdentifier("askChangeNumbers")
     }
 
     @ViewBuilder

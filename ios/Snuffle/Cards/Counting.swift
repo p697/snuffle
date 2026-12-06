@@ -52,7 +52,7 @@ struct CountingChoices: View {
                     RowDivider()
                     Button { choosingEvent = true } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "plus.circle").font(.system(size: 20)).foregroundStyle(Palette.ink2).frame(width: 22)
+                            Image(systemName: "plus.circle").font(.rowIcon).foregroundStyle(Palette.ink2).frame(width: 22)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("其他事件").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                                 Text("从项目的事件里挑一个").font(.system(size: 12)).foregroundStyle(Palette.ink2)

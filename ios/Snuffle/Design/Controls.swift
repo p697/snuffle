@@ -236,9 +236,10 @@ struct SuccessBadge: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "checkmark").font(.system(size: 12, weight: .heavy))
-            Text(text).font(.system(size: 13, weight: .bold))
+            Image(systemName: "checkmark")
+            Text(text)
         }
+        .font(.system(size: 13, weight: .bold))
         .foregroundStyle(Palette.up)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)

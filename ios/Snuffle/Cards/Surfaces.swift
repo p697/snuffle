@@ -95,7 +95,7 @@ struct SurfaceSheet: View {
                     }
                 } label: {
                     Image(systemName: surface.shownIcon.symbol)
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.navIcon)
                         .foregroundStyle(Palette.ink)
                         .frame(width: 44, height: 44)
                         .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -148,7 +148,7 @@ struct SurfaceSheet: View {
                             .font(.system(size: 15, weight: .semibold).monospacedDigit())
                             .strikethrough()
                             .foregroundStyle(Palette.ink2)
-                        Image(systemName: "arrow.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Palette.ink2)
+                        Image(systemName: "arrow.right").font(.metaIcon).foregroundStyle(Palette.ink2)
                     }
                     if values[metric] == nil && reading {
                         ProgressView().controlSize(.small)
@@ -242,7 +242,7 @@ struct SurfaceSheet: View {
             if let title {
                 HStack(spacing: 10) {
                     Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 20))
+                        .font(.controlIcon)
                         .foregroundStyle(chosen ? Palette.ink : Palette.faint)
                     Text(verbatim: title).font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink)
                 }
@@ -323,7 +323,7 @@ struct SurfaceLabel: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: surface.shownIcon.symbol)
-                .font(.system(size: 17, weight: .medium))
+                .font(.rowIcon)
                 .foregroundStyle(muted ? Palette.ink2 : Palette.ink)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {

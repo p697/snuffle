@@ -52,6 +52,8 @@ public struct AskThread: Codable, Sendable {
     public var memory: String?
     /// What they attached to the question (`AskAttachment.context`), sent just before it.
     public var attached: String?
+    /// The reviews they attached, by the name an answer may show them with ("a1"; `AskAttachment.reviewRefs`).
+    public var attachedReviews: [String: String]?
     public var history: [AskHistoryTurn]
     public var locale: String?
     public var timeZone: String?
@@ -66,7 +68,7 @@ public struct AskThread: Codable, Sendable {
 
     public init(
         api: AskAPI, model: String, question: String, context: String, memory: String? = nil, attached: String? = nil,
-        history: [AskHistoryTurn], tools: [ToolSpec], locale: String?, timeZone: String?
+        attachedReviews: [String: String]? = nil, history: [AskHistoryTurn], tools: [ToolSpec], locale: String?, timeZone: String?
     ) {
         self.api = api
         self.model = model
@@ -74,6 +76,7 @@ public struct AskThread: Codable, Sendable {
         self.context = context
         self.memory = memory
         self.attached = attached
+        self.attachedReviews = attachedReviews?.isEmpty == false ? attachedReviews : nil
         self.history = history
         self.tools = tools.map(\.name)
         self.locale = locale
@@ -84,7 +87,7 @@ public struct AskThread: Codable, Sendable {
     /// The same question begun again in another API (the official model changed while it ran). Earlier steps are
     /// dropped with the conversation they were part of; the calls made still count.
     public func restarted(in api: AskAPI) -> AskThread {
-        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, attached: attached, history: history, tools: offered, locale: locale, timeZone: timeZone)
+        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, attached: attached, attachedReviews: attachedReviews, history: history, tools: offered, locale: locale, timeZone: timeZone)
         thread.calls = calls
         return thread
     }
@@ -114,7 +117,7 @@ public struct AskThread: Codable, Sendable {
     /// The items of `kind` results list, by the names an answer may show them with: "r3.2" (the result's name and
     /// the item's `n`) and the same with the call id.
     public func listed(_ kind: AskItems.Kind) -> [String: String] {
-        var names: [String: String] = [:]
+        var names: [String: String] = kind == .review ? attachedReviews ?? [:] : [:]
         for (index, step) in steps.enumerated() where step.listed?.kind == kind {
             for (n, id) in (step.listed?.ids ?? []).enumerated() {
                 names["\(Self.resultName(index)).\(n + 1)"] = id

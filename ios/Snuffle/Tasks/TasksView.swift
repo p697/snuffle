@@ -116,7 +116,7 @@ struct TasksView: View {
                 TaskBadge(kind: kind)
                 Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
                 Spacer()
-                Image(systemName: locked ? "lock.fill" : "plus").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.mute)
+                Image(systemName: locked ? "lock.fill" : "plus").font(.metaIcon).foregroundStyle(Palette.mute)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 52)

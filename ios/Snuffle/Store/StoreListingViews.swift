@@ -16,13 +16,21 @@ struct ListingPair: View {
         HStack(alignment: .top, spacing: 10) {
             ForEach(slots) { platform in
                 if connects(platform) {
+                    let listing = model.listings(project.id)?[platform]
                     ListingCard(
                         platform: platform,
-                        listing: model.listings(project.id)?[platform],
+                        listing: listing,
                         region: region,
                         added: model.markFade.isFaded(.rating(project.id, platform)) || region != nil ? nil : model.ratingMarks[project.id]?[platform],
                         stars: $stars
                     )
+                    .overlay(alignment: .topTrailing) {
+                        AskMenu(title: "问问这个评分", identifier: "ratingMenu-\(platform.rawValue)", item: { attachment(platform, listing: listing) }, suggestions: {
+                            [String(localized: "评分为什么变了？"), String(localized: "差评都在说什么？"), String(localized: "哪些国家评分最低？")]
+                        })
+                        .padding(.top, 14)
+                        .padding(.trailing, 14)
+                    }
                     .marksSeen(.rating(project.id, platform), marked: region == nil && model.ratingMarks[project.id]?[platform] != nil)
                 } else {
                     ConnectSlot(project: project, platform: platform)
@@ -35,9 +43,28 @@ struct ListingPair: View {
     private func connects(_ platform: ConnectorID) -> Bool {
         platform == .appStore ? project.appStore != nil : project.googlePlay != nil
     }
+
+    /// One store's rating as the card shows it, for every region or the one picked.
+    private func attachment(_ platform: ConnectorID, listing: StoreListing?) -> AskAttachment? {
+        let shown = ShownRating(listing, platform: platform, region: region)
+        guard shown.rating != nil || shown.count != nil else { return nil }
+        var values: [String: JSONValue] = ["store": .string(platform.rawValue), "region": .string(region ?? "all")]
+        if let rating = shown.rating { values["rating"] = .number((rating * 100).rounded() / 100) }
+        if let count = shown.count { values["ratings"] = .number(Double(count)) }
+        if let stars = shown.stars { values["starsOneToFive"] = .array(stars.map { .number(Double($0)) }) }
+        if let country = shown.country { values["ratingCountry"] = .string(country) }
+        if let version = listing?.version { values["version"] = .string(version) }
+        if let installs = listing?.installs { values["installs"] = .string(installs) }
+        let visual = AskVisual(kind: .ratings, points: [], ratings: [AskVisual.Rating(platform: platform, shown: shown)])
+        return .screenChart(
+            id: "rating-\(platform.rawValue)-\(AskContext.id(project))-\(region ?? "all")", title: platform.displayName,
+            about: "The store's rating on the Store tab\(region.map { " in the region \($0)" } ?? ", every region together"), with how many rated and how the stars split.",
+            values: .object(values), visual: visual, project: project.id, readAt: listing?.readAt ?? .now
+        )
+    }
 }
 
-/// One store's rating card on the 商店 tab: the rating (a star bar picks reviews with that many stars) and the
+/// One store's rating card on the Store tab: the rating (a star bar picks reviews with that many stars) and the
 /// release it is for.
 struct ListingCard: View {
     var platform: ConnectorID
@@ -445,7 +472,7 @@ struct RegionsSheet: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .heavy))
+                    .font(.metaIcon)
                     .opacity(chosen ? 1 : 0)
                 Text(verbatim: code.map { Format.place($0) ?? $0.uppercased() } ?? String(localized: "全部地区"))
                     .font(.system(size: 15, weight: .bold))

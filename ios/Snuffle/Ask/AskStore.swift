@@ -57,6 +57,9 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var changes: [AskChange]?
     /// Asked by a scheduled task, not the person: it may not make tasks, and is charged as a task's question.
     var fromTask: Bool?
+    /// What a standing question is about, for answering it again from here rather than asking anew: 问问讲讲 on a
+    /// number, under the counting it was explained for (`AskStore.explain`).
+    var topic: String?
     /// A brief written on the phone by rules, not by a model: there is nothing to rate or report.
     var byRules: Bool?
 
@@ -400,6 +403,30 @@ final class AskStore {
         return turn.id
     }
 
+    /// 问问讲讲 on a number's 口径: the explanation 问问 already gave of it under this counting, else a new one. Asked
+    /// once per number and counting, so opening it again costs nothing.
+    func explain(_ item: AskAttachment, counting: MetricSettings) {
+        let topic = Self.topic(explaining: item, counting: counting)
+        let demo = model.settings.demoMode
+        if let found = all.last(where: { $0.demo == demo && $0.turns.contains { $0.topic == topic && $0.status == .done } }) {
+            show(found.id)
+            return
+        }
+        Analytics.askAttached(item.kind, from: .metricSheet)
+        guard let turnId = ask(String(localized: "讲讲这个数是怎么算的"), about: item.projectId, attachments: [item], from: .attached) else { return }
+        update(turnId) { $0.topic = topic }
+        save()
+    }
+
+    /// "explain|<project>|<metric>|<counting>": the counting as a digest of its JSON, which stays the same across launches.
+    static func topic(explaining item: AskAttachment, counting: MetricSettings) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let data = (try? encoder.encode(counting)) ?? Data()
+        let digest = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+        return ["explain", item.projectId?.uuidString ?? "", item.number?.metric ?? item.id, digest].joined(separator: "|")
+    }
+
     func cancelWaiting() { waiting = nil }
 
     /// Close immediately. The sheet's onDismiss resumes this exact send once.
@@ -572,6 +599,7 @@ final class AskStore {
             context: AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) },
             memory: memory.context(for: projects),
             attached: AskAttachment.context(turn.attachments ?? [], projects: projects),
+            attachedReviews: AskAttachment.reviewRefs(turn.attachments ?? []),
             history: history(before: turnId, in: conversation),
             tools: AskTools.offered(for: projects, fromTask: turn.fromTask == true),
             locale: Bundle.main.preferredLocalizations.first,

@@ -119,7 +119,7 @@ struct ProjectDetailView: View {
         if pageTab != nil, !model.isLocked(current) { AskProjectSection(project: current) }
         if thin { sources }
         if let platforms = snapshot?.platforms, !platforms.isEmpty {
-            PlatformCard(platforms: platforms, style: PlatformStyle(current), edit: current.metrics.surfaces == nil || demo ? nil : { editingCounting = true })
+            PlatformCard(project: current, platforms: platforms, style: PlatformStyle(current), readAt: snapshot?.fetchedAt ?? .now, edit: current.metrics.surfaces == nil || demo ? nil : { editingCounting = true })
         }
         if current.posthog != nil {
             rangePicker
@@ -240,12 +240,22 @@ struct ProjectDetailView: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             ForEach(heroMetrics, id: \.self) { metric in
                 Button { sheetMetric = metric } label: {
-                    NumberTile(project: current, metric: metric, snapshot: snapshot, rise: mark?[metric])
+                    NumberTile(project: current, metric: metric, snapshot: snapshot, rise: mark?[metric], menu: true)
                         .refreshLift(model.stage(project.id), cornerRadius: 20)
                 }
                     .buttonStyle(.plain)
                     .accessibilityHint("看这个数怎么算")
                     .accessibilityIdentifier("tile-\(metric.id)")
+                    .contextMenu { NumberMenuItems(project: current, metric: metric) { sheetMetric = metric } }
+                    .overlay(alignment: .topTrailing) {
+                        Menu {
+                            NumberMenuItems(project: current, metric: metric) { sheetMetric = metric }
+                        } label: {
+                            MenuGlyph().padding(.top, 10).padding(.trailing, 12)
+                        }
+                        .accessibilityLabel(Text("更多"))
+                        .accessibilityIdentifier("tileMenu-\(metric.id)")
+                    }
             }
         }
         .marksSeen(.project(project.id), marked: model.marks[project.id] != nil)
@@ -281,51 +291,57 @@ struct ProjectDetailView: View {
         if let board {
             let zone = current.zone
             let style = PlatformStyle(current)
+            let day = { (date: Date) in StackedChart.Bar.Day(label: Format.day(date, in: zone), iso: AskAttachment.day(date, in: zone)) }
             if board.days.contains(where: { !$0.total.isEmpty }) {
                 StackedChart(
                     title: String(localized: "累计 · 按平台"),
                     note: String(localized: "每天结束时一共有多少，今天到现在为止"),
-                    bars: board.days.map { StackedChart.Bar(label: Format.day($0.day, in: zone), parts: $0.total) },
+                    bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: $0.total) },
                     platforms: board.platforms,
                     names: style.names,
-                    colors: style.colors
+                    colors: style.colors,
+                    ask: ask("total", about: "Everyone counted up to the end of each day (today so far), by platform: total_users day by day.")
                 )
             }
             StackedChart(
                 title: String(localized: "每日活跃 · 按平台"),
                 note: Metric.activeToday.explanation(in: current),
-                bars: board.days.map { StackedChart.Bar(label: Format.day($0.day, in: zone), parts: $0.active) },
+                bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: $0.active) },
                 platforms: board.platforms,
                 names: style.names,
-                colors: style.colors
+                colors: style.colors,
+                ask: ask("active", about: "People active each day, by platform: active_today day by day.")
             )
             StackedChart(
                 title: String(localized: "每日新增 · 按平台"),
                 note: Metric.newUsers.explanation(in: current),
-                bars: board.days.map { StackedChart.Bar(label: Format.day($0.day, in: zone), parts: $0.new) },
+                bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: $0.new) },
                 platforms: board.platforms,
                 names: style.names,
-                colors: style.colors
+                colors: style.colors,
+                ask: ask("new", about: "New users each day, by platform: new_users day by day.")
             )
             if !board.weeks.isEmpty {
                 StackedChart(
                     title: String(localized: "每周活跃 · 新 / 老"),
                     note: String(localized: "每周用过的里面，第一次来的和回来的；这周还没过完"),
-                    bars: board.weeks.map { StackedChart.Bar(label: Format.day($0.start, in: zone), parts: ["new": $0.new, "returning": $0.returning]) },
+                    bars: board.weeks.map { StackedChart.Bar(day: day($0.start), parts: ["new": $0.new, "returning": $0.returning]) },
                     platforms: ["returning", "new"],
                     names: ["new": String(localized: "新"), "returning": String(localized: "老")],
-                    colors: ["new": Palette.ink, "returning": Color(light: 0x8A8A80, dark: 0x6E6E66)]
+                    colors: ["new": Palette.ink, "returning": Color(light: 0x8A8A80, dark: 0x6E6E66)],
+                    ask: ask("weeks", about: "People active each week (days are the weeks' first days), split into new (first seen that week) and returning; the last week is not over.", split: false)
                 )
             }
             if board.hasRevenue {
                 StackedChart(
                     title: String(localized: "每日收入"),
                     note: Metric.revenue.explanation(in: current),
-                    bars: board.days.map { StackedChart.Bar(label: Format.day($0.day, in: zone), parts: ["revenue": Int(($0.revenue ?? 0).rounded())]) },
+                    bars: board.days.map { StackedChart.Bar(day: day($0.day), parts: ["revenue": Int(($0.revenue ?? 0).rounded())]) },
                     platforms: ["revenue"],
                     names: ["revenue": Metric.revenue.title],
                     colors: ["revenue": Palette.up],
-                    money: true
+                    money: true,
+                    ask: ask("revenue", about: "Revenue each day, rounded to whole units, as the project's counting takes revenue.", split: false)
                 )
             }
         } else if loading {
@@ -334,6 +350,18 @@ struct ProjectDetailView: View {
         if let boardError {
             ErrorText(text: boardError)
         }
+    }
+
+    /// What 问问这张图 takes from one of the charts above: where it is, what it counts, and the days shown.
+    private func ask(_ chart: String, about: String, split: Bool = true) -> StackedChart.Ask {
+        let zone = current.posthog?.timeZone ?? TimeZone.current.identifier
+        return StackedChart.Ask(
+            id: "\(chart)-\(AskContext.id(current))-\(days)",
+            projectId: current.id,
+            about: "\(about) The last \(days) days, in \(zone); counted the project's way (call counting for how).",
+            readAt: snapshot?.fetchedAt ?? .now,
+            split: split
+        )
     }
 
     private func loadBoard() async {
@@ -366,7 +394,13 @@ struct ProjectDetailView: View {
                 SectionLabel(String(localized: "其他"))
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     ForEach(otherMetrics, id: \.self) { metric in
-                        NumberTile(project: current, metric: metric, snapshot: snapshot, compact: true)
+                        Button { sheetMetric = metric } label: {
+                            NumberTile(project: current, metric: metric, snapshot: snapshot, compact: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("看这个数怎么算")
+                        .accessibilityIdentifier("tile-\(metric.id)")
+                        .contextMenu { NumberMenuItems(project: current, metric: metric) { sheetMetric = metric } }
                     }
                 }
             }
@@ -445,18 +479,15 @@ struct NumberTile: View {
     var compact = false
     /// How much it went up in the latest refresh, shown as "+N" beside it.
     var rise: Double?
+    /// Its ⋯ sits over the top right corner: the name leaves it room.
+    var menu = false
 
     var body: some View {
         let reference = metric.reference(in: snapshot)
         let text = metric.text(snapshot?[metric])
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(metric.title(in: project)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(1)
-                Spacer(minLength: 4)
-                if !compact {
-                    Image(systemName: "info.circle").font(.system(size: 12)).foregroundStyle(Palette.ink2)
-                }
-            }
+            Text(metric.title(in: project)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(1)
+                .padding(.trailing, menu ? 22 : 0)
             HStack(spacing: 6) {
                 Odometer(text: text, size: NumberSize.fit(text, base: compact ? 30 : 40))
                 DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 13)
@@ -476,31 +507,54 @@ struct NumberTile: View {
     }
 }
 
-/// Everyone counted by platform, large: the bar and each platform's count and share. Tapping it opens the surfaces.
+/// Everyone counted by platform, large: the bar and each platform's count and share. Tapping it opens the surfaces; its
+/// ⋯ asks about it.
 private struct PlatformCard: View {
+    var project: Project
     var platforms: [PlatformCount]
     var style: PlatformStyle
+    var readAt: Date
     var edit: (() -> Void)?
 
     var body: some View {
-        if let edit {
-            Button(action: edit) { card(chevron: true) }
-                .buttonStyle(.plain)
-                .accessibilityHint(Text("分端"))
-                .accessibilityIdentifier("platformCard")
-        } else {
-            card(chevron: false)
+        Group {
+            if let edit {
+                Button(action: edit) { card }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Text("分端"))
+                    .accessibilityIdentifier("platformCard")
+            } else {
+                card
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            AskMenu(identifier: "platformMenu", item: attachment, suggestions: { [String(localized: "哪个平台涨得最快？"), String(localized: "这张图是怎么算的？")] }) {
+                if let edit { Button("分端", systemImage: "square.split.2x1", action: edit) }
+            }
+            .padding(.top, 16)
+            .padding(.trailing, 16)
         }
     }
 
-    private func card(chevron: Bool) -> some View {
+    /// Everyone counted, by platform, as the card shows it.
+    private func attachment() -> AskAttachment? {
+        let counts = Dictionary(platforms.map { (style.name($0.name), Double($0.count)) }, uniquingKeysWith: +)
+        let values = counts.mapValues { JSONValue.number($0) }
+        let bars = AskVisual(kind: .bars, points: platforms.map { AskVisual.Point(label: style.name($0.name), value: Double($0.count)) })
+        return .screenChart(
+            id: "platforms-\(AskContext.id(project))", title: String(localized: "平台占比"),
+            about: "Everyone counted (total_users), by platform, as the project counts people (call counting for how).",
+            values: .object(["byPlatform": .object(values)]), visual: bars, project: project.id, readAt: readAt
+        )
+    }
+
+    private var card: some View {
         let total = max(1, platforms.map(\.count).reduce(0, +))
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("平台占比").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                 Spacer()
-                Text("累计").font(.system(size: 12)).foregroundStyle(Palette.ink2)
-                if chevron { Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2) }
+                Text("累计").font(.system(size: 12)).foregroundStyle(Palette.ink2).padding(.trailing, 30)
             }
             SplitBar(platforms: platforms, style: style, height: 12, labels: false)
             HStack(alignment: .top, spacing: 16) {
@@ -521,12 +575,66 @@ private struct PlatformCard: View {
     }
 }
 
+/// What a number on a project's page offers, from its ⋯ or held down: 问问这个数, having 问问 change how it is counted,
+/// and its 口径.
+struct NumberMenuItems: View {
+    var project: Project
+    var metric: Metric
+    var counting: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let snapshot = model.snapshot(project.id)
+        AskThisButton(title: "问问这个数", item: { item(snapshot) }, suggestions: {
+            item(snapshot).map { AskWays.number($0, in: project, snapshot: snapshot) } ?? AskWays.number
+        })
+        if metric.followsCounting, project.posthog != nil, !model.settings.demoMode {
+            AskThisButton(title: "让问问改口径", systemImage: "wand.and.stars", item: { item(snapshot) }, suggestions: { AskWays.counting })
+        }
+        Button("口径", systemImage: "function", action: counting)
+    }
+
+    private func item(_ snapshot: ProjectSnapshot?) -> AskAttachment? {
+        guard let snapshot else { return nil }
+        return .cardNumber(metric, label: metric.title(in: project), text: metric.text(snapshot[metric]), project: project, snapshot: snapshot)
+    }
+}
+
 /// Bars stacked by platform (or any parts), with a readout of the day touched, the last one until then.
 struct StackedChart: View {
     struct Bar: Hashable {
+        /// A day as the chart labels it, and as 问问 reads it ("2026-12-01").
+        struct Day: Hashable {
+            var label: String
+            var iso: String
+        }
+
         var label: String
         var parts: [String: Int]
+        var iso: String?
         var total: Int { parts.values.reduce(0, +) }
+
+        init(label: String, parts: [String: Int]) {
+            self.label = label
+            self.parts = parts
+        }
+
+        init(day: Day, parts: [String: Int]) {
+            label = day.label
+            iso = day.iso
+            self.parts = parts
+        }
+    }
+
+    /// Where the chart is and what it counts, for its 问问这张图 (`AskAttachment.pageDays`).
+    struct Ask {
+        var id: String
+        var projectId: UUID?
+        /// What it counts, for the model.
+        var about: String
+        var readAt: Date
+        /// 「按平台拆开看」 among the ways in: the chart is not split already into something else.
+        var split = true
     }
 
     var title: String
@@ -539,6 +647,7 @@ struct StackedChart: View {
     var money = false
     /// Inside another card: no title, no box of its own.
     var embedded = false
+    var ask: Ask?
     @State private var selected: String?
 
     private func name(_ key: String) -> String { names[key] ?? PlatformStyle.name(key) }
@@ -555,9 +664,17 @@ struct StackedChart: View {
         let keys = keys
         VStack(alignment: .leading, spacing: 10) {
             if !embedded {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
-                    Text(note).font(.system(size: 12)).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
+                        Text(note).font(.system(size: 12)).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let ask {
+                        Spacer(minLength: 0)
+                        AskMenu(identifier: "chartMenu-\(ask.id)", item: { attachment(ask) }, suggestions: {
+                            AskWays.days(bars.map { Double($0.total) }, split: ask.split && keys.count > 1)
+                        })
+                    }
                 }
             }
             if let shown {
@@ -608,6 +725,16 @@ struct StackedChart: View {
         }
         .padding(embedded ? 0 : 16)
         .background(embedded ? .clear : Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    /// The chart as 问问 reads it: each day's total and, stacked, each part's.
+    private func attachment(_ ask: Ask) -> AskAttachment {
+        let keys = keys
+        return .pageDays(
+            id: ask.id, title: title, about: ask.about, days: bars.map { $0.iso ?? $0.label },
+            parts: keys.map { key in (name(key), bars.map { Double($0.parts[key] ?? 0) }) },
+            money: money, project: ask.projectId, readAt: ask.readAt
+        )
     }
 
     private func amount(_ value: Int, compact: Bool) -> String {

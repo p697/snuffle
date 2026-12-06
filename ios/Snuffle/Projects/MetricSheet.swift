@@ -1,15 +1,18 @@
 import SnuffleKit
 import SwiftUI
 
-/// What one number is and how it is counted: in a sentence, part by part, set beside the dashboard's own number, and
-/// as the HogQL Snuffle runs. Opened by tapping a number on a project's board.
+/// What one number is and how it is counted: in a sentence, then 问问讲讲 (问问 explains it, once per counting) and 让问问改
+/// (问问 changes the counting, with the person's go-ahead). The parts, the check against the dashboard, the HogQL and
+/// the counting editor wait under 细节 for whoever wants them. Opened by tapping a number on a project's board.
 struct MetricSheet: View {
     var project: Project
     var metric: Metric
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
     @State private var numbers: [DashboardNumber]?
     @State private var showingSQL = false
+    @State private var showingDetail = false
     @State private var editingCounting = false
 
     private var snapshot: ProjectSnapshot? { model.snapshot(project.id) }
@@ -35,15 +38,10 @@ struct MetricSheet: View {
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                askButtons
                 if isPeople && project.posthog != nil {
-                    rules
                     check
-                    sql
-                }
-                if project.posthog != nil, !model.settings.demoMode, isPeople {
-                    Button("口径") { editingCounting = true }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .accessibilityIdentifier("metricSheetCounting")
+                    detail
                 }
             }
             .padding(16)
@@ -55,6 +53,83 @@ struct MetricSheet: View {
             guard isPeople, project.metrics.dashboard != nil else { return }
             numbers = await model.dashboardNumbers(for: project)
         }
+    }
+
+    // MARK: 问问
+
+    /// The number as it is now, to take to 问问.
+    private var attachment: AskAttachment? {
+        guard let snapshot, !model.isLocked(project) else { return nil }
+        return .cardNumber(metric, label: metric.title(in: project), text: metric.text(snapshot[metric]), project: project, snapshot: snapshot)
+    }
+
+    /// 让问问改 is for the counting Snuffle keeps for PostHog's people; the demo changes nothing.
+    private var changeable: Bool { metric.followsCounting && project.posthog != nil && !model.settings.demoMode }
+
+    @ViewBuilder
+    private var askButtons: some View {
+        if let attachment {
+            HStack(spacing: 10) {
+                Button {
+                    dismiss()
+                    ask.explain(attachment, counting: project.metrics.inEffect)
+                } label: {
+                    Label("问问讲讲", systemImage: "text.bubble")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("metricSheetExplain")
+                if changeable {
+                    Button {
+                        dismiss()
+                        ask.attach(attachment, suggestions: AskWays.counting, from: .metricSheet)
+                    } label: {
+                        Label("让问问改", systemImage: "wand.and.stars")
+                    }
+                    .buttonStyle(PrimaryButtonStyle(filled: false))
+                    .accessibilityIdentifier("metricSheetChange")
+                }
+            }
+        }
+    }
+
+    /// How it is counted part by part, the check against the dashboard, the HogQL and the counting editor, folded.
+    private var detail: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                withAnimation(.snappy) { showingDetail.toggle() }
+            } label: {
+                HStack {
+                    Text("细节").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
+                    Text(verbatim: detailLine).font(.system(size: 13)).foregroundStyle(Palette.ink2).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.down")
+                        .font(.metaIcon)
+                        .foregroundStyle(Palette.ink2)
+                        .rotationEffect(.degrees(showingDetail ? 180 : 0))
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 52)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("metricSheetDetail")
+            if showingDetail {
+                rules
+                sql
+                if !model.settings.demoMode {
+                    Button("口径编辑器") { editingCounting = true }
+                        .buttonStyle(PrimaryButtonStyle(filled: false))
+                        .accessibilityIdentifier("metricSheetCounting")
+                }
+            }
+        }
+    }
+
+    /// What 细节 holds, in a line beside it.
+    private var detailLine: String {
+        [String(localized: "怎么算"), settings.dashboard == nil ? nil : String(localized: "对看板"), "HogQL", model.settings.demoMode ? nil : String(localized: "编辑器")]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     // MARK: Pieces
@@ -196,13 +271,16 @@ struct MetricSheet: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(match != nil ? Palette.upSoft : Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        } else if !model.settings.demoMode {
-            Button { editingCounting = true } label: {
+        } else if changeable, let attachment {
+            Button {
+                dismiss()
+                ask.ask(String(localized: "和 PostHog 看板对上"), about: attachment, from: .metricSheet)
+            } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "square.grid.2x2").font(.system(size: 18)).foregroundStyle(Palette.ink)
+                    Image(systemName: "square.grid.2x2").font(.rowIcon).foregroundStyle(Palette.ink)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("想和 PostHog 看板对上？").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
-                        Text("让 Snuffle 从你的看板读口径，数字就按看板的条件算。").font(.system(size: 13)).foregroundStyle(Palette.ink2)
+                        Text("问问会找到对应的看板，照它的条件算，改之前给你看前后的数。").font(.system(size: 13)).foregroundStyle(Palette.ink2)
                     }
                     Spacer()
                     Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)
