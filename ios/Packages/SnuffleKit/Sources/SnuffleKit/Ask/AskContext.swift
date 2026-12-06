@@ -26,6 +26,15 @@ public enum AskContext {
         return encode(body)
     }
 
+    /// A follow-up's context while everything but `now` is as in the previous question's (`earlier`): that `now`
+    /// alone, marked unchanged. Nil when anything else differs.
+    static func unchanged(_ context: String, since earlier: String) -> String? {
+        guard case .object(var current)? = JSONValue.parse(context), case .object(var before)? = JSONValue.parse(earlier),
+              let now = current.removeValue(forKey: "now") else { return nil }
+        before.removeValue(forKey: "now")
+        return current == before ? encode(.object(["now": now, "unchanged": .bool(true)])) : nil
+    }
+
     static func describe(_ project: Project, cache: RefreshCache, now: Date, name: (Metric, Project) -> String) -> JSONValue {
         var fields: [String: JSONValue] = [
             "id": .string(id(project)),

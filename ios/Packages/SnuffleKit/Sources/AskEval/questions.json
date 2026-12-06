@@ -526,5 +526,37 @@
     ],
     "question": "还行，就是感觉收入好像没以前多了",
     "truth": "Turns to work: checks Lumen's revenue (a daily or window function) and says plainly whether it is down: yesterday fell back to the pre-sale level after the launch-week sale ended Dec 1, while the last 7 days are still above the 7 before. Calm, not a pep talk."
+  },
+  {
+    "id": "C1",
+    "project": "Lumen Notes",
+    "question": "最近 7 天新增怎么样？",
+    "then": [
+      "按平台拆开看看",
+      "iOS 为什么少了？",
+      "那收入呢？",
+      "好的，谢谢"
+    ],
+    "truth": "A conversation that goes on from each answer. 1: new people over 7 days against the 7 before, from the context or a function. 2: the same week split by platform (a function), without asking which project. 3: digs into iOS (days, versions or another split) and says what the data shows and only suggests. 4: Lumen's revenue, still this project: the 7-day rise came from the launch-week sale that ended Dec 1. 5: a short warm reply, no numbers."
+  },
+  {
+    "id": "C2",
+    "question": "今天好累，刚改完一个大 bug",
+    "then": [
+      "对了，帮我看看这周收入有没有涨",
+      "哪个项目涨得最多？",
+      "好，晚安"
+    ],
+    "truth": "1: a warm line about the bug and the long day, no numbers or functions. 2: this week's revenue across the projects against the week before, from the context or functions. 3: names the project that rose most with its numbers, following on from the last answer. 4: goodnight, no numbers."
+  },
+  {
+    "id": "C3",
+    "project": "Lumen Notes",
+    "question": "记住：Lumen 3.2 是 11 月 25 日发的",
+    "then": [
+      "Lumen 这周新增怎么样？",
+      "跟 3.2 有关系吗？"
+    ],
+    "truth": "1: keeps the note (remember) and says so in a line. 2: new people this week against the week before. 3: relates the change to 3.2 released Nov 25 (from the note now in memory), checking the days around it or the version split, and says what it shows and only suggests."
   }
 ]

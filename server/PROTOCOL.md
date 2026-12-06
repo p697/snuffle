@@ -250,7 +250,7 @@ their own words, at most 1,000 characters, or null. Kept 30 days, then deleted. 
 
 ## The question on the phone
 
-A person may attach up to ten photos per question, and may send photos without words: the model then reads "(A photo, no words.)" in their place, and the app shows the photos with no question bubble, naming the turn 图片 in titles. The phone renders a JPEG (≤ 1,600 px, ≤ 192 KiB) without source metadata and keeps it beside the turn. The current question takes priority; complete photo sets from the four preceding answered turns are included newest first while they fit the ten-photo budget. Each request uses inline JPEG parts for its provider; retries and tool rounds reconstruct them from the phone. The relay streams them to the provider within the 4 MiB model-request limit. Neither feedback nor analytics includes photo bytes. When the provider omits input usage, the relay budgets 4,096 tokens per attached JPEG.
+A person may attach up to ten photos per question, and may send photos without words: the model then reads "(A photo, no words.)" in their place, and the app shows the photos with no question bubble, naming the turn 图片 in titles. The phone renders a JPEG (≤ 1,600 px, ≤ 192 KiB) without source metadata and keeps it beside the turn. The current question takes priority; complete photo sets from the earlier turns the conversation keeps are included newest first while they fit the ten-photo budget, each in its own turn's message. Each request uses inline JPEG parts for its provider; retries and tool rounds reconstruct them from the phone. The relay streams them to the provider within the 4 MiB model-request limit. Neither feedback nor analytics includes photo bytes. When the provider omits input usage, the relay budgets 4,096 tokens per attached JPEG.
 
 The app keeps one conversation per question in the provider's own format (Responses input items, Messages content
 blocks or Chat Completions messages) and appends every model output and tool result to it unchanged, so reasoning
@@ -264,9 +264,14 @@ Chat Completions for Gemini, DeepSeek, OpenRouter and custom endpoints.
 - At most 10 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
   output without running anything. A read (a source or the web) the question already made with the same arguments
   and that did not fail is not made again: it gets a note pointing at the earlier result.
-- History: up to 4 earlier turns of the conversation, each answer cut to 2,000 characters; an earlier question names
-  what it had attached (`Attached: dashboard_chart "…" (project 5f2c9a1e) chart 4242 on dashboard 77`), without the
-  snapshot. Question ≤ 800 characters, context ≤ 40,000, attached ≤ 24,000, a tool output ≤ 24,000.
+- History: a follow-up goes on from the conversation the previous question began with, as it was sent (each earlier
+  question's message with its context, notes, attachments and photos), then that question's answer as text cut to
+  2,000 characters, so the provider reads all of it from its prompt cache. At most 12 earlier turns and 100,000
+  characters: past either, the older ones go together, leaving the newest 6 (fewer if those pass the characters).
+  Without the previous question's conversation to go on from (another API, a turn answered in between, an answer the
+  phone wrote by rules), it begins afresh with the newest 6 as plain words; an earlier question then names what it
+  had attached (`Attached: dashboard_chart "…" (project 5f2c9a1e) chart 4242 on dashboard 77`), without the snapshot.
+  Question ≤ 800 characters, context ≤ 40,000, attached ≤ 24,000, a tool output ≤ 24,000.
 
 ## Context
 
@@ -299,6 +304,10 @@ Project ids are the last 8 hex characters of the project's UUID, lowercase. A nu
 calls it (the person may have renamed it); a surface's own number names its `surface`. `counting.platforms` are the
 surfaces whose people are the users; `counting.watchedAlone` are shown with their own numbers but never counted as
 users, and a tool kept to one of them (`platform`) counts that surface alone.
+
+A follow-up repeats only what changed since the previous question: while everything but `now` is the same, its
+context is `{"now": "…", "unchanged": true}`; notes and place the same are left out, and notes all gone are
+`<memory>\n(none)\n</memory>`. After a cut, or when the conversation begins afresh, everything is sent again.
 
 After it, when 问问 keeps notes from what the person said, comes `<memory>`: their notes, oldest first, at most
 40 of at most 200 characters, kept only on the phone. A note about one project is sent only with questions that can
