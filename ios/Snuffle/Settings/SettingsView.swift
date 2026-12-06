@@ -90,7 +90,7 @@ struct SettingsView: View {
                         .foregroundStyle(Palette.onAccent.opacity(0.7))
                 }
                 Spacer()
-                Image(systemName: "arrow.forward").font(.system(size: 15, weight: .heavy))
+                Image(systemName: "arrow.forward").font(.rowIcon)
             }
             .foregroundStyle(Palette.onAccent)
             .padding(18)
@@ -166,13 +166,13 @@ struct SettingsView: View {
     private var places: some View {
         CardGroup {
             NavigationLink(value: SettingsRoute.projects) {
-                placeRow(String(localized: "项目"), symbol: "square.grid.2x2", value: String(localized: "\(model.projects.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
+                placeRow(String(localized: "项目"), icon: RowIcon(symbol: "square.grid.2x2"), value: String(localized: "\(model.projects.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
             }
             .accessibilityIdentifier("settingsProjects")
             if !model.settings.demoMode, !model.workspace.connections.isEmpty {
                 RowDivider()
                 NavigationLink(value: SettingsRoute.connections) {
-                    placeRow(String(localized: "连上的服务"), symbol: "link", value: String(localized: "\(model.workspace.connections.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."), warning: signInWarning)
+                    placeRow(String(localized: "连上的服务"), icon: RowIcon(symbol: "link"), value: String(localized: "\(model.workspace.connections.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."), warning: signInWarning)
                 }
                 .accessibilityIdentifier("connections")
             }
@@ -181,7 +181,7 @@ struct SettingsView: View {
                 Analytics.askSettingsOpened(.settings)
                 askShown = true
             } label: {
-                placeRow(String(localized: "问问设置"), symbol: "bubble.left.and.text.bubble.right",
+                placeRow(String(localized: "问问设置"), icon: RowIcon(glyph: .trendBubble),
                          subtitle: String(localized: "额度、模型与记忆"))
             }
             .accessibilityIdentifier("settingsAsk")
@@ -194,9 +194,9 @@ struct SettingsView: View {
         model.connections.first(where: model.needsSignIn).map { String(localized: "\($0.connector.displayName) 要重新登录") }
     }
 
-    private func placeRow(_ title: String, symbol: String, value: String = "", subtitle: String? = nil, warning: String? = nil) -> some View {
+    private func placeRow(_ title: String, icon: RowIcon, value: String = "", subtitle: String? = nil, warning: String? = nil) -> some View {
         HStack(spacing: 12) {
-            RowIcon(symbol: symbol)
+            icon
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                 if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(Palette.ink2) }

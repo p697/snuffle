@@ -634,7 +634,7 @@ struct AppStoreConnectPage: View {
     private var searchForm: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink2)
+                Image(systemName: "magnifyingglass").font(.rowIcon).foregroundStyle(Palette.ink2)
                 TextField("App 名称或 App Store 链接", text: $term)
                     .font(.system(size: 16))
                     .textInputAutocapitalization(.never)
@@ -777,7 +777,7 @@ struct AppStoreConnectPage: View {
                     if busy {
                         ProgressView().tint(Palette.onAccent)
                     } else {
-                        Image(systemName: pem.isEmpty ? "doc.badge.plus" : "checkmark").font(.system(size: 18, weight: .bold))
+                        Image(systemName: pem.isEmpty ? "doc.badge.plus" : "checkmark").font(.navIcon)
                     }
                 }
                 .foregroundStyle(Palette.onAccent)

@@ -153,7 +153,7 @@ struct AskImageViewer: View {
     }
 
     @ViewBuilder private func glyph(_ symbol: String) -> some View {
-        let icon = Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
+        let icon = Image(systemName: symbol).font(.navIcon)
             .frame(width: 44, height: 44).contentShape(Circle())
         if #available(iOS 26, *) { icon.glassEffect(.regular.interactive(), in: Circle()) }
         else { icon.background(.regularMaterial, in: Circle()) }

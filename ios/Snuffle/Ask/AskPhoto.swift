@@ -48,9 +48,14 @@ nonisolated struct AskPhoto: Transferable, Identifiable {
     }
 }
 
-struct AskPhotoButton: View {
+struct AskAttachmentMenu: View {
     @Binding var photos: [AskPhoto]
     @Binding var loading: Bool
+    var canAttachData: Bool
+    var attachData: () -> Void
+
+    private var canAddPhotos: Bool { !loading && photos.count < AskPhoto.limit }
+
     @State private var library = false
     @State private var camera = false
     @State private var selection: [PhotosPickerItem] = []
@@ -62,24 +67,32 @@ struct AskPhotoButton: View {
     private enum Problem { case camera, permission, image }
 
     var body: some View {
-        // The system menu, as ⋯ on a project. An inline library in a sheet would save a tap, but the embedded
-        // picker lays itself out over the whole screen once it loads (iOS 27.2).
         Menu {
-            Button("拍照", systemImage: "camera") { Task { await openCamera() } }
+            Button("拍照", image: .attachCamera) { Task { await openCamera() } }
+                .disabled(!canAddPhotos)
                 .accessibilityIdentifier("askPhotoCamera")
-            Button("从相册选", systemImage: "photo.on.rectangle") { library = true }
+            Button("从相册选", image: .attachPhotoLibrary) { library = true }
+                .disabled(!canAddPhotos)
                 .accessibilityIdentifier("askPhotoLibrary")
+            Button("附上图表或数字", image: .attachMention, action: attachData)
+                .disabled(!canAttachData)
+                .accessibilityIdentifier("askAttach")
         } label: {
-            Image(systemName: "plus")
-                .font(.navIcon)
-                .foregroundStyle(Palette.ink)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            Group {
+                if loading { ProgressView() }
+                else { Image(systemName: "plus").font(.navIcon) }
+            }
+            .foregroundStyle(Palette.ink)
+            .frame(width: 36, height: 36)
+            .background(Palette.pill, in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
-        .accessibilityLabel(Text("添加照片"))
-        .accessibilityIdentifier("askAddPhoto")
+        .disabled(!canAddPhotos && !canAttachData)
+        .accessibilityLabel(Text("附上"))
+        .accessibilityIdentifier("askAddAttachment")
         .photosPicker(isPresented: $library, selection: $selection, maxSelectionCount: max(1, AskPhoto.limit - photos.count),
                       selectionBehavior: .ordered, matching: .images)
         .fullScreenCover(isPresented: $camera) {

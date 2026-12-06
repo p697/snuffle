@@ -1,21 +1,23 @@
 import SwiftUI
 
-/// Centered paths in points, optically sized for the 20 pt medium symbols beside them.
+/// Centered paths in points on a 24 pt grid, optically sized for the 20 pt medium symbols beside them in the tab bar.
+/// Drawn smaller, as a row's icon, they keep their proportions and line weight.
 struct TabBarGlyph {
     private let outline: Path
     private let detail: Path
     private static let stroke = StrokeStyle(lineWidth: 1.85, lineCap: .round, lineJoin: .round)
 
-    func image(selected: Bool) -> some View {
+    func image(selected: Bool, size side: CGFloat = 24) -> some View {
         Canvas { context, size in
             context.translateBy(x: size.width / 2, y: size.height / 2)
+            context.scaleBy(x: side / 24, y: side / 24)
             if selected { context.fill(outline, with: .foreground) }
             context.stroke(outline, with: .foreground, style: Self.stroke)
             // Cut the mark out of the filled silhouette so the capsule shows through in either appearance.
             if selected { context.blendMode = .destinationOut }
             context.stroke(detail, with: .foreground, style: Self.stroke)
         }
-        .frame(width: 24, height: 24)
+        .frame(width: side, height: side)
     }
 
     static let coin = TabBarGlyph(

@@ -145,7 +145,7 @@ struct LinearConnectPage: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 22))
+                    .font(.controlIcon)
                     .foregroundStyle(on ? Palette.ink : Palette.faint)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: team.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)

@@ -59,7 +59,7 @@ struct AskModelView: View {
                         .padding(.vertical, 2)
                         .background(Palette.ink, in: Capsule())
                 } else if item == provider {
-                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
+                    Image(systemName: "checkmark").font(.rowIcon).foregroundStyle(Palette.ink)
                 }
             }
             .frame(minHeight: 50)

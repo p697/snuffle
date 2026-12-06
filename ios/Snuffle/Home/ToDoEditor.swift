@@ -101,7 +101,7 @@ struct ToDoEditor: View {
                 withAnimation(.snappy) { draft.show(todo, false, after: card) }
             } label: {
                 Image(systemName: "minus.circle.fill")
-                    .font(.system(size: 22))
+                    .font(.controlIcon)
                     .foregroundStyle(Palette.bad)
                     .frame(width: 30, height: 44)
             }
@@ -120,7 +120,7 @@ struct ToDoEditor: View {
             .accessibilityLabel(Text("改名 \(fullName(todo))", comment: "VoiceOver: renames a cell of the waiting-for-you card."))
             Group {
                 if todo.isDone {
-                    Image(systemName: "checkmark").font(.system(size: 14, weight: .heavy)).foregroundStyle(Palette.up)
+                    Image(systemName: "checkmark").font(.rowIcon).foregroundStyle(Palette.up)
                 } else {
                     Text(verbatim: todo.text).font(.system(size: 15, weight: .semibold)).monospacedDigit()
                 }
@@ -128,7 +128,7 @@ struct ToDoEditor: View {
             .foregroundStyle(Palette.ink2)
             .accessibilityHidden(true)
             Image(systemName: "line.3.horizontal")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.rowIcon)
                 .foregroundStyle(Palette.faint)
                 .accessibilityHidden(true)
         }
@@ -148,7 +148,7 @@ struct ToDoEditor: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 22))
+                    .font(.controlIcon)
                     .foregroundStyle(Palette.up)
                     .frame(width: 30, height: 44)
                 Logos(connectors: todo.connectors, size: 26)

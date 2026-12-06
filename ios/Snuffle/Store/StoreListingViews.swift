@@ -472,7 +472,7 @@ struct RegionsSheet: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .heavy))
+                    .font(.metaIcon)
                     .opacity(chosen ? 1 : 0)
                 Text(verbatim: code.map { Format.place($0) ?? $0.uppercased() } ?? String(localized: "全部地区"))
                     .font(.system(size: 15, weight: .bold))

@@ -277,7 +277,7 @@ struct MetricSheet: View {
                 ask.ask(String(localized: "和 PostHog 看板对上"), about: attachment, from: .metricSheet)
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "square.grid.2x2").font(.system(size: 18)).foregroundStyle(Palette.ink)
+                    Image(systemName: "square.grid.2x2").font(.rowIcon).foregroundStyle(Palette.ink)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("想和 PostHog 看板对上？").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                         Text("问问会找到对应的看板，照它的条件算，改之前给你看前后的数。").font(.system(size: 13)).foregroundStyle(Palette.ink2)
