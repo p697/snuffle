@@ -31,6 +31,7 @@ struct AskView: View {
     @State private var composerHeight: CGFloat = 0
     /// The @ list is open.
     @State private var picking = false
+    @State private var resumeTypingAfterPicker = false
     /// Bumped on each question sent, for its tap.
     @State private var sent = 0
     @FocusState private var focused: Bool
@@ -142,7 +143,9 @@ struct AskView: View {
         }) { turn in
             AskReportSheet(turnId: turn.id) { feedbackSent = true }
         }
-        .sheet(isPresented: $picking) {
+        .sheet(isPresented: $picking, onDismiss: {
+            if resumeTypingAfterPicker { focused = true }
+        }) {
             AskAttachPicker(projects: ask.projects(for: conversation?.projectId ?? scope), conversation: conversation)
         }
         .askPanel(isPresented: $settingsShown)
@@ -303,6 +306,7 @@ struct AskView: View {
         } pick: {
             send($0, from: entry)
         } attach: {
+            resumeTypingAfterPicker = focused
             focused = false
             picking = true
         }
@@ -1005,21 +1009,10 @@ struct AskInput: View {
                     .accessibilityLabel(Text("取消"))
                     .accessibilityIdentifier("askDiscardVoice")
                 } else {
-                    AskPhotoButton(photos: $photos, loading: $loadingPhoto)
+                    AskAttachmentMenu(photos: $photos, loading: $loadingPhoto,
+                                      canAttachData: attachments.count < AskAttachment.limit, attachData: attach)
                         .id(ask.openId)
-                        .overlay { if loadingPhoto { ProgressView().frame(width: 36, height: 36).background(Palette.card, in: Circle()) } }
-                        .disabled(running || disabled || loadingPhoto || photos.count >= AskPhoto.limit)
-                    Button(action: attach) {
-                        Image(systemName: "at")
-                            .font(.navIcon)
-                            .foregroundStyle(Palette.ink)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(running || disabled || attachments.count >= AskAttachment.limit)
-                    .accessibilityLabel(Text("附上图表或数字"))
-                    .accessibilityIdentifier("askAttach")
+                        .disabled(running || disabled)
                 }
                 TextField(voicePlaceholder, text: Binding(get: { text }, set: { value in
                     if dictation.phase == .idle { text = value }
