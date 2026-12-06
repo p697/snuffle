@@ -66,8 +66,11 @@ final class AppModel {
     private(set) var stages: [UUID: CardStage] = [:]
     /// What went up on each card in the latest refresh; shown as the highlighter and "+N" until it fades (`markFade`).
     private(set) var marks: [UUID: SnapshotChange] = [:]
-    /// Cards whose latest refresh read nothing new (`SnapshotChange.nothing`); they show "+0" while the marks stay.
-    private(set) var unchanged: Set<UUID> = []
+    /// Signed marks currently presented on the overview, including its quiet cards.
+    private(set) var overviewMarks: [UUID: SnapshotChange] = [:]
+    private(set) var replayingOverview = false
+    let replayFade = MarkFade(stay: AppModel.markStay)
+    @ObservationIgnored private var replayTask: Task<Void, Never>?
     /// Where the latest refresh's marks have faded: each place `markStay` after it was seen.
     let markFade = MarkFade(stay: AppModel.markStay)
     /// Sum of this refresh's changes across projects, for the 收入 tab.
@@ -485,20 +488,17 @@ final class AppModel {
             let snapshot = land(result, for: project)
             // A project read for the first time has nothing new: all of it is.
             if previous != nil { newReviews.formUnion((cache.reviews[project.id] ?? []).map(\.id).filter { !known.contains($0) }) }
-            let layout = self.layout(project)
-            // A sale is always celebrated and shown on the 收入 tab, wherever revenue is placed (or not).
-            let read = layout.metrics + MetricsInUse.board + Metric.sales
-            let perSurface = project.surfaceRows.isEmpty ? nil : project.card.perSurface
-            let change = SnapshotChange(from: previous, to: snapshot, metrics: read, perSurface: perSurface)
+            let overview = SnapshotChange.overview(for: project, from: previous, to: snapshot)
+            overviewMarks[project.id] = overview
+            let change = overview?.increases ?? .none
             stages[project.id] = .landed
 
-            if SnapshotChange.nothing(from: previous, to: snapshot, metrics: read, perSurface: perSurface) {
+            if overview == SnapshotChange.none {
                 // No digit rolls: one soft tap instead of a tick per column.
-                unchanged.insert(project.id)
                 quietProjects += 1
                 feedback.settle()
             } else {
-                let headline = layout.big[0]
+                let headline = layout(project).big[0]
                 playTicks(columns: headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count)
             }
             run.landed(project.id)
@@ -528,7 +528,7 @@ final class AppModel {
         await endPause(.milliseconds(300))
         guard !Task.isCancelled else { return }
 
-        cache.recordRefresh(at: Date())
+        cache.recordRefresh(at: Date(), overviewMarks: overviewMarks)
         saveCache()
         followDashboards(projects)
         rereadFollowedDashboards()
@@ -574,7 +574,10 @@ final class AppModel {
         for (project, read) in zip(projects, read(projects).tasks) { results.append((project, await read.value)) }
         await untilIdle()
         guard markRound == round else { return }
-        for (project, result) in results { land(result, for: project) }
+        for (project, result) in results {
+            land(result, for: project)
+            overviewMarks[project.id] = nil
+        }
         saveCache()
         WidgetCenter.shared.reloadAllTimelines()
         readListings(projects, marked: false)
@@ -701,11 +704,32 @@ final class AppModel {
         }
     }
 
+    var canReplayOverview: Bool { !isRefreshing && !cache.overviewMarks.isEmpty }
+
+    func replayOverview() {
+        guard canReplayOverview else { return }
+        replayTask?.cancel()
+        replayingOverview = true
+        overviewMarks = [:]
+        replayFade.reset()
+        // Give even a still-visible chip a new entrance on successive taps.
+        replayTask = Task {
+            guard (try? await Task.sleep(for: .milliseconds(160))) != nil else { return }
+            overviewMarks = cache.overviewMarks
+            replayFade.run()
+            Analytics.overviewRefreshReplayed()
+        }
+    }
+
     private func clearMarks() {
         markFade.reset()
         markRound += 1
         marks = [:]
-        unchanged = []
+        replayTask?.cancel()
+        replayTask = nil
+        replayingOverview = false
+        replayFade.reset()
+        overviewMarks = [:]
         refreshMark = nil
         ratingMarks = [:]
         newReviews = []
@@ -1251,6 +1275,8 @@ final class AppModel {
         changeLog.forget(project: project.id)
         Self.changeStore.save(changeLog)
         SharedContainer.removeProjectIcons(project.id)
+        overviewMarks[project.id] = nil
+        cache.overviewMarks[project.id] = nil
         cache.snapshots[project.id] = nil
         cache.reviews[project.id] = nil
         cache.listings[project.id] = nil

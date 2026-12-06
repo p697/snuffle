@@ -137,14 +137,29 @@ private struct HomeHeader: View {
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
                 }
                 ZStack(alignment: .leading) {
-                    statusText(longStatus)
+                    statusText(longStatus, arrow: true)
                     statusText(String(localized: "上次 \(Format.ago(.now.addingTimeInterval(-50 * 60)))"))
                 }
                 .hidden()
                 .accessibilityHidden(true)
                 .overlay(alignment: .leading) {
                     TimelineView(.periodic(from: .now, by: 30)) { context in
-                        statusText(status(now: context.date)).accessibilityIdentifier("refreshStatus")
+                        let text = status(now: context.date)
+                        if model.canReplayOverview {
+                            Button(action: model.replayOverview) {
+                                statusText(text, arrow: true)
+                                    .padding(.vertical, 6)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(ReplayButtonStyle())
+                            .accessibilityLabel(Text(verbatim: text))
+                            .accessibilityHint("重播上次刷新的变化")
+                            .accessibilityIdentifier("refreshStatus")
+                        } else {
+                            statusText(text)
+                                .foregroundStyle(Palette.ink2)
+                                .accessibilityIdentifier("refreshStatus")
+                        }
                     }
                 }
             }
@@ -159,11 +174,16 @@ private struct HomeHeader: View {
         .padding(.horizontal, 4)
     }
 
-    private func statusText(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 13))
-            .foregroundStyle(Palette.ink2)
-            .lineLimit(1)
+    private func statusText(_ text: String, arrow: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            Text(verbatim: text).lineLimit(1)
+            if arrow {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 10, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.system(size: 13))
     }
 
     /// The longest the status gets, with the failed sources it names.
@@ -183,6 +203,17 @@ private struct HomeHeader: View {
         let count = model.refreshCountToday
         let base = count > 0 ? String(localized: "\(when) · 第 \(count) 次") : when
         return model.sourceProblem.map { base + " · " + $0.summary } ?? base
+    }
+}
+
+private struct ReplayButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 1.08 : 1, anchor: .leading)
+            .foregroundStyle(configuration.isPressed ? Palette.ink : Palette.ink2)
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.62), value: configuration.isPressed)
     }
 }
 
