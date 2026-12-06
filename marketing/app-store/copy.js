@@ -6,7 +6,7 @@
 // poster, worded as the website's `trust`; `privacy.sub` is the website's `privacy.sub`.
 // `ask.question` and `reviews.question` are what capture.sh asks 问问 in that language (Lumen Notes is a demo project),
 // and the bubble over each answer repeats them.
-// `connect.ways` are the ways in, in the order PostHog, App Store, RevenueCat, GitHub, Linear.
+// `connect.ways` are the ways in, in the order PostHog, App Store, RevenueCat, Stripe, GitHub, Linear.
 // No text names Google Play or Android: App Review guideline 2.3.10 keeps other mobile platforms and app stores out of
 // the metadata (the app's own screens may show them, as they are what it connects to).
 // `revenue.sticker` repeats an order on that language's revenue screenshot, written the way that screen writes it.
@@ -21,8 +21,8 @@ window.COPY = {
     reviews: { title: ["差评来了？", "[回复]帮你写好"], sub: "读懂每条差评，再从 GitHub、Linear 找到修复",
       question: "Lumen Notes 这周的差评在说什么？" },
     connect: { title: ["[登录]一下，", "数据就来了"], sub: "连上一个服务，就能开始",
-      ways: ["账号登录", "搜名字就行", "粘贴只读密钥", "账号登录", "账号登录"] },
-    revenue: { title: ["今天赚了多少，", "一眼看到"], sub: "所有项目加在一起，每一笔订单都在", sticker: "+$192" },
+      ways: ["账号登录", "搜名字就行", "粘贴只读密钥", "粘贴只读密钥", "账号登录", "账号登录"] },
+    revenue: { title: ["今天赚了多少，", "一眼看到"], sub: "所有项目加在一起，每一笔订单都在", sticker: "+$300" },
     stores: { title: ["评分和评论，", "[全球]一起看"], sub: "每个国家和地区的评分、新评论，一处看全" },
     privacy: { title: ["密钥只存在", "你的 iPhone 上"], sub: "你连接的账号和密钥，不经过我们的服务器",
       rows: [["直连", "数据直接来自各个平台"], ["本机", "账号和密钥存在 iPhone 钥匙串"], ["开源", "代码全部公开，随时可查"]] },
@@ -69,8 +69,8 @@ window.COPY = {
     reviews: { title: ["Bad reviews?", "[Replies] drafted."], sub: "It reads each one, then finds the fix in GitHub and Linear.",
       question: "What are this week’s bad reviews of Lumen Notes saying?" },
     connect: { title: ["[Sign in.]", "That’s the setup."], sub: "Connect any one of them to start.",
-      ways: ["Sign in", "Search the name", "Paste a read-only key", "Sign in", "Sign in"] },
-    revenue: { title: ["Today’s revenue,", "at a glance."], sub: "Every project added up, down to each order.", sticker: "+$300" },
+      ways: ["Sign in", "Search the name", "Paste a read-only key", "Paste a read-only key", "Sign in", "Sign in"] },
+    revenue: { title: ["Today’s revenue,", "at a glance."], sub: "Every project added up, down to each order.", sticker: "+$40" },
     stores: { title: ["Ratings & reviews", "from [every region]."], sub: "Every country’s ratings and new reviews, in one place." },
     privacy: { title: ["Your keys stay", "on your iPhone."], sub: "Your accounts and keys never pass through our servers.",
       rows: [["Direct", "Data comes straight from each platform"], ["On device", "Accounts and keys live in the iPhone Keychain"], ["Open source", "Every line of code is public"]] },

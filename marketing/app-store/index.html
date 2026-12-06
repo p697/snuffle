@@ -90,10 +90,6 @@
     display: flex; flex-direction: column; align-items: flex-start; }
   .way img { width: 140px; height: 140px; object-fit: contain; }
   .way b { margin-top: 26px; font-size: 68px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
-  /* An odd one out spans the row: logo, name and way in a line. */
-  .way.wide { grid-column: 1 / -1; height: 340px; flex-direction: row; align-items: center; gap: 40px; padding: 0 56px 0 64px; }
-  .way.wide b { margin-top: 0; }
-  .way.wide span { margin-top: 0; margin-left: auto; }
   .way span { margin-top: auto; max-width: 100%; background: var(--ink); color: var(--accent); border-radius: 999px; padding: 14px 32px 17px;
     font-size: 46px; font-weight: 800; white-space: nowrap; }
 
@@ -178,8 +174,8 @@ function peekingCat(size, center, top, { happy = false, sniff = false, outline }
 }
 
 const brand = (top) => `<div class="brand" style="top:${top}px"><img src="logos/snuffle.png" alt="">Snuffle</div>`;
-const logos = { posthog: "posthog.svg", revenuecat: "revenuecat.svg", appstore: "appstore.png", github: "github.svg", linear: "linear.svg" };
-const serviceNames = { posthog: "PostHog", appstore: "App Store", revenuecat: "RevenueCat", github: "GitHub", linear: "Linear" };
+const logos = { posthog: "posthog.svg", revenuecat: "revenuecat.svg", appstore: "appstore.png", stripe: "stripe.svg", github: "github.svg", linear: "linear.svg" };
+const serviceNames = { posthog: "PostHog", appstore: "App Store", revenuecat: "RevenueCat", stripe: "Stripe", github: "GitHub", linear: "Linear" };
 // Open source, direct to each platform, keys on device: the website's icons (site/build.mjs).
 const trustIcons = [
   `<path d="M8 7L3 12L8 17M16 7L21 12L16 17M13.5 4.5L10.5 19.5"/>`,
@@ -196,8 +192,8 @@ const shots = [
   (c, lang) => {
     // Close enough together that the last one stays above the trust strip under a four-line headline. No Google Play:
     // App Review guideline 2.3.10 keeps other mobile platforms and app stores out of the metadata.
-    const stickers = [["posthog", 172, 200, -8], ["revenuecat", 1148, 450, 8], ["appstore", 166, 720, 7], ["github", 1154, 990, -6],
-      ["linear", 172, 1260, -5]];
+    const stickers = [["posthog", 172, 200, -8], ["revenuecat", 1148, 412, 8], ["appstore", 166, 624, 7], ["stripe", 1154, 836, -6],
+      ["github", 172, 1048, -5], ["linear", 1148, 1260, 6]];
     return `<section class="shot accent">${head(c.overview)}${below(600,
       phone(lang, "home-rest", 860)
       + peekingCat(300, 900, 0, { outline: "#0B0B0A" })
@@ -221,11 +217,11 @@ const shots = [
   // 4 · Ask about the bad reviews: what they say, the issue and pull request behind them, and a reply to send.
   (c, lang) => `<section class="shot accent">${head(c.reviews)}${answer(c.reviews, lang, "reviews-ask")}</section>`,
 
-  // 5 · How it connects: the way into each service, the last one across the whole row. Google Play is left out for
-  // guideline 2.3.10, like the first poster's stickers.
+  // 5 · How it connects: the way into each service, in pairs (analytics and store, revenue, work). Google Play is left
+  // out for guideline 2.3.10, like the first poster's stickers.
   (c) => {
-    const ways = ["posthog", "appstore", "revenuecat", "github", "linear"].map((key, index, all) =>
-      `<div class="way${index === all.length - 1 ? " wide" : ""}"><img src="logos/${logos[key]}" alt=""><b>${serviceNames[key]}</b><span>${esc(c.connect.ways[index])}</span></div>`).join("");
+    const ways = ["posthog", "appstore", "revenuecat", "stripe", "github", "linear"].map((key, index) =>
+      `<div class="way"><img src="logos/${logos[key]}" alt=""><b>${serviceNames[key]}</b><span>${esc(c.connect.ways[index])}</span></div>`).join("");
     return `<section class="shot paper">${head(c.connect)}${below(800,
       `<div class="ways">${ways}</div>` + peekingCat(280, 990, 0, { happy: true, sniff: true, outline: "var(--paper)" }), 160)}</section>`;
   },
