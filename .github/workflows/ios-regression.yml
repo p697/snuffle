@@ -23,7 +23,8 @@ jobs:
   full:
     if: github.ref == 'refs/heads/main'
     runs-on: xcode-27
-    timeout-minutes: 65
+    # Hosted cold builds take about 20 minutes before the serial simulator suite.
+    timeout-minutes: 105
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -46,6 +47,7 @@ jobs:
       - name: App unit tests, full simulator UI tests and localization
         env:
           SNUFFLE_SEED_PHOTOS: "1"
+          TEST_RUNNER_SNUFFLE_SKIP_UI_ATTACHMENTS: "1"
           PURCHASES: ${{ inputs.purchases }}
         run: |
           args=(full)
