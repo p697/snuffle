@@ -68,10 +68,12 @@ struct MemoryEditor: View {
                 .accessibilityIdentifier("memoryField")
             Button(action: add) {
                 Image(systemName: "arrow.up")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.primaryIcon)
                     .foregroundStyle(Palette.card)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 36, height: 36)
                     .background(canAdd ? Palette.ink : Palette.faint, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(!canAdd)
             .accessibilityLabel(Text("记住"))

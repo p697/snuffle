@@ -115,7 +115,7 @@ struct RefreshNoticeBar: View {
             switch notice {
             case .problem(let problem):
                 Image(systemName: Self.symbol(problem.kind))
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.rowIcon)
                     .frame(width: 24)
                     .accessibilityHidden(true)
                 lines(Self.title(problem), Self.detail(problem))
@@ -129,7 +129,7 @@ struct RefreshNoticeBar: View {
                 close
             case .stopped(let completed):
                 Image(systemName: "stop.circle")
-                    .font(.system(size: 20))
+                    .font(.rowIcon)
                     .frame(width: 24)
                     .accessibilityHidden(true)
                 lines(Self.stoppedText(completed), nil)
@@ -139,7 +139,7 @@ struct RefreshNoticeBar: View {
                 lines(Self.retryingText(problem), nil)
             case .fixed(let problem):
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 20))
+                    .font(.rowIcon)
                     .foregroundStyle(Palette.up)
                     .frame(width: 24)
                     .accessibilityHidden(true)

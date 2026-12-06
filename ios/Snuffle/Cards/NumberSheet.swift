@@ -161,7 +161,7 @@ struct NumberSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: symbol).font(.system(size: 14, weight: .bold)).foregroundStyle(tone == Palette.ink ? Palette.ink2 : tone)
+            Image(systemName: symbol).font(.metaIcon).foregroundStyle(tone == Palette.ink ? Palette.ink2 : tone)
         }
         .frame(minHeight: 56)
         .contentShape(Rectangle())

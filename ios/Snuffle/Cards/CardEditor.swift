@@ -136,7 +136,7 @@ struct CardEditor: View {
             Button { editing.counting = true } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "function")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.rowIcon)
                         .foregroundStyle(Palette.ink)
                         .frame(width: 22)
                         .accessibilityHidden(true)

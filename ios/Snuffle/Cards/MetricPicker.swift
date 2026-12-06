@@ -208,7 +208,7 @@ struct CardMetricPicker: View {
                     ForEach(peopleMetrics, id: \.self) { row($0) }
                     NavigationLink(value: Route.events) {
                         HStack(spacing: 12) {
-                            Image(systemName: "plus").font(.system(size: 11, weight: .heavy)).foregroundStyle(Palette.ink2).frame(width: 10)
+                            Image(systemName: "plus").font(.metaIcon).foregroundStyle(Palette.ink2).frame(width: 10)
                             Text("某个事件今天几次").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)

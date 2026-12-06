@@ -354,7 +354,7 @@ struct CountingForm<Header: View>: View {
             HStack(spacing: 12) {
                 if handle {
                     Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.rowIcon)
                         .foregroundStyle(Palette.faint)
                         .accessibilityHidden(true)
                 }
@@ -503,7 +503,7 @@ struct CountingForm<Header: View>: View {
                             change { $0.conditions.remove(at: index) }
                         } label: {
                             Image(systemName: "minus.circle.fill")
-                                .font(.system(size: 20))
+                                .font(.controlIcon)
                                 .foregroundStyle(Palette.ink2)
                                 .frame(width: 44, height: 44)
                         }
@@ -533,7 +533,7 @@ struct CountingForm<Header: View>: View {
                 .foregroundStyle(Palette.ink2)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+            Image(systemName: symbol).font(.metaIcon).foregroundStyle(Palette.ink2)
         }
         .frame(minHeight: 56)
         .contentShape(Rectangle())
@@ -704,10 +704,10 @@ private struct DashboardList: View {
             dismiss()
         } label: {
             HStack(spacing: 10) {
-                if pinned { Image(systemName: "pin.fill").font(.system(size: 12)).foregroundStyle(Palette.ink2) }
+                if pinned { Image(systemName: "pin.fill").font(.metaIcon).foregroundStyle(Palette.ink2) }
                 Text(verbatim: name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                 Spacer()
-                if chosen { Image(systemName: "checkmark").font(.system(size: 14, weight: .heavy)) }
+                if chosen { Image(systemName: "checkmark").font(.rowIcon) }
             }
             .frame(minHeight: 54)
             .contentShape(Rectangle())
@@ -822,7 +822,7 @@ private struct PlatformPropertySheet: View {
                                     Text("按 SDK 分出 iOS、Android、网页").font(.system(size: 12)).foregroundStyle(Palette.ink2)
                                 }
                                 Spacer()
-                                if current == nil { Image(systemName: "checkmark").font(.system(size: 14, weight: .heavy)) }
+                                if current == nil { Image(systemName: "checkmark").font(.rowIcon) }
                             }
                             .frame(minHeight: 60)
                             .contentShape(Rectangle())

@@ -222,7 +222,7 @@ struct GitHubConnectPage: View {
 
     private var search: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink2)
+            Image(systemName: "magnifyingglass").font(.rowIcon).foregroundStyle(Palette.ink2)
             TextField("搜索仓库", text: $query)
                 .font(.system(size: 16))
                 .textInputAutocapitalization(.never)
@@ -232,7 +232,7 @@ struct GitHubConnectPage: View {
                 .accessibilityIdentifier("githubSearch")
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(Palette.faint)
+                    Image(systemName: "xmark.circle.fill").font(.rowIcon).foregroundStyle(Palette.faint)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("清除"))
@@ -281,7 +281,7 @@ struct GitHubConnectPage: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 22))
+                    .font(.controlIcon)
                     .foregroundStyle(on ? Palette.ink : Palette.faint)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: repository.fullName).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
@@ -291,7 +291,7 @@ struct GitHubConnectPage: View {
                 }
                 Spacer(minLength: 8)
                 if repository.isPrivate {
-                    Image(systemName: "lock.fill").font(.system(size: 12)).foregroundStyle(Palette.faint)
+                    Image(systemName: "lock.fill").font(.metaIcon).foregroundStyle(Palette.faint)
                         .accessibilityLabel(Text("私有"))
                 }
             }
