@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Khóa của bạn", "chỉ nằm trên điện thoại."],
-    "sub": "Tài khoản và khóa không đi qua máy chủ của chúng tôi.",
+    "sub": "Snuffle không lưu thông tin đăng nhập trên máy chủ.",
     "rows": [
       ["Trực tiếp", "Dữ liệu đến thẳng từ từng nền tảng"],
       ["Trên máy", "Tài khoản và khóa lưu ngay trên điện thoại của bạn"],
@@ -49,7 +49,7 @@
       },
       {
         "q": "Dữ liệu của tôi có an toàn không?",
-        "a": "Tài khoản và khóa bạn kết nối nằm trên điện thoại của bạn, và app lấy dữ liệu trực tiếp từ từng nền tảng. Khi bạn hỏi AI, câu hỏi và dữ liệu cần để trả lời sẽ đi qua máy chủ của chúng tôi tới OpenAI hoặc Anthropic; trừ khi bạn báo cáo một câu trả lời, chúng tôi không lưu chúng. Số liệu sử dụng ẩn danh của chúng tôi không bao giờ chứa tài khoản, khóa, con số hay đánh giá của bạn. Mã nguồn được công khai trên GitHub."
+        "a": "Tài khoản và khóa bạn kết nối nằm trên điện thoại của bạn, và app lấy dữ liệu trực tiếp từ từng nền tảng. Khi bạn hỏi AI, câu hỏi và dữ liệu cần để trả lời sẽ đi qua máy chủ của chúng tôi tới OpenAI hoặc Anthropic; trừ khi bạn báo cáo một câu trả lời, chúng tôi không lưu chúng. Số liệu sử dụng ẩn danh của chúng tôi không bao giờ chứa tài khoản, khóa, con số hay đánh giá của bạn. Mã nguồn được công khai trên GitHub. Khi đăng nhập bằng Stripe, máy chủ Snuffle chỉ chuyển tiếp mã thông báo khi cấp và gia hạn quyền, không lưu hay ghi vào nhật ký. Điện thoại đọc trực tiếp doanh thu và các gói đăng ký của toàn bộ tài khoản."
       },
       {
         "q": "Snuffle có miễn phí không?",

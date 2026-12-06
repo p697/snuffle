@@ -539,6 +539,17 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["关闭"].waitForExistence(timeout: 5))
     }
 
+    func testStripeOffersAuthorizationAndKey() {
+        let app = makeApp(["-resetState"])
+        app.launchEnvironment["SNUFFLE_STRIPE_SANDBOX_LINK"] = "https://marketplace.stripe.com/oauth/v2/authorize?client_id=fixture"
+        app.launch()
+        app.buttons["startConnecting"].tap()
+        app.buttons["connect-stripe"].tap()
+        XCTAssertTrue(app.buttons["stripeSignIn"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.secureTextFields["stripeKey"].exists || app.textFields["stripeKey"].exists)
+        attach(app, name: "stripe-connection")
+    }
+
     func testConnectFlowAndManagementPages() {
         var app = makeApp(["-resetState"])
         app.launch()

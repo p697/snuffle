@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["As suas chaves ficam", "no seu telemóvel."],
-    "sub": "As suas contas e chaves nunca passam pelos nossos servidores.",
+    "sub": "O Snuffle não guarda credenciais nos seus servidores.",
     "rows": [
       ["Direto", "Os dados vêm diretamente de cada plataforma"],
       ["No telemóvel", "Contas e chaves ficam no seu telemóvel"],
@@ -49,7 +49,7 @@
       },
       {
         "q": "Os meus dados estão seguros?",
-        "a": "As contas e chaves que liga ficam no seu telemóvel, e a app pede os dados diretamente a cada plataforma. Quando faz uma pergunta à IA, a pergunta e os dados de que precisa passam pelo nosso servidor até à OpenAI ou à Anthropic; a menos que denuncie uma resposta, não os guardamos. As nossas estatísticas de utilização anónimas nunca incluem as suas contas, chaves, números ou avaliações. O código é aberto e está no GitHub."
+        "a": "As contas e chaves que liga ficam no seu telemóvel, e a app pede os dados diretamente a cada plataforma. Quando faz uma pergunta à IA, a pergunta e os dados de que precisa passam pelo nosso servidor até à OpenAI ou à Anthropic; a menos que denuncie uma resposta, não os guardamos. As nossas estatísticas de utilização anónimas nunca incluem as suas contas, chaves, números ou avaliações. O código é aberto e está no GitHub. Ao iniciar sessão com o Stripe, o servidor do Snuffle transmite os tokens apenas na autorização e na renovação, sem os guardar nem registar. O telemóvel consulta diretamente as receitas e subscrições de toda a conta."
       },
       {
         "q": "É gratuito?",
