@@ -137,6 +137,18 @@ struct AskEngineTests {
         #expect(try JSONEncoder().encode(thread).count < 10_000)
     }
 
+    /// Photos sent without words reach the model as something shown, now and in a later turn's history: never an
+    /// empty message, nor a request to read them.
+    @Test(arguments: [AskAPI.responses, .messages, .chat])
+    func photosWithoutWordsAreShownNotAsked(_ api: AskAPI) {
+        let thread = AskThread(api: api, model: "official", question: "", context: "{}",
+                               history: [.init(question: "", answer: "好可爱", photoTurnId: UUID(), photoCount: 1)],
+                               tools: AskTools.all, locale: "zh-Hans", timeZone: nil)
+        let asked = thread.items.filter { $0["role"] == "user" }.map { String(decoding: $0.wireData, as: UTF8.self) }
+        #expect(asked.count == 2)
+        #expect(asked.allSatisfy { $0.contains("(A photo, no words.)") })
+    }
+
     // MARK: The loop
 
     @Test func responsesCallsAToolThenAnswersWithCheckedCards() async throws {

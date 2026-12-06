@@ -30,6 +30,7 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     enum Status: String, Codable { case running, done, failed, stopped }
 
     var id = UUID()
+    /// The person's words; empty when they only sent photos.
     var question: String
     /// What the person attached to it (charts, numbers): shown above it and sent before it (`AskAttachment.context`).
     var attachments: [AskAttachment]?
@@ -71,6 +72,8 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var byRules: Bool?
 
     var isRunning: Bool { status == .running }
+    /// What names the turn in titles and banners: its words, or "图片" for photos sent without any.
+    var heading: String { question.isEmpty ? String(localized: "图片") : question }
     var searches: Int { steps.count(where: \.searching) }
     /// The question as a later one's history has it: with what it had attached named, not shown again.
     func asked(projects: [Project]) -> String {
@@ -111,7 +114,7 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
     var unread = false
     var updatedAt = Date.now
 
-    var title: String { turns.first?.question ?? "" }
+    var title: String { turns.first?.heading ?? "" }
     var isRunning: Bool { turns.contains(where: \.isRunning) }
 }
 
@@ -413,8 +416,8 @@ final class AskStore {
         var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
         guard photos.count <= AskPhoto.limit, attachments.count <= AskAttachment.limit else { return nil }
         if text.isEmpty, !attachments.isEmpty { text = String(localized: "说说这个") }
-        if text.isEmpty, !photos.isEmpty { text = String(localized: "解读图片") }
-        guard !text.isEmpty else { return nil }
+        // Photos alone go as they are: the person is showing something, not asking for it to be read.
+        guard !text.isEmpty || !photos.isEmpty else { return nil }
         guard consented, photos.isEmpty || UserDefaults.standard.bool(forKey: Self.photoConsentKey) else {
             guard waiting == nil else { return nil }
             waiting = Waiting(conversationId: conversationId, photos: photos, question: text, attachments: attachments, projectId: projectId, entry: entry)
@@ -843,7 +846,7 @@ final class AskStore {
             if !(isVisible && openId == conversationId) {
                 all[index].unread = true
                 if let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }), turn.status == .done {
-                    landed = Landed(conversationId: conversationId, question: turn.question)
+                    landed = Landed(conversationId: conversationId, question: turn.heading)
                 }
             }
         }

@@ -339,24 +339,27 @@ private struct AskTurnView: View, Equatable {
             if let count = turn.photoCount, count > 0 {
                 AskImagesView(sources: (0..<min(count, AskPhoto.limit)).map { .sent(turn.id, $0) })
             }
-            HStack(spacing: 0) {
-                Spacer(minLength: 56)
-                // What it carried sits in the bubble above its words: each chart opens to what went with it.
-                AskQuestionBubble(question: turn.question, attachments: turn.attachments ?? [])
-                    .textSelection(.enabled)
-                    // Hidden while its copy flies up from the input; the copy lands where this will be once the turn
-                    // has glided to 8 under the conversation's top. Measured only then, so scrolling does not
-                    // report every bubble every frame.
-                    .opacity(flying ? 0 : 1)
-                    .onGeometryChange(for: CGRect?.self) { proxy in
-                        guard flying, let top = proxy.bounds(of: .scrollView)?.minY else { return nil }
-                        let frame = proxy.frame(in: .global)
-                        // The conversation's top on screen, this bubble's top being `-top` below it.
-                        let landing = frame.minY + top + AskTranscript.topInset + proxy.frame(in: .named(Self.space)).minY
-                        return CGRect(x: frame.minX, y: landing, width: frame.width, height: frame.height)
-                    } action: { to in
-                        if let to { flight.measured(turn.id, to) }
-                    }
+            // Photos sent alone have no words to show under them.
+            if !turn.question.isEmpty || turn.attachments?.isEmpty == false {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 56)
+                    // What it carried sits in the bubble above its words: each chart opens to what went with it.
+                    AskQuestionBubble(question: turn.question, attachments: turn.attachments ?? [])
+                        .textSelection(.enabled)
+                        // Hidden while its copy flies up from the input; the copy lands where this will be once the turn
+                        // has glided to 8 under the conversation's top. Measured only then, so scrolling does not
+                        // report every bubble every frame.
+                        .opacity(flying ? 0 : 1)
+                        .onGeometryChange(for: CGRect?.self) { proxy in
+                            guard flying, let top = proxy.bounds(of: .scrollView)?.minY else { return nil }
+                            let frame = proxy.frame(in: .global)
+                            // The conversation's top on screen, this bubble's top being `-top` below it.
+                            let landing = frame.minY + top + AskTranscript.topInset + proxy.frame(in: .named(Self.space)).minY
+                            return CGRect(x: frame.minX, y: landing, width: frame.width, height: frame.height)
+                        } action: { to in
+                            if let to { flight.measured(turn.id, to) }
+                        }
+                }
             }
         }
     }
@@ -516,7 +519,7 @@ private struct AskTrace: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 0) {
                 CatSlot(turn: turn.id, reading: turn.status == .running)
-                summaryButton
+                if let summary { summaryButton(summary) }
             }
             if open, !turn.steps.isEmpty {
                 AskTimeline(steps: turn.steps)
@@ -526,7 +529,7 @@ private struct AskTrace: View {
         .padding(.top, -6)
     }
 
-    private var summaryButton: some View {
+    private func summaryButton(_ summary: String) -> some View {
         Button {
             withAnimation(.snappy(duration: 0.25)) { open.toggle() }
         } label: {
@@ -551,13 +554,17 @@ private struct AskTrace: View {
         .accessibilityIdentifier("askTrace")
     }
 
-    private var summary: String {
+    private var summary: String? {
         let looked = turn.steps.count(where: { $0.own != true })
         guard turn.status != .running, let seconds = turn.seconds.map({ Int($0.rounded()) }) else {
             if looked == 0 { return String(localized: "正在回答…") }
             return String(localized: "查了 \(looked) 处", comment: "How many sources an answer looked at, while it is still being written.")
         }
-        if looked == 0 { return String(localized: "用了 \(seconds) 秒，没有另外查数据") }
+        if looked == 0 {
+            // A chat looked at nothing and shows no number: there is nothing to account for.
+            guard turn.answer?.cards.isEmpty == false else { return nil }
+            return String(localized: "用了 \(seconds) 秒，没有另外查数据")
+        }
         return String(localized: "查了 \(looked) 处 · \(seconds) 秒", comment: "How many sources and searches an answer looked at, and how long it took.")
     }
 }

@@ -40,7 +40,7 @@ public enum AskDialect {
     /// The conversation's opening: earlier turns as plain text, then the context and the question.
     static func start(_ api: AskAPI, history: [AskHistoryTurn], opening: [String]) -> [JSONValue] {
         let earlier: [JSONValue] = history.flatMap { turn -> [JSONValue] in
-            [["role": "user", "content": .string(turn.question)], ["role": "assistant", "content": .string(turn.answer)]]
+            [["role": "user", "content": .string(AskPrompt.said(turn.question))], ["role": "assistant", "content": .string(turn.answer)]]
         }
         let first: JSONValue = switch api {
         case .responses: ["role": "user", "content": .array(opening.map { ["type": "input_text", "text": .string($0)] })]

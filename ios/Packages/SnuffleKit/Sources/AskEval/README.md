@@ -32,8 +32,8 @@ PARALLEL_API_KEY=$(security find-generic-password -s snuffle-parallel-key -w) \
 | `--live=<file>` | Asks about real projects (GitHub, RevenueCat, PostHog) through the app's live provider instead of the demo; see `Live.swift` for the file and keys. Keep the file, its questions and the results outside the repository: they name real products and hold their numbers. |
 | `chat/…` configurations | Take their key from `CHAT_API_KEY` and their base URL from `CHAT_BASE_URL` (OpenAI's by default). |
 
-Each question names its demo project (all three when it names none), and may carry `history`, a `locale` and
-`attach`: what the person attached, as the app builds it (`"chart:101/1012"` is chart 1012 on dashboard 101 with the
+Each question names its demo project (all three when it names none), and may carry `history`, a `locale`, `photos`
+(JPEG paths from the questions file's folder, sent as the app sends photos) and `attach`: what the person attached, as the app builds it (`"chart:101/1012"` is chart 1012 on dashboard 101 with the
 result the dashboard holds, `"number:new_week"` a number on the card). Its `truth` says what a good answer contains.
 
 `app_read`, `app_change` and `app_offer` run against the question's projects with default settings, as the app runs

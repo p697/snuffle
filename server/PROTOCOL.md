@@ -245,7 +245,7 @@ their own words, at most 1,000 characters, or null. Kept 30 days, then deleted. 
 
 ## The question on the phone
 
-A person may attach up to ten photos per question. The phone renders a JPEG (≤ 1,600 px, ≤ 192 KiB) without source metadata and keeps it beside the turn. The current question takes priority; complete photo sets from the four preceding answered turns are included newest first while they fit the ten-photo budget. Each request uses inline JPEG parts for its provider; retries and tool rounds reconstruct them from the phone. The relay streams them to the provider within the 4 MiB model-request limit. Neither feedback nor analytics includes photo bytes. When the provider omits input usage, the relay budgets 4,096 tokens per attached JPEG.
+A person may attach up to ten photos per question, and may send photos without words: the model then reads "(A photo, no words.)" in their place, and the app shows the photos with no question bubble, naming the turn 图片 in titles. The phone renders a JPEG (≤ 1,600 px, ≤ 192 KiB) without source metadata and keeps it beside the turn. The current question takes priority; complete photo sets from the four preceding answered turns are included newest first while they fit the ten-photo budget. Each request uses inline JPEG parts for its provider; retries and tool rounds reconstruct them from the phone. The relay streams them to the provider within the 4 MiB model-request limit. Neither feedback nor analytics includes photo bytes. When the provider omits input usage, the relay budgets 4,096 tokens per attached JPEG.
 
 The app keeps one conversation per question in the provider's own format (Responses input items, Messages content
 blocks or Chat Completions messages) and appends every model output and tool result to it unchanged, so reasoning
@@ -295,7 +295,7 @@ calls it (the person may have renamed it); a surface's own number names its `sur
 surfaces whose people are the users; `counting.watchedAlone` are shown with their own numbers but never counted as
 users, and a tool kept to one of them (`platform`) counts that surface alone.
 
-After it, when the person has asked 问问 to keep things in mind, comes `<memory>`: their notes, oldest first, at most
+After it, when 问问 keeps notes from what the person said, comes `<memory>`: their notes, oldest first, at most
 40 of at most 200 characters, kept only on the phone. A note about one project is sent only with questions that can
 read that project. When 40 are kept, a line after them says memory is full. Answers change the notes (`remember`,
 `forget` below), never a tool: a tool called mid-answer was a scratchpad to some models.
@@ -460,8 +460,9 @@ whole object:
 }
 ```
 
-- `answer`: plain text in the language of the question, conclusion first, short paragraphs or `- ` bullets, no
-  headings or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
+- `answer`: plain text in the person's language (for photos alone, the conversation's or their locale's). An answer
+  about their work is short, conclusion first, in short paragraphs or `- ` bullets; a chat is a friend's reply of a
+  few sentences. No headings or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
   a short unit, "21 人[1]"; the app cites the number with its unit). Markdown links and bold are removed.
 - `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number` (a count or number with a `currency`
   becomes `money`); `source` is `posthog`, `revenuecat`, `app_store`, `google_play`, `web` or `context`; `callId` is
@@ -488,13 +489,15 @@ whole object:
   nothing is published without the person sending it. A review listed here but not placed shows after the text.
 - Answers from before figures went into the text (an app version older than this, or history) list `charts` and
   `images` by name instead; the app shows those after the text, in that order.
-- `followUps`: up to 3 short questions the person might ask next, in their language.
+- `followUps`: up to 3 short things the person is most likely to send next, in their voice and language: questions
+  after an answer about their work, replies after a chat. When the answer asked them something, the first answers it.
 - `mood`: how the news lands for the person, which the app's cat shows as the answer comes back: `cheer` (a first
-  sale, a new high), `glad`, `concerned` (a drop, a bad review, a failure), `puzzled` (the data cannot answer it) or
+  sale, a new high), `glad` (good news, a happy chat), `concerned` (a drop, a bad review, a failure, a hard day), `puzzled` (the data cannot answer it) or
   `calm`. Anything else, or none, is `calm`.
 - `links` (≤ 5): the web pages, pull requests and issues an answer relied on. The app keeps only URLs a function
   output returned (`web_search`, `changes`, `issues`, `change_detail`), without `utm_*` parameters.
-- `remember` (≤ 3) and `forget`: what the person wrote in this message to keep in mind (`text` in their words,
+- `remember` (≤ 3) and `forget`: what the person wrote in this message that is worth keeping, because they asked or
+  because it is a lasting fact about their products, plans or themselves (`text` in their words,
   `project` an id from the context or null), and the `<memory>` ids of notes they say no longer hold. Once the answer
   is done the app drops those notes, then keeps the new ones (one line each, the same note once; an unknown project
   is the question's), and shows each change under the answer with an undo; with memory full it shows the note as not
