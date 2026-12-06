@@ -30,6 +30,20 @@ final class SnuffleUITests: XCTestCase {
         item.tap()
     }
 
+    /// Goes to another tab from 问问. Something attached opens the input ready to type, and the tab bar waits under the
+    /// keyboard, so the keys go first: the page above the input dragged down into them, as a person would (it
+    /// dismisses interactively, so a drag that stops above the keys leaves them up).
+    private func leaveAsk(_ app: XCUIApplication, to tab: String) {
+        if app.keyboards.firstMatch.exists {
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+            top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a drag down into the keys puts them away")
+        }
+        let button = app.buttons[tab]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "the tab bar is back")
+        button.tap()
+    }
+
     private func refreshStatus(_ app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)["refreshStatus"].firstMatch
     }
@@ -180,7 +194,8 @@ final class SnuffleUITests: XCTestCase {
         let status = refreshStatus(app)
         XCTAssertTrue(status.label.contains("第 1 次"))
         let button = app.buttons["refreshButton"]
-        button.press(forDuration: 4.6)
+        // Lift while the cat is still fetching. It finishes the delivery on its own.
+        button.press(forDuration: 1.6)
         let gift = app.buttons["catGift"]
         XCTAssertTrue(gift.waitForExistence(timeout: 3))
         attach(app, name: "cat-gift")
@@ -1252,23 +1267,29 @@ final class SnuffleUITests: XCTestCase {
     /// using that temporary layout lands on the keys when they return. Wait for the
     /// actual button above the keyboard, then send exactly one tap.
     private func tapMicAboveKeyboard(in app: XCUIApplication) {
+        _ = composerGapAboveKeyboard(in: app)
+        app.buttons["askMic"].tap()
+    }
+
+    private func composerGapAboveKeyboard(in app: XCUIApplication) -> CGFloat {
         let keyboard = app.keyboards.firstMatch
+        let field = askField(in: app)
         let mic = app.buttons["askMic"]
-        let deadline = Date.now.addingTimeInterval(10)
         let screenBottom = app.frame.maxY
+        let deadline = Date.now.addingTimeInterval(10)
         while Date.now < deadline {
             // XCTest exposes the keyboard below the screen before its entrance animation.
-            // Its final frame keeps the tap from landing on the composer's old position.
-            if keyboard.exists, mic.isHittable {
+            if keyboard.exists, field.isHittable, mic.isHittable {
                 let keys = keyboard.frame
-                if keys.height > 0, keys.maxY <= screenBottom + 1, mic.frame.maxY < keys.minY {
-                    mic.tap()
-                    return
+                let gap = keys.minY - mic.frame.maxY
+                if keys.height > 0, keys.maxY <= screenBottom + 1, gap > 0, field.frame.maxY <= keys.minY {
+                    return gap
                 }
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        XCTFail("Microphone did not return above the keyboard after typing")
+        XCTFail("The input and microphone did not appear above the software keyboard")
+        return .nan
     }
 
     private func askField(in app: XCUIApplication) -> XCUIElement {
@@ -1402,6 +1423,40 @@ final class SnuffleUITests: XCTestCase {
         last.swipeLeft()
         app.buttons["删除"].tap()
         XCTAssertTrue(last.waitForNonExistence(timeout: 5))
+    }
+
+    func testNewChatLiftsComposerAboveKeyboard() {
+        let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askRecent-0"].tap()
+        app.buttons["askNew"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        let automaticGap = composerGapAboveKeyboard(in: app)
+        app.typeText("42")
+        let field = askField(in: app)
+        XCTAssertEqual(field.value as? String, "42")
+
+        // Dismiss the keyboard, then measure the same home after a direct tap.
+        app.buttons["askQuota"].tap()
+        app.buttons["askSettingsClose"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        field.tap()
+        XCTAssertEqual(composerGapAboveKeyboard(in: app), automaticGap, accuracy: 2)
+    }
+
+    func testNewChatFromListWithKeyboardAlreadyOpen() {
+        let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askAll"].tap()
+        app.buttons["askRecent-0"].tap()
+        askField(in: app).tap()
+        _ = composerGapAboveKeyboard(in: app)
+
+        app.buttons["askNew"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        _ = composerGapAboveKeyboard(in: app)
+        app.typeText("42")
+        XCTAssertEqual(askField(in: app).value as? String, "42")
     }
 
     /// A long question shows its first lines in its bubble and opens to the rest in place; a short one has nothing to
@@ -1742,17 +1797,23 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "number-attached")
 
         // A chart's ⋯ on the same page.
-        app.buttons["tab-today"].tap()
+        leaveAsk(app, to: "tab-today")
         let chartMenu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chartMenu-new-'")).firstMatch
         XCTAssertTrue(chartMenu.waitForExistence(timeout: 10))
-        for _ in 0..<6 where !chartMenu.isHittable { app.swipeUp() }
+        // Slow drags in the page margin, until the ⋯ is in the upper half, clear of the floating tab bar: a swipe can
+        // stop with it just under the bar, where it counts as hittable but a tap lands on the bar.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.76))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.44))
+        for _ in 0..<12 where !(chartMenu.isHittable && chartMenu.frame.midY < app.frame.midY) {
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
         chartMenu.tap()
         tapMenuItem(app, "问问这张图")
         XCTAssertTrue(chip("screen-new-").waitForExistence(timeout: 5))
         attach(app, name: "chart-attached")
 
         // 收入's chart.
-        app.buttons["tab-money"].tap()
+        leaveAsk(app, to: "tab-money")
         let revenue = app.buttons["revenueMenu"]
         XCTAssertTrue(revenue.waitForExistence(timeout: 10))
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: revenue)
@@ -1763,7 +1824,7 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "revenue-attached")
 
         // 问问讲讲 asks right away.
-        app.buttons["tab-today"].tap()
+        leaveAsk(app, to: "tab-today")
         let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tile-'")).firstMatch
         for _ in 0..<6 where !tile.isHittable { app.swipeDown() }
         tile.tap()
@@ -1809,8 +1870,8 @@ final class SnuffleUITests: XCTestCase {
         done.tap()
     }
 
-    /// The plus menu lists what can go with the question: a number from a card goes in as a chip, and "@" typed at
-    /// the end opens the list in its place.
+    /// The plus menu opens what can go with the question: a card's number and a dashboard's chart picked together go
+    /// in as chips, and "@" typed at the end opens the list in its place.
     func testAtAttachesFromTheList() {
         let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
         refresh(app)
@@ -1826,18 +1887,29 @@ final class SnuffleUITests: XCTestCase {
         project.tap()
         let number = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-'")).firstMatch
         XCTAssertTrue(number.waitForExistence(timeout: 5))
-        attach(app, name: "at-numbers")
         number.tap()
+        XCTAssertTrue(number.isSelected, "picking keeps the list open")
+        let chart = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-chart-'")).firstMatch
+        if !chart.waitForExistence(timeout: 10) || !chart.isHittable { app.swipeUp() }
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        attach(app, name: "at-board")
+        chart.tap()
+        let done = app.buttons["askAttachDone"]
+        XCTAssertTrue(done.isEnabled)
+        attach(app, name: "at-picked")
+        done.tap()
         let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-metric-'")).firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["askSend"].isEnabled, "a number alone can be asked about")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-chart-'")).firstMatch.exists,
+                      "both go, in the order picked")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled, "what is attached can be asked about alone")
         attach(app, name: "at-chip")
 
         let field = askField(in: app)
         field.tap()
         field.typeText("对比 @")
-        XCTAssertTrue(app.navigationBars["附上"].waitForExistence(timeout: 5))
-        app.buttons["取消"].tap()
+        XCTAssertTrue(app.staticTexts["askAttachTitle"].waitForExistence(timeout: 5))
+        app.buttons["关闭"].tap()
         XCTAssertEqual(field.value as? String, "对比 ", "the @ that opened the list is not kept")
         field.typeText("1")
         XCTAssertEqual(field.value as? String, "对比 1")

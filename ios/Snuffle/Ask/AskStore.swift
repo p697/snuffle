@@ -516,6 +516,14 @@ final class AskStore {
         Analytics.askAttached(item.kind, from: entry)
     }
 
+    /// What the picker settled on, in the order picked: it replaces what goes with the next question.
+    func setAttached(_ items: [AskAttachment], from entry: Analytics.AttachEntry) {
+        let known = Set(attached.map(\.id))
+        attached = Array(items.prefix(AskAttachment.limit))
+        attachedSuggestions = []
+        for item in attached where !known.contains(item.id) { Analytics.askAttached(item.kind, from: entry) }
+    }
+
     func detach(_ id: String) {
         attached.removeAll { $0.id == id }
         attachedSuggestions = []

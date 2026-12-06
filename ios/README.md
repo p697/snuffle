@@ -39,7 +39,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   cancels the outstanding reads and saves the cards already revealed. The notice reports how many landed. The
   next tap starts from the beginning. Once all cards land, a tap cuts the cat's finale short and starts again.
   Holding the button plays with the cat instead (`CatPlay`): past 0.45 s it peeks and the lift no longer refreshes;
-  it comes out to be petted while a heart fills in the button, then brings the day's best news from the numbers
+  at 1.35 s the heart fills and the finger can lift. Around 2 s after touch-down the cat delivers the day's best news from the numbers
   already on the phone (`CatGift`: a total-users milestone, today's orders, a new five-star review, new users ahead
   of yesterday; a sock when there is none). Dragged off the button the finger is a laser dot it pounces on.
   Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit. Only
@@ -206,6 +206,13 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 
 The + menu offers the camera, the photo library and the chart or number picker. Typing @ also opens that picker.
 The three menu icons use the rounded outlines of the tab bar. Photos and data have separate attachment limits.
+
+The picker (`Ask/AskAttachPicker.swift`) shows one project at a time, switched by the chips at the top: this
+conversation's charts, the card's numbers, then a tab per dashboard on the project's shelf and one for Snuffle's own
+charts (days, platforms, revenue, subscriptions, ratings). Up to four can be picked; the bar at the bottom attaches
+them in the order picked. Each is drawn as an `AskThumb` (its number and the chart's shape), the same in the picker,
+the input and the sent question. Dashboard charts run as they come into view, like on the project page. Hold one down
+to see it large. Search looks across every project and reads each shelf's dashboards that are not loaded yet.
 
 ### Dictation
 
