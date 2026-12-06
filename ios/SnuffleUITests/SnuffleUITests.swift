@@ -1304,6 +1304,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["tab-ask"].tap()
         let add = app.buttons["askAddAttachment"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
+        attach(app, name: "ask-attachment-composer")
         add.tap()
         XCTAssertTrue(app.buttons["从相册选"].exists)
         attach(app, name: "ask-attachment-menu")
@@ -1315,8 +1316,8 @@ final class SnuffleUITests: XCTestCase {
             deny.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
         // With camera access denied the app offers Settings; on an authorized device
-        // the system camera offers Cancel.
-        let closeCamera = app.buttons.matching(NSPredicate(format: "label IN %@", ["好", "取消", "Cancel", "OK"])).firstMatch
+        // the system camera offers Close or Cancel.
+        let closeCamera = app.buttons.matching(NSPredicate(format: "label IN %@", ["好", "取消", "关闭", "OK", "Cancel", "Close"])).firstMatch
         XCTAssertTrue(closeCamera.waitForExistence(timeout: 12))
         closeCamera.tap()
         add.tap()
