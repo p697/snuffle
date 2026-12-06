@@ -27,7 +27,9 @@ struct MemoryView: View {
 
 /// Every note 问问 keeps in mind, newest first, to add to, delete or clear: in the sheet above and in 问问's panel.
 struct MemoryEditor: View {
+    var reader: ScrollViewProxy?
     @Environment(AskStore.self) private var ask
+    @FocusState private var editing: Bool
     @State private var draft = ""
     @State private var clearing = false
 
@@ -37,6 +39,11 @@ struct MemoryEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             field
+                .id("memoryField")
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    guard editing, let reader else { return }
+                    withAnimation(.snappy) { reader.scrollTo("memoryField", anchor: .center) }
+                }
             if memory.notes.isEmpty { empty } else { list }
             footer
         }
@@ -54,6 +61,7 @@ struct MemoryEditor: View {
                 .font(.system(size: 16))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1...4)
+                .focused($editing)
                 .padding(.vertical, 6)
                 .frame(minHeight: 44)
                 .disabled(memory.isFull)
