@@ -1,7 +1,7 @@
 // The rules (src/policy.ts): plans, how often allowances come back, routes and run limits as one JSON document. The
 // owner edits a draft, sees what it changes and what it does to credits per run and runs per cycle on the last 7 days
 // of real runs, then publishes it: it applies to everyone at once, open cycles included. Published versions are kept
-// as history. What a call costs is not here: each model's multiplier is on 设置 › 模型 (config.ts).
+// as history. What a call costs is not here: each model's multiplier is on 模型 (models.ts).
 import { compare, DAY_MS, parsePolicy, PLANS, POINTS_PER_USD, type Policy, PolicyError } from "../src/policy.ts";
 import { type ModelRow, utcDay } from "../src/store.ts";
 import { count, type Html, html, money, page, sectionLinks, table, time } from "./html.ts";
@@ -116,8 +116,9 @@ export async function rulesPage(db: D1Database, url: URL, now: Date) {
 
   return page("规则", html`${flash}
     <p class="muted">现行 v${current.version}（${time(current.published_at)}），每 ${policy.cycleDays} 天恢复一次额度。改了就对所有人立即生效。
-      积分 = 成本 × ${count(POINTS_PER_USD)} × 模型倍率（在<a href="/config">设置</a>里按模型改，下一次调用就生效），联网 = 成本 × ${count(POINTS_PER_USD)} × ${state.searchMultiplier}。</p>
+      积分 = 成本 × ${count(POINTS_PER_USD)} × 模型倍率（在<a href="/models#catalogue">模型目录</a>里按模型改，下一次调用就生效），联网 = 成本 × ${count(POINTS_PER_USD)} × ${state.searchMultiplier}。</p>
     ${sectionLinks([["draft", "草稿"], ["preview", "用量估算"], ["versions", "版本"]])}
+    <p><a href="/models">按场景查看或更换模型 →</a></p>
     <h2 id="draft">草稿</h2>${stale}
     <form method="post" action="/rules/draft">
       <textarea aria-label="规则草稿 JSON" name="body" spellcheck="false">${text}</textarea>

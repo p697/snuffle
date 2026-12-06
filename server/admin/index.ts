@@ -6,6 +6,7 @@ import { configPage, deleteModel, saveModel, saveMultiplier, saveValve } from ".
 import { maintain, sendMail } from "./cron.ts";
 import { deleteFeedback, feedbackDetail, feedbackList } from "./feedback.ts";
 import { html, page, redirect } from "./html.ts";
+import { modelPage, switchModel } from "./models.ts";
 import { overview } from "./overview.ts";
 import { discardDraft, publish, rulesPage, saveDraft } from "./rules.ts";
 import { runPage, runsPage } from "./runs.ts";
@@ -66,7 +67,8 @@ async function signedInRoute(request: Request, env: AdminEnv, url: URL, now: Dat
     if (section === "accounts" && id && !action) return accountPage(db, key, url, now);
     if (path === "/feedback") return feedbackList(db);
     if (section === "feedback" && /^\d+$/.test(id ?? "") && !action) return feedbackDetail(db, Number(id));
-    if (path === "/config") return configPage(db, url, now);
+    if (path === "/models") return modelPage(db, url, now);
+    if (path === "/config") return configPage(db, url);
     return null;
   }
   if (section === "feedback" && /^\d+$/.test(id ?? "") && action === "delete") {
@@ -77,9 +79,10 @@ async function signedInRoute(request: Request, env: AdminEnv, url: URL, now: Dat
   const back = (to: string, error: string | null, saved = "") =>
     redirect(error ? `${to}?${new URLSearchParams({ error })}` : saved ? `${to}?${new URLSearchParams({ saved })}` : to);
   if (path === "/config") return back("/config", await saveValve(db, form, now), String(form.get("key") ?? ""));
-  if (path === "/models") return back("/config", await saveModel(db, form, now), String(form.get("id") ?? ""));
-  if (path === "/models/delete") return back("/config", await deleteModel(db, form));
-  if (path === "/models/multiplier") return back("/config", await saveMultiplier(db, form), `${String(form.get("id") ?? "")} 倍率`);
+  if (path === "/models") return back("/models", await saveModel(db, form, now), String(form.get("id") ?? ""));
+  if (path === "/models/switch") return back("/models", await switchModel(db, form, now), "模型变更已发布");
+  if (path === "/models/delete") return back("/models", await deleteModel(db, form));
+  if (path === "/models/multiplier") return back("/models", await saveMultiplier(db, form), `${String(form.get("id") ?? "")} 倍率`);
   if (path === "/alerts/test") {
     const sent = await sendMail(env, { subject: "问问：测试邮件", text: `后台的告警邮件能收到。\n\n${env.ADMIN_ORIGIN}/config` });
     return back("/config", sent ? null : "邮件没发出去，看 Worker 日志", "测试邮件");

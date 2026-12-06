@@ -111,7 +111,7 @@ export async function overview(db: D1Database, url: URL, now: Date) {
       ${pool("free", "今日免费池 · 全部环境")}${pool("paid", "今日付费池 · 全部环境")}
       <div class="card">7 天回答耗时 · p50<b>${seconds(speed.p50)}</b><small class="muted">p90 ${seconds(speed.p90)} · ${count(speed.answered)} 次</small></div>
     </div>
-    <div class="policy-strip"><a href="/rules">现行规则 <b>v${current.version}</b> →</a>
+    <div class="policy-strip"><a href="/models"><b>模型与成本</b> →</a><a href="/rules">现行规则 <b>v${current.version}</b> →</a>
     <span class="${settings.paused ? "bad" : "muted"}">${settings.paused ? `暂停 ${settings.paused}` : `联网 ${settings.search_provider ?? ""}`}</span></div>`;
 
   const weekRows = (weeks.results as { environment: string; plan: string; n: number; spent: number; share: number }[]).map((row) => [
