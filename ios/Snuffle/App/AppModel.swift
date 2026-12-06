@@ -107,6 +107,7 @@ final class AppModel {
     @ObservationIgnored private var revenueDetailTried: [UUID: RevenueDetailKey] = [:]
     /// Counts mode switches, so a detail read for the other mode is dropped.
     @ObservationIgnored private var revenueDetailRound = 0
+    @ObservationIgnored private var stripeRevenueChangedAt: [UUID: Date] = [:]
     @ObservationIgnored private var activeRefresh: RefreshRun?
     @ObservationIgnored private var queuedRefresh: RefreshRun?
     /// The final pause, shortened when another refresh is queued.
@@ -616,6 +617,11 @@ final class AppModel {
     private func land(_ result: RefreshResult, for project: Project) -> ProjectSnapshot {
         adoptPostHogSettings(zone: result.posthogTimeZone, currency: result.posthogCurrency, for: project.id)
         adoptSurfaces(result.surfaces, for: project.id)
+        var result = result
+        if let changed = stripeRevenueChangedAt[project.id], result.snapshot.fetchedAt < changed {
+            // A read started before the source changed must not land the other account's money.
+            result.snapshot.discardSales()
+        }
         return cache.land(result, for: project)
     }
 
@@ -930,6 +936,16 @@ final class AppModel {
         recorded { keep(project) }
     }
 
+    private func invalidateStripe(from before: Project, to project: Project) {
+        guard before.stripe != project.stripe || before.stripeRevenueLink != project.stripeRevenueLink else { return }
+        forgetRevenueDetails()
+        boards[project.id] = nil
+        guard before.stripeRevenueLink != project.stripeRevenueLink else { return }
+        stripeRevenueChangedAt[project.id] = .now
+        cache.snapshots[project.id]?.discardSales()
+        saveCache()
+    }
+
     private func keep(_ project: Project) {
         var project = project
         project.keepCardChartsInUse()
@@ -941,6 +957,7 @@ final class AppModel {
         let index = workspace.projects.firstIndex { $0.id == project.id }
         if let index {
             let before = workspace.projects[index]
+            invalidateStripe(from: before, to: project)
             // Google Play reviews are kept across refreshes; another app's are not this one's, nor its listing.
             if let package = before.googlePlay?.packageName, package != project.googlePlay?.packageName {
                 cache.forgetStore(.googlePlay, of: project.id)
@@ -1280,6 +1297,7 @@ final class AppModel {
         SharedContainer.removeProjectIcons(project.id)
         overviewMarks[project.id] = nil
         cache.overviewMarks[project.id] = nil
+        stripeRevenueChangedAt[project.id] = nil
         cache.snapshots[project.id] = nil
         cache.reviews[project.id] = nil
         cache.listings[project.id] = nil
@@ -1329,7 +1347,11 @@ final class AppModel {
     func remove(connection: Connection) {
         try? credentials.delete(connectionId: connection.id)
         workspace.connections.removeAll { $0.id == connection.id }
-        for index in workspace.projects.indices { workspace.projects[index].unlink(connection: connection.id) }
+        for index in workspace.projects.indices {
+            let before = workspace.projects[index]
+            workspace.projects[index].unlink(connection: connection.id)
+            if connection.connector == .stripe { invalidateStripe(from: before, to: workspace.projects[index]) }
+        }
         SharedContainer.workspace.save(workspace)
         Analytics.accountRemoved(connection.connector)
     }
@@ -1362,6 +1384,7 @@ final class AppModel {
     }
 
     private func switchMode() {
+        stripeRevenueChangedAt = [:]
         cat = CatState()
         show(nil)
         clearMarks()

@@ -23,7 +23,11 @@ struct OrderSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header
-                    payer
+                    if platform == .stripe, let charge = order.stripeChargeId, let dashboard = project.stripeDashboard {
+                        OutLink(title: String(localized: "打开 Stripe"), url: dashboard.appendingPathComponent("payments").appendingPathComponent(charge))
+                    } else {
+                        payer
+                    }
                 }
                 .padding(16)
             }

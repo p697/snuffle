@@ -20,7 +20,8 @@ extension StripeClient {
         func count(_ status: String) async throws -> Int {
             let query = [URLQueryItem(name: "query", value: "status:'\(status)'"),
                          URLQueryItem(name: "limit", value: "1"), URLQueryItem(name: "expand[]", value: "total_count")]
-            return try await http.decode(Matches.self, request("subscriptions/search", query), connector: .stripe).total_count
+            let matches = try await http.decode(Matches.self, request("subscriptions/search", query), connector: .stripe)
+            return matches.total_count
         }
         async let active = count("active")
         async let trialing = count("trialing")

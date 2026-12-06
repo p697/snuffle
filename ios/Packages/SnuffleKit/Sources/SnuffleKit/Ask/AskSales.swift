@@ -22,6 +22,7 @@ enum AskSales {
             .obj(["from": .string(today.adding(days: -last, in: zone).description), "to": .string(today.adding(days: -first, in: zone).description)])
         }
         let currency = project.revenueCurrency
+        func money(_ value: Double) -> AskJSON { .number(value, digits: Format.moneyDigits(currency)) }
         let dated = zone.identifier == "UTC" || zone.identifier == "GMT" ? "UTC date" : "day in \(zone.identifier)"
         let source = switch project.metrics.revenue {
         case .posthogEvent(let event, let property): "PostHog event \(event), value \(property), in \(currency) by \(dated)"
@@ -36,8 +37,8 @@ enum AskSales {
             AskJSON.Field(key: "range", value: period(0, range - 1)),
             AskJSON.Field(key: "before", value: period(range, 2 * range - 1)),
             AskJSON.Field(key: "total", value: .obj([
-                "revenue": .amount(current.revenue), "orders": .int(current.orders),
-                "revenueBefore": .amount(before.revenue), "ordersBefore": .int(before.orders)
+                "revenue": money(current.revenue), "orders": .int(current.orders),
+                "revenueBefore": money(before.revenue), "ordersBefore": .int(before.orders)
             ]))
         ]
         let ways = RevenueDetail.Split.allCases.filter { !parts($0, current, before).isEmpty }
@@ -45,16 +46,16 @@ enum AskSales {
             let shown = parts(way, current, before)
             var rows = shown.prefix(maxParts).map { part in
                 AskJSON.obj([
-                    "part": .string(part.key), "revenue": .amount(part.now.revenue), "orders": .int(part.now.orders),
-                    "revenueBefore": .amount(part.before.revenue), "ordersBefore": .int(part.before.orders)
+                    "part": .string(part.key), "revenue": money(part.now.revenue), "orders": .int(part.now.orders),
+                    "revenueBefore": money(part.before.revenue), "ordersBefore": .int(part.before.orders)
                 ])
             }
             if shown.count > maxParts {
                 let rest = shown.dropFirst(maxParts)
                 rows.append(.obj([
                     "part": .string("other"), "parts": .int(rest.count),
-                    "revenue": .amount(rest.reduce(0) { $0 + $1.now.revenue }), "orders": .int(rest.reduce(0) { $0 + $1.now.orders }),
-                    "revenueBefore": .amount(rest.reduce(0) { $0 + $1.before.revenue }), "ordersBefore": .int(rest.reduce(0) { $0 + $1.before.orders })
+                    "revenue": money(rest.reduce(0) { $0 + $1.now.revenue }), "orders": .int(rest.reduce(0) { $0 + $1.now.orders }),
+                    "revenueBefore": money(rest.reduce(0) { $0 + $1.before.revenue }), "ordersBefore": .int(rest.reduce(0) { $0 + $1.before.orders })
                 ]))
             }
             fields.append(AskJSON.Field(key: key(way, revenueCat: revenueCat), value: .array(rows)))

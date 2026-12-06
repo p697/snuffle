@@ -59,6 +59,7 @@ public struct StripeClient: Sendable {
         let status: String?
         let captured: Bool?
         let amount_captured: Int?
+        let charge: String?
         let billing_details: Billing?
         let balance_transaction: Balance?
     }
@@ -86,6 +87,7 @@ public struct StripeClient: Sendable {
                 let next = cursor.map { [URLQueryItem(name: "starting_after", value: $0)] } ?? []
                 let result = try await page(path, query + next)
                 for payment in result.data where payment.status == "succeeded" && (refunds || payment.captured == true) {
+                    guard payment.created >= Int(first.timeIntervalSince1970), payment.created <= Int(end.timeIntervalSince1970) else { continue }
                     let index = count - 1 - (payment.created - Int(first.timeIntervalSince1970)) / 86400
                     guard days.indices.contains(index) else { continue }
                     let currency = project.revenueCurrency
@@ -110,8 +112,10 @@ public struct StripeClient: Sendable {
                         slice.revenue += amount
                         slice.orders += refunds ? 0 : 1
                         days[index].split[.country, default: [:]][country] = slice
-                        days[index].sales.append(Order(id: payment.id, projectId: project.id, date: Date(timeIntervalSince1970: Double(payment.created)),
-                                                       amount: amount, product: nil, country: country == "unknown" ? nil : country, store: "stripe", proceeds: net))
+                        var order = Order(id: payment.id, projectId: project.id, date: Date(timeIntervalSince1970: Double(payment.created)),
+                                          amount: amount, product: nil, country: country == "unknown" ? nil : country, store: "stripe", proceeds: net)
+                        order.stripeChargeId = refunds ? payment.charge : payment.id
+                        days[index].sales.append(order)
                     }
                 }
                 if !result.has_more { return days }

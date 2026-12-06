@@ -313,7 +313,7 @@ balance transactions after Stripe fees. The reporting currency is the account de
 presentment matches that currency, the read fails instead of combining currencies. The revenue tab switches between
 projects when currencies differ. A project with several revenue sources counts only the selected one. Subscription
 counts use Stripe Search, which can lag, and display 10,000+ at its count limit. MRR and historical subscription
-movements on the revenue tab come from RevenueCat.
+movements on the revenue tab come from RevenueCat. The Stripe subscription section links to Billing for the account’s own MRR definition. Each Stripe order links to its payment in the matching Dashboard environment.
 
 The phone queries bounded created-time ranges with 100 objects per page, up to 20 pages per endpoint. Between full reads the refresh reuses the prior 59 UTC days for up to 15 minutes and always rereads today. Only aggregates for the last 16 accounts are held in memory. An incomplete
 page sequence or a failed endpoint fails the entire revenue read. Ask tools return daily totals, country totals or

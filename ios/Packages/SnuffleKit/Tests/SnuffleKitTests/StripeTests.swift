@@ -24,6 +24,13 @@ extension LiveProviderTests {
         let result = await live.ask(AskToolCall(id: "test", name: "stripe_revenue", arguments: [:]), projects: [project], cache: RefreshCache())
         #expect(result.failure == nil && result.source == .stripe)
         #expect(result.output.contains("JPY") && !result.output.contains("private"))
+        let second = await live.refresh(project, metrics: Set(Metric.sales), previous: snapshot)
+        #expect(second.snapshot.values[.revenueWeek] == 600)
+        let last = StubProtocol.lock.withLock { StubProtocol.seen.suffix(2).compactMap(\.url) }
+        let start = String(Int(AskDay(live.now(), in: .gmt).start(in: .gmt).timeIntervalSince1970))
+        #expect(last.count == 2 && last.allSatisfy {
+            URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.contains(.init(name: "created[gte]", value: start)) == true
+        })
         project.unlink(.stripe)
         #expect(project.metrics.revenue == .none && !Metric.revenue.isAvailable(in: project))
     }
@@ -46,7 +53,7 @@ extension LiveSmokeTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SNUFFLE_STRIPE_FIXTURE_KEY"] != nil))
     func stripeSandbox() async throws {
         let key = try #require(env["SNUFFLE_STRIPE_FIXTURE_KEY"])
-        #expect(StripeClient.accepts(key) && StripeClient.isSandboxKey(key))
+        guard StripeClient.isSandboxKey(key) else { Issue.record("Requires a restricted sandbox key"); return }
         let client = StripeClient(key: key)
         let account = try await client.verify()
         var project = Project(name: "Sandbox", tint: .ink)
@@ -62,6 +69,7 @@ extension LiveSmokeTests {
         #expect(sum.sales.count == 2 && sum.refunds == 1 && sum.orders == 1)
         #expect(abs(sum.revenue - 10) < 0.001 && sum.proceeds != nil)
         #expect(detail.stripeSubscriptions != nil)
+        #expect(sum.sales.allSatisfy { $0.stripeChargeId != nil })
         for name in ["stripe_revenue", "stripe_subscriptions", "revenue_breakdown"] {
             let result = await provider.ask(AskToolCall(id: "test", name: name, arguments: [:]), projects: [project], cache: RefreshCache())
             #expect(result.failure == nil && result.source == .stripe)

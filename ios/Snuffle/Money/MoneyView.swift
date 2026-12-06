@@ -340,6 +340,9 @@ struct MoneyView: View {
                     }
                     LabeledContent(String(localized: "有效订阅数"), value: StripeSubscriptions.text(counts.active))
                     LabeledContent(String(localized: "试用中"), value: StripeSubscriptions.text(counts.trialing))
+                    if let dashboard = project.stripeDashboard {
+                        OutLink(title: "MRR · Stripe Billing", url: dashboard.appendingPathComponent("billing"))
+                    }
                 }
                 .padding(16)
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))

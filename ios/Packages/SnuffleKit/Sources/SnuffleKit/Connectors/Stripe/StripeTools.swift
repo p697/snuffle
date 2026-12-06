@@ -39,12 +39,13 @@ struct StripeRevenueTool: SourceTool {
     }
 
     private func output(_ days: [RevenueDetail.Day], span: AskSpan, project: Project) -> AskOutcome {
+        func money(_ value: Double) -> AskJSON { .number(value, digits: Format.moneyDigits(project.revenueCurrency)) }
         let rows = Array(zip(span.dayList(in: .gmt), days.reversed()))
         let json: AskJSON = .object(AskOutput.spanFields(span) + [
             .init(key: "currency", value: .string(project.revenueCurrency)),
             .init(key: "columns", value: .array(["day", "revenue", "orders", "proceeds"].map { .string($0) })),
             .init(key: "rows", value: .array(rows.map { day, value in
-                .array([.string(day.description), .amount(value.revenue), .int(value.orders), value.proceeds.map { .amount($0) } ?? .null])
+                .array([.string(day.description), money(value.revenue), .int(value.orders), value.proceeds.map(money) ?? .null])
             }))
         ])
         return AskOutcome(json: json, source: .stripe,
