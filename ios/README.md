@@ -51,7 +51,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   own), ink (a screen's one primary action) or nothing (secondary actions inside a card). There is one cat in the app: `CatDirector` decides
   where it sits (behind the refresh button, beside 问问's newest answer, on 问问's input while typing, or on 「回答好了」)
   and `CatStage` draws it jumping between those seats; between the button and the input, which the keyboard covers
-  and uncovers, it ducks behind one and comes up behind the other. Where it sits it lives on its own
+  and uncovers, it ducks behind one and comes up behind the other. On send it rides the composer down until the
+  keyboard closes and the newest question reaches its place. A scroll that never settles gets a fade. Where it sits it lives on its own
   (`CatLife`: blinks, looks about, dozes untouched, purrs when held) and shows how an answer lands, from the
   answer's `mood`;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people

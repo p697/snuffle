@@ -173,7 +173,13 @@ struct RootView: View {
         .background { TouchWatch { director.touched() } }
         // Over everything, for the cat in the air between two seats.
         .overlayPreferenceValue(CatSpots.self) { CatStage(spots: $0) }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            typing = true
+            director.keyboardPresented = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            director.keyboardPresented = false
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
         // Kept for six seconds; going to 问问 by hand makes it moot.
         .onChange(of: ask.landed) { _, value in

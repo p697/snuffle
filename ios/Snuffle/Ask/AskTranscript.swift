@@ -11,6 +11,8 @@ struct AskTranscript: View {
     /// The newest answer's questions to go on with, at its foot.
     var followUps: [String] = []
     var askFollowUp: (String) -> Void = { _ in }
+    @Environment(CatDirector.self) private var director
+    @Environment(AskStore.self) private var ask
     @Environment(AppModel.self) private var model
     @Environment(AskFlight.self) private var flight
     @State private var position = ScrollPosition(idType: UUID.self)
@@ -28,6 +30,7 @@ struct AskTranscript: View {
     @State private var shown = Self.page
 
     static let page = 30
+    nonisolated static let topInset: CGFloat = 8
     /// As long as the question's copy takes to fly up.
     static let landingTime = 0.5
 
@@ -54,6 +57,7 @@ struct AskTranscript: View {
     private var isLanding: Bool { Date.now < landing }
 
     var body: some View {
+        let firstQuestion = conversation.turns.count == 1
         ScrollView {
             // Not lazy: a conversation is a few screens, and every turn measured keeps scrolling to one exact.
             VStack(alignment: .leading, spacing: 26) {
@@ -78,13 +82,25 @@ struct AskTranscript: View {
                         }
                     }
                     // The newest turn takes the screen, so its question can sit at the top while it is answered.
-                    .frame(minHeight: turn.id == last?.id ? max(0, visible - 8) : nil, alignment: .top)
+                    .frame(minHeight: turn.id == last?.id ? max(0, visible - Self.topInset) : nil, alignment: .top)
+                    .background {
+                        if turn.id == last?.id {
+                            // The first question opens in place. A follow-up glides to the transcript's top inset.
+                            Color.clear.onGeometryChange(for: Bool.self) { proxy in
+                                if firstQuestion { return true }
+                                guard let clip = proxy.bounds(of: .scrollView) else { return false }
+                                return abs(clip.minY + Self.topInset) <= 3
+                            } action: { pinned in
+                                if ask.openId == conversation.id { director.answerPinned(turn.id, pinned) }
+                            }
+                        }
+                    }
                     .id(turn.id)
                 }
             }
             .scrollTargetLayout()
             .padding(.horizontal, 20)
-            .padding(.top, 8)
+            .padding(.top, Self.topInset)
             .padding(.bottom, bottomInset)
         }
         .scrollPosition($position)
@@ -336,7 +352,7 @@ private struct AskTurnView: View, Equatable {
                         guard flying, let top = proxy.bounds(of: .scrollView)?.minY else { return nil }
                         let frame = proxy.frame(in: .global)
                         // The conversation's top on screen, this bubble's top being `-top` below it.
-                        let landing = frame.minY + top + 8 + proxy.frame(in: .named(Self.space)).minY
+                        let landing = frame.minY + top + AskTranscript.topInset + proxy.frame(in: .named(Self.space)).minY
                         return CGRect(x: frame.minX, y: landing, width: frame.width, height: frame.height)
                     } action: { to in
                         if let to { flight.measured(turn.id, to) }
