@@ -63,12 +63,9 @@ struct RefreshButton: View {
             content.rotationEffect(.degrees(angle))
         } keyframes: { _ in
             KeyframeTrack {
-                CubicKeyframe(-7, duration: 0.09)
-                CubicKeyframe(6, duration: 0.11)
-                CubicKeyframe(-5, duration: 0.11)
-                CubicKeyframe(4, duration: 0.11)
-                CubicKeyframe(-2, duration: 0.1)
-                CubicKeyframe(0, duration: 0.1)
+                CubicKeyframe(-6, duration: 0.07)
+                CubicKeyframe(4, duration: 0.12)
+                CubicKeyframe(0, duration: 0.09)
             }
         }
         // Alongside the button's own press, so a tap refreshes as before.
