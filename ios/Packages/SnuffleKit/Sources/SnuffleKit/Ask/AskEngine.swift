@@ -4,13 +4,14 @@ import Foundation
 public struct AskHistoryTurn: Codable, Hashable, Sendable {
     public var question: String
     public var answer: String
-    public var photoTurnId: UUID?
+    /// The turn it was: where its photos are, and what a kept conversation is checked against (`AskThread.continuing`).
+    public var turnId: UUID?
     public var photoCount: Int?
 
-    public init(question: String, answer: String, photoTurnId: UUID? = nil, photoCount: Int? = nil) {
+    public init(question: String, answer: String, turnId: UUID? = nil, photoCount: Int? = nil) {
         self.question = question
         self.answer = answer
-        self.photoTurnId = photoTurnId
+        self.turnId = turnId
         self.photoCount = photoCount
     }
 }
@@ -66,9 +67,13 @@ public struct AskThread: Codable, Sendable {
     /// Pages web searches returned, by URL without tracking parameters: the only links an answer may give.
     public var pages: [String: String] = [:]
 
+    /// `history` is the conversation's answered turns before this one, oldest first (at most `maxHistory` are
+    /// read), and `previous` the thread of the last of them: a follow-up goes on from the conversation it sent, so
+    /// the provider reads all of it from its cache (`continuing`).
     public init(
         api: AskAPI, model: String, question: String, context: String, memory: String? = nil, attached: String? = nil,
-        attachedReviews: [String: String]? = nil, history: [AskHistoryTurn], tools: [ToolSpec], locale: String?, timeZone: String?
+        attachedReviews: [String: String]? = nil, history: [AskHistoryTurn], previous: AskThread? = nil, tools: [ToolSpec],
+        locale: String?, timeZone: String?
     ) {
         self.api = api
         self.model = model
@@ -77,11 +82,50 @@ public struct AskThread: Codable, Sendable {
         self.memory = memory
         self.attached = attached
         self.attachedReviews = attachedReviews?.isEmpty == false ? attachedReviews : nil
-        self.history = history
         self.tools = tools.map(\.name)
         self.locale = locale
         self.timeZone = timeZone
-        items = AskDialect.start(api, history: history, opening: AskPrompt.opening(context: context, memory: memory, attached: attached, question: question, locale: locale, timeZone: timeZone))
+        let kept = previous.flatMap { Self.continuing($0, history: history, api: api) }
+        self.history = kept?.history ?? Array(history.suffix(Self.keptHistory))
+        // What the kept conversation already says is not said again; after a cut it may no longer be there.
+        let opening = AskPrompt.opening(
+            context: context, memory: memory, attached: attached, question: question, locale: locale, timeZone: timeZone,
+            since: kept?.cut == false ? previous : nil
+        )
+        items = kept.map { $0.items + [AskDialect.asking(api, opening)] } ?? AskDialect.start(api, history: self.history, opening: opening)
+    }
+
+    /// A follow-up keeps at most this many earlier turns, and at most `historyCharacters` of them.
+    public static let maxHistory = 12
+    static let historyCharacters = 100_000
+    /// The newest turns a conversation keeps when it passes either bound, or begins without the previous question's:
+    /// the older ones go together rather than one a question, so the conversation stays the start of the requests
+    /// after it, which the provider reads from its cache.
+    static let keptHistory = 6
+
+    /// The conversation `previous` began with (its history and opening, as sent), then its answer: the start of a
+    /// follow-up, kept as it was so the provider reads it from its cache. `history` is the conversation's answered
+    /// turns, ending with `previous`'s own. Past `maxHistory` or `historyCharacters` the oldest turns go (`cut`).
+    /// Nil when it cannot go on from there: another API, a turn answered in between, or a thread from before turns
+    /// were named.
+    static func continuing(_ previous: AskThread, history: [AskHistoryTurn], api: AskAPI) -> (items: [JSONValue], history: [AskHistoryTurn], cut: Bool)? {
+        let opening = previous.history.count * 2
+        guard previous.api == api, let answered = history.last, previous.items.indices.contains(opening),
+              previous.items[opening]["role"]?.text == "user" else { return nil }
+        var turns = previous.history + [answered]
+        var items = Array(previous.items[...opening]) + [AskDialect.answered(answered.answer)]
+        let sizes = items.map(\.wireData.count)
+        var cut = false
+        if turns.count > maxHistory || sizes.reduce(0, +) > historyCharacters {
+            var drop = max(turns.count - keptHistory, 0)
+            while drop < turns.count - 1, sizes[(drop * 2)...].reduce(0, +) > historyCharacters { drop += 1 }
+            turns.removeFirst(drop)
+            items.removeFirst(drop * 2)
+            cut = true
+        }
+        let ids = turns.map(\.turnId)
+        guard !ids.contains(nil), ids == history.suffix(turns.count).map(\.turnId), history.count >= turns.count else { return nil }
+        return (items, turns, cut)
     }
 
     /// The same question begun again in another API (the official model changed while it ran). Earlier steps are

@@ -10,6 +10,9 @@ struct Question: Codable, Sendable {
     /// The project the question is asked in, by name; nil asks across all of them.
     var project: String?
     var history: [AskHistoryTurn]?
+    /// Follow-ups asked after it in the same conversation, as the app asks them: each goes on from the one before.
+    /// Their results are named `<id>.2`, `<id>.3`.
+    var then: [String]?
     var locale: String?
     /// Notes the person asked 问问 to keep, all projects', sent as `<memory>`.
     var memory: [String]?
@@ -40,6 +43,8 @@ struct Result: Codable, Sendable {
     var steps: [AskThread.Step]
     var calls: Int
     var usage: Usage
+    /// The first model call's tokens: for a follow-up, how much of the conversation the provider read from its cache.
+    var firstCall: Usage?
     var costUsd: Double?
     var seconds: Double
     /// When the answer's first words came: what the person waits through before reading.
@@ -137,22 +142,56 @@ struct Eval: Sendable {
         return made
     }
 
-    func ask(_ question: Question, _ config: Config) async -> Result {
+    /// The question, then its follow-ups, each with the notes the answers before it kept and the photos sent before.
+    func ask(_ question: Question, _ config: Config) async -> [Result] {
+        let now = clock()
+        var notes = (question.memory ?? []).map { MemoryNote(text: $0, created: now.addingTimeInterval(-86_400), fromChat: true) }
+        var history = question.history ?? []
+        var previous: AskThread?
+        var photos: [UUID: [Data]] = [:]
+        var results: [Result] = []
+        for (index, words) in ([question.question] + (question.then ?? [])).enumerated() {
+            var asked = question
+            if index > 0 {
+                asked.id += ".\(index + 1)"
+                asked.question = words
+                (asked.attach, asked.photos, asked.offer) = (nil, nil, nil)
+            }
+            let turnId = UUID()
+            let sent: [Data]
+            do {
+                sent = try (asked.photos ?? []).map { try Data(contentsOf: URL(fileURLWithPath: $0)) }
+            } catch {
+                results.append(Result(id: asked.id, config: config.id, question: words, error: String(describing: error), steps: [], calls: 0, usage: Usage(), seconds: 0))
+                break
+            }
+            photos[turnId] = sent.isEmpty ? nil : sent
+            let (result, thread) = await ask(asked, config, notes: &notes, history: history, previous: previous, photos: photos, turnId: turnId)
+            results.append(result)
+            guard let thread, let answer = result.answer else { break }
+            history.append(AskHistoryTurn(question: words, answer: String(AskText.plain(answer.answer).prefix(2_000)), turnId: turnId, photoCount: sent.isEmpty ? nil : sent.count))
+            previous = thread
+        }
+        return results
+    }
+
+    private func ask(
+        _ question: Question, _ config: Config, notes: inout [MemoryNote], history: [AskHistoryTurn], previous: AskThread?, photos: [UUID: [Data]], turnId: UUID
+    ) async -> (Result, AskThread?) {
         let projects = projects(question)
         let now = clock()
         let attached: [AskAttachment]
         do {
             attached = try await attachments(question)
         } catch {
-            return Result(id: question.id, config: config.id, question: question.question, error: String(describing: error), steps: [], calls: 0, usage: Usage(), seconds: 0)
+            return (Result(id: question.id, config: config.id, question: question.question, error: String(describing: error), steps: [], calls: 0, usage: Usage(), seconds: 0), nil)
         }
-        let notes = (question.memory ?? []).map { MemoryNote(text: $0, created: now.addingTimeInterval(-86_400), fromChat: true) }
         var thread = AskThread(
             api: config.api, model: config.id, question: question.question, context: context(question),
             memory: MemoryBook.context(notes, projects: projects),
             attached: AskAttachment.context(attached, projects: projects),
             attachedReviews: AskAttachment.reviewRefs(attached),
-            history: question.history ?? [], tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
+            history: history, previous: previous, tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
         )
         let meter = Meter()
         let (read, cache, environment) = (read, cache, environment)
@@ -168,11 +207,10 @@ struct Eval: Sendable {
             },
             search: { query in try await parallelSearch(query, key: environment["PARALLEL_API_KEY"]) }
         )
-        let photos: [Data]
-        do {
-            photos = try (question.photos ?? []).map { try Data(contentsOf: URL(fileURLWithPath: $0)) }
-        } catch {
-            return Result(id: question.id, config: config.id, question: question.question, error: String(describing: error), steps: [], calls: 0, usage: Usage(), seconds: 0)
+        // By turn, as the app loads them: this question's and those of the turns its conversation kept.
+        var sent: [Int: [Data]] = [:]
+        for (index, turn) in (thread.history.map(\.turnId) + [turnId]).enumerated() {
+            if let id = turn, let images = photos[id] { sent[index] = images }
         }
         let started = Date()
         var firstWords: Date?
@@ -181,7 +219,7 @@ struct Eval: Sendable {
         // One retry, from the last finished step as the app does: connections drop now and then.
         for attempt in 1...2 {
             do {
-                answer = try await engine.answer(&thread, photos: photos.isEmpty ? [:] : [thread.history.count: photos]) { progress in
+                answer = try await engine.answer(&thread, photos: sent) { progress in
                     switch progress {
                     // Text before a call or the answer was not it.
                     case .calling: firstWords = nil
@@ -200,13 +238,14 @@ struct Eval: Sendable {
         let usage = meter.total
         var book = MemoryBook(notes: notes)
         let changes = answer.map { book.apply($0, projects: projects, scope: nil, now: now) } ?? []
+        notes = book.notes
         let arranged = await app.report()
-        return Result(
+        return (Result(
             id: question.id, config: config.id, question: question.question, answer: answer, error: failure,
             memory: changes.isEmpty ? nil : changes.map { "\($0.kind): \($0.note.text)" }, app: arranged.isEmpty ? nil : arranged, steps: thread.steps,
-            calls: thread.calls, usage: usage, costUsd: config.cost(usage), seconds: (Date().timeIntervalSince(started) * 10).rounded() / 10,
+            calls: thread.calls, usage: usage, firstCall: meter.first, costUsd: config.cost(usage), seconds: (Date().timeIntervalSince(started) * 10).rounded() / 10,
             firstWords: firstWords.map { ($0.timeIntervalSince(started) * 10).rounded() / 10 }
-        )
+        ), thread)
     }
 }
 
@@ -324,7 +363,7 @@ enum AskEvalCommand {
 
         let jobs = questions.flatMap { question in configs.map { (question, $0) } }
         var results: [Result] = []
-        await withTaskGroup(of: Result.self) { group in
+        await withTaskGroup(of: [Result].self) { group in
             var next = 0
             func start() {
                 guard next < jobs.count else { return }
@@ -333,9 +372,11 @@ enum AskEvalCommand {
                 group.addTask { await eval.ask(question, config) }
             }
             for _ in 0..<concurrency { start() }
-            for await result in group {
-                results.append(result)
-                print("\(result.id) \(result.config): \(result.error ?? "\(result.calls) calls, \(result.steps.count) tools, \(result.seconds) s")")
+            for await asked in group {
+                results += asked
+                for result in asked {
+                    print("\(result.id) \(result.config): \(result.error ?? "\(result.calls) calls, \(result.steps.count) tools, \(result.seconds) s")")
+                }
                 start()
             }
         }
@@ -350,16 +391,18 @@ enum AskEvalCommand {
     }
 
     /// Per configuration: answered, mean cost, median time and time to the answer's first words, mean model and tool
-    /// calls, web searches.
+    /// calls, web searches, and how much of a follow-up's first call the provider read from its cache.
     static func summary(_ results: [Result], configs: [Config]) -> String {
         func mean(_ values: [Double]) -> Double { values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count) }
-        var lines = ["", "| Configuration | Answered | Mean cost | Median time | First words | Model calls | Tool calls | Web searches |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+        var lines = ["", "| Configuration | Answered | Mean cost | Median time | First words | Model calls | Tool calls | Web searches | Follow-ups cached |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
         for config in configs {
             let mine = results.filter { $0.config == config.id }
             let costs = mine.compactMap(\.costUsd)
             let times = mine.map(\.seconds).sorted()
             let first = mine.compactMap(\.firstWords).sorted()
             let searches = mine.flatMap(\.steps).filter { $0.name == SnuffleTools.webSearch.name }.count
+            let followUps = mine.filter { $0.id.contains(".") }.compactMap(\.firstCall)
+            let read = followUps.reduce(0) { $0 + $1.cached }, sent = followUps.reduce(0) { $0 + $1.cached + $1.input + $1.written }
             lines.append([
                 config.id,
                 "\(mine.filter { $0.answer != nil }.count)/\(mine.count)",
@@ -368,7 +411,8 @@ enum AskEvalCommand {
                 first.isEmpty ? "–" : "\(first[first.count / 2]) s",
                 String(format: "%.1f", mean(mine.map { Double($0.calls) })),
                 String(format: "%.1f", mean(mine.map { Double($0.steps.count) })),
-                "\(searches)"
+                "\(searches)",
+                sent == 0 ? "–" : "\(read * 100 / sent)%"
             ].joined(separator: " | ").wrapped)
         }
         return lines.joined(separator: "\n") + "\n"
