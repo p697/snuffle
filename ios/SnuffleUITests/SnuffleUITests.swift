@@ -180,7 +180,8 @@ final class SnuffleUITests: XCTestCase {
         let status = refreshStatus(app)
         XCTAssertTrue(status.label.contains("第 1 次"))
         let button = app.buttons["refreshButton"]
-        button.press(forDuration: 4.6)
+        // Lift while the cat is still fetching. It finishes the delivery on its own.
+        button.press(forDuration: 1.6)
         let gift = app.buttons["catGift"]
         XCTAssertTrue(gift.waitForExistence(timeout: 3))
         attach(app, name: "cat-gift")
