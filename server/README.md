@@ -61,7 +61,7 @@ adjustments and daily spend after 13 months.
 
 Official runs are charged in credits (PROTOCOL.md, "Quota"), as in YouMind: $1 of cost is 1,000 credits, times the
 model's multiplier for model calls and `search_multiplier` for web searches. A multiplier above 1 earns, below 1
-subsidizes; each model's is set in admin.snuffle.ai › 设置 and applies to the next call. Credits come from the cycle's
+subsidizes; each model's is set in admin.snuffle.ai › 模型 and applies to the next call. Credits come from the cycle's
 allowance, then from packs and grants; a run that fails on our side is given back whole. Cycles run `cycleDays` (30)
 from the account's first use.
 
@@ -163,7 +163,10 @@ searches and feedback totals always cover all environments.
   feedback, and the owner's actions on it, each with a reason: grant credits, give the cycle back, override its
   allowance, block.
 - 反馈: the transcripts people sent, readable step by step; delete one sooner than 30 days.
-- 设置: the valves and the model catalogue (prices and multipliers) with their change log, the alerts sent, a test email.
+- 模型: effective chat and scheduled assignments, package overrides and weighted groups, model-call spend across all environments
+  for seven UTC days, and the catalogue of prices and credit multipliers. Switch a model and effort for one group to
+  publish a policy version for new runs. An outstanding rules draft must be resolved first.
+- 设置: safety valves grouped by purpose, model and valve change history, sent alerts and a test email.
 
 Signing in: the page emails a single-use link to `ADMIN_EMAIL`, valid 15 minutes (at most 3 per 15 minutes and 20 a
 day, since anyone can ask); opening it shows a button, so mail scanners cannot spend it. The session is an HMAC-signed

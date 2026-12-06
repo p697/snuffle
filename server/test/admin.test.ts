@@ -262,7 +262,7 @@ describe("pages", () => {
     const { id } = (await first<{ id: number }>("SELECT id FROM feedback"))!;
 
     const paths = ["/", "/rules", "/runs", "/runs?status=failed&day=2026-12-03&feature=ask", `/runs/${answered}`, "/accounts",
-      "/accounts?filter=spent&plan=pro&q=7050", `/accounts/${ALICE}`, "/feedback", `/feedback/${id}`, "/config"];
+      "/accounts?filter=spent&plan=pro&q=7050", `/accounts/${ALICE}`, "/feedback", `/feedback/${id}`, "/config", "/models", "/models?route=*/ask&arm=default"];
     for (const path of paths) {
       const response = await o.get(path);
       expect(response.status, path).toBe(200);
@@ -316,22 +316,22 @@ describe("settings", () => {
     const model = { id: "test-model-x", provider: "anthropic", input_usd: "3", cached_usd: "0.3", written_usd: "3.75", output_usd: "15", efforts: "low, high" };
     expect(await o.post("/models", { ...model, provider: "google" })).toContain("error=");
     expect(await o.post("/models", { ...model, input_usd: "abc" })).toContain("error=");
-    expect(await o.post("/models", { ...model, eval_score: "82.5", eval_usd: "0.004", eval_ms: "9000" })).toBe("/config?saved=test-model-x");
+    expect(await o.post("/models", { ...model, eval_score: "82.5", eval_usd: "0.004", eval_ms: "9000" })).toBe("/models?saved=test-model-x");
     expect(await first("SELECT efforts, eval_score, eval_usd, eval_ms, eval_at FROM models WHERE id = 'test-model-x'"))
       .toEqual({ efforts: "low,high", eval_score: 82.5, eval_usd: 0.004, eval_ms: 9000, eval_at: "2026-12-03" });
     // Updating prices keeps the evaluation.
-    expect(await o.post("/models", { ...model, output_usd: "16" })).toBe("/config?saved=test-model-x");
+    expect(await o.post("/models", { ...model, output_usd: "16" })).toBe("/models?saved=test-model-x");
     expect((await first<{ eval_score: number }>("SELECT eval_score FROM models WHERE id = 'test-model-x'"))!.eval_score).toBe(82.5);
 
     // A new model starts at 1.5; its multiplier changes on its own and applies to the next call.
     expect((await store.config()).models.get("test-model-x")?.multiplier).toBe(1.5);
     expect(await o.post("/models/multiplier", { id: "test-model-x", multiplier: "0" })).toContain("error=");
     expect(await o.post("/models/multiplier", { id: "nope", multiplier: "1.2" })).toContain("没有这个模型");
-    expect(await o.post("/models/multiplier", { id: "test-model-x", multiplier: "0.5" })).toBe("/config?saved=test-model-x 倍率");
+    expect(await o.post("/models/multiplier", { id: "test-model-x", multiplier: "0.5" })).toBe("/models?saved=test-model-x 倍率");
     expect((await store.config()).models.get("test-model-x")?.multiplier).toBe(0.5);
-    expect((await o.get("/config")).body).toContain("补贴");
+    expect((await o.get("/models")).body).toContain("补贴");
     // Updating prices keeps the multiplier.
-    expect(await o.post("/models", { ...model, output_usd: "17" })).toBe("/config?saved=test-model-x");
+    expect(await o.post("/models", { ...model, output_usd: "17" })).toBe("/models?saved=test-model-x");
     expect((await first<{ multiplier: number }>("SELECT multiplier FROM models WHERE id = 'test-model-x'"))!.multiplier).toBe(0.5);
 
     await publishRules((rules) => {
@@ -339,14 +339,60 @@ describe("settings", () => {
     });
     expect(await o.post("/models", { ...model, efforts: "low" })).toContain("high");
     expect(await o.post("/models/delete", { id: "test-model-x" })).toContain("error=");
-    expect((await o.get("/config")).body).toContain("在用");
+    expect((await o.get("/models")).body).toContain("已配置");
 
     await publishRules(() => {});
-    expect(await o.post("/models/delete", { id: "test-model-x" })).toBe("/config");
+    expect(await o.post("/models/delete", { id: "test-model-x" })).toBe("/models");
     expect((await first<{ n: number }>("SELECT count(*) AS n FROM models WHERE id = 'test-model-x'"))!.n).toBe(0);
     expect((await all("SELECT key, old_value, new_value FROM admin_changes WHERE kind = 'model' AND key LIKE '%倍率'")))
       .toEqual([{ key: "test-model-x 倍率", old_value: 1.5, new_value: 0.5 }]);
     expect((await all("SELECT key FROM admin_changes WHERE kind = 'model' ORDER BY id")).length).toBe(5);
+  });
+});
+
+describe("model assignments", () => {
+  const target = { version: String(BASE_VERSION), route: "*/brief", arm: "luna", target: "claude-sonnet-5-5/high" };
+
+  it("publishes exactly the selected model and effort once, preserving the other arms and all quotas", async () => {
+    const o = await owner();
+    const current = async () => JSON.parse((await first<{ body: string }>("SELECT body FROM policies ORDER BY version DESC LIMIT 1"))!.body);
+    const expected = await current();
+    Object.assign(expected.routes["*/brief"][1], { model: "claude-sonnet-5-5", effort: "high" });
+    const results = await Promise.all([o.post("/models/switch", target), o.post("/models/switch", target)]);
+    expect(results.filter(r => r.includes("saved="))).toHaveLength(1);
+    expect(await current()).toEqual(expected);
+    expect(await all("SELECT key FROM admin_changes WHERE kind = 'policy'")).toEqual([{ key: `v${BASE_VERSION + 1}` }]);
+  });
+
+  it("keeps drafts and rejects stale, invalid and unchanged selections", async () => {
+    const o = await owner();
+    for (const patch of [{ version: "0" }, { route: "unknown" }, { arm: "rules" }, { target: "absent/low" },
+      { target: "gpt-6-luna/low" }, { target: "gpt-6-luna/low,medium" }, { target: "gpt-6-luna/max" }]) {
+      expect(await o.post("/models/switch", { ...target, ...patch })).toContain("error=");
+    }
+    await o.post("/rules/draft", { body: "unfinished" });
+    expect((await o.get("/models?route=*/brief&arm=luna")).body).not.toContain('action="/models/switch"');
+    expect(await o.post("/models/switch", target)).toContain("error=");
+    expect(await first("SELECT body FROM policy_draft")).toEqual({ body: "unfinished" });
+    expect(await all("SELECT key FROM admin_changes WHERE kind = 'policy'")).toHaveLength(0);
+  });
+
+  it("reports only model calls in the seven UTC days, across environments and historical models", async () => {
+    const o = await owner();
+    await run(ALICE, { at: daysAgo(7), costUsd: 1 });
+    await run(ALICE, { costUsd: 0.1234, searches: [search({ costUsd: 0.5 })] });
+    await run(BOB, { environment: "Sandbox", costUsd: 0.04, status: "failed" });
+    await publishRules(rules => {
+      for (const key of ["*/ask", "*/task_ask"]) rules.routes[key][0].model = "claude-sonnet-5-5";
+      rules.routes["pro/ask"] = { model: "gpt-6-luna", effort: "low", searches: 0 };
+    });
+    const body = (await o.get("/models")).body;
+    expect(body).toContain("$0.1634");
+    expect(body).toContain("$0.0817");
+    expect(body).toContain("历史用量");
+    expect(body).toContain("免费、试用、买断");
+    expect(body).toContain("50% 账户");
+    expect(body).toContain("仅用规则");
   });
 });
 

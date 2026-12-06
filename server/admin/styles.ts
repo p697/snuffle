@@ -113,6 +113,30 @@ ul { margin: 6px 0; padding-left: 20px }.step { padding-left: 16px; border-left:
 .auth-card .brand { margin-bottom: 32px }
 .auth-card h1 { margin-bottom: 16px }
 .auth-card button { background: var(--accent); color: var(--on-accent); width: 100%; margin-top: 12px }
+.settings-entry, .editor, .route-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px }
+.settings-entry, .section-heading, .route-card header, .route-arm, .editor-actions, .cost-strip { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap }
+.settings-entry { text-decoration: none; margin-bottom: 16px }
+.settings-entry:hover, .action:hover { background: var(--track) }
+.settings-entry b, .route-card h3 { font-size: 17px; margin: 0 }
+.settings-entry small, .route-arm small { display: block; color: var(--secondary) }
+.section-heading { margin: 28px 0 14px } .section-heading.first { margin-top: 0 }
+.section-heading h2, .editor h2 { margin: 0 }
+.route-price, .valve small { display: block; color: var(--secondary); margin-top: 4px }
+.valve { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 14px 0; border-top: 1px solid var(--line) }
+.valve > div { flex: 1 1 240px } .valve .inline { max-width: 100% } .valve input { min-width: 0 }
+.route-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(290px,100%),1fr)); gap: 12px }
+.route-card small, .cost-strip small { font-size: 12px }
+.route-card header small { color: var(--secondary) }
+.route-arm { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px }
+.model-name { font-size: 19px; letter-spacing: -.025em }
+.action { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 13px; background: var(--paper); border: 1px solid var(--line); border-radius: 24px; font-weight: 650; text-decoration: none }
+.cost-strip { border-radius: 16px; background: var(--strip); color: var(--strip-text); padding: 18px 22px; margin-bottom: 12px }
+.cost-strip strong { display: block; font-size: 34px; font-variant-numeric: tabular-nums; line-height: 1.25 }
+.cost-strip p { margin: 0; color: var(--strip-muted) }
+.editor { max-width: 620px } .editor h2 { margin-bottom: 6px; font-size: 15px }
+.editor form { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line) }
+.editor select { width: 100%; min-height: 42px } .editor-actions { justify-content: start }
+.editor-actions button { background: var(--accent); color: var(--on-accent); min-height: 42px }
 @media (max-width: 1080px) {
   .shell { grid-template-columns: 164px minmax(0,1fr) }
   aside { padding-inline: 10px } .metrics { grid-template-columns: repeat(2,minmax(0,1fr)) }
@@ -123,7 +147,7 @@ ul { margin: 6px 0; padding-left: 20px }.step { padding-left: 16px; border-left:
   aside .brand { margin: 0 } aside > form { grid-column: 2; grid-row: 1; margin: auto 0; padding: 0 }
   .mark { width: 36px; height: 36px; border-radius: 11px } .mark svg { width: 27px }
   .wordmark { font-size: 20px } .wordmark small { margin-top: 3px }
-  .navigation { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 2px }
+  .navigation { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px }
   .nav-group { display: contents } .nav-label { display: none }
   .navigation a { flex-direction: column; gap: 3px; padding: 6px 0; font-size: 12px }
   main { padding: 20px 14px 48px } .page-heading { margin-bottom: 16px }

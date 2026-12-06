@@ -45,6 +45,7 @@ const NAV = [
     { path: "/feedback", label: "反馈", glyph: "M4 4h16v13H10l-6 4z M8 9h8 M8 12h5" },
   ] },
   { group: "管理", items: [
+    { path: "/models", label: "模型", glyph: "M12 3l9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" },
     { path: "/rules", label: "规则", glyph: "M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6" },
     { path: "/config", label: "设置", glyph: "M3 7h7m5 0h6 M3 17h12m5 0h1 M14 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M19 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0" },
   ] },
