@@ -219,10 +219,11 @@ struct AskTranscript: View {
     }
 
     /// Back to the newest words, when they are out of sight below: while they are written under the screen, or once
-    /// an answer's cards and next questions land there. Following them from then on.
+    /// an answer's cards and next questions land there. Following them from then on. App Store screenshots
+    /// (`-storeShots`) leave it out, as it would sit over the answer they show.
     @ViewBuilder
     private var jump: some View {
-        if geometry.far, !following || last?.isRunning != true {
+        if geometry.far, !following || last?.isRunning != true, !SharedContainer.hidesDemoMarks {
             Button {
                 following = true
                 withAnimation(.easeOut(duration: 0.22)) { position.scrollTo(edge: .bottom) }
