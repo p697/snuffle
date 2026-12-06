@@ -40,6 +40,8 @@ struct Result: Codable, Sendable {
     var usage: Usage
     var costUsd: Double?
     var seconds: Double
+    /// When the answer's first words came: what the person waits through before reading.
+    var firstWords: Double?
 }
 
 /// What the questions are asked about: the demo world at a fixed time and seed, so every run and every model reads the
@@ -165,12 +167,20 @@ struct Eval: Sendable {
             search: { query in try await parallelSearch(query, key: environment["PARALLEL_API_KEY"]) }
         )
         let started = Date()
+        var firstWords: Date?
         var answer: AskAnswer?
         var failure: String?
         // One retry, from the last finished step as the app does: connections drop now and then.
         for attempt in 1...2 {
             do {
-                answer = try await engine.answer(&thread) { _ in }
+                answer = try await engine.answer(&thread) { progress in
+                    switch progress {
+                    // Text before a call or the answer was not it.
+                    case .calling: firstWords = nil
+                    case .text: if firstWords == nil { firstWords = Date() }
+                    default: break
+                    }
+                }
                 failure = nil
                 break
             } catch {
@@ -186,7 +196,8 @@ struct Eval: Sendable {
         return Result(
             id: question.id, config: config.id, question: question.question, answer: answer, error: failure,
             memory: changes.isEmpty ? nil : changes.map { "\($0.kind): \($0.note.text)" }, app: arranged.isEmpty ? nil : arranged, steps: thread.steps,
-            calls: thread.calls, usage: usage, costUsd: config.cost(usage), seconds: (Date().timeIntervalSince(started) * 10).rounded() / 10
+            calls: thread.calls, usage: usage, costUsd: config.cost(usage), seconds: (Date().timeIntervalSince(started) * 10).rounded() / 10,
+            firstWords: firstWords.map { ($0.timeIntervalSince(started) * 10).rounded() / 10 }
         )
     }
 }
@@ -325,20 +336,23 @@ enum AskEvalCommand {
         print("Wrote \(out.appending(path: "results.json").path)")
     }
 
-    /// Per configuration: answered, mean cost, median time, mean model and tool calls, web searches.
+    /// Per configuration: answered, mean cost, median time and time to the answer's first words, mean model and tool
+    /// calls, web searches.
     static func summary(_ results: [Result], configs: [Config]) -> String {
         func mean(_ values: [Double]) -> Double { values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count) }
-        var lines = ["", "| Configuration | Answered | Mean cost | Median time | Model calls | Tool calls | Web searches |", "| --- | --- | --- | --- | --- | --- | --- |"]
+        var lines = ["", "| Configuration | Answered | Mean cost | Median time | First words | Model calls | Tool calls | Web searches |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
         for config in configs {
             let mine = results.filter { $0.config == config.id }
             let costs = mine.compactMap(\.costUsd)
             let times = mine.map(\.seconds).sorted()
+            let first = mine.compactMap(\.firstWords).sorted()
             let searches = mine.flatMap(\.steps).filter { $0.name == SnuffleTools.webSearch.name }.count
             lines.append([
                 config.id,
                 "\(mine.filter { $0.answer != nil }.count)/\(mine.count)",
                 costs.isEmpty ? "–" : String(format: "$%.4f", mean(costs)),
                 times.isEmpty ? "–" : "\(times[times.count / 2]) s",
+                first.isEmpty ? "–" : "\(first[first.count / 2]) s",
                 String(format: "%.1f", mean(mine.map { Double($0.calls) })),
                 String(format: "%.1f", mean(mine.map { Double($0.steps.count) })),
                 "\(searches)"

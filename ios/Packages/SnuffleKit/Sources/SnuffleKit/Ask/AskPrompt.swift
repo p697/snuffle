@@ -123,7 +123,7 @@ public enum AskPrompt {
         "type": "object",
         "properties": [
             "answer": ["type": "string", "description": "Each chart, review or picture shown by its marker ([[r2]]) on its own line right after the paragraph about it; always a chart for a day-by-day trend, a split, a funnel, retention or ratings."],
-            "cards": ["type": "array", "items": card, "description": "Up to 6."],
+            "cards": ["type": "array", "items": card, "description": "The numbers the conclusion rests on: usually 2–4, up to 6."],
             "reviews": [
                 "type": "array",
                 "description": "Each review the answer shows by its marker ([[r3.2]]), with a reply draft when it is unanswered.",
@@ -144,7 +144,7 @@ public enum AskPrompt {
                     "additionalProperties": false
                 ]
             ],
-            "mood": ["type": "string", "enum": .array(AskMood.allCases.map { .string($0.rawValue) })],
+            "mood": ["type": "string", "enum": .array(AskMood.allCases.map { .string($0.rawValue) }), "description": "How the news lands for them: cheer for a first sale or a new high, glad for good news, concerned for a drop, a bad review or a failure, puzzled when the data cannot answer it; calm only when it is none of these."],
             "remember": [
                 "type": "array",
                 "description": "Notes to keep from what the person wrote in this message; empty unless they asked.",

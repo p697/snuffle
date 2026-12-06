@@ -200,8 +200,15 @@ public struct AskEngine {
             let stream = try await send(thread.api, AskDialect.request(thread.api, items: items, tools: offered, final: final))
             var reader = AskDialect.reader(thread.api)
             var text = AskAnswerText()
+            var answering = false
             for try await event in stream {
                 let piece = try reader.read(event)
+                if reader.answering, !answering {
+                    // What streamed before the answer began was a remark on the way to it.
+                    answering = true
+                    text = AskAnswerText()
+                    progress(.calling)
+                }
                 guard !piece.isEmpty else { continue }
                 let shown = text.push(piece)
                 if !shown.isEmpty { progress(.text(shown)) }

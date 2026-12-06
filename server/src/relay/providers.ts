@@ -114,6 +114,9 @@ function choice(value: unknown, allowed: (value: unknown) => boolean): unknown {
 // ---------------------------------------------------------------------------------------------------------------
 // Metering
 
+/** The tool Anthropic models give their answer through (`AskDialect.answerTool` in the app). */
+const ANSWER_TOOL = "answer";
+
 export interface Metered {
   /** The provider finished the call (it sent its last event), whatever the outcome. */
   finished: boolean;
@@ -235,6 +238,9 @@ class MessagesMeter implements Meter {
     if (!this.stopped) return failed("stream", false);
     switch (this.stopReason) {
       case "tool_use":
+        // The app's `answer` tool carries the answer itself (streamed as it is written): calling it ends the run,
+        // and it runs nothing on the phone.
+        if (this.tools.includes(ANSWER_TOOL)) return { finished: true, outcome: "answered", tools: [], tokens: this.tokens, error: null };
         return { finished: true, outcome: "tools", tools: this.tools, tokens: this.tokens, error: null };
       case "end_turn":
       case "stop_sequence":

@@ -85,6 +85,12 @@ struct AskEngineTests {
         let search = try #require(messages["tools"]?.items?.first { $0["name"] == "web_search" })
         #expect(search["input_schema"]?["required"] == ["query"])
         #expect(messages["output_config"]?["format"]?["schema"]?["properties"]?["answer"] != nil)
+        // Every other call answers through the streamed `answer` tool, which every call offers.
+        let asking = AskDialect.request(.messages, items: [], tools: AskTools.all, final: false)
+        #expect(asking["output_config"] == nil && asking["tool_choice"] == ["type": "auto"])
+        let answerTool = try #require(asking["tools"]?.items?.last)
+        #expect(answerTool["name"] == "answer" && answerTool["eager_input_streaming"] == true && answerTool["strict"] == true)
+        #expect(asking["tools"] == messages["tools"])
 
         let chat = AskDialect.request(.chat, items: [["role": "user", "content": "Q"]], tools: AskTools.all, final: false)
         #expect(chat["messages"]?.items?.first?["role"] == "system")
@@ -254,6 +260,40 @@ struct AskEngineTests {
         let result = try #require(thread.items[2]["content"]?.items?.first)
         #expect(result["type"] == "tool_result" && result["tool_use_id"] == "toolu_1")
         #expect(result["content"]?.text?.contains("Median retention 40%.") == true)
+    }
+
+    @Test func messagesAnswersThroughTheAnswerToolAsItIsWritten() async throws {
+        let json = #"{"answer":"新增 58[1]。","cards":[\#(card(58, callId: "toolu_1"))],"reviews":[],"followUps":["Why?"],"links":[],"mood":"glad","remember":[],"forget":[]}"#
+        let pieces = stride(from: 0, to: json.count, by: 7).map { start in
+            String(json.dropFirst(start).prefix(7))
+        }
+        let model = ScriptedModel([
+            Messages.toolUse(id: "toolu_1", name: "metric_window", json: ["{}"]),
+            [Messages.event(["type": "content_block_start", "index": 0, "content_block": ["type": "text", "text": ""]]),
+             Messages.event(["type": "content_block_delta", "index": 0, "delta": ["type": "text_delta", "text": "Writing it up."]]),
+             Messages.event(["type": "content_block_stop", "index": 0])]
+                + [Messages.event(["type": "content_block_start", "index": 1, "content_block": ["type": "tool_use", "id": "toolu_2", "name": "answer", "input": [:]]])]
+                + pieces.map { Messages.event(["type": "content_block_delta", "index": 1, "delta": ["type": "input_json_delta", "partial_json": .string($0)]]) }
+                + [Messages.event(["type": "content_block_stop", "index": 1]),
+                   Messages.event(["type": "message_delta", "delta": ["stop_reason": "tool_use"]]),
+                   Messages.event(["type": "message_stop"])]
+        ])
+        var thread = AskThread(api: .messages, model: "official", question: "new?", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
+        var shown = ""
+        var progress: [String] = []
+        let answer = try await engine(model).answer(&thread) { event in
+            switch event {
+            case .calling: shown = ""; progress.append("calling")
+            case .text(let text): shown += text; progress.append("text")
+            case .tools(let calls): progress.append(calls.map(\.name).joined())
+            default: break
+            }
+        }
+        #expect(answer.answer == "新增 58[1]。" && answer.cards.map(\.value) == [58] && answer.mood == .glad)
+        // The remark before it showed and went; the answer's text came piece by piece, and nothing ran for it.
+        #expect(shown == "新增 58[1]。")
+        #expect(progress.filter { $0 == "text" }.count > 2)
+        #expect(!progress.contains("answer") && thread.steps.map(\.name) == ["metric_window"])
     }
 
     @Test func aSearchPastTheLimitTellsTheModel() async {
