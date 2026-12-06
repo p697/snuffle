@@ -75,18 +75,29 @@ public struct AskEventParser: Sendable {
 /// puts `answer` first, so the message opens with `{"answer":"`; the JSON string is decoded piece by piece, holding
 /// back an escape or half a surrogate pair until it is whole. A message that opens with neither `{` nor a code fence
 /// is plain text (a Chat Completions model that ignored the shape) and streams as it is, up to a `{`. Anything
-/// unexpected stops the deltas; the whole answer is still read at the end.
+/// unexpected stops the deltas; the whole answer is still read at the end. An end that may be an empty code block
+/// (`AskText.emptyFence`) is held back until more text shows it is not, and dropped when the answer ends with it.
 public struct AskAnswerText: Sendable {
     private enum Phase { case opening, string, plain, closed }
     private var phase = Phase.opening
     private var head = ""
     private var tail = ""
+    private var held = ""
     private var highSurrogate: UInt16?
 
     public init() {}
 
     /// Feeds the next piece of the message; returns the answer text it completes (often empty).
     public mutating func push(_ chunk: String) -> String {
+        let text = held + next(chunk)
+        held = ""
+        guard phase != .closed else { return AskText.droppingEmptyFences(text) }
+        guard let start = text.firstMatch(of: AskText.emptyFenceStart)?.range.lowerBound else { return text }
+        held = String(text[start...])
+        return String(text[..<start])
+    }
+
+    private mutating func next(_ chunk: String) -> String {
         switch phase {
         case .closed: return ""
         case .plain:
@@ -102,7 +113,7 @@ public struct AskAnswerText: Sendable {
             if first != "{" && first != "`" {
                 phase = .plain
                 head = ""
-                return push(String(trimmed))
+                return next(String(trimmed))
             }
             guard let match = head.firstMatch(of: Self.opening) else {
                 if head.count > 200 { phase = .closed }

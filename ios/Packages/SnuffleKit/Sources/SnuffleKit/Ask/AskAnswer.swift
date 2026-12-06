@@ -154,10 +154,12 @@ public struct AskAnswer: Codable, Hashable, Sendable {
 
     /// Models that search tend to cite in Markdown; the app shows plain text and lists the pages under links.
     static func plain(_ text: String) -> String {
-        text.replacing(/\s*\(\[[^\]]*\]\(https?:\/\/[^)\s]+\)\)/, with: "")
-            .replacing(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/) { String($0.output.1) }
-            .replacing(/\*\*([^*\n]+)\*\*/) { String($0.output.1) }
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        AskText.droppingEmptyFences(
+            text.replacing(/\s*\(\[[^\]]*\]\(https?:\/\/[^)\s]+\)\)/, with: "")
+                .replacing(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/) { String($0.output.1) }
+                .replacing(/\*\*([^*\n]+)\*\*/) { String($0.output.1) }
+        )
+        .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The answer with only the cards whose numbers are where they came from: `outputs` by tool call id, and the context
@@ -495,6 +497,20 @@ public enum AskText {
             .replacing(/[ \t]+\n/, with: "\n")
             .replacing(/\n{3,}/, with: "\n\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// An empty code block ending the text ("```cards\n```", "```json\n{}\n```"): Sonnet now and then closes an answer
+    /// with one where cards would go, and the app, which draws no code blocks, would show its backticks.
+    static var emptyFence: Regex<Substring> { /\s*\n[ \t]*```[A-Za-z0-9_-]*\s*(?:\{\s*\}|\[\s*\])?\s*```\s*$/ }
+
+    /// The end of text still streaming that may yet turn into an `emptyFence`.
+    static var emptyFenceStart: Regex<Substring> { /\s*\n[ \t]*(?:`{1,2}|```[A-Za-z0-9_-]*\s*(?:\{\s*\}?|\[\s*\]?)?\s*`{0,3}\s*)?$/ }
+
+    /// The text without the empty code blocks it ends with; every other block stays.
+    static func droppingEmptyFences(_ text: String) -> String {
+        var text = text
+        while let match = text.firstMatch(of: emptyFence) { text = String(text[..<match.range.lowerBound]) }
+        return text
     }
 
     /// "[[r2]]": a figure shown where it stands, named as the model names a result ("r2", "r3.2", "a1" or a call id)
