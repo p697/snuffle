@@ -15,12 +15,43 @@ extension AskAttachment {
         }
     }
 
+    /// The card's last 14 days of active people, and each surface's when the card has a row per surface; nil before
+    /// a refresh read them.
+    @MainActor
+    static func activeDays(_ project: Project, snapshot: ProjectSnapshot) -> AskAttachment? {
+        let daily = snapshot.dailyActive
+        guard daily.count >= 3 else { return nil }
+        let zone = project.zone
+        let today = ProjectClock(now: snapshot.fetchedAt, timeZoneIdentifier: project.posthog?.timeZone).todayStart
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let days = daily.indices.map { index in
+            day(calendar.date(byAdding: .day, value: index - (daily.count - 1), to: today) ?? today, in: zone)
+        }
+        var extra: [String: JSONValue] = [:]
+        let rows = project.surfaceRows(in: snapshot)
+        if !rows.isEmpty {
+            let read = snapshot.surfaces.filter { $0.system.isEmpty }
+            extra["bySurface"] = .object(Dictionary(rows.compactMap { surface in
+                read.first { $0.id == surface.id }.map { (surface.title, JSONValue.array($0.daily.map { .number(Double($0)) })) }
+            }, uniquingKeysWith: { first, _ in first }))
+            extra["note"] = "A person can use several surfaces, so the surfaces' days do not add up to the total."
+        }
+        return .pageDays(
+            id: "home-active-\(AskContext.id(project))", title: String(localized: "近 14 天活跃"),
+            about: "People active each of the last 14 days on the project's Overview card (active_today day by day), counted the project's way (call counting for how).",
+            days: days, parts: [("active", daily.map(Double.init))], extra: extra, project: project.id, readAt: snapshot.fetchedAt
+        )
+    }
+
     /// The line under its title: the value a number had, the dashboard a chart is on, or that an answer drew it.
     var subtitle: String {
         switch kind {
         case .cardNumber: number?.text ?? ""
         case .dashboardChart: dashboard?.name ?? String(localized: "PostHog 图表")
         case .answerChart: String(localized: "回答里的图")
+        case .screenChart: String(localized: "Snuffle 里的图")
+        case .record: record?.kind == .review ? String(localized: "评论") : String(localized: "订单")
         }
     }
 }
@@ -34,8 +65,8 @@ struct AskAttachmentGlyph: View {
         let spark = attachment.spark
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Palette.card)
-            if attachment.kind == .cardNumber {
-                Image(systemName: "number").font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(Palette.ink)
+            if attachment.kind == .cardNumber || attachment.kind == .record {
+                Image(systemName: glyph).font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(Palette.ink)
             } else if spark.count > 1 {
                 Spark(values: spark)
                     .stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
@@ -47,6 +78,14 @@ struct AskAttachmentGlyph: View {
         .frame(width: size, height: size)
         .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).strokeBorder(Palette.line))
         .accessibilityHidden(true)
+    }
+
+    private var glyph: String {
+        switch attachment.record?.kind {
+        case .review: "text.bubble"
+        case .order: "bag"
+        case nil: "number"
+        }
     }
 
     /// The values as a line across the square, lowest at the bottom.

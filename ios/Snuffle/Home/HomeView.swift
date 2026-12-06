@@ -399,19 +399,16 @@ private struct AskNumberMenu: View {
         if !numbers.isEmpty {
             Menu("问问这个数", systemImage: "at") {
                 ForEach(numbers) { item in
-                    Button("\(item.title) \(item.subtitle)") { ask.attach(item, suggestions: suggestions(item), from: .cardMenu) }
+                    Button("\(item.title) \(item.subtitle)") {
+                        ask.attach(item, suggestions: AskWays.number(item, in: project, snapshot: model.snapshot(project.id)), from: .cardMenu)
+                    }
                 }
             }
         }
-    }
-
-    /// Ways in to a number: the card's own 「为什么？」 when it moved, how it is counted, its days, its parts.
-    private func suggestions(_ item: AskAttachment) -> [String] {
-        let ways = [String(localized: "这个数怎么算的？"), String(localized: "按天看看走势"), String(localized: "拆开看看")]
-        guard let snapshot = model.snapshot(project.id) else { return ways }
-        // Only against a comparable window, and not for a number whose source stopped.
-        let read = project.card.visible(in: project).metrics.filter { snapshot.staleNote(for: $0, in: project) == nil }
-        let why = AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }.first { $0.metric.id == item.number?.metric }
-        return (why.map { [$0.suggestion.text] } ?? []) + ways
+        if !model.isLocked(project), let snapshot = model.snapshot(project.id), let trend = AskAttachment.activeDays(project, snapshot: snapshot) {
+            Button("问问走势", systemImage: "chart.bar") {
+                ask.attach(trend, suggestions: AskWays.days(snapshot.dailyActive.map(Double.init), split: project.surfaceRows(in: snapshot).isEmpty), from: .cardMenu)
+            }
+        }
     }
 }

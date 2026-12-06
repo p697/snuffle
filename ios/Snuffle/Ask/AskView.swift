@@ -357,9 +357,10 @@ struct AskView: View {
         if let conversation {
             turnId = ask.ask(question, about: conversation.projectId, in: conversation.id, attachments: attached, photos: attachments, from: entry)
         } else {
-            // About the one project everything attached is from, else the project 问问 was opened for.
+            // About the one project everything attached is from (every project for a chart of them all), else the
+            // project 问问 was opened for.
             let projects = Set(attached.map(\.projectId))
-            turnId = ask.ask(question, about: projects.count == 1 ? projects.first : scope, attachments: attached, photos: attachments, from: entry)
+            turnId = ask.ask(question, about: projects.count == 1 ? projects.first.flatMap { $0 } : scope, attachments: attached, photos: attachments, from: entry)
         }
         guard let turnId else { return }
         photos.removeAll()

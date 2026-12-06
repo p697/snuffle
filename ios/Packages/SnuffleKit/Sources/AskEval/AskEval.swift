@@ -135,6 +135,7 @@ struct Eval: Sendable {
             api: config.api, model: config.id, question: question.question, context: context(question),
             memory: MemoryBook.context(notes, projects: projects),
             attached: AskAttachment.context(attached, projects: projects),
+            attachedReviews: AskAttachment.reviewRefs(attached),
             history: question.history ?? [], tools: AskTools.offered(for: projects), locale: question.locale ?? "zh-Hans", timeZone: zone.identifier
         )
         let meter = Meter()

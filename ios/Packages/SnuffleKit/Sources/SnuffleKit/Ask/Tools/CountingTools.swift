@@ -227,11 +227,36 @@ struct CountingUpdateTool: ChangeTool {
             lines.append(.init(surface.title, before: roleName(surface.role), after: roleName(next.role)))
         }
         guard !lines.isEmpty else { return .outcome(AskOutcome(json: .obj(["note": "Nothing to change: the project already counts this way."]))) }
-        let change = AskChange(id: call.id, projectId: project.id, verb: .update, object: .counting, name: project.name, summary: call.changeSummary, lines: lines, confirm: true)
+        var change = AskChange(id: call.id, projectId: project.id, verb: .update, object: .counting, name: project.name, summary: call.changeSummary, lines: lines, confirm: true)
         var changed = project
         changed.metrics = after
-        let result = AskJSON.obj(["saved": .bool(true), "counting": .object(CountingTool.counting(changed, now: provider.now()).filter { $0.key == "counting" })])
+        change.numbers = await Self.numbers(before: project, after: changed, provider: provider)
+        let moved: AskJSON? = change.numbers.map { lines in
+            .array(lines.map { .obj(["number": .string($0.label), "before": $0.before.map(AskJSON.string), "after": $0.after.map(AskJSON.string)]) })
+        }
+        let result = AskJSON.obj([
+            "saved": .bool(true), "counting": .object(CountingTool.counting(changed, now: provider.now()).filter { $0.key == "counting" }),
+            "numbers": moved
+        ])
         return .change(change, .counting(after, previous: before, result: result))
+    }
+}
+
+extension CountingUpdateTool {
+    /// The numbers a counting change moves, read both ways at once: the board's four, now and after. Nil when they
+    /// cannot be read; the change is shown without them.
+    static let moved: [Metric] = MetricsInUse.board
+
+    static func numbers(before: Project, after: Project, provider: LiveProvider) async -> [AskChange.Line]? {
+        let metrics = Set(moved.filter { $0.isAvailable(in: before) })
+        async let was = try? provider.measure(before, metrics: metrics, previous: nil)
+        async let will = try? provider.measure(after, metrics: metrics, previous: nil)
+        guard let was = await was, let will = await will else { return nil }
+        let lines = moved.compactMap { metric -> AskChange.Line? in
+            guard let now = was[metric], let next = will[metric] else { return nil }
+            return AskChange.Line(metric.title, before: Format.number(Int(now.rounded())), after: Format.number(Int(next.rounded())))
+        }
+        return lines.isEmpty ? nil : lines
     }
 }
 

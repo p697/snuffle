@@ -23,6 +23,13 @@ final class SnuffleUITests: XCTestCase {
         return app
     }
 
+    /// Taps an item of a menu that is still opening.
+    private func tapMenuItem(_ app: XCUIApplication, _ label: String) {
+        let item = app.buttons[label]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "\(label) in the menu")
+        item.tap()
+    }
+
     private func refresh(_ app: XCUIApplication, during: () -> Void = {}) {
         let button = app.otherElements["refreshButton"].firstMatch.exists ? app.otherElements["refreshButton"] : app.buttons["refreshButton"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
@@ -212,8 +219,13 @@ final class SnuffleUITests: XCTestCase {
         for _ in 0..<4 where !tile.isHittable { app.swipeDown() }
         tile.tap()
         XCTAssertTrue(app.staticTexts["一句话"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["怎么算"].exists)
+        XCTAssertTrue(app.buttons["metricSheetExplain"].exists, "问问 explains it")
         attach(app, name: "metric-sheet")
+        // The parts, the HogQL and the editor wait folded.
+        XCTAssertFalse(app.staticTexts["怎么算"].exists)
+        app.buttons["metricSheetDetail"].tap()
+        XCTAssertTrue(app.staticTexts["怎么算"].waitForExistence(timeout: 5))
+        attach(app, name: "metric-sheet-detail")
     }
 
     /// Opens the paywall from settings and for a locked feature, with the local StoreKit configuration so
@@ -1579,6 +1591,61 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '累计用户'")).firstMatch.exists)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the quoted number opens the input ready to type")
         attach(app, name: "ask-number")
+    }
+
+    /// The ⋯ on a project's numbers and charts and on 收入 takes each to 问问, in the input; 问问讲讲 on a number's sheet
+    /// asks at once.
+    func testAskFromEveryChart() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
+        refresh(app)
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        func chip(_ prefix: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "askAttachment-\(prefix)")).firstMatch
+        }
+
+        // A number's ⋯.
+        let tileMenu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tileMenu-'")).firstMatch
+        XCTAssertTrue(tileMenu.waitForExistence(timeout: 10))
+        attach(app, name: "project-menus")
+        tileMenu.tap()
+        tapMenuItem(app, "问问这个数")
+        XCTAssertTrue(chip("metric-").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["askAttachedSuggestion-0"].exists, "ways in to the number wait in the input")
+        attach(app, name: "number-attached")
+
+        // A chart's ⋯ on the same page.
+        app.buttons["tab-today"].tap()
+        let chartMenu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chartMenu-new-'")).firstMatch
+        XCTAssertTrue(chartMenu.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !chartMenu.isHittable { app.swipeUp() }
+        chartMenu.tap()
+        tapMenuItem(app, "问问这张图")
+        XCTAssertTrue(chip("screen-new-").waitForExistence(timeout: 5))
+        attach(app, name: "chart-attached")
+
+        // 收入's chart.
+        app.buttons["tab-money"].tap()
+        let revenue = app.buttons["revenueMenu"]
+        XCTAssertTrue(revenue.waitForExistence(timeout: 10))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: revenue)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        revenue.tap()
+        tapMenuItem(app, "问问这张图")
+        XCTAssertTrue(chip("screen-revenue-").waitForExistence(timeout: 5))
+        attach(app, name: "revenue-attached")
+
+        // 问问讲讲 asks right away.
+        app.buttons["tab-today"].tap()
+        let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tile-'")).firstMatch
+        for _ in 0..<6 where !tile.isHittable { app.swipeDown() }
+        tile.tap()
+        let explain = app.buttons["metricSheetExplain"]
+        XCTAssertTrue(explain.waitForExistence(timeout: 5))
+        explain.tap()
+        XCTAssertTrue(app.staticTexts["讲讲这个数是怎么算的"].waitForExistence(timeout: 5))
+        attach(app, name: "explain-asked")
     }
 
     /// A dashboard chart's menu takes it to 问问, in the input, ready to type. Sent, it sits above the question and
