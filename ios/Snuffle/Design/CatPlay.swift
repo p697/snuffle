@@ -54,7 +54,7 @@ final class CatPlay {
 
     /// The tabs' space, where the finger, the button and the layer meet.
     static let space = "catPlay"
-    static let peekAt = 0.45, petAt = 0.8, fullAt = 3.3
+    static let peekAt = 0.45, petAt = 0.65, fullAt = 1.35
     /// How far from the button's middle the finger goes before it is a dot, or before the peek lets go of the press.
     static let reach: CGFloat = 62
     /// The dot sits this far above the finger, so the finger does not hide it.
@@ -197,10 +197,10 @@ final class CatPlay {
         model?.feedback.poke()
     }
 
-    private func pet(heartFrom start: Double = 0) {
+    private func pet() {
         phase = .pet
         cat = CatState(out: true, petted: true)
-        heart = start
+        heart = 0
         withAnimation(.linear(duration: Self.fullAt - Self.petAt)) { heart = 1 }
         Analytics.catPlayed(.pet)
         purr()
@@ -243,21 +243,21 @@ final class CatPlay {
             guard let self else { return }
             // Down into the button.
             cat = CatState(ducking: true)
-            try? await Task.sleep(for: .milliseconds(150))
+            try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
             if !reduceMotion { wobble += 1 }
-            for _ in 0..<3 {
+            for _ in 0..<2 {
                 model?.feedback.rummage()
-                try? await Task.sleep(for: .milliseconds(220))
+                try? await Task.sleep(for: .milliseconds(140))
+                guard !Task.isCancelled else { return }
             }
-            guard !Task.isCancelled else { return }
             // Up with an envelope.
             heart = nil
             envelope = true
             reactions += 1
             cat = CatState(out: true, reaction: .cheer, reactionToken: reactions)
             model?.feedback.cheer()
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             envelope = false
             show(nextCard())
@@ -308,7 +308,7 @@ final class CatPlay {
         cat = CatState(out: true, petted: true)
         Analytics.catPlayed(.pet)
         script = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: .seconds(Self.fullAt - Self.petAt))
             guard !Task.isCancelled else { return }
             self?.fetch()
         }
