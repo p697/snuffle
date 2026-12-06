@@ -10,7 +10,7 @@ langs=("$@")
 if [ ${#langs[@]} -eq 0 ]; then
   while IFS= read -r lang; do langs+=("$lang"); done < <(node -e 'global.window = {}; require("./copy.js"); console.log(Object.keys(window.COPY).join("\n"))')
 fi
-count=8   # posters per language, as many as index.html draws
+count=9   # posters per language, as many as index.html draws
 profiles=$(mktemp -d)
 trap 'rm -rf "$profiles"' EXIT
 for lang in "${langs[@]}"; do

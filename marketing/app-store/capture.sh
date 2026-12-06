@@ -1,12 +1,12 @@
 #!/bin/bash
 # Takes the simulator screenshots the posters use, for each language, into screens/<lang>/:
 #   home-rest.png    the home screen at rest                                   (poster 1)
-#   card.png         its second project card, cut out                           (poster 2)
+#   ask.png          问问 answering copy.js's ask.question                      (poster 2)
 #   home.png         home right after a refresh that found something, cat out   (poster 3)
-#   money-today.png  the revenue tab on 今天                                    (poster 5)
-#   ask.png          问问 answering why a project's new users rose              (poster 4)
-#   store.png        the 商店 tab                                               (poster 6)
-#   widget.png       the Home Screen with the medium Snuffle widget             (poster 8)
+#   reviews-ask.png  问问 answering copy.js's reviews.question                  (poster 4)
+#   money-today.png  the revenue tab on 今天                                    (poster 6)
+#   store.png        the 商店 tab                                               (poster 7)
+#   widget.png       the Home Screen with the medium Snuffle widget             (poster 9)
 #
 # Needs: a booted iPhone 17 Pro Max simulator (1320 × 2868) with a debug build of the app installed and the medium
 # "今日" widget already placed at the top of its Home Screen (add it once by hand), plus python3 with Pillow, and the
@@ -41,6 +41,17 @@ launch() {
   xcrun simctl launch "$SIM" "$app" "${base[@]}" "$@" >/dev/null
 }
 
+# What copy.js says in `lang` at `path` (ask.question).
+copy() { node -e 'global.window = {}; require("./copy.js"); console.log(process.argv[2].split(".").reduce((value, key) => value[key], window.COPY[process.argv[1]]))' "$1" "$2"; }
+
+# 问问 asks `question` in a new conversation and takes about half a minute to answer it; the screenshot waits for the
+# figures under the text. The local D1 forgets the week first, so the free week never runs out.
+ask() {
+  (cd ../../server && npx wrangler d1 execute snuffle --local --command "DELETE FROM calls; DELETE FROM adjust; DELETE FROM runs; DELETE FROM periods;" >/dev/null 2>&1)
+  launch -tab ask -askConsented -askServer "$ASK_SERVER" -askQuestion "$1"
+  sleep 60; shot "$2"
+}
+
 langs=("$@")
 if [ ${#langs[@]} -eq 0 ]; then
   while IFS= read -r lang; do langs+=("$lang"); done < <(node -e 'global.window = {}; require("./copy.js"); console.log(Object.keys(window.COPY).join("\n"))')
@@ -69,11 +80,8 @@ for lang in "${langs[@]}"; do
   sleep 4; shot "$out/money-today.png"
   launch -tab reviews
   sleep 4; shot "$out/store.png"
-  # 问问 asks the first question worth asking about a rise; the model takes three calls or so to answer. The local
-  # D1 forgets the week first, so the gauge stays full and the free week never runs out.
-  (cd ../../server && npx wrangler d1 execute snuffle --local --command "DELETE FROM calls; DELETE FROM adjust; DELETE FROM runs; DELETE FROM periods;" >/dev/null 2>&1)
-  launch -tab ask -askConsented -askServer "$ASK_SERVER" -askSuggestion rise
-  sleep 50; shot "$out/ask.png"
+  ask "$(copy "$lang" ask.question)" "$out/ask.png"
+  ask "$(copy "$lang" reviews.question)" "$out/reviews-ask.png"
 
   # Refresh with a sale coming in and keep shooting; pick the frame below.
   launch -scenario sale -refreshAfterLaunch
@@ -83,43 +91,31 @@ for lang in "${langs[@]}"; do
   xcrun simctl terminate "$SIM" "$app"
   sleep 4; shot "$out/widget.png"
 
-  # The refresh frame: every card landed, highlights on, cat still out. The cat leaves a few frames after the last
-  # card lands, so take the frame before its last one. Then cut the second project card out of the resting home
-  # screen: cards are white on the paper background, found down a column just inside their rounded corners.
+  # The refresh frame: every card landed and its digits done rolling (the same as the frame before), highlights on,
+  # cat still out. Take the last such frame.
   python3 - "$out" <<'PY'
 import glob, shutil, sys
-from PIL import Image
+from PIL import Image, ImageChops
 out = sys.argv[1]
-rest = Image.open(f"{out}/home-rest.png").convert("RGB")
-px = rest.load()
-paper = px[30, rest.height // 2]
-def white(x, y): return px[x, y] != paper and min(px[x, y]) >= 248
-spans, start = [], None
-for y in range(rest.height):
-    if white(72, y):
-        start = y if start is None else start
-    elif start is not None:
-        spans.append((start, y)); start = None
-spans = [s for s in spans if s[1] - s[0] > 600]
-if len(spans) < 2:
-    sys.exit(f"{out}: no second project card on the home screen")
-top, bottom = spans[1]
-while white(rest.width // 2, top - 1): top -= 1
-while white(rest.width // 2, bottom): bottom += 1
-left = 72
-while white(left - 1, (top + bottom) // 2): left -= 1
-rest.crop((left, top, rest.width - left, bottom)).save(f"{out}/card.png")
 def pixels(image):
     return image.get_flattened_data() if hasattr(image, "get_flattened_data") else image.getdata()
-def cat(image):  # the head above the button is dark; at rest only ear tips show, below this band
-    return sum(1 for p in pixels(image.crop((590, 2380, 730, 2470))) if max(p) < 70)
+def cat(image):  # the head above the button is dark: about 13,000 pixels when all of it is out, none at rest
+    return sum(1 for p in pixels(image.crop((590, 2300, 730, 2470))) if max(p) < 70)
+def cards(image):
+    return image.crop((40, 600, 1280, 2200))
 def highlights(image):
-    return sum(1 for r, g, b in pixels(image.crop((40, 600, 1280, 2300)).resize((310, 425))) if r > 230 and g > 190 and b < 110)
-frames = sorted(glob.glob(f"{out}/burst/*.png"))
-good = [f for f in frames if (lambda image: cat(image) > 3000 and highlights(image) > 500)(Image.open(f).convert("RGB"))]
-if len(good) < 2:
-    sys.exit(f"{out}: no refresh frame with the cat out and highlights on")
-shutil.copy(good[-2], f"{out}/home.png")
+    return sum(1 for r, g, b in pixels(cards(image).resize((310, 400))) if r > 230 and g > 190 and b < 110)
+def still(image, before):
+    return sum(1 for v in pixels(ImageChops.difference(cards(image), cards(before)).convert("L").resize((310, 400))) if v > 40) < 50
+best, before = None, None
+for path in sorted(glob.glob(f"{out}/burst/*.png")):
+    now = Image.open(path).convert("RGB")
+    if before is not None and cat(now) > 11000 and highlights(now) > 500 and still(now, before):
+        best = path
+    before = now
+if best is None:
+    sys.exit(f"{out}: no settled refresh frame with the cat out and highlights on")
+shutil.copy(best, f"{out}/home.png")
 PY
   rm -rf "$out/burst"
   echo "$lang"

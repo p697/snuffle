@@ -431,15 +431,14 @@ private struct AskStart: View {
     #if DEBUG
     private static var askedAtLaunch = false
 
-    /// `-askSuggestion rise` asks the first question worth asking of that kind once, when the page first shows:
+    /// `-askQuestion "…"` asks that question once, as if typed, when the page first shows:
     /// `marketing/app-store/capture.sh` takes the answer for the App Store screenshots.
     private func askAtLaunch() async {
-        guard !Self.askedAtLaunch, let kind = UserDefaults.standard.string(forKey: "askSuggestion").flatMap(AskSuggestions.Kind.init) else { return }
+        guard !Self.askedAtLaunch,
+              let question = UserDefaults.standard.string(forKey: "askQuestion"), !question.isEmpty else { return }
         Self.askedAtLaunch = true
         try? await Task.sleep(for: .seconds(1))
-        let list = AskSuggestions.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) }
-        guard let suggestion = list.first(where: { $0.kind == kind }) else { return }
-        ask.ask(suggestion.question(in: projects, scoped: scope != nil), about: suggestion.projectId ?? scope, from: .suggestion)
+        ask.ask(question, about: scope, from: .typed)
     }
     #endif
 

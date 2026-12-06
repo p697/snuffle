@@ -4,22 +4,29 @@
 // In a title, [brackets] mark words for the yellow highlighter (on the paper and ink posters).
 // `overview.trust` labels the open source, direct connection and keys-on-device icons along the bottom of the first
 // poster, worded as the website's `trust`; `privacy.sub` is the website's `privacy.sub`.
-// `connect.ways` are the four ways in, in the order PostHog, Google Play, App Store, RevenueCat.
+// `ask.question` and `reviews.question` are what capture.sh asks 问问 in that language (Lumen Notes is a demo project),
+// and the bubble over each answer repeats them.
+// `connect.ways` are the ways in, in the order PostHog, Google Play, App Store, RevenueCat, GitHub, Linear.
 // `revenue.sticker` repeats an order on that language's revenue screenshot, written the way that screen writes it.
 // People's products are "projects" here, never "apps": Snuffle follows websites and services too.
 window.COPY = {
   "zh-Hans": {
     font: "Noto Sans SC",
     overview: { title: ["用户、收入、评论", "一个 App 全看到"], trust: ["开源", "直连各平台", "密钥只在本机"] },
-    connect: { title: ["[登录]一下，", "数据就来了"], sub: "连上一个平台，就能开始", ways: ["账号登录", "Google 登录", "搜名字就行", "粘贴只读密钥"] },
+    ask: { title: ["数字变了？", "[问问]就知道为什么"], sub: "它查遍你的数据、评论和代码，每个数字都有出处",
+      question: "Lumen Notes 这两天收入怎么掉了？" },
     refresh: { title: ["刷一下，", "看今天[涨了多少]"], sub: "新用户、新订单，涨多少亮多少" },
-    ask: { title: ["问一句为什么，", "AI 帮你[找原因]"], sub: "用你自己的数据回答，每个数字都有出处" },
-    revenue: { title: ["今天赚了多少，", "一眼看到"], sub: "所有项目加在一起，每一笔订单都在", sticker: "+$192" },
+    reviews: { title: ["差评来了？", "[回复]帮你写好"], sub: "读懂每条差评，再从 GitHub、Linear 找到修复",
+      question: "Lumen Notes 这周的差评在说什么？" },
+    connect: { title: ["[登录]一下，", "数据就来了"], sub: "连上一个服务，就能开始",
+      ways: ["账号登录", "Google 登录", "搜名字就行", "粘贴只读密钥", "账号登录", "账号登录"] },
+    revenue: { title: ["今天赚了多少，", "一眼看到"], sub: "所有项目加在一起，每一笔订单都在", sticker: "+$300" },
     stores: { title: ["评分和评论，", "两个商店[一起看]"], sub: "App Store 和 Google Play，全球每个地区" },
     widgets: { title: ["不用打开 App，", "[桌面上]就能刷"], sub: "桌面和锁屏小组件 · Pro" },
     privacy: { title: ["密钥只存在", "你的 iPhone 上"], sub: "你连接的账号和密钥，不经过我们的服务器",
       rows: [["直连", "数据直接来自各个平台"], ["本机", "账号和密钥存在 iPhone 钥匙串"], ["开源", "代码全部公开，随时可查"]] },
   },
+
   "zh-Hant": {
     font: "Noto Sans TC",
     overview: { title: ["使用者、收入、評論", "一個 App 全看到"], trust: ["開源", "直連各平台", "金鑰只在本機"] },
@@ -58,15 +65,20 @@ window.COPY = {
   },
   en: {
     overview: { title: ["Users, revenue,", "reviews.", "All in one app."], trust: ["Open source", "Direct connection", "Keys on device"] },
-    connect: { title: ["[Sign in.]", "That’s the setup."], sub: "Connect any one of them to start.", ways: ["Sign in", "Google sign-in", "Search the name", "Paste a read-only key"] },
+    ask: { title: ["Numbers moved?", "[Ask] why."], sub: "It checks your data, reviews and code. Every number sourced.",
+      question: "Why did Lumen Notes revenue drop the last two days?" },
     refresh: { title: ["One tap.", "See [what went up]."], sub: "New users, new sales. Every gain lights up." },
-    ask: { title: ["Ask why.", "AI finds [the reason]."], sub: "Answers from your own data, every number sourced." },
-    revenue: { title: ["Today’s revenue,", "at a glance."], sub: "Every project added up, down to each order.", sticker: "+$300" },
+    reviews: { title: ["Bad reviews?", "[Replies] drafted."], sub: "It reads each one, then finds the fix in GitHub and Linear.",
+      question: "What are this week’s bad reviews of Lumen Notes saying?" },
+    connect: { title: ["[Sign in.]", "That’s the setup."], sub: "Connect any one of them to start.",
+      ways: ["Sign in", "Google sign-in", "Search the name", "Paste a read-only key", "Sign in", "Sign in"] },
+    revenue: { title: ["Today’s revenue,", "at a glance."], sub: "Every project added up, down to each order.", sticker: "+$192" },
     stores: { title: ["Ratings & reviews", "from [both stores]."], sub: "App Store and Google Play, in every region." },
     widgets: { title: ["Refresh right from", "your [Home Screen]."], sub: "Home and Lock Screen widgets · Pro" },
     privacy: { title: ["Your keys stay", "on your iPhone."], sub: "Your accounts and keys never pass through our servers.",
       rows: [["Direct", "Data comes straight from each platform"], ["On device", "Accounts and keys live in the iPhone Keychain"], ["Open source", "Every line of code is public"]] },
   },
+
   de: {
     overview: { title: ["Nutzer, Umsatz,", "Bewertungen.", "Alles in einer App."], trust: ["Open Source", "Direkt verbunden", "Schlüssel lokal"] },
     connect: { title: ["[Anmelden.]", "Das war’s schon."], sub: "Eine Plattform genügt für den Start.", ways: ["Anmelden", "Mit Google anmelden", "Namen suchen", "Nur-Lese-Schlüssel einfügen"] },

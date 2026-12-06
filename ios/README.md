@@ -325,10 +325,10 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
 - `-forcePro` unlocks Pro in debug builds only.
 - `-sampleWorkspace` (debug) makes the demo projects the person's own and reads them from the demo world, dashboards
   included, so the project pages, editors and dashboard import can be tried without signing in.
-- `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|projects` opens on that tab (`reviews` is 商店); `-refreshAfterLaunch`
+- `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|ask` opens on that tab (`reviews` is 商店); `-refreshAfterLaunch`
   presses the refresh button two seconds in. `marketing/app-store/capture.sh` uses them for the App Store screenshots.
-- `-askConsented` skips 问问's first-use notice; `-askSuggestion rise` (or `drop`, `reviews`, `compare`) asks the first
-  question worth asking of that kind once 问问 shows, for the App Store screenshots.
+- `-askConsented` skips 问问's first-use notice; `-askQuestion "…"` asks that question once 问问 shows, as if typed,
+  for the App Store screenshots; `-askServer <url>` (debug) points 问问 at a local server.
 - `-askHistoryFixture` (debug) adds five past conversations, one a day, so 问问's home has 最近 and the list of
   every conversation has something to search.
 - `-askAttachFixture` (debug) opens 问问's home with a dashboard chart attached to the next question, its ways in
