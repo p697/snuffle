@@ -44,7 +44,9 @@ public enum AskContext {
             "counting": counting(project)
         ]
         if let zone = project.posthog?.timeZone { fields["timeZone"] = .string(zone) }
-        if project.revenueCat != nil {
+        if project.metrics.revenue == .stripe {
+            fields["currency"] = .string(project.revenueCurrency)
+        } else if project.revenueCat != nil {
             fields["currency"] = .string("USD")
         } else if let currency = project.posthog?.baseCurrency {
             fields["currency"] = .string(currency)
@@ -93,6 +95,7 @@ public enum AskContext {
         }
         switch settings.revenue {
         case .posthogEvent(let event, let property): fields["revenue"] = .string("PostHog event \(event), property \(property)")
+        case .stripe: fields["revenue"] = .string("Stripe captured payments less refunds, by UTC day")
         case .revenueCat: fields["revenue"] = .string("RevenueCat")
         case .none: fields["revenue"] = .string("none")
         }

@@ -127,14 +127,18 @@ struct AccountRow: View {
 }
 
 /// A text field in a white card with an ink outline: the one thing to fill on the page.
-private struct KeyField: View {
+struct KeyField: View {
     var placeholder: LocalizedStringKey
     @Binding var text: String
+    var secure = false
     @Environment(\.accent) private var accent
 
     var body: some View {
         HStack(spacing: 10) {
-            TextField(placeholder, text: $text)
+            Group {
+                if secure { SecureField(placeholder, text: $text) }
+                else { TextField(placeholder, text: $text) }
+            }
                 .font(.system(size: 16).monospaced())
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -560,7 +564,7 @@ struct RevenueCatConnectPage: View {
     private func link(_ item: RevenueCatProject) {
         guard let account else { return }
         session.project.revenueCat = RevenueCatLink(connectionId: account.id, projectId: item.id, projectName: item.name)
-        if session.project.metrics.revenue == .none || session.project.posthog == nil { session.project.metrics.revenue = .revenueCat }
+        if session.project.metrics.revenue == .none { session.project.metrics.revenue = .revenueCat }
         if session.project.name.isEmpty { session.project.name = item.name }
         linked()
     }

@@ -507,6 +507,38 @@ final class SnuffleUITests: XCTestCase {
     }
 
     /// The connect flow and the project and settings pages, without signing in anywhere.
+    /// Optional real Stripe sandbox fixture, placed locally in the UI runner's tmp directory.
+    func testStripeSandboxOnboarding() throws {
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("snuffle-stripe-sandbox")
+        guard let key = try? String(contentsOf: fixture, encoding: .utf8), key.hasPrefix("rkcs_test_") || key.hasPrefix("rk_test_") else {
+            throw XCTSkip("Requires the Stripe smoke-test sandbox.")
+        }
+        try FileManager.default.removeItem(at: fixture)
+        let app = makeApp(["-resetState"])
+        app.launch()
+        app.buttons["startConnecting"].tap()
+        app.buttons["connect-stripe"].tap()
+        let field = app.secureTextFields["stripeKey"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(key + "\n")
+        app.buttons["连接"].tap()
+        let finish = app.buttons["finishProject"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 30))
+        finish.tap()
+        XCTAssertTrue(finish.waitForNonExistence(timeout: 10))
+        let money = app.buttons["tab-money"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: money)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        money.tap()
+        let order = app.buttons.matching(identifier: "order").firstMatch
+        XCTAssertTrue(order.waitForExistence(timeout: 30))
+        XCTAssertEqual(app.buttons.matching(identifier: "order").count, 2)
+        attach(app, name: "stripe-sandbox-revenue")
+        order.tap()
+        XCTAssertTrue(app.buttons["关闭"].waitForExistence(timeout: 5))
+    }
+
     func testConnectFlowAndManagementPages() {
         var app = makeApp(["-resetState"])
         app.launch()
@@ -516,6 +548,11 @@ final class SnuffleUITests: XCTestCase {
         // With no projects yet, 添加 starts a new one.
         XCTAssertTrue(app.staticTexts["添加"].exists)
         attach(app, name: "connect-start")
+        app.buttons["connect-stripe"].tap()
+        XCTAssertTrue(app.staticTexts["连接 Stripe"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.secureTextFields["stripeKey"].exists || app.textFields["stripeKey"].exists)
+        XCTAssertFalse(app.buttons["连接"].isEnabled)
+        app.buttons["返回"].tap()
         app.buttons["connect-revenueCat"].tap()
         XCTAssertTrue(app.staticTexts["连接 RevenueCat"].waitForExistence(timeout: 5))
         attach(app, name: "connect-revenuecat")

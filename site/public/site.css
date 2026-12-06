@@ -185,7 +185,7 @@ a { color: inherit; }
 .demo[data-state="sniff"] .scent { animation: sniff 0.5s ease-in-out infinite alternate; }
 @keyframes sniff { from { opacity: 0.2; } to { opacity: 1; } }
 
-/* Connect: four ways in, then the card they fill. */
+/* Connect: sign-in options, then the card they fill. */
 .flow { display: grid; grid-template-columns: minmax(0, 1.15fr) auto minmax(0, 0.85fr); align-items: center; gap: clamp(20px, 3vw, 48px); margin-top: clamp(48px, 6vw, 88px); }
 .ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 1.6vw, 20px); margin: 0; padding: 0; list-style: none; }
 .way { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-height: clamp(168px, 16vw, 212px); padding: clamp(18px, 2vw, 26px);

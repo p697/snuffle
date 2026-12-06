@@ -137,7 +137,7 @@ struct DemoTests {
         // The last day's total is today's; earlier ones take away the people new after them.
         #expect(first.days.last?.total == ["web": 900, "ios": 400])
         #expect((first.days[28].total["web"] ?? 0) == 900 - (first.days[29].new["web"] ?? 0))
-        #expect(world.board(for: DemoWorld.atlasId, days: 7, total: nil, calendar: calendar).days.allSatisfy { $0.revenue == nil })
+        #expect(world.board(for: DemoWorld.atlasId, days: 7, total: nil, calendar: calendar).days.allSatisfy { $0.revenue != nil })
     }
 
     /// The cards' two weeks and 问问's longer reads tell the same days the same way.

@@ -46,9 +46,9 @@ public enum Brief {
                     "project": .string(AskRun.id(of: project)), "metric": "new_users", "from": .string(from), "to": .string(to), "breakdown": .string(breakdown)
                 ])))
             }
-            if sections.contains(.revenue), project.revenueCat != nil {
+            if sections.contains(.revenue), project.metrics.revenue == .stripe || project.revenueCat != nil {
                 let (from, to) = days(back: 29, in: TimeZone(identifier: "UTC")!, now: now)
-                calls.append((project, .revenue, AskToolCall(id: "brief-\(calls.count)", name: "revenue", arguments: [
+                calls.append((project, .revenue, AskToolCall(id: "brief-\(calls.count)", name: project.metrics.revenue == .stripe ? "stripe_revenue" : "revenue", arguments: [
                     "project": .string(AskRun.id(of: project)), "from": .string(from), "to": .string(to)
                 ])))
             }
@@ -68,7 +68,8 @@ public enum Brief {
         let named = projects.count > 1
         var cards: [AskCard] = []
         var findings: [Finding] = []
-        var newUsers = 0.0, revenue = 0.0, badReviews = 0
+        var newUsers = 0.0, badReviews = 0
+        var revenues: [String: Double] = [:]
         var hasNewUsers = false, hasRevenue = false, hasStore = false
         var failed = 0
         for (item, result) in zip(calls, results) {
@@ -89,11 +90,13 @@ public enum Brief {
             case .revenue:
                 guard let read = Daily(revenue: output, day: days(back: 0, in: TimeZone(identifier: "UTC")!, now: now).to) else { failed += 1; continue }
                 hasRevenue = true
-                revenue += read.yesterday
+                let stripe = item.call.name == "stripe_revenue"
+                let currency = stripe ? project.revenueCurrency : "USD"
+                revenues[currency, default: 0] += read.yesterday
                 let label = named ? String(localized: "\(project.name) 收入", bundle: .module, comment: "A brief's card: one project's revenue yesterday (UTC).")
                     : String(localized: "收入", bundle: .module, comment: "A brief's section: revenue.")
-                cards.append(card(label, read.yesterday, previous: read.weekAgo, format: "money", currency: "USD", source: "revenuecat", callId: result.callId))
-                findings += judge(read, project: project, card: cards.count, money: true)
+                cards.append(card(label, read.yesterday, previous: read.weekAgo, format: "money", currency: currency, source: stripe ? "stripe" : "revenuecat", callId: result.callId))
+                findings += judge(read, project: project, card: cards.count, money: true, currency: currency)
             case .store:
                 hasStore = true
                 let zone = AskOutput.zone(project)
@@ -132,7 +135,7 @@ public enum Brief {
 
         var parts: [String] = []
         if hasNewUsers { parts.append(String(localized: "新增 \(Format.number(Int(newUsers.rounded())))", bundle: .module, comment: "A brief's totals: new users yesterday across its projects.")) }
-        if hasRevenue { parts.append(String(localized: "收入 \(Format.money(revenue, currency: "USD"))", bundle: .module, comment: "A brief's totals: revenue yesterday across its projects.")) }
+        for (currency, revenue) in revenues.sorted(by: { $0.key < $1.key }) { parts.append(String(localized: "收入 \(Format.money(revenue, currency: currency))", bundle: .module, comment: "A brief's totals: revenue yesterday across its projects.")) }
         if badReviews > 0 { parts.append(String(localized: "\(badReviews) 条差评", bundle: .module, comment: "A brief's totals: new 1–2 star reviews yesterday.")) }
         if hasStore, badReviews == 0, !hasNewUsers, !hasRevenue { parts.append(String(localized: "没有新差评", bundle: .module, comment: "A brief's totals when it only covers stores and there were no bad reviews.")) }
         let totals = parts.joined(separator: " · ")
@@ -146,7 +149,7 @@ public enum Brief {
         }
         if !totals.isEmpty { lines.append(totals) }
         if calls.isEmpty {
-            lines.append(String(localized: "这个早报还没有能读的来源：给项目连上 PostHog、RevenueCat 或商店后再试。", bundle: .module, comment: "A brief whose projects have no source it can read."))
+            lines.append(String(localized: "这个早报还没有能读的来源：给项目连上 PostHog、RevenueCat、Stripe 或商店后再试。", bundle: .module, comment: "A brief whose projects have no source it can read."))
         } else if failed > 0 {
             lines.append(String(localized: "\(failed) 项没取到。", bundle: .module, comment: "A brief's note: how many sources did not answer."))
         }
@@ -217,8 +220,8 @@ public enum Brief {
     }
 
     /// What is worth saying about one project's numbers.
-    static func judge(_ read: Daily, project: Project, card: Int, money: Bool) -> [Finding] {
-        func shown(_ value: Double) -> String { money ? Format.money(value, currency: "USD") : Format.number(Int(value.rounded())) }
+    static func judge(_ read: Daily, project: Project, card: Int, money: Bool, currency: String = "USD") -> [Finding] {
+        func shown(_ value: Double) -> String { money ? Format.money(value, currency: currency) : Format.number(Int(value.rounded())) }
         var findings: [Finding] = []
         let threshold = base
         func change(_ now: Double, _ then: Double) -> Double? { then >= threshold ? now / then - 1 : nil }

@@ -134,7 +134,10 @@ public enum Format {
 
     /// "+48" or "+$300".
     public static func delta(users: Int) -> String { (users >= 0 ? "+" : "") + number(users) }
-    public static func delta(money value: Double) -> String { value < 0 ? money(value) : leftToRight("+" + money(value), locale: .current) }
+    public static func delta(money value: Double, currency: String = "USD") -> String {
+        let text = money(value, currency: currency)
+        return value < 0 ? text : leftToRight("+" + text, locale: .current)
+    }
 
     /// In Arabic text an amount like "2,488 US$" would be reordered into "US$ 2,488"-like noise; an isolate keeps it
     /// in reading order. Left-to-right languages get the plain string.

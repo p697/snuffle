@@ -78,6 +78,10 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         )
     ].map { project in
         var project = project
+        if project.id == atlasId {
+            project.setLink(.stripe, SourceLink(connector: .stripe, connectionId: demoAccount, resourceId: "demo", name: project.name, details: ["currency": .string("USD")]))
+            project.metrics.revenue = .stripe
+        }
         project.links += DemoWork.links[project.id] ?? []
         return project
     }
@@ -160,7 +164,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     static let paces: [UUID: Pace] = [
         lumenId: Pace(yesterdayTotal: 4120, growth: 1.18, salesPerMinute: 0.014, activePerDay: 33_500, onlineAround: 58, averageOrder: 62),
         ferryId: Pace(yesterdayTotal: 9, growth: 2.4, salesPerMinute: 0.0012, activePerDay: 46, onlineAround: 1, averageOrder: 2.99),
-        atlasId: Pace(yesterdayTotal: 70, growth: 0.92, salesPerMinute: 0, activePerDay: 210, onlineAround: 3, averageOrder: 0)
+        atlasId: Pace(yesterdayTotal: 70, growth: 0.92, salesPerMinute: 0.0015, activePerDay: 210, onlineAround: 3, averageOrder: 12)
     ]
 
     /// A fresh demo day at `now`, with numbers proportional to how much of the day has passed. `lateInDay` (App Store
@@ -331,7 +335,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             lastFourWeeks = days.prefix(28).reduce(0) { $0 + $1.revenue }
             snapshot.values.merge(windows.values) { $1 }
             snapshot.previous.merge(windows.previous) { $1 }
-            snapshot.revenueSource = project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
+            snapshot.revenueSource = project.revenueConnector
         }
         if project.revenueCat != nil {
             snapshot[.mrr] = 87
@@ -530,7 +534,9 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         let days = takesRevenue ? (0..<RevenueDetail.span).map { offset in
             DemoWorld.day(offset == 0 ? book.orders : DemoWorld.history(project.id, day: calendar.date(byAdding: .day, value: -offset, to: dayStart)!, today: dayStart, pace: book.pace, calendar: calendar))
         } : []
-        return RevenueDetail(projectId: project.id, days: days, subscriptions: project.revenueCat == nil ? nil : DemoWorld.subscriptions(at: simulatedNow))
+        var detail = RevenueDetail(projectId: project.id, days: days, subscriptions: project.revenueCat == nil ? nil : DemoWorld.subscriptions(at: simulatedNow))
+        if project.stripe != nil { detail.stripeSubscriptions = .sample }
+        return detail
     }
 
     /// A day of the 收入 tab from its orders.
@@ -671,6 +677,9 @@ public struct DemoWorld: Codable, Sendable, Equatable {
                 id: id ?? UUID().uuidString, at: date, plan: item.plan, kind: item.kind ?? (Bool.random(using: &random) ? .renewal : .new),
                 amount: item.amount, country: countries.randomElement(using: &random)!, store: Double.random(in: 0...1, using: &random) < 0.7 ? "app_store" : "play_store"
             )
+        }
+        if projectId == atlasId {
+            return Order(id: id ?? UUID().uuidString, projectId: projectId, date: date, amount: 12, product: nil, country: "US", store: "stripe", proceeds: 11.35)
         }
         let catalog: [(String, Double)] = [
             (PostHogQueries.planName("Pro", yearly: false), 20), (PostHogQueries.planName("Pro", yearly: false), 20),

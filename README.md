@@ -1,6 +1,6 @@
 # Snuffle
 
-An iPhone app for indie developers and founders: one big refresh button that pulls new users, revenue and store reviews for every product you run, across PostHog, RevenueCat, App Store Connect and Google Play.
+An iPhone app for indie developers and founders: one big refresh button that pulls new users, revenue and store reviews for every product you run, across PostHog, RevenueCat, Stripe, App Store Connect and Google Play.
 
 ## Layout
 

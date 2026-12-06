@@ -2,7 +2,7 @@
 
 One Cloudflare Worker, `snuffle`, on snuffle.ai. It serves the static site built from `../site` and runs the ask
 (问问) API under `/api/*`; every other path goes straight to the static assets without running code. The question
-runs on the phone, which talks to PostHog, RevenueCat, App Store Connect and Google Play as before; the server
+runs on the phone, which talks to PostHog, RevenueCat, Stripe, App Store Connect and Google Play as before; the server
 relays official model calls with its own key, runs web searches, keeps the books and takes feedback. The wire format
 is in [PROTOCOL.md](PROTOCOL.md). A second Worker, `snuffle-admin` on admin.snuffle.ai, is the owner's view of the same
 D1 (Admin below).

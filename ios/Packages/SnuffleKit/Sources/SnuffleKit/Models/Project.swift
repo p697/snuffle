@@ -173,8 +173,9 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         }
         if merged.revenueCat == nil, let link = other.revenueCat {
             merged.revenueCat = link
-            if merged.metrics.revenue == .none { merged.metrics.revenue = .revenueCat }
+            if merged.metrics.revenue == .none, other.metrics.revenue != .stripe { merged.metrics.revenue = .revenueCat }
         }
+        if merged.stripe == nil, other.metrics.revenue == .stripe, merged.metrics.revenue == .none { merged.metrics.revenue = .stripe }
         let read = Set(merged.connectors)
         merged.links += other.links.filter { !read.contains($0.connector) }
         if card == CardLayout.standard(for: self) { merged.card = CardLayout.standard(for: merged) }
@@ -221,6 +222,7 @@ public struct MetricSettings: Hashable, Sendable {
         case posthogEvent(event: String, valueProperty: String)
         /// RevenueCat's own daily revenue total.
         case revenueCat
+        case stripe
         case none
     }
 

@@ -93,6 +93,7 @@ struct AddProjectFlow: View {
     private func page(_ route: ConnectRoute) -> some View {
         switch route {
         case .connect(.posthog): PostHogConnectPage(signedIn: postHogSignedIn)
+        case .connect(.stripe): StripeConnectPage(linked: linked)
         case .connect(.revenueCat): RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .connect(.appStore): AppStoreConnectPage { path.append(.done(.appStore)) }
         case .connect(.googlePlay): GooglePlayConnectPage { path.append(.done(.googlePlay)) }
@@ -554,6 +555,7 @@ struct ConnectSourceSheet: View {
                     path.append(.pickPostHog)
                 }
             }
+        case .stripe: StripeConnectPage(linked: done)
         case .revenueCat: RevenueCatConnectPage { path.append(.done(.revenueCat)) }
         case .appStore: AppStoreConnectPage { path.append(.done(.appStore)) }
         case .googlePlay: GooglePlayConnectPage { path.append(.done(.googlePlay)) }

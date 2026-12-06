@@ -467,7 +467,7 @@ private struct AskPickPages: View {
         .padding(.top, 6)
         .task {
             // 收入's days are read while that tab is in front; read them here too when they are missing or stale.
-            if project.metrics.revenue != .none || project.revenueCat != nil { await model.readRevenueDetails() }
+            if project.metrics.revenue != .none || project.revenueCat != nil || project.stripe != nil { await model.readRevenueDetails() }
         }
     }
 }
@@ -518,6 +518,7 @@ extension AskAttachment {
         if let detail = model.revenueDetails[project.id] {
             let page = MoneyPage(model: model, period: .month, day: nil, picked: project.id)
             if page.scope == project.id, let revenue = page.attachment(period: .month, picked: nil) { items.append(revenue) }
+            if let counts = detail.stripeSubscriptions { items.append(counts.attachment(of: project)) }
             if let subscriptions = detail.subscriptions {
                 items.append(subscriptions.attachment(of: project, range: page.range, label: RevenuePeriod.month.rangeLabel))
             }

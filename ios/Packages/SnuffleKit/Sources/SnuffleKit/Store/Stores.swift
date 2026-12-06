@@ -152,7 +152,7 @@ public enum MetricsInUse {
 
     public static func forProject(_ project: Project, widgets: Set<Metric>) -> Set<Metric> {
         let rows = project.surfaceRows.isEmpty ? [] : [project.card.perSurface]
-        return Set(project.card.metrics + rows + board + subscriptions + widgets).filter { $0.isAvailable(in: project) }
+        return Set(project.card.metrics + rows + board + subscriptions + (project.metrics.revenue == .stripe ? Metric.sales : []) + widgets).filter { $0.isAvailable(in: project) }
     }
 }
 

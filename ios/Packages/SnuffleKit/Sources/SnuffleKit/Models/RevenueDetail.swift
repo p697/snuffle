@@ -98,6 +98,7 @@ public struct RevenueDetail: Hashable, Sendable {
     /// for a project that takes no revenue.
     public var days: [Day]
     public var subscriptions: Subscriptions?
+    public var stripeSubscriptions: StripeSubscriptions?
 
     public init(projectId: UUID, days: [Day], subscriptions: Subscriptions? = nil) {
         self.projectId = projectId

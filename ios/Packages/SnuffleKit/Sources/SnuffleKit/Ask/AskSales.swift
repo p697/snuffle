@@ -21,10 +21,11 @@ enum AskSales {
         func period(_ first: Int, _ last: Int) -> AskJSON {
             .obj(["from": .string(today.adding(days: -last, in: zone).description), "to": .string(today.adding(days: -first, in: zone).description)])
         }
-        let currency = revenueCat ? "USD" : project.posthog?.baseCurrency ?? "USD"
+        let currency = project.revenueCurrency
         let dated = zone.identifier == "UTC" || zone.identifier == "GMT" ? "UTC date" : "day in \(zone.identifier)"
         let source = switch project.metrics.revenue {
         case .posthogEvent(let event, let property): "PostHog event \(event), value \(property), in \(currency) by \(dated)"
+        case .stripe: "Stripe captured payments less successful refunds in \(currency) by \(dated)"
         default: "RevenueCat, gross revenue in USD by \(dated)"
         }
         var fields: [AskJSON.Field] = [
@@ -62,10 +63,10 @@ enum AskSales {
         // The split asked for, else the one where a single part moved the most: the likeliest explanation.
         let charted = split.flatMap { ways.contains($0) ? $0 : nil } ?? ways.max { swing($0, current, before) < swing($1, current, before) }
         let visual = charted.flatMap { way in
-            AskVisual.bars(parts(way, current, before).map { AskVisual.Point(label: $0.key, value: $0.now.revenue, previous: $0.before.revenue) }, money: true, split: way.rawValue)
+            AskVisual.bars(parts(way, current, before).map { AskVisual.Point(label: $0.key, value: $0.now.revenue, previous: $0.before.revenue) }, money: true, currency: currency, split: way.rawValue)
         }
         let detail = String(localized: "\(Format.money(current.revenue, currency: currency)) · \(current.orders) 笔", bundle: .module)
-        return AskOutcome(json: .object(fields), detail: detail, source: revenueCat ? .revenueCat : .posthog, visual: visual)
+        return AskOutcome(json: .object(fields), detail: detail, source: project.revenueConnector, visual: visual)
     }
 
     /// A split's parts in the range and before, the largest of either first; parts with nothing in both are left out.

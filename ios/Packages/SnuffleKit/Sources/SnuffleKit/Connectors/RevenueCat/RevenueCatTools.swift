@@ -60,7 +60,7 @@ struct RevenueBreakdownTool: SourceTool {
     }
 
     let name = "revenue_breakdown"
-    let summary = "Where the money came from: the last days through today against as many days just before, from the 30 days the phone reads (RevenueCat, or the PostHog revenue event): revenue and orders by country, plan (RevenueCat's plan length: P1M, P1Y, lifetime; PostHog: the product), kind of sale (new, renewal, comeback, change, purchase) and store. The way to explain a change in revenue."
+    let summary = "Where the money came from: the last days through today against as many days just before, from the 30 days the phone reads (Stripe payments less refunds, RevenueCat, or the PostHog revenue event): revenue and orders by country, plan (RevenueCat's plan length: P1M, P1Y, lifetime; PostHog: the product), kind of sale (new, renewal, comeback, change, purchase) and store. The way to explain a change in revenue."
     let parameters = [
         ToolParameter("days", ToolParameter.integer("1–\(AskSales.maxDays), default 7: the days through today, set against as many before.")),
         ToolParameter("by", ToolParameter.string("The split to chart; default the one where a part moved most.", values: RevenueDetail.Split.allCases.map(\.rawValue)))
@@ -68,7 +68,7 @@ struct RevenueBreakdownTool: SourceTool {
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
         arguments: "`project`, `days` (1–\(AskSales.maxDays), default 7), `by` (`country`, `plan`, `kind`, `store`)",
-        result: "The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most." // l10n-ignore: the protocol's doc, never shown
+        result: "The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (Stripe or RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most." // l10n-ignore: the protocol's doc, never shown
     )
 
     func offered(to project: Project) -> Bool { project.metrics.revenue != .none }
@@ -87,6 +87,7 @@ struct RevenueBreakdownTool: SourceTool {
     func source(_ arguments: Arguments, project: Project?) -> ConnectorID? {
         switch project?.metrics.revenue {
         case .posthogEvent?: .posthog
+        case .stripe?: .stripe
         case .revenueCat?: .revenueCat
         default: nil
         }

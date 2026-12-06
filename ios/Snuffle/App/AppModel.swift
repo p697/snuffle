@@ -747,7 +747,7 @@ final class AppModel {
     private(set) var revenueDetailFailures: [UUID: String] = [:]
 
     /// The projects the 收入 tab shows: those that take revenue, and those linked to RevenueCat for its subscriptions.
-    var moneyProjects: [Project] { refreshable.filter { $0.metrics.revenue != .none || $0.revenueCat != nil } }
+    var moneyProjects: [Project] { refreshable.filter { $0.metrics.revenue != .none || $0.revenueCat != nil || $0.stripe != nil } }
 
     /// Reads the detail of each project whose sales changed since its last read, one project at a time (RevenueCat
     /// allows 25 chart reads a minute), and a RevenueCat project's again once an hour has passed for its
@@ -771,7 +771,7 @@ final class AppModel {
             let key = RevenueDetailKey(project: project, snapshot: snapshot(project.id), now: now)
             guard revenueDetailTried[project.id] != key else { continue }
             guard let read = revenueDetailRead[project.id] else { return (project, key) }
-            if read.key != key || (project.revenueCat != nil && now.timeIntervalSince(read.at) >= RevenueDetail.subscriptionsStay) {
+            if read.key != key || ((project.revenueCat != nil || project.stripe != nil) && now.timeIntervalSince(read.at) >= RevenueDetail.subscriptionsStay) {
                 return (project, key)
             }
         }
@@ -1297,7 +1297,7 @@ final class AppModel {
     @discardableResult
     func add(connection: Connection, credential: Credential) throws -> Connection {
         var connection = connection
-        if let existing = workspace.connections.first(where: { $0.connector == connection.connector && $0.title == connection.title && $0.subtitle == connection.subtitle }) {
+        if let existing = workspace.connections.first(where: { $0.matches(connection) }) {
             connection.id = existing.id
         }
         try credentials.save(credential, for: connection.id)
@@ -1597,10 +1597,12 @@ private struct RevenueDetailKey: Equatable {
     var sales: [Double?]
     var days: [String]
     var revenue: MetricSettings.Revenue
+    var stripe: SourceLink?
 
     init(project: Project, snapshot: ProjectSnapshot?, now: Date) {
         sales = Metric.sales.map { snapshot?[$0] }
         days = [RevenueCatClient.utcDate(now), ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone ?? "UTC").dayKey(now)]
+        stripe = project.stripe
         revenue = project.metrics.revenue
     }
 }

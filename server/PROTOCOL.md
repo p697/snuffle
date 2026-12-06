@@ -348,7 +348,7 @@ context and the attachments together.
 
 Function tools the model may call, run by the phone. Arguments are JSON; outputs are compact JSON text of at most
 24,000 characters (a longer list keeps its first rows and the output says `"truncated": true`). Dates are
-`YYYY-MM-DD` in the project's time zone (RevenueCat: UTC); a range is at most 92 days, `to` defaults to today and is
+`YYYY-MM-DD` in the project's time zone (Stripe and RevenueCat: UTC); a range is at most 92 days, `to` defaults to today and is
 held there. Today is partial and says so (`"partialDay"`; today's window says `"until"` with the time it was read
 to). Every output says what it counted (`"definition"`). A tool that cannot answer returns `{ "error":
 "not_available" | "sign_in" | "failed" | "limit", "source", "detail" }` instead of throwing; arguments the protocol
@@ -383,7 +383,9 @@ them elsewhere.
 | `sql` | `project`, `query` (HogQL `SELECT`) | `chart` | `columns` and `rows` (≤ 200), or PostHog's error to fix the query by. Drawn as a table. |
 | `posthog_read` | `project`, `path` (under `api/projects/<id>/`, starting with one of `PostHogReadTool.paths`: the project's analytics, never its settings or integrations) | — | PostHog's JSON as it came, keys sorted, without any credential-like key, cut to fit (a long `results` list keeps its first items). |
 | `revenue` | `project`, `from`, `to` (default the last 28 UTC days), `chart` (`revenue`, `mrr`, `active_subscriptions`, `new_customers`; default `revenue`) | `numbers`, `trend` | RevenueCat: the overview (MRR, active subscriptions and trials now; revenue, new customers and active users over 28 days; USD) and per UTC day revenue, transactions, new customers, active subscriptions, MRR, refunds and refunded revenue; a chart RevenueCat does not answer is listed in `"unavailable"`. Draws `chart`'s line a day. |
-| `revenue_breakdown` | `project`, `days` (1–15, default 7), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most. |
+| `revenue_breakdown` | `project`, `days` (1–15, default 7), `by` (`country`, `plan`, `kind`, `store`) | `numbers`, `split` | The last `days` days through today against as many just before, from the 30 days the 收入 tab reads (Stripe or RevenueCat by UTC date, or the project's PostHog revenue event in its zone): revenue and orders in total and by country, plan (`byProduct` for PostHog), kind of sale and store (top 8 and `other`); sums only, never a single order. Charts `by`, else the split where one part moved most. |
+| `stripe_revenue` | `project`, `from`, `to` (default last 28 UTC days) | `numbers`, `trend` | Daily revenue after refunds, paid orders and proceeds when known, in the Stripe account currency. |
+| `stripe_subscriptions` | `project` | `numbers` | Current active and trialing Stripe subscription counts, each capped at 10,000. |
 | `reviews` | `project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20) | `ratings`, `list` | Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ 600 characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author. |
 | `changes` | `project`, `from`, `to` (default the last 14 days), `search` (words, any of which a change has) | `events` | Newest first: pull requests merged, commits pushed to the default branch outside a pull request, and releases (GitHub); issues completed, and urgent or high-priority issues filed (Linear): time, repository or team, ref, title, labels, priority and the start of the description (≤ 280 characters; release notes ≤ 600; none past 40 changes, of which 150 are listed), with counts by kind. Never an author. |
 | `issues` | `project`, `search` (words, any of which an item has), `state` (`open`, `closed`, `all`; default `open`), `limit` (1–30, default 15) | `list` | Issues and pull requests (GitHub) and issues (Linear), the most urgent first without `search`, else the latest: kind, repository or team, ref, title, state, priority, labels, dates and the start of the description (≤ 280 characters). Never an author or assignee. |
@@ -479,7 +481,7 @@ whole object:
   few sentences. No headings or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
   a short unit, "21 人[1]"; the app cites the number with its unit). Markdown links and bold are removed.
 - `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number` (a count or number with a `currency`
-  becomes `money`); `source` is `posthog`, `revenuecat`, `app_store`, `google_play`, `web` or `context`; `callId` is
+  becomes `money`); `source` is `posthog`, `revenuecat`, `stripe`, `app_store`, `google_play`, `web` or `context`; `callId` is
   the tool call the number came from (null for `context` and `web`). The app keeps a card only when its `value`
   appears in that call's output (or in the context), and drops its `[n]` marker otherwise.
 - Figures: `[[name]]` on its own line in `answer` shows a figure there, after the paragraph or item that speaks of

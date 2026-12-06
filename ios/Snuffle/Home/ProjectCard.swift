@@ -214,14 +214,14 @@ private struct CardContent: View {
 
     /// The big number's "+48", or "+0" when the refresh read nothing new on the card.
     private func heroRise(_ metric: Metric) -> String? {
-        if let rise = mark?[metric] { return metric.delta(rise) }
-        return unchanged && !fading ? metric.delta(0) : nil
+        if let rise = mark?[metric] { return metric.delta(rise, currency: project.revenueCurrency) }
+        return unchanged && !fading ? metric.delta(0, currency: project.revenueCurrency) : nil
     }
 
     /// One big number. Beside the 14 days its rise follows it; two side by side have no room for that, so each rise
     /// sits after its name, as on the small numbers.
     private func hero(_ metric: Metric, base: CGFloat, paired: Bool) -> some View {
-        let text = metric.text(snapshot?[metric])
+        let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
         let rise = mark?[metric]
         // Nothing new on the card: the same marks as a rise where the eye already is, in grey and ink, "+0".
         let zero = unchanged && !fading
@@ -293,7 +293,8 @@ private struct CardContent: View {
         if let orders = snapshot?[Metric.ordersByWindow[window]] {
             return .init(text: String(localized: "\(Int(orders)) 笔", comment: "Number of sales, after the revenue amount."), tone: .muted)
         }
-        return project.metrics.revenue == .revenueCat ? .init(text: "RevenueCat", tone: .muted) : nil
+        guard let source = project.revenueConnector, source != .posthog else { return nil }
+        return .init(text: source.displayName, tone: .muted)
     }
 
     // MARK: Surfaces
@@ -394,7 +395,7 @@ private struct CardContent: View {
     }
 
     private func stat(_ metric: Metric) -> some View {
-        let text = metric.text(snapshot?[metric])
+        let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
         let rise = mark?[metric]
         let reference = referenceText(metric, compact: true)
         let stale = staleMark(metric)
@@ -406,7 +407,7 @@ private struct CardContent: View {
                     .foregroundStyle(Palette.ink2)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 10)
+                DeltaChip(text: rise.map { metric.delta($0, currency: project.revenueCurrency) }, visible: rise != nil, size: 10)
                     .layoutPriority(1)
             }
             .frame(height: 16, alignment: .leading)
@@ -456,7 +457,7 @@ private struct CardContent: View {
                         editing.lift(slot)
                         return NSItemProvider(object: metric.id as NSString)
                     } preview: {
-                        DragTile(title: metric.title(in: project), value: metric.text(snapshot?[metric]), big: slot.isBig)
+                        DragTile(title: metric.title(in: project), value: metric.text(snapshot?[metric], currency: project.revenueCurrency), big: slot.isBig)
                     }
                     .onDrop(of: cardDragTypes, delegate: SlotDrop(slot: slot, editing: editing))
                     .accessibilityElement(children: .combine)

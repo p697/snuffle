@@ -2,12 +2,12 @@
   "name": "Italiano",
   "meta": {
     "title": "Snuffle — Utenti, entrate e recensioni di tutti i progetti",
-    "description": "Nuovi utenti da PostHog, entrate da RevenueCat, valutazioni e recensioni da App Store e Google Play. Tutti i progetti in un’app. Open source; account e chiavi restano sul tuo telefono."
+    "description": "Nuovi utenti da PostHog, entrate da RevenueCat / Stripe, valutazioni e recensioni da App Store e Google Play. Tutti i progetti in un’app. Open source; account e chiavi restano sul tuo telefono."
   },
   "nav": { "language": "Lingua" },
   "hero": {
     "title": ["Utenti, entrate,", "recensioni.", "Tutto in un’app."],
-    "sub": "PostHog, RevenueCat, App Store e Google Play. Tutti i progetti, aggiornati con un tocco."
+    "sub": "PostHog, RevenueCat, Stripe, App Store e Google Play. Tutti i progetti, aggiornati con un tocco."
   },
   "download": { "soon": "In arrivo" },
   "trust": ["Open source", "Accesso diretto", "Chiavi sul dispositivo"],
@@ -19,7 +19,7 @@
   "connect": {
     "title": ["[Accedi.]", "Fatto."],
     "sub": "Basta collegarne una per iniziare.",
-    "ways": ["Accedi", "Accedi con Google", "Cerca il nome", "Chiave di sola lettura"]
+    "ways": ["Accedi", "Accedi con Google", "Cerca il nome", "Chiave di sola lettura", "Chiave di sola lettura"]
   },
   "features": {
     "revenue": { "title": ["Le entrate di oggi,", "a colpo d’occhio."], "sub": "Tutti i tuoi progetti sommati, ordine per ordine." },
@@ -41,11 +41,11 @@
     "items": [
       {
         "q": "Cos’è Snuffle?",
-        "a": "Snuffle è un’app per smartphone che riunisce in un unico posto i nuovi utenti, le entrate e le recensioni degli store di tutti i tuoi progetti. Li legge da PostHog, RevenueCat, App Store Connect e Google Play, e con un tocco si aggiorna tutto. È pensata per sviluppatori indipendenti, product manager e fondatori che gestiscono più di un’app, un sito o un servizio."
+        "a": "Snuffle è un’app per smartphone che riunisce in un unico posto i nuovi utenti, le entrate e le recensioni degli store di tutti i tuoi progetti. Li legge da PostHog, RevenueCat, Stripe, App Store Connect e Google Play, e con un tocco si aggiorna tutto. È pensata per sviluppatori indipendenti, product manager e fondatori che gestiscono più di un’app, un sito o un servizio."
       },
       {
         "q": "Con quali piattaforme funziona?",
-        "a": "PostHog per nuovi utenti, utenti attivi, chi è online e le tue dashboard; RevenueCat, o gli eventi di acquisto che registri in PostHog, per entrate, abbonamenti e ordini; App Store Connect e Google Play per valutazioni e recensioni. Snuffle arriva prima su iPhone; Android seguirà."
+        "a": "PostHog per nuovi utenti, utenti attivi, chi è online e le tue dashboard; RevenueCat / Stripe, o gli eventi di acquisto che registri in PostHog, per entrate, abbonamenti e ordini; App Store Connect e Google Play per valutazioni e recensioni. Snuffle arriva prima su iPhone; Android seguirà."
       },
       {
         "q": "I miei dati sono al sicuro?",
@@ -57,7 +57,7 @@
       },
       {
         "q": "Devo andare a cercare le chiavi API?",
-        "a": "Di solito no. Accedi a PostHog, usa l’accesso con Google per Google Play e, per l’App Store, cerca semplicemente il nome. Solo RevenueCat ti chiede di incollare una chiave di sola lettura."
+        "a": "Di solito no. Accedi a PostHog, usa l’accesso con Google per Google Play e, per l’App Store, cerca semplicemente il nome. Per RevenueCat e Stripe usa una chiave di sola lettura."
       },
       {
         "q": "Posso rispondere alle recensioni?",

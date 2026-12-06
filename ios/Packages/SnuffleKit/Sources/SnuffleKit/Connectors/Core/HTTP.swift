@@ -112,11 +112,11 @@ public struct HTTPClient: Sendable {
         case 401:
             throw SourceError.unauthorized(connector)
         case 403:
-            throw SourceError.forbidden(connector, Self.detail(from: data))
+            throw SourceError.forbidden(connector, connector == .stripe ? HTTPURLResponse.localizedString(forStatusCode: 403) : Self.detail(from: data))
         case 429:
             throw SourceError.rateLimited(connector)
         default:
-            throw SourceError.http(connector, http.statusCode, Self.detail(from: data))
+            throw SourceError.http(connector, http.statusCode, connector == .stripe ? HTTPURLResponse.localizedString(forStatusCode: http.statusCode) : Self.detail(from: data))
         }
     }
 

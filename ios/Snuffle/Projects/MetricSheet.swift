@@ -60,7 +60,7 @@ struct MetricSheet: View {
     /// The number as it is now, to take to 问问.
     private var attachment: AskAttachment? {
         guard let snapshot, !model.isLocked(project) else { return nil }
-        return .cardNumber(metric, label: metric.title(in: project), text: metric.text(snapshot[metric]), project: project, snapshot: snapshot)
+        return .cardNumber(metric, label: metric.title(in: project), text: metric.text(snapshot[metric], currency: project.revenueCurrency), project: project, snapshot: snapshot)
     }
 
     /// 让问问改 is for the counting Snuffle keeps for PostHog's people; the demo changes nothing.
@@ -136,7 +136,7 @@ struct MetricSheet: View {
 
     private var number: some View {
         let reference = metric.reference(in: snapshot)
-        let text = metric.text(snapshot?[metric])
+        let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Odometer(text: text, size: NumberSize.fit(text, base: 64))
             if let reference {
