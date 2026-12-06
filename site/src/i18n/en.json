@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Your keys stay", "on your phone."],
-    "sub": "Your accounts and keys never pass through our servers.",
+    "sub": "Snuffle never stores credentials on its servers.",
     "rows": [
       ["Direct", "Data comes straight from each platform"],
       ["On device", "Accounts and keys stay on your phone"],
@@ -49,7 +49,7 @@
       },
       {
         "q": "Is my data safe?",
-        "a": "The accounts and keys you connect stay on your phone, and the app asks each platform for your data directly. When you ask the AI a question, the question and the data it needs pass through our server to OpenAI or Anthropic; unless you report an answer, we don't keep them. Our anonymous usage analytics never include your accounts, keys, numbers or reviews. The code is open source on GitHub."
+        "a": "The accounts and keys you connect stay on your phone, and the app asks each platform for your data directly. When you ask the AI a question, the question and the data it needs pass through our server to OpenAI or Anthropic; unless you report an answer, we don't keep them. Our anonymous usage analytics never include your accounts, keys, numbers or reviews. The code is open source on GitHub. For Stripe sign-in, Snuffle’s server relays tokens only during authorization and renewal, without storing or logging them. Your phone reads revenue and subscriptions for the whole account directly."
       },
       {
         "q": "Is it free?",

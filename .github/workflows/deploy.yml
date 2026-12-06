@@ -59,4 +59,20 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build the site, migrate D1, deploy the Workers
         if: steps.configured.outputs.ready == 'true'
-        run: pnpm run deploy
+        env:
+          STRIPE_LIVE_CLIENT_ID: ${{ secrets.STRIPE_LIVE_CLIENT_ID }}
+          STRIPE_LIVE_KEY: ${{ secrets.STRIPE_LIVE_KEY }}
+          STRIPE_SANDBOX_KEY: ${{ secrets.STRIPE_SANDBOX_KEY }}
+        run: |
+          umask 077
+          export STRIPE_BINDINGS="$RUNNER_TEMP/stripe.json"
+          trap 'rm -f "$STRIPE_BINDINGS"' EXIT
+          # Wrangler preserves omitted bindings. Explicitly disable a removed secret.
+          node -e 'const names = ["STRIPE_LIVE_CLIENT_ID", "STRIPE_LIVE_KEY", "STRIPE_SANDBOX_KEY"]
+            const bindings = names.map(name => [name, process.env[name] || "disabled"])
+            require("fs").writeFileSync(process.env.STRIPE_BINDINGS, JSON.stringify(Object.fromEntries(bindings)))'
+          if [[ "$STRIPE_LIVE_CLIENT_ID" =~ ^ca_[a-zA-Z0-9]+$ && "$STRIPE_LIVE_KEY" == rk_live_* ]]; then
+            export STRIPE_SIGN_IN=1
+          fi
+          unset STRIPE_LIVE_CLIENT_ID STRIPE_LIVE_KEY STRIPE_SANDBOX_KEY
+          pnpm run deploy

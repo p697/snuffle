@@ -1,7 +1,7 @@
 # Server
 
 One Cloudflare Worker, `snuffle`, on snuffle.ai. It serves the static site built from `../site` and runs the ask
-(问问) API under `/api/*`; every other path goes straight to the static assets without running code. The question
+(问问) API and the optional Stripe OAuth exchange under `/api/*`; every other path goes straight to the static assets without running code. The question
 runs on the phone, which talks to PostHog, RevenueCat, Stripe, App Store Connect and Google Play as before; the server
 relays official model calls with its own key, runs web searches, keeps the books and takes feedback. The wire format
 is in [PROTOCOL.md](PROTOCOL.md). A second Worker, `snuffle-admin` on admin.snuffle.ai, is the owner's view of the same
@@ -197,3 +197,31 @@ There is one environment. A change is tried locally (Local above, with the app's
 The account is on the Workers Paid plan: relaying and metering a model call's stream takes more CPU than the free
 plan's 10 ms, and stays far under Paid's 30 s. The `enable_request_signal` compatibility flag lets a model call stop,
 uncharged, when the app hangs up.
+
+## Stripe OAuth
+
+The optional Stripe App in `stripe-app/` reads the selected account, charges/refunds, their balance transactions and subscriptions.
+The iPhone's system authentication session intercepts `https://snuffle.ai/oauth/stripe` and checks
+its random state before exchanging the code. The static fallback requires restarting sign-in on the phone.
+
+`GET /api/v1/stripe/oauth` returns the enabled live client ID (otherwise null) and sandbox availability.
+`POST` accepts JSON up to 4 KiB containing `livemode` and either `code` or `refresh_token`.
+The Worker only calls Stripe's token endpoint with the matching developer key. It checks the returned
+scope and mode, then passes the grant to the phone without caching, logging or writing to D1.
+Keep invocation logs and traces off. The phone checks the account, stores the tokens in the shared
+Keychain and reads Stripe directly. A revoked grant or a lost single-use refresh response requires sign-in again.
+
+1. Use the Stripe Apps CLI in `stripe-app/` to upload the manifest to the developer account.
+   Set the external test version in the Dashboard. Use its sandbox OAuth install link and the
+   corresponding managed sandbox's restricted API key with only **Connect OAuth — Write**.
+   This permission belongs to the developer key. The user's access is read-only as defined by the manifest.
+2. Set the GitHub Actions secret `STRIPE_SANDBOX_KEY` and deploy with the main Deploy workflow.
+   Set `SNUFFLE_STRIPE_SANDBOX_LINK` in the local Debug launch environment to the external test link.
+   Keep the test link private. Verify sign-in, charges/refunds with expanded balance transactions,
+   subscription counts, renewal and reconnection after revocation on a signed iPhone.
+3. For public use activate the developer account, obtain Stripe review and publish the Stripe App.
+   Set GitHub Actions secrets `STRIPE_LIVE_CLIENT_ID` (from the published OAuth URL)
+   and `STRIPE_LIVE_KEY` (live restricted key with only Connect OAuth write) and deploy from main.
+   Removing the client ID and deploying hides new sign-ins while allowing existing grants to renew.
+
+[Stripe OAuth](https://docs.stripe.com/stripe-apps/api-authentication/oauth) · [External testing](https://docs.stripe.com/stripe-apps/test-app)

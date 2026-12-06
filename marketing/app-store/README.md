@@ -12,7 +12,7 @@ the first three, so those three tell the whole story on their own:
 4. 问问: asked why a project's new users rose, the AI answers from its own data, every number sourced.
 5. Today's revenue across projects, down to each order.
 6. Ratings and reviews from both stores, in every region.
-7. Privacy: accounts and keys never pass through our servers; direct, on device, open source.
+7. Privacy: credentials are stored on device only, direct, on device, open source.
 8. Home Screen widget (Pro).
 
 The phones show real simulator screenshots of demo mode's made-up projects. Users' products are "projects" in the

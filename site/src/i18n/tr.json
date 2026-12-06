@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Anahtarların", "telefonunda kalır."],
-    "sub": "Hesapların ve anahtarların sunucularımızdan geçmez.",
+    "sub": "Snuffle giriş bilgilerini sunucularında saklamaz.",
     "rows": [
       ["Doğrudan", "Veriler doğrudan her platformdan gelir"],
       ["Cihazda", "Hesaplar ve anahtarlar telefonunda kalır"],
@@ -49,7 +49,7 @@
       },
       {
         "q": "Verilerim güvende mi?",
-        "a": "Bağladığın hesaplar ve anahtarlar telefonunda kalır; uygulama verileri doğrudan her platformdan ister. Yapay zekâya soru sorduğunda, soru ve yanıt için gereken veriler sunucumuz üzerinden OpenAI veya Anthropic’e gider; bir yanıtı bildirmedikçe bunları saklamayız. Anonim kullanım istatistiklerimiz hesaplarını, anahtarlarını, sayılarını ya da yorumlarını asla içermez. Kod GitHub’da açık kaynak."
+        "a": "Bağladığın hesaplar ve anahtarlar telefonunda kalır; uygulama verileri doğrudan her platformdan ister. Yapay zekâya soru sorduğunda, soru ve yanıt için gereken veriler sunucumuz üzerinden OpenAI veya Anthropic’e gider; bir yanıtı bildirmedikçe bunları saklamayız. Anonim kullanım istatistiklerimiz hesaplarını, anahtarlarını, sayılarını ya da yorumlarını asla içermez. Kod GitHub’da açık kaynak. Stripe ile giriş yaptığınızda Snuffle sunucusu belirteçleri yalnızca yetkilendirme ve yenileme sırasında iletir, saklamaz veya günlüğe kaydetmez. Telefonunuz hesabın tüm gelir ve abonelik verilerini doğrudan okur."
       },
       {
         "q": "Ücretsiz mi?",

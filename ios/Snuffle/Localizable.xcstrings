@@ -90274,6 +90274,118 @@
         }
       }
     },
+    "用 Stripe 账号登录" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تسجيل الدخول باستخدام Stripe"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Stripe anmelden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with Stripe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sesión con Stripe"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sesión con Stripe"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter avec Stripe"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe से साइन इन करें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accedi con Stripe"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripeでサインイン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe로 로그인"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fazer login com o Stripe"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sessão com o Stripe"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войти через Stripe"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ลงชื่อเข้าด้วย Stripe"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe ile giriş yap"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Увійти через Stripe"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đăng nhập bằng Stripe"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 Stripe 帳號登入"
+          }
+        }
+      }
+    },
     "用「%@」" : {
       "localizations" : {
         "ar" : {
@@ -120141,6 +120253,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通知沒開，到點不會提醒你"
+          }
+        }
+      }
+    },
+    "通过 Stripe 登录时，Snuffle 服务器只在授权和续期时中转令牌，不保存或记录。手机直接读取整个账户的收入和订阅。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند تسجيل الدخول عبر Stripe، يمرّر خادم Snuffle الرموز فقط أثناء التفويض والتجديد دون تخزينها أو تسجيلها. يقرأ هاتفك الإيرادات والاشتراكات للحساب بالكامل مباشرةً."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei der Anmeldung mit Stripe leitet der Snuffle-Server Tokens nur zur Autorisierung und Erneuerung weiter, ohne sie zu speichern oder zu protokollieren. Dein iPhone liest Umsätze und Abos des gesamten Kontos direkt aus."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For Stripe sign-in, Snuffle’s server relays tokens only during authorization and renewal, without storing or logging them. Your phone reads revenue and subscriptions for the whole account directly."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al iniciar sesión con Stripe, el servidor de Snuffle transmite los tokens solo al autorizar y renovar el acceso, sin guardarlos ni registrarlos. Tu teléfono consulta directamente los ingresos y las suscripciones de toda la cuenta."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al iniciar sesión con Stripe, el servidor de Snuffle transmite los tokens solo al autorizar y renovar el acceso, sin guardarlos ni registrarlos. Tu teléfono consulta directamente los ingresos y las suscripciones de toda la cuenta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour la connexion avec Stripe, le serveur de Snuffle transmet les jetons uniquement lors de l’autorisation et du renouvellement, sans les stocker ni les journaliser. Votre téléphone consulte directement les revenus et les abonnements de tout le compte."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe से साइन इन करने पर Snuffle का सर्वर केवल अनुमति देते और उसे नवीनीकृत करते समय टोकन भेजता है। वह उन्हें सहेजता या लॉग नहीं करता। आपका फ़ोन पूरे खाते की आय और सदस्यताएँ सीधे पढ़ता है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con l’accesso tramite Stripe, il server di Snuffle inoltra i token solo durante l’autorizzazione e il rinnovo, senza salvarli né registrarli. Il telefono legge direttamente i ricavi e gli abbonamenti dell’intero account."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe でログインすると、Snuffle のサーバーは認可と更新のときだけトークンを中継し、保存やログへの記録はしません。アカウント全体の収益とサブスクリプションはスマートフォンが直接取得します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe로 로그인하면 Snuffle 서버는 승인 및 갱신 시에만 토큰을 전달하며 저장하거나 기록하지 않습니다. 휴대폰이 계정 전체의 수익과 구독을 직접 조회합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ao entrar com o Stripe, o servidor do Snuffle repassa os tokens apenas na autorização e na renovação, sem armazená-los nem registrá-los. Seu celular consulta diretamente a receita e as assinaturas de toda a conta."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ao iniciar sessão com o Stripe, o servidor do Snuffle transmite os tokens apenas na autorização e na renovação, sem os guardar nem registar. O telemóvel consulta diretamente as receitas e subscrições de toda a conta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При входе через Stripe сервер Snuffle передаёт токены только при авторизации и обновлении доступа, не сохраняя их и не записывая в журнал. Телефон напрямую получает данные о доходах и подписках всего аккаунта."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เมื่อเข้าสู่ระบบด้วย Stripe เซิร์ฟเวอร์ของ Snuffle จะส่งต่อโทเค็นเฉพาะตอนอนุญาตและต่ออายุสิทธิ์ โดยไม่จัดเก็บหรือบันทึกลงในล็อก โทรศัพท์จะอ่านรายได้และการสมัครสมาชิกของทั้งบัญชีโดยตรง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe ile giriş yaptığınızda Snuffle sunucusu belirteçleri yalnızca yetkilendirme ve yenileme sırasında iletir, saklamaz veya günlüğe kaydetmez. Telefonunuz hesabın tüm gelir ve abonelik verilerini doğrudan okur."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Під час входу через Stripe сервер Snuffle передає токени лише для авторизації та поновлення доступу, не зберігаючи їх і не записуючи до журналу. Телефон напряму отримує дані про доходи й підписки всього облікового запису."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khi đăng nhập bằng Stripe, máy chủ Snuffle chỉ chuyển tiếp mã thông báo khi cấp và gia hạn quyền, không lưu hay ghi vào nhật ký. Điện thoại đọc trực tiếp doanh thu và các gói đăng ký của toàn bộ tài khoản."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "透過 Stripe 登入時，Snuffle 伺服器只在授權和續期時轉送權杖，不儲存或記錄。手機直接讀取整個帳戶的收入和訂閱。"
           }
         }
       }

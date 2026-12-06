@@ -3,6 +3,40 @@ import Testing
 @testable import SnuffleKit
 
 extension LiveProviderTests {
+    @Test func stripeOAuthBindsStateAndSharesOneRotationAcrossBrokers() async throws {
+        let store = MemoryCredentialStore()
+        let live = provider(store: store)
+        let auth = StripeOAuth(clientId: "fixture", live: false)
+        let callback = URL(string: "https://snuffle.ai/oauth/stripe?code=ac_fixture&state=good")!
+        let endpoint = "snuffle.ai/api/v1/stripe/oauth"
+        StubProtocol.reset([endpoint: (200, #"{"access":"old","refresh":"old-refresh","livemode":false,"account":"acct_fixture"}"#)])
+        await #expect(throws: SourceError.unauthorized(.stripe)) {
+            try await auth.exchange(callback: callback, state: "wrong", http: live.http)
+        }
+        #expect(StubProtocol.seen.isEmpty)
+        var token = try await auth.exchange(callback: callback, state: "good", http: live.http)
+        #expect(token.accountRef == "test:acct_fixture")
+        token.expiresAt = .distantPast
+        try store.save(.oauth(token), for: posthogAccount)
+        let widget = TokenBroker(store: store, http: live.http)
+        StubProtocol.reset([endpoint: (200, #"{"access":"new","refresh":"new-refresh","livemode":false,"account":"acct_fixture"}"#),
+                            "api.stripe.com/v1/subscriptions/search": (200, #"{"total_count":1}"#)])
+        var project = Project(name: "Demo", tint: .ink)
+        project.setLink(.stripe, SourceLink(connector: .stripe, connectionId: posthogAccount, resourceId: "test:acct_fixture", name: "Demo"))
+        async let credential = widget.fresh(posthogAccount, for: .stripe)
+        let counts = try await live.stripe(project).subscriptions(at: Date())
+        guard case .oauth(let saved) = try await credential else { Issue.record("Expected OAuth"); return }
+        #expect(saved.refreshToken == "new-refresh")
+        #expect(counts.active == 1)
+        #expect(StubProtocol.seen.filter { $0.url?.host == "snuffle.ai" }.count == 1)
+        #expect(StubProtocol.seen.filter { $0.value(forHTTPHeaderField: "Authorization") == "Bearer new" }.count == 2)
+        StubProtocol.reset([endpoint: (200, #"{"access":"bad","refresh":"bad","livemode":false,"account":"acct_other"}"#)])
+        await #expect(throws: SourceError.unauthorized(.stripe)) {
+            try await widget.fresh(posthogAccount, for: .stripe, force: true)
+        }
+        #expect(try store.credential(for: posthogAccount) == .oauth(saved))
+    }
+
     @Test func stripeTotalsRefundDatesAndToolPrivacy() async throws {
         let live = provider(store: MemoryCredentialStore([posthogAccount: .token(APIToken(value: "fixture"))]))
         let now = Int(live.now().timeIntervalSince1970)

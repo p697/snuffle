@@ -17,7 +17,7 @@ window.COPY = {
     revenue: { title: ["今天赚了多少，", "一眼看到"], sub: "所有项目加在一起，每一笔订单都在", sticker: "+$192" },
     stores: { title: ["评分和评论，", "两个商店[一起看]"], sub: "App Store 和 Google Play，全球每个地区" },
     widgets: { title: ["不用打开 App，", "[桌面上]就能刷"], sub: "桌面和锁屏小组件 · Pro" },
-    privacy: { title: ["密钥只存在", "你的 iPhone 上"], sub: "你连接的账号和密钥，不经过我们的服务器",
+    privacy: { title: ["密钥只存在", "你的 iPhone 上"], sub: "Snuffle 服务器不保存登录凭据",
       rows: [["直连", "数据直接来自各个平台"], ["本机", "账号和密钥存在 iPhone 钥匙串"], ["开源", "代码全部公开，随时可查"]] },
   },
   "zh-Hant": {
@@ -29,7 +29,7 @@ window.COPY = {
     revenue: { title: ["今天賺了多少，", "一眼看到"], sub: "所有專案加總，每一筆訂單都在", sticker: "+$192" },
     stores: { title: ["評分和評論，", "兩個商店[一起看]"], sub: "App Store 和 Google Play，全球每個地區" },
     widgets: { title: ["不用打開 App，", "[主畫面]就能更新"], sub: "主畫面與鎖定畫面小工具 · Pro" },
-    privacy: { title: ["金鑰只存在", "你的 iPhone 上"], sub: "你連結的帳號和金鑰，不經過我們的伺服器",
+    privacy: { title: ["金鑰只存在", "你的 iPhone 上"], sub: "Snuffle 伺服器不儲存登入憑證",
       rows: [["直連", "資料直接來自各個平台"], ["本機", "帳號和金鑰存在 iPhone 鑰匙圈"], ["開源", "程式碼全部公開，隨時可查"]] },
   },
   ja: {
@@ -41,7 +41,7 @@ window.COPY = {
     revenue: { title: ["今日の収益が、", "ひと目でわかる。"], sub: "全プロジェクトの合計から、注文1件ずつまで", sticker: "+$192" },
     stores: { title: ["評価とレビューを、", "[2つのストア]まとめて。"], sub: "App Store と Google Play、世界のすべての地域" },
     widgets: { title: ["アプリを開かずに、", "[ホーム画面]で更新。"], sub: "ホーム画面とロック画面のウィジェット · Pro" },
-    privacy: { title: ["キーはあなたの", "iPhoneだけに。"], sub: "連携したアカウントとキーは、私たちのサーバーを通りません",
+    privacy: { title: ["キーはあなたの", "iPhoneだけに。"], sub: "Snuffle のサーバーには認証情報を保存しません。",
       rows: [["直接", "データは各プラットフォームから直接届く"], ["端末内", "アカウントとキーはiPhone内に保存"], ["オープンソース", "コードはすべて公開"]] },
   },
   ko: {
@@ -53,7 +53,7 @@ window.COPY = {
     revenue: { title: ["오늘 번 돈,", "한눈에."], sub: "모든 프로젝트 합계부터 주문 하나하나까지", sticker: "+$300" },
     stores: { title: ["평점과 리뷰,", "[두 스토어] 한 번에."], sub: "App Store와 Google Play, 전 세계 모든 지역" },
     widgets: { title: ["앱을 열지 않고", "[홈 화면]에서 새로고침."], sub: "홈 화면 및 잠금 화면 위젯 · Pro" },
-    privacy: { title: ["키는 내 iPhone에만", "저장됩니다."], sub: "연결한 계정과 키는 저희 서버를 거치지 않습니다",
+    privacy: { title: ["키는 내 iPhone에만", "저장됩니다."], sub: "Snuffle 서버에 로그인 정보를 저장하지 않습니다.",
       rows: [["직접 연결", "데이터는 각 플랫폼에서 바로"], ["기기 안에", "계정과 키는 iPhone 키체인에"], ["오픈 소스", "모든 코드가 공개되어 있습니다"]] },
   },
   en: {
@@ -64,7 +64,7 @@ window.COPY = {
     revenue: { title: ["Today’s revenue,", "at a glance."], sub: "Every project added up, down to each order.", sticker: "+$300" },
     stores: { title: ["Ratings & reviews", "from [both stores]."], sub: "App Store and Google Play, in every region." },
     widgets: { title: ["Refresh right from", "your [Home Screen]."], sub: "Home and Lock Screen widgets · Pro" },
-    privacy: { title: ["Your keys stay", "on your iPhone."], sub: "Your accounts and keys never pass through our servers.",
+    privacy: { title: ["Your keys stay", "on your iPhone."], sub: "Snuffle never stores credentials on its servers.",
       rows: [["Direct", "Data comes straight from each platform"], ["On device", "Accounts and keys live in the iPhone Keychain"], ["Open source", "Every line of code is public"]] },
   },
   de: {
@@ -75,7 +75,7 @@ window.COPY = {
     revenue: { title: ["Der Umsatz von heute,", "auf einen Blick."], sub: "Alle Projekte zusammengerechnet, bis zur einzelnen Bestellung.", sticker: "+300 $" },
     stores: { title: ["Bewertungen aus", "[beiden Stores]."], sub: "App Store und Google Play, in jeder Region." },
     widgets: { title: ["Aktualisieren direkt", "vom [Home-Bildschirm]."], sub: "Widgets für Home- und Sperrbildschirm · Pro" },
-    privacy: { title: ["Deine Schlüssel bleiben", "auf deinem iPhone."], sub: "Deine Konten und Schlüssel laufen nie über unsere Server.",
+    privacy: { title: ["Deine Schlüssel bleiben", "auf deinem iPhone."], sub: "Snuffle speichert keine Zugangsdaten auf seinen Servern.",
       rows: [["Direkt", "Die Daten kommen direkt von jeder Plattform"], ["Lokal", "Konten und Schlüssel liegen im iPhone-Schlüsselbund"], ["Open Source", "Der gesamte Code ist öffentlich"]] },
   },
   es: {
@@ -86,7 +86,7 @@ window.COPY = {
     revenue: { title: ["Los ingresos de hoy,", "de un vistazo."], sub: "Todos tus proyectos sumados, pedido a pedido.", sticker: "+192 $" },
     stores: { title: ["Valoraciones y reseñas", "de [las dos tiendas]."], sub: "App Store y Google Play, en todas las regiones." },
     widgets: { title: ["Actualiza desde", "la [pantalla de inicio]."], sub: "Widgets de inicio y de bloqueo · Pro" },
-    privacy: { title: ["Tus claves se quedan", "en tu iPhone."], sub: "Tus cuentas y claves nunca pasan por nuestros servidores.",
+    privacy: { title: ["Tus claves se quedan", "en tu iPhone."], sub: "Snuffle nunca guarda credenciales en sus servidores.",
       rows: [["Directo", "Los datos llegan directamente de cada plataforma"], ["En tu iPhone", "Cuentas y claves en el llavero del iPhone"], ["Código abierto", "Todo el código es público"]] },
   },
   "es-419": {
@@ -97,7 +97,7 @@ window.COPY = {
     revenue: { title: ["Los ingresos de hoy,", "de un vistazo."], sub: "Todos tus proyectos sumados, pedido por pedido.", sticker: "+$300" },
     stores: { title: ["Calificaciones y reseñas", "de [las dos tiendas]."], sub: "App Store y Google Play, en todas las regiones." },
     widgets: { title: ["Actualiza desde", "la [pantalla de inicio]."], sub: "Widgets de pantalla de inicio y bloqueo · Pro" },
-    privacy: { title: ["Tus claves se quedan", "en tu iPhone."], sub: "Tus cuentas y claves nunca pasan por nuestros servidores.",
+    privacy: { title: ["Tus claves se quedan", "en tu iPhone."], sub: "Snuffle nunca guarda credenciales en sus servidores.",
       rows: [["Directo", "Los datos llegan directamente de cada plataforma"], ["En tu iPhone", "Cuentas y claves en el llavero del iPhone"], ["Código abierto", "Todo el código es público"]] },
   },
   fr: {
@@ -108,7 +108,7 @@ window.COPY = {
     revenue: { title: ["Les revenus du jour,", "en un coup d’œil."], sub: "Tous vos projets additionnés, commande par commande.", sticker: "+300 $" },
     stores: { title: ["Notes et avis", "des [deux stores]."], sub: "App Store et Google Play, dans toutes les régions." },
     widgets: { title: ["Actualisez depuis", "l’[écran d’accueil]."], sub: "Widgets d’accueil et de verrouillage · Pro" },
-    privacy: { title: ["Vos clés restent", "sur votre iPhone."], sub: "Vos comptes et vos clés ne passent jamais par nos serveurs.",
+    privacy: { title: ["Vos clés restent", "sur votre iPhone."], sub: "Snuffle ne stocke aucun identifiant sur ses serveurs.",
       rows: [["Direct", "Les données viennent directement de chaque plateforme"], ["Sur l’iPhone", "Comptes et clés dans le trousseau de l’iPhone"], ["Open source", "Tout le code est public"]] },
   },
   it: {
@@ -119,7 +119,7 @@ window.COPY = {
     revenue: { title: ["Le entrate di oggi,", "a colpo d’occhio."], sub: "Tutti i tuoi progetti sommati, ordine per ordine.", sticker: "+300 $" },
     stores: { title: ["Valutazioni e recensioni", "dai [due store]."], sub: "App Store e Google Play, in ogni paese." },
     widgets: { title: ["Aggiorna dalla", "[schermata Home]."], sub: "Widget per Home e schermata di blocco · Pro" },
-    privacy: { title: ["Le tue chiavi restano", "sul tuo iPhone."], sub: "Account e chiavi non passano mai dai nostri server.",
+    privacy: { title: ["Le tue chiavi restano", "sul tuo iPhone."], sub: "Snuffle non salva le credenziali sui suoi server.",
       rows: [["Diretto", "I dati arrivano direttamente da ogni piattaforma"], ["Sull’iPhone", "Account e chiavi nel portachiavi dell’iPhone"], ["Open source", "Tutto il codice è pubblico"]] },
   },
   "pt-BR": {
@@ -130,7 +130,7 @@ window.COPY = {
     revenue: { title: ["A receita de hoje,", "de relance."], sub: "Todos os seus projetos somados, pedido por pedido.", sticker: "+$ 192" },
     stores: { title: ["Notas e avaliações", "das [duas lojas]."], sub: "App Store e Google Play, em todas as regiões." },
     widgets: { title: ["Atualize pela", "[Tela de Início]."], sub: "Widgets da Tela de Início e de Bloqueio · Pro" },
-    privacy: { title: ["Suas chaves ficam", "no seu iPhone."], sub: "Suas contas e chaves nunca passam pelos nossos servidores.",
+    privacy: { title: ["Suas chaves ficam", "no seu iPhone."], sub: "O Snuffle não armazena credenciais nos seus servidores.",
       rows: [["Direto", "Os dados vêm direto de cada plataforma"], ["No iPhone", "Contas e chaves guardadas no próprio iPhone"], ["Código aberto", "Todo o código é público"]] },
   },
   "pt-PT": {
@@ -141,7 +141,7 @@ window.COPY = {
     revenue: { title: ["As receitas de hoje,", "num relance."], sub: "Todos os seus projetos somados, encomenda a encomenda.", sticker: "+192 $" },
     stores: { title: ["Classificações e avaliações", "das [duas lojas]."], sub: "App Store e Google Play, em todas as regiões." },
     widgets: { title: ["Atualize a partir", "do [ecrã principal]."], sub: "Widgets do ecrã principal e bloqueado · Pro" },
-    privacy: { title: ["As suas chaves ficam", "no seu iPhone."], sub: "As suas contas e chaves nunca passam pelos nossos servidores.",
+    privacy: { title: ["As suas chaves ficam", "no seu iPhone."], sub: "O Snuffle não guarda credenciais nos seus servidores.",
       rows: [["Direto", "Os dados vêm diretamente de cada plataforma"], ["No iPhone", "Contas e chaves guardadas no próprio iPhone"], ["Código aberto", "Todo o código é público"]] },
   },
   ru: {
@@ -152,7 +152,7 @@ window.COPY = {
     revenue: { title: ["Сегодняшний доход —", "с первого взгляда."], sub: "Все проекты вместе, вплоть до каждого заказа.", sticker: "+300 $" },
     stores: { title: ["Оценки и отзывы", "[из двух магазинов]."], sub: "App Store и Google Play во всех регионах." },
     widgets: { title: ["Обновляйте прямо", "с [экрана «Домой»]."], sub: "Виджеты для экрана «Домой» и экрана блокировки · Pro" },
-    privacy: { title: ["Ваши ключи остаются", "на вашем iPhone."], sub: "Ваши аккаунты и ключи не проходят через наши серверы.",
+    privacy: { title: ["Ваши ключи остаются", "на вашем iPhone."], sub: "Snuffle не хранит данные для входа на своих серверах.",
       rows: [["Напрямую", "Данные приходят прямо с каждой платформы"], ["На iPhone", "Аккаунты и ключи хранятся в связке ключей iPhone"], ["Открытый код", "Весь код опубликован"]] },
   },
   uk: {
@@ -163,7 +163,7 @@ window.COPY = {
     revenue: { title: ["Сьогоднішній дохід —", "з першого погляду."], sub: "Усі проєкти разом, аж до кожного замовлення.", sticker: "+300 $" },
     stores: { title: ["Оцінки й відгуки", "[з двох магазинів]."], sub: "App Store і Google Play в усіх регіонах." },
     widgets: { title: ["Оновлюйте просто", "з [початкового екрана]."], sub: "Віджети для початкового екрана й екрана блокування · Pro" },
-    privacy: { title: ["Ваші ключі залишаються", "на вашому iPhone."], sub: "Ваші акаунти й ключі не проходять через наші сервери.",
+    privacy: { title: ["Ваші ключі залишаються", "на вашому iPhone."], sub: "Snuffle не зберігає дані для входу на своїх серверах.",
       rows: [["Напряму", "Дані надходять просто з кожної платформи"], ["На iPhone", "Акаунти й ключі зберігаються на самому iPhone"], ["Відкритий код", "Увесь код опубліковано"]] },
   },
   tr: {
@@ -174,7 +174,7 @@ window.COPY = {
     revenue: { title: ["Bugünün geliri,", "tek bakışta."], sub: "Tüm projelerinin toplamı, sipariş sipariş.", sticker: "+$300" },
     stores: { title: ["[İki mağazanın]", "puanları ve yorumları."], sub: "App Store ve Google Play, her bölgede." },
     widgets: { title: ["[Ana ekrandan]", "yenile."], sub: "Ana ekran ve kilitli ekran widget’ları · Pro" },
-    privacy: { title: ["Anahtarların", "iPhone’unda kalır."], sub: "Hesapların ve anahtarların sunucularımızdan geçmez.",
+    privacy: { title: ["Anahtarların", "iPhone’unda kalır."], sub: "Snuffle giriş bilgilerini sunucularında saklamaz.",
       rows: [["Doğrudan", "Veriler doğrudan her platformdan gelir"], ["Cihazda", "Hesaplar ve anahtarlar iPhone anahtar zincirinde"], ["Açık kaynak", "Kodun tamamı herkese açık"]] },
   },
   vi: {
@@ -186,7 +186,7 @@ window.COPY = {
     revenue: { title: ["Doanh thu hôm nay,", "nhìn là thấy."], sub: "Tổng của mọi dự án, đến từng đơn hàng.", sticker: "+192 $" },
     stores: { title: ["Điểm và đánh giá", "từ [cả hai cửa hàng]."], sub: "App Store và Google Play, ở mọi khu vực." },
     widgets: { title: ["Làm mới ngay", "trên [Màn hình chính]."], sub: "Widget Màn hình chính và Màn hình khóa · Pro" },
-    privacy: { title: ["Khóa của bạn", "chỉ nằm trên iPhone."], sub: "Tài khoản và khóa không đi qua máy chủ của chúng tôi.",
+    privacy: { title: ["Khóa của bạn", "chỉ nằm trên iPhone."], sub: "Snuffle không lưu thông tin đăng nhập trên máy chủ.",
       rows: [["Trực tiếp", "Dữ liệu đến thẳng từ từng nền tảng"], ["Trên máy", "Tài khoản và khóa lưu ngay trên iPhone"], ["Mã nguồn mở", "Toàn bộ mã nguồn đều công khai"]] },
   },
   th: {
@@ -199,7 +199,7 @@ window.COPY = {
     revenue: { title: ["วันนี้ได้เท่าไร", "เห็นได้ในทันที"], sub: "รายได้ทุกโปรเจกต์รวมกัน ละเอียดถึงทุกคำสั่งซื้อ", sticker: "+$300" },
     stores: { title: ["คะแนนและรีวิว", "[จากทั้งสองสโตร์]"], sub: "App Store และ Google Play ในทุกภูมิภาค" },
     widgets: { title: ["ไม่ต้องเปิดแอป", "รีเฟรชจาก[หน้าโฮม]"], sub: "วิดเจ็ตหน้าโฮมและหน้าจอล็อก · Pro" },
-    privacy: { title: ["คีย์ของคุณ", "อยู่บน iPhone เท่านั้น"], sub: "บัญชีและคีย์ของคุณไม่ผ่านเซิร์ฟเวอร์ของเรา",
+    privacy: { title: ["คีย์ของคุณ", "อยู่บน iPhone เท่านั้น"], sub: "Snuffle ไม่เก็บข้อมูลเข้าสู่ระบบบนเซิร์ฟเวอร์",
       rows: [["ตรงถึง", "ข้อมูลมาจากแต่ละแพลตฟอร์มโดยตรง"], ["ในเครื่อง", "บัญชีและคีย์เก็บไว้ใน iPhone"], ["โอเพนซอร์ส", "โค้ดทั้งหมดเปิดเผยต่อสาธารณะ"]] },
   },
   hi: {
@@ -212,7 +212,7 @@ window.COPY = {
     revenue: { title: ["आज की कमाई,", "एक नज़र में।"], sub: "सभी प्रोजेक्ट की कुल आय, हर ऑर्डर के साथ।", sticker: "+$300" },
     stores: { title: ["रेटिंग और समीक्षाएँ,", "[दोनों स्टोर] की एक साथ।"], sub: "App Store और Google Play, हर क्षेत्र में।" },
     widgets: { title: ["ऐप खोले बिना,", "[होम स्क्रीन] से रीफ़्रेश।"], sub: "होम और लॉक स्क्रीन विजेट · Pro" },
-    privacy: { title: ["आपकी कुंजियाँ सिर्फ़", "आपके iPhone पर।"], sub: "आपके अकाउंट और कुंजियाँ हमारे सर्वर से होकर नहीं जाते।",
+    privacy: { title: ["आपकी कुंजियाँ सिर्फ़", "आपके iPhone पर।"], sub: "Snuffle अपने सर्वर पर लॉगिन विवरण सहेजता नहीं है।",
       rows: [["सीधे", "डेटा हर प्लैटफ़ॉर्म से सीधे आता है"], ["डिवाइस पर", "अकाउंट और कुंजियाँ iPhone में ही रहती हैं"], ["ओपन सोर्स", "पूरा कोड सार्वजनिक है"]] },
   },
   ar: {
@@ -226,7 +226,7 @@ window.COPY = {
     revenue: { title: ["إيرادات اليوم", "بنظرة واحدة."], sub: "مجموع كل مشاريعك، حتى آخر طلب.", sticker: "+300 US$" },
     stores: { title: ["التقييمات والمراجعات", "من [المتجرين معًا]."], sub: "App Store وGoogle Play، في كل المناطق." },
     widgets: { title: ["حدّث مباشرة من", "[الشاشة الرئيسية]."], sub: "أدوات الشاشة الرئيسية وشاشة القفل · Pro" },
-    privacy: { title: ["مفاتيحك تبقى", "على iPhone الخاص بك."], sub: "حساباتك ومفاتيحك لا تمر عبر خوادمنا أبدًا.",
+    privacy: { title: ["مفاتيحك تبقى", "على iPhone الخاص بك."], sub: "لا تخزّن خوادم Snuffle بيانات تسجيل الدخول.",
       rows: [["مباشر", "البيانات تأتي مباشرة من كل منصة"], ["على جهازك", "الحسابات والمفاتيح محفوظة على iPhone"], ["مفتوح المصدر", "كل الشيفرة منشورة للجميع"]] },
   },
 };
