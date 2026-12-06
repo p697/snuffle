@@ -608,9 +608,8 @@ final class AppModel {
         return provider.refreshBatch(reads, personal: personal, readings: readings, now: Date())
     }
 
-    /// The connections whose own numbers a refresh reads and 待你处理 shows: none in demo mode, which has made-up
-    /// projects only.
-    private var personalConnections: [Connection] { settings.demoMode ? [] : workspace.connections }
+    /// The connections whose own numbers a refresh reads and 待你处理 shows: demo mode's made-up account there.
+    private var personalConnections: [Connection] { settings.demoMode ? DemoWorld.connections : workspace.connections }
 
     /// Keeps what a read of `project` found, and the settings it learned on the way.
     @discardableResult
@@ -1389,14 +1388,23 @@ final class AppModel {
         Task { await seedDemoIfEmpty(provider) }
     }
 
-    /// Fills an empty demo cache (or one saved before metrics had ids) with today's sample numbers, so the first
-    /// screen is never a row of dashes.
+    /// Fills an empty demo cache (or one saved before metrics had ids, or before the demo had an account of its own)
+    /// with today's sample numbers, so the first screen is never a row of dashes and 待你处理 is whole.
     private func seedDemoIfEmpty(_ provider: DemoProvider) async {
-        guard settings.demoMode, cache.snapshots.isEmpty || cache.snapshots.values.contains(where: \.values.isEmpty) else { return }
-        for result in await provider.seed() {
-            guard let project = DemoWorld.projects.first(where: { $0.id == result.snapshot.projectId }) else { continue }
-            cache.land(result, for: project)
-            cache.land(await provider.listings(for: project, previous: nil), for: project)
+        guard settings.demoMode else { return }
+        let personal = personalConnections
+        let unread = personal.contains { cache.readings.personal[$0.id] == nil }
+        let empty = cache.snapshots.isEmpty || cache.snapshots.values.contains(where: \.values.isEmpty)
+        guard empty || unread else { return }
+        if empty {
+            for result in await provider.seed() {
+                guard let project = DemoWorld.projects.first(where: { $0.id == result.snapshot.projectId }) else { continue }
+                cache.land(result, for: project)
+                cache.land(await provider.listings(for: project, previous: nil), for: project)
+            }
+        }
+        if unread {
+            cache.readings.land(await provider.read(NumberPlan(projects: [], personal: personal, store: ReadingStore(), now: Date())))
         }
         saveCache()
     }

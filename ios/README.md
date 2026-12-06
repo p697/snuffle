@@ -133,7 +133,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   order and under which names, where it sits among the project cards and whether it is hidden live in
   `Workspace.toDos` (`ToDoLayout`): its menu edits, moves or hides it (`Home/ToDoEditor.swift`), and 设置 › 项目 lists
   it among the projects to drag and to show again. By default it shows only while something waits, so someone who
-  reads only analytics never sees it; reviews open 商店 on 待回复.
+  reads only analytics never sees it; reviews open 商店 on 待回复. Its cells share the card's width evenly (a lone
+  one is a single line, four are two by two), and demo mode's made-up Linear account (`DemoWorld.connections`) puts
+  its issues and inbox beside the reviews.
   设置 › 连上的服务 (`Settings/ConnectionsView.swift`) lists every connection by service: whether it needs signing in
   again, the projects that read through it, the numbers it can put on a card, and what 问问 sends to the model from it
   and may change (`Connector.sendsToModel`, `writes`).
