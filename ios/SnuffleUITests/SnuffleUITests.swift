@@ -1429,6 +1429,21 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(composerGapAboveKeyboard(in: app), automaticGap, accuracy: 2)
     }
 
+    func testNewChatFromListWithKeyboardAlreadyOpen() {
+        let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askAll"].tap()
+        app.buttons["askRecent-0"].tap()
+        askField(in: app).tap()
+        _ = composerGapAboveKeyboard(in: app)
+
+        app.buttons["askNew"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        _ = composerGapAboveKeyboard(in: app)
+        app.typeText("42")
+        XCTAssertEqual(askField(in: app).value as? String, "42")
+    }
+
     /// A long question shows its first lines in its bubble and opens to the rest in place; a short one has nothing to
     /// open.
     func testAskLongQuestionFolds() {

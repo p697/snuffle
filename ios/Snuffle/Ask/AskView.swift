@@ -62,6 +62,9 @@ struct AskView: View {
                     }
                 }
         }
+        // Anchor the shared composer to the tab's available height, including keyboard avoidance,
+        // even while the outgoing transcript extends behind the keyboard.
+        .frame(minHeight: 0, maxHeight: .infinity)
         .background(Palette.paper)
         .overlay(alignment: .bottom) {
             if showsComposer {
@@ -96,7 +99,7 @@ struct AskView: View {
         // And the store follows the pages: back, the edge swipe, a conversation opened from a list.
         .onChange(of: path) { _, _ in
             if ask.openId != pathConversation { ask.open(pathConversation) }
-            focused = false
+            if !focusOnHomeArrival { focused = false }
         }
         .onChange(of: ask.homeToken) { path.removeAll() }
         // Something attached, here or on another tab: type the question about it.
