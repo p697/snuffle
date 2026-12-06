@@ -2,12 +2,12 @@
   "name": "简体中文",
   "meta": {
     "title": "Snuffle — 用户、收入、评论，一个 App 全看到",
-    "description": "把 PostHog 的新用户、RevenueCat 的收入、App Store 和 Google Play 的评分评论放进一个 App，所有项目刷一下全部更新。开源，账号和密钥只在你的手机上。"
+    "description": "把 PostHog 的新用户、RevenueCat 和 Stripe 的收入、App Store 和 Google Play 的评分评论放进一个 App，所有项目刷一下全部更新。开源，账号和密钥只在你的手机上。"
   },
   "nav": { "language": "语言" },
   "hero": {
     "title": ["用户、收入、评论", "一个 App 全看到"],
-    "sub": "PostHog、RevenueCat、App Store、Google Play 的数据，所有项目一键刷新"
+    "sub": "PostHog、RevenueCat、Stripe、App Store、Google Play 的数据，所有项目一键刷新"
   },
   "download": { "soon": "即将上架" },
   "trust": ["开源", "直连各平台", "密钥只在本机"],
@@ -19,7 +19,7 @@
   "connect": {
     "title": ["[登录]一下，", "数据就来了"],
     "sub": "连上一个平台，就能开始",
-    "ways": ["账号登录", "Google 登录", "搜名字就行", "粘贴只读密钥"]
+    "ways": ["账号登录", "Google 登录", "搜名字就行", "粘贴只读密钥", "粘贴只读密钥"]
   },
   "features": {
     "revenue": { "title": ["今天赚了多少，", "一眼看到"], "sub": "所有项目加在一起，每一笔订单都在" },
@@ -41,11 +41,11 @@
     "items": [
       {
         "q": "Snuffle 是什么？",
-        "a": "Snuffle 是一个手机 App，把你所有项目的新用户、收入和商店评论放在一起。数据来自 PostHog、RevenueCat、App Store Connect 和 Google Play，按一下刷新就全部更新。适合同时运营好几个 App、网站或服务的独立开发者、产品经理和创业者。"
+        "a": "Snuffle 是一个手机 App，把你所有项目的新用户、收入和商店评论放在一起。数据来自 PostHog、RevenueCat、Stripe、App Store Connect 和 Google Play，按一下刷新就全部更新。适合同时运营好几个 App、网站或服务的独立开发者、产品经理和创业者。"
       },
       {
         "q": "支持哪些平台？",
-        "a": "PostHog：新用户、活跃、在线人数和你的看板；RevenueCat 或你在 PostHog 里记录的付费事件：收入、订阅和订单；App Store Connect 和 Google Play：评分和评论。Snuffle 先上 iPhone，Android 版随后推出。"
+        "a": "PostHog：新用户、活跃、在线人数和你的看板；RevenueCat、Stripe 或你在 PostHog 里记录的付费事件：收入、订阅和订单；App Store Connect 和 Google Play：评分和评论。Snuffle 先上 iPhone，Android 版随后推出。"
       },
       {
         "q": "我的数据安全吗？",
@@ -57,7 +57,7 @@
       },
       {
         "q": "要自己找 API 密钥吗？",
-        "a": "大多不用。PostHog 用账号登录，Google Play 用 Google 登录，App Store 搜名字就行，只有 RevenueCat 需要粘贴一把只读密钥。"
+        "a": "大多不用。PostHog 用账号登录，Google Play 用 Google 登录，App Store 搜名字就行。RevenueCat 和 Stripe 使用只读密钥。"
       },
       {
         "q": "能回复评论吗？",

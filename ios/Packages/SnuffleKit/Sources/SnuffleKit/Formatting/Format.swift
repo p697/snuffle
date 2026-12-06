@@ -25,11 +25,17 @@ public enum Format {
     public static func money(_ value: Double, currency: String) -> String { money(value, currency: currency, locale: .current) }
 
     static func money(_ value: Double, currency: String, locale: Locale) -> String {
-        let rounded = (value * 100).rounded() / 100
-        let whole = abs(rounded - rounded.rounded()) < 0.005
+        let digits = moneyDigits(currency)
+        let scale: Double = digits == 3 ? 1000 : 100
+        let rounded = (value * scale).rounded() / scale
+        let whole = rounded == rounded.rounded()
         return leftToRight(rounded.formatted(
-            .currency(code: currency).presentation(.narrow).precision(.fractionLength(whole ? 0 : 2)).locale(latin(locale))
+            .currency(code: currency).presentation(.narrow).precision(.fractionLength(whole ? 0 : digits)).locale(latin(locale))
         ), locale: locale)
+    }
+
+    static func moneyDigits(_ currency: String) -> Int {
+        ["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"].contains(currency) ? 3 : 2
     }
 
     /// "2M", "200万", "1.5K": a number shortened for a chart's axis or a crowded line. Small numbers stay whole.
@@ -134,7 +140,10 @@ public enum Format {
 
     /// "+48" or "+$300".
     public static func delta(users: Int) -> String { (users >= 0 ? "+" : "") + number(users) }
-    public static func delta(money value: Double) -> String { value < 0 ? money(value) : leftToRight("+" + money(value), locale: .current) }
+    public static func delta(money value: Double, currency: String = "USD") -> String {
+        let text = money(value, currency: currency)
+        return value < 0 ? text : leftToRight("+" + text, locale: .current)
+    }
 
     /// In Arabic text an amount like "2,488 US$" would be reordered into "US$ 2,488"-like noise; an isolate keeps it
     /// in reading order. Left-to-right languages get the plain string.

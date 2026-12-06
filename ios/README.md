@@ -5,7 +5,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 ## Layout
 
 - `Packages/SnuffleKit` — models, the connectors, the demo world and the refresh logic. Builds for macOS too, so its
-  tests run with `swift test`. `Connectors/` holds one folder per service (PostHog, RevenueCat, the App Store with
+  tests run with `swift test`. `Connectors/` holds one folder per service (PostHog, RevenueCat, Stripe, the App Store with
   its public reading without a key, Google Play, GitHub, Linear) and `Core/`, which every connector shares: the open `ConnectorID`
   and the registry (`Connectors.all`, the one list of services everything else reads), connections (an account or a
   key; its secret in the Keychain as one of three shapes, `Credential`), the links a project reads through
@@ -300,6 +300,29 @@ Translate every listed key into all languages as `{"key": {"en": "…", "ja": "�
 Google Play Console and iOS terms of each language, keep placeholders and `**bold**`, and look at long languages
 (de, ru) and Arabic (right to left) in the simulator; the `testLanguage_*` UI tests attach a
 screenshot of each tab in every language.
+
+## Stripe
+
+Connect a single Stripe account per project in Add or Project Settings. In the Stripe Dashboard create a restricted
+key. Grant read access to the resources for GET /v1/account, /v1/charges and /v1/refunds. Grant Subscriptions read
+access for active and trialing counts. Snuffle verifies the account and both payment endpoints from the phone before
+saving the key to Keychain. The account identity includes the environment, so rotating a key preserves its link.
+
+Revenue is captured payments less successful refunds by their own UTC creation dates. Proceeds use the expanded
+balance transactions after Stripe fees. The reporting currency is the account default. If neither settlement nor
+presentment matches that currency, the read fails instead of combining currencies. The revenue tab switches between
+projects when currencies differ. A project with several revenue sources counts only the selected one. Subscription
+counts use Stripe Search, which can lag, and display 10,000+ at its count limit. MRR and historical subscription
+movements on the revenue tab come from RevenueCat. The Stripe subscription section links to Billing for the account’s own MRR definition. Each Stripe order links to its payment in the matching Dashboard environment.
+
+The phone queries bounded created-time ranges with 100 objects per page, up to 20 pages per endpoint. Between full reads the refresh reuses the prior 59 UTC days for up to 15 minutes and always rereads today. Only aggregates for the last 16 accounts are held in memory. An incomplete
+page sequence or a failed endpoint fails the entire revenue read. Ask tools return daily totals, country totals or
+subscription counts. Stripe order details stay on the phone.
+
+For an isolated test without an existing account, use the Stripe CLI's claimable sandbox. Create a USD 12.34 test
+payment and a USD 2.34 partial refund. The revenue tab should show USD 10 and one paid order, with two entries in
+the list. The optional stripeSandbox smoke test reads this fixture through the app's provider and Ask tools using
+the test key in SNUFFLE_STRIPE_FIXTURE_KEY.
 
 ## Configuration
 

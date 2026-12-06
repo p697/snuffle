@@ -93,6 +93,15 @@ public struct ProjectSnapshot: Hashable, Sendable {
         return failures.first { connectors.contains($0.connector) }
     }
 
+    /// Drop only the money and paid order counts when the selected account changes.
+    public mutating func discardSales() {
+        for metric in Metric.sales {
+            values[metric] = nil
+            previous[metric] = nil
+        }
+        revenueSource = nil
+    }
+
     /// Fills what this refresh did not read from the previous snapshot: hourly metrics between their hourly reads,
     /// and, on the same day, anything a failed source could not refresh, so one broken source never blanks the card.
     public func fillingGaps(from previous: ProjectSnapshot?) -> ProjectSnapshot {

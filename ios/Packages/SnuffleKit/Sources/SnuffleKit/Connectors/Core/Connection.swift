@@ -11,14 +11,25 @@ public struct Connection: Codable, Identifiable, Hashable, Sendable {
     public var createdAt: Date
     /// Where the account's pages are on the service, for links that depend on it (a Linear workspace's).
     public var home: URL?
+    /// Stable service identity for credentials whose display name can change.
+    public var accountRef: String?
 
-    public init(id: UUID = UUID(), connector: ConnectorID, title: String, subtitle: String, createdAt: Date = .now, home: URL? = nil) {
+    public init(id: UUID = UUID(), connector: ConnectorID, title: String, subtitle: String, createdAt: Date = .now, home: URL? = nil, accountRef: String? = nil) {
         self.id = id
         self.connector = connector
         self.title = title
         self.subtitle = subtitle
         self.createdAt = createdAt
         self.home = home
+        self.accountRef = accountRef
+    }
+}
+
+extension Connection {
+    public func matches(_ other: Connection) -> Bool {
+        guard connector == other.connector else { return false }
+        if accountRef != nil || other.accountRef != nil { return accountRef == other.accountRef }
+        return title == other.title && subtitle == other.subtitle
     }
 }
 

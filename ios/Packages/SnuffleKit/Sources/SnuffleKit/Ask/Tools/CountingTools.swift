@@ -50,6 +50,7 @@ struct CountingTool: SourceTool {
         }
         let revenue: String = switch settings.revenue {
         case .posthogEvent(let event, let property): "sum of \(property) on \(event)"
+        case .stripe: "Stripe payments less refunds, by UTC day"
         case .revenueCat: "RevenueCat's revenue, by UTC day"
         case .none: "none"
         }

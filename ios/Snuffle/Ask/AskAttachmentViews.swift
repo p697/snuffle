@@ -11,7 +11,7 @@ extension AskAttachment {
     static func cardNumbers(_ project: Project, model: AppModel) -> [AskAttachment] {
         guard !model.isLocked(project), let snapshot = model.snapshot(project.id) else { return [] }
         return project.card.visible(in: project).metrics.compactMap { metric in
-            cardNumber(metric, label: metric.title(in: project), text: metric.text(snapshot[metric]), project: project, snapshot: snapshot)
+            cardNumber(metric, label: metric.title(in: project), text: metric.text(snapshot[metric], currency: project.revenueCurrency), project: project, snapshot: snapshot)
         }
     }
 

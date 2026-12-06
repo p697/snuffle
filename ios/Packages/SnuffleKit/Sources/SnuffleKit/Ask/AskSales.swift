@@ -21,10 +21,12 @@ enum AskSales {
         func period(_ first: Int, _ last: Int) -> AskJSON {
             .obj(["from": .string(today.adding(days: -last, in: zone).description), "to": .string(today.adding(days: -first, in: zone).description)])
         }
-        let currency = revenueCat ? "USD" : project.posthog?.baseCurrency ?? "USD"
+        let currency = project.revenueCurrency
+        func money(_ value: Double) -> AskJSON { .number(value, digits: Format.moneyDigits(currency)) }
         let dated = zone.identifier == "UTC" || zone.identifier == "GMT" ? "UTC date" : "day in \(zone.identifier)"
         let source = switch project.metrics.revenue {
         case .posthogEvent(let event, let property): "PostHog event \(event), value \(property), in \(currency) by \(dated)"
+        case .stripe: "Stripe captured payments less successful refunds in \(currency) by \(dated)"
         default: "RevenueCat, gross revenue in USD by \(dated)"
         }
         var fields: [AskJSON.Field] = [
@@ -35,25 +37,31 @@ enum AskSales {
             AskJSON.Field(key: "range", value: period(0, range - 1)),
             AskJSON.Field(key: "before", value: period(range, 2 * range - 1)),
             AskJSON.Field(key: "total", value: .obj([
-                "revenue": .amount(current.revenue), "orders": .int(current.orders),
-                "revenueBefore": .amount(before.revenue), "ordersBefore": .int(before.orders)
+                "revenue": money(current.revenue), "orders": .int(current.orders),
+                "revenueBefore": money(before.revenue), "ordersBefore": .int(before.orders)
             ]))
         ]
+        if project.metrics.revenue == .stripe {
+            fields.append(.init(key: "refunds", value: .obj([
+                "count": .int(current.refunded.orders), "amount": money(current.refunded.revenue),
+                "countBefore": .int(before.refunded.orders), "amountBefore": money(before.refunded.revenue)
+            ])))
+        }
         let ways = RevenueDetail.Split.allCases.filter { !parts($0, current, before).isEmpty }
         for way in ways {
             let shown = parts(way, current, before)
             var rows = shown.prefix(maxParts).map { part in
                 AskJSON.obj([
-                    "part": .string(part.key), "revenue": .amount(part.now.revenue), "orders": .int(part.now.orders),
-                    "revenueBefore": .amount(part.before.revenue), "ordersBefore": .int(part.before.orders)
+                    "part": .string(part.key), "revenue": money(part.now.revenue), "orders": .int(part.now.orders),
+                    "revenueBefore": money(part.before.revenue), "ordersBefore": .int(part.before.orders)
                 ])
             }
             if shown.count > maxParts {
                 let rest = shown.dropFirst(maxParts)
                 rows.append(.obj([
                     "part": .string("other"), "parts": .int(rest.count),
-                    "revenue": .amount(rest.reduce(0) { $0 + $1.now.revenue }), "orders": .int(rest.reduce(0) { $0 + $1.now.orders }),
-                    "revenueBefore": .amount(rest.reduce(0) { $0 + $1.before.revenue }), "ordersBefore": .int(rest.reduce(0) { $0 + $1.before.orders })
+                    "revenue": money(rest.reduce(0) { $0 + $1.now.revenue }), "orders": .int(rest.reduce(0) { $0 + $1.now.orders }),
+                    "revenueBefore": money(rest.reduce(0) { $0 + $1.before.revenue }), "ordersBefore": .int(rest.reduce(0) { $0 + $1.before.orders })
                 ]))
             }
             fields.append(AskJSON.Field(key: key(way, revenueCat: revenueCat), value: .array(rows)))
@@ -62,10 +70,10 @@ enum AskSales {
         // The split asked for, else the one where a single part moved the most: the likeliest explanation.
         let charted = split.flatMap { ways.contains($0) ? $0 : nil } ?? ways.max { swing($0, current, before) < swing($1, current, before) }
         let visual = charted.flatMap { way in
-            AskVisual.bars(parts(way, current, before).map { AskVisual.Point(label: $0.key, value: $0.now.revenue, previous: $0.before.revenue) }, money: true, split: way.rawValue)
+            AskVisual.bars(parts(way, current, before).map { AskVisual.Point(label: $0.key, value: $0.now.revenue, previous: $0.before.revenue) }, money: true, currency: currency, split: way.rawValue)
         }
         let detail = String(localized: "\(Format.money(current.revenue, currency: currency)) · \(current.orders) 笔", bundle: .module)
-        return AskOutcome(json: .object(fields), detail: detail, source: revenueCat ? .revenueCat : .posthog, visual: visual)
+        return AskOutcome(json: .object(fields), detail: detail, source: project.revenueConnector, visual: visual)
     }
 
     /// A split's parts in the range and before, the largest of either first; parts with nothing in both are left out.

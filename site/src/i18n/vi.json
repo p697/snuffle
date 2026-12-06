@@ -2,12 +2,12 @@
   "name": "Tiếng Việt",
   "meta": {
     "title": "Snuffle — Người dùng, doanh thu, đánh giá của mọi dự án",
-    "description": "Người dùng mới từ PostHog, doanh thu từ RevenueCat, điểm và đánh giá từ App Store và Google Play. Mọi dự án trong một app. Mã nguồn mở; tài khoản và khóa chỉ nằm trên điện thoại."
+    "description": "Người dùng mới từ PostHog, doanh thu từ RevenueCat / Stripe, điểm và đánh giá từ App Store và Google Play. Mọi dự án trong một app. Mã nguồn mở; tài khoản và khóa chỉ nằm trên điện thoại."
   },
   "nav": { "language": "Ngôn ngữ" },
   "hero": {
     "title": ["Người dùng, doanh thu,", "đánh giá.", "Tất cả trong một app."],
-    "sub": "PostHog, RevenueCat, App Store và Google Play. Mọi dự án, chạm một lần là làm mới."
+    "sub": "PostHog, RevenueCat, Stripe, App Store và Google Play. Mọi dự án, chạm một lần là làm mới."
   },
   "download": { "soon": "Sắp ra mắt" },
   "trust": ["Mã nguồn mở", "Kết nối trực tiếp", "Khóa nằm trên máy"],
@@ -19,7 +19,7 @@
   "connect": {
     "title": ["[Đăng nhập.]", "Vậy là xong."],
     "sub": "Kết nối một nền tảng bất kỳ là bắt đầu được.",
-    "ways": ["Đăng nhập tài khoản", "Đăng nhập Google", "Tìm theo tên", "Dán khóa chỉ đọc"]
+    "ways": ["Đăng nhập tài khoản", "Đăng nhập Google", "Tìm theo tên", "Dán khóa chỉ đọc", "Dán khóa chỉ đọc"]
   },
   "features": {
     "revenue": { "title": ["Doanh thu hôm nay,", "nhìn là thấy."], "sub": "Tổng của mọi dự án, đến từng đơn hàng." },
@@ -41,11 +41,11 @@
     "items": [
       {
         "q": "Snuffle là gì?",
-        "a": "Snuffle là app điện thoại gom người dùng mới, doanh thu và đánh giá trên cửa hàng của mọi dự án của bạn về một chỗ. Dữ liệu được lấy từ PostHog, RevenueCat, App Store Connect và Google Play, chạm một lần là làm mới tất cả. Snuffle dành cho nhà phát triển độc lập, quản lý sản phẩm và nhà sáng lập đang vận hành nhiều hơn một app, website hay dịch vụ."
+        "a": "Snuffle là app điện thoại gom người dùng mới, doanh thu và đánh giá trên cửa hàng của mọi dự án của bạn về một chỗ. Dữ liệu được lấy từ PostHog, RevenueCat, Stripe, App Store Connect và Google Play, chạm một lần là làm mới tất cả. Snuffle dành cho nhà phát triển độc lập, quản lý sản phẩm và nhà sáng lập đang vận hành nhiều hơn một app, website hay dịch vụ."
       },
       {
         "q": "Snuffle hỗ trợ những nền tảng nào?",
-        "a": "PostHog cho người dùng mới, người dùng hoạt động, ai đang trực tuyến và dashboard của bạn; RevenueCat, hoặc các sự kiện mua hàng bạn theo dõi trong PostHog, cho doanh thu, gói đăng ký và đơn hàng; App Store Connect và Google Play cho điểm và đánh giá. Snuffle ra mắt trên iPhone trước, Android sẽ có sau."
+        "a": "PostHog cho người dùng mới, người dùng hoạt động, ai đang trực tuyến và dashboard của bạn; RevenueCat / Stripe, hoặc các sự kiện mua hàng bạn theo dõi trong PostHog, cho doanh thu, gói đăng ký và đơn hàng; App Store Connect và Google Play cho điểm và đánh giá. Snuffle ra mắt trên iPhone trước, Android sẽ có sau."
       },
       {
         "q": "Dữ liệu của tôi có an toàn không?",
@@ -57,7 +57,7 @@
       },
       {
         "q": "Tôi có phải tự đi tìm khóa API không?",
-        "a": "Phần lớn là không. Đăng nhập PostHog, đăng nhập Google cho Google Play, và tìm tên dự án trên App Store. Chỉ RevenueCat cần bạn dán một khóa chỉ đọc."
+        "a": "Phần lớn là không. Đăng nhập PostHog, đăng nhập Google cho Google Play, và tìm tên dự án trên App Store. Với RevenueCat và Stripe, hãy dùng khóa chỉ đọc."
       },
       {
         "q": "Tôi có trả lời đánh giá được không?",

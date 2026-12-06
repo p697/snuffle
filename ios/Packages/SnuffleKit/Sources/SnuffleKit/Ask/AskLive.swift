@@ -255,6 +255,7 @@ extension LiveProvider {
         let zone: TimeZone
         switch project.metrics.revenue {
         case .none: return AskRun.noRevenue()
+        case .stripe: (source, zone) = (.stripe, .gmt)
         case .revenueCat: (source, zone) = (.revenueCat, TimeZone(identifier: "UTC")!)
         case .posthogEvent: (source, zone) = (.posthog, AskOutput.zone(project))
         }

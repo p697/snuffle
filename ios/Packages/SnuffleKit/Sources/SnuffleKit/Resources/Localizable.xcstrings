@@ -15867,6 +15867,118 @@
         }
       }
     },
+    "Stripe 收入" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · الإيرادات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Umsatz"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Revenue"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Ingresos"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Ingresos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Revenus"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · आय"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Entrate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · 収益"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · 수익"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Receita"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Receitas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Доход"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · รายได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Gelir"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Дохід"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · Doanh thu"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe · 收入"
+          }
+        }
+      }
+    },
     "iOS App" : {
       "localizations" : {
         "ar" : {
@@ -23498,6 +23610,118 @@
         }
       }
     },
+    "收入和订单" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الإيرادات والطلبات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umsatz und Bestellungen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revenue and orders"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingresos y pedidos"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingresos y pedidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revenus et commandes"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आय और ऑर्डर"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricavi e ordini"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "売上と注文"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매출 및 주문"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receita e pedidos"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receitas e encomendas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выручка и заказы"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รายได้และคำสั่งซื้อ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gelir ve siparişler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дохід і замовлення"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doanh thu và đơn hàng"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收入和訂單"
+          }
+        }
+      }
+    },
     "收入最近怎么样？" : {
       "localizations" : {
         "ar" : {
@@ -25518,6 +25742,118 @@
         }
       }
     },
+    "无法按账户币种汇总这笔交易" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتعذّر احتساب هذه المعاملة بعملة الحساب"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Transaktion lässt sich nicht in der Kontowährung summieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This transaction cannot be totaled in the account currency"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede sumar esta transacción en la moneda de la cuenta"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede sumar esta transacción en la moneda de la cuenta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette transaction ne peut pas être totalisée dans la devise du compte"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस लेनदेन को खाते की मुद्रा में नहीं जोड़ सकते"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile sommare questa transazione nella valuta del conto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この取引をアカウントの通貨で集計できません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 거래를 계정 통화로 합산할 수 없습니다"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não é possível somar esta transação na moeda da conta"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não é possível somar esta transação na moeda da conta"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось учесть операцию в валюте счёта"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รวมธุรกรรมนี้ในสกุลเงินของบัญชีไม่ได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu işlem hesap para biriminde toplanamıyor"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося врахувати операцію у валюті рахунку"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể cộng giao dịch này theo đơn vị tiền tệ của tài khoản"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法以帳戶幣別加總這筆交易"
+          }
+        }
+      }
+    },
     "日均 %@" : {
       "localizations" : {
         "ar" : {
@@ -26636,6 +26972,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最近的評論在說什麼？"
+          }
+        }
+      }
+    },
+    "有效订阅数" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الاشتراكات النشطة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktive Abonnements"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active subscriptions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suscripciones activas"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suscripciones activas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abonnements actifs"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सक्रिय सदस्यताएँ"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbonamenti attivi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効なサブスクリプション数"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "활성 구독 수"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assinaturas ativas"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscrições ativas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Активные подписки"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "จำนวนการสมัครสมาชิกที่ใช้งานอยู่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etkin abonelikler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Активні підписки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Số gói đăng ký đang hoạt động"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有效訂閱數"
           }
         }
       }
@@ -32818,6 +33266,118 @@
         }
       }
     },
+    "订阅" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الاشتراكات"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abos"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscriptions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suscripciones"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suscripciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abonnements"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सब्सक्रिप्शन"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbonamenti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サブスクリプション"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "구독"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assinaturas"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscrições"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подписки"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "การสมัครรับ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abonelikler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підписки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gói đăng ký"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訂閱"
+          }
+        }
+      }
+    },
     "访客从哪些网站来" : {
       "localizations" : {
         "ar" : {
@@ -33598,6 +34158,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "試用中"
+          }
+        }
+      }
+    },
+    "该时段的交易超过读取上限" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتجاوز عدد المعاملات في هذه الفترة حدّ القراءة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Transaktionen für diesen Zeitraum"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many transactions to read for this period"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay demasiadas transacciones para este periodo"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay demasiadas transacciones para este periodo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de transactions à lire pour cette période"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस अवधि में पढ़ने की सीमा से ज़्यादा लेनदेन हैं"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Troppe transazioni da leggere per questo periodo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "期間内の取引が読み取り上限を超えています"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기간의 거래가 조회 한도를 초과했습니다"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Há transações demais para ler neste período"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiadas transações para ler neste período"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слишком много операций за этот период"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ธุรกรรมในช่วงนี้มีมากเกินขีดจำกัดการอ่าน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu dönemde okunabilecek sınırdan fazla işlem var"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Забагато операцій за цей період"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Số giao dịch trong kỳ vượt quá giới hạn đọc"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此期間的交易超過讀取上限"
           }
         }
       }
@@ -37278,115 +37950,115 @@
         }
       }
     },
-    "这个早报还没有能读的来源：给项目连上 PostHog、RevenueCat 或商店后再试。" : {
+    "这个早报还没有能读的来源：给项目连上 PostHog、RevenueCat、Stripe 或商店后再试。" : {
       "comment" : "A brief whose projects have no source it can read.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يوجد لموجز الصباح هذا مصدر يمكن قراءته بعد. اربط PostHog أو RevenueCat أو متجرًا بمشروع، ثم حاول مجددًا."
+            "value" : "لا يوجد لموجز الصباح هذا مصدر يمكن قراءته بعد. اربط PostHog أو RevenueCat / Stripe أو متجرًا بمشروع، ثم حاول مجددًا."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieser Morgenbericht hat noch keine lesbare Quelle. Verbinde PostHog, RevenueCat oder einen Store mit einem Projekt und versuche es dann erneut."
+            "value" : "Dieser Morgenbericht hat noch keine lesbare Quelle. Verbinde PostHog, RevenueCat / Stripe oder einen Store mit einem Projekt und versuche es dann erneut."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This brief has no source it can read yet. Connect PostHog, RevenueCat or a store to a project, then try again."
+            "value" : "This brief has no source it can read yet. Connect PostHog, RevenueCat / Stripe or a store to a project, then try again."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este informe matutino aún no tiene una fuente que pueda leer. Conecta PostHog, RevenueCat o una tienda a un proyecto y vuelve a intentarlo."
+            "value" : "Este informe matutino aún no tiene una fuente que pueda leer. Conecta PostHog, RevenueCat / Stripe o una tienda a un proyecto y vuelve a intentarlo."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este informe matutino aún no tiene una fuente que pueda leer. Conecta PostHog, RevenueCat o una tienda a un proyecto y vuelve a intentarlo."
+            "value" : "Este informe matutino aún no tiene una fuente que pueda leer. Conecta PostHog, RevenueCat / Stripe o una tienda a un proyecto y vuelve a intentarlo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce briefing du matin n'a encore aucune source lisible. Connectez PostHog, RevenueCat ou un store à un projet, puis réessayez."
+            "value" : "Ce briefing du matin n'a encore aucune source lisible. Connectez PostHog, RevenueCat / Stripe ou un store à un projet, puis réessayez."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "इस सुबह की रिपोर्ट के लिए अभी कोई पढ़ने लायक स्रोत नहीं है। किसी प्रोजेक्ट से PostHog, RevenueCat या स्टोर कनेक्ट करें, फिर कोशिश करें।"
+            "value" : "इस सुबह की रिपोर्ट के लिए अभी कोई पढ़ने लायक स्रोत नहीं है। किसी प्रोजेक्ट से PostHog, RevenueCat / Stripe या स्टोर कनेक्ट करें, फिर कोशिश करें।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo riepilogo mattutino non ha ancora una fonte da leggere. Collega PostHog, RevenueCat o uno store a un progetto, poi riprova."
+            "value" : "Questo riepilogo mattutino non ha ancora una fonte da leggere. Collega PostHog, RevenueCat / Stripe o uno store a un progetto, poi riprova."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この朝のまとめには、まだ読み取れるソースがありません。プロジェクトにPostHog、RevenueCat、またはストアを接続してから、もう一度お試しください。"
+            "value" : "この朝のまとめには、まだ読み取れるソースがありません。プロジェクトにPostHog、RevenueCat / Stripe、またはストアを接続してから、もう一度お試しください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 아침 브리핑에는 아직 읽을 수 있는 소스가 없어요. 프로젝트에 PostHog, RevenueCat 또는 스토어를 연결한 뒤 다시 시도해 주세요."
+            "value" : "이 아침 브리핑에는 아직 읽을 수 있는 소스가 없어요. 프로젝트에 PostHog, RevenueCat / Stripe 또는 스토어를 연결한 뒤 다시 시도해 주세요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este resumo matinal ainda não tem uma fonte que possa ler. Conecte o PostHog, o RevenueCat ou uma loja a um projeto e tente de novo."
+            "value" : "Este resumo matinal ainda não tem uma fonte que possa ler. Conecte o PostHog, o RevenueCat / Stripe ou uma loja a um projeto e tente de novo."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este resumo matinal ainda não tem uma fonte que possa ler. Liga o PostHog, o RevenueCat ou uma loja a um projeto e tenta novamente."
+            "value" : "Este resumo matinal ainda não tem uma fonte que possa ler. Liga o PostHog, o RevenueCat / Stripe ou uma loja a um projeto e tenta novamente."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "У этой утренней сводки пока нет источников, которые можно прочитать. Подключите к проекту PostHog, RevenueCat или магазин и повторите попытку."
+            "value" : "У этой утренней сводки пока нет источников, которые можно прочитать. Подключите к проекту PostHog, RevenueCat / Stripe или магазин и повторите попытку."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "สรุปยามเช้านี้ยังไม่มีแหล่งข้อมูลที่อ่านได้ เชื่อมต่อ PostHog, RevenueCat หรือสโตร์กับโปรเจกต์แล้วลองอีกครั้ง"
+            "value" : "สรุปยามเช้านี้ยังไม่มีแหล่งข้อมูลที่อ่านได้ เชื่อมต่อ PostHog, RevenueCat / Stripe หรือสโตร์กับโปรเจกต์แล้วลองอีกครั้ง"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu sabah özetinin henüz okuyabileceği bir kaynak yok. Bir projeye PostHog, RevenueCat veya bir mağaza bağlayıp tekrar deneyin."
+            "value" : "Bu sabah özetinin henüz okuyabileceği bir kaynak yok. Bir projeye PostHog, RevenueCat / Stripe veya bir mağaza bağlayıp tekrar deneyin."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для цього ранкового зведення ще немає джерел, які можна прочитати. Підключіть до проєкту PostHog, RevenueCat або магазин і спробуйте ще раз."
+            "value" : "Для цього ранкового зведення ще немає джерел, які можна прочитати. Підключіть до проєкту PostHog, RevenueCat / Stripe або магазин і спробуйте ще раз."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bản tin sáng này chưa có nguồn nào đọc được. Hãy kết nối PostHog, RevenueCat hoặc cửa hàng cho dự án rồi thử lại."
+            "value" : "Bản tin sáng này chưa có nguồn nào đọc được. Hãy kết nối PostHog, RevenueCat / Stripe hoặc cửa hàng cho dự án rồi thử lại."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這個早報還沒有能讀的來源：幫專案連上 PostHog、RevenueCat 或商店後再試。"
+            "value" : "這個早報還沒有能讀的來源：幫專案連上 PostHog、RevenueCat / Stripe 或商店後再試。"
           }
         }
       }

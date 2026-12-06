@@ -161,6 +161,6 @@ struct RevenueDetailTests {
         let ferry = world.revenueDetail(for: DemoWorld.projects.first { $0.id == DemoWorld.ferryId }!)!
         #expect(ferry.subscriptions?.active == 47 && ferry.subscriptions?.mrr.first == 87)
         #expect(ferry.days.flatMap(\.sales).allSatisfy { $0.dayOnly == true && $0.kind != nil && $0.proceeds != nil })
-        #expect(world.revenueDetail(for: DemoWorld.projects.first { $0.id == DemoWorld.atlasId }!) == nil)
+        #expect(world.revenueDetail(for: DemoWorld.projects.first { $0.id == DemoWorld.atlasId }!)?.stripeSubscriptions != nil)
     }
 }

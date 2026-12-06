@@ -156,6 +156,7 @@ enum Analytics {
             "is_new": isNew,
             "source_count": project.sourceCount,
             "has_posthog": project.posthog != nil,
+            "has_stripe": project.stripe != nil,
             "has_revenuecat": project.revenueCat != nil,
             "has_app_store": project.appStore != nil,
             "has_google_play": project.googlePlay != nil,

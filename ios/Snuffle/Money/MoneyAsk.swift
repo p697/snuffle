@@ -8,7 +8,7 @@ extension MoneyPage {
     /// The days on the chart, oldest first, as the sources count them: UTC for RevenueCat, the project's zone for
     /// PostHog.
     private var zone: TimeZone {
-        guard let project = shown.first, project.metrics.revenue != .revenueCat else { return .gmt }
+        guard let project = shown.first, project.revenueConnector == .posthog else { return .gmt }
         return project.zone
     }
 
@@ -19,7 +19,7 @@ extension MoneyPage {
     }
 
     static func currency(of project: Project) -> String? {
-        project.metrics.revenue == .revenueCat ? "USD" : project.posthog?.baseCurrency
+        project.revenueCurrency
     }
 
     /// The chart and its total: each day's money (by project when there are several), the days chosen and what they
@@ -42,7 +42,7 @@ extension MoneyPage {
         let scope = shown.count == 1 ? shown[0].id : nil
         return .pageDays(
             id: "revenue-\(scope.map { $0.uuidString.prefix(8).lowercased() } ?? "all")", title: String(localized: "收入"),
-            about: "Revenue each day on the Revenue tab\(shown.count > 1 ? ", by project" : ""), as each project's counting takes revenue (RevenueCat by UTC day, PostHog in the project's zone); `chosen` is the period the page added up.",
+            about: "Revenue each day on the Revenue tab\(shown.count > 1 ? ", by project" : ""), as each project's counting takes revenue (Stripe and RevenueCat by UTC day, PostHog in the project's zone); `chosen` is the period the page added up.",
             days: days, parts: parts, money: true, extra: extra, project: scope, readAt: now
         )
     }
@@ -54,7 +54,7 @@ extension MoneyPage {
         }
         var values: [String: JSONValue] = ["by": .string(way.rawValue), "parts": .array(rows), "days": .string(day == nil ? "\(period.days)" : "1")]
         if let currency { values["currency"] = .string(currency) }
-        let bars = AskVisual(kind: .bars, points: parts.map { AskVisual.Point(label: $0.label, value: $0.revenue) }, money: true, split: way.rawValue)
+        let bars = AskVisual(kind: .bars, points: parts.map { AskVisual.Point(label: $0.label, value: $0.revenue) }, money: true, currency: currency, split: way.rawValue)
         let scope = shown.count == 1 ? shown[0].id : nil
         return .screenChart(
             id: "split-\(way.rawValue)-\(scope.map { $0.uuidString.prefix(8).lowercased() } ?? "all")", title: String(localized: "钱从哪来"),
@@ -90,5 +90,15 @@ extension Order {
     /// The order as 收入 lists it, to ask about.
     func attachment(in project: Project) -> AskAttachment {
         .order(self, title: MoneyText.title(of: self), currency: MoneyPage.currency(of: project))
+    }
+}
+
+extension StripeSubscriptions {
+    func attachment(of project: Project) -> AskAttachment {
+        let title = String(localized: "订阅")
+        return .screenChart(id: "stripe-subscriptions-\(project.id)", title: title,
+                            about: "Active and trialing Stripe subscriptions now. Each count caps at 10,000.",
+                            values: .object(["active": .number(Double(active)), "trialing": .number(Double(trialing))]),
+                            visual: nil, project: project.id, readAt: readAt)
     }
 }
