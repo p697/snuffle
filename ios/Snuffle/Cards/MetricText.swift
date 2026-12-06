@@ -42,24 +42,30 @@ extension Metric {
 
     /// `compact` is for a narrow column: today's numbers read as a change on yesterday by now instead of its count.
     func reference(in snapshot: ProjectSnapshot?, compact: Bool = false) -> ReferenceText? {
-        guard let reference, let snapshot else { return nil }
+        guard let snapshot else { return nil }
+        return reference(now: snapshot[self], before: snapshot.previous[self], compact: compact)
+    }
+
+    /// The same from the number and what it is set against, as a number attached to a question keeps them.
+    func reference(now: Double?, before: Double?, compact: Bool = false) -> ReferenceText? {
+        guard let reference else { return nil }
         if reference == .threshold {
-            guard let threshold, let now = snapshot[self] else { return nil }
+            guard let threshold, let now else { return nil }
             let limit = Format.rate(threshold)
             return now > threshold
                 ? ReferenceText(text: String(localized: "超过阈值 \(limit)"), tone: .down)
                 : ReferenceText(text: String(localized: "阈值 \(limit)"), tone: .muted)
         }
-        guard let before = snapshot.previous[self] else { return nil }
+        guard let before else { return nil }
         switch reference {
         case .today:
-            guard let now = snapshot[self] else { return nil }
+            guard let now else { return nil }
             return ReferenceText(text: String(localized: "今天 \(Format.delta(users: max(0, Int((now - before).rounded()))))"), tone: .plain)
         case .sameTimeYesterday:
-            if compact, let now = snapshot[self], let change = Self.change(now, from: before) { return change }
+            if compact, let now, let change = Self.change(now, from: before) { return change }
             return ReferenceText(text: String(localized: "昨天此时 \(Format.number(Int(before.rounded())))"), tone: .muted)
         case .previousPeriod:
-            guard let now = snapshot[self] else { return nil }
+            guard let now else { return nil }
             return Self.change(now, from: before)
         case .threshold:
             return nil

@@ -23,20 +23,17 @@ struct AskChartView: View {
             // Ratings name their stores themselves, and are the stores' own, not the reviews the step read.
             if visual.kind != .ratings {
                 HStack(spacing: 6) {
-                    Text(verbatim: title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.ink2)
-                        .lineLimit(2)
+                    SourceLine(title: title, caption: source?.displayName, platform: source, bold: true)
                     Spacer(minLength: 8)
-                    if let source { PlatformLogo(platform: source, size: 16) }
                     if let attachment {
                         AskAttachButton(attached: ask.attached.contains { $0.id == attachment.id }) {
                             ask.attachHere(attachment, from: .answer)
                         }
-                        .padding(.vertical, -12)
-                        .padding(.trailing, -10)
+                        .padding(.vertical, -9)
+                        .padding(.trailing, -8)
                     }
                 }
+                .frame(minHeight: 26)
             }
             switch visual.kind {
             case .trend: AskTrend(visual: visual, title: title, grown: grown)
@@ -54,9 +51,10 @@ struct AskChartView: View {
                 }
             }
         }
-        .padding(14)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .cardSurface()
         .onAppear {
             withAnimation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.86)) { grown = true }
         }
@@ -69,24 +67,24 @@ struct AskChartView: View {
         return VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(visual.points.enumerated()), id: \.offset) { index, point in
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(verbatim: name(point.label))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if let change = change(point) {
                             Text(verbatim: (change > 0 ? "▲ " : "▼ ") + Format.percent(abs(change)))
-                                .font(.system(size: 11, weight: .heavy))
+                                .font(.system(size: 12, weight: .heavy))
                                 .foregroundStyle(change < 0 ? Palette.bad : Palette.up)
                                 .fixedSize()
                         }
                         Text(verbatim: visual.text(point.value))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(Typeface.number(18))
                             .foregroundStyle(Palette.ink)
                             .fixedSize()
                     }
-                    ShareBar(share: grown && top > 0 ? point.value / top : 0, height: 8, color: index == 0 ? accent : Palette.ink.opacity(0.7))
+                    ShareBar(share: grown && top > 0 ? point.value / top : 0, height: 6, color: index == 0 ? accent : Palette.ink.opacity(0.7))
                         .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.86).delay(Double(index) * 0.05), value: grown)
                 }
                 .accessibilityElement(children: .combine)
@@ -173,12 +171,14 @@ private struct AskTrend: View {
     }
 
     private func reading(_ point: AskVisual.Point, primary: Bool) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(primary ? accent : Palette.ink.opacity(0.24)).frame(width: 7, height: 7)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if primary {
+                Circle().fill(accent).frame(width: 7, height: 7).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            }
             Text(verbatim: day(point.label)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
             Text(verbatim: readings[point.label]?.value ?? "")
-                .font(.system(size: primary ? 17 : 13, weight: .bold))
-                .foregroundStyle(primary ? Palette.ink : Palette.ink2)
+                .font(primary ? Typeface.number(30) : .system(size: 13, weight: .bold))
+                .foregroundStyle(Palette.ink)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)

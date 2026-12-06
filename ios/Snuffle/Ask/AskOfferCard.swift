@@ -2,8 +2,9 @@ import SnuffleKit
 import SwiftUI
 
 /// A button 问问 put under its answer for what only the person can do (`AppOffer`): connect a service, sign in to one
-/// again, start a project, get Pro, or open a screen. Its sheet opens right here; while the question waits on it the
-/// card says so, and once it is done 问问 goes on by itself.
+/// again, start a project, get Pro, or open a screen. Its sheet opens right here. While the question waits on it, it is
+/// the one raised card (the cat's line says it waits); offered in passing, a strip; done, a receipt; a screen to open,
+/// a strip that goes there; Pro, the one card in the accent.
 struct AskOfferCard: View {
     var offer: AppOffer
     var turnId: UUID
@@ -12,44 +13,87 @@ struct AskOfferCard: View {
     @State private var open = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            icon
-            VStack(alignment: .leading, spacing: 1) {
-                if let status { Text(status).font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.ink2) }
-                Text(verbatim: title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
-                if !offer.why.isEmpty {
-                    Text(verbatim: offer.why).font(.system(size: 13)).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 8)
+        Group {
             if offer.status == .done {
-                Image(systemName: "checkmark.circle.fill").font(.navIcon).foregroundStyle(Palette.ink)
-            } else {
-                Button(action) {
-                    ask.offerOpened(offer)
-                    open = true
+                HStack(spacing: 10) {
+                    StateGlyph(kind: .done)
+                    if let status { Text(status).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).fixedSize() }
+                    Text(verbatim: title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(2)
                 }
-                    .buttonStyle(PillButtonStyle(filled: offer.status != .closed && offer.status != .expired))
-                    .accessibilityIdentifier("askOfferAction")
+                .stripSurface()
+            } else if offer.kind == .pro {
+                ProCard(line: offer.why, button: action, buttonId: "askOfferAction", go: go)
+            } else if offer.kind == .open {
+                Button(action: go) {
+                    HStack(spacing: 10) {
+                        mark(24)
+                        Text(verbatim: title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(2)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.mute)
+                    }
+                    .padding(.trailing, 6)
+                    .stripSurface()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("askOfferAction")
+            } else if offer.status == .waiting {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        mark(32)
+                        Text(verbatim: title).font(.system(size: 19, weight: .heavy)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                        if !offer.why.isEmpty {
+                            Text(verbatim: offer.why).font(.system(size: 14)).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Button(action, action: go)
+                        .buttonStyle(WideButtonStyle())
+                        .accessibilityIdentifier("askOfferAction")
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardSurface(raised: true)
+            } else {
+                // Offered in passing, or gone on without: a strip with its button.
+                HStack(spacing: 10) {
+                    mark(24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(2)
+                        if let status {
+                            Text(status).font(.system(size: 12)).foregroundStyle(Palette.mute).lineLimit(1)
+                        } else if !offer.why.isEmpty {
+                            Text(verbatim: offer.why).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(action, action: go)
+                        .buttonStyle(SmallButtonStyle(filled: offer.status == .shown))
+                        .accessibilityIdentifier("askOfferAction")
+                }
+                .stripSurface()
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(offer.status == .waiting ? Palette.ink.opacity(0.35) : Palette.line))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("askOffer")
         .sheet(isPresented: $open, onDismiss: { ask.offerClosed(offer, in: turnId) }) { sheet }
     }
 
+    private func go() {
+        ask.offerOpened(offer)
+        open = true
+    }
+
     private var project: Project? { model.projects.first { $0.id == offer.projectId } }
 
+    /// The service it connects, the project it opens, or what it is.
     @ViewBuilder
-    private var icon: some View {
+    private func mark(_ size: CGFloat) -> some View {
         if let connector = offer.connector {
-            PlatformLogo(platform: connector, size: 32)
+            PlatformLogo(platform: connector, size: size)
+        } else if let project, offer.kind == .open {
+            ProjectBadge(project: project, size: size)
         } else {
-            RowIcon(symbol: symbol)
+            Image(systemName: symbol).font(.system(size: size * 0.55, weight: .semibold)).foregroundStyle(Palette.ink).frame(width: size, height: size)
         }
     }
 

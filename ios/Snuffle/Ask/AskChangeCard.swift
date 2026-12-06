@@ -1,9 +1,10 @@
 import SnuffleKit
 import SwiftUI
 
-/// Something 问问 changed, or asks to change, in the person's PostHog, counting or app (`AskChange`): what it is, each
-/// field from what it was to what it becomes, then the go-ahead while it waits, or what was done with a way to look at
-/// it and to take it back. A project's card it rearranged shows as it now is.
+/// Something 问问 changed, or asks to change, in the person's PostHog, counting or app (`AskChange`). While it waits on
+/// the person it is the one raised card: what it changes, each rule from what it was to what it becomes, what the
+/// numbers become, and the two choices (the cat's line says it waits, so the card does not). Once done it settles into
+/// a receipt with a way to take it back; turned down, taken back or stopped short, a strip.
 struct AskChangeCard: View {
     var change: AskChange
     var turnId: UUID
@@ -24,166 +25,284 @@ struct AskChangeCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                RowIcon(symbol: icon, tint: change.verb == .delete ? Palette.bad : Palette.ink)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(status).font(.system(size: 12, weight: .bold)).foregroundStyle(statusColor)
-                    Text(verbatim: change.summary.isEmpty ? change.name : change.summary)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(state == .undone || state == .declined ? Palette.mute : Palette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                if change.status == .applying || ask.undoing.contains(change.id) { ProgressView().controlSize(.small) }
+        Group {
+            switch state {
+            case .pending, .applying: decision
+            case .applied: receipt
+            case .undone: strip(.undone, String(localized: "已撤销"))
+            case .declined: strip(.declined, String(localized: "没改"))
+            case .failed: failed
             }
-            if !change.lines.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(change.lines.enumerated()), id: \.offset) { _, line in row(line) }
-                }
-                .padding(.leading, 38)
-            }
-            if let numbers = change.numbers, !numbers.isEmpty, [.pending, .applying, .applied].contains(state) {
-                moved(numbers).padding(.leading, 38)
-            }
-            if change.object == .card, state == .applied, let project = model.projects.first(where: { $0.id == change.projectId }) {
-                ProjectCard(project: project, preview: model.snapshot(project.id) ?? ProjectSnapshot(projectId: project.id, fetchedAt: .now, dayStart: .now))
-                    .allowsHitTesting(false)
-                    .accessibilityIdentifier("askChangeCard")
-            }
-            if let error = change.error, state == .failed || state == .applied {
-                Text(verbatim: error).font(.system(size: 12)).foregroundStyle(Palette.bad).padding(.leading, 38).lineLimit(4)
-            }
-            actions.padding(.leading, 38)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(state == .pending ? Palette.ink.opacity(0.35) : Palette.line))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("askChange")
         .sheet(item: $board) { board in AskBoardSheet(projectId: change.projectId, ref: board.ref) }
     }
 
-    private func row(_ line: AskChange.Line) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: line.label).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.ink2)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if let before = line.before {
-                    Text(verbatim: before)
-                        .foregroundStyle(Palette.mute)
-                        .strikethrough(line.after != nil || change.verb == .delete, color: Palette.mute)
-                    if line.after != nil { Image(systemName: "arrow.right").font(.metaIcon).foregroundStyle(Palette.mute) }
+    private var project: Project? { model.projects.first { $0.id == change.projectId } }
+
+    private var title: String { change.summary.isEmpty ? change.name : change.summary }
+
+    private var isPostHog: Bool { [.chart, .dashboard, .annotation, .projectSettings].contains(change.object) }
+
+    /// Whose and what, over the card's title: "Quiet Atlas · 口径", "PostHog · 看板".
+    private var kicker: String {
+        let noun: String? = switch change.object {
+        case .counting: String(localized: "口径")
+        case .dashboard: String(localized: "看板")
+        case .chart: String(localized: "图表")
+        case .projectSettings: String(localized: "项目设置")
+        case .appearance: String(localized: "外观")
+        case .home: String(localized: "总览")
+        case .annotation, .card, .project: nil
+        }
+        return [project?.name ?? (isPostHog ? ConnectorID.posthog.displayName : nil), noun].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    // MARK: Waiting on the person
+
+    private var decision: some View {
+        let applying = change.status == .applying
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    SourceLine(title: kicker, platform: isPostHog ? .posthog : nil, project: isPostHog ? nil : project)
+                    Spacer(minLength: 8)
+                    StateGlyph(kind: applying ? .running : .waiting, size: 16)
                 }
-                if let after = line.after { Text(verbatim: after).foregroundStyle(Palette.ink) }
+                Text(verbatim: title)
+                    .font(.system(size: 19, weight: .heavy))
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.system(size: 13))
-            .lineLimit(4)
-            .fixedSize(horizontal: false, vertical: true)
+            if !change.lines.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(change.lines.enumerated()), id: \.offset) { _, line in tags(line) }
+                }
+            }
+            if let numbers = change.numbers, !numbers.isEmpty { moved(numbers) }
+            if let error = change.error {
+                Text(verbatim: error).font(.system(size: 12)).foregroundStyle(Palette.bad).lineLimit(4)
+            }
+            HStack(spacing: 8) {
+                Button("不改") { withAnimation(.snappy) { ask.decline(change, in: turnId) } }
+                    .buttonStyle(WideButtonStyle(role: .secondary))
+                    .accessibilityIdentifier("askChangeDecline")
+                Button(change.verb == .delete ? String(localized: "删除") : String(localized: "改")) {
+                    withAnimation(.snappy) { ask.approve(change, in: turnId) }
+                }
+                .buttonStyle(WideButtonStyle(role: change.verb == .delete ? .destructive : .primary))
+                .accessibilityIdentifier("askChangeApprove")
+            }
+            .disabled(applying)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(raised: true)
+    }
+
+    /// A rule from what it was to what it becomes, as two tags: the old one struck through, the new one in ink.
+    private func tags(_ line: AskChange.Line) -> some View {
+        let label = Text(verbatim: line.label).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2)
+        let struck = change.verb == .delete || line.after != nil
+        let pair = FlowLayout(spacing: 6, lineSpacing: 6) {
+            if let before = line.before { tag(before, new: false, struck: struck) }
+            if line.before != nil, line.after != nil {
+                Image(systemName: "arrow.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.mute)
+            }
+            if let after = line.after { tag(after, new: true, struck: false) }
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                label.lineLimit(1)
+                Spacer(minLength: 8)
+                pair.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                label
+                pair
+            }
         }
         .accessibilityElement(children: .combine)
     }
 
-    /// What a counting change does to the project's main numbers: each now, and after it.
+    private func tag(_ text: String, new: Bool, struck: Bool) -> some View {
+        Text(verbatim: text)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(new ? Palette.paper : Palette.mute)
+            .strikethrough(struck, color: Palette.mute)
+            .lineLimit(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .frame(minHeight: 26)
+            .background(new ? Palette.ink : Palette.pill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+    }
+
+    /// What a counting change does to the project's main numbers: each as it becomes, and what it was.
     private func moved(_ numbers: [AskChange.Line]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(state == .applied ? "数字变成了" : "改了以后").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.ink2)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10, alignment: .leading), GridItem(.flexible(), spacing: 10, alignment: .leading)], alignment: .leading, spacing: 8) {
-                ForEach(Array(numbers.enumerated()), id: \.offset) { _, line in
-                    let same = line.before == line.after
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: line.label).font(.system(size: 11)).foregroundStyle(Palette.ink2).lineLimit(1)
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            if same {
-                                Text(verbatim: line.after ?? "").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.mute)
-                                Text("不变").font(.system(size: 11)).foregroundStyle(Palette.mute)
-                            } else {
-                                Text(verbatim: line.before ?? "").font(.system(size: 13)).foregroundStyle(Palette.mute)
-                                Image(systemName: "arrow.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.mute)
-                                Text(verbatim: line.after ?? "").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
-                            }
-                        }
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .leading), GridItem(.flexible(), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 14) {
+            ForEach(Array(numbers.enumerated()), id: \.offset) { _, line in
+                let same = line.before == line.after
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: line.label).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(1)
+                    Text(verbatim: line.after ?? "")
+                        .font(Typeface.number(28))
+                        .foregroundStyle(same ? Palette.mute : Palette.ink)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    }
-                    .accessibilityElement(children: .combine)
+                        .minimumScaleFactor(0.6)
+                    Text(same ? String(localized: "不变") : String(localized: "原来 \(line.before ?? "")", comment: "Under a number a change would move: what it is now."))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.mute)
+                        .lineLimit(1)
                 }
+                .accessibilityElement(children: .combine)
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.top, 12)
+        .overlay(alignment: .top) { RowDivider() }
         .accessibilityIdentifier("askChangeNumbers")
     }
 
-    @ViewBuilder
-    private var actions: some View {
-        switch state {
-        case .pending:
-            HStack(spacing: 8) {
-                Button(change.verb == .delete ? String(localized: "删除") : String(localized: "改")) {
-                    withAnimation(.snappy) { ask.approve(change, in: turnId) }
-                }
-                .buttonStyle(PillButtonStyle(filled: true, destructive: change.verb == .delete))
-                .accessibilityIdentifier("askChangeApprove")
-                Button("不改") { withAnimation(.snappy) { ask.decline(change, in: turnId) } }
-                    .buttonStyle(PillButtonStyle(filled: false))
-                    .accessibilityIdentifier("askChangeDecline")
-            }
-        case .applied:
-            HStack(spacing: 8) {
-                if let ref = change.dashboardRef, change.verb != .delete {
-                    Button("看看板") { board = Board(ref: ref) }.buttonStyle(PillButtonStyle(filled: false))
-                } else if let url = change.url {
-                    Button("在 PostHog 打开") { openURL(url) }.buttonStyle(PillButtonStyle(filled: false))
-                }
+    // MARK: Done
+
+    private var undoing: Bool { ask.undoing.contains(change.id) }
+
+    /// The app's own change, field by field, drawn as each looks.
+    private var appEdit: AppEdit? {
+        if case .app(let edit)? = change.undo, edit.part != .counting { return edit }
+        return nil
+    }
+
+    private var done: String {
+        switch change.verb {
+        case .create: String(localized: "建好了")
+        case .update: String(localized: "改好了")
+        case .delete: String(localized: "删掉了")
+        }
+    }
+
+    private var receipt: some View {
+        let card = change.object == .card ? project : nil
+        let numbers = change.numbers ?? []
+        let opens = change.verb != .delete && (change.dashboardRef != nil || change.url != nil)
+        let details = appEdit != nil || card != nil || !numbers.isEmpty || opens || change.error != nil
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                StateGlyph(kind: undoing ? .running : .done)
+                Text(done).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).fixedSize()
+                Text(verbatim: title)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if change.undo != nil {
                     Button("撤销") { withAnimation(.snappy) { ask.undo(change, in: turnId) } }
-                        .buttonStyle(PillButtonStyle(filled: false))
-                        .disabled(ask.undoing.contains(change.id))
+                        .buttonStyle(TextButtonStyle())
+                        .disabled(undoing)
                         .accessibilityIdentifier("askChangeUndo")
                 }
             }
-        case .failed where change.needsSignIn == true:
-            if let sheets, let project = model.projects.first(where: { $0.id == change.projectId }) {
-                Button("重新登录") { sheets.openSignIn(to: .posthog, of: project) }.buttonStyle(PillButtonStyle(filled: true))
+            .frame(minHeight: 44)
+            if details {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let edit = appEdit {
+                        let now = model.arrangement()
+                        ForEach(Array(zip(edit.fields, AppEditText.lines(edit, in: now)).enumerated()), id: \.offset) { _, pair in
+                            AppFieldRow(part: edit.part, field: pair.0, line: pair.1, state: now) { EmptyView() }
+                        }
+                    }
+                    if !numbers.isEmpty { settled(numbers) }
+                    if let card {
+                        ProjectCard(project: card, preview: model.snapshot(card.id) ?? ProjectSnapshot(projectId: card.id, fetchedAt: .now, dayStart: .now))
+                            .allowsHitTesting(false)
+                            .padding(.leading, -30)
+                            .accessibilityIdentifier("askChangeCard")
+                    }
+                    if opens {
+                        Button {
+                            if let ref = change.dashboardRef { board = Board(ref: ref) } else if let url = change.url { openURL(url) }
+                        } label: {
+                            HStack(spacing: 3) {
+                                change.dashboardRef != nil ? Text("看看板") : Text("在 PostHog 打开")
+                                Image(systemName: "chevron.forward").font(.system(size: 11, weight: .bold))
+                            }
+                        }
+                        .buttonStyle(TextButtonStyle())
+                        .padding(.leading, -6)
+                    }
+                    if let error = change.error {
+                        Text(verbatim: error).font(.system(size: 12)).foregroundStyle(Palette.bad).lineLimit(4)
+                    }
+                }
+                .padding(.leading, 30)
             }
-        default:
-            EmptyView()
         }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4)
+        .padding(.bottom, details ? 10 : 0)
+        .frame(maxWidth: .infinity, minHeight: Corner.stripHeight, alignment: .leading)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: details ? Corner.card : Corner.strip, style: .continuous))
     }
 
-    private var icon: String {
-        if let part = change.object.appPart { return AppEditText.symbol(part) }
-        switch change.object {
-        case .chart: return "chart.xyaxis.line"
-        case .dashboard: return "square.grid.2x2"
-        case .annotation: return "flag"
-        default: return "gearshape"
-        }
-    }
-
-    private var status: String {
-        switch state {
-        case .pending: String(localized: "等你点头")
-        case .applying: String(localized: "正在改…")
-        case .applied:
-            switch change.verb {
-            case .create: String(localized: "建好了")
-            case .update: String(localized: "改好了")
-            case .delete: String(localized: "删掉了")
+    /// The numbers a counting change moved, as they now are.
+    private func settled(_ numbers: [AskChange.Line]) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            ForEach(Array(numbers.prefix(4).enumerated()), id: \.offset) { _, line in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: line.after ?? "").font(Typeface.number(22)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(verbatim: line.label).font(.system(size: 11)).foregroundStyle(Palette.ink2).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
             }
-        case .declined: String(localized: "没改")
-        case .failed: String(localized: "没改成")
-        case .undone: String(localized: "已撤销")
         }
+        .accessibilityIdentifier("askChangeNumbers")
     }
 
-    private var statusColor: Color {
-        switch state {
-        case .failed: Palette.bad
-        case .pending: Palette.ink
-        default: Palette.ink2
+    // MARK: Taken back, turned down or stopped short
+
+    private func strip(_ kind: StateGlyph.Kind, _ status: String) -> some View {
+        HStack(spacing: 10) {
+            StateGlyph(kind: kind)
+            Text(status).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.mute).fixedSize()
+            Text(verbatim: title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.mute).lineLimit(2)
+        }
+        .stripSurface()
+    }
+
+    @ViewBuilder
+    private var failed: some View {
+        if change.needsSignIn == true, let sheets, let project {
+            HStack(spacing: 10) {
+                StateGlyph(kind: .attention)
+                Text(String(localized: "\(ConnectorID.posthog.displayName) 要重新登录"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("登录") { sheets.openSignIn(to: .posthog, of: project) }
+                    .buttonStyle(SmallButtonStyle())
+            }
+            .stripSurface()
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    StateGlyph(kind: .attention)
+                    Text("没改成").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.warn).fixedSize()
+                    Text(verbatim: title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(2)
+                }
+                .frame(minHeight: 44)
+                if let error = change.error {
+                    Text(verbatim: error).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(4).padding(.leading, 30)
+                }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 10)
+            .padding(.vertical, 4)
+            .padding(.bottom, change.error == nil ? 0 : 10)
+            .frame(maxWidth: .infinity, minHeight: Corner.stripHeight, alignment: .leading)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: Corner.strip, style: .continuous))
         }
     }
 }
