@@ -174,7 +174,8 @@ enum Analytics {
 
     /// Where a project's counting came from: its PostHog dashboard, the person's own edits, or Snuffle's standard.
     enum CountingSource: String {
-        case dashboard, manual, standard, ask
+        /// `undo`: taken back from 改动记录 or a change's card.
+        case dashboard, manual, standard, ask, undo
     }
 
     /// The shape of the counting only: whether it has an event, how many conditions, the unit. Never the event, the

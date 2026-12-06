@@ -35,10 +35,12 @@ public struct AskToolResult: Codable, Hashable, Sendable {
     public var visual: AskVisual?
     /// The items the result lists, in the order it numbers them: the answer may show them.
     public var items: AskItems?
+    /// Tools the question is given from now on, by name: a service the person just connected (`app_offer`).
+    public var addsTools: [String]?
 
     public static let maxOutput = 24_000
 
-    public init(callId: String, output: String, title: String, detail: String? = nil, source: ConnectorID? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, items: AskItems? = nil) {
+    public init(callId: String, output: String, title: String, detail: String? = nil, source: ConnectorID? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, items: AskItems? = nil, addsTools: [String]? = nil) {
         self.callId = callId
         self.output = output
         self.title = title
@@ -49,6 +51,7 @@ public struct AskToolResult: Codable, Hashable, Sendable {
         self.failure = failure
         self.visual = visual
         self.items = items
+        self.addsTools = addsTools
     }
 }
 

@@ -157,7 +157,6 @@ struct CountingUpdateTool: ChangeTool {
             throw ToolInvalid(detail: "No surface \"\(unknown)\"; read counting for the ids.")
         }
         let zone = project.posthog.flatMap { TimeZone(identifier: $0.timeZone) } ?? .gmt
-        var lines: [AskChange.Line] = []
         // New conditions are checked on yesterday's events: one that keeps nothing, or does not parse, is no change.
         var checks: [String: (kept: Int, total: Int)] = [:]
         for condition in (arguments.conditions ?? []) where !before.conditions.contains(condition) {
@@ -185,47 +184,7 @@ struct CountingUpdateTool: ChangeTool {
                 }
             }
         }
-        let any = String(localized: "任何事件", bundle: .module)
-        if before.activityEvent != after.activityEvent {
-            lines.append(.init(String(localized: "算活跃的事件", bundle: .module), before: before.activityEvent ?? any, after: after.activityEvent ?? any))
-        }
-        if before.newUsers != after.newUsers {
-            let name = { (n: MetricSettings.NewUsers) -> String in
-                if case .event(let event) = n { return event }
-                return String(localized: "第一次出现", bundle: .module)
-            }
-            lines.append(.init(String(localized: "新增用户", bundle: .module), before: name(before.newUsers), after: name(after.newUsers)))
-        }
-        if before.unit != after.unit {
-            let name = { (u: PeopleUnit) in u == .install ? String(localized: "按设备", bundle: .module) : String(localized: "按人", bundle: .module) }
-            lines.append(.init(String(localized: "怎么数人", bundle: .module), before: name(before.unit), after: name(after.unit)))
-        }
-        for condition in before.conditions where !after.conditions.contains(condition) {
-            lines.append(.init(String(localized: "去掉条件", bundle: .module), before: condition))
-        }
-        for condition in after.conditions where !before.conditions.contains(condition) {
-            let kept = checks[condition].map { $0.total > 0 ? String(localized: "，留下昨天 \(Format.percent(Double($0.kept) / Double($0.total))) 的事件", bundle: .module) : "" } ?? ""
-            lines.append(.init(String(localized: "加条件", bundle: .module), after: condition + kept))
-        }
-        if before.since != after.since {
-            let day = { (d: Date?) -> String in d.map { Format.day($0, in: zone) } ?? String(localized: "全部历史", bundle: .module) }
-            lines.append(.init(String(localized: "从哪天算起", bundle: .module), before: day(before.since), after: day(after.since)))
-        }
-        if before.platformProperty != after.platformProperty {
-            let bySurface = String(localized: "按来源", bundle: .module)
-            lines.append(.init(String(localized: "平台按", bundle: .module), before: before.platformProperty ?? bySurface, after: after.platformProperty ?? bySurface))
-        }
-        let roleName = { (role: SurfaceRole) -> String in
-            switch role {
-            case .user: String(localized: "算用户", bundle: .module)
-            case .alone: String(localized: "单独看", bundle: .module)
-            case .hidden: String(localized: "不看", bundle: .module)
-            }
-        }
-        for surface in before.surfaces ?? [] {
-            guard let next = after.surfaces?.first(where: { $0.id == surface.id }), next.role != surface.role else { continue }
-            lines.append(.init(surface.title, before: roleName(surface.role), after: roleName(next.role)))
-        }
+        let lines = before.lines(to: after, zone: zone, kept: checks)
         guard !lines.isEmpty else { return .outcome(AskOutcome(json: .obj(["note": "Nothing to change: the project already counts this way."]))) }
         var change = AskChange(id: call.id, projectId: project.id, verb: .update, object: .counting, name: project.name, summary: call.changeSummary, lines: lines, confirm: true)
         var changed = project
@@ -281,5 +240,56 @@ extension MetricSettings {
             }
             if before.dashboard != after.dashboard { next.dashboard = after.dashboard }
         }
+    }
+}
+
+extension MetricSettings {
+    /// What changes from this counting to `after`, a line a field, as the person reads it: on a counting change and in
+    /// the change log. `kept` says what share of yesterday's events a new condition keeps.
+    public func lines(to after: MetricSettings, zone: TimeZone, kept checks: [String: (kept: Int, total: Int)] = [:]) -> [AskChange.Line] {
+        let before = self
+        var lines: [AskChange.Line] = []
+        let any = String(localized: "任何事件", bundle: .module)
+        if before.activityEvent != after.activityEvent {
+            lines.append(.init(String(localized: "算活跃的事件", bundle: .module), before: before.activityEvent ?? any, after: after.activityEvent ?? any))
+        }
+        if before.newUsers != after.newUsers {
+            let name = { (n: MetricSettings.NewUsers) -> String in
+                if case .event(let event) = n { return event }
+                return String(localized: "第一次出现", bundle: .module)
+            }
+            lines.append(.init(String(localized: "新增用户", bundle: .module), before: name(before.newUsers), after: name(after.newUsers)))
+        }
+        if before.unit != after.unit {
+            let name = { (u: PeopleUnit) in u == .install ? String(localized: "按设备", bundle: .module) : String(localized: "按人", bundle: .module) }
+            lines.append(.init(String(localized: "怎么数人", bundle: .module), before: name(before.unit), after: name(after.unit)))
+        }
+        for condition in before.conditions where !after.conditions.contains(condition) {
+            lines.append(.init(String(localized: "去掉条件", bundle: .module), before: condition))
+        }
+        for condition in after.conditions where !before.conditions.contains(condition) {
+            let kept = checks[condition].map { $0.total > 0 ? String(localized: "，留下昨天 \(Format.percent(Double($0.kept) / Double($0.total))) 的事件", bundle: .module) : "" } ?? ""
+            lines.append(.init(String(localized: "加条件", bundle: .module), after: condition + kept))
+        }
+        if before.since != after.since {
+            let day = { (d: Date?) -> String in d.map { Format.day($0, in: zone) } ?? String(localized: "全部历史", bundle: .module) }
+            lines.append(.init(String(localized: "从哪天算起", bundle: .module), before: day(before.since), after: day(after.since)))
+        }
+        if before.platformProperty != after.platformProperty {
+            let bySurface = String(localized: "按来源", bundle: .module)
+            lines.append(.init(String(localized: "平台按", bundle: .module), before: before.platformProperty ?? bySurface, after: after.platformProperty ?? bySurface))
+        }
+        let roleName = { (role: SurfaceRole) -> String in
+            switch role {
+            case .user: String(localized: "算用户", bundle: .module)
+            case .alone: String(localized: "单独看", bundle: .module)
+            case .hidden: String(localized: "不看", bundle: .module)
+            }
+        }
+        for surface in before.surfaces ?? [] {
+            guard let next = after.surfaces?.first(where: { $0.id == surface.id }), next.role != surface.role else { continue }
+            lines.append(.init(surface.title, before: roleName(surface.role), after: roleName(next.role)))
+        }
+        return lines
     }
 }

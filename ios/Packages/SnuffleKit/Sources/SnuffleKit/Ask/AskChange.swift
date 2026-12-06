@@ -1,17 +1,21 @@
 import Foundation
 
 /// Something 问问 changed, or asks to change, outside the conversation: a chart, dashboard, annotation or setting in
-/// the person's PostHog, or how Snuffle counts a project. Each comes from one tool call (`ChangeTool`) and is shown in
-/// the conversation as it happens: what changes, then the person's go-ahead when it touches something that already
-/// exists, then what was done with a way to take it back.
+/// the person's PostHog, how Snuffle counts a project, or how the app is arranged (`AppActions`). Each comes from one
+/// tool call (`ChangeTool`, `app_change`) and is shown in the conversation as it happens: what changes, then the
+/// person's go-ahead when it touches something that already exists, then what was done with a way to take it back.
 public struct AskChange: Codable, Hashable, Sendable, Identifiable {
     public enum Verb: String, Codable, Sendable {
         case create, update, delete
     }
 
-    /// What it changes.
+    /// What it changes: something in PostHog, how Snuffle counts, or a part of the app (`AppPart`).
     public enum Object: String, Codable, Sendable {
         case chart, dashboard, annotation, projectSettings, counting
+        case appearance, home, card, project
+
+        /// The part of the app an app change is to.
+        public var appPart: AppPart? { AppPart(rawValue: rawValue) }
     }
 
     public enum Status: String, Codable, Sendable {
@@ -42,7 +46,8 @@ public struct AskChange: Codable, Hashable, Sendable, Identifiable {
 
     /// The tool call's id.
     public var id: String
-    public var projectId: UUID
+    /// The project it is to; nil for the app's appearance and 总览.
+    public var projectId: UUID?
     public var verb: Verb
     public var object: Object
     /// What it changes, by its name ("日活"), or the project's for its settings and counting.
@@ -68,7 +73,7 @@ public struct AskChange: Codable, Hashable, Sendable, Identifiable {
     /// again grants it.
     public var needsSignIn: Bool?
 
-    public init(id: String, projectId: UUID, verb: Verb, object: Object, name: String, summary: String, lines: [Line] = [], confirm: Bool) {
+    public init(id: String, projectId: UUID?, verb: Verb, object: Object, name: String, summary: String, lines: [Line] = [], confirm: Bool) {
         self.id = id
         self.projectId = projectId
         self.verb = verb
@@ -87,11 +92,13 @@ public struct AskChange: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// How a change is taken back: the PostHog requests that put things as they were, or the counting before and after
-/// it (what changed between them is changed back, `MetricSettings.carrying`).
+/// How a change is taken back: the PostHog requests that put things as they were, the counting before and after it
+/// (what changed between them is changed back, `MetricSettings.carrying`), or the app's fields as they were
+/// (`AppActions.undo`).
 public enum AskUndo: Codable, Hashable, Sendable {
     case posthog(connectionId: UUID, requests: [PostHogRequest])
     case counting(before: MetricSettings, after: MetricSettings)
+    case app(AppEdit)
 }
 
 /// A change checked and ready to make: what the person is shown, and how it is made.
