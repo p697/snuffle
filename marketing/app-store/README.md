@@ -4,17 +4,23 @@ Eight posters per language, drawn at 1320 × 2868 and uploaded at 1206 × 2622 (
 display", the one size App Store Connect requires; it scales those for every other iPhone). Search results show only
 the first three, so those three tell the whole story on their own: what it shows, asking why, one tap.
 
-1. What it is: users, revenue and reviews in one app, the six services stuck around the home screen, and the
-   website's three promises along the bottom (open source, direct connection, keys on device).
+1. What it is: users, revenue and reviews in one app, six services (PostHog, RevenueCat, App Store, Stripe, GitHub,
+   Linear) stuck around the home screen, and the website's three promises along the bottom (open source, direct
+   connection, keys on device).
 2. 问问 on a number: asked why a project's revenue dropped, it finds the sale that ended in the data and the code, with
    the question large in a bubble over the phone.
 3. One tap refreshes, and what went up lights up, with the cat.
 4. 问问 on bad reviews: it reads them, links the issue and the unmerged fix, and drafts the reply.
-5. How to connect: the way into each of the six services (sign in, Google sign-in, search the name, paste a read-only
-   key).
+5. How to connect: the way into each of those six services, in pairs (sign in, search the name, paste a read-only key).
 6. Today's revenue across projects, down to each order.
-7. Ratings and reviews from both stores, in every region.
+7. Ratings and reviews from every region.
 8. Privacy: accounts and keys never pass through our servers; direct, on device, open source.
+
+What we draw never names Google Play or Android: App Review guideline 2.3.10 keeps other mobile platforms and app
+stores out of the metadata. The app's own screens may still show them, since connecting to them is what it does.
+
+Only zh-Hans and en have this lineup's text so far; the other languages still need `ask`, `reviews`, `connect` and
+`stores` translated in `copy.js` before they render.
 
 The phones show real simulator screenshots of demo mode's made-up projects. Users' products are "projects" in the
 copy, never "apps", since Snuffle follows websites and services too.
