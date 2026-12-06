@@ -681,7 +681,7 @@ private struct AskAnswerView: View {
     private func button(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .medium))
+                .font(.rowIcon)
                 .foregroundStyle(Palette.mute)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 36, height: 36)
@@ -698,7 +698,7 @@ private struct AskAnswerView: View {
             if rating == -1, !chosen, turn.reported != true { ask.feedbackTurn = turn }
         } label: {
             Image(systemName: chosen ? systemImage + ".fill" : systemImage)
-                .font(.system(size: 15, weight: .medium))
+                .font(.rowIcon)
                 .foregroundStyle(chosen ? Palette.ink : Palette.mute)
                 .symbolEffect(.bounce, value: chosen)
                 .frame(width: 36, height: 36)
@@ -764,7 +764,7 @@ private struct AskFailureView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: turn.status == .stopped ? "stop.circle" : "exclamationmark.circle")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.rowIcon)
                     .foregroundStyle(turn.status == .stopped ? Palette.ink2 : Palette.warn)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)

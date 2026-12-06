@@ -61,7 +61,7 @@ struct SourcePage: View {
     private func header(_ project: Project) -> some View {
         HStack(spacing: 12) {
             PlatformLogo(platform: platform, size: 44)
-            Image(systemName: "arrow.right").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.faint)
+            Image(systemName: "arrow.right").font(.metaIcon).foregroundStyle(Palette.faint)
             ProjectBadge(project: project, size: 44)
             Text(verbatim: project.name)
                 .font(.system(size: 22, weight: .heavy))

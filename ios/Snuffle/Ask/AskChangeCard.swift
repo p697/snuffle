@@ -63,7 +63,7 @@ struct AskChangeCard: View {
                     Text(verbatim: before)
                         .foregroundStyle(Palette.mute)
                         .strikethrough(line.after != nil || change.verb == .delete, color: Palette.mute)
-                    if line.after != nil { Image(systemName: "arrow.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.mute) }
+                    if line.after != nil { Image(systemName: "arrow.right").font(.metaIcon).foregroundStyle(Palette.mute) }
                 }
                 if let after = line.after { Text(verbatim: after).foregroundStyle(Palette.ink) }
             }
