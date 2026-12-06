@@ -51,6 +51,32 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## The answer streams, 2026-12-06
+
+In the app, Sonnet's answers showed nothing for seconds and then appeared all at once. Claude Sonnet 5.5 (and Opus
+5.5) hold back a reply that follows a tool result until it is complete, response headers included, whatever the
+thinking setting (`adaptive`, `between_tools`, `display`), the output format or `tool_choice`; Sonnet 5 and Haiku 5.5
+stream it. Production calls showed it: answering calls after a tool had their first byte within 10 ms of their end. A
+tool's input does stream (`eager_input_streaming`), so on Anthropic the answer is now the input of an `answer` tool,
+strict to the answer schema, and `output_config.format` is left for the last call, which cannot call tools.
+`firstWords` in `results.json` is when the answer's first words came.
+
+| Run | Configuration | Answered | Mean cost | Median time | First words |
+| --- | --- | --- | --- | --- | --- |
+| Text answer | anthropic/claude-sonnet-5-5:low | 20/20 | $0.0145 | 7.8 s | 7.8 s |
+| `answer` tool | anthropic/claude-sonnet-5-5:low | 20/20 | $0.0134 | 8.1 s | 3.9 s |
+
+After the last tool result the answer's words now start in about a second and come over the next 3–7 s.
+
+- **First try: it read less and its cat looked calm.** Given a tool for the answer, Sonnet stopped sooner (G1 read
+  the team's changes in 1 of 3 runs, against 3 of 3), and its mood went flat (7 of 18 not calm, against 14). Saying
+  in the tool's description that a why looks at the changes first, and describing `mood` and `cards` in the schema,
+  brought it back: changes read in 6 of 6 and then 12 of 12, 11 of 18 not calm, cards 37 against 40.
+- **"See above".** Text before a tool call comes back as a hidden progress update, and twice in about a dozen runs
+  Sonnet wrote its answer there and gave the tool "见上文". One line in the Anthropic instructions (the whole answer in
+  the tool, never pointing outside it) ended it: 0 of 24.
+- **terra is unchanged** but for the schema's descriptions: 19/20 with a real answer, as before.
+
 ## Figures in the text, 2026-12-06
 
 Charts, reviews and pictures used to be listed by id and drawn after the whole text, so an answer about users,

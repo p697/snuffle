@@ -358,6 +358,15 @@ describe("Messages", () => {
     expect((await run(runId)).points).toBeCloseTo(8.78, 8);
   });
 
+  it("ends the run when the model answers through the answer tool", async () => {
+    const h = harness(() => sse(messagesEvents({ tools: [{ id: "t1", name: "answer", input: { answer: "ok" } }] })));
+    const runId = nextId();
+    const done = await asked(h, runId, messagesRequest(), { protocol: "messages" });
+    expect(done).toEqual(["snuffle.done", expect.objectContaining({ outcome: "answered" })]);
+    expect(await run(runId)).toMatchObject({ status: "answered", calls: 1, tool_calls: 0 });
+    expect(await calls(runId)).toMatchObject([{ n: 1, outcome: "answered", tools: null }]);
+  });
+
   it("goes on after tool use, forces the last call to answer, and fails what was cut short", async () => {
     const h = harness((sent) =>
       sse(sent.body.tool_choice.type === "none"

@@ -194,6 +194,11 @@ The model and effort are the route's when the run starts and stay the run's. A r
 `protocol` other than the run's model speaks is 409 `model_changed`: the app reads the account again and starts the
 run's conversation again in the new protocol, under the same run id.
 
+For `messages`, the app offers a tool named `answer` (`eager_input_streaming`, strict) on every call and the model
+gives its answer as that tool's input, which streams as it is written: Anthropic's models that write progress updates
+(Claude Sonnet 5.5, Opus 5.5) hold back text that follows a tool result until the reply is complete. A call that
+calls `answer` is metered as `answered` and ends the run; `answer` runs nothing and is not counted as a tool call.
+
 Once admitted, the answer is `text/event-stream`: the provider's events exactly as it sends them, then one of the
 server's own:
 
