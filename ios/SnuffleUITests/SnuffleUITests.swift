@@ -171,6 +171,32 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "home-after-refresh")
     }
 
+    /// Holding the refresh button plays with the cat and brings a gift instead of refreshing; dragged off the button,
+    /// the finger is a dot it chases, and a tap afterwards refreshes as before.
+    func testHoldingRefreshPlaysWithTheCat() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
+        refresh(app)
+        let status = refreshStatus(app)
+        XCTAssertTrue(status.label.contains("第 1 次"))
+        let button = app.buttons["refreshButton"]
+        button.press(forDuration: 4.6)
+        let gift = app.buttons["catGift"]
+        XCTAssertTrue(gift.waitForExistence(timeout: 3))
+        attach(app, name: "cat-gift")
+        XCTAssertTrue(status.label.contains("第 1 次"), "a hold does not refresh")
+        gift.tap()
+        XCTAssertTrue(gift.waitForNonExistence(timeout: 3))
+        app.buttons["tab-today"].tap()
+        let far = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.9, thenDragTo: far, withVelocity: .slow, thenHoldForDuration: 2.5)
+        // Home again after a look round.
+        sleep(3)
+        XCTAssertTrue(status.label.contains("第 1 次"), "a chase does not refresh")
+        refresh(app)
+        XCTAssertTrue(status.label.contains("第 2 次"))
+    }
+
     func testReplayRestoresFadedMarksAfterRelaunch() {
         let app = launch(["-scenario", "quiet"])
         refresh(app)
