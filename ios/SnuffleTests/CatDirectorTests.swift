@@ -177,6 +177,65 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertEqual(director.target, .answer(turn), "scrolled up to it")
     }
 
+    private func sendFromComposer(keyboard: Bool, reduceMotion: Bool = false) -> CatDirector {
+        let director = CatDirector()
+        director.onStage = [.home, .composer, .answer(turn)]
+        director.keyboardPresented = keyboard
+        director.reduceMotion = reduceMotion
+        director.update(CatInputs(askInFront: true, dictatingInAsk: true))
+        director.update(CatInputs(askInFront: true, answering: turn, newest: turn))
+        return director
+    }
+
+    func testComposerDepartureWaitsForKeyboardAndCurrentTurnInEitherOrder() async throws {
+        for keyboardFirst in [false, true] {
+            let director = sendFromComposer(keyboard: true)
+            if keyboardFirst {
+                director.keyboardPresented = false
+                director.answerPinned(other, true)
+            } else {
+                director.answerPinned(turn, true)
+                director.answerPinned(other, false)
+            }
+            try await Task.sleep(for: .milliseconds(70))
+            XCTAssertTrue(director.sitting(at: .composer))
+            director.keyboardPresented = false
+            director.answerPinned(turn, true)
+            for _ in 0..<15 where director.flight == nil { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(director.flight?.to, .answer(turn))
+        }
+    }
+
+    func testComposerDepartureNeedsNoDelayForAPinnedTurnWithoutKeyboard() async throws {
+        let director = sendFromComposer(keyboard: false)
+        director.answerPinned(turn, true)
+        for _ in 0..<15 where director.flight == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(director.flight?.from, .composer)
+    }
+
+    func testReduceMotionKeepsItsImmediateFade() async throws {
+        let director = sendFromComposer(keyboard: true, reduceMotion: true)
+        for _ in 0..<20 where !director.faded { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(director.faded)
+        XCTAssertNil(director.flight)
+    }
+
+    func testUnpinnedAnswerFadesAndLeavingCancelsPendingDeparture() async throws {
+        let interrupted = sendFromComposer(keyboard: true)
+        interrupted.update(CatInputs())
+        interrupted.keyboardPresented = false
+        interrupted.answerPinned(turn, true)
+
+        let waiting = sendFromComposer(keyboard: false)
+        for _ in 0..<60 where !waiting.sitting(at: .answer(turn)) {
+            XCTAssertNil(waiting.flight)
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertTrue(waiting.sitting(at: .answer(turn)))
+        XCTAssertTrue(interrupted.sitting(at: .home))
+        XCTAssertNil(interrupted.flight)
+    }
+
     /// The keys rise over the button and fall back over it: the cat changes between the button and the input by
     /// ducking behind one and coming up behind the other, never in the air where the keys would cover it.
     func testButtonAndInputSwapWithoutALeap() async throws {

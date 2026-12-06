@@ -179,7 +179,13 @@ struct RootView: View {
         // Over that, the cat at play: the dot it chases and what it brought.
         .overlay { CatPlayLayer(tab: $tab) }
         .coordinateSpace(.named(CatPlay.space))
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            typing = true
+            director.keyboardPresented = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            director.keyboardPresented = false
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
         // Kept for six seconds; going to 问问 by hand makes it moot.
         .onChange(of: ask.landed) { _, value in
