@@ -284,6 +284,22 @@ enum Analytics {
         capture("overview_refresh_replayed")
     }
 
+    enum CatPlayKind: String {
+        /// Held until it came out to be petted.
+        case pet
+        /// Held until it brought a gift.
+        case gift
+        /// Dragged off the button: the laser dot.
+        case chase
+    }
+
+    /// Play with the cat behind the refresh button. `gift` is the gift's kind, never what it says.
+    static func catPlayed(_ play: CatPlayKind, gift: String? = nil) {
+        var properties: [String: Any] = ["play": play.rawValue]
+        if let gift { properties["gift"] = gift }
+        capture("cat_played", properties)
+    }
+
     static func refreshStopped(trigger: RefreshTrigger, completed: Int) {
         capture("refresh_stopped", ["trigger": trigger.rawValue, "completed_projects": completed])
     }

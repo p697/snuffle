@@ -26,6 +26,7 @@ struct PeekingCat: View {
             .animation(state.reaction == .look ? .spring(response: 0.3, dampingFraction: 0.6).delay(0.4) : .easeIn(duration: 0.15), value: state.reaction == .look)
             .offset(y: -width / CatGeometry.size.width * rimLine)
             .animation(.spring(response: 0.38, dampingFraction: state.ducking ? 1 : 0.62), value: state.out)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: state.peeking)
             .animation(.easeOut(duration: 0.1), value: state.ducking)
             .frame(width: width, alignment: .top)
             .allowsHitTesting(touchable)
@@ -34,7 +35,8 @@ struct PeekingCat: View {
     /// Where the edge crosses the head, on its grid.
     private var rimLine: CGFloat {
         if state.ducking { return CatGeometry.Rim.ducked }
-        return state.out ? CatGeometry.Rim.out : CatGeometry.Rim.rest
+        if state.out { return CatGeometry.Rim.out }
+        return state.peeking ? CatGeometry.Rim.peek : CatGeometry.Rim.rest
     }
 }
 
@@ -63,19 +65,39 @@ struct CatPaws: View {
     var out: Bool
     /// The head's width.
     var width: CGFloat
+    /// Petted: the paws press the edge in turn, a cat kneading.
+    var kneading = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// One paw's press, every `kneadStep` seconds the other one.
+    static let kneadStep = 0.36
 
     var body: some View {
         let paw = width * 0.192
         let spread = CatGeometry.pawSpread * width / CatGeometry.size.width
-        HStack(spacing: 2 * spread - paw) {
-            Paw(size: paw).rotationEffect(.degrees(-14), anchor: .bottom)
-            Paw(size: paw).rotationEffect(.degrees(14), anchor: .bottom)
+        TimelineView(.animation(paused: !kneading || reduceMotion)) { context in
+            let press = kneading && !reduceMotion ? Self.press(at: context.date.timeIntervalSinceReferenceDate) : (left: 0, right: 0)
+            HStack(spacing: 2 * spread - paw) {
+                Paw(size: paw).rotationEffect(.degrees(-14), anchor: .bottom)
+                    .scaleEffect(x: 1, y: 1 - 0.14 * press.left, anchor: .bottom)
+                    .offset(y: paw * 0.19 * press.left)
+                Paw(size: paw).rotationEffect(.degrees(14), anchor: .bottom)
+                    .scaleEffect(x: 1, y: 1 - 0.14 * press.right, anchor: .bottom)
+                    .offset(y: paw * 0.19 * press.right)
+            }
         }
         .scaleEffect(out ? 1 : 0, anchor: .bottom)
         .animation(.spring(response: 0.25, dampingFraction: 0.55).delay(out ? 0.12 : 0), value: out)
         .frame(width: width, alignment: .top)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// How far down each paw is pressed, 0…1, `t` seconds on the clock.
+    nonisolated static func press(at t: Double) -> (left: CGFloat, right: CGFloat) {
+        let phase = t / kneadStep
+        let down = CGFloat(sin(.pi * phase.truncatingRemainder(dividingBy: 1)))
+        return Int(phase) % 2 == 0 ? (down, 0) : (0, down)
     }
 
     private struct Paw: View {
@@ -178,7 +200,7 @@ struct CatHead: View {
         let unit = width / CatGeometry.size.width
         let dozing = dozes
         // The clock runs only while something moves: a cat at rest draws nothing per frame.
-        let moving = state.sniffing || state.reaction == .look || state.reading || state.watching || act != nil
+        let moving = state.sniffing || state.reaction == .look || state.reading || state.watching || state.petted || act != nil
         TimelineView(.animation(paused: !moving || reduceMotion)) { context in
             let sniff = sniffPhase(at: context.date)
             let pose = pose(at: context.date, sniff: sniff, dozing: dozing)
@@ -237,7 +259,7 @@ struct CatHead: View {
             on: scenePhase == .active && !reduceMotion && !state.ducking,
             down: !state.out,
             restless: ready,
-            idle: state.reaction == nil && !state.sniffing && !state.reading && !state.listening && state.gaze == nil
+            idle: state.reaction == nil && !state.sniffing && !state.reading && !state.listening && state.gaze == nil && !state.petted
         )
     }
 
@@ -288,7 +310,7 @@ struct CatHead: View {
     /// Nothing touched for a while, nothing to watch: it dozes where it sits (`CatDirector.dozing`).
     private var dozes: Bool {
         director?.dozing == true && state.reaction == nil && !state.sniffing && !state.reading && !state.listening
-            && state.gaze == nil && act?.act != .purr
+            && state.gaze == nil && !state.petted && !state.peeking && act?.act != .purr
     }
 
     private func poke() {
@@ -391,6 +413,13 @@ struct CatHead: View {
             }
         }
         if let gaze = state.gaze { pose.look = gaze }
+        if state.petted {
+            pose.happy = true
+            pose.leftEar += 6
+            pose.rightEar += 6
+            // The purr's shiver, a little softer than a held purr's.
+            if !reduceMotion { pose.shiver += 0.014 * CGFloat(sin(2 * .pi * 26 * date.timeIntervalSinceReferenceDate)) }
+        }
         if !reduceMotion {
             if state.reading { pose.look = CatLife.reading(at: date.timeIntervalSinceReferenceDate) }
             if state.watching, let glance = CatLife.watching(at: date.timeIntervalSince(sniffStart)) { pose.look = glance }

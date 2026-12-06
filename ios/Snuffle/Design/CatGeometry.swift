@@ -27,6 +27,8 @@ enum CatGeometry {
         static let ducked: CGFloat = 3
         /// Only the ear tips show.
         static let rest: CGFloat = 13
+        /// Up to its eyes.
+        static let peek: CGFloat = 68
         /// Up to the nose, the chin on the rim.
         static let out: CGFloat = 82
     }

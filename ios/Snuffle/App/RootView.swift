@@ -27,6 +27,8 @@ struct RootView: View {
     @State private var landedLeaving = false
     /// The one cat: where it is and where it jumps to.
     @State private var director = CatDirector()
+    /// Play with the cat by holding the refresh button.
+    @State private var play = CatPlay()
 
     /// Debug builds launched with `-paywall history` open on the paywall for that reason, so UI tests reach
     /// the entries demo mode leaves unlocked.
@@ -123,6 +125,7 @@ struct RootView: View {
         // Outermost, so the sheets presented here can read them too.
         .environment(sheets)
         .environment(director)
+        .environment(play)
     }
 
     /// The bar floats over the pages. A bottom safe-area inset does not reach the scroll views inside each tab's
@@ -173,6 +176,9 @@ struct RootView: View {
         .background { TouchWatch { director.touched() } }
         // Over everything, for the cat in the air between two seats.
         .overlayPreferenceValue(CatSpots.self) { CatStage(spots: $0) }
+        // Over that, the cat at play: the dot it chases and what it brought.
+        .overlay { CatPlayLayer(tab: $tab) }
+        .coordinateSpace(.named(CatPlay.space))
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
         // Kept for six seconds; going to 问问 by hand makes it moot.

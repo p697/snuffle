@@ -39,6 +39,10 @@ struct CatState: Equatable {
     var nudge = 0
     /// Changes to make it glance at what changed beside it and flick an ear (a new step).
     var notice = 0
+    /// Up to its eyes over the edge, looking up: the refresh button held past a tap (`CatPlay`).
+    var peeking = false
+    /// Being petted: eyes shut happily, ears relaxed, a purr's shiver for as long as it lasts.
+    var petted = false
 }
 
 /// App-wide state and the refresh choreography. Views read it; only its methods change it.

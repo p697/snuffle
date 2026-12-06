@@ -3,10 +3,13 @@ import SwiftUI
 
 /// The big yellow button with the cat's home behind it: a flat circle and the arrow. While refreshing the arrow spins
 /// and is its own progress, then turns into a tick. Ten minutes after the last refresh the cat starts flicking an ear:
-/// worth another sniff. The cat is here unless it went to 问问 (`CatDirector`).
+/// worth another sniff. The cat is here unless it went to 问问 (`CatDirector`). Held, the button plays with it
+/// (`CatPlay`).
 struct RefreshButton: View {
     @Environment(AppModel.self) private var model
     @Environment(CatDirector.self) private var director
+    @Environment(CatPlay.self) private var play
+    @GestureState private var held = false
     @Environment(\.accent) private var accent
     var size: CGFloat = 92
     /// The tab in front: a project page open on it is read first.
@@ -16,7 +19,7 @@ struct RefreshButton: View {
     var body: some View {
         let head = CatPlace.buttonHead(size)
         let home = director.sitting(at: .home)
-        let cat = director.homeState(model.cat)
+        let cat = play.cat ?? director.homeState(model.cat)
         ZStack(alignment: .top) {
             CatCatch(token: director.landingToken(at: .home), direction: director.lastDirection) { motion in
                 if home {
@@ -30,11 +33,24 @@ struct RefreshButton: View {
             }
             button
             // Down the rim's curve a little, where the paws sit either side of the chin.
-            CatPaws(out: home && cat.out && !director.faded, width: head)
+            CatPaws(out: home && cat.out && !director.faded, width: head, kneading: cat.petted)
                 .offset(y: head * CatPaws.roundDrop)
+            if play.envelope {
+                Envelope()
+                    .offset(y: head * CatPaws.roundDrop - 6)
+                    .transition(.scale(scale: 0.3, anchor: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: play.envelope)
         .frame(width: size, height: size)
         .catSpot(.home, .button)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CatPlay.space)) } action: { play.button = $0 }
+    }
+
+    /// The cat may play: at home, nothing else going on.
+    private var free: Bool {
+        !model.isRefreshing && model.cat == CatState(ducking: model.cat.ducking)
+            && director.sitting(at: .home) && director.reaction == nil && !director.poppedOut
     }
 
     private var button: some View {
@@ -42,6 +58,27 @@ struct RefreshButton: View {
         return Button(action: refresh) {
             face(done: done)
         }
+        // Shaken from inside while the cat rummages for a gift.
+        .keyframeAnimator(initialValue: 0.0, trigger: play.wobble) { content, angle in
+            content.rotationEffect(.degrees(angle))
+        } keyframes: { _ in
+            KeyframeTrack {
+                CubicKeyframe(-7, duration: 0.09)
+                CubicKeyframe(6, duration: 0.11)
+                CubicKeyframe(-5, duration: 0.11)
+                CubicKeyframe(4, duration: 0.11)
+                CubicKeyframe(-2, duration: 0.1)
+                CubicKeyframe(0, duration: 0.1)
+            }
+        }
+        // Alongside the button's own press, so a tap refreshes as before.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named(CatPlay.space))
+                .updating($held) { _, held, _ in held = true }
+                .onChanged { play.touch($0.location, free: free) }
+        )
+        .onChange(of: held) { _, held in if !held { play.released() } }
+        .accessibilityAction(named: Text("摸摸 Snuffle")) { play.petForAccessibility(free: free) }
         // Fires when the finger lifts on the button. Sliding away releases the cat without toggling the refresh.
         .buttonStyle(RefreshPressStyle(accent: accent) { isPressing in
             if isPressing {
@@ -55,13 +92,17 @@ struct RefreshButton: View {
     }
 
     private func face(done: Bool) -> some View {
-        ZStack {
+        let heart = play.heart
+        return ZStack {
             ProgressArrow(
                 progress: model.isRefreshing ? model.refreshProgress : nil,
                 spinning: model.isRefreshing && !done && scenePhase == .active
             )
-            .scaleEffect(done ? 0.2 : 1)
-            .opacity(done ? 0 : 1)
+            .scaleEffect(done || heart != nil ? 0.2 : 1)
+            .opacity(done || heart != nil ? 0 : 1)
+            FillingHeart(fill: heart ?? 0)
+                .scaleEffect(heart != nil ? 1 : 0.2)
+                .opacity(heart != nil ? 1 : 0)
             RefreshTick()
                 .stroke(Palette.onAccent, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
                 .scaleEffect(done ? 1 : 0.2)
@@ -69,11 +110,45 @@ struct RefreshButton: View {
         }
         .frame(width: size * 0.43, height: size * 0.43)
         .animation(.spring(response: 0.3, dampingFraction: 0.6), value: done)
+        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: heart != nil)
         .frame(width: size, height: size)
     }
 
     private func refresh() {
+        guard play.takeTap() else { return }
         model.tapRefresh(first: model.openProjects[tab])
+    }
+}
+
+/// The heart the arrow turns into while the cat is petted, filling from the bottom.
+private struct FillingHeart: View {
+    var fill: Double
+
+    var body: some View {
+        ZStack {
+            Image(systemName: "heart.fill")
+                .resizable().scaledToFit()
+                .mask { Rectangle().scaleEffect(x: 1, y: fill, anchor: .bottom) }
+            Image(systemName: "heart")
+                .resizable().scaledToFit()
+                .fontWeight(.semibold)
+        }
+        .foregroundStyle(Palette.onAccent)
+        .padding(1)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The letter the cat brings up from inside the button.
+private struct Envelope: View {
+    var body: some View {
+        ZStack {
+            Image(systemName: "envelope.fill").foregroundStyle(Palette.card)
+            Image(systemName: "envelope").foregroundStyle(Palette.ink)
+        }
+        .font(.system(size: 20, weight: .medium))
+        .rotationEffect(.degrees(-8))
+        .accessibilityHidden(true)
     }
 }
 
