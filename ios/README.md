@@ -184,7 +184,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   the person, a one-line strip for what is done or offered in passing, an inset; one set of state marks
   (`StateGlyph`) and three button sizes. A change it asks about shows what moves; once made it folds into a receipt
   with 撤销, and a change to the app is drawn as it looks (`AppEditDiff.swift`: a theme's paper, a colour, a switch)
-  there and in 改动记录. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
+  there and in 改动记录. 问问 keeps in mind what the person tells it to and lasting facts they mention (`MemoryStore`, on the phone
   only, demo mode apart): every question carries the notes (`<memory>`), an answer keeps and drops them once it is
   done (`remember`, `forget`; shown under it with an undo), and 问问记得的事 on its home and in 问问设置 lists them.
   The + beside the input is a system menu: 拍照, or 从相册选 in the system's picker (no library permission), up to ten

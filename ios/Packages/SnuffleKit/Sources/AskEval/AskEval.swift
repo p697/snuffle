@@ -21,6 +21,8 @@ struct Question: Codable, Sendable {
     var offer: String?
     /// Services the question's projects start without, to connect while it runs ("linear", "github").
     var unlinked: [String]?
+    /// JPEGs sent with the question, as the app sends photos: paths from the questions file's folder.
+    var photos: [String]?
     /// What a good answer says, for grading. Not shown to the model.
     var truth: String
 }
@@ -166,6 +168,12 @@ struct Eval: Sendable {
             },
             search: { query in try await parallelSearch(query, key: environment["PARALLEL_API_KEY"]) }
         )
+        let photos: [Data]
+        do {
+            photos = try (question.photos ?? []).map { try Data(contentsOf: URL(fileURLWithPath: $0)) }
+        } catch {
+            return Result(id: question.id, config: config.id, question: question.question, error: String(describing: error), steps: [], calls: 0, usage: Usage(), seconds: 0)
+        }
         let started = Date()
         var firstWords: Date?
         var answer: AskAnswer?
@@ -173,7 +181,7 @@ struct Eval: Sendable {
         // One retry, from the last finished step as the app does: connections drop now and then.
         for attempt in 1...2 {
             do {
-                answer = try await engine.answer(&thread) { progress in
+                answer = try await engine.answer(&thread, photos: photos.isEmpty ? [:] : [thread.history.count: photos]) { progress in
                     switch progress {
                     // Text before a call or the answer was not it.
                     case .calling: firstWords = nil
@@ -269,7 +277,12 @@ enum AskEvalCommand {
         let questionsFile = options["questions"].map { URL(fileURLWithPath: $0) }
             ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "questions.json")
         let only = options["only"].map { Set($0.split(separator: ",").map(String.init)) }
-        let questions = try JSONDecoder().decode([Question].self, from: Data(contentsOf: questionsFile)).filter { only?.contains($0.id) ?? true }
+        let folder = questionsFile.deletingLastPathComponent()
+        let questions = try JSONDecoder().decode([Question].self, from: Data(contentsOf: questionsFile)).filter { only?.contains($0.id) ?? true }.map { question in
+            var question = question
+            question.photos = question.photos?.map { URL(fileURLWithPath: $0, relativeTo: folder).path }
+            return question
+        }
 
         // The demo projects take the process's time zone, set before anything reads it.
         setenv("TZ", options["zone"] ?? "Asia/Shanghai", 1)
