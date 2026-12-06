@@ -65,7 +65,7 @@ public struct LiveProvider: DataProvider {
     }
 
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult {
-        let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
+        let clock = ProjectClock(now: RefreshNetwork.current?.date ?? now(), timeZoneIdentifier: project.posthog?.timeZone)
         let wanted = metrics.filter { $0.isAvailable(in: project) && !$0.isReading }
         // Hourly numbers read under other counting or scope are read again, not kept for the rest of the hour.
         let current = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0 : nil }
@@ -107,7 +107,10 @@ public struct LiveProvider: DataProvider {
     public func read(_ plan: NumberPlan) async -> NumberResults {
         let context = NumberContext(http: http, tokens: tokens, now: now())
         let outcomes = await withTaskGroup(of: NumberResults.Outcome.self) { group in
-            for request in plan.requests {
+            var outcomes: [String: NumberResults.Outcome] = [:]
+            for (index, request) in plan.requests.enumerated() {
+                if index >= 3, let done = await group.next() { outcomes[done.request.key] = done }
+                guard !Task.isCancelled else { break }
                 group.addTask {
                     guard let reader = Connectors[request.connector] as? any ReadsNumbers else { return .init(request: request, values: NumberValues()) }
                     do {
@@ -117,11 +120,10 @@ public struct LiveProvider: DataProvider {
                     }
                 }
             }
-            var outcomes: [NumberResults.Outcome] = []
-            for await outcome in group { outcomes.append(outcome) }
+            for await outcome in group { outcomes[outcome.request.key] = outcome }
             return outcomes
         }
-        return NumberResults(at: context.now, outcomes: plan.requests.compactMap { request in outcomes.first { $0.request == request } })
+        return NumberResults(at: context.now, outcomes: plan.requests.compactMap { outcomes[$0.key] })
     }
 
     /// How long one connection may take to read its numbers before the refresh goes on without them.
@@ -559,15 +561,18 @@ public struct LiveProvider: DataProvider {
     }
 
     public func board(for project: Project, days: Int, total: [String: Int]?) async throws -> ProjectBoard {
-        let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone ?? "UTC")
-        async let revenueByDay = revenueHistory(for: project, days: days)
-        var board = try await posthogBoard(for: project, days: days, total: total, clock: clock)
-            ?? ProjectBoard(days: clock.dayStarts(days: days).map { ProjectBoard.Day(day: $0) }, weeks: [], platforms: [])
-        // RevenueCat reports by UTC date; days are matched by calendar date, as the 收入 tile says "(UTC)".
-        if let revenue = await revenueByDay {
-            for index in board.days.indices { board.days[index].revenue = revenue[clock.dayKey(board.days[index].day)] ?? 0 }
+        // The open project page reloads its board when its card lands, while other cards may still be reading.
+        try await RefreshNetwork.$current.withValue(RefreshNetwork()) {
+            let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone ?? "UTC")
+            async let revenueByDay = revenueHistory(for: project, days: days)
+            var board = try await posthogBoard(for: project, days: days, total: total, clock: clock)
+                ?? ProjectBoard(days: clock.dayStarts(days: days).map { ProjectBoard.Day(day: $0) }, weeks: [], platforms: [])
+            // RevenueCat reports by UTC date; days are matched by calendar date, as the 收入 tile says "(UTC)".
+            if let revenue = await revenueByDay {
+                for index in board.days.indices { board.days[index].revenue = revenue[clock.dayKey(board.days[index].day)] ?? 0 }
+            }
+            return board
         }
-        return board
     }
 
     private func posthogBoard(for project: Project, days: Int, total: [String: Int]?, clock: ProjectClock) async throws -> ProjectBoard? {

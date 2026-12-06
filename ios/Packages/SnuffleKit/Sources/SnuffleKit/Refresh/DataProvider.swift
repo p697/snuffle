@@ -36,7 +36,13 @@ extension DataProvider {
     /// A refresh of `project` on its own with no reviews kept yet, as when it is being connected: its snapshot
     /// already holds its connector numbers.
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async -> RefreshResult {
-        var result = await refresh([ProjectRead(project: project, metrics: metrics, previous: previous)], readings: ReadingStore(), now: Date())[0].value
+        let plan = NumberPlan(projects: [(project, metrics)], store: ReadingStore(), now: Date())
+        let network = RefreshNetwork()
+        async let numbers = RefreshNetwork.$current.withValue(network) { await read(plan) }
+        var result = await RefreshNetwork.$current.withValue(network) {
+            await refresh(project, metrics: metrics, previous: previous, kept: [])
+        }
+        result.numbers = await numbers
         var store = ReadingStore()
         if let numbers = result.numbers { store.land(numbers) }
         result.snapshot.take(store, result.numbers, for: project)
@@ -61,7 +67,7 @@ public protocol DataProvider: Sendable {
     /// Google Play ones still waiting for a reply are looked up again (`Review.toLookUp`). Connector numbers
     /// (`Metric.reading`) are left to `read(_:)`.
     func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult
-    /// Reads `plan`: each connection once, all at once, each failing on its own.
+    /// Reads `plan`: each connection once, each failing on its own.
     func read(_ plan: NumberPlan) async -> NumberResults
     /// Reads `metrics` now, hourly ones included, to show what a choice would show before it is made. `previous`, the
     /// project's last snapshot, saves reading every first sighting again when it was counted the same way.

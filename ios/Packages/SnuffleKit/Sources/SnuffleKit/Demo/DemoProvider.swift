@@ -45,7 +45,9 @@ public actor DemoProvider: DataProvider {
     }
 
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult {
-        try? await Task.sleep(for: latency + .milliseconds(Int.random(in: 0...250)))
+        // Different source latencies demonstrate completion out of display order.
+        let weight = project.id == DemoWorld.ferryId ? 1 : project.id == DemoWorld.atlasId ? 4 : 2
+        try? await Task.sleep(for: latency * weight)
         guard var snapshot = world.snapshot(for: project) else {
             return RefreshResult(snapshot: ProjectSnapshot(projectId: project.id, fetchedAt: Date(), dayStart: world.dayStart))
         }
