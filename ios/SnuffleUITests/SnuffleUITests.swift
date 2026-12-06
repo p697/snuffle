@@ -54,7 +54,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.tap()
         during()
-        // Three cards reveal one after another; wait for the status line to report the finished refresh.
+        // Cards land independently. The status line reports the completed round.
         let status = refreshStatus(app)
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚'"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed, "refresh did not finish: \(status.label)")

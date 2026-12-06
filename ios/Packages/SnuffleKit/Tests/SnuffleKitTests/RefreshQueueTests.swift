@@ -131,7 +131,7 @@ struct RefreshQueueTests {
         let demo = DemoProvider(world: nil, latency: .zero) { _ in }
         let github = Connection(connector: .github, title: "Code", subtitle: "")
         let linear = Connection(connector: .linear, title: "Work", subtitle: "")
-        var reads = DemoWorld.projects.map { ProjectRead(project: $0, metrics: []) }
+        var reads = (0..<3).map { ProjectRead(project: Project(name: String($0), tint: .ink), metrics: []) }
         for index in 1...2 {
             reads[index].project.links.append(SourceLink(connector: .github, connectionId: github.id, resourceId: String(index), name: "Repo"))
             reads[index].metrics.insert(.reading(GitHubConnector.openIssues))
