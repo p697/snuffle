@@ -217,10 +217,13 @@ The three menu icons use the rounded outlines of the tab bar. Photos and data ha
 
 The picker (`Ask/AskAttachPicker.swift`) shows one project at a time, switched by the chips at the top: this
 conversation's charts, the card's numbers, then a tab per dashboard on the project's shelf and one for Snuffle's own
-charts (days, platforms, revenue, subscriptions, ratings). Up to four can be picked; the bar at the bottom attaches
-them in the order picked. Each is drawn as an `AskThumb` (its number and the chart's shape), the same in the picker,
-the input and the sent question. Dashboard charts run as they come into view, like on the project page. Hold one down
-to see it large. Search looks across every project and reads each shelf's dashboards that are not loaded yet.
+charts (days, platforms, revenue, subscriptions, ratings). "全部 N", kept at the end of the tabs, lists every dashboard
+of the project (`AllBoardsView`, as on the project page); one opened there joins the tabs until the picker closes,
+without changing the shelf. Up to four can be picked; the bar at the bottom attaches them in the order picked. Each is
+drawn as an `AskThumb` (its number and the chart's shape), the same in the picker, the input and the sent question.
+Dashboard charts run as they come into view, like on the project page. Hold one down to see it large. Search looks
+across every project: charts of the shelf's dashboards (read if not loaded yet) and of those opened, and every
+dashboard by name, which opens as a tab.
 
 ### Dictation
 
