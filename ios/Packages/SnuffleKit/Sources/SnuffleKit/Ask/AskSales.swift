@@ -41,6 +41,12 @@ enum AskSales {
                 "revenueBefore": money(before.revenue), "ordersBefore": .int(before.orders)
             ]))
         ]
+        if project.metrics.revenue == .stripe {
+            fields.append(.init(key: "refunds", value: .obj([
+                "count": .int(current.refunded.orders), "amount": money(current.refunded.revenue),
+                "countBefore": .int(before.refunded.orders), "amountBefore": money(before.refunded.revenue)
+            ])))
+        }
         let ways = RevenueDetail.Split.allCases.filter { !parts($0, current, before).isEmpty }
         for way in ways {
             let shown = parts(way, current, before)

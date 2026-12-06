@@ -24,6 +24,10 @@ extension LiveProviderTests {
         let result = await live.ask(AskToolCall(id: "test", name: "stripe_revenue", arguments: [:]), projects: [project], cache: RefreshCache())
         #expect(result.failure == nil && result.source == .stripe)
         #expect(result.output.contains("JPY") && !result.output.contains("private"))
+        let output = try #require(JSONValue.parse(result.output))
+        let today = try #require(output["rows"]?.items?.last?.items)
+        #expect(output["columns"]?.items?.compactMap(\.string) == ["day", "revenue", "grossPayments", "orders", "refunds", "refundedAmount", "proceeds"])
+        #expect(today[1].double == -250 && today[2].double == 0 && today[4].int == 1 && today[5].double == 250)
         let second = await live.refresh(project, metrics: Set(Metric.sales), previous: snapshot)
         #expect(second.snapshot.values[.revenueWeek] == 600)
         let last = StubProtocol.lock.withLock { StubProtocol.seen.suffix(2).compactMap(\.url) }

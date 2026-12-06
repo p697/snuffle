@@ -44,10 +44,22 @@ public struct RevenueDetail: Hashable, Sendable {
             self.sales = sales
         }
 
-        public var refunds: Int { sales.filter(\.isRefund).count }
+        /// Stripe counts refunds even for a daily summary that does not list the underlying orders.
+        var refundSummary: Slice?
+        var refunded: Slice {
+            if let refundSummary { return refundSummary }
+            return sales.reduce(into: Slice(revenue: 0, orders: 0)) { total, order in
+                if order.isRefund { total.revenue -= order.amount; total.orders += 1 }
+            }
+        }
+        public var refunds: Int { refunded.orders }
 
         /// Another day, or the same day of another project, added in. Proceeds stay known only when both know them.
         public mutating func add(_ other: Day) {
+            if refundSummary != nil || other.refundSummary != nil {
+                let mine = refunded, theirs = other.refunded
+                refundSummary = Slice(revenue: mine.revenue + theirs.revenue, orders: mine.orders + theirs.orders)
+            }
             revenue += other.revenue
             orders += other.orders
             proceeds = proceeds.flatMap { mine in other.proceeds.map { mine + $0 } }

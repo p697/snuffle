@@ -6,11 +6,11 @@ extension StripeConnector: ProvidesTools {
 
 struct StripeRevenueTool: SourceTool {
     let name = "stripe_revenue"
-    let summary = "Stripe captured payments less successful refunds, paid order counts and proceeds after Stripe fees per UTC day, in the account currency. Default: last 28 days."
+    let summary = "Stripe captured payments less successful refunds, gross payments, refund counts and amounts, paid order counts and proceeds after Stripe fees per UTC day, in the account currency. Default: last 28 days."
     let parameters = [MetricArguments.day("from", "First UTC day"), MetricArguments.day("to", "Last UTC day")]
     let shapes: [ToolResultShape] = [.numbers, .trend]
     let doc = ToolDoc(arguments: "`project`, `from`, `to` (default last 28 UTC days)",
-                      result: "Daily revenue after refunds, paid orders and proceeds when known, in the Stripe account currency.")
+                      result: "Daily revenue after refunds, gross payments, paid orders, refund counts and amounts, and proceeds when known, in the Stripe account currency.")
 
     func offered(to project: Project) -> Bool { project.stripe != nil }
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> AskRange { try read.range() }
@@ -43,9 +43,11 @@ struct StripeRevenueTool: SourceTool {
         let rows = Array(zip(span.dayList(in: .gmt), days.reversed()))
         let json: AskJSON = .object(AskOutput.spanFields(span) + [
             .init(key: "currency", value: .string(project.revenueCurrency)),
-            .init(key: "columns", value: .array(["day", "revenue", "orders", "proceeds"].map { .string($0) })),
+            .init(key: "columns", value: .array(["day", "revenue", "grossPayments", "orders", "refunds", "refundedAmount", "proceeds"].map { .string($0) })),
             .init(key: "rows", value: .array(rows.map { day, value in
-                .array([.string(day.description), money(value.revenue), .int(value.orders), value.proceeds.map(money) ?? .null])
+                let refunded = value.refunded
+                return .array([.string(day.description), money(value.revenue), money(value.revenue + refunded.revenue),
+                               .int(value.orders), .int(refunded.orders), money(refunded.revenue), value.proceeds.map(money) ?? .null])
             }))
         ])
         return AskOutcome(json: json, source: .stripe,

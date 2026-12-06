@@ -80,7 +80,9 @@ public struct StripeClient: Sendable {
                      URLQueryItem(name: "created[lte]", value: String(Int(end.timeIntervalSince1970))),
                      URLQueryItem(name: "limit", value: "100")]
         func read(_ path: String, refunds: Bool) async throws -> [RevenueDetail.Day] {
-            var days = Array(repeating: RevenueDetail.Day(proceeds: 0), count: count)
+            var empty = RevenueDetail.Day(proceeds: 0)
+            empty.refundSummary = .init(revenue: 0, orders: 0)
+            var days = Array(repeating: empty, count: count)
             var cursor: String?
             for _ in 0..<Self.pageLimit {
                 try Task.checkCancellation()
@@ -105,7 +107,12 @@ public struct StripeClient: Sendable {
                     }
                     let country = payment.billing_details?.address?.country ?? "unknown"
                     days[index].revenue += amount
-                    days[index].orders += refunds ? 0 : 1
+                    if refunds {
+                        days[index].refundSummary?.orders += 1
+                        days[index].refundSummary?.revenue -= amount
+                    } else {
+                        days[index].orders += 1
+                    }
                     days[index].proceeds = days[index].proceeds.flatMap { sum in net.map { sum + $0 } }
                     if orders {
                         var slice = days[index].split[.country]?[country] ?? .init(revenue: 0, orders: 0)
