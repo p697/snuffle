@@ -507,6 +507,21 @@ struct NumberTile: View {
     }
 }
 
+extension AskAttachment {
+    /// Everyone counted, by platform, as the project page's card shows it.
+    static func platforms(of project: Project, _ platforms: [PlatformCount], readAt: Date) -> AskAttachment? {
+        let style = PlatformStyle(project)
+        let counts = Dictionary(platforms.map { (style.name($0.name), Double($0.count)) }, uniquingKeysWith: +)
+        let values = counts.mapValues { JSONValue.number($0) }
+        let bars = AskVisual(kind: .bars, points: platforms.map { AskVisual.Point(label: style.name($0.name), value: Double($0.count)) })
+        return .screenChart(
+            id: "platforms-\(AskContext.id(project))", title: String(localized: "平台占比"),
+            about: "Everyone counted (total_users), by platform, as the project counts people (call counting for how).",
+            values: .object(["byPlatform": .object(values)]), visual: bars, project: project.id, readAt: readAt
+        )
+    }
+}
+
 /// Everyone counted by platform, large: the bar and each platform's count and share. Tapping it opens the surfaces; its
 /// ⋯ asks about it.
 private struct PlatformCard: View {
@@ -528,24 +543,12 @@ private struct PlatformCard: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            AskMenu(identifier: "platformMenu", item: attachment, suggestions: { [String(localized: "哪个平台涨得最快？"), String(localized: "这张图是怎么算的？")] }) {
+            AskMenu(identifier: "platformMenu", item: { .platforms(of: project, platforms, readAt: readAt) }, suggestions: { [String(localized: "哪个平台涨得最快？"), String(localized: "这张图是怎么算的？")] }) {
                 if let edit { Button("分端", systemImage: "square.split.2x1", action: edit) }
             }
             .padding(.top, 16)
             .padding(.trailing, 16)
         }
-    }
-
-    /// Everyone counted, by platform, as the card shows it.
-    private func attachment() -> AskAttachment? {
-        let counts = Dictionary(platforms.map { (style.name($0.name), Double($0.count)) }, uniquingKeysWith: +)
-        let values = counts.mapValues { JSONValue.number($0) }
-        let bars = AskVisual(kind: .bars, points: platforms.map { AskVisual.Point(label: style.name($0.name), value: Double($0.count)) })
-        return .screenChart(
-            id: "platforms-\(AskContext.id(project))", title: String(localized: "平台占比"),
-            about: "Everyone counted (total_users), by platform, as the project counts people (call counting for how).",
-            values: .object(["byPlatform": .object(values)]), visual: bars, project: project.id, readAt: readAt
-        )
     }
 
     private var card: some View {

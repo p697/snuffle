@@ -80,7 +80,7 @@ struct AskAttachmentTests {
         #expect(item["what"] as? String == "answer_chart")
         #expect(item["ran"] as? String == "SELECT 1")
         #expect(((item["shown"] as? [String: Any])?["points"] as? [[String: Any]])?.map { $0["value"] as? Int } == [3, 5, 8])
-        #expect(chart.spark == [3, 5, 8])
+        #expect(chart.thumb(zone: .gmt) == AskThumb(value: "8", figure: .bars([3, 5, 8])))
     }
 
     @Test func aFollowUpNamesWhatWasAttachedWithoutItsSnapshot() throws {

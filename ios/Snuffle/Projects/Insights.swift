@@ -23,6 +23,16 @@ enum SeriesStyle {
     }
 }
 
+extension AppModel {
+    /// A saved chart's page in PostHog; nil for one 问问 drew without saving it.
+    func posthogURL(_ tile: InsightTile, in project: Project) -> URL? {
+        guard tile.id > 0, let link = project.posthog, let account = workspace.connection(link.connectionId) else { return nil }
+        // Accounts are labelled with their region when connected.
+        let host = account.subtitle == PostHogOAuth.Region.eu.label ? PostHogOAuth.Region.eu.host : PostHogOAuth.Region.us.host
+        return tile.url(host: host, projectId: link.projectId)
+    }
+}
+
 /// A tile from the project's PostHog dashboard: a chart drawn from its own query's result, or a text card.
 struct InsightCard: View {
     var project: Project
@@ -136,12 +146,7 @@ struct InsightCard: View {
         return ways
     }
 
-    private var posthogURL: URL? {
-        guard saved, let link = project.posthog, let account = model.workspace.connection(link.connectionId) else { return nil }
-        // Accounts are labelled with their region when connected.
-        let host = account.subtitle == PostHogOAuth.Region.eu.label ? PostHogOAuth.Region.eu.host : PostHogOAuth.Region.us.host
-        return tile.url(host: host, projectId: link.projectId)
-    }
+    private var posthogURL: URL? { model.posthogURL(tile, in: project) }
 
     @ViewBuilder
     private var content: some View {
