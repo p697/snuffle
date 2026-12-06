@@ -174,8 +174,8 @@ struct PinSheet: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(chosen ? Palette.ink : Palette.line)
+                    .font(.controlIcon)
+                    .foregroundStyle(chosen ? Palette.ink : Palette.faint)
                 Text(verbatim: item.label).font(.system(size: 15, weight: chosen ? .bold : .regular)).foregroundStyle(Palette.ink)
                 Spacer(minLength: 8)
                 Text(verbatim: item.format.text(item.reading.value))
@@ -192,7 +192,7 @@ struct PinSheet: View {
 
     private func info(_ symbol: String, _ text: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(Palette.ink2).frame(width: 20).accessibilityHidden(true)
+            Image(systemName: symbol).font(.rowIcon).foregroundStyle(Palette.ink2).frame(width: 20).accessibilityHidden(true)
             Text(verbatim: text).font(.system(size: 14)).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }

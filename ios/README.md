@@ -44,8 +44,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   (`AppModel.reread`): no cat, no lifted cards, not counted.
   `Design/` holds the odometer, the cat, the refresh button and the icon rules (`Icons.swift`): every icon speaks like
   the tab bar (SF Symbols at medium weight, outlined, filled only while a state is on) in three sizes (`.navIcon` 20 for
-  headers and the composer, `.rowIcon` 17 on a `RowIcon` tile, `.metaIcon` 13 for chevrons and small clears; inside a
-  label an icon takes the label's font), and a button stands on glass (`RoundIconButton`, like the navigation bar's
+  headers and the composer, `.rowIcon` 17 on a `RowIcon` tile, `.metaIcon` 13 for chevrons and small clears; `.primaryIcon` on an ink disc and `.controlIcon` for
+  selection circles; inside a label an icon takes the label's font; a row that leads to a tab shows that tab's glyph,
+  `RowIcon(glyph:)`, as 问点别的 and 问问设置 do), and a suggested question leads with which way it points
+  (`AskSuggestions.Kind.icon`) wherever it is offered. A button stands on glass (`RoundIconButton`, like the navigation bar's
   own), ink (a screen's one primary action) or nothing (secondary actions inside a card). There is one cat in the app: `CatDirector` decides
   where it sits (behind the refresh button, beside 问问's newest answer, on 问问's input while typing, or on 「回答好了」)
   and `CatStage` draws it jumping between those seats; between the button and the input, which the keyboard covers

@@ -766,7 +766,7 @@ private struct SuggestionRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            RowIcon(symbol: icon, tint: tint, fill: wash)
+            suggestion.kind.icon
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 if let about {
@@ -789,41 +789,29 @@ private struct SuggestionRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var icon: String {
-        switch suggestion.kind {
-        case .drop: "arrow.down.right"
-        case .rise: "arrow.up.right"
-        case .reviews: "star.fill"
-        case .compare: "chart.bar.fill"
-        case .general: "sparkle"
+    private var attributed: AttributedString { suggestion.kind.text(suggestion.text, highlight: suggestion.highlight) }
+}
+
+/// A suggested question as it shows wherever it is offered: led by which way it points, its telling part in bold in
+/// the same colour.
+extension AskSuggestions.Kind {
+    var icon: RowIcon {
+        switch self {
+        case .drop: RowIcon(symbol: "arrow.down.right", tint: Palette.bad, fill: Palette.badSoft)
+        case .rise: RowIcon(symbol: "arrow.up.right", tint: Palette.up, fill: Palette.upSoft)
+        case .reviews: RowIcon(symbol: "star", tint: Palette.warn, fill: Palette.warnSoft)
+        case .compare: RowIcon(symbol: "chart.bar")
+        case .general: RowIcon(symbol: "questionmark")
         }
     }
 
-    private var tint: Color {
-        switch suggestion.kind {
-        case .drop: Palette.bad
-        case .rise: Palette.up
-        case .reviews: Palette.warn
-        case .compare, .general: Palette.ink
+    func text(_ text: String, highlight: String?) -> AttributedString {
+        var result = AttributedString(text)
+        if let highlight, let range = result.range(of: highlight) {
+            result[range].font = .system(size: 15, weight: .heavy)
+            result[range].foregroundColor = self == .drop ? Palette.bad : self == .rise ? Palette.up : Palette.ink
         }
-    }
-
-    private var wash: Color {
-        switch suggestion.kind {
-        case .drop: Palette.badSoft
-        case .rise: Palette.upSoft
-        case .reviews: Palette.warnSoft
-        case .compare, .general: Palette.pill
-        }
-    }
-
-    private var attributed: AttributedString {
-        var text = AttributedString(suggestion.text)
-        if let highlight = suggestion.highlight, let range = text.range(of: highlight) {
-            text[range].font = .system(size: 15, weight: .heavy)
-            text[range].foregroundColor = suggestion.kind == .drop ? Palette.bad : suggestion.kind == .rise ? Palette.up : Palette.ink
-        }
-        return text
+        return result
     }
 }
 
@@ -1139,7 +1127,7 @@ struct AskInput: View {
             if running { stop() } else if dictation.phase == .listening { dictation.finish(then: send) } else { send() }
         } label: {
             Image(systemName: running ? "stop.fill" : "arrow.up")
-                .font(.system(size: running ? 14 : 18, weight: .semibold))
+                .font(running ? .system(size: 14, weight: .semibold) : .primaryIcon)
                 .foregroundStyle(Palette.paper)
                 .frame(width: 36, height: 36)
                 .background(Palette.ink.opacity(running || !empty ? 1 : 0.22), in: Circle())
@@ -1175,7 +1163,7 @@ struct AskInput: View {
                 switch dictation.phase {
                 case .preparing, .finishing: ProgressView().controlSize(.small)
                 case .listening: VoiceStop(voice: dictation)
-                case .idle: Image(systemName: "mic").font(primary ? .system(size: 18, weight: .semibold) : .navIcon)
+                case .idle: Image(systemName: "mic").font(primary ? .primaryIcon : .navIcon)
                 }
             }
             .frame(width: 36, height: 36)
@@ -1300,7 +1288,9 @@ struct AskEntryRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                RowIcon(symbol: kind == nil ? "bubble.left.and.text.bubble.right" : "sparkle")
+                // A suggestion leads with which way it points; the open question with 问问's own bubble.
+                (kind?.icon ?? RowIcon(glyph: .trendBubble))
+                    .accessibilityHidden(true)
                 Text(attributed)
                     .font(.system(size: 15))
                     .foregroundStyle(kind == nil ? Palette.ink2 : Palette.ink)
@@ -1314,14 +1304,7 @@ struct AskEntryRow: View {
         .buttonStyle(.plain)
     }
 
-    private var attributed: AttributedString {
-        var result = AttributedString(text)
-        if let highlight, let range = result.range(of: highlight) {
-            result[range].font = .system(size: 15, weight: .heavy)
-            result[range].foregroundColor = kind == .drop ? Palette.bad : kind == .rise ? Palette.up : Palette.ink
-        }
-        return result
-    }
+    private var attributed: AttributedString { (kind ?? .general).text(text, highlight: highlight) }
 }
 
 /// The only views that follow the audio envelope. Text layout and the conversation

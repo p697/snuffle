@@ -199,7 +199,7 @@ struct MetricSheet: View {
         } else if !model.settings.demoMode {
             Button { editingCounting = true } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "square.grid.2x2").font(.system(size: 18)).foregroundStyle(Palette.ink)
+                    Image(systemName: "square.grid.2x2").font(.rowIcon).foregroundStyle(Palette.ink)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("想和 PostHog 看板对上？").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
                         Text("让 Snuffle 从你的看板读口径，数字就按看板的条件算。").font(.system(size: 13)).foregroundStyle(Palette.ink2)

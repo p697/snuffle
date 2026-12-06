@@ -1277,6 +1277,21 @@ final class SnuffleUITests: XCTestCase {
     }
 
     /// The first send opens consent; dismissing stays put, accepting resumes once and persists.
+    /// A project's 问一问 leads each question with which way it points, and 问点别的 with 问问's bubble.
+    func testProjectAskSection() {
+        let app = launch()
+        let card = app.buttons["card-Pocket Ferry"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        if card.frame.midY >= app.buttons["refreshButton"].frame.minY { app.swipeUp() }
+        card.tap()
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '问点别的'")).firstMatch
+        for _ in 0..<6 where !(other.exists && other.frame.maxY < app.buttons["refreshButton"].frame.minY) { app.swipeUp() }
+        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        attach(app, name: "project-ask-section")
+        other.tap()
+        XCTAssertTrue(app.buttons["tab-ask"].isSelected)
+    }
+
     func testAskWaitsForConsent() {
         let app = launch(["-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()

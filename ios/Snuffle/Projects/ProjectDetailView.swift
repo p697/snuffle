@@ -454,7 +454,7 @@ struct NumberTile: View {
                 Text(metric.title(in: project)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(1)
                 Spacer(minLength: 4)
                 if !compact {
-                    Image(systemName: "info.circle").font(.system(size: 12)).foregroundStyle(Palette.ink2)
+                    Image(systemName: "info.circle").font(.metaIcon).foregroundStyle(Palette.ink2)
                 }
             }
             HStack(spacing: 6) {
