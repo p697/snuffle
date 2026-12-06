@@ -58,8 +58,12 @@ private struct AskPanelPage: View {
     @State private var paywall = false
 
     var body: some View {
+        ScrollViewReader { reader in panel(reader) }
+    }
+
+    private func panel(_ reader: ScrollViewProxy) -> some View {
         let provider = ask.ownModel?.model.provider
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 summary(provider)
                     .padding(.horizontal, 16)
@@ -67,7 +71,7 @@ private struct AskPanelPage: View {
                     .padding(.bottom, 16)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fit = $0 }
                 if expanded {
-                    MemoryEditor()
+                    MemoryEditor(reader: reader)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 24)
                         .transition(.opacity)
