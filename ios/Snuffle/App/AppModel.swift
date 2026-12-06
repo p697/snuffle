@@ -10,8 +10,6 @@ enum CardStage: Equatable {
     case waiting
     /// Its turn: lifted, a short stroke running round its outline.
     case loading
-    /// Changed digits are rolling up to the new value.
-    case landed
 }
 
 /// How the cat looks: the refresh's choreography behind the button, and what each seat shows (`CatDirector`).
@@ -98,6 +96,7 @@ final class AppModel {
     private var noticeTask: Task<Void, Never>?
     /// Counts refreshes' marks, so store ratings read for an earlier refresh get none.
     @ObservationIgnored private var markRound = 0
+    @ObservationIgnored private var personalRead: Task<Void, Never>?
     @ObservationIgnored private var listingsRead: Task<Void, Never>?
     /// The 收入 tab's detail being read (`readRevenueDetails`).
     @ObservationIgnored private var revenueDetailTask: Task<Void, Never>?
@@ -437,6 +436,7 @@ final class AppModel {
     }
 
     private func cancel(_ run: RefreshRun) {
+        personalRead?.cancel()
         run.task?.cancel()
         endWait?.cancel()
         endWait = nil
@@ -473,21 +473,23 @@ final class AppModel {
     }
 
     private func revealCards(_ projects: [Project], batch: RefreshBatch, run: RefreshRun, started refreshStarted: ContinuousClock.Instant) async {
-        try? await Task.sleep(for: .milliseconds(380))
-
         var total = SnapshotChange.none
         var anySale = false
         var failedProjects = 0
         var quietProjects = 0
-        for (index, project) in projects.enumerated() {
+        var nextFeedback = ContinuousClock.now
+        for await event in batch.events {
             guard !Task.isCancelled else { return }
-            stages[project.id] = .loading
-            let started = ContinuousClock.now
-            let result = await batch.tasks[index].value
-            let lifted = ContinuousClock.now - started
-            if lifted < Self.liftFloor { try? await Task.sleep(for: Self.liftFloor - lifted) }
-
-            guard !Task.isCancelled else { return }
+            let project: Project
+            let result: RefreshResult
+            switch event {
+            case .started(let index):
+                stages[projects[index].id] = .loading
+                continue
+            case .ready(let index, let ready):
+                project = projects[index]
+                result = ready
+            }
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = land(result, for: project)
@@ -496,17 +498,22 @@ final class AppModel {
             let overview = SnapshotChange.overview(for: project, from: previous, to: snapshot)
             overviewMarks[project.id] = overview
             let change = overview?.increases ?? .none
-            stages[project.id] = .landed
+            stages[project.id] = nil
 
-            if overview == SnapshotChange.none {
-                // No digit rolls: one soft tap instead of a tick per column.
-                quietProjects += 1
-                feedback.settle()
-            } else {
-                let headline = layout(project).big[0]
-                playTicks(columns: headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count)
+            let quiet = overview == SnapshotChange.none
+            if quiet { quietProjects += 1 }
+            // Cards that finish together share one haptic sequence.
+            if ContinuousClock.now >= nextFeedback {
+                if quiet {
+                    feedback.settle()
+                } else {
+                    let headline = layout(project).big[0]
+                    playTicks(columns: headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count)
+                }
+                nextFeedback = .now + .milliseconds(450)
             }
             run.landed(project.id)
+            if run.completed.count == 1 { observePersonal(batch.personal) }
             cardsLanded = run.completed.count == projects.count
             if change.isNews {
                 marks[project.id] = change
@@ -517,33 +524,31 @@ final class AppModel {
                 failedProjects += 1
                 result.snapshot.failures.forEach(Analytics.refreshSourceFailed)
             }
-            // Changed or not, every card keeps the same beat.
-            try? await Task.sleep(for: Self.handOver)
-            guard !Task.isCancelled else { return }
-            // New reviews get a mark but no celebration: they are not always good news.
             if change.isUp { react(.glee) }
-            if change.hasSale {
+            if change.hasSale, !anySale {
                 anySale = true
                 feedback.sale()
             }
-            refreshProgress = Double(index + 1) / Double(projects.count)
-            stages[project.id] = .rest
+            refreshProgress = Double(run.completed.count) / Double(projects.count)
         }
+        guard !Task.isCancelled else { return }
         // The last card's rise is seen before the cat's own reaction takes over.
         await endPause(.milliseconds(300))
         guard !Task.isCancelled else { return }
 
         cache.recordRefresh(at: Date(), overviewMarks: overviewMarks)
         saveCache()
-        followDashboards(projects)
-        rereadFollowedDashboards()
+        batch.network.scheduleBackground {
+            followDashboards(projects)
+            rereadFollowedDashboards()
+            readListings(projects, marked: true)
+        }
         Analytics.refreshCompleted(
             trigger: run.trigger, projects: projects.count, failedProjects: failedProjects,
             wentUp: total.isUp, sale: anySale, duration: ContinuousClock.now - refreshStarted
         )
         WidgetCenter.shared.reloadAllTimelines()
         markFade.run()
-        readListings(projects, marked: true)
         let problem = SourceProblem(projects: projects, snapshot: snapshot(_:), muted: settings.mutedSources)
 
         cat.sniffing = false
@@ -576,16 +581,20 @@ final class AppModel {
         await untilIdle()
         let round = markRound
         var results: [(Project, RefreshResult)] = []
-        for (project, read) in zip(projects, read(projects).tasks) { results.append((project, await read.value)) }
+        let batch = read(projects)
+        for await event in batch.events {
+            if case .ready(let index, let result) = event { results.append((projects[index], result)) }
+        }
         await untilIdle()
-        guard markRound == round else { return }
+        guard !Task.isCancelled, markRound == round else { batch.cancel(); return }
+        observePersonal(batch.personal)
         for (project, result) in results {
             land(result, for: project)
             overviewMarks[project.id] = nil
         }
         saveCache()
         WidgetCenter.shared.reloadAllTimelines()
-        readListings(projects, marked: false)
+        batch.network.scheduleBackground { readListings(projects, marked: false) }
         // A note about these projects' sources says what is wrong now: a source signed in to again takes it away.
         if case .problem(let shown) = notice, projects.contains(where: { shown.projects.contains($0.id) }) {
             let noted = refreshable.filter { shown.projects.contains($0.id) }
@@ -593,8 +602,20 @@ final class AppModel {
         }
     }
 
-    /// Starts reading every one of `projects` at once, each connection's numbers once for all of them.
+    /// Account-only results can arrive after the last card. A new round or a stop invalidates the old read.
+    private func observePersonal(_ task: Task<NumberResults, Never>?) {
+        guard let task else { return }
+        personalRead = Task {
+            let numbers = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+            guard !Task.isCancelled else { return }
+            cache.readings.land(numbers)
+            if !isRefreshing || cardsLanded { saveCache() }
+            personalRead = nil
+        }
+    }
+
     private func read(_ projects: [Project]) -> RefreshBatch {
+        personalRead?.cancel()
         let widgets = SharedContainer.widgetMetrics()
         let reads = projects.map { project in
             ProjectRead(
@@ -638,28 +659,35 @@ final class AppModel {
         while let activeRefresh { await activeRefresh.wait() }
     }
 
-    /// Reads the store listings of `projects` that are due (`StoreListing.readInterval`), all at once, after the cards:
+    /// Reads the store listings of `projects` that are due after the cards:
     /// they are not on 总览, so they neither compete with the cards' reads nor hold up the refresh. Each lands as it
     /// comes; with `marked`, new ratings are marked on the 商店 tab unless another refresh has started since.
     private func readListings(_ projects: [Project], marked: Bool) {
         guard listingsRead == nil else { return }
         let provider = self.provider
         let now = Date()
-        let reads = projects.compactMap { project -> (Project, Task<StoreListings, Never>)? in
-            let previous = cache.listings[project.id]
-            guard project.hasStore, previous?.needsRead(for: project, at: now) ?? true else { return nil }
-            return (project, Task { await provider.listings(for: project, previous: previous) })
-        }
-        guard !reads.isEmpty else { return }
+        let due = projects.filter { $0.hasStore && (cache.listings[$0.id]?.needsRead(for: $0, at: now) ?? true) }
+        guard !due.isEmpty else { return }
         let round = markRound
         listingsRead = Task {
-            for (project, read) in reads {
-                let listings = await read.value
-                guard !Task.isCancelled else { return }
-                let added = cache.land(listings, for: project)
-                if marked, round == markRound, !added.isEmpty { ratingMarks[project.id] = added }
-                adoptStorefronts(of: project.id)
+            await withTaskGroup(of: (Project, StoreListings).self) { group in
+                var next = due.makeIterator()
+                @MainActor func submit(_ project: Project) {
+                    let previous = cache.listings[project.id]
+                    group.addTask { (project, await provider.listings(for: project, previous: previous)) }
+                }
+                for _ in 0..<RefreshBatch.projectLimit {
+                    if let project = next.next() { submit(project) }
+                }
+                for await (project, listings) in group {
+                    guard !Task.isCancelled else { return }
+                    let added = cache.land(listings, for: project)
+                    if marked, round == markRound, !added.isEmpty { ratingMarks[project.id] = added }
+                    adoptStorefronts(of: project.id)
+                    if let project = next.next() { submit(project) }
+                }
             }
+            guard !Task.isCancelled else { return }
             saveCache()
             listingsRead = nil
         }
@@ -668,19 +696,15 @@ final class AppModel {
     /// Reads the listings of store projects that have none yet, such as right after an update, without a refresh.
     func loadMissingListings() {
         guard !isRefreshing else { return }
-        readListings(projects.filter { $0.hasStore && cache.listings[$0.id] == nil }, marked: false)
+        RefreshNetwork().scheduleBackground {
+            readListings(projects.filter { $0.hasStore && cache.listings[$0.id] == nil }, marked: false)
+        }
     }
 
     /// Waits for the store listings being read, so pulling to refresh on 商店 ends once they are in.
     func listingsLanded() async {
         await listingsRead?.value
     }
-
-    /// The shortest a card stays lifted, so its trace is seen going round even when its numbers were already in.
-    static let liftFloor: Duration = .milliseconds(650)
-    /// From a card landing to its rise being marked and the next card lifting. `Odometer` eases out, so the digits
-    /// have about settled by then and the cards follow each other without a pause.
-    static let handOver: Duration = .milliseconds(450)
 
     private func playTicks(columns: Int) {
         let round = markRound
@@ -762,11 +786,13 @@ final class AppModel {
         revenueDetailTried = [:]
         if revenueDetailTask == nil {
             let round = revenueDetailRound
-            revenueDetailTask = Task {
-                while round == revenueDetailRound, let (project, key) = nextRevenueDetail(now: Date()) {
-                    await readRevenueDetail(project, key: key, round: round)
+            RefreshNetwork().scheduleBackground {
+                revenueDetailTask = Task {
+                    while round == revenueDetailRound, let (project, key) = nextRevenueDetail(now: Date()) {
+                        await readRevenueDetail(project, key: key, round: round)
+                    }
+                    if round == revenueDetailRound { revenueDetailTask = nil }
                 }
-                if round == revenueDetailRound { revenueDetailTask = nil }
             }
         }
         await revenueDetailTask?.value
@@ -1390,6 +1416,7 @@ final class AppModel {
         clearMarks()
         forgetRevenueDetails()
         // Listings still being read belong to the other mode's cache.
+        personalRead?.cancel()
         listingsRead?.cancel()
         listingsRead = nil
         stages = [:]

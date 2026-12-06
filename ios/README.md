@@ -16,8 +16,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   card editor, unit, which way is good, hourly or not, a cap such as "2,500+", and for the person's, the page on the
   service that 待你处理 opens) and reads a batch through one connection; a card holds them as `Metric.reading(id)`,
   and a project that starts reading a connector gets its `cardRow` on its card while there is room. Before a refresh, `NumberPlan` (`Refresh/Readings.swift`)
-  groups what is in use by connection, so each connection is read once however many projects use it and an hourly
-  number only once its hour is up; `ReadingStore` keeps the readings by link and by connection, a failing connection
+  groups batchable reads by connection and store reads by app. Hourly numbers are read only once their hour is up.
+  `ReadingStore` keeps the readings by link and by connection, a failing connection
   keeps its last ones, and each project's snapshot takes its own from there. The App Store's rating and Google
   Play's vitals are read this way. A connector 问问 can read lists its tools (`ProvidesTools`, in `<Name>Tools.swift`
   beside it: a `ToolSpec` each, with its parameters, whether it changes anything, the shapes its results come in and
@@ -33,8 +33,14 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   `Sources/AskEval` is 问问's evaluation, a macOS command that runs questions through the real engine (its README).
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
-  into the refresh's count while it runs). A button tap or pull reads all included projects, revealed one by one
-  on whichever page is open (`refreshLift`), with a project page's own project first. Pulls join an ongoing full
+  into the refresh's count while it runs). A button tap or pull admits up to three included projects in display
+  order, starting with the open project. Each completion frees a slot immediately. Cards lift while reading
+  and update in place as soon as their own sources finish. Standalone account reads can finish after the cards.
+  The app and widget use the same scheduler (`RefreshBatch`). Within each process, `RefreshQueue` allows eight
+  refresh HTTP transfers at once, with at most three queries per PostHog project and four background transfers.
+  Foreground transfers get the next eligible slot. Apple public lookups and product pages also retain their
+  service limits. Identical reads share an in-flight request and small successful responses can be reused during
+  the round and its store listing pass (256 entries, 64 KiB each, 2 MiB of payload total). Pulls join an ongoing full
   refresh; pulling on a project page lets go once its project lands. Tapping the yellow button while reading
   cancels the outstanding reads and saves the cards already revealed. The notice reports how many landed. The
   next tap starts from the beginning. Once all cards land, a tap cuts the cat's finale short and starts again.

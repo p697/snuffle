@@ -5,6 +5,8 @@ import Foundation
 public struct NumberPlan: Sendable, Equatable {
     public var requests: [NumberRequest]
 
+    init(requests: [NumberRequest]) { self.requests = requests }
+
     /// `projects`: each project with the numbers it shows. `personal`: the connections whose own numbers are shown
     /// (待你处理). `force` reads everything now, hourly numbers too, as when a choice is previewed.
     public init(projects: [(Project, Set<Metric>)], personal: [Connection] = [], store: ReadingStore, now: Date, force: Bool = false) {
@@ -196,64 +198,7 @@ public struct ProjectRead: Sendable {
     }
 }
 
-/// Owns the concurrent reads behind one refresh, including the shared connection request.
-public struct RefreshBatch: Sendable {
-    public let tasks: [Task<RefreshResult, Never>]
-    fileprivate let numbers: Task<[UUID: NumberResults], Never>
-
-    public func cancel() {
-        numbers.cancel()
-        tasks.forEach { $0.cancel() }
-    }
-}
-
-extension NumberResults {
-    /// Index each requested link once. A card commits only its own links, even when several projects shared
-    /// a network request. The first card also commits the account-level numbers.
-    func byProject(_ projects: [Project]) -> [UUID: NumberResults] {
-        guard let first = projects.first else { return [:] }
-        var owners: [String: Set<UUID>] = [:]
-        for project in projects {
-            for link in project.links { owners[link.id, default: []].insert(project.id) }
-        }
-        var results: [UUID: NumberResults] = [:]
-        for outcome in outcomes {
-            var requests: [UUID: NumberRequest] = [:]
-            let source = outcome.request
-            let base = NumberRequest(connector: source.connector, connectionId: source.connectionId)
-            if !source.personal.isEmpty { requests[first.id, default: base].personal = source.personal }
-            for (link, wanted) in source.links {
-                for id in owners[link.id] ?? [] { requests[id, default: base].links[link] = wanted }
-            }
-            for (id, request) in requests {
-                var part = outcome
-                part.request = request
-                results[id, default: NumberResults(at: at)].outcomes.append(part)
-            }
-        }
-        return results
-    }
-}
-
 extension DataProvider {
-    /// Projects read concurrently. Each connection is queried once and its results follow the cards they belong to.
-    public func refreshBatch(_ reads: [ProjectRead], personal: [Connection] = [], readings: ReadingStore, now: Date) -> RefreshBatch {
-        let plan = NumberPlan(projects: reads.map { ($0.project, $0.metrics) }, personal: personal, store: readings, now: now)
-        let numbers = Task { plan.isEmpty ? [:] : await read(plan).byProject(reads.map(\.project)) }
-        let tasks = reads.map { read in
-            Task {
-                var result = await refresh(read.project, metrics: read.metrics, previous: read.previous, kept: read.kept)
-                result.numbers = await numbers.value[read.project.id]
-                return result
-            }
-        }
-        return RefreshBatch(tasks: tasks, numbers: numbers)
-    }
-
-    public func refresh(_ reads: [ProjectRead], personal: [Connection] = [], readings: ReadingStore, now: Date) -> [Task<RefreshResult, Never>] {
-        refreshBatch(reads, personal: personal, readings: readings, now: now).tasks
-    }
-
     /// `metrics`' connector numbers in `project`, read now: what a choice would show before it is made.
     public func readings(_ metrics: Set<Metric>, of project: Project) async throws -> [Metric: Double] {
         let wanted = metrics.filter { $0.spec != nil }
