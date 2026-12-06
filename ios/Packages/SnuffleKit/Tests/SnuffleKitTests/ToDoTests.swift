@@ -161,4 +161,19 @@ struct ToDoTests {
         #expect(todos[1].new == 3, "never more new than waiting")
         #expect(todos[0].isDone && todos[0].text == Format.number(0))
     }
+
+    /// Demo mode's card is a typical person's: the stores' reviews beside their own Linear issues and inbox.
+    @Test func theDemoCardHoldsReviewsAndTheAccountsOwnNumbers() async {
+        let provider = DemoProvider(world: nil, latency: .zero, persist: { _ in })
+        var cache = RefreshCache()
+        for result in await provider.seed() {
+            guard let project = DemoWorld.projects.first(where: { $0.id == result.snapshot.projectId }) else { continue }
+            cache.land(result, for: project)
+        }
+        cache.readings.land(await provider.read(NumberPlan(projects: [], personal: DemoWorld.connections, store: ReadingStore(), now: now)))
+        let todos = ToDos.list(projects: DemoWorld.projects, connections: DemoWorld.connections, cache: cache, now: Date())
+        let card = ToDoLayout().arrange(todos).card
+        #expect(card.map(\.connectors) == [[.appStore, .googlePlay], [.linear], [.linear]], "\(card.map(\.id))")
+        #expect(card.allSatisfy { $0.link == nil || $0.kind == .reviews(project: nil) }, "the made-up workspace has no pages to open")
+    }
 }

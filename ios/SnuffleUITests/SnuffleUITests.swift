@@ -907,6 +907,8 @@ final class SnuffleUITests: XCTestCase {
         refresh(app)
         let todo = app.buttons["todo-reviews"]
         XCTAssertTrue(todo.waitForExistence(timeout: 5), "the demo's stores have reviews to answer")
+        let linear = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'todo-linear.'"))
+        XCTAssertEqual(linear.count, 2, "the demo account's own issues and inbox sit beside the reviews")
         attach(app, name: "todo")
         // "待回复评论 7" or "待回复评论 7，新来 2 个".
         func waiting() -> Int? { todo.label.components(separatedBy: "，")[0].split(separator: " ").last.flatMap { Int($0) } }
