@@ -7,42 +7,84 @@ import UIKit
 struct ProjectBadge: View {
     var project: Project
     var size: CGFloat
+    @State private var loaded: (key: ProjectIcons.Key, image: UIImage)?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
+        let key = project.iconVersion.map { ProjectIcons.Key(projectId: project.id, version: $0) }
         Group {
-            if let image = ProjectIcons.image(for: project) {
+            if let key, let image = ProjectIcons.cached(key) ?? (loaded?.key == key ? loaded?.image : nil) {
                 // On a white tile with a hairline, like an icon on the Home Screen: pictures with a clear or white
                 // ground keep their edge, whatever is behind the badge.
                 Image(uiImage: image).resizable().scaledToFill()
                     .background(Color.white)
                     .overlay(shape.strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5))
+            } else if let key {
+                monogram.task(id: key) {
+                    guard let image = await ProjectIcons.load(key), !Task.isCancelled else { return }
+                    loaded = (key, image)
+                }
             } else {
-                Text(project.monogram)
-                    .font(.system(size: size * 0.54, weight: .heavy))
-                    .foregroundStyle(project.tint.textColor)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(project.tint.color)
+                monogram
             }
         }
         .frame(width: size, height: size)
         .clipShape(shape)
         .accessibilityHidden(true)
     }
+
+    private var monogram: some View {
+        Text(project.monogram)
+            .font(.system(size: size * 0.54, weight: .heavy))
+            .foregroundStyle(project.tint.textColor)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(project.tint.color)
+    }
 }
 
 /// Project pictures on disk, cropped square and kept small. Read through a cache so lists do not decode them again.
 enum ProjectIcons {
-    private static let cache = NSCache<NSString, UIImage>()
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 64 // Each saved icon is 256 pixels square (about 256 KiB decoded).
+        return cache
+    }()
     static let pixelSize: CGFloat = 256
 
-    static func image(for project: Project) -> UIImage? {
-        guard let version = project.iconVersion else { return nil }
-        let key = "\(project.id.uuidString)-\(version)" as NSString
-        if let image = cache.object(forKey: key) { return image }
-        guard let image = UIImage(contentsOfFile: SharedContainer.projectIcon(project.id, version: version).path()) else { return nil }
-        cache.setObject(image, forKey: key)
-        return image
+    nonisolated struct Key: Hashable, Sendable {
+        let projectId: UUID
+        let version: Int
+        var cacheKey: NSString { "\(projectId.uuidString)-\(version)" as NSString }
+    }
+
+    private static var loading: [Key: Task<UIImage?, Never>] = [:]
+
+    static func cached(_ key: Key) -> UIImage? { cache.object(forKey: key.cacheKey) }
+
+    /// Share a cold read between visible badges. Only the owning task publishes and removes it.
+    static func load(_ key: Key) async -> UIImage? {
+        if let image = cached(key) { return image }
+        if let task = loading[key] { return await task.value }
+        let task = Task { () -> UIImage? in
+            let image = await reader.read(key)
+            defer { loading[key] = nil }
+            // Editing may have staged a newer picture for this same version during the read.
+            if let staged = cached(key) { return staged }
+            if let image { cache.setObject(image, forKey: key.cacheKey) }
+            return image
+        }
+        loading[key] = task
+        return await task.value
+    }
+
+    private static let reader = Reader()
+
+    private actor Reader {
+        func read(_ key: Key) -> UIImage? {
+            let url = SharedContainer.projectIcon(key.projectId, version: key.version)
+            guard let image = UIImage(contentsOfFile: url.path()) else { return nil }
+            return image.preparingForDisplay() ?? image
+        }
     }
 
     /// Saves a picture for the project and returns the version to store on it.
@@ -58,7 +100,7 @@ enum ProjectIcons {
         let version = (project.iconVersion ?? 0) + 1
         let square = squared(image)
         guard let data = square.jpegData(compressionQuality: 0.85) else { return nil }
-        cache.setObject(square, forKey: "\(project.id.uuidString)-\(version)" as NSString)
+        cache.setObject(square, forKey: Key(projectId: project.id, version: version).cacheKey)
         return (version, data)
     }
 

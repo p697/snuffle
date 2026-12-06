@@ -65,10 +65,10 @@ struct RootView: View {
                 Analytics.addProjectOpened(.keyFile)
             }
         }
-        .sheet(isPresented: $keyFlow) { AddProjectFlow(startsAt: .appStore) }
+        .sheet(isPresented: $keyFlow) { AddProjectFlow(model: model, opening: .connect(.appStore)) }
         .sheet(item: $sheets.paywall) { reason in PaywallView(reason: reason) }
         .sheet(item: $sheets.sources) { request in
-            AddProjectFlow(target: .project(request.projectId), locked: true, opening: request.opening)
+            AddProjectFlow(model: model, target: .project(request.projectId), locked: true, opening: request.opening)
         }
         .sheet(item: $sheets.signIn) { request in ReconnectSheet(project: request.project, platform: request.platform) }
         .sheet(isPresented: Binding(get: { tasks.listShown }, set: { shown in

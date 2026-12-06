@@ -433,7 +433,7 @@ struct RegionsSheet: View {
                 RoundIconButton(systemName: "xmark", label: String(localized: "关闭")) { dismiss() }
             }
             ScrollView {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     HStack(spacing: 8) {
                         Spacer(minLength: 0)
                         if appStore != nil { PlatformLogo(platform: .appStore, size: 16).frame(width: Self.column, alignment: .leading) }
@@ -443,8 +443,10 @@ struct RegionsSheet: View {
                     .accessibilityHidden(true)
                     row(nil, appStore: appStore, googlePlay: googlePlay)
                     ForEach(codes, id: \.self) { code in
-                        RowDivider()
-                        row(code, appStore: appStore, googlePlay: googlePlay)
+                        VStack(spacing: 0) {
+                            RowDivider()
+                            row(code, appStore: appStore, googlePlay: googlePlay)
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -461,7 +463,8 @@ struct RegionsSheet: View {
     /// The App Store's storefronts, most ratings first, then the Google Play countries it has no ratings in.
     static func regions(_ appStore: StoreListing?, _ googlePlay: StoreListing?) -> [String] {
         let first = appStore?.regions.map(\.country) ?? []
-        return first + (googlePlay?.regions.map(\.country) ?? []).filter { !first.contains($0) }
+        let appStoreCodes = Set(first)
+        return first + (googlePlay?.regions.map(\.country) ?? []).filter { !appStoreCodes.contains($0) }
     }
 
     private func row(_ code: String?, appStore: StoreListing?, googlePlay: StoreListing?) -> some View {

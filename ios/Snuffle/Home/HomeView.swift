@@ -8,7 +8,6 @@ struct HomeView: View {
     @State private var showSettings = false
     /// Where 设置 opens: its first page, or the projects for 调整顺序.
     @State private var settingsPath: [SettingsRoute] = []
-    @State private var adding = false
     @State private var editingCard: Project?
     @State private var editingCounting: Project?
     @State private var editingToDos = false
@@ -21,8 +20,8 @@ struct HomeView: View {
         let projects = Dictionary(uniqueKeysWithValues: model.projects.map { ($0.id, $0) })
         NavigationStack {
             ScrollView {
-                VStack(spacing: 12) {
-                    HomeHeader(adding: $adding, showSettings: $showSettings)
+                LazyVStack(spacing: 12) {
+                    HomeHeader(showSettings: $showSettings)
                     ForEach(cards, id: \.self) { card in
                         switch card {
                         case .toDos:
@@ -53,7 +52,6 @@ struct HomeView: View {
                 }
             }
             .sheet(isPresented: $showSettings, onDismiss: { settingsPath = [] }) { SettingsView(path: settingsPath) }
-            .sheet(isPresented: $adding) { AddProjectFlow() }
             .sheet(item: $editingCard) { project in CardEditor(project: project) }
             .sheet(item: $editingCounting) { project in CountingEditor(project: project) }
             .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout) }
@@ -118,7 +116,6 @@ struct HomeView: View {
 private struct HomeHeader: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Binding var adding: Bool
     @Binding var showSettings: Bool
 
     /// 总览, the way out of demo mode, then a short muted line with when the last refresh was. While a refresh runs
@@ -127,40 +124,34 @@ private struct HomeHeader: View {
     /// Each layout is sized for the widest the header gets, resting or refreshing, so it never switches mid-refresh.
     var body: some View {
         HStack(spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                steady { phase in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        title(phase)
-                        demo
-                        status(phase)
-                    }
+            HomeHeadingLayout {
+                ZStack(alignment: .leadingFirstTextBaseline) {
+                    HomeTitle.rest
+                    RefreshCount(count: model.refreshCountToday + 1, measuring: true)
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    steady { phase in
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            title(phase)
-                            demo
-                        }
-                    }
-                    steady { status($0) }.padding(.leading, 2)
+                .hidden()
+                .accessibilityHidden(true)
+                .overlay(alignment: .leadingFirstTextBaseline) { HomeTitle() }
+                if model.marksDemo {
+                    LeaveDemoButton()
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    steady { title($0) }
-                    HStack(spacing: 8) {
-                        demo
-                        status(.live)
+                ZStack(alignment: .leading) {
+                    statusText(longStatus)
+                    statusText(String(localized: "上次 \(Format.ago(.now.addingTimeInterval(-50 * 60)))"))
+                }
+                .hidden()
+                .accessibilityHidden(true)
+                .overlay(alignment: .leading) {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        statusText(status(now: context.date)).accessibilityIdentifier("refreshStatus")
                     }
                 }
             }
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86), value: model.isRefreshing)
-            Spacer(minLength: 0)
             // Demo projects are fixed; the way out is the 示例 button.
             if !model.settings.demoMode {
-                RoundIconButton(systemName: "plus", label: String(localized: "添加"), primary: true) {
-                    adding = true
-                    Analytics.addProjectOpened(.home)
-                }
-                .accessibilityIdentifier("homeAddProject")
+                HomeAddButton()
             }
             RoundIconButton(systemName: "gearshape", label: String(localized: "设置")) { showSettings = true }
                 .accessibilityIdentifier("settings")
@@ -168,53 +159,11 @@ private struct HomeHeader: View {
         .padding(.horizontal, 4)
     }
 
-    /// The header as it rests and as it is during a refresh, at their widest, both hidden to size it; and as it is now.
-    private enum Phase { case resting, refreshing, live }
-
-    private func steady<Content: View>(@ViewBuilder _ content: (Phase) -> Content) -> some View {
-        ZStack(alignment: .leading) {
-            content(.resting).hidden().accessibilityHidden(true)
-            content(.refreshing).hidden().accessibilityHidden(true)
-        }
-        // The two hidden phases reserve the space. Keep the live title and status out of sizing so
-        // switching to the counter doesn't lay out every card in the scroll view again.
-        .overlay(alignment: .leading) { content(.live) }
-    }
-
-    @ViewBuilder
-    private func title(_ phase: Phase) -> some View {
-        switch phase {
-        case .resting: HomeTitle.rest
-        case .refreshing: RefreshCount(count: model.refreshCountToday + 1)
-        case .live: HomeTitle()
-        }
-    }
-
-    @ViewBuilder
-    private func status(_ phase: Phase) -> some View {
-        switch phase {
-        case .resting: statusText(longStatus)
-        case .refreshing: statusText(String(localized: "上次 \(Format.ago(.now.addingTimeInterval(-50 * 60)))"))
-        case .live:
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                statusText(status(now: context.date)).accessibilityIdentifier("refreshStatus")
-            }
-        }
-    }
-
     private func statusText(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 13))
             .foregroundStyle(Palette.ink2)
             .lineLimit(1)
-    }
-
-    @ViewBuilder
-    private var demo: some View {
-        if model.marksDemo {
-            LeaveDemoButton()
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-        }
     }
 
     /// The longest the status gets, with the failed sources it names.
@@ -234,6 +183,68 @@ private struct HomeHeader: View {
         let count = model.refreshCountToday
         let base = count > 0 ? String(localized: "\(when) · 第 \(count) 次") : when
         return model.sourceProblem.map { base + " · " + $0.summary } ?? base
+    }
+}
+
+/// One title, optional demo button and status. Cache their ideal metrics across the sizing proposals
+/// a sheet transition sends to the underlying navigation stack.
+private struct HomeHeadingLayout: Layout {
+    func makeCache(subviews: Subviews) -> [ViewDimensions] {
+        subviews.map { $0.dimensions(in: .unspecified) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [ViewDimensions]) -> CGSize {
+        let ideal = cache.reduce(CGFloat.zero) { $0 + $1.width } + CGFloat(max(0, cache.count - 1)) * 10
+        let width = proposal.width ?? ideal
+        let frames = frames(width: width, metrics: cache)
+        return CGSize(width: width, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [ViewDimensions]) {
+        for (child, frame) in zip(subviews, frames(width: bounds.width, metrics: cache)) {
+            child.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func frames(width: CGFloat, metrics: [ViewDimensions]) -> [CGRect] {
+        // Fill the first line until the next item needs its own. On the second line the status
+        // takes the remaining width, including in languages where the demo button wraps with it.
+        guard let title = metrics.first else { return [] }
+        var firstCount = 1
+        var used = title.width
+        for metric in metrics.dropFirst() {
+            guard used + 10 + metric.width <= width else { break }
+            used += 10 + metric.width
+            firstCount += 1
+        }
+        var frames: [CGRect] = []
+        var top: CGFloat = 0
+        for line in [metrics.prefix(firstCount), metrics.dropFirst(firstCount)] where !line.isEmpty {
+            let baseline = line.map { $0[.firstTextBaseline] }.max() ?? 0
+            var x: CGFloat = line.startIndex > 0 && line.count == 1 ? 2 : 0
+            for metric in line {
+                let size = CGSize(width: min(metric.width, max(0, width - x)), height: metric.height)
+                frames.append(CGRect(origin: CGPoint(x: x, y: top + baseline - metric[.firstTextBaseline]), size: size))
+                x += size.width + 10
+            }
+            top = frames.map(\.maxY).max() ?? 0
+        }
+        return frames
+    }
+}
+
+/// Keep the presentation state at the button so a dismissal does not invalidate the overview.
+private struct HomeAddButton: View {
+    @Environment(AppModel.self) private var model
+    @State private var adding = false
+
+    var body: some View {
+        RoundIconButton(systemName: "plus", label: String(localized: "添加"), primary: true) {
+            adding = true
+            Analytics.addProjectOpened(.home)
+        }
+        .accessibilityIdentifier("homeAddProject")
+        .sheet(isPresented: $adding) { AddProjectFlow(model: model) }
     }
 }
 
@@ -284,6 +295,7 @@ private struct RisingCount: View {
 /// "第 12 次" in the title's type, the number on odometer columns like the cards' numbers.
 private struct RefreshCount: View {
     var count: Int
+    var measuring = false
 
     /// Marks where the number goes in the translated sentence; the number is drawn on its own.
     private static let slot = "\u{2063}"
@@ -301,7 +313,14 @@ private struct RefreshCount: View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(verbatim: before.trimmingCharacters(in: .whitespaces))
             if before.last?.isWhitespace == true { Self.gap }
-            Odometer(text: number, size: 46)
+            if measuring {
+                Text(verbatim: number)
+                    .font(Typeface.number(46).monospacedDigit())
+                    .frame(height: 46)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 46 * 0.14 }
+            } else {
+                Odometer(text: number, size: 46)
+            }
             if after.first?.isWhitespace == true { Self.gap }
             Text(verbatim: after.trimmingCharacters(in: .whitespaces))
         }
@@ -344,6 +363,7 @@ private struct LeaveDemoButton: View {
 }
 
 private struct EmptyProjects: View {
+    @Environment(AppModel.self) private var model
     @State private var adding = false
 
     var body: some View {
@@ -363,7 +383,7 @@ private struct EmptyProjects: View {
         .padding(24)
         .frame(maxWidth: .infinity)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .sheet(isPresented: $adding) { AddProjectFlow() }
+        .sheet(isPresented: $adding) { AddProjectFlow(model: model) }
     }
 }
 

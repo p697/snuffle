@@ -23,11 +23,12 @@ struct SourceSlots: View {
     /// Not lazy: a handful of tiles, often below the fold of a project page, where a lazy grid would leave them unmade.
     var body: some View {
         let ids = Connectors.ids
+        let connected = Set(project.links.map(\.connector))
         Grid(horizontalSpacing: 10, verticalSpacing: 10) {
             ForEach(Array(stride(from: 0, to: ids.count, by: 3)), id: \.self) { start in
                 GridRow {
                     ForEach(start..<start + 3, id: \.self) { index in
-                        if index < ids.count { tile(ids[index]) } else { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
+                        if index < ids.count { tile(ids[index], connected: connected.contains(ids[index])) } else { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
                     }
                 }
             }
@@ -35,8 +36,7 @@ struct SourceSlots: View {
     }
 
     @ViewBuilder
-    private func tile(_ platform: ConnectorID) -> some View {
-        let connected = project.connectors.contains(platform)
+    private func tile(_ platform: ConnectorID, connected: Bool) -> some View {
         // A tile with nothing to do is a picture, not a disabled button, so it keeps its colour.
         if let action = connected ? open.map({ open in { open(platform) } }) : connect.map({ connect in { connect(platform) } }) {
             Button(action: action) { face(platform, connected: connected) }
