@@ -32,6 +32,9 @@ struct Odometer: View {
                         transaction.disablesAnimations = true
                         withTransaction(transaction) { self.motion = nil }
                     }
+                    .onDisappear {
+                        if self.motion?.id == motion.id { self.motion = nil }
+                    }
                     .transition(.identity)
             } else {
                 Text(verbatim: text)
@@ -44,7 +47,7 @@ struct Odometer: View {
             if !reduceMotion { motion = Motion(from: old) }
         }
         .onChange(of: nudge) { _, on in
-            if on, !reduceMotion { motion = Motion(from: text) }
+            if on, !reduceMotion { motion = Motion(from: motion?.from ?? text) }
         }
         .fixedSize()
         // Numbers read left to right in every language; one view per character would otherwise reverse in Arabic.
