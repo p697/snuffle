@@ -9,8 +9,9 @@
   what render.sh photographs. Text lives in copy.js, simulator screenshots in screens/<lang>/ (capture.sh).
   Languages with a `font` in copy.js load it from Google Fonts; the rest use the system's SF Pro.
 
-  The first three carry the pitch on their own, as App Store search shows them: what it is (1), how little it takes
-  to connect (2), how it feels to look (3). The rest: revenue, stores, privacy, widgets.
+  The first three carry the pitch on their own, as App Store search shows them: what it is (1), asking 问问 why a
+  number moved (2), how it feels to look (3). Then 问问 on the bad reviews (4), how little it takes to connect (5),
+  revenue, stores and privacy.
 -->
 <style>
   :root {
@@ -62,20 +63,20 @@
   .screen img { display: block; width: 100%; height: 100%; }
   .island { position: absolute; left: 35.6%; top: 1.46%; width: 28.8%; height: 3.8%; border-radius: 999px; background: #000; }
 
-  /* The cat, as CatView.swift draws it (120 × 84 grid). */
+  /* The cat, as CatGeometry.swift draws it (120 × 99 grid), the same drawing as the website's. */
   .cat { position: absolute; display: block; overflow: visible; }
   .paws { position: absolute; display: flex; justify-content: center; }
   .paw { background: var(--cat); position: relative; }
-  .paw::before, .paw::after { content: ""; position: absolute; top: 8%; width: 6%; height: 42%; border-radius: 99px; background: rgba(244, 244, 241, 0.5); }
+  .paw::before, .paw::after { content: ""; position: absolute; top: 10%; width: 6%; height: 40%; border-radius: 99px; background: rgba(244, 244, 241, 0.5); }
   .paw::before { left: 33%; } .paw::after { right: 33%; }
 
   .button { position: absolute; border-radius: 50%; background: var(--accent); display: grid; place-items: center;
     box-shadow: 0 24px 50px rgba(18, 18, 16, 0.3); }
 
-  /* 1 · the four platforms, stuck on the phone like stickers */
-  .logo { position: absolute; width: 210px; height: 210px; margin: -105px 0 0 -105px; border-radius: 54px; background: var(--card);
+  /* 1 · the services, stuck on the phone like stickers */
+  .logo { position: absolute; width: 196px; height: 196px; margin: -98px 0 0 -98px; border-radius: 50px; background: var(--card);
     border: 7px solid var(--ink); display: grid; place-items: center; box-shadow: 0 22px 44px rgba(18, 18, 16, 0.24); }
-  .logo img { width: 132px; height: 132px; object-fit: contain; }
+  .logo img { width: 122px; height: 122px; object-fit: contain; }
   .trust { position: absolute; left: 0; right: 0; bottom: 0; height: 300px; padding: 0 56px 16px; border-radius: 108px 108px 0 0;
     background: var(--ink); color: var(--paper); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; }
   .trust div { display: flex; flex-direction: column; align-items: center; gap: 16px; min-width: 0; }
@@ -83,18 +84,22 @@
   .trust b { font-size: 50px; font-weight: 800; white-space: nowrap; }
   [data-script="native"] .trust b { font-family: var(--native); }
 
-  /* 2 · four ways in, then the project card they fill */
-  .ways { position: absolute; left: 96px; right: 96px; top: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
-  .way { height: 420px; background: var(--card); border: 7px solid var(--ink); border-radius: 64px; padding: 42px 40px 40px 44px;
+  /* 5 · the way into each service */
+  .ways { position: absolute; left: 96px; right: 96px; top: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px; }
+  .way { height: 560px; background: var(--card); border: 7px solid var(--ink); border-radius: 64px; padding: 48px 44px 46px 48px;
     display: flex; flex-direction: column; align-items: flex-start; }
-  .way img { width: 116px; height: 116px; object-fit: contain; }
-  .way b { margin-top: 20px; font-size: 62px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
-  .way span { margin-top: auto; max-width: 100%; background: var(--ink); color: var(--accent); border-radius: 999px; padding: 12px 30px 15px;
-    font-size: 44px; font-weight: 800; white-space: nowrap; }
-  .flow { position: absolute; left: 50%; margin-left: -60px; width: 120px; }
-  .card { position: absolute; left: 96px; width: 1128px; border-radius: 72px; overflow: hidden; background: var(--card);
-    box-shadow: 0 0 0 7px var(--ink), 0 44px 90px rgba(18, 18, 16, 0.2); }
-  .card img { display: block; width: 100%; }
+  .way img { width: 140px; height: 140px; object-fit: contain; }
+  .way b { margin-top: 26px; font-size: 68px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; }
+  .way span { margin-top: auto; max-width: 100%; background: var(--ink); color: var(--accent); border-radius: 999px; padding: 14px 32px 17px;
+    font-size: 46px; font-weight: 800; white-space: nowrap; }
+
+  /* 2 and 4 · the question asked, large, over the one in the phone: a sent message, ink like the app's send button */
+  .bubble { position: absolute; right: 112px; max-width: 980px; padding: 38px 56px 44px; border-radius: 66px 66px 20px 66px;
+    background: var(--ink); color: var(--paper); font-size: 64px; font-weight: 700; line-height: 1.28; text-wrap: balance;
+    transform: rotate(-2deg); transform-origin: right bottom; box-shadow: 0 30px 70px rgba(18, 18, 16, 0.3); }
+  [data-script="native"] .bubble { font-family: var(--native); }
+  /* Chinese breaks the question only at its spaces, after the project's name. */
+  .strip:lang(zh-Hans) .bubble, .strip:lang(zh-Hant) .bubble { word-break: keep-all; }
 
   .board { position: absolute; left: 96px; right: 96px; }
   .row { border-top: 8px solid currentColor; }
@@ -103,12 +108,12 @@
   .brand { position: absolute; left: 96px; display: flex; align-items: center; gap: 30px; font: 800 84px "SF Pro"; }
   .brand img { width: 150px; height: 150px; border-radius: 34px; }
 
-  /* 4–6 · a sticker on the phone's shoulder; none of them needs translating */
+  /* A sticker on the phone's shoulder; none of them needs translating */
   .sticker { position: absolute; right: 70px; top: 700px; padding: 16px 46px 12px; border-radius: 999px; border: 7px solid var(--ink);
     background: var(--accent); color: var(--ink); font-size: 124px; transform: rotate(7deg); box-shadow: 0 18px 40px rgba(18, 18, 16, 0.22); }
   .sticker.dark { background: var(--ink); color: var(--accent); font-size: 70px; padding: 30px 40px 28px; letter-spacing: 0.04em; }
 
-  /* 7 · privacy */
+  /* 8 · privacy */
   .facts .word { font-size: 264px; white-space: nowrap; padding-top: 30px; }
   .facts .word span { display: inline-block; }
   [data-script="latin"] .facts .word { font-family: "SF Pro"; font-variation-settings: "wdth" 30, "wght" 860; line-height: 1; }
@@ -141,38 +146,36 @@ function phone(lang, screen, width, top = 0) {
     <img src="screens/${lang}/${screen}.png" alt=""><div class="island"></div></div></div>`;
 }
 
-// The head only; `happy` closes the eyes into arcs, as after a refresh that found something; `sniff` adds the scent
-// lines it shows while loading.
+// The head only, as CatGeometry.swift draws it (the website's catHead in site/build.mjs); `happy` closes the eyes into
+// arcs, as after a refresh that found something; `sniff` adds the scent lines it shows while loading.
 function catHead(width, happy, sniff) {
   const eyes = happy
-    ? `<path d="M37.5 48Q45 39 52.5 48M67.5 48Q75 39 82.5 48" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"/>`
-    : [45, 75].map((x) => `<ellipse cx="${x}" cy="45" rx="7.4" ry="8.4" fill="var(--accent)"/><ellipse cx="${x}" cy="45" rx="2.6" ry="6.2" fill="#121210"/>`).join("");
+    ? `<path d="M33.5 64Q40 53 46.5 64M73.5 64Q80 53 86.5 64" fill="none" stroke="var(--accent)" stroke-width="4.5" stroke-linecap="round"/>`
+    : [40, 80].map((x) => `<rect x="${x - 7.5}" y="50.5" width="15" height="21" rx="7.5" fill="var(--accent)"/><ellipse cx="${x}" cy="61" rx="2.5" ry="6.6" fill="#121210"/>`).join("");
   const scent = sniff
-    ? `<path d="M15 50H3M17 59H0M15 68H3M105 50H117M103 59H120M105 68H117" fill="none" stroke="var(--cat)" stroke-width="3.6" stroke-linecap="round"/>`
+    ? `<path d="M2 53Q-2 58 2 63M-5 49Q-11 58-5 67M118 53Q122 58 118 63M125 49Q131 58 125 67" fill="none" stroke="var(--cat)" stroke-width="3" stroke-linecap="round"/>`
     : "";
-  return `<svg class="cat" viewBox="0 0 120 90" width="${width}" height="${width * 0.75}">
-    <g fill="var(--cat)" stroke="var(--cat)" stroke-width="4" stroke-linejoin="round">
-      <path d="M25 38L27.5 9.5Q28.1 4.9 32.1 7.5L52 25Z"/><path d="M95 38L92.5 9.5Q91.9 4.9 87.9 7.5L68 25Z"/>
-      <path d="M22 88V52Q22 24 60 22Q98 24 98 52V88Z"/>
-    </g>${eyes}${scent}
-    <path d="M55.5 55H64.5L60 60.5Z" fill="var(--accent)" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+  const ear = "M17 54C15.5 40 17.5 25 22 15C24.2 10 29.2 9.2 32.6 12.4C40.5 19.8 48 27.5 54 35Z";
+  return `<svg class="cat" viewBox="0 0 120 99" width="${width}" height="${width * 0.825}">
+    <g fill="var(--cat)" stroke="var(--cat)" stroke-linejoin="round"><g stroke-width="5"><path d="${ear}"/><path d="${ear}" transform="matrix(-1 0 0 1 120 0)"/></g>
+      <path stroke-width="4" d="M50 30H70A40 28 0 0 1 110 58V64C110 85.78 93 97 60 97C27 97 10 85.78 10 64V58A40 28 0 0 1 50 30Z"/></g>
+    ${eyes}${scent}<path d="M55.5 75H64.5L60 80.5Z" fill="var(--accent)" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 }
 
-// Head and paws over an edge at `top`, centred on `center`, sized for a "button" of `size` (CatView's proportions).
-// `outline` rings the paws in the colour behind them; `lift` raises the paws onto the edge.
-function peekingCat(size, center, top, { happy = false, sniff = false, outline, lift = 0 } = {}) {
+// Head and paws over an edge at `top`, centred on `center`, sized for a "button" of `size` (the website's `.peek`).
+// `outline` rings the paws in the colour behind them.
+function peekingCat(size, center, top, { happy = false, sniff = false, outline } = {}) {
   const width = size * 0.78, paw = size * 0.15;
-  const pawStyle = `width:${paw}px; height:${paw * 0.67}px; border-radius:${paw / 2}px ${paw / 2}px ${paw * 0.42}px ${paw * 0.42}px; box-shadow:0 0 0 ${size * 0.043}px ${outline}`;
-  return catHead(width, happy, sniff).replace('class="cat"', `class="cat" style="left:${center - width / 2}px; top:${top - size * 0.3976}px"`)
-    + `<div class="paws" style="left:${center - size / 2}px; width:${size}px; top:${top - lift}px; gap:${size * 0.32}px">
+  const pawStyle = `width:${paw}px; height:${size * 0.1}px; border-radius:${size * 0.075}px ${size * 0.075}px ${size * 0.063}px ${size * 0.063}px; box-shadow:0 0 0 ${size * 0.043}px ${outline}`;
+  return catHead(width, happy, sniff).replace('class="cat"', `class="cat" style="left:${center - width / 2}px; top:${top - size * 0.533}px"`)
+    + `<div class="paws" style="left:${center - size / 2}px; width:${size}px; top:${top - size * 0.053}px; gap:${size * 0.37}px">
       <div class="paw" style="${pawStyle}; transform:rotate(-14deg); transform-origin:bottom"></div>
       <div class="paw" style="${pawStyle}; transform:rotate(14deg); transform-origin:bottom"></div></div>`;
 }
 
 const brand = (top) => `<div class="brand" style="top:${top}px"><img src="logos/snuffle.png" alt="">Snuffle</div>`;
-const logos = { posthog: "posthog.svg", revenuecat: "revenuecat.svg", appstore: "appstore.png", googleplay: "googleplay.png" };
-const platformNames = { posthog: "PostHog", googleplay: "Google Play", appstore: "App Store", revenuecat: "RevenueCat" };
-// Open source, no server, on device: code brackets, a crossed-out cloud, a phone.
+const logos = { posthog: "posthog.svg", revenuecat: "revenuecat.svg", appstore: "appstore.png", stripe: "stripe.svg", github: "github.svg", linear: "linear.svg" };
+const serviceNames = { posthog: "PostHog", appstore: "App Store", revenuecat: "RevenueCat", stripe: "Stripe", github: "GitHub", linear: "Linear" };
 // Open source, direct to each platform, keys on device: the website's icons (site/build.mjs).
 const trustIcons = [
   `<path d="M8 7L3 12L8 17M16 7L21 12L16 17M13.5 4.5L10.5 19.5"/>`,
@@ -180,30 +183,27 @@ const trustIcons = [
   `<rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 5.5H13.5"/>`,
 ].map((paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
 
+// 问问's answer in the phone, with the question large over the small one at its top.
+const answer = (c, lang, screen) => below(800, phone(lang, screen, 1000) + `<div class="bubble" style="bottom:${-370}px">${esc(c.question)}</div>`);
+
 const shots = [
-  // 1 · What it is: every project's users, revenue and reviews on one home screen, fed by four platforms; along the
-  // bottom, why it is safe to connect them.
+  // 1 · What it is: every project's users, revenue and reviews on one home screen, fed by the services stuck around it;
+  // along the bottom, why it is safe to connect them.
   (c, lang) => {
-    const stickers = [["posthog", 176, 300, -8], ["revenuecat", 1144, 560, 8], ["appstore", 170, 1170, 7], ["googleplay", 1150, 1430, -6]];
+    // Close enough together that the last one stays above the trust strip under a four-line headline. No Google Play:
+    // App Review guideline 2.3.10 keeps other mobile platforms and app stores out of the metadata.
+    const stickers = [["posthog", 172, 200, -8], ["revenuecat", 1148, 412, 8], ["appstore", 166, 624, 7], ["stripe", 1154, 836, -6],
+      ["github", 172, 1048, -5], ["linear", 1148, 1260, 6]];
     return `<section class="shot accent">${head(c.overview)}${below(600,
       phone(lang, "home-rest", 860)
-      + peekingCat(300, 900, 0, { outline: "#0B0B0A", lift: 16 })
+      + peekingCat(300, 900, 0, { outline: "#0B0B0A" })
       + stickers.map(([key, x, y, turn]) => `<div class="logo" style="left:${x}px; top:${y}px; transform:rotate(${turn}deg)"><img src="logos/${logos[key]}" alt=""></div>`).join(""),
-      150)}
+      160)}
       <div class="trust">${c.overview.trust.map((label, index) => `<div>${trustIcons[index]}<b>${esc(label)}</b></div>`).join("")}</div></section>`;
   },
 
-  // 2 · How it connects: the way into each platform, then the card they fill.
-  (c, lang) => {
-    const ways = ["posthog", "googleplay", "appstore", "revenuecat"].map((key, index) =>
-      `<div class="way"><img src="logos/${logos[key]}" alt=""><b>${platformNames[key]}</b><span>${esc(c.connect.ways[index])}</span></div>`).join("");
-    const cardTop = 2 * 420 + 28 + 200;
-    return `<section class="shot paper">${head(c.connect)}${below(760,
-      `<div class="ways">${ways}</div>
-      <svg class="flow" style="top:${2 * 420 + 28 + 34}px" viewBox="0 0 120 130" height="130"><path d="M60 6V112M24 80L60 116L96 80" fill="none" stroke="var(--ink)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <div class="card" style="top:${cardTop}px"><img src="screens/${lang}/card.png" alt=""></div>`
-      + peekingCat(280, 860, cardTop, { happy: true, sniff: true, outline: "var(--ink)", lift: 10 }))}</section>`;
-  },
+  // 2 · Ask why a number moved: 问问 answers from the person's own numbers, and the code and issues behind them.
+  (c, lang) => `<section class="shot paper">${head(c.ask)}${answer(c.ask, lang, "ask")}</section>`,
 
   // 3 · How it feels: one press refreshes every project, and what went up turns yellow.
   (c, lang) => {
@@ -214,8 +214,17 @@ const shots = [
       </div>${peekingCat(size, center, middle - size / 2, { happy: true, outline: "var(--ink)" })}</section>`;
   },
 
-  // 4 · What it answers: ask why a number moved, and 问问 answers from the person's own data, every number sourced.
-  (c, lang) => `<section class="shot paper">${head(c.ask)}${below(790, phone(lang, "ask", 1000))}<div class="sticker dark">AI</div></section>`,
+  // 4 · Ask about the bad reviews: what they say, the issue and pull request behind them, and a reply to send.
+  (c, lang) => `<section class="shot accent">${head(c.reviews)}${answer(c.reviews, lang, "reviews-ask")}</section>`,
+
+  // 5 · How it connects: the way into each service, in pairs (analytics and store, revenue, work). Google Play is left
+  // out for guideline 2.3.10, like the first poster's stickers.
+  (c) => {
+    const ways = ["posthog", "appstore", "revenuecat", "stripe", "github", "linear"].map((key, index) =>
+      `<div class="way"><img src="logos/${logos[key]}" alt=""><b>${serviceNames[key]}</b><span>${esc(c.connect.ways[index])}</span></div>`).join("");
+    return `<section class="shot paper">${head(c.connect)}${below(800,
+      `<div class="ways">${ways}</div>` + peekingCat(280, 990, 0, { happy: true, sniff: true, outline: "var(--paper)" }), 160)}</section>`;
+  },
 
   (c, lang) => `<section class="shot accent">${head(c.revenue)}${below(790, phone(lang, "money-today", 1000))}<div class="sticker figure">${esc(c.revenue.sticker)}</div></section>`,
   (c, lang) => `<section class="shot paper">${head(c.stores)}${below(790, phone(lang, "store", 1000))}<div class="sticker dark">★★★★★</div></section>`,
@@ -225,10 +234,9 @@ const shots = [
       `<div class="board facts">${c.privacy.rows.map(([word, note]) =>
         `<div class="row"><div class="word" data-max="264"><span>${esc(word)}</span></div><div class="note">${esc(note)}</div></div>`).join("")}</div>`)}
       <div class="panel" style="top:${top}px; background:var(--ink); color:var(--paper)">${brand(96)}</div>
-      ${peekingCat(576, 1020, top, { outline: "var(--accent)", lift: 24 })}</section>`;
+      ${peekingCat(576, 1020, top, { outline: "var(--accent)" })}</section>`;
   },
 
-  (c, lang) => `<section class="shot ink">${head(c.widgets)}${below(790, phone(lang, "widget", 1000))}<div class="sticker figure" style="border-color:var(--accent)">PRO</div></section>`,
 ];
 
 function render(lang, only) {
