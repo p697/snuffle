@@ -25,7 +25,7 @@ struct ListingPair: View {
                         stars: $stars
                     )
                     .overlay(alignment: .topTrailing) {
-                        AskMenu(title: "问问这个评分", identifier: "ratingMenu-\(platform.rawValue)", item: { attachment(platform, listing: listing) }, suggestions: {
+                        AskMenu(title: "问问这个评分", identifier: "ratingMenu-\(platform.rawValue)", item: { .rating(of: project, platform, listing: listing, region: region) }, suggestions: {
                             [String(localized: "评分为什么变了？"), String(localized: "差评都在说什么？"), String(localized: "哪些国家评分最低？")]
                         })
                         .padding(.top, 14)
@@ -43,9 +43,11 @@ struct ListingPair: View {
     private func connects(_ platform: ConnectorID) -> Bool {
         platform == .appStore ? project.appStore != nil : project.googlePlay != nil
     }
+}
 
-    /// One store's rating as the card shows it, for every region or the one picked.
-    private func attachment(_ platform: ConnectorID, listing: StoreListing?) -> AskAttachment? {
+extension AskAttachment {
+    /// One store's rating as the Store tab's card shows it, for every region or the one picked (lowercase alpha-2).
+    static func rating(of project: Project, _ platform: ConnectorID, listing: StoreListing?, region: String?) -> AskAttachment? {
         let shown = ShownRating(listing, platform: platform, region: region)
         guard shown.rating != nil || shown.count != nil else { return nil }
         var values: [String: JSONValue] = ["store": .string(platform.rawValue), "region": .string(region ?? "all")]

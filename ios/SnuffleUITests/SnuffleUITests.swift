@@ -1809,8 +1809,8 @@ final class SnuffleUITests: XCTestCase {
         done.tap()
     }
 
-    /// The plus menu lists what can go with the question: a number from a card goes in as a chip, and "@" typed at
-    /// the end opens the list in its place.
+    /// The plus menu opens what can go with the question: a card's number and a dashboard's chart picked together go
+    /// in as chips, and "@" typed at the end opens the list in its place.
     func testAtAttachesFromTheList() {
         let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
         refresh(app)
@@ -1826,18 +1826,29 @@ final class SnuffleUITests: XCTestCase {
         project.tap()
         let number = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-'")).firstMatch
         XCTAssertTrue(number.waitForExistence(timeout: 5))
-        attach(app, name: "at-numbers")
         number.tap()
+        XCTAssertTrue(number.isSelected, "picking keeps the list open")
+        let chart = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-chart-'")).firstMatch
+        if !chart.waitForExistence(timeout: 10) || !chart.isHittable { app.swipeUp() }
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        attach(app, name: "at-board")
+        chart.tap()
+        let done = app.buttons["askAttachDone"]
+        XCTAssertTrue(done.isEnabled)
+        attach(app, name: "at-picked")
+        done.tap()
         let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-metric-'")).firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["askSend"].isEnabled, "a number alone can be asked about")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-chart-'")).firstMatch.exists,
+                      "both go, in the order picked")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled, "what is attached can be asked about alone")
         attach(app, name: "at-chip")
 
         let field = askField(in: app)
         field.tap()
         field.typeText("对比 @")
-        XCTAssertTrue(app.navigationBars["附上"].waitForExistence(timeout: 5))
-        app.buttons["取消"].tap()
+        XCTAssertTrue(app.staticTexts["askAttachTitle"].waitForExistence(timeout: 5))
+        app.buttons["关闭"].tap()
         XCTAssertEqual(field.value as? String, "对比 ", "the @ that opened the list is not kept")
         field.typeText("1")
         XCTAssertEqual(field.value as? String, "对比 1")

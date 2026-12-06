@@ -56,79 +56,6 @@ extension AskAttachment {
     }
 }
 
-/// Days or steps as a row of thin bars, the highest in the accent: how a chart is told apart in a chip or in the
-/// question it went with.
-struct AskSparkBars: View {
-    var values: [Double]
-    var height: CGFloat
-    /// Bars of this width; nil spreads them across the width given.
-    var barWidth: CGFloat?
-    @Environment(\.accent) private var accent
-
-    var body: some View {
-        let shown = values.map { max(0, $0) }
-        let top = shown.max() ?? 0
-        let peak = shown.indices.max { shown[$0] < shown[$1] }
-        HStack(alignment: .bottom, spacing: barWidth == nil ? 3 : 1.5) {
-            ForEach(shown.indices, id: \.self) { index in
-                UnevenRoundedRectangle(topLeadingRadius: 1.5, topTrailingRadius: 1.5, style: .continuous)
-                    .fill(index == peak ? accent : Palette.ink.opacity(0.26))
-                    .frame(width: barWidth, height: max(2, top > 0 ? height * shown[index] / top : 2))
-                    .frame(maxWidth: barWidth == nil ? .infinity : nil)
-            }
-        }
-        .frame(height: height, alignment: .bottom)
-        .accessibilityHidden(true)
-    }
-}
-
-/// What an attachment is recognised by in a list or a chip: a chart's bars, a number's or a record's glyph.
-struct AskAttachmentGlyph: View {
-    var attachment: AskAttachment
-
-    var body: some View {
-        let spark = attachment.spark
-        Group {
-            if attachment.kind != .cardNumber, attachment.kind != .record, spark.count > 1 {
-                AskSparkBars(values: Array(spark.suffix(12)), height: 16, barWidth: 2.5)
-            } else {
-                Image(systemName: glyph).font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
-            }
-        }
-        .frame(minWidth: 18, minHeight: 18)
-        .accessibilityHidden(true)
-    }
-
-    private var glyph: String {
-        switch attachment.record?.kind {
-        case .review: "star.fill"
-        case .order: "bag"
-        case nil: attachment.kind == .cardNumber ? "number" : "chart.bar"
-        }
-    }
-}
-
-/// An attachment as a line in the @ list: its glyph, its title and the line under it.
-struct AskAttachmentLabel: View {
-    var attachment: AskAttachment
-
-    var body: some View {
-        HStack(spacing: 10) {
-            AskAttachmentGlyph(attachment: attachment).frame(width: 32)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: attachment.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                Text(verbatim: attachment.subtitle)
-                    .font(attachment.kind == .cardNumber ? Typeface.number(15) : .system(size: 12))
-                    .foregroundStyle(Palette.ink2)
-                    .lineLimit(1)
-            }
-        }
-    }
-}
-
 /// What the next question carries, in the input: a chip each, a number with its value and a chart with its bars, each
 /// with a way to take it off.
 struct AskAttachmentChips: View {
@@ -140,18 +67,19 @@ struct AskAttachmentChips: View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(attachments) { item in
+                    let thumb = item.thumb(in: model)
                     HStack(spacing: 7) {
                         if item.kind == .cardNumber, let project = model.projects.first(where: { $0.id == item.projectId }) {
                             ProjectBadge(project: project, size: 16)
                         } else {
-                            AskAttachmentGlyph(attachment: item)
+                            AskThumbMark(attachment: item, thumb: thumb)
                         }
                         Text(verbatim: item.title)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
-                        if let number = item.number {
-                            Text(verbatim: number.text).font(Typeface.number(20)).foregroundStyle(Palette.ink).lineLimit(1).fixedSize()
+                        if let value = thumb?.value {
+                            Text(verbatim: value).font(Typeface.number(20)).foregroundStyle(Palette.ink).lineLimit(1).fixedSize()
                         }
                         Button { remove(item.id) } label: {
                             Image(systemName: "xmark").font(.metaIcon).foregroundStyle(Palette.mute)
@@ -248,8 +176,18 @@ struct AskAttachedCard: View {
                     Text(verbatim: product).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(1)
                 }
             }
-        } else if attachment.spark.count > 1 {
-            AskSparkBars(values: Array(attachment.spark.suffix(30)), height: 40)
+        } else if let thumb = attachment.thumb(in: model) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let value = thumb.value {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: value).font(Typeface.number(30)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.6)
+                        if let note = thumb.note {
+                            Text(verbatim: note).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(1)
+                        }
+                    }
+                }
+                if let figure = thumb.figure { AskThumbFigure(figure: figure).frame(height: 34) }
+            }
         }
     }
 
@@ -277,23 +215,32 @@ struct AskAttachedCard: View {
     }
 }
 
-/// An attached chart as it was when the question went: drawn from what was attached, not read again.
+/// An attached chart drawn large from what was attached, not read again: in the question it went with, and held down
+/// in the picker.
+struct AskAttachmentPreview: View {
+    var attachment: AskAttachment
+
+    var body: some View {
+        if let chart = attachment.chart {
+            if chart.kind == .insight {
+                AskInsightView(visual: chart, title: attachment.title, projectId: attachment.projectId)
+            } else {
+                AskChartView(visual: chart, title: attachment.title, source: nil)
+            }
+        }
+    }
+}
+
+/// An attached chart as it was when the question went.
 private struct AskAttachmentSheet: View {
     var attachment: AskAttachment
-    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    if let chart = attachment.chart {
-                        if chart.kind == .insight {
-                            AskInsightView(visual: chart, title: attachment.title, projectId: attachment.projectId)
-                        } else {
-                            AskChartView(visual: chart, title: attachment.title, source: nil)
-                        }
-                    }
+                    AskAttachmentPreview(attachment: attachment)
                     Text("提问时的样子，\(Format.moment(attachment.readAt))")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.mute)
@@ -334,165 +281,5 @@ struct AskAttachButton: View {
         .animation(.spring(duration: 0.25, bounce: 0.4), value: attached)
         .accessibilityLabel(attached ? Text("已附上") : Text("追问这张图"))
         .accessibilityIdentifier("askAttachChart")
-    }
-}
-
-// MARK: The @ list
-
-/// What can go with the next question, behind the input's @: the charts this conversation's answers drew, and per
-/// project in scope the numbers on its card and the charts on its dashboards. Picking one attaches it and closes.
-struct AskAttachPicker: View {
-    /// The projects the question can read.
-    var projects: [Project]
-    var conversation: AskConversation?
-    @Environment(AskStore.self) private var ask
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if !answerCharts.isEmpty {
-                    Section("这次对话里的图") {
-                        ForEach(answerCharts) { item in AskAttachRow(item: item) { pick(item) } }
-                    }
-                }
-                if projects.count == 1, let project = projects.first {
-                    AskAttachProjectSections(project: project, pick: pick)
-                } else {
-                    Section("项目") {
-                        ForEach(projects) { project in
-                            NavigationLink(value: project.id) {
-                                Label { Text(verbatim: project.name) } icon: { ProjectBadge(project: project, size: 24) }
-                            }
-                            .accessibilityIdentifier("askAttachProject-\(project.name)")
-                        }
-                    }
-                }
-            }
-            .navigationDestination(for: UUID.self) { id in
-                if let project = projects.first(where: { $0.id == id }) {
-                    List { AskAttachProjectSections(project: project, pick: pick) }
-                        .navigationTitle(Text(verbatim: project.name))
-                }
-            }
-            .navigationDestination(for: AskAttachBoard.self) { board in
-                AskAttachBoardList(board: board, pick: pick)
-            }
-            .navigationTitle("附上")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-
-    /// The charts drawn under this conversation's answers, newest first.
-    private var answerCharts: [AskAttachment] {
-        (conversation?.turns ?? []).reversed().flatMap { turn -> [AskAttachment] in
-            let shown = turn.answer?.charts ?? []
-            return shown.compactMap { id in
-                guard let step = turn.steps.first(where: { $0.id == id }), let visual = step.visual, let project = step.projectId else { return nil }
-                return .answerChart(step: step.id, title: step.title, visual: visual, query: step.query, project: project, at: turn.askedAt)
-            }
-        }
-    }
-
-    private func pick(_ item: AskAttachment) {
-        ask.attachHere(item, from: .picker)
-        dismiss()
-    }
-}
-
-/// A dashboard to pick a chart from.
-struct AskAttachBoard: Hashable {
-    var project: UUID
-    var ref: DashboardRef
-}
-
-/// One thing to attach: ticked and off once attached, off when the question carries all it can.
-private struct AskAttachRow: View {
-    var item: AskAttachment
-    var pick: () -> Void
-    @Environment(AskStore.self) private var ask
-
-    var body: some View {
-        let attached = ask.attached.contains { $0.id == item.id }
-        Button(action: pick) {
-            HStack {
-                AskAttachmentLabel(attachment: item)
-                Spacer(minLength: 8)
-                if attached { Image(systemName: "checkmark").font(.metaIcon).foregroundStyle(Palette.ink) }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(attached || ask.attached.count >= AskAttachment.limit)
-        .accessibilityIdentifier("askAttachRow-\(item.id)")
-    }
-}
-
-/// A project's card numbers and its dashboards.
-private struct AskAttachProjectSections: View {
-    var project: Project
-    var pick: (AskAttachment) -> Void
-    @Environment(AppModel.self) private var model
-    @State private var listed: [DashboardRef]?
-
-    var body: some View {
-        let numbers = AskAttachment.cardNumbers(project, model: model)
-        if !numbers.isEmpty {
-            Section("卡片上的数") {
-                ForEach(numbers) { item in AskAttachRow(item: item) { pick(item) } }
-            }
-        }
-        if project.posthog != nil {
-            Section("看板") {
-                let boards = model.shelf(for: project) ?? listed ?? []
-                if boards.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity)
-                }
-                ForEach(boards, id: \.id) { ref in
-                    NavigationLink(value: AskAttachBoard(project: project.id, ref: ref)) {
-                        Label(ref.name, systemImage: "square.grid.2x2")
-                    }
-                }
-            }
-            .task {
-                // The shelf needs the list until any dashboard was starred.
-                guard model.shelf(for: project) == nil else { return }
-                listed = (try? await model.listDashboards(project))?.map(\.ref) ?? []
-            }
-        }
-    }
-}
-
-/// A dashboard's charts, from what PostHog last computed for them: a chart with no result yet goes with its ids, and
-/// the model reads it.
-private struct AskAttachBoardList: View {
-    var board: AskAttachBoard
-    var pick: (AskAttachment) -> Void
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let project = model.projects.first { $0.id == board.project }
-        let run = project.map { model.dashboardRun(for: $0, board.ref) }
-        List {
-            if let run, let project {
-                if run.detail == nil {
-                    if let error = run.loadError { ErrorText(text: error) } else { ProgressView().frame(maxWidth: .infinity) }
-                }
-                ForEach(run.tiles.filter { $0.kind != .text }) { tile in
-                    let item = AskAttachment.dashboardChart(tile, name: run.name(of: tile), result: run.results[tile.id], project: project.id)
-                    AskAttachRow(item: item) { pick(item) }
-                }
-            }
-        }
-        .navigationTitle(Text(verbatim: board.ref.name))
-        .task {
-            guard let project, let run, run.detail == nil else { return }
-            await run.load(project, provider: model.provider)
-        }
     }
 }

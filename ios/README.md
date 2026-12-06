@@ -207,6 +207,13 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 The + menu offers the camera, the photo library and the chart or number picker. Typing @ also opens that picker.
 The three menu icons use the rounded outlines of the tab bar. Photos and data have separate attachment limits.
 
+The picker (`Ask/AskAttachPicker.swift`) shows one project at a time, switched by the chips at the top: this
+conversation's charts, the card's numbers, then a tab per dashboard on the project's shelf and one for Snuffle's own
+charts (days, platforms, revenue, subscriptions, ratings). Up to four can be picked; the bar at the bottom attaches
+them in the order picked. Each is drawn as an `AskThumb` (its number and the chart's shape), the same in the picker,
+the input and the sent question. Dashboard charts run as they come into view, like on the project page. Hold one down
+to see it large. Search looks across every project and reads each shelf's dashboards that are not loaded yet.
+
 ### Dictation
 
 With nothing typed or attached, the composer's ink button is the microphone; once there is a draft it becomes Send
