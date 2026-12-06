@@ -192,6 +192,7 @@ final class AskStore {
     let memory: MemoryStore
     @ObservationIgnored private let client = AskClient()
     @ObservationIgnored private let store = FileStore<[AskConversation]>(directory: AskStore.directory, name: "conversations.json")
+    @ObservationIgnored private let saving = DispatchQueue(label: "ai.snuffle.ask.save", qos: .utility)
     @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
     /// Changes waiting for the person's go-ahead, by change id: true to make it, false or nil (too long) not to.
     @ObservationIgnored private var approvals: [String: CheckedContinuation<Bool?, Never>] = [:]
@@ -1195,8 +1196,11 @@ final class AskStore {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    /// Off the main thread, in order: every save encodes the whole history (up to `keep` conversations, with what
+    /// their answers drew), which would hold up the frame a question is sent in.
     private func save() {
-        store.save(all)
+        let all = all, store = store
+        saving.async { store.save(all) }
     }
 
     // MARK: Pictures

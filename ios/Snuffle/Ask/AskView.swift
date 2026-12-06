@@ -29,6 +29,8 @@ struct AskView: View {
     @State private var receipt: UUID?
     @State private var settingsShown = false
     @State private var composerHeight: CGFloat = 0
+    /// The input's top edge on screen: it rides up with the keyboard, which a conversation stays behind.
+    @State private var composerTop: CGFloat = 0
     /// The @ list is open.
     @State private var picking = false
     @State private var resumeTypingAfterPicker = false
@@ -74,7 +76,6 @@ struct AskView: View {
             }
         }
         .overlay { AskFlyingQuestion() }
-        .coordinateSpace(.named(AskFlight.space))
         .environment(flight)
         .sensoryFeedback(trigger: sent) { _, _ in
             model.settings.haptics ? .impact(weight: .light, intensity: 0.7) : nil
@@ -162,7 +163,6 @@ struct AskView: View {
     private var home: some View {
         VStack(spacing: 0) {
             homeHeader
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(AskFlight.space)).maxY } action: { flight.top = $0 }
             AskStart(scope: scope, bottomInset: composerHeight + 16) {
                 open($0, from: .home)
             } showAll: {
@@ -205,8 +205,7 @@ struct AskView: View {
         VStack(spacing: 0) {
             if let conversation = ask.conversation(id) {
                 conversationHeader(conversation)
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(AskFlight.space)).maxY } action: { flight.top = $0 }
-                AskTranscript(conversation: conversation, bottomInset: composerHeight + 16,
+                AskTranscript(conversation: conversation, composerTop: composerTop,
                               followUps: id == ask.openId ? followUps : []) {
                     send($0, from: .followUp)
                 }
@@ -314,7 +313,11 @@ struct AskView: View {
         .padding(.horizontal, 12)
         // Clear of the cat's ears over the refresh button; on the keys while they are up.
         .padding(.bottom, keyboardShown ? 8 : clearance + 16)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+        // On screen: a conversation is pushed in a page of its own, outside any coordinate space named here.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            composerHeight = frame.height
+            composerTop = frame.minY
+        }
     }
 
     private var placeholder: String {
@@ -377,11 +380,8 @@ struct AskView: View {
             sent += 1
         }
         text = ""
-        // Off the keyboard once the question is on its way.
-        Task {
-            try? await Task.sleep(for: .milliseconds(120))
-            focused = false
-        }
+        // Off the keyboard now, with the rest of what sending changes, rather than in the middle of the glide.
+        focused = false
     }
 }
 
@@ -683,12 +683,11 @@ private struct AskConversationList: View {
 }
 
 /// A question on its way from the input to its place at the top of the conversation: two springs, across in
-/// 0.42 s and up in 0.5 s, so it travels on a curve; its bubble fills in as it goes.
+/// 0.42 s and up in 0.5 s, so it travels on a curve; its bubble fills in as it goes. Places are on screen
+/// (`.global`): the conversation is pushed in a page of its own, outside any coordinate space named here.
 @MainActor
 @Observable
 final class AskFlight {
-    nonisolated static let space = "ask"
-
     struct Trip: Equatable {
         var turnId: UUID
         var question: String
@@ -697,13 +696,16 @@ final class AskFlight {
     }
 
     private(set) var trip: Trip?
-    /// The bottom of the header, where a new question comes to rest; and the input's text, where it sets off.
-    @ObservationIgnored var top: CGFloat = 0
+    /// The turn whose question is on its way: set and cleared with `trip`, but not changed as its place is measured,
+    /// so the conversation only redraws as a flight starts and ends.
+    private(set) var flying: UUID?
+    /// The input's text, where a question sets off.
     @ObservationIgnored var input: CGRect = .zero
 
     func start(_ turnId: UUID, question: String) {
         guard input != .zero else { return }
         trip = Trip(turnId: turnId, question: question, from: input)
+        flying = turnId
         // Never left hidden, should its bubble not be laid out.
         Task {
             try? await Task.sleep(for: .seconds(1.2))
@@ -711,16 +713,23 @@ final class AskFlight {
         }
     }
 
-    /// Its bubble in the conversation was laid out: the flight ends where that bubble will sit once the conversation
-    /// has scrolled it to the top.
-    func measured(_ turnId: UUID, _ frame: CGRect) {
-        guard var trip, trip.turnId == turnId, trip.to == nil, frame.width > 0 else { return }
-        trip.to = CGRect(x: frame.minX, y: top + 8, width: frame.width, height: frame.height)
+    /// Its bubble in the conversation was laid out: the flight ends where that bubble sits once the conversation has
+    /// glided its turn to the top (`AskTranscript.land`). Again as it settles: a long question's fold shows a frame
+    /// later.
+    func measured(_ turnId: UUID, _ to: CGRect) {
+        // A new conversation's page is laid out once before it is on screen, somewhere above it.
+        guard var trip, trip.turnId == turnId, to.width > 0, to.minY > 0 else { return }
+        // Measured again each frame the conversation glides, the same but for rounding.
+        if let old = trip.to, abs(old.minX - to.minX) < 0.5, abs(old.minY - to.minY) < 0.5,
+           abs(old.width - to.width) < 0.5, abs(old.height - to.height) < 0.5 { return }
+        trip.to = to
         self.trip = trip
     }
 
     func land(_ turnId: UUID) {
-        if trip?.turnId == turnId { trip = nil }
+        guard trip?.turnId == turnId else { return }
+        trip = nil
+        flying = nil
     }
 }
 
@@ -728,35 +737,43 @@ private struct AskFlyingQuestion: View {
     @Environment(AskFlight.self) private var flight
 
     var body: some View {
-        if let trip = flight.trip, let to = trip.to {
-            Flying(trip: trip, to: to) { flight.land(trip.turnId) }
-                .id(trip.turnId)
+        if let trip = flight.trip {
+            GeometryReader { proxy in
+                Flying(trip: trip, origin: proxy.frame(in: .global).origin) { flight.land(trip.turnId) }
+            }
+            .id(trip.turnId)
         }
     }
 
+    /// Shown at once where the question was typed, so it never blinks out; it sets off once its place is known
+    /// (a new conversation's page takes a moment to be laid out), and turns smoothly should that place move.
     private struct Flying: View {
         var trip: AskFlight.Trip
-        var to: CGRect
+        /// This view's top leading corner on screen.
+        var origin: CGPoint
         var landed: () -> Void
         @State private var arrived = false
 
         var body: some View {
-            // The input's text sits 14 and 10 in from where its bubble's text will be.
-            let dx = trip.from.minX - (to.minX + 14)
-            let dy = trip.from.minY - (to.minY + 10)
+            let inset = AskQuestionBubble.inset
+            let from = trip.from.offsetBy(dx: -origin.x, dy: -origin.y)
+            let to = trip.to?.offsetBy(dx: -origin.x, dy: -origin.y)
+            // The bubble's corner: at the input, its text over the input's; landed, where the bubble will sit.
+            let start = CGPoint(x: from.minX - inset.width, y: from.minY - inset.height)
+            let end = arrived ? to?.origin ?? start : start
             AskQuestionBubble(question: trip.question, fill: false)
                 .animation(.easeOut(duration: 0.25)) { content in
                     content.background(Palette.track.opacity(arrived ? 1 : 0), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
-                .frame(width: to.width, height: to.height, alignment: .topLeading)
-                .position(x: to.midX, y: to.midY)
-                .animation(.spring(duration: 0.42, bounce: 0)) { $0.offset(x: arrived ? 0 : dx) }
-                .animation(.spring(duration: 0.5, bounce: 0)) { $0.offset(y: arrived ? 0 : dy) }
+                .frame(width: to?.width ?? from.width + 2 * inset.width, height: to?.height, alignment: .topLeading)
+                .animation(.spring(duration: 0.42, bounce: 0)) { $0.offset(x: end.x) }
+                .animation(.spring(duration: AskTranscript.landingTime, bounce: 0)) { $0.offset(y: end.y) }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-                .task {
+                .task(id: to != nil) {
+                    guard to != nil else { return }
                     arrived = true
-                    try? await Task.sleep(for: .seconds(0.5))
+                    try? await Task.sleep(for: .seconds(AskTranscript.landingTime))
                     landed()
                 }
         }
@@ -1057,7 +1074,7 @@ struct AskInput: View {
                         if value.count > AskStore.maxQuestion { text = String(value.prefix(AskStore.maxQuestion)) }
                     }
                     // Where a question sent from here sets off.
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(AskFlight.space)) } action: { flight.input = $0 }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { flight.input = $0 }
                     .padding(.vertical, 13)
                     .disabled(disabled)
                     .allowsHitTesting(dictation.phase == .idle)
