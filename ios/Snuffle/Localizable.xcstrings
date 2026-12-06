@@ -37896,114 +37896,114 @@
         }
       }
     },
-    "只存在这台 iPhone 上，提问时和问题一起发给模型" : {
+    "只存在这台手机上" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يُحفظ على هذا الـ iPhone فقط، ويُرسل إلى النموذج مع كل سؤال"
+            "value" : "تُحفظ على هذا الهاتف فقط"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nur auf diesem iPhone gespeichert und mit jeder Frage an das Modell gesendet"
+            "value" : "Nur auf diesem Handy gespeichert"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kept only on this iPhone, and sent to the model with each question"
+            "value" : "Stored only on this phone"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo se guarda en este iPhone y se envía al modelo con cada pregunta"
+            "value" : "Solo se guarda en este móvil"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo se guarda en este iPhone y se envía al modelo con cada pregunta"
+            "value" : "Solo se guarda en este celular"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stocké uniquement sur cet iPhone et envoyé au modèle avec chaque question"
+            "value" : "Enregistré uniquement sur ce téléphone"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "सिर्फ़ इस iPhone पर रहता है, और हर सवाल के साथ मॉडल को भेजा जाता है"
+            "value" : "सिर्फ़ इस फ़ोन पर सहेजा जाता है"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Salvato solo su questo iPhone e inviato al modello con ogni domanda"
+            "value" : "Salvato solo su questo telefono"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このiPhoneにだけ保存され、質問のたびに一緒にモデルへ送られます"
+            "value" : "このスマートフォンにのみ保存されます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 iPhone에만 저장되며, 질문할 때마다 함께 모델로 전송됩니다"
+            "value" : "이 휴대폰에만 저장됩니다"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fica só neste iPhone e vai para o modelo junto com cada pergunta"
+            "value" : "Salvo apenas neste celular"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fica apenas neste iPhone e é enviado ao modelo com cada pergunta"
+            "value" : "Guardado apenas neste telemóvel"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Хранится только на этом iPhone и отправляется модели вместе с каждым вопросом"
+            "value" : "Хранится только на этом телефоне"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "เก็บไว้ใน iPhone เครื่องนี้เท่านั้น และส่งให้โมเดลพร้อมกับทุกคำถาม"
+            "value" : "เก็บไว้ในโทรศัพท์เครื่องนี้เท่านั้น"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yalnızca bu iPhone’da tutulur ve her soruyla birlikte modele gönderilir"
+            "value" : "Yalnızca bu telefonda saklanır"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Зберігається лише на цьому iPhone і надсилається моделі разом із кожним запитанням"
+            "value" : "Зберігається лише на цьому телефоні"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chỉ lưu trên iPhone này và được gửi cho mô hình cùng mỗi câu hỏi"
+            "value" : "Chỉ lưu trên điện thoại này"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只存在這台 iPhone 上，提問時和問題一起傳給模型"
+            "value" : "只存在這台手機上"
           }
         }
       }

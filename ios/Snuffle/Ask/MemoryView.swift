@@ -55,6 +55,7 @@ struct MemoryEditor: View {
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1...4)
                 .padding(.vertical, 6)
+                .frame(minHeight: 44)
                 .disabled(memory.isFull)
                 .onSubmit(add)
                 .onChange(of: draft) { _, text in
@@ -119,10 +120,11 @@ struct MemoryEditor: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("只存在这台 iPhone 上，提问时和问题一起发给模型", systemImage: "iphone")
+            Label("只存在这台手机上", systemImage: "iphone")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.mute)
-                .padding(.horizontal, 6)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
             if !memory.notes.isEmpty {
                 Button("全部忘掉") { clearing = true }
                     .font(.system(size: 14, weight: .semibold))
