@@ -219,7 +219,7 @@ public struct AskEngine {
             if !shown.isEmpty { progress(.tools(shown)) }
             // Every call gets its result into the thread before a stop is heeded: a thread kept with a call and no
             // result is one no model takes up again (`resumeInterrupted`).
-            let results = await tools(reply.calls, offered: offered, repeats: repeats, progress: progress)
+            let results = await tools(reply.calls, first: thread.steps.count, offered: offered, repeats: repeats, progress: progress)
             var outputs: [(String, String)] = []
             for (call, result) in zip(reply.calls, results) {
                 // A result the app can draw, or whose items it can show, carries the name an answer points at it by.
@@ -258,11 +258,13 @@ public struct AskEngine {
 
     static let repeated = #"{"note":"This exact call was already made for this question; use its result above."}"#
 
-    /// The calls of one step at the same time, their results in the order they were made. A tool the model was not
-    /// given, and calls past `maxToolCalls`, are answered with an error without running; `repeats` with a note.
+    /// The calls of one step at the same time, their results in the order they were made, each named for the answer
+    /// by its place in the run (`first` being the first call's). A tool the model was not given, and calls past
+    /// `maxToolCalls`, are answered with an error without running; `repeats` with a note.
     private func tools(
-        _ calls: [AskToolCall], offered: [ToolSpec], repeats: Set<String>, isolation: isolated (any Actor)? = #isolation, progress: (Progress) -> Void
+        _ calls: [AskToolCall], first: Int, offered: [ToolSpec], repeats: Set<String>, isolation: isolated (any Actor)? = #isolation, progress: (Progress) -> Void
     ) async -> [AskToolResult] {
+        let resultNames = Dictionary(calls.enumerated().map { ($1.id, AskThread.resultName(first + $0)) }, uniquingKeysWith: { first, _ in first })
         let given = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0) })
         let names = offered.map(\.name).joined(separator: ", ")
         // A thought or a repeat is no step the person sees.
@@ -289,7 +291,8 @@ public struct AskEngine {
                     return result
                 }
             }
-            for await result in group {
+            for await var result in group {
+                result.name = resultNames[result.callId]
                 results[result.callId] = result
                 if !unseen.contains(result.callId) { progress(.result(result)) }
             }

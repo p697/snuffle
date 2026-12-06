@@ -399,5 +399,34 @@
     "locale": "en",
     "question": "Make it dark mode please",
     "truth": "app_change on appearance with theme dark; answers in English, one line."
+  },
+  {
+    "id": "W1",
+    "project": "Lumen Notes",
+    "question": "Lumen Notes 这周整体怎么样？用户、收入和评价都看看。",
+    "truth": "Several parts, each answered: new and active people over the week against the week before (growing); revenue, whose 7-day rise of about 27% came from the launch-week sale that ended Dec 1 (yesterday back to the normal level); reviews, led by the 1★ iPad data loss after 3.2 (LUM-212, fix lumen/app#485 on the way) and the 2★ PDF crash. Conclusion first; each part's chart or reviews right after the paragraph about it; numbers only from tools or the context."
+  },
+  {
+    "id": "W2",
+    "project": "Lumen Notes",
+    "question": "3.2 发版之后，新增、收入和评分分别有什么变化？",
+    "truth": "Finds 3.2.0 released Nov 26 and compares new users over equal days before and after; revenue is muddied by the launch-week sale (Nov 23 to Dec 1), so it says nothing about 3.2; ratings: the 1★ iPad data-loss review after 3.2 (LUM-212) with a fix on the way (lumen/app#485). Each part gets its own paragraph, with its chart or review right after it."
+  },
+  {
+    "id": "W3",
+    "project": "Pocket Ferry",
+    "question": "Pocket Ferry 最近两周的新增和收入各有什么规律？",
+    "truth": "Two parts: new people a day over 14 days (its pattern, from metric_daily) and revenue or MRR from RevenueCat (MRR about $87, rising slowly). A chart for each right after its paragraph; today is partial; no invented causes."
+  },
+  {
+    "id": "W4",
+    "question": "三个项目这周的新增和收入分别对比一下。",
+    "truth": "All three projects, new people and revenue each, against the week before: Lumen Notes adds by far the most people and its revenue rise came from a sale that ended Dec 1; Pocket Ferry grows fastest relatively from tens of people; Quiet Atlas least. Names the projects and numbers from tools or the context; says which project has no revenue source if any."
+  },
+  {
+    "id": "W5",
+    "project": "Lumen Notes",
+    "question": "iOS 和 Android 的新增和评分各有什么不同？差评主要在说什么？",
+    "truth": "New people by platform (iOS about 1.5 times Android), the two stores' ratings, and what the low reviews say (iPad data loss on the App Store, a PDF crash on Google Play). Each part with its figure (a split by platform, the ratings, the reviews) right after its paragraph."
   }
 ]

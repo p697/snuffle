@@ -7,7 +7,7 @@ struct AskOutcome: Sendable {
     var source: ConnectorID?
     var query: String?
     var failure: SourceFailure?
-    /// What the app may draw of it under the answer.
+    /// What the app may draw of it in the answer.
     var visual: AskVisual?
     /// The items it lists, in the order it numbers them (`n`).
     var items: AskItems?

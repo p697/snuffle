@@ -16,6 +16,10 @@ nonisolated struct AskStep: Codable, Hashable, Identifiable {
     var failure: SourceFailure?
     /// What the result can be drawn as, should the answer point at it (`AskVisual`).
     var visual: AskVisual?
+    /// How the answer names the result ("r2"), and the items it lists by their number: what a figure marker the
+    /// answer writes points at while it streams (`AskTurn.figure(named:)`).
+    var name: String?
+    var items: AskItems?
     /// A task or memory tool: it changed what 问问 keeps on the phone rather than looked anything up.
     var own: Bool?
     var searching = false
@@ -75,6 +79,24 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
 
     func step(for card: AskCard) -> AskStep? {
         card.callId.flatMap { id in steps.first { $0.id == id } }
+    }
+
+    /// The figure a marker of the answer being written names ("r2", "r3.2", "a1" or a call id), as
+    /// `AskAnswer.verified` will once it is done, so a figure shown while the answer streams is the one it keeps.
+    func figure(named name: String) -> AskFigure? {
+        if let step = steps.first(where: { $0.visual != nil && ($0.name == name || $0.id == name) }) { return .chart(step.id) }
+        if let dot = name.lastIndex(of: "."), let number = Int(name[name.index(after: dot)...]) {
+            let result = String(name[..<dot])
+            guard let items = steps.first(where: { $0.name == result || $0.id == result })?.items,
+                  items.ids.indices.contains(number - 1) else { return nil }
+            let id = items.ids[number - 1]
+            return switch items.kind {
+            case .review: .review(id)
+            case .image: .image(id)
+            default: nil
+            }
+        }
+        return AskAttachment.reviewRefs(attachments ?? [])[name].map(AskFigure.review)
     }
 }
 
@@ -303,6 +325,8 @@ final class AskStore {
             all.append(conversation)
             openId = conversation.id
         }
+        // `-askReplay <file>`: answers AskEval recorded, each its own conversation; the first plays back as it streamed.
+        if let path = UserDefaults.standard.string(forKey: "askReplay") { replay(path) }
         // Past conversations enough to fill 最近 and send the rest to the list: one a day, the newest first.
         if arguments.contains("-askHistoryFixture") { all += Self.historyFixture(demo: model.settings.demoMode) }
         if arguments.contains("-askFollowUpFixture") {
@@ -784,6 +808,8 @@ final class AskStore {
                     turn.steps[index].query = result.query
                     turn.steps[index].failure = result.failure
                     turn.steps[index].visual = result.visual
+                    turn.steps[index].name = result.name
+                    turn.steps[index].items = result.items
                 }
                 turn.steps[index].done = true
             }
@@ -1505,6 +1531,61 @@ final class AskStore {
             AskStep(id: "paywall", title: "读付费墙", detail: "近 14 天展示和点击", source: .posthog, projectId: id, done: true), // l10n-ignore
         ]
         return AskConversation(projectId: id, demo: demo, turns: [asked, waiting, done, failed])
+    }
+
+    /// An answer as AskEval recorded it: the steps it took, its text as the model wrote it, and the answer it became.
+    private struct Replay: Decodable {
+        var question: String
+        var steps: [AskStep]
+        var draft: String
+        var answer: AskAnswer
+    }
+
+    /// Plays the first answer back the way a question runs, to look over an answer while it is written: its steps
+    /// one by one, its text a few characters at a time, then the answer.
+    private func replay(_ path: String) {
+        guard let data = FileManager.default.contents(atPath: path), let replays = try? JSONDecoder().decode([Replay].self, from: data),
+              let first = replays.first else { return }
+        for replay in replays.dropFirst().reversed() {
+            var turn = AskTurn(question: replay.question)
+            turn.status = .done
+            turn.steps = replay.steps.map { var step = $0; step.done = true; return step }
+            turn.answer = replay.answer
+            all.append(AskConversation(demo: model.settings.demoMode, turns: [turn]))
+        }
+        let turn = AskTurn(question: first.question)
+        let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
+        all.append(conversation)
+        openId = conversation.id
+        Task { @MainActor [weak self] in
+            // From when 问问 is on screen, so it can be watched from the start.
+            while self?.isVisible == false { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(1))
+            for step in first.steps {
+                self?.update(turn.id) { turn in
+                    for index in turn.steps.indices { turn.steps[index].done = true }
+                    var step = step
+                    step.done = false
+                    turn.steps.append(step)
+                }
+                try? await Task.sleep(for: .seconds(0.6))
+            }
+            self?.update(turn.id) { turn in for index in turn.steps.indices { turn.steps[index].done = true } }
+            var at = first.draft.startIndex
+            while at < first.draft.endIndex {
+                let next = first.draft.index(at, offsetBy: Int.random(in: 2...6), limitedBy: first.draft.endIndex) ?? first.draft.endIndex
+                let piece = String(first.draft[at..<next])
+                self?.update(turn.id) { $0.draft += piece }
+                at = next
+                try? await Task.sleep(for: .milliseconds(70))
+            }
+            // The rest of the answer's JSON: its cards and drafts.
+            try? await Task.sleep(for: .seconds(1.5))
+            self?.update(turn.id) { turn in
+                turn.answer = first.answer
+                turn.status = .done
+            }
+        }
     }
 
     private static func imageFixture(demo: Bool) -> AskConversation {

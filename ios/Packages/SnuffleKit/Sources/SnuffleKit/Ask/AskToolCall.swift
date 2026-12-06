@@ -31,12 +31,14 @@ public struct AskToolResult: Codable, Hashable, Sendable {
     public var query: String?
     /// The source failed; `failure.kind?.needsSignIn` offers signing in again.
     public var failure: SourceFailure?
-    /// What the app may draw of the result under the answer, when the model points at it.
+    /// What the app may draw of the result in the answer, where the model places it.
     public var visual: AskVisual?
     /// The items the result lists, in the order it numbers them: the answer may show them.
     public var items: AskItems?
     /// Tools the question is given from now on, by name: a service the person just connected (`app_offer`).
     public var addsTools: [String]?
+    /// How the answer names the result ("r2", its place in the run), set by `AskEngine` as it comes back.
+    public var name: String?
 
     public static let maxOutput = 24_000
 

@@ -51,6 +51,35 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## Figures in the text, 2026-12-06
+
+Charts, reviews and pictures used to be listed by id and drawn after the whole text, so an answer about users,
+revenue and reviews read as three paragraphs and then a pile of figures. Now the text places each one with a marker
+(`[[r2]]`) on its own line after the paragraph that speaks of it, and `charts` and `images` left the schema. W1–W5 ask
+about several things at once; the 30 questions below are those with a figure in any run.
+
+| Run | Configuration | Answered | Figures | In the text | Mean cost | Median time |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before | openai/gpt-6.1-terra:low | 22/22 | 27 | 0 | $0.0102 | 8.9 s |
+| Before | anthropic/claude-sonnet-5-5:low | 22/22 | 23 | 0 | $0.0340 | 10.2 s |
+| After | openai/gpt-6.1-terra:low | 30/30 | 41 | 41 | $0.0089 | 9.2 s |
+| After | anthropic/claude-sonnet-5-5:low | 30/30 | 38 | 34 | $0.0297 | 9.8 s |
+
+On the 19 questions both runs answered, figures went from 27 to 32 (terra) and 23 to 31 (Sonnet), with cost, time
+and length of text unchanged.
+
+- **terra writes like an article.** One short paragraph per subject, its chart after it; a list of complaints puts
+  each review after its item (W1, W5, R1: three charts for three breakdowns).
+- **Sonnet needs the rule spelled out.** The first prompt said figures go "by the paragraph"; Sonnet dropped charts it
+  had drawn (G1, G4) and gathered markers at the end (W5). Saying "never gathered at the end", "always show that
+  result's chart" and, in the schema's `answer` description, where a marker goes fixed charts. Reviews it still
+  listed in `reviews` without a marker (G4, W2, L6) until the review rule showed the marker itself (`[[r3.2]]`); on
+  the 10 questions with reviews since, every figure is in the text (terra 16 of 16, Sonnet 21 of 21). Sonnet still
+  sometimes puts a list's reviews after the whole list rather than after each item (L6).
+- **Up to 4 charts.** Two was too few for "users, revenue and ratings" or "by plan, type and store"; neither model went
+  past 4, and none drew a chart the text did not speak of.
+- **A figure the text does not place still shows**, after the text, so older answers and a missed marker lose nothing.
+
 ## Changing the app, 2026-12-06
 
 U1–U14 ask 问问 to change the app itself: theme and colour, the card's bars and big number, 总览's order, hiding

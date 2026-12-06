@@ -165,14 +165,17 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   by swiping. Each conversation opens over the page it came from, with a back button and the left-edge swipe; 问问's
   tab again goes home, and 新对话 goes home with the keyboard up. A sent question flies from the input to the top of the screen and the
   answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in); the transcript
-  follows the answer until the person scrolls up. Under the text it draws up to two of the results the answer points
-  at (`AskChartView`: days as bars, a split ranked against the window before, a funnel or weekly cohorts drawn as the
-  dashboards draw them, each store's rating as the 商店 tab draws it), straight from what the phone read, so
-  no number in a chart passes through the model (`AskVisual`, `server/PROTOCOL.md` "Answer"). An answer about why revenue moved breaks it down by country, plan, kind of
+  follows the answer until the person scrolls up. Like an article's illustrations, each figure the answer places
+  (`[[r2]]` in its text) shows right after the paragraph that speaks of it, as soon as that paragraph is written, and
+  stays there when the answer is done: up to four charts (`AskChartView`: days as bars, a split ranked against the
+  window before, a funnel or weekly cohorts drawn as the dashboards draw them, each store's rating as the 商店 tab
+  draws it), drawn straight from what the phone read, so no number in a chart passes through the model (`AskVisual`,
+  `server/PROTOCOL.md` "Answer"); reviews; and pictures. Running and done are one view (`AskAnswerView`), so nothing
+  moves when the answer lands; figures an older answer only listed show after its text. An answer about why revenue moved breaks it down by country, plan, kind of
   sale and store against the days before, sums only, never a single order (`AskSales`, read from the 收入 tab's 30
   days). An answer about what
   reviewers say shows up to three of them as the store's cards, each unanswered one with a reply 问问 drafted in the
-  reviewer's language that opens the reply editor filled in; nothing is published until the person sends it. An answer that lands
+  reviewer's language (its place kept while the text is written) that opens the reply editor filled in; nothing is published until the person sends it. An answer that lands
   while another tab is in front says 回答好了 above the tab bar. Holding a card on 总览 offers 问问这个数: the number
   rides along with the next question; a dashboard chart's menu offers 问问这张图 the same way, with the chart's id so
   问问 can explain, filter or rebuild it. Charts 问问 draws from PostHog (`chart`, `insight`, `sql`) render as the

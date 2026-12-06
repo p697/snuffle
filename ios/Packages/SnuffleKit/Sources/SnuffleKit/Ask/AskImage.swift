@@ -31,9 +31,6 @@ public struct AskImage: Hashable, Sendable {
     var needsToken: Bool {
         source == .linear && url.host()?.lowercased() == "uploads.linear.app"
     }
-
-    /// At most this many under an answer.
-    static let limit = 4
 }
 
 /// Pictures in what the work tools read (`AskWork`): Markdown images, which GitHub's text gets from its HTML.

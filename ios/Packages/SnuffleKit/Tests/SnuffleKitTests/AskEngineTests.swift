@@ -151,13 +151,13 @@ struct AskEngineTests {
             case .calling: progress.append("call")
             case .text(let text): progress.append("text:\(text)")
             case .tools(let calls): progress.append("tools:\(calls.map(\.name).joined())")
-            case .result(let result): progress.append("result:\(result.callId)")
+            case .result(let result): progress.append("result:\(result.callId)=\(result.name ?? "")")
             case .stepped: progress.append("stepped")
             }
         }
         #expect(answer.answer == "新增 58[1]，另 77。")
         #expect(answer.cards.map(\.value) == [58])
-        #expect(progress == ["call", "tools:metric_window", "result:call_1", "stepped", "call", "text:新增 58[1]，", "text:另 77[2]。"])
+        #expect(progress == ["call", "tools:metric_window", "result:call_1=r1", "stepped", "call", "text:新增 58[1]，", "text:另 77[2]。"])
         #expect(thread.calls == 2)
         #expect(thread.steps.map(\.arguments) == [["metric": "new_users", "window": "last_7_days"]])
         #expect(thread.items.compactMap { $0["type"]?.text } == ["reasoning", "function_call", "function_call_output", "message"])
