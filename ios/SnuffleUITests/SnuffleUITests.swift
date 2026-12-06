@@ -2149,6 +2149,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     private func attach(_ app: XCUIApplication, name: String) {
+        guard ProcessInfo.processInfo.environment["SNUFFLE_SKIP_UI_ATTACHMENTS"] != "1" else { return }
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
