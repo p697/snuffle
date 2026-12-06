@@ -36,6 +36,7 @@ struct AskView: View {
     @State private var resumeTypingAfterPicker = false
     /// Bumped on each question sent, for its tap.
     @State private var sent = 0
+    @State private var focusOnHomeArrival = false
     @FocusState private var focused: Bool
 
     private var conversation: AskConversation? { ask.openId.flatMap { ask.conversation($0) } }
@@ -114,7 +115,12 @@ struct AskView: View {
         .task(id: shown && ask.consented && scenePhase == .active) {
             if shown, ask.consented, scenePhase == .active { await ask.refreshAccount() }
         }
-        .onChange(of: shown) { if !shown { dictation.cancel() } }
+        .onChange(of: shown) {
+            if !shown {
+                focusOnHomeArrival = false
+                dictation.cancel()
+            }
+        }
         .onChange(of: scenePhase) { if scenePhase == .background { dictation.cancel() } }
         .onChange(of: settingsShown || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil || ask.waiting != nil) { _, presented in
             if presented { dictation.cancel() }
@@ -171,6 +177,13 @@ struct AskView: View {
             .frame(maxHeight: .infinity)
         }
         .background(Palette.paper)
+        .background {
+            AskHomeAppearance {
+                guard focusOnHomeArrival else { return }
+                focusOnHomeArrival = false
+                if path.isEmpty && shown { focused = true }
+            }
+        }
         .toolbar(.hidden, for: .navigationBar)
     }
 
@@ -229,12 +242,8 @@ struct AskView: View {
             title(of: conversation)
                 .frame(maxWidth: .infinity)
             RoundIconButton(systemName: "square.and.pencil", label: String(localized: "新对话")) {
+                focusOnHomeArrival = true
                 ask.goHome()
-                // The keyboard once the home is back in front.
-                Task {
-                    try? await Task.sleep(for: .milliseconds(350))
-                    focused = true
-                }
             }
             .accessibilityIdentifier("askNew")
         }
@@ -527,6 +536,24 @@ private struct AskStart: View {
         guard scope == nil, projects.count > 1 else { return nil }
         if let project = ask.project(suggestion.projectId) { return project.name }
         return suggestion.kind == .compare ? String(localized: "\(projects.count) 个项目") : String(localized: "全部项目")
+    }
+}
+
+/// SwiftUI's onAppear runs during the pop. Wait for the home to finish appearing before
+/// asking its shared composer to participate in the keyboard's layout transition.
+private struct AskHomeAppearance: UIViewControllerRepresentable {
+    var didAppear: () -> Void
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) { controller.didAppear = didAppear }
+
+    final class Controller: UIViewController {
+        var didAppear: (() -> Void)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            didAppear?()
+        }
     }
 }
 
