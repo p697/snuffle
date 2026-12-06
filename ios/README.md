@@ -245,19 +245,21 @@ cd ios && xcodegen generate
 cd ios/Packages/SnuffleKit && swift test
 ```
 
-The unit tests and the UI tests of what changed (`-only-testing` once per test; derived data inside the checkout so
-removing it takes the build along). The timeout fails a test that hangs, rather than waiting on it:
+Use the verification script from a worktree. It warms one iOS 27 iPhone simulator, runs the app unit tests,
+checks localization from the build, and leaves the `.xcresult` under `ios/build/verification`. Pass a simulator UUID
+as `SNUFFLE_SIMULATOR` to select it explicitly. A simulator booted by the script is shut down when it exits.
 
 ```bash
-cd ios && xcodebuild test -project Snuffle.xcodeproj -scheme Snuffle -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -derivedDataPath .build/dd -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
-  -only-testing:SnuffleTests -skip-testing:SnuffleTests/ProStoreTests \
-  -only-testing:SnuffleUITests/SnuffleUITests/testAskWaitsForConsent
+scripts/ios-verify.sh quick testNewChatLiftsComposerAboveKeyboard
+scripts/ios-verify.sh full
+scripts/ios-verify.sh full --purchases
 ```
 
-Everything (about 30 minutes; only on request or before TestFlight): drop the `-only-testing` and `-skip-testing`
-lines. `-parallel-testing-enabled YES -parallel-testing-worker-count 3` shortens it by running clones of the
-simulator at once, at the cost of their disk and CPU.
+Quick verification always covers launch, refresh and Ask consent. Pass the UI test names for the changed
+screens. For layout changes, include `testLanguage_de` and `testLanguage_ar`. Full regression includes all UI
+cases and takes about 30 minutes on a healthy simulator. Each test has a three-minute timeout. Use
+`--purchases` for changes to purchasing to include the StoreKit unit tests. The photo selection test needs at
+least ten photos in the simulator library. The regression workflow seeds it with the site's public demo screenshots.
 
 The run scheme uses `Snuffle/Products.storekit`, so purchases work in the simulator without App Store Connect.
 
@@ -364,13 +366,25 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
 
 ## Release
 
-The App Store record is "Snuffle" (`ai.snuffle.app`, team C8TM82D73W); the Pro products are already configured in
-App Store Connect with the same ids as `Products.storekit`. Build from the latest `main` with the script at the repository root (it syncs and builds the primary checkout):
+The App Store record is "Snuffle" (`ai.snuffle.app`, team C8TM82D73W). Pro uses the product IDs in
+`Products.storekit`. Build from the latest merged `main`. TestFlight upload requires the owner's go-ahead.
 
-```
-scripts/ios-build.sh device       # Release build on the iPhone connected by cable
-SNUFFLE_DEVICE=<udid or name> scripts/ios-build.sh device   # on that iPhone, over the local network too
-scripts/ios-build.sh testflight   # archive and upload
+1. Select the commit from `origin/main`. For an internal TestFlight build, review the changes since the last
+   upload, then run quick verification with the affected UI cases. Reuse successful build and SnuffleKit CI
+   results when they cover the same inputs, and run the missing checks.
+2. For external testing, App Store review, or high-risk changes, use full regression for the release commit. The
+   `iOS full regression` workflow runs nightly on `main` and can be started early with
+   `gh workflow run ios-regression.yml --ref main`. Add `-f purchases=true` when purchasing changes. Check for a
+   successful run for the exact release SHA with the command below. A purchase change needs a run titled
+   `iOS full regression (with purchases)`. For local full verification, also run the SnuffleKit tests.
+3. Use the verified full SHA as `SNUFFLE_RELEASE_COMMIT`. The build script syncs the primary checkout and
+   stops before archiving if `main` advanced beyond that commit. Review the new changes before building.
+
+```bash
+commit=$(git rev-parse origin/main)
+gh run list --workflow ios-regression.yml --branch main --commit "$commit" --status success --json displayTitle,url
+SNUFFLE_RELEASE_COMMIT="$commit" scripts/ios-build.sh testflight
+scripts/ios-build.sh device
 ```
 
 Both stamp the build number with the commit count of main; 问问's server tells builds below its `min_build` to

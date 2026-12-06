@@ -60,12 +60,13 @@ folder's README. Product and architecture follow the code; fix docs you find sta
 - Test what the change touches:
   - site: `cd site && pnpm install --frozen-lockfile && pnpm run check`
   - SnuffleKit: `cd ios/Packages/SnuffleKit && swift test`
-  - app: `cd ios && xcodegen generate`, then on an iPhone simulator (Xcode 27) the unit tests and the UI tests of
-    the screens the change touches, with a per-test timeout so a hung test fails instead of stalling the run (the
-    command: "Build and test" in `ios/README.md`). Each UI test relaunches the app (20–100 s); the whole UI suite
-    takes about 30 minutes, half of it the `testLanguage_*` runs, so it runs only when the owner asks or before a
-    TestFlight upload. A layout change adds one or two long languages (`testLanguage_de`, `testLanguage_ar`).
-    `ProStoreTests` can hang on the simulator; skip it unless purchases changed.
-  - user-facing text: after a build, `cd ios && python3 scripts/localization.py check --derived-data <its derived
-    data>`.
+  - app: run the app unit tests and the UI cases for the changed screens on iOS 27. Add German and Arabic for
+    layout changes. Check all localized strings after building.
+  - internal TestFlight: verify the latest merged commit with `scripts/ios-verify.sh quick` plus the affected UI
+    cases. Its default smoke cases cover launch, refresh and Ask consent. Select affected cases from the changes
+    since the last uploaded build. Reuse successful build and SnuffleKit CI results when they cover the same inputs.
+  - external TestFlight, App Store review, and high-risk changes (purchases, sign-in, permissions, or shared
+    navigation and other cross-cutting changes): require full iOS regression for the release commit. Reuse the
+    nightly or manual `iOS full regression` result for that exact SHA, or run it before upload. Include
+    `ProStoreTests` when purchases change. See "Release" in `ios/README.md` for the commands.
   - docs only: nothing to build.
