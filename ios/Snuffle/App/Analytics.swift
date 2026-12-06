@@ -116,6 +116,17 @@ enum Analytics {
         case search
         /// An account already on this phone.
         case saved
+        /// An App Store key an agent on the person's computer handed over as a QR code (`AgentKeyPrompt`).
+        case agent
+    }
+
+    enum AgentPromptVia: String {
+        case copy, share
+    }
+
+    /// The prompt for an agent on the person's computer was copied or shared, from a platform's connect page.
+    static func agentPromptShared(_ platform: ConnectorID, via: AgentPromptVia) {
+        capture("agent_prompt_shared", ["platform": platform.analyticsName, "via": via.rawValue])
     }
 
     enum ConnectOutcome {

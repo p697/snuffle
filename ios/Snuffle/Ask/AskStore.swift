@@ -658,19 +658,30 @@ final class AskStore {
         let projects = projects(for: conversation.projectId)
         let own = ownModel
         let file = thread(turnId)
-        var thread = file.load() ?? AskThread(
-            api: own?.model.provider.api ?? account?.officialAPI ?? .responses,
-            model: own?.model.transcriptName ?? "official",
-            question: turn.question,
-            context: AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) },
-            memory: memory.context(for: projects),
-            attached: AskAttachment.context(turn.attachments ?? [], projects: projects),
-            attachedReviews: AskAttachment.reviewRefs(turn.attachments ?? []),
-            history: history(before: turnId, in: conversation),
-            tools: AskTools.offered(for: projects, fromTask: turn.fromTask == true),
-            locale: Bundle.main.preferredLocalizations.first,
-            timeZone: TimeZone.current.identifier
-        )
+        var thread: AskThread
+        if let kept = file.load() {
+            thread = kept
+        } else {
+            let history = history(before: turnId, in: conversation)
+            let previous = history.last?.turnId.map { self.thread($0) }
+            let api = own?.model.provider.api ?? account?.officialAPI ?? .responses
+            let name = own?.model.transcriptName ?? "official"
+            let question = turn.question
+            let context = AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) }
+            let notes = memory.context(for: projects)
+            let attached = AskAttachment.context(turn.attachments ?? [], projects: projects)
+            let reviews = AskAttachment.reviewRefs(turn.attachments ?? [])
+            let tools = AskTools.offered(for: projects, fromTask: turn.fromTask == true)
+            let (locale, zone) = (Bundle.main.preferredLocalizations.first, TimeZone.current.identifier)
+            // Going on from the previous question reads its thread, up to a few hundred KB: off the main actor, so
+            // the question leaves without a stutter.
+            thread = await Task.detached(priority: .userInitiated) {
+                AskThread(
+                    api: api, model: name, question: question, context: context, memory: notes, attached: attached, attachedReviews: reviews,
+                    history: history, previous: previous?.load(), tools: tools, locale: locale, timeZone: zone
+                )
+            }.value
+        }
         let started = Date.now
         update(turnId) { $0.ownKey = own != nil }
         beginBackground(turnId)
@@ -690,7 +701,7 @@ final class AskStore {
             }
             try loadPhotos(turn.id, count: turn.photoCount ?? 0, at: thread.history.count)
             for (index, earlier) in thread.history.enumerated().reversed() where turn.fromTask != true {
-                if let id = earlier.photoTurnId { try loadPhotos(id, count: earlier.photoCount ?? 0, at: index) }
+                if let id = earlier.turnId { try loadPhotos(id, count: earlier.photoCount ?? 0, at: index) }
             }
             let answer: AskAnswer
             do {
@@ -829,15 +840,15 @@ final class AskStore {
         }
     }
 
-    /// The last four answered turns before `turnId`, for a follow-up.
+    /// The answered turns before `turnId`, as many as a follow-up may keep (`AskThread.maxHistory`).
     private func history(before turnId: UUID, in conversation: AskConversation) -> [AskHistoryTurn] {
         let projects = projects(for: conversation.projectId)
         let earlier = conversation.turns.prefix { $0.id != turnId }
         return earlier.reversed().lazy.compactMap { turn -> AskHistoryTurn? in
             guard turn.status == .done, let answer = turn.answer else { return nil }
-            return AskHistoryTurn(question: turn.asked(projects: projects), answer: String(AskText.plain(answer.answer).prefix(2_000)), photoTurnId: turn.photoCount == nil ? nil : turn.id, photoCount: turn.photoCount)
+            return AskHistoryTurn(question: turn.asked(projects: projects), answer: String(AskText.plain(answer.answer).prefix(2_000)), turnId: turn.id, photoCount: turn.photoCount)
         }
-        .prefix(4).reversed()
+        .prefix(AskThread.maxHistory).reversed()
     }
 
     private func finish(_ turnId: UUID, in conversationId: UUID, _ change: (inout AskTurn) -> Void) {

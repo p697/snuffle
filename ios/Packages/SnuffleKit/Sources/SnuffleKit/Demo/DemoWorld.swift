@@ -45,6 +45,12 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     public static let atlasId = UUID(uuidString: "6B2B6E8A-0B4E-4F7A-9C1D-5E0B6B5D1A03")!
     static let demoAccount = UUID(uuidString: "6B2B6E8A-0B4E-4F7A-9C1D-5E0B6B5D1A99")!
 
+    /// The demo person's own account, whose issues and inbox fill 待你处理 beside the reviews, as on a typical
+    /// person's card. No home: its made-up workspace has no pages to open.
+    public static let connections = [
+        Connection(id: demoAccount, connector: .linear, title: "Lumen", subtitle: "", createdAt: Date(timeIntervalSince1970: 0))
+    ]
+
     /// The demo projects as the app lists them, with their repositories and teams (`DemoWork`).
     public static let projects: [Project] = [
         Project(

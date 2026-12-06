@@ -1,3 +1,4 @@
+import CryptoKit
 import Network
 import StoreKitTest
 import Vision
@@ -420,6 +421,31 @@ final class SnuffleUITests: XCTestCase {
         let owned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: app.buttons["plan-ai.snuffle.pro.lifetime"])
         XCTAssertEqual(XCTWaiter.wait(for: [owned], timeout: 15), .completed)
         attach(app, name: "paywall-lifetime")
+    }
+
+    /// The App Store key page leads with the prompt for an agent on the computer; the QR code link it ends with
+    /// hands the key straight to the page. The key is made up, so Apple refuses it: the page shows it took the key.
+    func testAgentKeyLinkReachesTheKeyPage() throws {
+        let app = makeApp(["-resetState"])
+        app.launch()
+        app.buttons["startConnecting"].tap()
+        app.buttons["connect-appStore"].tap()
+        app.buttons["ascUseKey"].tap()
+        let copy = app.buttons["ascCopyPrompt"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["ascSharePrompt"].exists)
+        copy.tap()
+        let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '已复制'"), object: copy)
+        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 2), .completed, copy.label)
+        attach(app, name: "asc-agent-prompt")
+
+        let body = P256.Signing.PrivateKey().pemRepresentation.split(separator: "\n").filter { !$0.hasPrefix("-----") }.joined()
+        app.open(URL(string: "snuffle://asc-key?id=ABC123DEFG&p8=\(body.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")!)
+        let file = app.buttons["ascChooseFile"]
+        let took = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'ABC123DEFG'"), object: file)
+        XCTAssertEqual(XCTWaiter.wait(for: [took], timeout: 20), .completed, file.label)
+        XCTAssertFalse(copy.exists, "the prompt steps aside once a key is in")
+        attach(app, name: "asc-agent-key-taken")
     }
 
     /// Imports a real App Store Connect key through the UI, picks an app and refreshes. Runs only when
@@ -907,6 +933,8 @@ final class SnuffleUITests: XCTestCase {
         refresh(app)
         let todo = app.buttons["todo-reviews"]
         XCTAssertTrue(todo.waitForExistence(timeout: 5), "the demo's stores have reviews to answer")
+        let linear = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'todo-linear.'"))
+        XCTAssertEqual(linear.count, 2, "the demo account's own issues and inbox sit beside the reviews")
         attach(app, name: "todo")
         // "待回复评论 7" or "待回复评论 7，新来 2 个".
         func waiting() -> Int? { todo.label.components(separatedBy: "，")[0].split(separator: " ").last.flatMap { Int($0) } }
