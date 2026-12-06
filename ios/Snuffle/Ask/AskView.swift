@@ -1079,12 +1079,9 @@ struct AskInput: View {
                     .accessibilityIdentifier("askInput")
                 // Empty, the ink button speaks; once there is something to send it sends, and the microphone steps
                 // aside to keep adding by voice.
-                if voiceLeads {
-                    voiceButton(primary: true)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                } else {
-                    voiceButton(primary: false)
-                        .transition(.opacity)
+                // Keep one hit target as the send button arrives beside it.
+                voiceButton(primary: voiceLeads)
+                if !voiceLeads {
                     sendButton
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
