@@ -30,6 +30,20 @@ final class SnuffleUITests: XCTestCase {
         item.tap()
     }
 
+    /// Goes to another tab from 问问. Something attached opens the input ready to type, and the tab bar waits under the
+    /// keyboard, so the keys go first: the page above the input dragged down into them, as a person would (it
+    /// dismisses interactively, so a drag that stops above the keys leaves them up).
+    private func leaveAsk(_ app: XCUIApplication, to tab: String) {
+        if app.keyboards.firstMatch.exists {
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+            top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a drag down into the keys puts them away")
+        }
+        let button = app.buttons[tab]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "the tab bar is back")
+        button.tap()
+    }
+
     private func refreshStatus(_ app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)["refreshStatus"].firstMatch
     }
@@ -1783,17 +1797,23 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "number-attached")
 
         // A chart's ⋯ on the same page.
-        app.buttons["tab-today"].tap()
+        leaveAsk(app, to: "tab-today")
         let chartMenu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chartMenu-new-'")).firstMatch
         XCTAssertTrue(chartMenu.waitForExistence(timeout: 10))
-        for _ in 0..<6 where !chartMenu.isHittable { app.swipeUp() }
+        // Slow drags in the page margin, until the ⋯ is in the upper half, clear of the floating tab bar: a swipe can
+        // stop with it just under the bar, where it counts as hittable but a tap lands on the bar.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.76))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.44))
+        for _ in 0..<12 where !(chartMenu.isHittable && chartMenu.frame.midY < app.frame.midY) {
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
         chartMenu.tap()
         tapMenuItem(app, "问问这张图")
         XCTAssertTrue(chip("screen-new-").waitForExistence(timeout: 5))
         attach(app, name: "chart-attached")
 
         // 收入's chart.
-        app.buttons["tab-money"].tap()
+        leaveAsk(app, to: "tab-money")
         let revenue = app.buttons["revenueMenu"]
         XCTAssertTrue(revenue.waitForExistence(timeout: 10))
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: revenue)
@@ -1804,7 +1824,7 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "revenue-attached")
 
         // 问问讲讲 asks right away.
-        app.buttons["tab-today"].tap()
+        leaveAsk(app, to: "tab-today")
         let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tile-'")).firstMatch
         for _ in 0..<6 where !tile.isHittable { app.swipeDown() }
         tile.tap()
