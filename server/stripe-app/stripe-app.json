@@ -1,0 +1,30 @@
+{
+  "id": "ai.snuffle.app",
+  "version": "0.0.1",
+  "name": "Snuffle",
+  "icon": "./icon.png",
+  "sandbox_install_compatible": true,
+  "distribution_type": "public",
+  "stripe_api_access_type": "oauth",
+  "allowed_redirect_uris": [
+    "https://snuffle.ai/oauth/stripe"
+  ],
+  "permissions": [
+    {
+      "permission": "connected_account_read",
+      "purpose": "Identify the selected Stripe account and its default currency."
+    },
+    {
+      "permission": "charge_read",
+      "purpose": "Calculate daily revenue and order counts from captured charges and successful refunds."
+    },
+    {
+      "permission": "balance_read",
+      "purpose": "Read balance transactions attached to charges and refunds to calculate proceeds after fees in the settlement currency."
+    },
+    {
+      "permission": "subscription_read",
+      "purpose": "Show counts of active and trialing subscriptions."
+    }
+  ]
+}

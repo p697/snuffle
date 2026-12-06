@@ -10,8 +10,8 @@ dependencies) writes it into `dist/`:
 - the privacy policy and terms in English (`/privacy/`, `/terms/`) and Chinese (`/zh-hans/privacy/`,
   `/zh-hans/terms/`), from `src/pages/<name>.<code>.html`; the Chinese home pages link the Chinese ones, and since the app
   links the English URLs for every language, those send Chinese-speaking visitors on to the Chinese ones;
-- the 404 page (`src/pages/`) and where a PostHog or Linear sign-in lands if it did not go back to the app;
-- what the PostHog and Linear OAuth sign-ins need: `oauth/posthog-client.json`, the `oauth/posthog` and `oauth/linear`
+- the 404 page (`src/pages/`) and where a PostHog, Stripe or Linear sign-in lands if it did not go back to the app;
+- what the PostHog, Stripe and Linear OAuth sign-ins need: `oauth/posthog-client.json`, the `oauth/posthog`, `oauth/stripe` and `oauth/linear`
   https redirects, and `.well-known/apple-app-site-association`, which hands them back to the app;
 - `sitemap.xml` (with every language's alternates), `robots.txt` and `llms.txt` (a plain summary for AI search,
   generated from the English copy).

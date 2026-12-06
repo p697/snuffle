@@ -2,7 +2,7 @@
 
 问问 answers questions about the person's own products and runs the scheduled tasks they set up. The app runs every
 run on the phone: it builds the model's input, reads the person's sources when the model calls a tool, and checks the
-answer. Platform credentials never leave the phone.
+answer. Ask never receives platform credentials. The [Stripe OAuth exchange](README.md#stripe-oauth) runs separately.
 
 The model is called one of two ways:
 

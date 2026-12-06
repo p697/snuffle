@@ -11,6 +11,16 @@ public struct StripeClient: Sendable {
         self.http = http
     }
 
+    public init(credential: Credential, http: HTTPClient = HTTPClient()) throws {
+        switch credential {
+        case .token(let key): self.init(key: key.value, http: http)
+        case .oauth(let token):
+            guard let access = token.accessToken, !access.isEmpty else { throw SourceError.unauthorized(.stripe) }
+            self.init(key: access, http: http)
+        case .signingKey: throw SourceError.missingCredential(.stripe)
+        }
+    }
+
     public static func accepts(_ key: String) -> Bool {
         isSandboxKey(key) || key.hasPrefix("rk_live_")
     }

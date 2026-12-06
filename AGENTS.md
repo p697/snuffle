@@ -52,7 +52,8 @@ folder's README. Product and architecture follow the code; fix docs you find sta
   (`ios/Snuffle/App/Analytics.swift`). A feature change updates its events, `ios/ANALYTICS.md`,
   `PrivacyInfo.xcprivacy` and the privacy page together, and checks that the events really arrive.
   Never send names, ids, keys, numbers read from a source or review text.
-- Credentials never leave the phone: the app talks to each platform straight from it. snuffle.ai serves static files
+- The app reads platforms directly and keeps credentials on the phone. The sole sign-in exception is Stripe OAuth
+  code exchange and renewal through snuffle.ai, in memory without storage or logging. snuffle.ai serves static files
   and 问问's relay (`server/`), which sees a question, photos the person attaches, the aggregates the phone's tools return and the answer, and
   stores only metadata, plus the transcripts people choose to report for 30 days (without the attached photos) (`server/PROTOCOL.md`). Sending credentials, single users' rows or anything else to a server of
   ours, or keeping questions or answers there, is a product decision for the owner first; it changes the promise in
