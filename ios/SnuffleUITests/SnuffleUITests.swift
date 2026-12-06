@@ -1330,6 +1330,34 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(last.waitForNonExistence(timeout: 5))
     }
 
+    /// A long question shows its first lines in its bubble and opens to the rest in place; a short one has nothing to
+    /// open.
+    func testAskLongQuestionFolds() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let input = app.textFields["askInput"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText("新增最近怎么样？")
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.buttons["askRetry"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["askQuestionFold"].exists)
+        input.tap()
+        input.typeText(String(repeating: "新增用户为什么下降了？是商店排名掉了，还是投放停了？", count: 8))
+        app.buttons["askSend"].tap()
+        let fold = app.buttons["askQuestionFold"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 10))
+        XCTAssertEqual(fold.label, "展开")
+        let folded = fold.frame.minY
+        attach(app, name: "ask-question-folded")
+        fold.tap()
+        XCTAssertTrue(app.buttons["askQuestionFold"].wait(for: \.label, toEqual: "收起", timeout: 3))
+        XCTAssertGreaterThan(fold.frame.minY, folded + 40, "the whole question shows")
+        attach(app, name: "ask-question-open")
+        fold.tap()
+        XCTAssertTrue(app.buttons["askQuestionFold"].wait(for: \.label, toEqual: "展开", timeout: 3))
+    }
+
     /// The first send opens consent; dismissing stays put, accepting resumes once and persists.
     /// A project's 问一问 leads each question with which way it points, and 问点别的 with 问问's bubble.
     func testProjectAskSection() {
