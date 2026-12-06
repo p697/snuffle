@@ -32,6 +32,29 @@ struct AskEngineTests {
         #expect(["  Users are ", "up.", "\n\n{\"answer\":\"Users"].map { plain.push($0) }.joined() == "Users are up.\n\n")
     }
 
+    @Test func dropsAnEmptyCodeBlockTheAnswerEndsWith() throws {
+        func message(_ answer: String) throws -> String {
+            String(decoding: try JSONEncoder().encode(["answer": answer]), as: UTF8.self)
+        }
+        func streamed(_ message: String, by size: Int) -> String {
+            var text = AskAnswerText()
+            return stride(from: 0, to: message.count, by: size).map { text.push(String(message.dropFirst($0).prefix(size))) }.joined()
+        }
+        let offer = "要不要我按天拆开看看？"
+        for ending in ["```cards\n```", "```json\n{}\n```", " \n```\n[ ]\n```\n"] {
+            let raw = try message(offer + "\n\n" + ending)
+            #expect(AskAnswer.read(raw, pages: [:])?.answer == offer)
+            // Never on screen, however the stream is cut.
+            for size in [1, 4, 64] { #expect(streamed(raw, by: size) == offer) }
+        }
+        // Any other block, an empty one with text after it, and inline code stay.
+        for kept in ["看这段：\n```swift\nlet a = 1\n```", "A\n```\n```\nB", "A\n\n`b`\n\nC"] {
+            let raw = try message(kept)
+            #expect(AskAnswer.read(raw, pages: [:])?.answer == kept)
+            for size in [1, 4, 64] { #expect(streamed(raw, by: size) == kept) }
+        }
+    }
+
     // MARK: Answers
 
     @Test func readsTheFinalMessage() throws {
