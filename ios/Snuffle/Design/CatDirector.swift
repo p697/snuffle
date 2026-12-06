@@ -74,6 +74,9 @@ final class CatDirector {
 
     /// Seats on screen now, from the stage.
     @ObservationIgnored var onStage: Set<CatSeat> = []
+    // The tab bar returns at keyboardWillHide, while the composer is still moving.
+    @ObservationIgnored var keyboardPresented = false
+    @ObservationIgnored private var pinnedTurn: UUID?
     @ObservationIgnored var reduceMotion = false
     @ObservationIgnored private var move: Task<Void, Never>?
     @ObservationIgnored private var settle: Task<Void, Never>?
@@ -230,15 +233,37 @@ final class CatDirector {
         move = Task { [weak self] in await self?.travel(from: from, to: destination) }
     }
 
+    /// Only the newest turn reports whether the transcript has reached its landing position.
+    func answerPinned(_ turn: UUID, _ pinned: Bool) {
+        if pinned { pinnedTurn = turn }
+        else if pinnedTurn == turn { pinnedTurn = nil }
+    }
+
     private func travel(from: CatSeat, to destination: CatSeat) async {
-        // A seat that is just appearing (a new answer's line, 「回答好了」) gets a moment to be laid out.
-        for _ in 0..<6 where !onStage.contains(destination) {
-            try? await Task.sleep(for: .milliseconds(50))
+        // Keep the seated cat on the moving composer. The request and the question bubble are already under way.
+        // A long answer or interrupted scroll may never pin: after the deadline use the existing fade.
+        var fadeAcross = false
+        if from == .composer, case .answer(let turn) = destination, inputs.answering == turn, !reduceMotion {
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: .milliseconds(750))
+            while keyboardPresented || pinnedTurn != turn || !onStage.contains(destination) {
+                guard !Task.isCancelled else { return }
+                guard clock.now < deadline else {
+                    fadeAcross = true
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+        } else {
+            // A seat that is just appearing (a new answer's line, 「回答好了」) gets a moment to be laid out.
+            for _ in 0..<6 where !onStage.contains(destination) {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
         }
         guard !Task.isCancelled else { return }
         // An answer whose line never came on screen is out of view, too far up a long conversation to be laid out.
         if case .answer = destination, !onStage.contains(destination) { return answerInView(false) }
-        if reduceMotion || !onStage.contains(destination) {
+        if reduceMotion || fadeAcross || !onStage.contains(destination) {
             withAnimation(.easeOut(duration: 0.12)) { faded = true }
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
