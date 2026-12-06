@@ -82,6 +82,26 @@ closes the sheet), to get Pro, to delete a project, and to count installs instea
   (`offCard`) and asks to put them back unless that was asked for: terra 2 of 2 and Sonnet 2 of 2 keep the total since.
 - **Counting stays with its own tool.** For installs instead of people (U8) both reach for `counting_update`, not
   `app_change`. AskEval does not run change tools, so both then offered the counting page instead.
+- **A button that fills a gap must not hold the answer.** With the app tools in, terra answered "how much did Quiet
+  Atlas make this week?" (A1), "what do Google Play users say?" (F2) and "which PRs were merged?" (G14) by putting up
+  a connect button, and the question waited on it: in the app that is up to 8 minutes of nothing, and what it could
+  read (paywall views, App Store reviews, Linear's work) was gone from the answer. `app_offer` now takes `wait`: true
+  only when doing it is what they asked (U6, U7, U10, every run), false for a gap, where the answer goes on and the
+  button stays; done later from that button, the app asks again by itself ("connected X"). Sonnet still sets `wait`
+  for a gap now and then (F2, 2 of 8), so a waiting button not opened within a minute lets the answer go on.
+- **Sonnet mentions a button it never made.** Asked to delete a project, Sonnet wrote "tap the button below" without
+  calling `app_offer` in 2 of 3 runs until the prompt said to call it before answering and that there is no button
+  without the call; since, 4 of 4.
+
+All 62 questions after these changes, to check the app tools against the rest:
+
+| Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- |
+| openai/gpt-6.1-terra:low | 62/62 | $0.0064 | 5.2 s | 2.3 | 2.3 |
+| anthropic/claude-sonnet-5-5:low | 62/62 | $0.0220 | 6.8 s | 2.4 | 1.7 |
+
+Outside the U questions the app tools came up only as a connect button for a missing source (A1, F2, G14), without
+waiting but once.
 
 ## Event properties on real data, 2026-12-04
 

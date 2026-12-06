@@ -1075,22 +1075,63 @@ final class AskStore {
         return .offered(settled, title: title, project: model.projects.first { $0.id == settled.projectId }, tools: added)
     }
 
+    /// How long a waiting offer holds the answer before the person opens it. A button they leave alone (or that only
+    /// filled a gap) lets the answer go on; done later from it, the question is asked again (`offerClosed`).
+    static let offerUnopenedWait: Duration = .seconds(60)
+
     /// Waits for the person to do what `offer` asks: done once it shows (looked at twice a second), closed when they
-    /// close its sheet without it, expired after `approvalWait` or when the question stops.
+    /// close its sheet without it, expired when they have not opened it within `offerUnopenedWait`, after
+    /// `approvalWait`, or when the question stops.
     private func wait(for offer: AppOffer, since baseline: OfferBaseline) async -> AppOffer.Status {
-        let deadline = ContinuousClock.now + Self.approvalWait
-        while ContinuousClock.now < deadline, !Task.isCancelled {
+        let start = ContinuousClock.now
+        while ContinuousClock.now < start + Self.approvalWait, !Task.isCancelled {
             if baseline.done(offer, in: model) { return .done }
             if closedOffers.remove(offer.id) != nil { return .closed }
+            if openedOffers[offer.id] == nil, ContinuousClock.now > start + Self.offerUnopenedWait { return .expired }
             try? await Task.sleep(for: .milliseconds(500))
         }
         return baseline.done(offer, in: model) ? .done : .expired
     }
 
-    /// The sheet an offer opened was closed: unless what it asked for is done by now, the question goes on without it.
-    func offerClosed(_ offer: AppOffer) {
-        guard offer.status == .waiting else { return }
-        closedOffers.insert(offer.id)
+    /// The app as each offer's sheet found it when it opened, to tell on closing whether the person did it.
+    @ObservationIgnored private var openedOffers: [String: OfferBaseline] = [:]
+
+    /// An offer's sheet opens.
+    func offerOpened(_ offer: AppOffer) {
+        openedOffers[offer.id] = OfferBaseline(model)
+    }
+
+    /// An offer's sheet closed. A question waiting on it goes on, done or not. Done from a button the answer did not
+    /// wait for (or no longer waits for), it is marked done and asked about again, so the answer catches up.
+    func offerClosed(_ offer: AppOffer, in turnId: UUID) {
+        let baseline = openedOffers.removeValue(forKey: offer.id)
+        if offer.status == .waiting {
+            closedOffers.insert(offer.id)
+            return
+        }
+        guard offer.kind != .open, offer.status != .done, let baseline, baseline.done(offer, in: model) else { return }
+        let projectId = offer.kind == .newProject ? baseline.added(in: model) : offer.projectId
+        setOffer(offer.id, in: turnId) {
+            $0.status = .done
+            $0.projectId = projectId
+        }
+        save()
+        Analytics.askOffer(offer.kind, outcome: .done)
+        guard let question = Self.done(offer), let conversation = all.first(where: { $0.turns.contains { $0.id == turnId } }),
+              !conversation.isRunning else { return }
+        ask(question, about: conversation.projectId, in: conversation.id, from: .offer)
+    }
+
+    /// What the person says by doing what an offer asked, as the next question.
+    private static func done(_ offer: AppOffer) -> String? {
+        let service = offer.connector?.displayName ?? ""
+        return switch offer.kind {
+        case .connect: String(localized: "连上 \(service) 了", comment: "Asked by itself after the person connected a service from Ask's button.")
+        case .signIn: String(localized: "重新登录 \(service) 了", comment: "Asked by itself after the person signed in again from Ask's button.")
+        case .newProject: String(localized: "新项目建好了")
+        case .pro: String(localized: "开通 Pro 了")
+        case .open: nil
+        }
     }
 
     private func setOffer(_ id: String, in turnId: UUID, _ edit: (inout AppOffer) -> Void) {

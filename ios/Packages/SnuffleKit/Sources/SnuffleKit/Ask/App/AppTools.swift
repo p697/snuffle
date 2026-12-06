@@ -61,20 +61,22 @@ public enum AppTools {
         ToolSpec(
             name: offer,
             summary: """
-            A button in the conversation for what only the person can do, and waits for them: connect a service to a project (connect, with service and project), sign in to one again (sign_in), start a new project (new_project), get Pro (pro), or open a screen to do it themselves (open with screen: project_settings, card_editor, counting_editor, settings, connections; for deleting, keys and anything you cannot change). connect, sign_in, new_project and pro wait up to 8 minutes; when it comes back done, go on at once with what it lists (a new service's tools) and tell them what you see. Call it when they ask to connect, add or upgrade something, or when what they want needs it; never for what app_change can do.
+            Puts a button under your answer (there is none unless you call this) for what only the person can do: connect a service to a project (connect, with service and project), sign in to one again (sign_in), start a new project (new_project), get Pro (pro), or open a screen to do it themselves (open with screen: project_settings, card_editor, counting_editor, settings, connections; for deleting, keys and anything you cannot change). Never for what app_change can do.
+            wait true when doing it is what they asked ("connect Linear", "upgrade"): the question waits while they do it, and when it comes back done you go on at once with what it lists (a new service's tools) and tell them what you see. wait false when it only fills a gap in what they asked (revenue with nothing that counts it): the button goes under the answer and you answer now with what you can read; if they do it from the button, they are asked again.
             """,
             parameters: [
                 ToolParameter("do", ToolParameter.string(nil, values: AppOffer.Kind.allCases.map(\.rawValue)), optional: false),
                 ToolParameter("service", ToolParameter.string("For connect and sign_in: the service as notConnected names it.")),
                 ToolParameter("project", ToolParameter.string("Project id, for connect, sign_in and a project's screen.")),
                 ToolParameter("screen", ToolParameter.string("For open.", values: AppOffer.Screen.allCases.map(\.rawValue))),
+                ToolParameter("wait", ["type": "boolean", "description": "For connect, sign_in, new_project and pro: true when doing it is what they asked."]),
                 ToolParameter("why", ToolParameter.string("One short line on the button's card, in their language: what it gets them."), optional: false)
             ],
             access: .writes,
             shapes: [],
             doc: ToolDoc(
-                arguments: "`do` (`connect`, `sign_in`, `new_project`, `pro`, `open`), `service`, `project`, `screen`, `why`",
-                result: "Shows the button and waits for the person (up to 8 minutes): `{\"done\": true}` with what is new (the project, its services, the tools now offered), or `{\"done\": false}` when they closed it or let it wait; `open` returns at once."
+                arguments: "`do` (`connect`, `sign_in`, `new_project`, `pro`, `open`), `service`, `project`, `screen`, `wait`, `why`",
+                result: "Shows the button. With `wait`, waits for the person (a minute to open it, then up to 8 minutes): `{\"done\": true}` with what is new (the project, its services, the tools now offered), or `{\"done\": false}` when they closed it or let it wait. Otherwise returns at once; done later from the button, the app asks again."
             ),
             runner: .phone(title: title)
         )
@@ -258,9 +260,9 @@ public struct AppOffer: Codable, Hashable, Sendable, Identifiable {
     /// What it gets them, in their language, as the model put it.
     public var why: String
     public var status: Status
-
-    /// Whether the question waits for the person.
-    public var waits: Bool { kind != .open }
+    /// Whether the question waits for the person: what they asked for. One that only fills a gap in an answer
+    /// leaves the question to go on, and asks again if they do it later from the button.
+    public var waits: Bool
 
     /// The offer a call asks for, checked against the projects: the service is one Snuffle connects, the project has
     /// it (to sign in again) or lacks it (to connect), and a project's screen names the project.
@@ -272,7 +274,8 @@ public struct AppOffer: Codable, Hashable, Sendable, Identifiable {
         let projectId = try read.text("project")
         let project = projectId.flatMap { AskRun.project($0, in: projects) } ?? (projects.count == 1 ? projects[0] : nil)
         if let projectId, AskRun.project(projectId, in: projects) == nil { throw ToolInvalid(detail: "Unknown project \"\(projectId)\".") }
-        var offer = AppOffer(id: call.id, kind: kind, why: why, status: kind == .open ? .shown : .waiting)
+        let wait = kind != .open && call.arguments["wait"].map { $0 == .bool(true) || $0 == .string("true") } == true
+        var offer = AppOffer(id: call.id, kind: kind, why: why, status: wait ? .waiting : .shown, waits: wait)
         switch kind {
         case .connect, .signIn:
             guard let name = try read.text("service"), let connector = AppTools.connector(name) else {
@@ -317,7 +320,7 @@ public struct AppOffer: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    public init(id: String, kind: Kind, projectId: UUID? = nil, connector: ConnectorID? = nil, screen: Screen? = nil, why: String, status: Status) {
+    public init(id: String, kind: Kind, projectId: UUID? = nil, connector: ConnectorID? = nil, screen: Screen? = nil, why: String, status: Status, waits: Bool = false) {
         self.id = id
         self.kind = kind
         self.projectId = projectId
@@ -325,6 +328,7 @@ public struct AppOffer: Codable, Hashable, Sendable, Identifiable {
         self.screen = screen
         self.why = why
         self.status = status
+        self.waits = waits
     }
 }
 
@@ -341,8 +345,10 @@ extension AskToolResult {
             if !tools.isEmpty { fields.append(("tools", .array(tools.map(AskJSON.string)))) }
             fields.append(("next", .string(tools.isEmpty ? "Go on with what they asked." : "Go on at once: read with these tools and tell them what you see.")))
             json = .object(fields.map { AskJSON.Field(key: $0.0, value: $0.1) })
-        case .shown:
+        case .shown where offer.kind == .open:
             json = .obj(["shown": true, "detail": "The button is under your answer; say in a line what to do there."])
+        case .shown:
+            json = .obj(["shown": true, "detail": "The button is under your answer: answer now with what you can read, and say in a line what it adds."])
         case .closed:
             json = .obj(["done": false, "detail": "They closed it without finishing; say in a line they can do it any time."])
         case .expired, .waiting:

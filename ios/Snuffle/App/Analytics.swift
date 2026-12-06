@@ -355,6 +355,9 @@ enum Analytics {
         case attached
         /// A shortcut's question: Siri, Spotlight, the Shortcuts app or the Action button (`AskIntent`).
         case shortcut
+        /// Asked by itself once the person did what a button under an answer offered without waiting (connected a
+        /// service, signed in, started a project, got Pro), so the answer catches up.
+        case offer
     }
 
     static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool, hasPhoto: Bool, attachments: [AskAttachment]) {

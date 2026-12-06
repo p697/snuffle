@@ -173,8 +173,12 @@ struct AppActionsTests {
 
     @Test func anOfferIsCheckedAgainstTheProjects() throws {
         let offer = { (arguments: [String: JSONValue]) in AppOffer.step(Self.call(AppTools.offer, arguments), projects: [Self.ferry], fromTask: false) }
-        guard case .offer(let linear) = offer(["do": "connect", "service": "linear", "why": "See issues"]) else { Issue.record(); return }
-        #expect(linear.connector == .linear && linear.projectId == Self.ferry.id && linear.status == .waiting)
+        guard case .offer(let linear) = offer(["do": "connect", "service": "linear", "wait": true, "why": "See issues"]) else { Issue.record(); return }
+        #expect(linear.connector == .linear && linear.projectId == Self.ferry.id && linear.status == .waiting && linear.waits)
+        guard case .offer(let gap) = offer(["do": "connect", "service": "linear", "wait": false, "why": "See issues"]) else { Issue.record(); return }
+        #expect(gap.status == .shown && !gap.waits, "only filling a gap: the answer goes on")
+        let shown = try AskToolsTests.object(AskToolResult.offered(gap, title: "t", project: nil, tools: []).output)
+        #expect((shown["detail"] as? String)?.contains("answer now") == true)
         guard case .refused(let connected) = offer(["do": "connect", "service": "posthog", "why": "x"]) else { Issue.record("already connected"); return }
         #expect(connected.output.contains("already has"))
         guard case .refused(let missing) = offer(["do": "sign_in", "service": "linear", "why": "x"]) else { Issue.record("nothing to sign in to"); return }
@@ -187,7 +191,7 @@ struct AppActionsTests {
     }
 
     @Test func aDoneOfferBringsTheNewServicesTools() throws {
-        var offer = AppOffer(id: "c1", kind: .connect, projectId: Self.ferry.id, connector: .linear, why: "", status: .done)
+        var offer = AppOffer(id: "c1", kind: .connect, projectId: Self.ferry.id, connector: .linear, why: "", status: .done, waits: true)
         let result = AskToolResult.offered(offer, title: "t", project: Self.ferry, tools: ["changes", "issues"])
         #expect(result.addsTools == ["changes", "issues"])
         let output = try AskToolsTests.object(result.output)

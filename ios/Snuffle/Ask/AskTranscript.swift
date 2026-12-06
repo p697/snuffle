@@ -949,7 +949,7 @@ struct AskTurnActions: View {
             AskChangeCard(change: change, turnId: turn.id).transition(arriving ? .opacity.combined(with: .move(edge: .bottom)) : .identity)
         }
         ForEach(turn.offers ?? []) { offer in
-            AskOfferCard(offer: offer).transition(arriving ? .opacity.combined(with: .move(edge: .bottom)) : .identity)
+            AskOfferCard(offer: offer, turnId: turn.id).transition(arriving ? .opacity.combined(with: .move(edge: .bottom)) : .identity)
         }
     }
 }

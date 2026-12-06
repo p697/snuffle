@@ -6,6 +6,7 @@ import SwiftUI
 /// card says so, and once it is done 问问 goes on by itself.
 struct AskOfferCard: View {
     var offer: AppOffer
+    var turnId: UUID
     @Environment(AskStore.self) private var ask
     @Environment(AppModel.self) private var model
     @State private var open = false
@@ -24,7 +25,10 @@ struct AskOfferCard: View {
             if offer.status == .done {
                 Image(systemName: "checkmark.circle.fill").font(.navIcon).foregroundStyle(Palette.ink)
             } else {
-                Button(action) { open = true }
+                Button(action) {
+                    ask.offerOpened(offer)
+                    open = true
+                }
                     .buttonStyle(PillButtonStyle(filled: offer.status != .closed && offer.status != .expired))
                     .accessibilityIdentifier("askOfferAction")
             }
@@ -35,7 +39,7 @@ struct AskOfferCard: View {
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(offer.status == .waiting ? Palette.ink.opacity(0.35) : Palette.line))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("askOffer")
-        .sheet(isPresented: $open, onDismiss: { ask.offerClosed(offer) }) { sheet }
+        .sheet(isPresented: $open, onDismiss: { ask.offerClosed(offer, in: turnId) }) { sheet }
     }
 
     private var project: Project? { model.projects.first { $0.id == offer.projectId } }

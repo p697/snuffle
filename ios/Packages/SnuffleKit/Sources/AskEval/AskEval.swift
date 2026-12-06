@@ -16,8 +16,8 @@ struct Question: Codable, Sendable {
     /// What the person attached, from the question's project: "chart:101/1011" (dashboard 101's chart 1011, with the
     /// result the dashboard holds for it) or "number:new_week" (a number on the card).
     var attach: [String]?
-    /// What the person does with a button 问问 puts under its answer and waits on (`app_offer`): "done" (a GitHub or
-    /// Linear connection is added to the project) or, when not given, "closed".
+    /// What the person does with a button 问问 puts under its answer and waits on (`app_offer` with `wait`): "done" (a
+    /// GitHub or Linear connection is added to the project) or, when not given, "closed". One that does not wait shows.
     var offer: String?
     /// Services the question's projects start without, to connect while it runs ("linear", "github").
     var unlinked: [String]?
@@ -216,7 +216,7 @@ actor AppBox {
         }
         let title = call.title(in: state.projects)
         guard offer.waits else {
-            offers.append("offer \(offer.kind.rawValue) \(offer.screen?.rawValue ?? ""): shown")
+            offers.append("offer \(offer.kind.rawValue) \(offer.connector?.rawValue ?? offer.screen?.rawValue ?? ""): shown")
             return .offered(offer, title: title, project: nil, tools: [])
         }
         let before = Set(AskTools.offered(for: state.projects).map(\.name))

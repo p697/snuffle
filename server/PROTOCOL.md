@@ -391,7 +391,7 @@ none of those that change anything (`{ "error": "not_allowed" }`):
 | `task_delete` | `id` | writes | Deletes a scheduled task. |
 | `app_read` | `part` (`appearance`, `home`, `card`, `project`), `project` | reads | The app as arranged: appearance, 总览's order and 待你处理's cells, each project's card (with the numbers it can show) and details. |
 | `app_change` | `part` (`appearance`, `home`, `card`, `project`), `project`, `set` (JSON text), `change` | writes | Changes the fields given at once, all or none, and returns the part as it now is; the app shows the change with an undo and keeps it in 改动记录. |
-| `app_offer` | `do` (`connect`, `sign_in`, `new_project`, `pro`, `open`), `service`, `project`, `screen`, `why` | writes | Shows the button and waits for the person (up to 8 minutes): `{"done": true}` with what is new (the project, its services, the tools now offered), or `{"done": false}` when they closed it or let it wait; `open` returns at once. |
+| `app_offer` | `do` (`connect`, `sign_in`, `new_project`, `pro`, `open`), `service`, `project`, `screen`, `wait`, `why` | writes | Shows the button. With `wait`, waits for the person (a minute to open it, then up to 8 minutes): `{"done": true}` with what is new (the project, its services, the tools now offered), or `{"done": false}` when they closed it or let it wait. Otherwise returns at once; done later from the button, the app asks again. |
 <!-- /phone-tools -->
 
 Change tools change something outside the conversation: the project's PostHog (charts, dashboards, annotations,
