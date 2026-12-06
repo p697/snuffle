@@ -17,15 +17,18 @@ struct ProjectCard: View {
 
     var body: some View {
         let isPreview = preview != nil || previewLoading || editing != nil
+        let change = isPreview ? nil : model.overviewMarks[project.id]
+        let fade = model.replayingOverview ? model.replayFade : model.markFade
         CardContent(
             project: project, editing: editing, isPreview: isPreview,
             snapshot: preview ?? model.snapshot(project.id),
             loading: previewLoading || (editing == nil && model.stage(project.id) == .loading),
-            change: editing == nil ? model.marks[project.id] : nil,
-            fading: model.markFade.isFaded(.project(project.id)),
-            unchanged: !isPreview && model.unchanged.contains(project.id),
+            change: change,
+            fading: fade.isFaded(.project(project.id)),
+            unchanged: change == SnapshotChange.none,
             locked: !isPreview && model.isLocked(project)
         )
+        .marksSeen(.project(project.id), marked: change != nil, clock: fade)
     }
 }
 
@@ -94,7 +97,6 @@ private struct CardContent: View {
         .modifier(CardDropArea(editing: editing))
         .accessibilityElement(children: editing == nil ? .combine : .contain)
         .accessibilityIdentifier("card-\(project.name)")
-        .marksSeen(.project(project.id), marked: !isPreview && (change != nil || unchanged))
         .modifier(SourcesAction(available: !isPreview && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id, opening: failedSource(of: nil)) })
         .accessibilityActions {
             ForEach(whys.map { $0.suggestion }) { suggestion in

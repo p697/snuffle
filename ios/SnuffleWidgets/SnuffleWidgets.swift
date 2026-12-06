@@ -68,13 +68,16 @@ struct RefreshAllIntent: AppIntent {
         let reads = included.map { project in
             ProjectRead(project: project, metrics: MetricsInUse.forProject(project, widgets: widgets), previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
         }
+        var marks: [UUID: SnapshotChange] = [:]
         for (project, read) in zip(included, provider.refresh(reads, personal: connections, readings: cache.readings, now: Date())) {
             let result = await read.value
-            cache.land(result, for: project)
+            let before = cache.snapshots[project.id]
+            let snapshot = cache.land(result, for: project)
+            marks[project.id] = SnapshotChange.overview(for: project, from: before, to: snapshot)
             found[project.id] = result.surfaces
         }
         cache.readings.prune(projects: projects, connections: connections)
-        cache.recordRefresh(at: Date())
+        cache.recordRefresh(at: Date(), overviewMarks: marks)
         store.save(cache)
         // Surfaces found here are kept, as the app keeps them, so they are not looked for on every tap.
         if !settings.demoMode, !found.isEmpty, var workspace = SharedContainer.workspace.load() {

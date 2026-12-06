@@ -88,38 +88,42 @@ final class MarkFade {
 extension View {
     /// Tells `MarkFade` while this spot's marks are on screen: at least half of it in its scroll view, on the tab in
     /// front, with the app in front.
-    func marksSeen(_ spot: MarkSpot, marked: Bool) -> some View {
-        modifier(MarksSeen(spot: spot, marked: marked))
+    func marksSeen(_ spot: MarkSpot, marked: Bool, clock: MarkFade? = nil) -> some View {
+        modifier(MarksSeen(spot: spot, marked: marked, clock: clock))
     }
 }
 
 private struct MarksSeen: ViewModifier {
     var spot: MarkSpot
     var marked: Bool
+    var clock: MarkFade?
     @Environment(AppModel.self) private var model
     @Environment(\.pageShown) private var pageShown
     @Environment(\.scenePhase) private var scenePhase
     @State private var inView = false
     @State private var appeared = false
     /// What was last told, so each view counts once.
-    @State private var told = false
+    @State private var registered: MarkFade?
 
     func body(content: Content) -> some View {
+        let activeClock = clock ?? model.markFade
+        let shown = marked && inView && appeared && pageShown && scenePhase == .active
         content
             .onScrollVisibilityChange(threshold: 0.5) { inView = $0 }
             .onAppear { appeared = true }
             .onDisappear {
                 appeared = false
-                tell(false)
+                register(nil)
             }
-            .onChange(of: marked && inView && appeared && pageShown && scenePhase == .active, initial: true) { _, shown in
-                tell(shown)
+            .onChange(of: shown ? ObjectIdentifier(activeClock) : nil, initial: true) { _, next in
+                register(next == nil ? nil : activeClock)
             }
     }
 
-    private func tell(_ shown: Bool) {
-        guard shown != told else { return }
-        told = shown
-        model.markFade.spot(spot, onScreen: shown)
+    private func register(_ next: MarkFade?) {
+        guard next !== registered else { return }
+        registered?.spot(spot, onScreen: false)
+        registered = next
+        next?.spot(spot, onScreen: true)
     }
 }

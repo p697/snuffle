@@ -280,6 +280,10 @@ enum Analytics {
         ])
     }
 
+    static func overviewRefreshReplayed() {
+        capture("overview_refresh_replayed")
+    }
+
     static func refreshStopped(trigger: RefreshTrigger, completed: Int) {
         capture("refresh_stopped", ["trigger": trigger.rawValue, "completed_projects": completed])
     }

@@ -30,13 +30,17 @@ final class SnuffleUITests: XCTestCase {
         item.tap()
     }
 
+    private func refreshStatus(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["refreshStatus"].firstMatch
+    }
+
     private func refresh(_ app: XCUIApplication, during: () -> Void = {}) {
         let button = app.otherElements["refreshButton"].firstMatch.exists ? app.otherElements["refreshButton"] : app.buttons["refreshButton"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.tap()
         during()
         // Three cards reveal one after another; wait for the status line to report the finished refresh.
-        let status = app.staticTexts["refreshStatus"]
+        let status = refreshStatus(app)
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚'"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed, "refresh did not finish: \(status.label)")
     }
@@ -161,10 +165,30 @@ final class SnuffleUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
         refresh(app)
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 1 次"))
+        XCTAssertTrue(refreshStatus(app).label.contains("第 1 次"))
         refresh(app)
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 2 次"))
+        XCTAssertTrue(refreshStatus(app).label.contains("第 2 次"))
         attach(app, name: "home-after-refresh")
+    }
+
+    func testReplayRestoresFadedMarksAfterRelaunch() {
+        let app = launch(["-scenario", "quiet"])
+        refresh(app)
+        refresh(app)
+        app.terminate()
+        let reopened = makeApp(["-demo", "-scenario", "quiet"])
+        reopened.launch()
+        let status = reopened.buttons["refreshStatus"]
+        let quiet = reopened.buttons.matching(NSPredicate(format: "identifier == 'card-Lumen Notes' AND label CONTAINS '没变化'")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 8))
+        XCTAssertFalse(quiet.exists)
+        for _ in 0..<2 {
+            status.tap()
+            XCTAssertTrue(quiet.waitForExistence(timeout: 4))
+            XCTAssertTrue(quiet.waitForNonExistence(timeout: 12))
+            XCTAssertTrue(status.label.contains("第 2 次"))
+            XCTAssertEqual(reopened.buttons["refreshButton"].label, "刷新全部项目")
+        }
     }
 
     func testFailedSourceLeavesANoteThatCloses() {
@@ -172,12 +196,12 @@ final class SnuffleUITests: XCTestCase {
         refresh(app)
         // One note for the refresh, and the status line keeps naming the source after it is closed.
         XCTAssertTrue(app.staticTexts["RevenueCat 没连上"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.hasSuffix("RevenueCat 没连上"))
+        XCTAssertTrue(refreshStatus(app).label.hasSuffix("RevenueCat 没连上"))
         XCTAssertTrue(app.buttons["card-Pocket Ferry"].label.contains("停在"))
         attach(app, name: "home-failure")
         app.buttons["noticeClose"].tap()
         XCTAssertTrue(app.buttons["noticeClose"].waitForNonExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.hasSuffix("RevenueCat 没连上"))
+        XCTAssertTrue(refreshStatus(app).label.hasSuffix("RevenueCat 没连上"))
     }
 
     func testQuietRefreshSaysNothingChanged() {
@@ -188,7 +212,7 @@ final class SnuffleUITests: XCTestCase {
             let marked = app.buttons.matching(NSPredicate(format: "identifier == 'card-Lumen Notes' AND label CONTAINS '没变化'"))
             XCTAssertTrue(marked.firstMatch.waitForExistence(timeout: 10))
         }
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 2 次"))
+        XCTAssertTrue(refreshStatus(app).label.contains("第 2 次"))
     }
 
     func testStopRefreshShowsNoticeAndRestarts() {
@@ -203,7 +227,7 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "refresh-stopped")
         refresh(app)
         XCTAssertFalse(notice.exists)
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 1 次"))
+        XCTAssertTrue(refreshStatus(app).label.contains("第 1 次"))
     }
 
     func testTabsAndReply() {
@@ -407,7 +431,7 @@ final class SnuffleUITests: XCTestCase {
         // A store-only project shows reviews to answer as its big number, described underneath.
         let caption = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '条评论待回复'")).firstMatch
         XCTAssertTrue(caption.waitForExistence(timeout: 30), "refresh did not show reviews")
-        let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚'"), object: app.staticTexts["refreshStatus"])
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚'"), object: refreshStatus(app))
         XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 30), .completed)
         attach(app, name: "live-asc-home")
         app.buttons["tab-store"].tap()
@@ -762,7 +786,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(card.label.contains("访客 7 日"), card.label)
         XCTAssertTrue(card.label.contains("累计读者"), card.label)
         // The project is read again quietly: only the person starts a refresh, so no second one is counted.
-        let status = app.staticTexts["refreshStatus"]
+        let status = refreshStatus(app)
         let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '第 2 次'"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [counted], timeout: 5), .timedOut, "saving the card started a refresh: \(status.label)")
         attach(app, name: "home-customized")

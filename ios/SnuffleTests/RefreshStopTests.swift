@@ -18,6 +18,7 @@ final class RefreshStopTests: XCTestCase {
 
         model.tapRefresh()
         model.tapRefresh()
+        XCTAssertEqual(model.cache.overviewMarks, before.overviewMarks)
         XCTAssertEqual(model.notice, .stopped(0))
         XCTAssertFalse(model.isRefreshing)
 
@@ -31,6 +32,7 @@ final class RefreshStopTests: XCTestCase {
         // The waiting project pull must release as soon as the button stops its run.
         Task { model.tapRefresh() }
         await model.refreshAll(until: second)
+        XCTAssertEqual(model.cache.overviewMarks, before.overviewMarks.filter { $0.key != first })
         XCTAssertEqual(model.notice, .stopped(1))
         XCTAssertFalse(model.isRefreshing)
         XCTAssertEqual(model.stage(second), .rest)
