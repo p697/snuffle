@@ -187,7 +187,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   the logo in the store screenshots. Its first lines say how to run it.
 - `scripts/localization.py` — syncs, checks and fills the string catalogs (see "Localization").
 
-## Dictating a question
+## Composing a question
+
+The + menu offers the camera, the photo library and the chart or number picker. Typing @ also opens that picker.
+The three menu icons use the rounded outlines of the tab bar. Photos and data have separate attachment limits.
+
+### Dictation
 
 With nothing typed or attached, the composer's ink button is the microphone; once there is a draft it becomes Send
 and the microphone steps beside it. Tap the microphone to dictate into the current draft. Tap it again to edit, or
