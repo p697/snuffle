@@ -59,7 +59,7 @@ struct RootView: View {
             }
         }
         .onOpenURL { url in
-            guard url.isFileURL, let file = KeyFile(url: url) else { return }
+            guard let file = KeyFile(opened: url) else { return }
             model.openedKeyFile = file
             // An open connect flow takes the file itself; otherwise start one on the App Store page.
             if model.openConnectFlows == 0 {
