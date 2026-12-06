@@ -347,7 +347,7 @@ private struct AskTurnView: View, Equatable {
         }
     }
 
-    static let space = "askTurn"
+    nonisolated static let space = "askTurn"
 }
 
 /// A question as it sits in the conversation: a bubble on the trailing side, what it carried as cards inside it above
@@ -369,7 +369,7 @@ struct AskQuestionBubble: View {
     static let folded = 6
     /// Round the cards inside: the bubble's edge, less theirs.
     static let edge: CGFloat = 6
-    private static let space = "askQuestionBubble"
+    nonisolated private static let space = "askQuestionBubble"
 
     var body: some View {
         if attachments.isEmpty {
