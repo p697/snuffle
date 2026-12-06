@@ -118,14 +118,14 @@ struct AskOfferCard: View {
         switch offer.kind {
         case .connect:
             if let project, let connector = offer.connector {
-                AddProjectFlow(target: .project(project.id), locked: true, opening: .connect(connector))
+                AddProjectFlow(model: model, target: .project(project.id), locked: true, opening: .connect(connector))
                     .onAppear { Analytics.addProjectOpened(.ask) }
             }
         case .signIn:
             if let project, let connector = offer.connector { ReconnectSheet(project: project, platform: connector) }
         case .newProject:
             if model.canAddProject {
-                AddProjectFlow(target: .newProject).onAppear { Analytics.addProjectOpened(.ask) }
+                AddProjectFlow(model: model, target: .newProject).onAppear { Analytics.addProjectOpened(.ask) }
             } else {
                 PaywallView(reason: .projects)
             }
