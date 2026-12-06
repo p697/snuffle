@@ -81,7 +81,15 @@ struct ReviewCard: View {
         }
         .padding(16)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .contextMenu { setAside }
+        .contextMenu {
+            AskThisButton(title: "问问这条", entry: .record, item: { attachment }, suggestions: {
+                [String(localized: "这个问题团队在修吗？"), String(localized: "还有多少人在说这个？"), String(localized: "帮我起草一条回复")]
+            })
+            if review.reply == nil, review.canReply {
+                AskThisButton(title: "让问问起草回复", systemImage: "pencil.line", question: String(localized: "帮我起草一条回复"), entry: .record, item: { attachment })
+            }
+            setAside
+        }
         .marksSeen(.review(review.id), marked: model.newReviews.contains(review.id))
         .task(id: review) { translator.appeared(review) }
         .task(id: draft == nil ? nil : shown.body) {
@@ -91,6 +99,12 @@ struct ReviewCard: View {
             }
             draftShown = try? await translator.translate(draft, from: source, to: translator.reader)
         }
+    }
+
+    /// The review as 问问 reads it, named by its title or the start of what it says.
+    private var attachment: AskAttachment {
+        let title = review.title.flatMap { $0.isEmpty ? nil : $0 } ?? String(review.body.prefix(40))
+        return .review(review, title: title)
     }
 
     /// 不用回: a recent review the person will not answer stops waiting for a reply, on 商店 and in 待你处理; taken back the

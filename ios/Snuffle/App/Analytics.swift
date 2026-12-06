@@ -371,6 +371,12 @@ enum Analytics {
         case picker
         /// Held down on a chart under an answer.
         case answer
+        /// The ⋯ of a chart or number on a project's page, 收入 or 商店, or the same held down.
+        case pageMenu = "page_menu"
+        /// An order or review held down.
+        case record
+        /// 问问讲讲 or 让问问改 on a number's 口径 page.
+        case metricSheet = "metric_sheet"
     }
 
     /// The person attached a chart or a number to their next question. Never what it is or shows.

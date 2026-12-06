@@ -89,16 +89,10 @@ struct InsightCard: View {
                     Menu {
                         menuItems
                     } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.rowIcon)
-                            .foregroundStyle(Palette.ink2)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                        MenuGlyph()
                     }
                     .accessibilityLabel("更多")
                     .accessibilityIdentifier("chartMenu-\(tile.id)")
-                    .padding(.top, -10)
-                    .padding(.trailing, -10)
                 }
             }
             content
@@ -129,24 +123,17 @@ struct InsightCard: View {
     private func askAbout() {
         if let fromAnswer { return ask.attachHere(fromAnswer, from: .answer) }
         let item = AskAttachment.dashboardChart(tile, name: name ?? tile.name, result: result, project: project.id)
-        if pageTab == .ask {
-            ask.attachHere(item, from: .chartMenu)
-        } else {
-            ask.attach(item, suggestions: suggestions, from: .chartMenu)
-        }
+        ask.take(item, suggestions: suggestions, from: .chartMenu, onAsk: pageTab == .ask)
     }
 
     /// Ways in to a chart: why its line moved, how it is counted, a filter, a split.
     private var suggestions: [String] {
-        var ways = [String(localized: "这张图是怎么算的？"), String(localized: "去掉模拟器和测试账号"), String(localized: "按平台拆开看")]
-        if case .chart(let chart)? = shape, case .dates = chart.axis, let lead = chart.series.first?.values, lead.count >= 4 {
-            let recent = Array(lead.dropLast().suffix(8))
-            if let first = recent.first, let last = recent.last, first > 0 {
-                if last >= first * 1.2 { ways.insert(String(localized: "最近为什么在涨？"), at: 0) }
-                if last <= first * 0.8 { ways.insert(String(localized: "最近为什么在跌？"), at: 0) }
-            }
+        guard case .chart(let chart)? = shape, case .dates = chart.axis, let lead = chart.series.first?.values, lead.count >= 4 else {
+            return [String(localized: "这张图是怎么算的？"), String(localized: "去掉模拟器和测试账号"), String(localized: "按平台拆开看")]
         }
-        return Array(ways.prefix(3))
+        var ways = AskWays.days(lead)
+        if ways.count < 3 { ways.insert(String(localized: "去掉模拟器和测试账号"), at: ways.count - 1) }
+        return ways
     }
 
     private var posthogURL: URL? {
