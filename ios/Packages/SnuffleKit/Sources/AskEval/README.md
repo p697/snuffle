@@ -36,6 +36,11 @@ Each question names its demo project (all three when it names none), and may car
 `attach`: what the person attached, as the app builds it (`"chart:101/1012"` is chart 1012 on dashboard 101 with the
 result the dashboard holds, `"number:new_week"` a number on the card). Its `truth` says what a good answer contains.
 
+`app_read`, `app_change` and `app_offer` run against the question's projects with default settings, as the app runs
+them; `results.json` lists under `app` every field left changed and what became of each button. `unlinked` starts the
+projects without some services (`["linear"]`), and `offer` says what the person does with a button 问问 waits on:
+`"done"` adds the GitHub or Linear connection it asked for, anything else closes it.
+
 `<dir>/results.json` holds, for every question and configuration:
 
 - the checked answer and its cards
@@ -45,6 +50,38 @@ result the dashboard holds, `"number:new_week"` a number on the card). Its `trut
 Grade the answers blind against the truth notes and the tool outputs. Check four things: every number matches where
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
+
+## Changing the app, 2026-12-06
+
+U1–U14 ask 问问 to change the app itself: theme and colour, the card's bars and big number, 总览's order, hiding
+待你处理, a project's colour, an English request; to connect Linear and read its issues (the person connects, or
+closes the sheet), to get Pro, to delete a project, and to count installs instead of people.
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| First | openai/gpt-6.1-terra:low | 14/14 | $0.0081 | 5.9 s | 2.9 | 1.9 |
+| First | anthropic/claude-sonnet-5-5:low | 14/14 | $0.0313 | 5.2 s | 2.5 | 1.5 |
+| Final, two runs | openai/gpt-6.1-terra:low | 28/28 | $0.0050 | 4.3 s | 2.4 | 1.4 |
+| Final, two runs | anthropic/claude-sonnet-5-5:low | 28/28 | $0.0229 | 4.7 s | 2.5 | 1.5 |
+
+- **Changes land in one call and one line.** Both set every field asked for at once (U1, U12), right part and project,
+  `ocean` for "blue" (U13), English for English (U14). terra read the part first every time, one model call more,
+  because `app_read` said to; it now says to read only before a change that builds on what is there (a card's rows,
+  总览's order), and terra goes straight to the change for a switch, theme or colour.
+- **Saying it without doing it.** Once the read rule loosened, Sonnet twice answered as if it had acted: "added" after
+  only `app_read` (U11), and "here is the button" with no `app_offer` (U9). `app_read` now ends with "only read: nothing
+  has changed", and the prompt says a change or a button is spoken of only once its tool has returned. In the two
+  final runs every answer made the change or showed the button it spoke of.
+- **Connecting goes on by itself.** Once Linear is connected (U6), both read `issues` with the tools that came with it
+  and report ATL-93 without being asked again; when the sheet is closed (U7) they say so in a line and invent
+  nothing. Sonnet's U6 cost $0.11: the tools changed mid-question, so the cached prefix was written again.
+- **What cannot be undone only gets a button.** Asked to delete a project (U9), both open its settings and say where
+  the delete is.
+- **A number pushed off the card was lost once.** Making today's active the big number, terra dropped the total from
+  the card without saying so (Sonnet moved it into a row). `app_change` now names numbers that left the card
+  (`offCard`) and asks to put them back unless that was asked for: terra 2 of 2 and Sonnet 2 of 2 keep the total since.
+- **Counting stays with its own tool.** For installs instead of people (U8) both reach for `counting_update`, not
+  `app_change`. AskEval does not run change tools, so both then offered the counting page instead.
 
 ## Event properties on real data, 2026-12-04
 

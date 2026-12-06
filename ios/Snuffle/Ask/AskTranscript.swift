@@ -280,7 +280,7 @@ private struct AskTurnView: View, Equatable {
                 if !turn.steps.isEmpty { AskTrace(turn: turn, open: $stepsOpen) }
                 let draft = AskProse.streamed(turn.draft)
                 if !draft.isEmpty { AskProse(text: draft).opacity(0.55) }
-                ForEach(turn.changes ?? []) { change in AskChangeCard(change: change, turnId: turn.id) }
+                AskTurnActions(turn: turn)
                 AskFailureView(turn: turn, projectId: projectId)
             }
         }
@@ -355,10 +355,8 @@ private struct AskRunningView: View {
                 AskTrace(turn: turn, open: $stepsOpen)
                 AskProse(text: text, arrivals: arrivals.stretches, streaming: true, paused: !ask.isVisible)
             }
-            // A change waits here for the person's go-ahead, and stays as it is made.
-            ForEach(turn.changes ?? []) { change in
-                AskChangeCard(change: change, turnId: turn.id).transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
+            // A change waits here for the person's go-ahead, and a button for them to act, and stay as they are made.
+            AskTurnActions(turn: turn, arriving: true)
         }
         .onAppear {
             arrivals.update(text)
@@ -382,6 +380,7 @@ private struct AskRunningView: View {
 
     private var status: String {
         if turn.changes?.contains(where: { $0.status == .pending }) == true { return String(localized: "等你点头…") }
+        if turn.offers?.contains(where: { $0.status == .waiting }) == true { return String(localized: "等你操作…") }
         if let step = turn.steps.last(where: { !$0.done }) {
             return step.searching ? String(localized: "正在上网搜…") : step.title
         }
@@ -570,7 +569,7 @@ private struct AskAnswerView: View {
                         .disabled(turn.reported == true)
                     }
                 }
-            ForEach(turn.changes ?? []) { change in AskChangeCard(change: change, turnId: turn.id) }
+            AskTurnActions(turn: turn)
             ForEach(turn.memory ?? [], id: \.self) { change in MemoryChangeRow(change: change) }
             ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
             if let refusal = turn.needsPro, !model.pro.isPro { ProOfferRow(refusal: refusal) }
@@ -843,6 +842,23 @@ private struct AskFailureView: View {
 }
 
 /// A capsule button under an answer: filled ink for the way forward, a pill for the rest.
+/// What 问问 did or asks of the person while answering: its changes, each with its go-ahead or undo, then its buttons
+/// for what only the person can do.
+struct AskTurnActions: View {
+    var turn: AskTurn
+    /// Each slides in as it comes, while the question runs.
+    var arriving = false
+
+    var body: some View {
+        ForEach(turn.changes ?? []) { change in
+            AskChangeCard(change: change, turnId: turn.id).transition(arriving ? .opacity.combined(with: .move(edge: .bottom)) : .identity)
+        }
+        ForEach(turn.offers ?? []) { offer in
+            AskOfferCard(offer: offer).transition(arriving ? .opacity.combined(with: .move(edge: .bottom)) : .identity)
+        }
+    }
+}
+
 struct PillButtonStyle: ButtonStyle {
     var filled: Bool
     /// Filled in the warning colour: a go-ahead to delete.

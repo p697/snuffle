@@ -330,7 +330,7 @@ struct AskEngineTests {
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: tools, locale: nil, timeZone: nil)
         _ = try await engine(model).answer(&thread) { _ in }
         #expect(model.requests[0]["tools"]?.items?.compactMap { $0["name"]?.string } == tools.map(\.name))
-        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, counting, web_search, think, task_create, task_list, task_update, task_delete."}"#)
+        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, counting, web_search, think, task_create, task_list, task_update, task_delete, app_read, app_change, app_offer."}"#)
 
         // A thread kept before tools were chosen per question has every tool.
         var kept = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(thread)) as? [String: Any])
@@ -435,6 +435,30 @@ struct AskEngineTests {
     // MARK: Helpers
 
     static let output = #"{"current":{"total":58},"previous":{"total":94}}"#
+
+    @Test func aServiceConnectedWhileItWaitedBringsItsTools() async throws {
+        let model = ScriptedModel([
+            Responses.toolCall(id: "c1", name: "app_offer", arguments: #"{"do":"connect","service":"linear","why":"Issues"}"#),
+            Responses.toolCall(id: "c2", name: "issues", arguments: "{}"),
+            Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])
+        ])
+        let tools = AskTools.offered(for: [AskToolsTests.project(posthog: false, appStore: true)])
+        #expect(!tools.contains { $0.name == "issues" })
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: tools, locale: nil, timeZone: nil)
+        let engine = AskEngine(
+            send: { _, request in model.send(request) },
+            run: { call in
+                call.name == AppTools.offer
+                    ? AskToolResult(callId: call.id, output: #"{"done":true}"#, title: "", addsTools: ["changes", "issues"])
+                    : AskToolResult(callId: call.id, output: Self.output, title: call.name)
+            },
+            search: { _ in [] }
+        )
+        _ = try await engine.answer(&thread) { _ in }
+        #expect(model.requests[1]["tools"]?.items?.compactMap { $0["name"]?.string }.contains("issues") == true)
+        #expect(thread.steps[1].output == Self.output, "the new tool runs")
+        #expect(thread.tools?.contains("changes") == true, "and stays for a follow-up's restart")
+    }
 
     private func engine(_ model: ScriptedModel, search: @escaping AskEngine.Search = { _ in [] }) -> AskEngine {
         AskEngine(

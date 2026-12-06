@@ -24,14 +24,14 @@ public enum AppTools {
     static let tools: [ToolSpec] = [
         ToolSpec(
             name: read,
-            summary: "How the person arranged the app: appearance; 总览 (card order, 待你处理 and its cells); each project's card (its numbers, with the numbers it can show) and details (name, colour, refresh, dashboard chips). Read what you change first.",
+            summary: "How the person arranged the app: appearance; 总览 (card order, 待你处理 and its cells); each project's card (its numbers, with the numbers it can show) and details (name, colour, refresh, dashboard chips). Read it before a change that builds on what is there (a number added to a card's rows, one card moved in 总览's order); a plain switch, theme or colour needs no read.", // l10n-ignore
             parameters: [
                 ToolParameter("part", ToolParameter.string("One part; leave out for all.", values: AppPart.changeable.map(\.rawValue))),
                 ToolParameter("project", ToolParameter.string("A project id, for its card and details only."))
             ],
             access: .reads,
             shapes: [],
-            doc: ToolDoc(arguments: "`part` (`appearance`, `home`, `card`, `project`), `project`", result: "The app as arranged: appearance, 总览's order and 待你处理's cells, each project's card (with the numbers it can show) and details."),
+            doc: ToolDoc(arguments: "`part` (`appearance`, `home`, `card`, `project`), `project`", result: "The app as arranged: appearance, 总览's order and 待你处理's cells, each project's card (with the numbers it can show) and details."), // l10n-ignore
             runner: .phone(title: title)
         ),
         ToolSpec(
@@ -54,7 +54,7 @@ public enum AppTools {
             shapes: [],
             doc: ToolDoc(
                 arguments: "`part` (`appearance`, `home`, `card`, `project`), `project`, `set` (JSON text), `change`",
-                result: "Changes the fields given at once, all or none, and returns the part as it now is; the app shows the change with an undo and keeps it in 改动记录."
+                result: "Changes the fields given at once, all or none, and returns the part as it now is; the app shows the change with an undo and keeps it in 改动记录." // l10n-ignore
             ),
             runner: .phone(title: title)
         ),
@@ -120,7 +120,10 @@ extension AppActions {
                 return project
             }
             if call.name == AppTools.read {
-                return done(Self.read(part, project: project, in: state), title: AppTools.title(AppTools.read), projectId: project?.id)
+                // Read in the middle of a change, the model may take the read for the change and say it is done.
+                var read = Self.read(part, project: project, in: state)
+                if case .object(let fields) = read { read = .object(fields + [AskJSON.Field(key: "next", value: "Only read: nothing has changed. A change they asked for still needs app_change.")]) }
+                return done(read, title: AppTools.title(AppTools.read), projectId: project?.id)
             }
             guard !fromTask else { return done(.obj(["error": "not_allowed", "detail": "A scheduled task's question changes nothing."]), title: AppTools.title(call.name)) }
             guard let part else { throw ToolInvalid(detail: "Say which part.") }
@@ -135,8 +138,17 @@ extension AppActions {
             guard !edit.fields.isEmpty else {
                 return done(.obj(["changed": false, "note": "Already so; nothing changed.", "now": now]), title: AppTools.title(call.name), projectId: target?.id)
             }
+            // A number that left the card is easy to lose without saying so (a new big number pushing the old one out).
+            let gone = target.map { before in before.card.metrics.filter { !(state.project(before.id)?.card.metrics.contains($0) ?? true) } } ?? []
+            var fields: [(String, AskJSON)] = [("changed", true), ("fields", .array(edit.fields.map { .string($0.key) })), ("now", now)]
+            if !gone.isEmpty {
+                fields.append(("offCard", .array(gone.map { .string($0.id) })))
+                fields.append(("note", "Done, and these numbers are no longer on the card. Unless they asked for that, put them back in a row; then say in a line what changed."))
+            } else {
+                fields.append(("note", "Done; the person sees it with an undo. Say in a line what changed."))
+            }
             return done(
-                .obj(["changed": true, "fields": .array(edit.fields.map { .string($0.key) }), "now": now, "note": "Done; the person sees it with an undo. Say in a line what changed."]),
+                .object(fields.map { AskJSON.Field(key: $0.0, value: $0.1) }),
                 title: AppTools.title(call.name), projectId: target?.id, edit: edit
             )
         } catch {
@@ -255,7 +267,8 @@ public struct AppOffer: Codable, Hashable, Sendable, Identifiable {
     public static func read(_ call: AskToolCall, projects: [Project]) throws(ToolInvalid) -> AppOffer {
         let read = ToolArguments(call.arguments)
         let kind = try read.choice("do", Kind.self, default: nil)
-        let why = String((try read.text("why") ?? "").prefix(120))
+        // Only the card's line: a blank one leaves it out rather than failing the call.
+        let why = String((call.arguments["why"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
         let projectId = try read.text("project")
         let project = projectId.flatMap { AskRun.project($0, in: projects) } ?? (projects.count == 1 ? projects[0] : nil)
         if let projectId, AskRun.project(projectId, in: projects) == nil { throw ToolInvalid(detail: "Unknown project \"\(projectId)\".") }
@@ -282,6 +295,26 @@ public struct AppOffer: Codable, Hashable, Sendable, Identifiable {
             break
         }
         return offer
+    }
+
+    /// What an `app_offer` call comes to: the button to show, or what the model reads instead.
+    public enum Step: Sendable {
+        case offer(AppOffer)
+        case refused(AskToolResult)
+    }
+
+    /// Checks an `app_offer` call: a scheduled task's own question has nobody to wait for.
+    public static func step(_ call: AskToolCall, projects: [Project], fromTask: Bool) -> Step {
+        let title = AppTools.title(AppTools.offer)
+        guard !fromTask else {
+            return .refused(AskToolResult(callId: call.id, output: AskJSON.obj(["error": "not_allowed", "detail": "A scheduled task's question has nobody to wait for."]).text, title: title))
+        }
+        do {
+            return .offer(try read(call, projects: projects))
+        } catch {
+            let ids = AskJSON.array(projects.map { .string(AskContext.id($0)) })
+            return .refused(AskToolResult(callId: call.id, output: AskRun.invalid(error.detail, projects: ids).text, title: title))
+        }
     }
 
     public init(id: String, kind: Kind, projectId: UUID? = nil, connector: ConnectorID? = nil, screen: Screen? = nil, why: String, status: Status) {

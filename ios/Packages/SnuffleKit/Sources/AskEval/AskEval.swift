@@ -16,6 +16,11 @@ struct Question: Codable, Sendable {
     /// What the person attached, from the question's project: "chart:101/1011" (dashboard 101's chart 1011, with the
     /// result the dashboard holds for it) or "number:new_week" (a number on the card).
     var attach: [String]?
+    /// What the person does with a button 问问 puts under its answer and waits on (`app_offer`): "done" (a GitHub or
+    /// Linear connection is added to the project) or, when not given, "closed".
+    var offer: String?
+    /// Services the question's projects start without, to connect while it runs ("linear", "github").
+    var unlinked: [String]?
     /// What a good answer says, for grading. Not shown to the model.
     var truth: String
 }
@@ -28,6 +33,8 @@ struct Result: Codable, Sendable {
     var error: String?
     /// What the answer's `remember` and `forget` did to the question's notes: "saved: …", "forgotten: …", "full: …".
     var memory: [String]?
+    /// What `app_change` left changed, field by field, and what became of each `app_offer`.
+    var app: [String]?
     var steps: [AskThread.Step]
     var calls: Int
     var usage: Usage
@@ -86,7 +93,12 @@ struct Eval: Sendable {
     }
 
     func projects(_ question: Question) -> [Project] {
-        question.project.map { name in all.filter { $0.name == name } } ?? all
+        let unlinked = Set(question.unlinked ?? [])
+        return (question.project.map { name in all.filter { $0.name == name } } ?? all).map { project in
+            var project = project
+            project.links.removeAll { unlinked.contains($0.connector.rawValue) }
+            return project
+        }
     }
 
     func context(_ question: Question) -> String {
@@ -140,12 +152,16 @@ struct Eval: Sendable {
         )
         let meter = Meter()
         let (read, cache, environment) = (read, cache, environment)
+        let app = AppBox(projects: projects, cells: ToDos.list(projects: projects, connections: [], cache: cache, now: now), offer: question.offer)
         let engine = AskEngine(
             send: { _, request in
                 let (url, headers) = try config.endpoint(environment)
                 return events(config, url: url, headers: headers, body: config.body(request).wireData, meter: meter)
             },
-            run: { call in await read(call, projects, cache) },
+            run: { call in
+                if AppTools.handles(call.name) { return await app.run(call) }
+                return await read(call, await app.projects, cache)
+            },
             search: { query in try await parallelSearch(query, key: environment["PARALLEL_API_KEY"]) }
         )
         let started = Date()
@@ -166,11 +182,66 @@ struct Eval: Sendable {
         let usage = meter.total
         var book = MemoryBook(notes: notes)
         let changes = answer.map { book.apply($0, projects: projects, scope: nil, now: now) } ?? []
+        let arranged = await app.report()
         return Result(
             id: question.id, config: config.id, question: question.question, answer: answer, error: failure,
-            memory: changes.isEmpty ? nil : changes.map { "\($0.kind): \($0.note.text)" }, steps: thread.steps,
+            memory: changes.isEmpty ? nil : changes.map { "\($0.kind): \($0.note.text)" }, app: arranged.isEmpty ? nil : arranged, steps: thread.steps,
             calls: thread.calls, usage: usage, costUsd: config.cost(usage), seconds: (Date().timeIntervalSince(started) * 10).rounded() / 10
         )
+    }
+}
+
+/// The app as a question finds it, for `app_read`, `app_change` and `app_offer`, as `AskStore` runs them: a change
+/// stays for the rest of the question, and a button 问问 waits on is done or closed as the question says.
+actor AppBox {
+    private let start: AppState
+    private var state: AppState
+    private let outcome: String?
+    private var offers: [String] = []
+
+    init(projects: [Project], cells: [ToDo], offer: String?) {
+        start = AppState(settings: AppSettings(), projects: projects, toDos: ToDoLayout(), cells: cells)
+        state = start
+        outcome = offer
+    }
+
+    var projects: [Project] { state.projects }
+
+    func run(_ call: AskToolCall) -> AskToolResult {
+        guard call.name == AppTools.offer else { return AppActions.run(call, state: &state, fromTask: false).result }
+        var offer: AppOffer
+        switch AppOffer.step(call, projects: state.projects, fromTask: false) {
+        case .refused(let result): return result
+        case .offer(let found): offer = found
+        }
+        let title = call.title(in: state.projects)
+        guard offer.waits else {
+            offers.append("offer \(offer.kind.rawValue) \(offer.screen?.rawValue ?? ""): shown")
+            return .offered(offer, title: title, project: nil, tools: [])
+        }
+        let before = Set(AskTools.offered(for: state.projects).map(\.name))
+        offer.status = outcome == "done" ? .done : .closed
+        var project: Project?
+        if offer.status == .done, offer.kind == .connect, let connector = offer.connector, [.github, .linear].contains(connector),
+           let index = state.projects.firstIndex(where: { $0.id == offer.projectId }) {
+            let name = state.projects[index].name
+            state.projects[index].links.append(SourceLink(connector: connector, connectionId: UUID(), resourceId: "eval-\(connector.rawValue)", name: name))
+            project = state.projects[index]
+        } else if offer.status == .done, offer.kind != .pro {
+            offer.status = .closed
+        }
+        offers.append("offer \(offer.kind.rawValue) \(offer.connector?.rawValue ?? ""): \(offer.status.rawValue)")
+        let added = offer.status == .done ? AskTools.offered(for: state.projects).map(\.name).filter { !before.contains($0) } : []
+        return .offered(offer, title: title, project: project, tools: added)
+    }
+
+    /// Every field `app_change` left changed, then the offers.
+    func report() -> [String] {
+        let edits = AppActions.diff(from: start, to: state).flatMap { edit in
+            let place = edit.projectId.flatMap { id in state.projects.first { $0.id == id }?.name }.map { "(\($0))" } ?? ""
+            return edit.fields.map { "\(edit.part.rawValue)\(place).\($0.key): \($0.before.json) -> \($0.after.json)" }
+        }
+        return edits + offers
     }
 }
 

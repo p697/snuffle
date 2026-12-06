@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Tool registry")
 struct ToolRegistryTests {
-    static let own = ["counting", "web_search", "think", "task_create", "task_list", "task_update", "task_delete"]
+    static let own = ["counting", "web_search", "think", "task_create", "task_list", "task_update", "task_delete", "app_read", "app_change", "app_offer"]
     static let posthogChanges = ["insight_save", "dashboard_save", "annotation_save", "posthog_delete", "project_settings_update"]
     static let posthogReads = [
         "events", "event_properties", "metric_daily", "metric_window", "property_stats", "retention", "funnel", "traffic_sources",
@@ -59,7 +59,19 @@ struct ToolRegistryTests {
         var tasks = TaskBook(tasks: [], limit: 10, kinds: Set(ScheduledTask.Kind.allCases))
         for tool in AskTools.all where tool.isPhone {
             let call = AskToolCall(id: "c", name: tool.name, arguments: [:])
-            let output = tasks.run(call, projects: [], scope: nil, fromTask: true).result.output
+            let output: String
+            if tool.name == AppTools.offer {
+                guard case .refused(let result) = AppOffer.step(call, projects: [], fromTask: true) else {
+                    Issue.record("a task's question offers nothing")
+                    continue
+                }
+                output = result.output
+            } else if AppTools.handles(tool.name) {
+                var state = AppState(settings: AppSettings(), projects: [], toDos: ToDoLayout())
+                output = AppActions.run(call, state: &state, fromTask: true).result.output
+            } else {
+                output = tasks.run(call, projects: [], scope: nil, fromTask: true).result.output
+            }
             #expect(output.contains("not_allowed") == (tool.access == .writes), "\(tool.name)")
         }
         #expect(AskTools.all.filter { !$0.isPhone && !$0.isChange }.allSatisfy { $0.access == .reads })

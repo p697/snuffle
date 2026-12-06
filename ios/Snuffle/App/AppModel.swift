@@ -1261,6 +1261,9 @@ final class AppModel {
         Analytics.projectDeleted(project, projectCount: workspace.projects.count)
     }
 
+    /// Connections saved since launch, new or signed in to again: 问问's sign-in button waits for the next.
+    private(set) var signIns = 0
+
     /// Saves a new connection, reusing an existing one with the same title on the same service.
     @discardableResult
     func add(connection: Connection, credential: Credential) throws -> Connection {
@@ -1272,6 +1275,7 @@ final class AppModel {
         workspace.connections.removeAll { $0.id == connection.id }
         workspace.connections.append(connection)
         SharedContainer.workspace.save(workspace)
+        signIns += 1
         return connection
     }
 
@@ -1468,8 +1472,9 @@ extension AppModel {
                 }
             }
         }
+        let named = titles
         return AppState(settings: settings, projects: projects, toDos: toDoLayout, cells: allToDos, shelves: shelves) { metric, project in
-            titles[project.id.uuidString + metric.id] ?? metric.title
+            named[project.id.uuidString + metric.id] ?? metric.title
         }
     }
 

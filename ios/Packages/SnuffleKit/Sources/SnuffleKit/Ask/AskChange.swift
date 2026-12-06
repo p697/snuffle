@@ -221,7 +221,7 @@ extension ToolParameter {
 
 extension AskToolCall {
     /// The change's line for the person (`ToolParameter.change`), cut to a line.
-    var changeSummary: String {
+    public var changeSummary: String {
         String((arguments["change"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
     }
 }

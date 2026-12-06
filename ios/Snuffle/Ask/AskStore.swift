@@ -52,9 +52,12 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var needsPro: TaskBook.Refusal?
     /// Notes 问问 kept or dropped while answering, shown under the answer with an undo.
     var memory: [MemoryChange]?
-    /// What 问问 changed, or asks to change, in the person's PostHog or counting while answering (`AskChange`), in
-    /// the order it came: waiting for their go-ahead while the question runs, then with an undo.
+    /// What 问问 changed, or asks to change, in the person's PostHog, counting or app while answering (`AskChange`),
+    /// in the order it came: waiting for their go-ahead while the question runs, then with an undo.
     var changes: [AskChange]?
+    /// Buttons 问问 put under the answer for what only the person can do (`AppOffer`): connecting a service, signing
+    /// in, a new project, Pro, a screen. The question waits on one until it is done, closed or too long.
+    var offers: [AppOffer]?
     /// Asked by a scheduled task, not the person: it may not make tasks, and is charged as a task's question.
     var fromTask: Bool?
     /// What a standing question is about, for answering it again from here rather than asking anew: 问问讲讲 on a
@@ -227,6 +230,11 @@ final class AskStore {
                     }
                     return change
                 }
+                loaded[c].turns[t].offers = loaded[c].turns[t].offers?.map { offer in
+                    var offer = offer
+                    if offer.status == .waiting { offer.status = .expired }
+                    return offer
+                }
             }
         }
         all = loaded
@@ -271,6 +279,23 @@ final class AskStore {
             openId = conversation.id
         }
         if arguments.contains("-askImageFixture") { all.append(Self.imageFixture(demo: model.settings.demoMode)) }
+        // As a question that rearranged a card and put a button under its answer leaves it, made the same way.
+        if arguments.contains("-askAppFixture") {
+            var turn = AskTurn(question: "Make the card cleaner")
+            turn.status = .done
+            turn.answer = AskAnswer(answer: "Took the 14-day bars off.")
+            let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
+            all.append(conversation)
+            openId = conversation.id
+            if let project = model.projects.first(where: { $0.posthog != nil }) {
+                let set = #"{"trend":\#(!project.card.trend)}"#
+                let call = AskToolCall(id: "fixture-card", name: AppTools.change, arguments: .object([
+                    "part": "card", "project": .string(AskContext.id(project)), "set": .string(set), "change": "Card without the bars"
+                ]))
+                _ = arrange(call, turnId: turn.id, conversationId: conversation.id, fromTask: false)
+            }
+            update(turn.id) { $0.offers = [AppOffer(id: "fixture-open", kind: .open, screen: .settings, why: "Every change is in Settings", status: .shown)] }
+        }
         // Past conversations enough to fill 最近 and send the rest to the list: one a day, the newest first.
         if arguments.contains("-askHistoryFixture") { all += Self.historyFixture(demo: model.settings.demoMode) }
         if arguments.contains("-askFollowUpFixture") {
@@ -680,6 +705,7 @@ final class AskStore {
         let conversationId = conversation.id.uuidString.lowercased()
         let feature = turn.fromTask == true ? "task_ask" : "ask"
         let turnId = turn.id
+        let asked = conversation.id
         let scope = conversation.projectId
         let fromTask = turn.fromTask == true
         let client = client
@@ -698,10 +724,14 @@ final class AskStore {
                 }
             },
             run: { [weak self] call in
-                // As they are now: a change earlier in this question may have changed one.
-                let projects = await self?.current(projects) ?? projects
+                // As they are now: a change earlier in this question may have changed one, or added one.
+                let projects = await self?.current(projects, scope: scope) ?? projects
                 if AskTools[call.name]?.isChange == true {
-                    return await self?.changeTool(call, turnId: turnId, projects: projects)
+                    return await self?.changeTool(call, turnId: turnId, conversationId: asked, projects: projects)
+                        ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
+                }
+                if AppTools.handles(call.name) {
+                    return await self?.appTool(call, turnId: turnId, conversationId: asked, scope: scope, fromTask: fromTask, projects: projects)
                         ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
                 }
                 guard AskTools[call.name]?.isPhone == true else { return await provider.ask(call, projects: projects, cache: cache) }
@@ -838,7 +868,7 @@ final class AskStore {
 
     /// A change tool the model called: what it would change is read and shown, waits for the person's go-ahead when
     /// it alters what exists, then is made, with what takes it back kept on the change.
-    private func changeTool(_ call: AskToolCall, turnId: UUID, projects: [Project]) async -> AskToolResult {
+    private func changeTool(_ call: AskToolCall, turnId: UUID, conversationId: UUID, projects: [Project]) async -> AskToolResult {
         let provider = model.provider
         let prepared: PreparedChange
         switch await provider.prepare(call, projects: projects) {
@@ -858,7 +888,8 @@ final class AskStore {
             setChange(prepared.change.id, in: turnId) { $0.status = .applying }
             save()
         }
-        if let counting = prepared.counting, !keepCounting(from: counting.before, to: counting.after, of: prepared.change.projectId) {
+        let author = ChangeAuthor(source: .ask, id: prepared.change.id, summary: prepared.change.summary, conversationId: conversationId)
+        if let counting = prepared.counting, !keepCounting(from: counting.before, to: counting.after, of: prepared.change.projectId, by: author) {
             setChange(prepared.change.id, in: turnId) { $0.status = .failed }
             return AskToolResult(callId: call.id, output: #"{"error":"failed","detail":"The project is gone."}"#, title: prepared.title)
         }
@@ -903,7 +934,8 @@ final class AskStore {
         answer(change.id, false)
     }
 
-    /// Takes a made change back: PostHog's things as they were, or the counting the project had.
+    /// Takes a made change back: PostHog's things as they were, the counting the project had, or the app's fields
+    /// that are still as the change left them.
     func undo(_ change: AskChange, in turnId: UUID) {
         guard change.status == .applied, let undo = change.undo, !undoing.contains(change.id) else { return }
         undoing.insert(change.id)
@@ -912,7 +944,13 @@ final class AskStore {
             do {
                 switch undo {
                 case .counting(let before, let after):
-                    guard keepCounting(from: after, to: before, of: change.projectId) else { return }
+                    guard let projectId = change.projectId, keepCounting(from: after, to: before, of: projectId, by: nil) else { return }
+                    model.undid(AppActions.keys(of: .counting), of: change.id)
+                case .app(let edit):
+                    guard !model.undo(edit, entry: change.id).isEmpty else {
+                        setChange(change.id, in: turnId) { $0.error = String(localized: "之后又改过了，没法撤销。到设置的改动记录里看看。") }
+                        return
+                    }
                 case .posthog:
                     try await model.provider.undo(undo)
                 }
@@ -929,13 +967,13 @@ final class AskStore {
         }
     }
 
-    /// Makes what changed from `before` to `after` on the project's counting as it is now, which reads it again.
-    /// False when the project is gone.
-    private func keepCounting(from before: MetricSettings, to after: MetricSettings, of projectId: UUID) -> Bool {
+    /// Makes what changed from `before` to `after` on the project's counting as it is now, which reads it again, kept
+    /// in 改动记录 by `author` (nil: a change taken back). False when the project is gone.
+    private func keepCounting(from before: MetricSettings, to after: MetricSettings, of projectId: UUID?, by author: ChangeAuthor?) -> Bool {
         guard let original = model.projects.first(where: { $0.id == projectId }) else { return false }
         var edited = original
         edited.metrics = original.metrics.carrying(from: before, to: after)
-        model.saveEdits(edited, from: original, source: .ask)
+        model.recorded(by: author) { model.saveEdits(edited, from: original, source: author == nil ? .undo : .ask) }
         return true
     }
 
@@ -945,21 +983,119 @@ final class AskStore {
         guard let project = model.projects.first(where: { $0.id == change.projectId }) else { return }
         let made = change.object == .dashboard && change.verb == .create && change.status == .applied ? change.dashboardRef : nil
         switch change.object {
-        case .counting: break
+        // Saving them reads what they need again (`AppModel.saveEdits`).
+        case .counting, .appearance, .home, .card, .project: break
         case .projectSettings: await model.reread([project])
         case .chart, .dashboard, .annotation: await model.posthogChanged(project, dashboard: made)
         }
     }
 
-    /// `projects` as the person's projects are now.
-    private func current(_ projects: [Project]) -> [Project] {
-        projects.map { project in model.projects.first { $0.id == project.id } ?? project }
+    /// `projects` as the person's projects are now: for a question about every project, a project added while it
+    /// waited too.
+    private func current(_ projects: [Project], scope: UUID?) -> [Project] {
+        if scope == nil { return self.projects(for: nil) }
+        return projects.map { project in model.projects.first { $0.id == project.id } ?? project }
     }
 
     private func setChange(_ id: String, in turnId: UUID, _ edit: (inout AskChange) -> Void) {
         update(turnId) { turn in
             guard let index = turn.changes?.firstIndex(where: { $0.id == id }) else { return }
             edit(&turn.changes![index])
+        }
+    }
+
+    // MARK: The app
+
+    /// 问问's app tools (`AppTools`): how the app is arranged, read or changed at once with an undo (and kept in
+    /// 改动记录), or a button for what only the person can do, waited on.
+    private func appTool(_ call: AskToolCall, turnId: UUID, conversationId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) async -> AskToolResult {
+        if call.name == AppTools.offer {
+            return await offerTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
+        }
+        return arrange(call, turnId: turnId, conversationId: conversationId, fromTask: fromTask)
+    }
+
+    /// `app_read` and `app_change` against the app as it is now; a change is made, shown under the answer with its
+    /// undo and kept in 改动记录.
+    private func arrange(_ call: AskToolCall, turnId: UUID, conversationId: UUID, fromTask: Bool) -> AskToolResult {
+        var state = model.arrangement(titled: true)
+        let run = AppActions.run(call, state: &state, fromTask: fromTask)
+        guard let edit = run.edit else { return run.result }
+        let summary = call.changeSummary
+        model.apply(state, edit: edit, by: ChangeAuthor(source: .ask, id: call.id, summary: summary, conversationId: conversationId))
+        var change = AskChange(
+            id: call.id, projectId: edit.projectId, verb: .update, object: AskChange.Object(rawValue: edit.part.rawValue) ?? .appearance,
+            name: AppEditText.title(edit, in: state), summary: summary, lines: AppEditText.lines(edit, in: state), confirm: false
+        )
+        change.status = .applied
+        change.undo = .app(edit)
+        update(turnId) { $0.changes = ($0.changes ?? []) + [change] }
+        save()
+        Analytics.askChange(change, outcome: .applied)
+        return run.result
+    }
+
+    /// Offers waiting for the person, by offer id: closed without finishing (`offerClosed`).
+    @ObservationIgnored private var closedOffers: Set<String> = []
+
+    /// `app_offer`: a button under the answer, and the question waits on it until the person has done it (a service
+    /// connected, signed in again, a new project, Pro), closed it, or let 8 minutes pass. Done, the model is told what
+    /// is new: the project's services and the tools that came with them.
+    private func offerTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) async -> AskToolResult {
+        let title = call.title(in: projects)
+        let offer: AppOffer
+        switch AppOffer.step(call, projects: model.projects.filter { !model.isLocked($0) }, fromTask: fromTask) {
+        case .refused(let result): return result
+        case .offer(let found): offer = found
+        }
+        // The sample projects have nothing to sign in to.
+        if model.settings.demoMode, [.connect, .signIn, .newProject].contains(offer.kind) {
+            let json = #"{"error":"demo","detail":"These are sample projects. To connect their own, they leave demo mode in Settings first; say so in a line."}"#
+            return AskToolResult(callId: call.id, output: json, title: title)
+        }
+        let toolsBefore = Set(AskTools.offered(for: projects).map(\.name))
+        let baseline = OfferBaseline(model)
+        update(turnId) { $0.offers = ($0.offers ?? []) + [offer] }
+        save()
+        var settled = offer
+        if offer.waits {
+            settled.status = await wait(for: offer, since: baseline)
+            if offer.kind == .newProject, settled.status == .done { settled.projectId = baseline.added(in: model) }
+            setOffer(offer.id, in: turnId) {
+                $0.status = settled.status
+                $0.projectId = settled.projectId
+            }
+            save()
+        }
+        Analytics.askOffer(offer.kind, outcome: settled.status)
+        guard settled.status == .done else { return .offered(settled, title: title, project: nil, tools: []) }
+        let now = current(projects, scope: scope)
+        let added = AskTools.offered(for: now).map(\.name).filter { !toolsBefore.contains($0) }
+        return .offered(settled, title: title, project: model.projects.first { $0.id == settled.projectId }, tools: added)
+    }
+
+    /// Waits for the person to do what `offer` asks: done once it shows (looked at twice a second), closed when they
+    /// close its sheet without it, expired after `approvalWait` or when the question stops.
+    private func wait(for offer: AppOffer, since baseline: OfferBaseline) async -> AppOffer.Status {
+        let deadline = ContinuousClock.now + Self.approvalWait
+        while ContinuousClock.now < deadline, !Task.isCancelled {
+            if baseline.done(offer, in: model) { return .done }
+            if closedOffers.remove(offer.id) != nil { return .closed }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return baseline.done(offer, in: model) ? .done : .expired
+    }
+
+    /// The sheet an offer opened was closed: unless what it asked for is done by now, the question goes on without it.
+    func offerClosed(_ offer: AppOffer) {
+        guard offer.status == .waiting else { return }
+        closedOffers.insert(offer.id)
+    }
+
+    private func setOffer(_ id: String, in turnId: UUID, _ edit: (inout AppOffer) -> Void) {
+        update(turnId) { turn in
+            guard let index = turn.offers?.firstIndex(where: { $0.id == id }) else { return }
+            edit(&turn.offers![index])
         }
     }
 
@@ -1285,5 +1421,33 @@ final class AskStore {
         let data = await load.value
         imageLoads[file] = nil
         return data
+    }
+}
+
+/// The app as an offer found it, to tell when the person has done what it asks.
+private struct OfferBaseline {
+    var projects: Set<UUID>
+    var signIns: Int
+
+    init(_ model: AppModel) {
+        projects = Set(model.workspace.projects.map(\.id))
+        signIns = model.signIns
+    }
+
+    func done(_ offer: AppOffer, in model: AppModel) -> Bool {
+        switch offer.kind {
+        case .connect:
+            guard let connector = offer.connector else { return false }
+            return model.projects.first { $0.id == offer.projectId }?.connectors.contains(connector) == true
+        case .signIn: return model.signIns > signIns
+        case .newProject: return added(in: model) != nil
+        case .pro: return model.pro.isPro
+        case .open: return true
+        }
+    }
+
+    /// A project made since.
+    func added(in model: AppModel) -> UUID? {
+        model.workspace.projects.first { !projects.contains($0.id) }?.id
     }
 }

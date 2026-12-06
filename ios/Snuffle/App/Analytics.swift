@@ -102,6 +102,8 @@ enum Analytics {
         case project
         /// An App Store Connect key file opened in Snuffle.
         case keyFile = "key_file"
+        /// 问问's button under an answer (`AppOffer`).
+        case ask
     }
 
     static func addProjectOpened(_ source: AddProjectSource) {
@@ -413,6 +415,17 @@ enum Analytics {
     /// the person was asked. Never its name, query or values.
     static func askChange(_ change: AskChange, outcome: ChangeOutcome) {
         capture("ask_change", ["object": change.object.rawValue, "verb": change.verb.rawValue, "asked": change.confirm, "outcome": outcome.rawValue])
+    }
+
+    /// What became of a button 问问 put under an answer for what only the person can do (`AppOffer`): its kind, and
+    /// whether they did it, closed it, let it wait, or it only opened a screen. Never the service or project.
+    static func askOffer(_ kind: AppOffer.Kind, outcome: AppOffer.Status) {
+        capture("ask_offer", ["kind": kind.rawValue, "outcome": outcome.rawValue])
+    }
+
+    /// The person took back a change from 改动记录: which part of the app, and whether they or 问问 made it.
+    static func changeUndone(_ part: AppPart, by source: ChangeLog.Entry.Source) {
+        capture("change_undone", ["part": part.rawValue, "by": source.rawValue])
     }
 
     /// The person picked the model 问问 asks: the official one or a provider for their own key. Never the key or

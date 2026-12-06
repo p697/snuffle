@@ -140,6 +140,7 @@ public enum AppActions {
     /// Sets `values` on a part (of `projectId`'s project for a project's part), all or nothing: an unknown field or a
     /// value it does not take changes nothing and says what to fix. Returns what changed, empty when every value was
     /// already so.
+    @discardableResult
     public static func change(_ part: AppPart, projectId: UUID?, set values: [String: JSONValue], in state: inout AppState) throws(ToolInvalid) -> AppEdit {
         guard AppPart.changeable.contains(part) else {
             throw ToolInvalid(detail: "\(part.rawValue) cannot be changed here; counting changes with counting_update.")
@@ -176,7 +177,9 @@ public enum AppActions {
     /// Everything that differs between two states, part by part and project by project: what the person changed in a
     /// screen, for the change log. Projects added or removed are not edits of a part.
     public static func diff(from before: AppState, to after: AppState) -> [AppEdit] {
-        var edits = [AppPart.appearance, .home].map { diff($0, projectId: nil, from: before, to: after) }
+        // A project added or deleted moves 总览 with it; that is not an arrangement to keep or take back.
+        let same = Set(before.projects.map(\.id)) == Set(after.projects.map(\.id))
+        var edits = (same ? [AppPart.appearance, .home] : [.appearance]).map { diff($0, projectId: nil, from: before, to: after) }
         for project in after.projects where before.project(project.id) != nil {
             edits += [AppPart.card, .project, .counting].map { diff($0, projectId: project.id, from: before, to: after) }
         }
@@ -292,7 +295,7 @@ extension AppActions {
     static let home: [AppField] = [
         AppField(
             part: .home, key: "order",
-            help: "总览's cards top to bottom: every project id once, and \"todo\" for 待你处理",
+            help: "总览's cards top to bottom: every project id once, and \"todo\" for 待你处理", // l10n-ignore
             read: { state, _ in
                 var ids = state.projects.map { JSONValue.string(AskContext.id($0)) }
                 ids.insert(.string(toDoId), at: state.toDos.index(among: ids.count))
@@ -312,15 +315,15 @@ extension AppActions {
             state.projects = ordered
             if let slot = ids.firstIndex(of: toDoId) { state.toDos.place(at: slot, among: ordered.count) }
         },
-        AppField(part: .home, key: "todo_hidden", help: "true or false: 待你处理 is taken off 总览", read: { state, _ in .bool(state.toDos.hidden) }) { state, _, value throws(ToolInvalid) in
+        AppField(part: .home, key: "todo_hidden", help: "true or false: 待你处理 is taken off 总览", read: { state, _ in .bool(state.toDos.hidden) }) { state, _, value throws(ToolInvalid) in // l10n-ignore
             state.toDos.hidden = try bool("todo_hidden", value)
         },
-        AppField(part: .home, key: "todo_folds_when_clear", help: "true or false: 待你处理 leaves 总览 while nothing waits", read: { state, _ in .bool(state.toDos.foldsWhenClear) }) { state, _, value throws(ToolInvalid) in
+        AppField(part: .home, key: "todo_folds_when_clear", help: "true or false: 待你处理 leaves 总览 while nothing waits", read: { state, _ in .bool(state.toDos.foldsWhenClear) }) { state, _, value throws(ToolInvalid) in // l10n-ignore
             state.toDos.foldsWhenClear = try bool("todo_folds_when_clear", value)
         },
         AppField(
             part: .home, key: "todo_cells",
-            help: "the cells on 待你处理, in order, by id from app_read; the rest are taken off",
+            help: "the cells on 待你处理, in order, by id from app_read; the rest are taken off", // l10n-ignore
             read: { state, _ in
                 let shown = state.toDos.arrange(state.cells).card
                 return .array(shown.map { .string($0.id) })
