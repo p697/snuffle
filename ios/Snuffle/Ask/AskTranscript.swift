@@ -1,8 +1,9 @@
 import SnuffleKit
 import SwiftUI
 
-/// A conversation inside the 问问 tab: each question pinned to the top as it is asked, its answer written under it
-/// and followed down the screen until the person scrolls up to read.
+/// A conversation inside the 问问 tab: each question pinned to the top as it is asked and its answer written under
+/// it, down past the screen's edge, where the person reads it at their own pace. The newest words are followed only
+/// once the person goes to them: scrolling to the end, or the button back to the newest.
 struct AskTranscript: View {
     var conversation: AskConversation
     /// The input's top edge on screen. The input and the keyboard float over the conversation's foot, and the room
@@ -21,8 +22,11 @@ struct AskTranscript: View {
     /// The conversation's bottom edge on screen.
     @State private var foot: CGFloat = 0
     @State private var phase = ScrollPhase.idle
-    /// Keeps the newest words in view; touching the conversation stops it, leaving it at the end starts it again.
-    @State private var following = true
+    /// Keeps the newest words in view. Off when a question is asked, so its answer is read from the top as it is
+    /// written; on once the person scrolls down to the end or asks for the newest; off again at a touch.
+    @State private var following = false
+    /// Where a drag on the conversation began, to tell scrolling down to the end from a touch that bounced back.
+    @State private var dragFrom: CGFloat?
     /// Until when a question just asked glides to the top. Nothing else moves the conversation meanwhile, so the
     /// glide runs as one motion, alongside the question's copy flying there from the input (`AskFlight`).
     @State private var landing = Date.distantPast
@@ -115,17 +119,22 @@ struct AskTranscript: View {
             return Geometry(container: scroll.containerSize.height, below: under > 1, far: under > 80)
         } action: { _, value in
             geometry = value
-            if !value.far, phase == .idle { following = true }
         }
-        .onScrollPhaseChange { _, value in
+        .onScrollPhaseChange { _, value, context in
             phase = value
-            // Any touch on the conversation lets go of the newest words; left at the end, it follows them again.
+            let scroll = context.geometry
             if value == .tracking || value == .interacting {
+                // Any touch lets go of the newest words.
                 following = false
-            } else if value == .idle, !geometry.far {
-                following = true
-                // More came while it scrolled.
-                follow()
+                if dragFrom == nil { dragFrom = scroll.contentOffset.y }
+            } else if value == .idle, let from = dragFrom {
+                dragFrom = nil
+                // Scrolled down to the end: the newest words are followed from here, and what came meanwhile shown.
+                let under = scroll.contentSize.height - scroll.contentOffset.y - scroll.containerSize.height
+                if under <= 1, scroll.contentOffset.y > from + 24 {
+                    following = true
+                    follow()
+                }
             }
         }
         .overlay(alignment: .bottom) { AskScrim(height: bottomInset) }
@@ -135,7 +144,7 @@ struct AskTranscript: View {
         // room catches up, and the conversation jumps.
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onChange(of: last?.id) {
-            following = true
+            following = false
             land()
         }
         // The input grows with what is typed, the keyboard comes and goes: the end stays in view.
@@ -172,37 +181,34 @@ struct AskTranscript: View {
 
     /// A question asked: one glide puts it at the top. The new turn is a screen tall, so the end is there; and the
     /// content's height holds as the input empties and the keyboard goes down, so the end stays where the glide set
-    /// off for.
+    /// off for. Its answer then grows down from under it.
     private func land() {
         landing = .now.addingTimeInterval(Self.landingTime)
         // Once the new turn is laid out.
         Task { @MainActor in
             withAnimation(.spring(duration: Self.landingTime, bounce: 0)) { position.scrollTo(edge: .bottom) }
-            // Words that came while it glided.
-            try? await Task.sleep(for: .seconds(Self.landingTime + 0.02))
-            follow()
         }
     }
 
-    /// The answer being written runs past the bottom edge: it is followed down.
+    /// The answer being written runs past the bottom edge while the person is at the end: it is followed down.
     private func follow() {
         guard following, geometry.below, !isLanding, phase == .idle || phase == .animating, last?.isRunning == true else { return }
         withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
     }
 
-    /// An answer done: its charts, cards and actions land under the text. Just under the screen (the actions half
-    /// behind the input), the end comes into view; further down, `jump` offers it rather than moving what is read.
+    /// An answer done: its charts, cards and actions land under the text. Followed to the end, the end stays in
+    /// view; otherwise nothing moves under the person reading, and `jump` offers the end.
     private func settle() {
         Task { @MainActor in
             // A frame or two for them to be laid out and `geometry` measured, and any glide to have ended.
             try? await Task.sleep(for: .seconds(max(0.12, landing.timeIntervalSinceNow)))
-            guard following, phase == .idle, !geometry.far else { return }
+            guard following, phase == .idle else { return }
             withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
         }
     }
 
-    /// Back to the newest words, when they are out of sight below: let go of while they come in, or there once an
-    /// answer's cards and next questions land under the screen.
+    /// Back to the newest words, when they are out of sight below: while they are written under the screen, or once
+    /// an answer's cards and next questions land there. Following them from then on.
     @ViewBuilder
     private var jump: some View {
         if geometry.far, !following || last?.isRunning != true {
