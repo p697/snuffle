@@ -439,7 +439,7 @@ whole object:
 
 ```json
 {
-  "answer": "主要是 Android 少了。\n\nAndroid 7 日新增 12[1]，上 7 天 41；iOS 基本持平，46[2] 对 53。",
+  "answer": "主要是 Android 少了。\n\nAndroid 7 日新增 12[1]，上 7 天 41；iOS 基本持平，46[2] 对 53。\n[[r2]]\n\n有人说新版一打开就闪退。\n[[r3.2]]",
   "cards": [{
     "label": "Android 7 日新增",
     "value": 12,
@@ -451,9 +451,7 @@ whole object:
     "source": "posthog",
     "callId": "call_abc"
   }],
-  "charts": ["r2"],
   "reviews": [{ "review": "r3.2", "reply": "Thanks for the report! 2.4.2 fixes the crash on launch…" }],
-  "images": ["r4.2"],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
   "links": [{ "title": "…", "url": "https://…" }],
   "mood": "concerned",
@@ -469,22 +467,27 @@ whole object:
   becomes `money`); `source` is `posthog`, `revenuecat`, `app_store`, `google_play`, `web` or `context`; `callId` is
   the tool call the number came from (null for `context` and `web`). The app keeps a card only when its `value`
   appears in that call's output (or in the context), and drops its `[n]` marker otherwise.
-- `charts` (≤ 2): results to draw under the answer. A tool output the app can draw (a day-by-day trend from
-  `metric_daily` or `revenue`, a breakdown from `metric_window` with one, `traffic_sources` or `revenue_breakdown`,
-  a `funnel`, a `retention`, each store's rating from `reviews`) starts with
-  `"chart": "rN"`, N being the call's place in the run; the model names those (a call id works too). The app draws
-  them from the result it read, so none of a chart's numbers come from the model; a name with nothing to draw is
-  dropped.
-- `reviews` (≤ 3): reviews to show under the answer. A `reviews` output carries `"ref": "rN"` and numbers each
-  review (`"n"`); the model names one as `"r3.2"` (or the call id and `n`). `reply` is a draft for an unanswered
-  review in the reviewer's language (≤ 350 characters), else null. The app shows the review as the phone holds it,
-  with the draft to edit and publish; nothing is published without the person sending it, and a name that is not a
-  listed review is dropped.
-- `images` (≤ 4): pictures from a pull request or issue to show under the answer. A `change_detail` output carries
-  `"ref": "rN"` and has each picture in the description and comments as `[image k]`; the model names one as `"r4.2"`
-  and never sees it or its address. The phone fetches it from where it was, Linear's uploads with the connection's
-  token and GitHub's from the signed address in its HTML, and keeps it with the conversation; a name that is not a
-  listed picture is dropped.
+- Figures: `[[name]]` on its own line in `answer` shows a figure there, after the paragraph or item that speaks of
+  it. The app draws each from what the phone read, so none of its numbers come from the model, and shows it in place
+  as soon as the line before it is whole, while the answer streams; once the answer is done it renames the markers
+  by their place (`[[chart1]]`, `[[review2]]`, `[[image1]]`) and drops a name with nothing to show, a second marker
+  for the same figure, and those past a kind's limit, the same way it did while streaming, so nothing moves.
+  - Charts (≤ 4): a tool output the app can draw (a day-by-day trend from `metric_daily` or `revenue`, a breakdown
+    from `metric_window` with one, `traffic_sources` or `revenue_breakdown`, a `funnel`, a `retention`, each store's
+    rating from `reviews`, a PostHog chart from `insight` or `chart`) starts with `"chart": "rN"`, N being the call's
+    place in the run; the model names those (a call id works too).
+  - Reviews (≤ 3): a `reviews` output carries `"ref": "rN"` and numbers each review (`"n"`); the model names one as
+    `"r3.2"` (or the call id and `n`), and an attached review by its ref (`"a1"`). The app shows the review as the
+    phone holds it.
+  - Pictures (≤ 4): a `change_detail` output carries `"ref": "rN"` and has each picture in the description and
+    comments as `[image k]`; the model names one as `"r4.2"` and never sees it or its address. The phone fetches it
+    from where it was, Linear's uploads with the connection's token and GitHub's from the signed address in its HTML,
+    and keeps it with the conversation. Pictures placed one after another show side by side.
+- `reviews`: the reviews the answer shows, each with `reply`, a draft for an unanswered review in the reviewer's
+  language (≤ 350 characters), else null. While the answer streams, an unanswered review keeps room for the draft;
+  nothing is published without the person sending it. A review listed here but not placed shows after the text.
+- Answers from before figures went into the text (an app version older than this, or history) list `charts` and
+  `images` by name instead; the app shows those after the text, in that order.
 - `followUps`: up to 3 short questions the person might ask next, in their language.
 - `mood`: how the news lands for the person, which the app's cat shows as the answer comes back: `cheer` (a first
   sale, a new high), `glad`, `concerned` (a drop, a bad review, a failure), `puzzled` (the data cannot answer it) or

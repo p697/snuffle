@@ -127,7 +127,7 @@ extension InsightResult {
 }
 
 extension AskVisual {
-    /// A PostHog chart drawn under the answer as the dashboards draw it, from the result the phone read.
+    /// A PostHog chart drawn in the answer as the dashboards draw it, from the result the phone read.
     static func insight(_ tile: InsightTile, _ result: InsightResult) -> AskVisual {
         AskVisual(kind: .insight, points: [], insight: tile, result: result.trimmed)
     }
@@ -253,7 +253,7 @@ struct InsightTool: PostHogAPITool {
     }
 
     let name = "insight"
-    let summary = "One saved PostHog chart (insight) by id or short id: name, description, its full query, the dashboards it is on, and its result now, drawable under the answer. Read it before explaining or changing a chart."
+    let summary = "One saved PostHog chart (insight) by id or short id: name, description, its full query, the dashboards it is on, and its result now, which the answer can show. Read it before explaining or changing a chart."
     let parameters = [ToolParameter("chart", ToolParameter.string("The chart's id (from dashboards) or short id (from its URL)."), optional: false)]
     let doc = ToolDoc(
         arguments: "`project`, `chart` (id or short id)",
@@ -324,7 +324,7 @@ struct ChartTool: PostHogAPITool {
     }
 
     let name = "chart"
-    let summary = "Runs a PostHog query node and draws it under the answer as a dashboard chart, without saving anything: TrendsQuery (series, breakdownFilter, properties, filterTestAccounts, dateRange, interval, trendsFilter.display), FunnelsQuery, RetentionQuery, LifecycleQuery, StickinessQuery, PathsQuery or HogQLQuery. For a chart the person wants to look at; insight_save keeps it."
+    let summary = "Runs a PostHog query node and draws it as a dashboard chart the answer can show, without saving anything: TrendsQuery (series, breakdownFilter, properties, filterTestAccounts, dateRange, interval, trendsFilter.display), FunnelsQuery, RetentionQuery, LifecycleQuery, StickinessQuery, PathsQuery or HogQLQuery. For a chart the person wants to look at; insight_save keeps it."
     let parameters = [
         ToolParameter("query", ToolParameter.string("The query node as JSON text, e.g. {\"kind\":\"TrendsQuery\",\"series\":[{\"kind\":\"EventsNode\",\"event\":\"$pageview\",\"math\":\"dau\"}],\"dateRange\":{\"date_from\":\"-30d\"},\"properties\":[{\"key\":\"$os\",\"value\":[\"Android\"],\"operator\":\"exact\",\"type\":\"event\"}]}."), optional: false),
         ToolParameter("title", ToolParameter.string("The chart's name in the person's language."), optional: false)

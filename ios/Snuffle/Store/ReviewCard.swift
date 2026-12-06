@@ -10,9 +10,12 @@ struct ReviewCard: View {
     /// Off when the list shows one project, whose badge and name would repeat on every card.
     var showsProject = true
     var draft: String?
+    /// 问问 is still writing its answer: an unanswered review keeps the place of the reply it drafts after the text.
+    var drafting = false
     var onReply: () -> Void
     @Environment(ReviewTranslator.self) private var translator
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The draft in the reader's language, while the review is shown translated; it is published as written.
     @State private var draftShown: String?
 
@@ -64,7 +67,11 @@ struct ReviewCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
-                if let draft { drafted(draftShown ?? draft) }
+                if let draft {
+                    drafted(draftShown ?? draft)
+                } else if drafting {
+                    pendingDraft
+                }
                 Button(action: onReply) {
                     Text(draft != nil && review.canReply ? AskActions.reviewReply.confirm() : String(localized: "回复"))
                         .font(.system(size: 15, weight: .bold))
@@ -122,6 +129,27 @@ struct ReviewCard: View {
                 }
             }
         }
+    }
+
+    /// The draft's box while 问问 writes it, lines standing in for its words.
+    private var pendingDraft: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("问问起草的回复", systemImage: "pencil.line")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Palette.ink2)
+            Text(verbatim: String(repeating: "Snuffle ", count: 40))
+                .font(.system(size: 14))
+                .lineLimit(4)
+                .redacted(reason: .placeholder)
+                .phaseAnimator(reduceMotion ? [1] : [1, 0.4]) { content, opacity in content.opacity(opacity) } animation: { _ in
+                    .easeInOut(duration: 0.9)
+                }
+                .accessibilityHidden(true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+        .accessibilityElement(children: .combine)
     }
 
     /// 问问's draft: dashed, since nothing is published until the person sends it.

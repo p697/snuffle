@@ -3,8 +3,8 @@ import SwiftUI
 
 /// An answer's text, the same while it streams and once it is done so nothing jumps when it finishes: the first
 /// paragraph as the conclusion, "- " items with a hanging indent, cited numbers in semibold with a highlighter drawn
-/// under them, and, while streaming, the newest words fading in.
-struct AskProse: View {
+/// under them, each figure after the paragraph that speaks of it, and, while streaming, the newest words fading in.
+struct AskProse<Figure: View, Menu: View>: View {
     var text: String
     /// Cited numbers link to these cards (1-based); none while the answer streams.
     var cards = 0
@@ -13,54 +13,109 @@ struct AskProse: View {
     var streaming = false
     /// Not on screen: nothing fades in until it is.
     var paused = false
+    /// What each figure marker in the text shows, in order (`AskText.figures`); nil for one that shows nothing.
+    var figures: [AskFigure?] = []
+    /// Draws the figures that follow a paragraph.
+    var figure: ([AskFigure]) -> Figure
+    /// What holding a paragraph offers.
+    var menu: () -> Menu
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var scheme
 
+    init(text: String, cards: Int = 0, arrivals: [AskArrivals.Stretch] = [], streaming: Bool = false, paused: Bool = false,
+         figures: [AskFigure?] = [], @ViewBuilder figure: @escaping ([AskFigure]) -> Figure,
+         @ViewBuilder menu: @escaping () -> Menu) {
+        self.text = text
+        self.cards = cards
+        self.arrivals = arrivals
+        self.streaming = streaming
+        self.paused = paused
+        self.figures = figures
+        self.figure = figure
+        self.menu = menu
+    }
+
     var body: some View {
-        let blocks = Self.blocks(text, arrivals: arrivals)
-        let texts = blocks.map { (block: $0, text: self.text(of: $0)) }
+        let blocks = AskParagraphs.blocks(text, arrivals: arrivals)
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(Self.groups(blocks), id: \.self) { group in
-                if texts[group[0]].block.item {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(group, id: \.self) { index in
-                            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                                Text(verbatim: "•").font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink2)
-                                    .frame(width: 18, alignment: .leading)
-                                paragraph(texts[index])
+            ForEach(rows(blocks)) { row in
+                switch row.content {
+                case .text(let group):
+                    if blocks[group[0]].item {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(group, id: \.self) { index in
+                                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                                    Text(verbatim: "•").font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink2)
+                                        .frame(width: 18, alignment: .leading)
+                                    paragraph(blocks[index])
+                                }
                             }
                         }
+                        .contextMenu { menu() }
+                    } else {
+                        paragraph(blocks[group[0]]).contextMenu { menu() }
                     }
-                } else {
-                    paragraph(texts[group[0]])
+                case .figures(let shown):
+                    figure(shown)
                 }
             }
         }
     }
 
+    private struct Row: Identifiable {
+        enum Content {
+            case text([Int])
+            case figures([AskFigure])
+        }
+
+        var id: String
+        var content: Content
+    }
+
+    /// Runs of consecutive items together and each other paragraph alone (as indices into `blocks`), each followed by
+    /// the figures placed after it: while streaming, once the line before them is whole, so a figure never lands
+    /// inside a sentence still being written.
+    private func rows(_ blocks: [AskParagraphs.Block]) -> [Row] {
+        var rows: [Row] = []
+        for (index, block) in blocks.enumerated() {
+            if !block.pieces.isEmpty {
+                if block.item, let last = rows.last, case .text(let group) = last.content, blocks[group[0]].item {
+                    rows[rows.count - 1].content = .text(group + [index])
+                } else {
+                    rows.append(Row(id: "t\(index)", content: .text([index])))
+                }
+            }
+            guard !streaming || block.closed else { continue }
+            let shown = block.figures.compactMap { figures.indices.contains($0) ? figures[$0] : nil }
+            if !shown.isEmpty { rows.append(Row(id: "f\(index)", content: .figures(shown))) }
+        }
+        return rows
+    }
+
     /// A paragraph drawn once, or, while words in it are still arriving, every frame until they have come in.
     @ViewBuilder
-    private func paragraph(_ entry: (block: Block, text: Text)) -> some View {
-        if streaming, entry.block.pieces.contains(where: { $0.at != nil }) {
+    private func paragraph(_ block: AskParagraphs.Block) -> some View {
+        let text = text(of: block)
+        if streaming, block.pieces.contains(where: { $0.at != nil }) {
             TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
-                styled(entry, now: context.date.timeIntervalSinceReferenceDate)
+                styled(text, lead: block.lead, now: context.date.timeIntervalSinceReferenceDate)
             }
         } else {
-            styled(entry, now: .infinity)
+            styled(text, lead: block.lead, now: .infinity)
         }
     }
 
-    private func styled(_ entry: (block: Block, text: Text), now: Double) -> some View {
-        entry.text
-            .font(.system(size: entry.block.lead ? 18 : 16, weight: entry.block.lead ? .semibold : .regular))
-            .lineSpacing(entry.block.lead ? 3 : 4.5)
+    private func styled(_ text: Text, lead: Bool, now: Double) -> some View {
+        text
+            .font(.system(size: lead ? 18 : 16, weight: lead ? .semibold : .regular))
+            .lineSpacing(lead ? 3 : 4.5)
             .foregroundStyle(Palette.ink)
             .textRenderer(AskProseRenderer(now: now, highlight: accent.opacity(scheme == .dark ? 0.55 : 0.9)))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func text(of block: Block) -> Text {
+    private func text(of block: AskParagraphs.Block) -> Text {
         block.pieces.reduce(Text(verbatim: "")) { result, piece in
             var text: Text
             if let card = piece.card {
@@ -74,13 +129,26 @@ struct AskProse: View {
             return result + text
         }
     }
+}
 
-    // MARK: Blocks
+extension AskProse where Figure == EmptyView, Menu == EmptyView {
+    /// Text alone, as what streamed before a question stopped.
+    init(text: String) {
+        self.init(text: text, figure: { _ in EmptyView() }, menu: { EmptyView() })
+    }
+}
 
+/// How `AskProse` reads an answer's text: its paragraphs and items, what they cite, the figures placed after them,
+/// and where recent stretches begin.
+enum AskParagraphs {
     struct Block: Hashable {
         var lead = false
         var item = false
         var pieces: [Piece] = []
+        /// The figure markers placed after it, by their place among the text's markers.
+        var figures: [Int] = []
+        /// A line break follows it.
+        var closed = false
     }
 
     struct Piece: Hashable {
@@ -90,13 +158,20 @@ struct AskProse: View {
         var at: Double?
     }
 
-    /// Paragraphs and items, each split where a recent stretch of text begins.
+    /// Paragraphs and items, each split where a recent stretch of text begins. A marker on a line of its own follows
+    /// the paragraph before it; one before any text, the first.
     static func blocks(_ text: String, arrivals: [AskArrivals.Stretch]) -> [Block] {
         var blocks: [Block] = []
+        var waiting: [Int] = []
         var offset = 0
-        for (line, item) in lines(text) {
-            var block = Block(lead: blocks.isEmpty && !item, item: item)
-            for run in AskText.runs(line) {
+        for line in lines(text) {
+            guard !line.text.isEmpty else {
+                if blocks.isEmpty { waiting += line.figures } else { blocks[blocks.count - 1].figures += line.figures }
+                continue
+            }
+            var block = Block(lead: blocks.isEmpty && !line.item, item: line.item, figures: waiting + line.figures, closed: line.closed)
+            waiting = []
+            for run in AskText.runs(line.text) {
                 let count = run.text.count
                 if let card = run.card {
                     block.pieces.append(Piece(text: run.text, card: card, at: arrivals.last { $0.start < offset + count && $0.end > offset }?.at))
@@ -108,23 +183,44 @@ struct AskProse: View {
             offset += 1
             blocks.append(block)
         }
+        // Markers and no text: they still show.
+        if !waiting.isEmpty { blocks.append(Block(figures: waiting, closed: true)) }
         return blocks
     }
 
     /// The text's length as `blocks` counts it, for marking where new text begins.
     static func length(_ text: String) -> Int {
-        lines(text).reduce(0) { total, line in total + AskText.runs(line.text).reduce(0) { $0 + $1.text.count } + 1 }
+        lines(text).reduce(0) { total, line in
+            line.text.isEmpty ? total : total + AskText.runs(line.text).reduce(0) { $0 + $1.text.count } + 1
+        }
     }
 
-    /// Non-empty lines, trimmed, with whether each is a "- " item and its text without the dash.
-    private static func lines(_ text: String) -> [(text: String, item: Bool)] {
-        text.components(separatedBy: "\n").compactMap { raw in
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            guard !line.isEmpty else { return nil }
+    private struct Line {
+        var text: String
+        var item: Bool
+        var figures: [Int]
+        var closed: Bool
+    }
+
+    /// Lines with text or figure markers, trimmed, with whether each is a "- " item, its text without the dash or
+    /// markers, and its markers.
+    private static func lines(_ text: String) -> [Line] {
+        let raw = text.components(separatedBy: "\n")
+        var markers = 0
+        return raw.enumerated().compactMap { index, raw in
+            let count = raw.matches(of: AskText.figureMarker).count
+            let figures = Array(markers..<markers + count)
+            markers += count
+            var line = (count == 0 ? raw : raw.replacing(AskText.figureMarker, with: "").replacing(/\ {2,}/, with: " "))
+                .trimmingCharacters(in: .whitespaces)
+            var item = false
             for dash in ["- ", "• ", "* "] where line.hasPrefix(dash) {
-                return (String(line.dropFirst(dash.count)).trimmingCharacters(in: .whitespaces), true)
+                line = String(line.dropFirst(dash.count)).trimmingCharacters(in: .whitespaces)
+                item = true
+                break
             }
-            return (line, false)
+            guard !line.isEmpty || !figures.isEmpty else { return nil }
+            return Line(text: line, item: item, figures: figures, closed: index < raw.count - 1)
         }
     }
 
@@ -146,22 +242,10 @@ struct AskProse: View {
         return pieces
     }
 
-    /// Runs of consecutive items together, each other block alone; as indices into `blocks`.
-    private static func groups(_ blocks: [Block]) -> [[Int]] {
-        var groups: [[Int]] = []
-        for (index, block) in blocks.enumerated() {
-            if block.item, let last = groups.last, blocks[last[0]].item {
-                groups[groups.count - 1].append(index)
-            } else {
-                groups.append([index])
-            }
-        }
-        return groups
-    }
-
-    /// A marker cut off at the end of what streamed so far ("212 [", "212 [1") stays hidden until it is whole.
+    /// A marker cut off at the end of what streamed so far ("212 [", "212 [1", "[[r", "[[r2]") stays hidden until it
+    /// is whole.
     static func streamed(_ draft: String) -> String {
-        guard let match = draft.firstMatch(of: /\ ?\[\d{0,2}$/) else { return draft }
+        guard let match = draft.firstMatch(of: /\ ?\[(?:\d{0,2}|\[\s*[A-Za-z0-9_.:\-]{0,80}\s*\]?)$/) else { return draft }
         return String(draft[..<match.range.lowerBound])
     }
 }
@@ -179,7 +263,7 @@ struct AskArrivals {
 
     /// The text grew (or started over, after the model went to read more).
     mutating func update(_ text: String, now: Double = Date.now.timeIntervalSinceReferenceDate) {
-        let count = AskProse.length(text)
+        let count = AskParagraphs.length(text)
         defer { length = count }
         // Text already on screen when the view appeared does not fade in again.
         guard let length else { return }

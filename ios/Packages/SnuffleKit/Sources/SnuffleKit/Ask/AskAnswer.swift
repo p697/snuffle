@@ -2,13 +2,14 @@ import Foundation
 
 /// A finished answer (`server/PROTOCOL.md`, "Answer").
 public struct AskAnswer: Codable, Hashable, Sendable {
+    /// The text, with "[n]" after a cited number and, once checked, "[[chart1]]" where a figure goes (`AskFigure`).
     public var answer: String
     public var cards: [AskCard]
-    /// Function calls to draw under the answer (`AskVisual`), by id.
+    /// Function calls to draw (`AskVisual`), by id: those the text places first, in its order.
     public var charts: [String]
-    /// Reviews to show under the answer, each with a reply 问问 drafted for it.
+    /// Reviews to show, each with a reply 问问 drafted for it.
     public var reviews: [AskReviewPick]
-    /// Pictures from pull requests and issues to show under the answer, by `AskImage.id` once checked.
+    /// Pictures from pull requests and issues to show, by `AskImage.id` once checked.
     public var images: [String]
     public var followUps: [String]
     public var links: [AskLink]
@@ -120,8 +121,9 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         }
         let forget = (raw["forget"]?.items ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
         return AskAnswer(
-            answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(2)), reviews: Array(reviews.prefix(AskReviewPick.limit)),
-            images: Array(images.prefix(AskImage.limit)), followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)),
+            answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(AskFigure.Kind.chart.limit)),
+            reviews: Array(reviews.prefix(AskFigure.Kind.review.limit)), images: Array(images.prefix(AskFigure.Kind.image.limit)),
+            followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)),
             mood: raw["mood"]?.text.flatMap(AskMood.init(rawValue:)) ?? .calm,
             remember: Array(remember.prefix(AskNote.limit)), forget: forget.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         )
@@ -161,7 +163,9 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     /// The answer with only the cards whose numbers are where they came from: `outputs` by tool call id, and the context
     /// sent with the question. Markers of dropped cards go, the rest are renumbered. Charts are kept for the calls the
     /// app can draw, `charts` by the names the answer may use, and turned into call ids; reviews and pictures for those
-    /// a result listed, `reviews` and `images` by their names, and turned into their ids.
+    /// a result listed, `reviews` and `images` by their names, and turned into their ids. The figures the text places
+    /// come first, as `AskText.figures` picks them, and their markers are renamed for their place ("[[chart1]]"); those
+    /// only listed follow while their kind has room, to be shown after the text.
     public func verified(outputs: [String: String], context: String, charts names: [String: String] = [:], reviews listed: [String: String] = [:], images pictures: [String: String] = [:]) -> AskAnswer {
         var kept: [AskCard] = []
         var renumber: [Int: Int] = [:]
@@ -187,14 +191,100 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         }
         var result = self
         result.cards = kept
-        result.charts = charts.compactMap { names[$0] }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
-        result.reviews = reviews.reduce(into: []) { kept, pick in
-            guard let id = listed[pick.review], !kept.contains(where: { $0.review == id }) else { return }
-            kept.append(AskReviewPick(review: id, reply: pick.reply))
+        let placed = AskText.figures(in: answer) { name in
+            names[name].map(AskFigure.chart) ?? listed[name].map(AskFigure.review) ?? pictures[name].map(AskFigure.image)
         }
-        result.images = images.compactMap { pictures[$0] }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
-        result.answer = AskText.renumber(answer, renumber)
+        let drafts = reviews.reduce(into: [String: String]()) { drafts, pick in
+            if let id = listed[pick.review], drafts[id] == nil, let reply = pick.reply { drafts[id] = reply }
+        }
+        result.charts = []
+        result.reviews = []
+        result.images = []
+        func add(_ figure: AskFigure) {
+            switch figure {
+            case .chart(let id) where !result.charts.contains(id) && result.charts.count < AskFigure.Kind.chart.limit:
+                result.charts.append(id)
+            case .review(let id) where !result.reviews.contains(where: { $0.review == id }) && result.reviews.count < AskFigure.Kind.review.limit:
+                result.reviews.append(AskReviewPick(review: id, reply: drafts[id]))
+            case .image(let id) where !result.images.contains(id) && result.images.count < AskFigure.Kind.image.limit:
+                result.images.append(id)
+            default: break
+            }
+        }
+        placed.compactMap { $0 }.forEach(add)
+        charts.compactMap { names[$0] }.forEach { add(.chart($0)) }
+        reviews.compactMap { listed[$0.review] }.forEach { add(.review($0)) }
+        images.compactMap { pictures[$0] }.forEach { add(.image($0)) }
+        var marker = 0
+        result.answer = AskText.renumber(answer, renumber).replacing(AskText.figureMarker) { _ in
+            defer { marker += 1 }
+            return placed[marker].flatMap(result.token).map { "[[\($0)]]" } ?? ""
+        }
+        .trimmingCharacters(in: .whitespacesAndNewlines)
         return result
+    }
+
+    /// How the checked text names a figure it places: its kind and its place among that kind's ("chart1").
+    func token(_ figure: AskFigure) -> String? {
+        let index: Int? = switch figure {
+        case .chart(let id): charts.firstIndex(of: id)
+        case .review(let id): reviews.firstIndex { $0.review == id }
+        case .image(let id): images.firstIndex(of: id)
+        }
+        return index.map { "\(figure.kind.rawValue)\($0 + 1)" }
+    }
+
+    /// The figure a checked text's marker names ("chart1"); nil for any other name.
+    public func figure(_ token: String) -> AskFigure? {
+        for kind in AskFigure.Kind.allCases where token.hasPrefix(kind.rawValue) {
+            guard let place = Int(token.dropFirst(kind.rawValue.count)), place > 0 else { return nil }
+            let index = place - 1
+            return switch kind {
+            case .chart: charts.indices.contains(index) ? .chart(charts[index]) : nil
+            case .review: reviews.indices.contains(index) ? .review(reviews[index].review) : nil
+            case .image: images.indices.contains(index) ? .image(images[index]) : nil
+            }
+        }
+        return nil
+    }
+
+    /// The figures the text does not place, which follow it: charts, then reviews, then pictures.
+    public var unplaced: [AskFigure] {
+        let placed = Set(AskText.figures(in: answer, resolve: figure).compactMap { $0 })
+        let all = charts.map(AskFigure.chart) + reviews.map { AskFigure.review($0.review) } + images.map(AskFigure.image)
+        return all.filter { !placed.contains($0) }
+    }
+}
+
+/// What an answer shows between its paragraphs, or after its text when the text does not place it: a result the app
+/// draws, a review, or a picture from a pull request or issue.
+public enum AskFigure: Hashable, Sendable {
+    /// A function call's result (`AskVisual`), by call id.
+    case chart(String)
+    /// A review, by `Review.id`.
+    case review(String)
+    /// A picture, by `AskImage.id`.
+    case image(String)
+
+    public enum Kind: String, CaseIterable, Sendable {
+        case chart, review, image
+
+        /// At most this many in one answer.
+        public var limit: Int {
+            switch self {
+            case .chart: 4
+            case .review: 3
+            case .image: 4
+            }
+        }
+    }
+
+    public var kind: Kind {
+        switch self {
+        case .chart: .chart
+        case .review: .review
+        case .image: .image
+        }
     }
 }
 
@@ -230,8 +320,6 @@ public struct AskReviewPick: Codable, Hashable, Sendable {
         self.reply = reply
     }
 
-    /// At most this many under an answer.
-    static let limit = 3
     static var maxReply: Int { AskActions.reviewReply.field("reply")?.maxLength ?? 0 }
 }
 
@@ -400,8 +488,31 @@ public enum AskText {
         }
     }
 
-    /// The text without markers, for copying and for VoiceOver.
+    /// The text without markers, for copying, for VoiceOver and for a follow-up's history.
     public static func plain(_ text: String) -> String {
         text.replacing(marker, with: "")
+            .replacing(figureMarker, with: "")
+            .replacing(/[ \t]+\n/, with: "\n")
+            .replacing(/\n{3,}/, with: "\n\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// "[[r2]]": a figure shown where it stands, named as the model names a result ("r2", "r3.2", "a1" or a call id)
+    /// while the answer is written, and by its place once checked ("chart1", `AskAnswer.verified`).
+    public static var figureMarker: Regex<(Substring, Substring)> { /\[\[\s*([A-Za-z0-9_.:\-]{1,80})\s*\]\]/ }
+
+    /// For each figure marker in `text`, in order, the figure to show there: the first time a name `resolve` knows
+    /// comes up, while its kind has room (`AskFigure.Kind.limit`). The same while the answer streams and once it is
+    /// checked, so a figure that shows while it is written stays.
+    public static func figures(in text: String, resolve: (String) -> AskFigure?) -> [AskFigure?] {
+        var shown = Set<AskFigure>()
+        var counts: [AskFigure.Kind: Int] = [:]
+        return text.matches(of: figureMarker).map { match in
+            guard let figure = resolve(String(match.output.1)), !shown.contains(figure),
+                  counts[figure.kind, default: 0] < figure.kind.limit else { return nil }
+            shown.insert(figure)
+            counts[figure.kind, default: 0] += 1
+            return figure
+        }
     }
 }

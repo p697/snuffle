@@ -295,16 +295,14 @@ private struct AskTurnView: View, Equatable {
         VStack(alignment: .leading, spacing: 12) {
             question
             switch turn.status {
-            case .running:
-                AskRunningView(turn: turn, stepsOpen: $stepsOpen)
-            case .done:
-                if let answer = turn.answer {
-                    AskTrace(turn: turn, open: $stepsOpen)
-                    AskAnswerView(turn: turn, answer: answer, showCard: showCard)
+            case .running, .done:
+                // One view from the first words to done, so what it drew stays where it is.
+                if turn.status == .running || turn.answer != nil {
+                    AskAnswerView(turn: turn, stepsOpen: $stepsOpen, showCard: showCard)
                 }
             case .failed, .stopped:
                 if !turn.steps.isEmpty { AskTrace(turn: turn, open: $stepsOpen) }
-                let draft = AskProse.streamed(turn.draft)
+                let draft = AskParagraphs.streamed(turn.draft)
                 if !draft.isEmpty { AskProse(text: draft).opacity(0.55) }
                 AskTurnActions(turn: turn)
                 AskFailureView(turn: turn, projectId: projectId)
@@ -449,61 +447,6 @@ struct AskQuestionBubble: View {
     /// them.
     private var mightBeLong: Bool {
         question.count > Self.folded * 12 || question.count(where: \.isNewline) >= Self.folded
-    }
-}
-
-/// While an answer is found: one line with what it is doing now, the cat beside it, then the answer as it is
-/// written.
-private struct AskRunningView: View {
-    var turn: AskTurn
-    @Binding var stepsOpen: Bool
-    @Environment(AskStore.self) private var ask
-    /// What streamed so far and when each stretch of it came, updated together so new words never show at full
-    /// strength before they fade in. Nil until it first shows: what streamed before is there from the start.
-    @State private var shown: String?
-    @State private var arrivals = AskArrivals()
-
-    var body: some View {
-        let text = shown ?? AskProse.streamed(turn.draft)
-        VStack(alignment: .leading, spacing: 12) {
-            if text.isEmpty {
-                AskThinking(turn: turn.id, status: status, searching: searching, paused: !ask.isVisible)
-                    .transition(.opacity)
-            } else {
-                // Shown before any step too, so nothing moves down when the answer is done.
-                AskTrace(turn: turn, open: $stepsOpen)
-                AskProse(text: text, arrivals: arrivals.stretches, streaming: true, paused: !ask.isVisible)
-            }
-            // A change waits here for the person's go-ahead, and a button for them to act, and stay as they are made.
-            AskTurnActions(turn: turn, arriving: true)
-        }
-        .onAppear {
-            arrivals.update(text)
-            shown = text
-        }
-        .onChange(of: turn.draft) { _, draft in
-            let text = AskProse.streamed(draft)
-            arrivals.update(text)
-            shown = text
-        }
-        // Words stop fading in a second after the last came, even while the model goes to read more.
-        .task(id: arrivals.stretches.last?.at) {
-            guard arrivals.stretches.last != nil else { return }
-            try? await Task.sleep(for: .seconds(1.1))
-            arrivals.settle()
-        }
-        .accessibilityIdentifier("askRunning")
-    }
-
-    private var searching: Bool { turn.steps.last(where: { !$0.done })?.searching == true }
-
-    private var status: String {
-        if turn.changes?.contains(where: { $0.status == .pending }) == true { return String(localized: "等你点头…") }
-        if turn.offers?.contains(where: { $0.status == .waiting }) == true { return String(localized: "等你操作…") }
-        if let step = turn.steps.last(where: { !$0.done }) {
-            return step.searching ? String(localized: "正在上网搜…") : step.title
-        }
-        return String(localized: "正在想…")
     }
 }
 
@@ -656,99 +599,194 @@ struct AskTimeline: View {
     }
 }
 
-/// An answer: its text with cited numbers linked to their cards, the notes it kept and tasks it made, the results it
-/// drew, the reviews it shows with the replies it drafted, the cards, the pages a web search relied on, and what can
-/// be done with it.
+/// A question's answer, one view from its first words to done so nothing jumps when it finishes: what it is doing
+/// until the text starts, the cat beside it; the steps it took; the text as it is written, each figure after the
+/// paragraph that speaks of it; its changes and buttons; and once done, the notes it kept and tasks it made, the
+/// figures its text did not place, its cards, the pages a web search relied on, and what can be done with it.
 private struct AskAnswerView: View {
     var turn: AskTurn
-    var answer: AskAnswer
+    @Binding var stepsOpen: Bool
     var showCard: (Int) -> Void
     @Environment(AskStore.self) private var ask
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
+    /// What streamed so far and when each stretch of it came, updated together so new words never show at full
+    /// strength before they fade in. Nil until it first shows: what streamed before is there from the start.
+    @State private var shown: String?
+    @State private var arrivals = AskArrivals()
     @State private var replying: ShownReview?
     @State private var copied = false
 
+    /// The answer once it is done; nil while it is written.
+    private var answer: AskAnswer? { turn.status == .done ? turn.answer : nil }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            AskProse(text: answer.answer, cards: answer.cards.count)
-                .tint(Palette.ink)
-                .environment(\.openURL, OpenURLAction { url in
-                    guard url.scheme == "snuffle-card", let number = Int(url.host() ?? "") else { return .systemAction }
-                    showCard(number)
-                    return .handled
-                })
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(AskText.plain(answer.answer))
-                .accessibilityIdentifier("askAnswer")
-                .contextMenu {
-                    if turn.ownKey == true, turn.byRules != true {
-                        Button { ask.feedbackTurn = turn } label: {
-                            Label(turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答"), systemImage: "flag")
-                        }
-                        .disabled(turn.reported == true)
-                    }
-                }
-            AskTurnActions(turn: turn)
-            ForEach(turn.memory ?? [], id: \.self) { change in MemoryChangeRow(change: change) }
-            ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
-            if let refusal = turn.needsPro, !model.pro.isPro { ProOfferRow(refusal: refusal) }
-            ForEach(charts) { step in
-                if let visual = step.visual {
-                    let attachment = step.projectId.map {
-                        AskAttachment.answerChart(step: step.id, title: step.title, visual: visual, query: step.query, project: $0, at: turn.askedAt)
-                    }
-                    if visual.kind == .insight {
-                        AskInsightView(visual: visual, title: step.title, projectId: step.projectId, attachment: attachment)
-                    } else {
-                        AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment)
-                    }
-                }
+        let text = answer?.answer ?? shown ?? AskParagraphs.streamed(turn.draft)
+        VStack(alignment: .leading, spacing: 12) {
+            if text.isEmpty, answer == nil {
+                AskThinking(turn: turn.id, status: status, searching: searching, paused: !ask.isVisible)
+                    .transition(.opacity)
+            } else {
+                // Shown before any step too, so nothing moves down when the answer is done.
+                AskTrace(turn: turn, open: $stepsOpen)
             }
-            ForEach(reviews) { shown in
-                ReviewCard(review: shown.review, project: shown.project, showsProject: model.projects.count > 1, draft: shown.draft) {
-                    if shown.review.canReply {
-                        replying = shown
-                    } else if let project = shown.project, !model.settings.demoMode {
-                        sheets.openSignIn(to: .appStore, of: project)
-                    }
-                }
+            VStack(alignment: .leading, spacing: 14) {
+                if !text.isEmpty { prose(text) }
+                // A change waits here for the person's go-ahead, and a button for them to act, and stay as they are
+                // made.
+                AskTurnActions(turn: turn, arriving: answer == nil)
+                if let answer { foot(answer) }
             }
-            if !answer.images.isEmpty { AskImagesView(sources: answer.images.map { .answer(turn.id, $0) }) }
-            if !answer.cards.isEmpty {
-                // Two to a row, the pair the same height.
-                Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                    ForEach(Array(stride(from: 0, to: answer.cards.count, by: 2)), id: \.self) { start in
-                        GridRow {
-                            ForEach(start..<min(start + 2, answer.cards.count), id: \.self) { index in
-                                Button { showCard(index + 1) } label: { AskCardTile(card: answer.cards[index], number: index + 1) }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("askCard-\(index + 1)")
-                            }
-                            if start + 1 == answer.cards.count { Color.clear.gridCellUnsizedAxes(.vertical) }
-                        }
-                    }
-                }
-                // Rows as tall as their tallest card, not stretched by the room the newest turn keeps below.
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            if !answer.links.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(answer.links, id: \.url) { link in
-                        if let url = URL(string: link.url), url.scheme == "https" {
-                            OutLink(title: link.title.ifEmpty(url.host() ?? link.url), url: url)
-                        }
-                    }
-                }
-            }
-            actions
+        }
+        .onAppear { if answer == nil { update(AskParagraphs.streamed(turn.draft)) } }
+        .onChange(of: turn.draft) { _, draft in if answer == nil { update(AskParagraphs.streamed(draft)) } }
+        // Words stop fading in a second after the last came, even while the model goes to read more.
+        .task(id: arrivals.stretches.last?.at) {
+            guard arrivals.stretches.last != nil else { return }
+            try? await Task.sleep(for: .seconds(1.1))
+            arrivals.settle()
         }
         .sheet(item: $replying) { ReplyView(review: $0.review, draft: $0.draft) }
     }
 
-    /// The results the answer points at that can be drawn, in its order.
-    private var charts: [AskStep] {
-        answer.charts.compactMap { id in turn.steps.first { $0.id == id && $0.visual != nil } }
+    private func update(_ text: String) {
+        arrivals.update(text)
+        shown = text
+    }
+
+    private func prose(_ text: String) -> some View {
+        let figures = if let answer {
+            AskText.figures(in: text) { answer.figure($0) }
+        } else {
+            AskText.figures(in: text, resolve: turn.figure(named:))
+        }
+        return AskProse(text: text, cards: answer?.cards.count ?? 0, arrivals: answer == nil ? arrivals.stretches : [],
+                        streaming: answer == nil, paused: !ask.isVisible, figures: figures) { shown in
+            self.figures(shown)
+        } menu: {
+            if answer != nil, turn.ownKey == true, turn.byRules != true {
+                Button { ask.feedbackTurn = turn } label: {
+                    Label(turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答"), systemImage: "flag")
+                }
+                .disabled(turn.reported == true)
+            }
+        }
+        .tint(Palette.ink)
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.scheme == "snuffle-card", let number = Int(url.host() ?? "") else { return .systemAction }
+            showCard(number)
+            return .handled
+        })
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("askAnswer")
+    }
+
+    /// Once done: what it kept, made and offers, the figures its text did not place (an answer from before figures
+    /// went into the text keeps them all here), its cards and pages, and copying or rating it.
+    @ViewBuilder
+    private func foot(_ answer: AskAnswer) -> some View {
+        ForEach(turn.memory ?? [], id: \.self) { change in MemoryChangeRow(change: change) }
+        ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
+        if let refusal = turn.needsPro, !model.pro.isPro { ProOfferRow(refusal: refusal) }
+        let unplaced = answer.unplaced
+        if !unplaced.isEmpty { figures(unplaced) }
+        if !answer.cards.isEmpty {
+            // Two to a row, the pair the same height.
+            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                ForEach(Array(stride(from: 0, to: answer.cards.count, by: 2)), id: \.self) { start in
+                    GridRow {
+                        ForEach(start..<min(start + 2, answer.cards.count), id: \.self) { index in
+                            Button { showCard(index + 1) } label: { AskCardTile(card: answer.cards[index], number: index + 1) }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("askCard-\(index + 1)")
+                        }
+                        if start + 1 == answer.cards.count { Color.clear.gridCellUnsizedAxes(.vertical) }
+                    }
+                }
+            }
+            // Rows as tall as their tallest card, not stretched by the room the newest turn keeps below.
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        if !answer.links.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(answer.links, id: \.url) { link in
+                    if let url = URL(string: link.url), url.scheme == "https" {
+                        OutLink(title: link.title.ifEmpty(url.host() ?? link.url), url: url)
+                    }
+                }
+            }
+        }
+        actions(answer)
+    }
+
+    // MARK: Figures
+
+    /// Figures in a row: each chart and review alone, pictures side by side.
+    private func figures(_ figures: [AskFigure]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Self.runs(figures), id: \.id) { run in
+                switch run {
+                case .chart(let id): chart(id)
+                case .review(let id): review(id)
+                case .images(let ids): AskImagesView(sources: ids.map { .answer(turn.id, $0) })
+                }
+            }
+        }
+    }
+
+    private enum Run {
+        case chart(String)
+        case review(String)
+        case images([String])
+
+        /// By its first figure, so a picture joining a run keeps the run where it is.
+        var id: String {
+            switch self {
+            case .chart(let id): "chart-" + id
+            case .review(let id): "review-" + id
+            case .images(let ids): "image-" + (ids.first ?? "")
+            }
+        }
+    }
+
+    private static func runs(_ figures: [AskFigure]) -> [Run] {
+        figures.reduce(into: []) { runs, figure in
+            switch figure {
+            case .chart(let id): runs.append(.chart(id))
+            case .review(let id): runs.append(.review(id))
+            case .image(let id):
+                if case .images(let ids) = runs.last { runs[runs.count - 1] = .images(ids + [id]) } else { runs.append(.images([id])) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func chart(_ id: String) -> some View {
+        if let step = turn.steps.first(where: { $0.id == id }), let visual = step.visual {
+            let attachment = step.projectId.map {
+                AskAttachment.answerChart(step: step.id, title: step.title, visual: visual, query: step.query, project: $0, at: turn.askedAt)
+            }
+            if visual.kind == .insight {
+                AskInsightView(visual: visual, title: step.title, projectId: step.projectId, attachment: attachment)
+            } else {
+                AskChartView(visual: visual, title: step.title, source: step.source, attachment: attachment)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func review(_ id: String) -> some View {
+        if let shown = shownReview(id) {
+            // While the text is written its reply is not yet: its place is kept, so nothing below moves when it comes.
+            ReviewCard(review: shown.review, project: shown.project, showsProject: model.projects.count > 1, draft: shown.draft,
+                       drafting: answer == nil) {
+                if shown.review.canReply {
+                    replying = shown
+                } else if let project = shown.project, !model.settings.demoMode {
+                    sheets.openSignIn(to: .appStore, of: project)
+                }
+            }
+        }
     }
 
     private struct ShownReview: Identifiable {
@@ -760,23 +798,34 @@ private struct AskAnswerView: View {
         var id: String { review.id }
     }
 
-    /// The reviews the answer shows, as the phone holds them now (answered since, or gone with a refresh, they follow).
-    private var reviews: [ShownReview] {
-        guard !answer.reviews.isEmpty else { return [] }
-        let proposals = answer.proposals
-        return answer.reviews.compactMap { pick in
-            for (projectId, held) in model.cache.reviews {
-                if let review = held.first(where: { $0.id == pick.review }) {
-                    let proposal = proposals.first { $0.item == pick.review && $0.action == AskActions.reviewReply.name }
-                    return ShownReview(review: review, project: model.projects.first { $0.id == projectId }, proposal: proposal)
-                }
+    /// A review the answer shows, as the phone holds it now (answered since, or gone with a refresh, it follows).
+    private func shownReview(_ id: String) -> ShownReview? {
+        for (projectId, held) in model.cache.reviews {
+            if let review = held.first(where: { $0.id == id }) {
+                let proposal = answer?.proposals.first { $0.item == id && $0.action == AskActions.reviewReply.name }
+                return ShownReview(review: review, project: model.projects.first { $0.id == projectId }, proposal: proposal)
             }
-            return nil
         }
+        return nil
     }
 
+    // MARK: While it is written
+
+    private var searching: Bool { turn.steps.last(where: { !$0.done })?.searching == true }
+
+    private var status: String {
+        if turn.changes?.contains(where: { $0.status == .pending }) == true { return String(localized: "等你点头…") }
+        if turn.offers?.contains(where: { $0.status == .waiting }) == true { return String(localized: "等你操作…") }
+        if let step = turn.steps.last(where: { !$0.done }) {
+            return step.searching ? String(localized: "正在上网搜…") : step.title
+        }
+        return String(localized: "正在想…")
+    }
+
+    // MARK: Once done
+
     /// Official answers offer a rating. A new downvote also invites the person to send feedback.
-    private var actions: some View {
+    private func actions(_ answer: AskAnswer) -> some View {
         HStack(spacing: 0) {
             button(copied ? "checkmark" : "doc.on.doc", label: String(localized: "复制")) {
                 UIPasteboard.general.string = AskText.plain(answer.answer)
