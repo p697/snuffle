@@ -8,13 +8,14 @@ struct PeekingCat: View {
     var ready = false
     /// The head's width.
     var width: CGFloat
+    var hopLimit: CGFloat = 9
     /// A landing's catch (`CatCatch`).
     var motion = CatMotion()
     /// A tap pokes it, a hold makes it purr; otherwise touches go through to what is behind.
     var touchable = false
 
     var body: some View {
-        CatHead(state: state, ready: ready, width: width, motion: motion, touchable: touchable)
+        CatHead(state: state, ready: ready, width: width, hopLimit: hopLimit, motion: motion, touchable: touchable)
             .overlay(alignment: .topTrailing) {
                 // Nothing new: after a look to the left, a bubble with nothing in it.
                 if state.reaction == .look {
@@ -175,6 +176,7 @@ struct CatHead: View {
     var state: CatState
     var ready = false
     var width: CGFloat
+    var hopLimit: CGFloat = 9
     var motion = CatMotion()
     /// A tap pokes it, a hold makes it purr.
     var touchable = false
@@ -341,8 +343,8 @@ struct CatHead: View {
         }
     }
 
-    /// A hop's height for this head: 9 pt at home, less on the small seats.
-    private var hopHeight: CGFloat { min(9, max(3, width * 0.125)) }
+    /// Smaller heads take shorter hops, up to the perch's limit.
+    private var hopHeight: CGFloat { min(hopLimit, max(3, width * 0.125)) }
 
     /// Hops on glee and cheer; the token makes repeated reactions hop again.
     private var hopTrigger: Int {
