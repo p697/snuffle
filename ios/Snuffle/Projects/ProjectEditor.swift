@@ -52,7 +52,7 @@ struct ProjectEditor: View {
         }
         // Sources connected or let go there are saved at once: the draft takes them, keeping what was typed here.
         .sheet(isPresented: $managingSources, onDismiss: takeSources) {
-            AddProjectFlow(target: .project(draft.id), locked: true)
+            AddProjectFlow(model: model, target: .project(draft.id), locked: true)
         }
     }
 

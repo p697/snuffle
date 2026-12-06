@@ -24,19 +24,14 @@ struct StoreView: View {
     /// Projects with a store, in the person's order.
     private var storeProjects: [Project] { model.projects.filter(\.hasStore) }
 
-    /// The one project shown on its own: the one picked, or the only one with a store.
-    private var focused: Project? {
-        let list = storeProjects
-        return list.first { $0.id == picked } ?? (list.count == 1 ? list[0] : nil)
-    }
-
     var body: some View {
         // Worked out once per update: the lists below are read several times.
         let storeProjects = storeProjects
-        let focused = focused
+        let focused = storeProjects.first { $0.id == picked } ?? (storeProjects.count == 1 ? storeProjects[0] : nil)
         let scope = focused.map { [$0] } ?? storeProjects
         // Whether a store in scope says which reviews wait for a reply; without one there is nothing to filter by.
         let answers = scope.contains(where: \.answersReviews)
+        let projectsByID = Dictionary(uniqueKeysWithValues: scope.map { ($0.id, $0) })
         let scoped = model.reviews(of: scope)
         let toAnswer = scope.reduce(0) { $0 + model.toAnswer($1.id) }
         let now = Date()
@@ -65,7 +60,7 @@ struct StoreView: View {
                             reviewControls(answers: answers, toAnswer: toAnswer)
                             if reviews.isEmpty { empty(answers: answers) }
                             ForEach(reviews) { review in
-                                let project = model.projects.first { $0.id == review.projectId }
+                                let project = projectsByID[review.projectId]
                                 ReviewCard(review: review, project: project, showsProject: focused == nil) {
                                     if review.canReply {
                                         replying = review
@@ -138,7 +133,8 @@ struct StoreView: View {
 
     private func hasRegions(_ project: Project) -> Bool {
         let listings = model.listings(project.id)
-        return !RegionsSheet.regions(project.appStore == nil ? nil : listings?.appStore, project.googlePlay == nil ? nil : listings?.googlePlay).isEmpty
+        return (project.appStore != nil && listings?.appStore?.regions.isEmpty == false)
+            || (project.googlePlay != nil && listings?.googlePlay?.regions.isEmpty == false)
     }
 
     /// Sits on the right of the title line, so picking a region costs no height of its own.

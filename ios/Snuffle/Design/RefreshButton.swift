@@ -20,8 +20,10 @@ struct RefreshButton: View {
         ZStack(alignment: .top) {
             CatCatch(token: director.landingToken(at: .home), direction: director.lastDirection) { motion in
                 if home {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        PeekingCat(state: cat, ready: isCharged(at: context.date) && !model.isRefreshing, width: head, motion: motion)
+                    // Readiness changes once between refreshes. Wake at that deadline.
+                    let charged = model.lastRefresh?.addingTimeInterval(AppModel.chargeDuration) ?? .distantPast
+                    TimelineView(.explicit([Date.distantPast, charged])) { context in
+                        PeekingCat(state: cat, ready: context.date >= charged && !model.isRefreshing, width: head, motion: motion)
                             .opacity(director.faded ? 0 : 1)
                     }
                 }
@@ -72,11 +74,6 @@ struct RefreshButton: View {
 
     private func refresh() {
         model.tapRefresh(first: model.openProjects[tab])
-    }
-
-    private func isCharged(at date: Date) -> Bool {
-        guard let last = model.lastRefresh else { return true }
-        return date.timeIntervalSince(last) >= AppModel.chargeDuration
     }
 }
 

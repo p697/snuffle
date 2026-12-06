@@ -22,7 +22,8 @@ struct AllBoardsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let list {
-                    if !tags(list).isEmpty { tagPicker(list) }
+                    let choices = tags(list)
+                    if !choices.isEmpty { tagPicker(choices) }
                     sections(list)
                 } else if let failure {
                     ErrorText(text: failure)
@@ -61,11 +62,11 @@ struct AllBoardsView: View {
         return counts.filter { $0.value > 1 }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(8).map { ($0.key, $0.value) }
     }
 
-    private func tagPicker(_ list: [DashboardSummary]) -> some View {
+    private func tagPicker(_ choices: [(name: String, count: Int)]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 tagChip(String(localized: "全部"), count: nil, value: nil)
-                ForEach(tags(list), id: \.name) { tagChip($0.name, count: $0.count, value: $0.name) }
+                ForEach(choices, id: \.name) { tagChip($0.name, count: $0.count, value: $0.name) }
             }
         }
         .scrollClipDisabled()
@@ -128,10 +129,12 @@ struct AllBoardsView: View {
             }
             .padding(.horizontal, 4)
             .padding(.top, 6)
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(shown) { dashboard in
-                    row(dashboard)
-                    if dashboard.id != shown.last?.id || shown.count < rows.count { Divider().overlay(Palette.line).padding(.leading, 44) }
+                    VStack(spacing: 0) {
+                        row(dashboard)
+                        if dashboard.id != shown.last?.id || shown.count < rows.count { Divider().overlay(Palette.line).padding(.leading, 44) }
+                    }
                 }
                 if shown.count < rows.count, let group {
                     Button { expanded.insert(group) } label: {

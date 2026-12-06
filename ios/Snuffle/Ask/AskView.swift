@@ -296,8 +296,7 @@ struct AskView: View {
             focused: $focused,
             chip: chip,
             attachments: ask.attached,
-            notice: ask.consented && running == nil && ask.account != nil && (ask.isOut || ask.showsLow),
-            suggestions: attachedSuggestions
+            notice: ask.consented && running == nil && ask.account != nil && (ask.isOut || ask.showsLow)
         ) {
             if let running { ask.stop(running.id) }
         } send: {
@@ -309,7 +308,7 @@ struct AskView: View {
             focused = false
             picking = true
         }
-        .modifier(ComposerPerch(voice: dictation, text: text))
+        .modifier(ComposerPerch(voice: dictation, text: $text))
         .padding(.horizontal, 12)
         // Clear of the cat's ears over the refresh button; on the keys while they are up.
         .padding(.bottom, keyboardShown ? 8 : clearance + 16)
@@ -333,12 +332,6 @@ struct AskView: View {
     private var chip: AskInput.Chip? {
         guard conversation == nil, ask.attached.isEmpty, let project = ask.project(scope) else { return nil }
         return AskInput.Chip(label: project.name, project: project) { ask.scope = nil }
-    }
-
-    /// Ways into what was brought here, inside the input until something is typed.
-    private var attachedSuggestions: [String] {
-        guard photos.isEmpty, !loadingPhoto, text.isEmpty, ask.consented, !ask.isOut else { return [] }
-        return ask.attachedSuggestions
     }
 
     /// The newest answer's questions to go on with, at its foot in the conversation. Not while something attached
@@ -944,8 +937,6 @@ struct AskInput: View {
     var attachments: [AskAttachment] = []
     /// The allowance running low or out (`AskQuotaNotice`), along the top.
     var notice = false
-    /// Ways to ask about what the chip holds, under it.
-    var suggestions: [String] = []
     var stop: () -> Void
     var send: () -> Void
     var pick: (String) -> Void = { _ in }
@@ -953,9 +944,16 @@ struct AskInput: View {
     var attach: () -> Void = {}
     @Environment(AskFlight.self) private var flight
 
+    /// Ways into what was brought here, inside the input until something is typed.
+    private var suggestions: [String] {
+        guard photos.isEmpty, !loadingPhoto, text.isEmpty, ask.consented, !ask.isOut else { return [] }
+        return ask.attachedSuggestions
+    }
+
     private var empty: Bool { photos.isEmpty && attachments.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
+        let suggestions = suggestions
         VStack(alignment: .leading, spacing: 0) {
             if notice {
                 AskQuotaNotice()
@@ -1081,12 +1079,9 @@ struct AskInput: View {
                     .accessibilityIdentifier("askInput")
                 // Empty, the ink button speaks; once there is something to send it sends, and the microphone steps
                 // aside to keep adding by voice.
-                if voiceLeads {
-                    voiceButton(primary: true)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                } else {
-                    voiceButton(primary: false)
-                        .transition(.opacity)
+                // Keep one hit target as the send button arrives beside it.
+                voiceButton(primary: voiceLeads)
+                if !voiceLeads {
                     sendButton
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
@@ -1322,7 +1317,7 @@ struct AskEntryRow: View {
 /// update on recognition results, never on audio buffers.
 private struct ComposerPerch: ViewModifier {
     let voice: AskDictation
-    let text: String
+    @Binding var text: String
     @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {

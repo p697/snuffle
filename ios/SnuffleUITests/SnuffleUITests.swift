@@ -41,6 +41,24 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed, "refresh did not finish: \(status.label)")
     }
 
+    func testAddSheetReopensAfterInteractiveDismissal() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let add = app.buttons["homeAddProject"]
+        let first = app.buttons["target-Lumen Notes"]
+        add.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.isSelected)
+        app.buttons["target-Pocket Ferry"].tap()
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        top.press(forDuration: 0.05, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.isSelected)
+    }
+
     func testWelcomeOffersDemoAndConnect() {
         let app = makeApp(["-resetState"])
         app.launch()
@@ -1187,10 +1205,16 @@ final class SnuffleUITests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         let mic = app.buttons["askMic"]
         let deadline = Date.now.addingTimeInterval(10)
+        let screenBottom = app.frame.maxY
         while Date.now < deadline {
-            if keyboard.exists, mic.isHittable, mic.frame.maxY < keyboard.frame.minY {
-                mic.tap()
-                return
+            // XCTest exposes the keyboard below the screen before its entrance animation.
+            // Its final frame keeps the tap from landing on the composer's old position.
+            if keyboard.exists, mic.isHittable {
+                let keys = keyboard.frame
+                if keys.height > 0, keys.maxY <= screenBottom + 1, mic.frame.maxY < keys.minY {
+                    mic.tap()
+                    return
+                }
             }
             Thread.sleep(forTimeInterval: 0.1)
         }

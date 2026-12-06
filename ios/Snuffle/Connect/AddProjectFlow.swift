@@ -28,20 +28,21 @@ struct AddProjectFlow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     /// The first project from the welcome screen also offers sample data instead.
-    var offersDemo = false
-    /// Opened by a key file: go straight to that source's page.
-    var startsAt: ConnectorID?
-    var target: ConnectTarget = .recent
-    var locked = false
-    /// A page of the target's to open straight away: one of its sources, or connecting a missing one.
-    var opening: ConnectRoute?
-    /// The project being connected to; nil while it is a new one.
-    @State private var targetId: UUID?
-    @State private var session = ConnectSession(project: Project(name: "", tint: .ink), isNewProject: true)
-    @State private var path: [ConnectRoute] = []
+    let offersDemo: Bool
+    let locked: Bool
+    @State private var session: ConnectSession
+    @State private var path: [ConnectRoute]
     /// The service just connected to the target, marked on its tile for a moment.
     @State private var justAdded: ConnectorID?
-    @State private var started = false
+
+    init(model: AppModel, offersDemo: Bool = false, target: ConnectTarget = .recent, locked: Bool = false, opening: ConnectRoute? = nil) {
+        self.offersDemo = offersDemo
+        self.locked = locked
+        _session = State(initialValue: Self.session(for: target, in: model))
+        _path = State(initialValue: opening.map { [$0] } ?? [])
+    }
+
+    private var targetId: UUID? { session.original?.id }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -57,10 +58,7 @@ struct AddProjectFlow: View {
             .navigationDestination(for: ConnectRoute.self, destination: page)
         }
         .environment(session)
-        .onAppear {
-            model.openConnectFlows += 1
-            start()
-        }
+        .onAppear { model.openConnectFlows += 1 }
         .onDisappear { model.openConnectFlows -= 1 }
         // A key file opened from Files or AirDrop while this flow is up: show the App Store page, which takes it.
         .onChange(of: model.openedKeyFile) { _, file in
@@ -68,34 +66,27 @@ struct AddProjectFlow: View {
         }
         .task(id: justAdded) {
             guard justAdded != nil else { return }
-            try? await Task.sleep(for: .seconds(2.5))
+            guard (try? await Task.sleep(for: .seconds(2.5))) != nil else { return }
             withAnimation(.easeOut(duration: 0.4)) { justAdded = nil }
         }
     }
 
-    private func start() {
-        guard !started else { return }
-        started = true
+    /// Resolve the initial selection before laying out the hub. A saved project never mounts the sign-in form.
+    private static func session(for target: ConnectTarget, in model: AppModel) -> ConnectSession {
         let projects = model.workspace.projects
-        let id: UUID? = switch target {
+        let saved: Project? = switch target {
         case .newProject: nil
-        case .project(let id): id
-        case .recent: model.recentProjectId.flatMap { id in projects.contains { $0.id == id } ? id : nil } ?? projects.first?.id
+        case .project(let id): projects.first { $0.id == id }
+        case .recent: model.recentProjectId.flatMap { id in projects.first { $0.id == id } } ?? projects.first
         }
-        choose(id)
-        if let startsAt { path = [.connect(startsAt)] }
-        if let opening { path = [opening] }
+        if let saved { return ConnectSession(project: saved, isNewProject: false) }
+        let used = Set(projects.map(\.tint))
+        let tint = ProjectTint.allCases.first { !used.contains($0) } ?? .ink
+        return ConnectSession(project: Project(name: "", tint: tint), isNewProject: true)
     }
 
-    /// A saved project to connect to, or a new one (nil) with a colour no other project has.
     private func choose(_ id: UUID?) {
-        targetId = id
-        if let id, let project = model.workspace.projects.first(where: { $0.id == id }) {
-            session = ConnectSession(project: project, isNewProject: false)
-        } else {
-            let used = Set(model.workspace.projects.map(\.tint))
-            session = ConnectSession(project: Project(name: "", tint: ProjectTint.allCases.first { !used.contains($0) } ?? .ink), isNewProject: true)
-        }
+        session = Self.session(for: id.map(ConnectTarget.project) ?? .newProject, in: model)
     }
 
     @ViewBuilder
@@ -194,6 +185,7 @@ private struct HubPage: View {
     private var target: Project? { targetId.flatMap { id in model.workspace.projects.first { $0.id == id } } }
 
     var body: some View {
+        let target = target
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
@@ -325,7 +317,7 @@ private struct TargetRow: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 6) {
+            LazyHStack(alignment: .top, spacing: 6) {
                 ForEach(model.workspace.projects) { project in
                     chip(name: project.name, on: selected == project.id, failed: !(model.snapshot(project.id)?.failures.isEmpty ?? true)) {
                         ProjectBadge(project: project, size: Self.size)
