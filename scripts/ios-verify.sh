@@ -43,23 +43,22 @@ else
 fi
 
 selection=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
+import json, re, sys
 
 wanted = sys.argv[1]
 runtimes = json.load(sys.stdin)["devices"]
-devices = [
-    (runtime, device)
-    for runtime, group in runtimes.items() if ".iOS-27-" in runtime
-    for device in group if device["name"].startswith("iPhone")
-]
+devices = []
+for runtime, group in runtimes.items():
+    # Hosted runners can append a device suffix such as iPhone19 to the runtime ID.
+    version = re.search(r"\.iOS-(27(?:-\d+)*)(?:-|$)", runtime)
+    if version:
+        number = tuple(map(int, version[1].split("-")))
+        devices.extend((number, device) for device in group if device["name"].startswith("iPhone"))
 if wanted:
-    devices = [(runtime, d) for runtime, d in devices if d["udid"] == wanted]
+    devices = [(version, d) for version, d in devices if d["udid"] == wanted]
 else:
-    devices = [(runtime, d) for runtime, d in devices if d["state"] == "Shutdown"]
-    devices.sort(key=lambda entry: (
-        tuple(map(int, entry[0].split(".iOS-")[1].split("-"))),
-        entry[1]["name"] == "iPhone 18 Pro",
-    ), reverse=True)
+    devices = [(version, d) for version, d in devices if d["state"] == "Shutdown"]
+    devices.sort(key=lambda entry: (entry[0], entry[1]["name"] == "iPhone 18 Pro"), reverse=True)
 if not devices:
     sys.exit("No matching iOS 27 iPhone simulator. Pass an available UUID as SNUFFLE_SIMULATOR.")
 d = devices[0][1]
