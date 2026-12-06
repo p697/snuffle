@@ -115,6 +115,7 @@ const platforms = [
   { key: "googleplay", name: "Google Play", logo: "media/logos/googleplay.webp" },
   { key: "appstore", name: "App Store", logo: "media/logos/appstore.webp" },
   { key: "revenuecat", name: "RevenueCat", logo: "media/logos/revenuecat.svg" },
+  { key: "stripe", name: "Stripe", logo: "media/logos/stripe.svg" },
 ];
 const logo = (key) => platforms.find((platform) => platform.key === key).logo;
 

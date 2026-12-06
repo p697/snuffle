@@ -8,6 +8,7 @@ struct ProjectPicker<Extra: View>: View {
     var picked: UUID?
     /// The chips' accessibility identifiers: "<identifier>-all", "<identifier>-<project name>".
     var identifier: String
+    var includesAll = true
     var pick: (UUID?) -> Void
     /// Shown after a project's name, like the reviews waiting for a reply.
     @ViewBuilder var extra: (Project) -> Extra
@@ -16,11 +17,13 @@ struct ProjectPicker<Extra: View>: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 8) {
-                    chip(nil) {
-                        Text("全部项目")
+                    if includesAll {
+                        chip(nil) {
+                            Text("全部项目")
+                        }
+                        .accessibilityIdentifier("\(identifier)-all")
+                        .id(UUID?.none)
                     }
-                    .accessibilityIdentifier("\(identifier)-all")
-                    .id(UUID?.none)
                     ForEach(projects) { project in
                         chip(project.id) {
                             // A dark badge would vanish into the picked chip.
@@ -66,7 +69,7 @@ struct ProjectPicker<Extra: View>: View {
 }
 
 extension ProjectPicker where Extra == EmptyView {
-    init(projects: [Project], picked: UUID?, identifier: String, pick: @escaping (UUID?) -> Void) {
-        self.init(projects: projects, picked: picked, identifier: identifier, pick: pick) { _ in EmptyView() }
+    init(projects: [Project], picked: UUID?, identifier: String, includesAll: Bool = true, pick: @escaping (UUID?) -> Void) {
+        self.init(projects: projects, picked: picked, identifier: identifier, includesAll: includesAll, pick: pick) { _ in EmptyView() }
     }
 }

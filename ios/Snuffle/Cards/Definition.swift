@@ -37,6 +37,7 @@ extension Project {
     var revenueLine: String {
         switch metrics.revenue {
         case .posthogEvent(let event, _): "PostHog · \(event)"
+        case .stripe: "Stripe"
         case .revenueCat: "RevenueCat"
         case .none: String(localized: "不统计")
         }
@@ -233,7 +234,7 @@ struct CountingForm<Header: View>: View {
                     if measuring && values[metric] == nil {
                         ProgressView().controlSize(.small).frame(height: 30)
                     } else {
-                        Text(verbatim: metric.text(values[metric]))
+                        Text(verbatim: metric.text(values[metric], currency: project.revenueCurrency))
                             .font(Typeface.number(26))
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)

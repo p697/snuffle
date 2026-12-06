@@ -5,7 +5,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 ## Layout
 
 - `Packages/SnuffleKit` — models, the connectors, the demo world and the refresh logic. Builds for macOS too, so its
-  tests run with `swift test`. `Connectors/` holds one folder per service (PostHog, RevenueCat, the App Store with
+  tests run with `swift test`. `Connectors/` holds one folder per service (PostHog, RevenueCat, Stripe, the App Store with
   its public reading without a key, Google Play, GitHub, Linear) and `Core/`, which every connector shares: the open `ConnectorID`
   and the registry (`Connectors.all`, the one list of services everything else reads), connections (an account or a
   key; its secret in the Keychain as one of three shapes, `Credential`), the links a project reads through
@@ -245,19 +245,21 @@ cd ios && xcodegen generate
 cd ios/Packages/SnuffleKit && swift test
 ```
 
-The unit tests and the UI tests of what changed (`-only-testing` once per test; derived data inside the checkout so
-removing it takes the build along). The timeout fails a test that hangs, rather than waiting on it:
+Use the verification script from a worktree. It warms one iOS 27 iPhone simulator, runs the app unit tests,
+checks localization from the build, and leaves the `.xcresult` under `ios/build/verification`. Pass a simulator UUID
+as `SNUFFLE_SIMULATOR` to select it explicitly. A simulator booted by the script is shut down when it exits.
 
 ```bash
-cd ios && xcodebuild test -project Snuffle.xcodeproj -scheme Snuffle -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -derivedDataPath .build/dd -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
-  -only-testing:SnuffleTests -skip-testing:SnuffleTests/ProStoreTests \
-  -only-testing:SnuffleUITests/SnuffleUITests/testAskWaitsForConsent
+scripts/ios-verify.sh quick testNewChatLiftsComposerAboveKeyboard
+scripts/ios-verify.sh full
+scripts/ios-verify.sh full --purchases
 ```
 
-Everything (about 30 minutes; only on request or before TestFlight): drop the `-only-testing` and `-skip-testing`
-lines. `-parallel-testing-enabled YES -parallel-testing-worker-count 3` shortens it by running clones of the
-simulator at once, at the cost of their disk and CPU.
+Quick verification always covers launch, refresh and Ask consent. Pass the UI test names for the changed
+screens. For layout changes, include `testLanguage_de` and `testLanguage_ar`. Full regression includes all UI
+cases and takes about 30 minutes on a healthy simulator. Each test has a three-minute timeout. Use
+`--purchases` for changes to purchasing to include the StoreKit unit tests. The photo selection test needs at
+least ten photos in the simulator library. The regression workflow seeds it with the site's public demo screenshots.
 
 The run scheme uses `Snuffle/Products.storekit`, so purchases work in the simulator without App Store Connect.
 
@@ -298,6 +300,29 @@ Translate every listed key into all languages as `{"key": {"en": "…", "ja": "�
 Google Play Console and iOS terms of each language, keep placeholders and `**bold**`, and look at long languages
 (de, ru) and Arabic (right to left) in the simulator; the `testLanguage_*` UI tests attach a
 screenshot of each tab in every language.
+
+## Stripe
+
+Connect a single Stripe account per project in Add or Project Settings. In the Stripe Dashboard create a restricted
+key. Grant read access to the resources for GET /v1/account, /v1/charges and /v1/refunds. Grant Subscriptions read
+access for active and trialing counts. Snuffle verifies the account and both payment endpoints from the phone before
+saving the key to Keychain. The account identity includes the environment, so rotating a key preserves its link.
+
+Revenue is captured payments less successful refunds by their own UTC creation dates. Proceeds use the expanded
+balance transactions after Stripe fees. The reporting currency is the account default. If neither settlement nor
+presentment matches that currency, the read fails instead of combining currencies. The revenue tab switches between
+projects when currencies differ. A project with several revenue sources counts only the selected one. Subscription
+counts use Stripe Search, which can lag, and display 10,000+ at its count limit. MRR and historical subscription
+movements on the revenue tab come from RevenueCat. The Stripe subscription section links to Billing for the account’s own MRR definition. Each Stripe order links to its payment in the matching Dashboard environment.
+
+The phone queries bounded created-time ranges with 100 objects per page, up to 20 pages per endpoint. Between full reads the refresh reuses the prior 59 UTC days for up to 15 minutes and always rereads today. Only aggregates for the last 16 accounts are held in memory. An incomplete
+page sequence or a failed endpoint fails the entire revenue read. Ask tools return daily totals, country totals or
+subscription counts. Stripe order details stay on the phone.
+
+For an isolated test without an existing account, use the Stripe CLI's claimable sandbox. Create a USD 12.34 test
+payment and a USD 2.34 partial refund. The revenue tab should show USD 10 and one paid order, with two entries in
+the list. The optional stripeSandbox smoke test reads this fixture through the app's provider and Ask tools using
+the test key in SNUFFLE_STRIPE_FIXTURE_KEY.
 
 ## Configuration
 
@@ -341,13 +366,25 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
 
 ## Release
 
-The App Store record is "Snuffle" (`ai.snuffle.app`, team C8TM82D73W); the Pro products are already configured in
-App Store Connect with the same ids as `Products.storekit`. Build from the latest `main` with the script at the repository root (it syncs and builds the primary checkout):
+The App Store record is "Snuffle" (`ai.snuffle.app`, team C8TM82D73W). Pro uses the product IDs in
+`Products.storekit`. Build from the latest merged `main`. TestFlight upload requires the owner's go-ahead.
 
-```
-scripts/ios-build.sh device       # Release build on the iPhone connected by cable
-SNUFFLE_DEVICE=<udid or name> scripts/ios-build.sh device   # on that iPhone, over the local network too
-scripts/ios-build.sh testflight   # archive and upload
+1. Select the commit from `origin/main`. For an internal TestFlight build, review the changes since the last
+   upload, then run quick verification with the affected UI cases. Reuse successful build and SnuffleKit CI
+   results when they cover the same inputs, and run the missing checks.
+2. For external testing, App Store review, or high-risk changes, use full regression for the release commit. The
+   `iOS full regression` workflow runs nightly on `main` and can be started early with
+   `gh workflow run ios-regression.yml --ref main`. Add `-f purchases=true` when purchasing changes. Check for a
+   successful run for the exact release SHA with the command below. A purchase change needs a run titled
+   `iOS full regression (with purchases)`. For local full verification, also run the SnuffleKit tests.
+3. Use the verified full SHA as `SNUFFLE_RELEASE_COMMIT`. The build script syncs the primary checkout and
+   stops before archiving if `main` advanced beyond that commit. Review the new changes before building.
+
+```bash
+commit=$(git rev-parse origin/main)
+gh run list --workflow ios-regression.yml --branch main --commit "$commit" --status success --json displayTitle,url
+SNUFFLE_RELEASE_COMMIT="$commit" scripts/ios-build.sh testflight
+scripts/ios-build.sh device
 ```
 
 Both stamp the build number with the commit count of main; 问问's server tells builds below its `min_build` to

@@ -628,7 +628,7 @@ struct CatGiftCard: View {
         case .milestone(let mark):
             Text(verbatim: Format.number(mark)).font(Typeface.number(30)).foregroundStyle(Palette.ink)
         case .firstOrder(let revenue), .orders(_, let revenue):
-            Text(verbatim: Format.money(revenue)).font(Typeface.number(30)).foregroundStyle(Palette.up)
+            Text(verbatim: Format.money(revenue, currency: card.project?.revenueCurrency ?? "USD")).font(Typeface.number(30)).foregroundStyle(Palette.up)
         case .review(let line):
             Text("“\(line)”").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(2)
         case .ahead(let lead):
@@ -660,7 +660,7 @@ struct CatGiftCard: View {
     static func spoken(_ card: Card) -> String {
         let value: String = switch card.gift?.kind {
         case .milestone(let mark): Format.number(mark)
-        case .firstOrder(let revenue), .orders(_, let revenue): Format.money(revenue)
+        case .firstOrder(let revenue), .orders(_, let revenue): Format.money(revenue, currency: card.project?.revenueCurrency ?? "USD")
         case .review(let line): String(localized: "“\(line)”")
         case .ahead(let lead): "+" + Format.number(lead)
         case nil: String(localized: "先送你一只袜子")

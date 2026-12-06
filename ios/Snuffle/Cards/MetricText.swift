@@ -8,6 +8,15 @@ extension Metric {
         isMoney ? Format.delta(money: rise) : Format.delta(users: Int(rise.rounded()))
     }
 
+    func delta(_ rise: Double, currency: String) -> String {
+        guard Metric.revenues.contains(self) else { return delta(rise) }
+        return Format.delta(money: rise, currency: currency)
+    }
+
+    func text(_ value: Double?, currency: String) -> String {
+        value.map { format($0, revenueCurrency: currency) } ?? "–"
+    }
+
     /// The value as shown on a card or a board; "–" when unknown.
     func text(_ value: Double?) -> String {
         value.map(format) ?? "–"
@@ -115,6 +124,7 @@ extension Metric {
         case .revenue:
             switch settings.revenue {
             case .posthogEvent(let event, _): return String(localized: "今天 · PostHog 事件 \(event) 的金额合计")
+            case .stripe: return String(localized: "今天 · Stripe 当日总额（UTC）")
             case .revenueCat: return String(localized: "今天 · RevenueCat 当日总额（UTC）")
             case .none: return String(localized: "还没选怎么算收入")
             }
@@ -123,6 +133,8 @@ extension Metric {
             switch settings.revenue {
             case .posthogEvent(let event, _):
                 return week ? String(localized: "最近 7 天，含今天 · PostHog 事件 \(event) 的金额合计") : String(localized: "最近 30 天，含今天 · PostHog 事件 \(event) 的金额合计")
+            case .stripe:
+                return week ? String(localized: "最近 7 天，含今天 · Stripe 按 UTC 日期") : String(localized: "最近 30 天，含今天 · Stripe 按 UTC 日期")
             case .revenueCat:
                 return week ? String(localized: "最近 7 天，含今天 · RevenueCat 按 UTC 日期") : String(localized: "最近 30 天，含今天 · RevenueCat 按 UTC 日期")
             case .none: return String(localized: "还没选怎么算收入")

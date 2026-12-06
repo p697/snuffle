@@ -131,7 +131,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
             switch metric.source {
             case .posthog: connector == .posthog
             case .revenueCat: connector == .revenueCat
-            case .revenueSetting: connector == .posthog || connector == .revenueCat
+            case .revenueSetting: connector == .posthog || connector == .revenueCat || connector == .stripe
             case .stores: connector == .appStore || connector == .googlePlay
             case .connector(let id): id == connector
             }
@@ -182,6 +182,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .revenueSetting:
             switch project.metrics.revenue {
             case .posthogEvent: [.posthog]
+            case .stripe: [.stripe]
             case .revenueCat: [.revenueCat]
             case .none: []
             }
@@ -200,6 +201,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .revenueSetting:
             switch project.metrics.revenue {
             case .posthogEvent: project.posthog != nil
+            case .stripe: project.stripe != nil
             case .revenueCat: project.revenueCat != nil
             case .none: false
             }
@@ -350,6 +352,10 @@ public enum Metric: Hashable, Sendable, Identifiable {
         case .surface(_, let number): number.metric.title
         case .reading(let id): spec?.title ?? id
         }
+    }
+
+    public func format(_ value: Double, revenueCurrency: String) -> String {
+        Metric.revenues.contains(self) ? Format.money(value, currency: revenueCurrency) : format(value)
     }
 
     /// The number as shown: dollars for money, "0.27%" for a rate, "4.7" for a rating, whole counts otherwise.
@@ -550,7 +556,7 @@ public struct CardLayout: Codable, Hashable, Sendable {
         var layout: CardLayout
         if project.posthog != nil {
             layout = CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .newWeek]])
-        } else if store != nil || project.revenueCat != nil || readers.isEmpty {
+        } else if store != nil || project.revenueCat != nil || project.stripe != nil || readers.isEmpty {
             layout = CardLayout(big: [store ?? .revenueMonth], rows: project.revenueCat != nil && store != nil ? [[.mrr]] : [])
         } else {
             // Read only through a connection such as GitHub: its numbers lead the card.

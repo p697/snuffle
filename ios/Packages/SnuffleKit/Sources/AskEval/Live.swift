@@ -15,6 +15,7 @@ struct LiveSetup: Decodable {
         var name: String
         var github: [String]?
         var revenueCat: String?
+        var stripe: String?
         var posthog: PostHog?
     }
 
@@ -50,6 +51,13 @@ struct LiveSetup: Decodable {
                 credentials[account] = .token(APIToken(value: key))
                 links.append(RevenueCatLink(connectionId: account, projectId: project.id, projectName: project.name).sourceLink)
             }
+            if let variable = source.stripe {
+                guard let key = environment[variable], StripeClient.accepts(key) else { throw EvalError("\(source.name): Stripe needs a restricted key in \(variable).") }
+                let account = try await StripeClient(key: key, http: http).verify()
+                let connection = UUID()
+                credentials[connection] = .token(APIToken(value: key))
+                links.append(account.link(connectionId: connection, sandbox: StripeClient.isSandboxKey(key)))
+            }
             if let posthog = source.posthog {
                 guard let key = environment[posthog.key], let host = URL(string: posthog.host) else {
                     throw EvalError("\(source.name): PostHog needs \(posthog.key) and a host.")
@@ -63,6 +71,7 @@ struct LiveSetup: Decodable {
             // As connecting RevenueCat in the app does, its daily total counts as the revenue.
             var metrics = MetricSettings.standard
             if source.revenueCat != nil { metrics.revenue = .revenueCat }
+            else if source.stripe != nil { metrics.revenue = .stripe }
             projects.append(Project(name: source.name, tint: .ink, links: links, metrics: metrics))
         }
         let provider = LiveProvider(tokens: TokenBroker(store: MemoryCredentialStore(credentials), http: http), http: http)

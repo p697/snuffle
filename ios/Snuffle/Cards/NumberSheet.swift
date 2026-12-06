@@ -74,7 +74,7 @@ struct NumberSheet: View {
                     .accessibilityIdentifier("numberDone")
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(verbatim: metric.text(snapshot[metric]))
+                Text(verbatim: metric.text(snapshot[metric], currency: project.revenueCurrency))
                     .font(Typeface.number(44))
                     .foregroundStyle(Palette.ink)
                     .contentTransition(.numericText())

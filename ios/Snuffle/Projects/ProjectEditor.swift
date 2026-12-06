@@ -23,7 +23,7 @@ struct ProjectEditor: View {
                 SectionLabel(String(localized: "数据来源"))
                     .padding(.top, 8)
                 sources
-                if draft.posthog != nil || draft.revenueCat != nil {
+                if draft.posthog != nil || draft.revenueCat != nil || draft.stripe != nil {
                     MetricsCard(project: $draft)
                         .padding(.top, 8)
                 }
@@ -82,6 +82,7 @@ struct ProjectEditor: View {
     private func takeSources() {
         guard let saved = model.workspace.projects.first(where: { $0.id == draft.id }) else { return dismiss() }
         if saved.posthog != draft.posthog { draft.metrics = saved.metrics }
+        if saved.stripe != draft.stripe || saved.revenueCat != draft.revenueCat { draft.metrics.revenue = saved.metrics.revenue }
         draft.links = saved.links
         draft.card = saved.card
         draft.cardCharts = saved.cardCharts

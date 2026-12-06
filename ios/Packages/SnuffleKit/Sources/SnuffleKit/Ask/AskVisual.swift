@@ -49,6 +49,7 @@ public struct AskVisual: Codable, Hashable, Sendable {
     public var kind: Kind
     public var points: [Point]
     /// Drawn as money rather than a count.
+    public var currency: String?
     public var money = false
     /// A trend's last day is today, not over.
     public var partialLast = false
@@ -62,12 +63,13 @@ public struct AskVisual: Codable, Hashable, Sendable {
     public var insight: InsightTile?
     public var result: InsightResult?
 
-    public init(kind: Kind, points: [Point], money: Bool = false, partialLast: Bool = false, split: String? = nil,
+    public init(kind: Kind, points: [Point], money: Bool = false, currency: String? = nil, partialLast: Bool = false, split: String? = nil,
                 funnel: InsightResult.Funnel? = nil, retention: InsightResult.Retention? = nil, ratings: [Rating]? = nil,
                 insight: InsightTile? = nil, result: InsightResult? = nil) {
         self.kind = kind
         self.points = points
         self.money = money
+        self.currency = currency
         self.partialLast = partialLast
         self.split = split
         self.funnel = funnel
@@ -90,21 +92,21 @@ public struct AskVisual: Codable, Hashable, Sendable {
 
     /// A number as the chart's labels show it.
     public func text(_ value: Double) -> String {
-        money ? Format.money(value) : Format.number(Int(value.rounded()))
+        money ? Format.money(value, currency: currency ?? "USD") : Format.number(Int(value.rounded()))
     }
 
     /// A trend that is worth drawing: at least three days, not all zero.
-    static func trend(_ points: [Point], money: Bool, partialLast: Bool) -> AskVisual? {
+    static func trend(_ points: [Point], money: Bool, currency: String? = nil, partialLast: Bool) -> AskVisual? {
         let points = rounded(points, money: money)
         guard points.count >= 3, points.contains(where: { $0.value != 0 }) else { return nil }
-        return AskVisual(kind: .trend, points: Array(points.suffix(maxDays)), money: money, partialLast: partialLast)
+        return AskVisual(kind: .trend, points: Array(points.suffix(maxDays)), money: money, currency: currency, partialLast: partialLast)
     }
 
     /// Bars worth drawing: at least two values, not all zero.
-    static func bars(_ points: [Point], money: Bool, split: String? = nil) -> AskVisual? {
+    static func bars(_ points: [Point], money: Bool, currency: String? = nil, split: String? = nil) -> AskVisual? {
         let shown = rounded(points, money: money).filter { $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
         guard shown.count >= 2 else { return nil }
-        return AskVisual(kind: .bars, points: Array(shown), money: money, split: split)
+        return AskVisual(kind: .bars, points: Array(shown), money: money, currency: currency, split: split)
     }
 
     /// A funnel worth drawing: someone did its first step.

@@ -17,7 +17,7 @@ struct ToolRegistryTests {
 
     @Test func listsEveryToolOnceInConnectorOrder() {
         #expect(AskTools.all.map(\.name) == Self.posthogReads + Self.posthogChanges + [
-            "revenue", "revenue_breakdown", "reviews", "changes", "issues", "change_detail"
+            "revenue", "revenue_breakdown", "stripe_revenue", "stripe_subscriptions", "reviews", "changes", "issues", "change_detail"
         ] + Self.ownWithPostHog, "a tool's place keeps the cached prefix of every request with it")
         for connector in Connectors.all {
             for tool in (connector as? any ProvidesTools)?.tools ?? [] {

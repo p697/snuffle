@@ -28,13 +28,13 @@ struct MoneyView: View {
                 VStack(spacing: 14) {
                     ScreenTitle(title: String(localized: "收入"))
                     if page.earning.count > 1 {
-                        ProjectPicker(projects: page.earning, picked: page.scope, identifier: "moneyScope") { id in
+                        ProjectPicker(projects: page.earning, picked: page.scope, identifier: "moneyScope", includesAll: page.canCombine) { id in
                             picked = id
                             allOrders = false
                         }
                     }
                     if page.earning.isEmpty {
-                        Text("还没有项目连接收入来源，可以在项目设置里选择 PostHog 付费事件或 RevenueCat。")
+                        Text("还没有项目连接收入来源，可以在项目设置里选择 PostHog 付费事件、RevenueCat 或 Stripe。")
                             .font(.system(size: 15))
                             .foregroundStyle(Palette.ink2)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -100,7 +100,7 @@ struct MoneyView: View {
             }
             .marksSeen(.money(page.scope), marked: page.marked != nil)
             RevenueBars(
-                days: page.bars,
+                days: page.bars, currency: page.currency ?? "USD",
                 range: page.range,
                 picked: day,
                 hot: page.rise != nil && page.range.contains(0),
@@ -139,8 +139,8 @@ struct MoneyView: View {
 
     private func total(_ page: MoneyPage, size: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Odometer(text: period.revenue.text(page.total), size: size)
-            DeltaChip(text: page.rise.map(period.revenue.delta), visible: page.rise != nil, size: 15)
+            Odometer(text: period.revenue.text(page.total, currency: page.currency ?? "USD"), size: size)
+            DeltaChip(text: page.rise.map { period.revenue.delta($0, currency: page.currency ?? "USD") }, visible: page.rise != nil, size: 15)
         }
     }
 
@@ -152,10 +152,10 @@ struct MoneyView: View {
         if refunds > 0 { parts.append(Text("退款 \(refunds) 笔")) }
         if count == 0, refunds == 0 { parts.append(Text("没有订单")) }
         if page.complete, let proceeds = page.sum.proceeds, (count ?? 0) > 0 || refunds > 0 {
-            parts.append(Text("到手 \(Format.money(proceeds))"))
+            parts.append(Text("到手 \(Format.money(proceeds, currency: page.currency ?? "USD"))"))
         }
         if let before = page.before {
-            let label = period.before(Format.money(before.amount))
+            let label = period.before(Format.money(before.amount, currency: page.currency ?? "USD"))
             if let up = before.up {
                 parts.append(label + Text(verbatim: up ? " ▲" : " ▼").fontWeight(.heavy).foregroundStyle(up ? Palette.up : Palette.bad))
             } else {
@@ -183,8 +183,8 @@ struct MoneyView: View {
                             Text(verbatim: project.name).font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
                             source(of: project, page: page).font(.system(size: 12)).lineLimit(1)
                             Spacer(minLength: 4)
-                            DeltaChip(text: rise.map(period.revenue.delta), visible: rise != nil, size: 13)
-                            Odometer(text: period.revenue.text(revenue), size: 20)
+                            DeltaChip(text: rise.map { period.revenue.delta($0, currency: project.revenueCurrency) }, visible: rise != nil, size: 13)
+                            Odometer(text: period.revenue.text(revenue, currency: project.revenueCurrency), size: 20)
                         }
                         GeometryReader { proxy in
                             Capsule().fill(Palette.pill)
@@ -202,7 +202,7 @@ struct MoneyView: View {
                 .contextMenu {
                     AskThisButton(title: "问问这个数", item: {
                         model.snapshot(project.id).flatMap { snapshot in
-                            .cardNumber(period.revenue, label: period.revenue.title(in: project), text: period.revenue.text(snapshot[period.revenue]), project: project, snapshot: snapshot)
+                            .cardNumber(period.revenue, label: period.revenue.title(in: project), text: period.revenue.text(snapshot[period.revenue], currency: project.revenueCurrency), project: project, snapshot: snapshot)
                         }
                     }, suggestions: { [String(localized: "收入为什么变了？"), String(localized: "钱主要从哪来？"), String(localized: "按天看看走势")] })
                 }
@@ -214,7 +214,7 @@ struct MoneyView: View {
 
     /// "3 笔", or which other project reads the same source, so the total counts it twice.
     private func source(of project: Project, page: MoneyPage) -> Text {
-        let platform: ConnectorID = project.metrics.revenue == .revenueCat ? .revenueCat : .posthog
+        let platform: ConnectorID = project.revenueConnector ?? .posthog
         if let other = model.workspace.project(sharing: platform, with: project) {
             return Text("\(other.name) 也连着它").fontWeight(.semibold).foregroundStyle(Palette.warn)
         }
@@ -241,7 +241,7 @@ struct MoneyView: View {
                     HStack {
                         Text(verbatim: MoneyText.day(group.day))
                         Spacer()
-                        Text(verbatim: Format.money(group.total))
+                        Text(verbatim: Format.money(group.total, currency: page.currency ?? "USD"))
                     }
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Palette.mute)
@@ -251,14 +251,16 @@ struct MoneyView: View {
                     ForEach(group.orders) { row in
                         Button { opened = row } label: {
                             MoneyOrderRow(
-                                order: row.order,
+                                order: row.order, currency: row.project.revenueCurrency,
                                 project: page.shown.count > 1 ? row.project : nil,
                                 fresh: model.newOrders.contains(row.order.id) && !model.markFade.isFaded(.order(row.order.id))
                             )
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            AskThisButton(title: "问问这单", entry: .record, item: { row.order.attachment(in: row.project) }, suggestions: { AskWays.order })
+                            if row.project.revenueConnector != .stripe {
+                                AskThisButton(title: "问问这单", entry: .record, item: { row.order.attachment(in: row.project) }, suggestions: { AskWays.order })
+                            }
                         }
                         .marksSeen(.order(row.order.id), marked: model.newOrders.contains(row.order.id))
                         .accessibilityIdentifier("order")
@@ -319,7 +321,7 @@ struct MoneyView: View {
                     })
                     .padding(.top, 10)
                 }
-                Breakdown(ways: ways, way: Binding { way } set: { split = $0 }, parts: parts)
+                Breakdown(ways: ways, way: Binding { way } set: { split = $0 }, parts: parts, currency: page.currency ?? "USD")
             }
         }
     }
@@ -328,6 +330,24 @@ struct MoneyView: View {
 
     @ViewBuilder
     private func subscriptions(_ page: MoneyPage) -> some View {
+        ForEach(model.moneyProjects.filter { page.scope == nil || $0.id == page.scope }) { project in
+            if let counts = page.details[project.id]?.stripeSubscriptions {
+                VStack(alignment: .leading, spacing: 10) {
+                    MoneyHeading(title: String(localized: "订阅")) {
+                        Text(verbatim: [project.name, "Stripe"].joined(separator: " · "))
+                        AskMenu(identifier: "stripeSubscriptionsMenu", item: { counts.attachment(of: project) },
+                                suggestions: { [String(localized: "试用转化怎么样？")] })
+                    }
+                    LabeledContent(String(localized: "有效订阅数"), value: StripeSubscriptions.text(counts.active))
+                    LabeledContent(String(localized: "试用中"), value: StripeSubscriptions.text(counts.trialing))
+                    if let dashboard = project.stripeDashboard {
+                        OutLink(title: "MRR · Stripe Billing", url: dashboard.appendingPathComponent("billing"))
+                    }
+                }
+                .padding(16)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            }
+        }
         let subscribed = page.subscribed
         if !subscribed.isEmpty {
             // Named by project only when the page shows more than one.
@@ -365,6 +385,7 @@ struct MoneyPage {
     let scope: UUID?
     let shown: [Project]
     /// Days on the chart (0 is today) the page adds up.
+    let canCombine: Bool
     let range: Range<Int>
     let period: RevenuePeriod
     let day: Int?
@@ -380,7 +401,8 @@ struct MoneyPage {
         self.period = period
         self.day = day
         earning = model.moneyProjects.filter { $0.metrics.revenue != .none }
-        let scope = earning.contains { $0.id == picked } ? picked : nil
+        canCombine = Set(earning.map(\.revenueCurrency)).count <= 1
+        let scope = earning.contains { $0.id == picked } ? picked : canCombine ? nil : earning.first?.id
         self.scope = scope
         shown = earning.filter { scope == nil || $0.id == scope }
         range = day.map { $0..<($0 + 1) } ?? 0..<period.days

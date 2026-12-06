@@ -80,7 +80,7 @@ public struct AskThumb: Hashable, Sendable {
     public init?(_ visual: AskVisual, zone: TimeZone, now: Date = Date()) {
         // Large numbers shortened, as a chip has room for one short word.
         func text(_ value: Double) -> String {
-            visual.money ? Format.compactMoney(value) : Format.decimal(value, digits: 0, compact: abs(value) >= 10_000)
+            visual.money ? Format.compactMoney(value, currency: visual.currency ?? "USD") : Format.decimal(value, digits: 0, compact: abs(value) >= 10_000)
         }
         switch visual.kind {
         case .trend:

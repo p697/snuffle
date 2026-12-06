@@ -11,6 +11,7 @@ nonisolated struct TodayEntry: TimelineEntry {
         var tint: ProjectTint
         /// The project's picture, when the person chose one in the app.
         var icon: UIImage? = nil
+        var currency = "USD"
         var values: [Metric: Double]
         var failed: Bool
     }
@@ -28,8 +29,13 @@ nonisolated struct TodayEntry: TimelineEntry {
 
     /// `metric` added up over the rows that have it; nil when none does.
     func total(_ metric: Metric) -> Double? {
+        if Metric.revenues.contains(metric), Set(rows.filter { $0.values[metric] != nil }.map(\.currency)).count > 1 { return nil }
         let values = rows.compactMap { $0.values[metric] }
         return values.isEmpty ? nil : values.reduce(0, +)
+    }
+
+    func totalText(_ metric: Metric) -> String? {
+        total(metric).map { metric.format($0, revenueCurrency: rows.first { $0.values[metric] != nil }?.currency ?? "USD") }
     }
 
     /// "新增用户 · 全部项目" or "MRR · Clawket", with "示例" in demo mode.
@@ -47,7 +53,7 @@ nonisolated struct TodayEntry: TimelineEntry {
             let snapshot = cache.snapshots[project.id]
             let icon = project.iconVersion.flatMap { UIImage(contentsOfFile: SharedContainer.projectIcon(project.id, version: $0).path()) }
             let values = (snapshot?.values ?? [:]).filter { $0.key.isAvailable(in: project) }
-            return Row(id: project.id, name: project.name, monogram: project.monogram, tint: project.tint, icon: icon, values: values, failed: snapshot?.failures.contains { !settings.mutedSources.contains($0.connector) } ?? false)
+            return Row(id: project.id, name: project.name, monogram: project.monogram, tint: project.tint, icon: icon, currency: project.revenueCurrency, values: values, failed: snapshot?.failures.contains { !settings.mutedSources.contains($0.connector) } ?? false)
         }
         let pro = UserDefaults(suiteName: SharedContainer.appGroup)?.bool(forKey: "isPro") ?? false
         return TodayEntry(
@@ -130,14 +136,14 @@ struct TodaySmallFace<Refresh: View>: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(WidgetPalette.ink2)
                 .lineLimit(1)
-            Text(entry.primary.format(entry.total(entry.primary) ?? 0))
+            Text(entry.totalText(entry.primary) ?? "–")
                 .font(.system(size: 44, weight: .heavy).width(.compressed))
                 .foregroundStyle(WidgetPalette.ink)
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
                 .contentTransition(.numericText())
-            if let secondary = entry.secondary, let value = entry.total(secondary) {
-                Text(verbatim: "\(secondary.title) \(secondary.format(value))")
+            if let secondary = entry.secondary, let text = entry.totalText(secondary) {
+                Text(verbatim: "\(secondary.title) \(text)")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(WidgetPalette.ink)
                     .lineLimit(1)
@@ -185,9 +191,9 @@ struct TodayMediumFace<Refresh: View>: View {
                             Image(systemName: "exclamationmark.circle.fill").font(.system(size: 12)).foregroundStyle(WidgetPalette.bad)
                         }
                         if let secondary = entry.secondary, let value = row.values[secondary] {
-                            Text(secondary.format(value)).font(.system(size: 12, weight: .semibold)).foregroundStyle(WidgetPalette.ink2).lineLimit(1)
+                            Text(secondary.format(value, revenueCurrency: row.currency)).font(.system(size: 12, weight: .semibold)).foregroundStyle(WidgetPalette.ink2).lineLimit(1)
                         }
-                        Text(row.values[entry.primary].map(entry.primary.format) ?? "–")
+                        Text(row.values[entry.primary].map { entry.primary.format($0, revenueCurrency: row.currency) } ?? "–")
                             .font(.system(size: 24, weight: .heavy).width(.compressed))
                             .foregroundStyle(WidgetPalette.ink)
                             .lineLimit(1)
@@ -212,9 +218,9 @@ struct LockRectangularFace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(verbatim: "\(entry.primary.title) · \(WidgetText.ago(entry.lastRefresh, now: entry.date))").font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            Text(entry.primary.format(entry.total(entry.primary) ?? 0)).font(.system(size: 20, weight: .heavy).width(.compressed))
-            if let secondary = entry.secondary, let value = entry.total(secondary) {
-                Text(verbatim: "\(secondary.title) \(secondary.format(value))").font(.system(size: 13)).lineLimit(1)
+            Text(entry.totalText(entry.primary) ?? "–").font(.system(size: 20, weight: .heavy).width(.compressed))
+            if let secondary = entry.secondary, let text = entry.totalText(secondary) {
+                Text(verbatim: "\(secondary.title) \(text)").font(.system(size: 13)).lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -226,8 +232,8 @@ struct LockInlineFace: View {
     var entry: TodayEntry
 
     var body: some View {
-        let first = "\(entry.primary.title) \(entry.primary.format(entry.total(entry.primary) ?? 0))"
-        let second = entry.secondary.flatMap { metric in entry.total(metric).map { " · " + metric.format($0) } } ?? ""
+        let first = "\(entry.primary.title) \(entry.totalText(entry.primary) ?? "–")"
+        let second = entry.secondary.flatMap { metric in entry.totalText(metric).map { " · " + $0 } } ?? ""
         Text(first + second)
     }
 }

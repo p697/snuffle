@@ -115,7 +115,7 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
         }
         if money { values["money"] = .bool(true) }
         if partialLast { values["lastDayPartial"] = .bool(true) }
-        let visual = AskVisual(kind: .trend, points: zip(days, totals).map { AskVisual.Point(label: $0, value: $1) }, money: money, partialLast: partialLast)
+        let visual = AskVisual(kind: .trend, points: zip(days, totals).map { AskVisual.Point(label: $0, value: $1) }, money: money, currency: extra["currency"]?.string, partialLast: partialLast)
         return screenChart(id: id, title: title, about: about, values: .object(values), visual: visual, project: project, readAt: readAt)
     }
 

@@ -340,7 +340,7 @@ struct ProjectDetailView: View {
                     platforms: ["revenue"],
                     names: ["revenue": Metric.revenue.title],
                     colors: ["revenue": Palette.up],
-                    money: true,
+                    money: true, currency: current.revenueCurrency,
                     ask: ask("revenue", about: "Revenue each day, rounded to whole units, as the project's counting takes revenue.", split: false)
                 )
             }
@@ -365,7 +365,7 @@ struct ProjectDetailView: View {
     }
 
     private func loadBoard() async {
-        guard current.posthog != nil || current.revenueCat != nil else { return }
+        guard current.posthog != nil || current.revenueCat != nil || current.stripe != nil else { return }
         loading = true
         defer { loading = false }
         do {
@@ -484,13 +484,13 @@ struct NumberTile: View {
 
     var body: some View {
         let reference = metric.reference(in: snapshot)
-        let text = metric.text(snapshot?[metric])
+        let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
         VStack(alignment: .leading, spacing: 4) {
             Text(metric.title(in: project)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(1)
                 .padding(.trailing, menu ? 22 : 0)
             HStack(spacing: 6) {
                 Odometer(text: text, size: NumberSize.fit(text, base: compact ? 30 : 40))
-                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 13)
+                DeltaChip(text: rise.map { metric.delta($0, currency: project.revenueCurrency) }, visible: rise != nil, size: 13)
             }
             .frame(height: compact ? 32 : 42, alignment: .leading)
             Text(reference?.text ?? (compact ? metric.explanation(in: project) : " "))
@@ -599,7 +599,7 @@ struct NumberMenuItems: View {
 
     private func item(_ snapshot: ProjectSnapshot?) -> AskAttachment? {
         guard let snapshot else { return nil }
-        return .cardNumber(metric, label: metric.title(in: project), text: metric.text(snapshot[metric]), project: project, snapshot: snapshot)
+        return .cardNumber(metric, label: metric.title(in: project), text: metric.text(snapshot[metric], currency: project.revenueCurrency), project: project, snapshot: snapshot)
     }
 }
 
@@ -648,6 +648,7 @@ struct StackedChart: View {
     var names: [String: String] = [:]
     var colors: [String: Color] = [:]
     var money = false
+    var currency = "USD"
     /// Inside another card: no title, no box of its own.
     var embedded = false
     var ask: Ask?
@@ -682,7 +683,7 @@ struct StackedChart: View {
             }
             if let shown {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(money ? Format.money(Double(shown.total)) : Format.number(shown.total)).font(Typeface.number(30)).foregroundStyle(Palette.ink)
+                    Text(money ? Format.money(Double(shown.total), currency: currency) : Format.number(shown.total)).font(Typeface.number(30)).foregroundStyle(Palette.ink)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(shown.label + (shown == bars.last && !embedded ? " · " + String(localized: "进行中") : "")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink)
                         if keys.count > 1 {
@@ -718,7 +719,7 @@ struct StackedChart: View {
                     AxisGridLine().foregroundStyle(Palette.line)
                     AxisValueLabel {
                         if let number = value.as(Double.self) {
-                            Text(verbatim: money ? Format.compactMoney(number) : Format.compact(Int(number.rounded())))
+                            Text(verbatim: money ? Format.compactMoney(number, currency: currency) : Format.compact(Int(number.rounded())))
                         }
                     }
                 }
@@ -736,13 +737,13 @@ struct StackedChart: View {
         return .pageDays(
             id: ask.id, title: title, about: ask.about, days: bars.map { $0.iso ?? $0.label },
             parts: keys.map { key in (name(key), bars.map { Double($0.parts[key] ?? 0) }) },
-            money: money, project: ask.projectId, readAt: ask.readAt
+            money: money, extra: money ? ["currency": .string(currency)] : [:], project: ask.projectId, readAt: ask.readAt
         )
     }
 
     private func amount(_ value: Int, compact: Bool) -> String {
         money
-            ? (compact ? Format.compactMoney(Double(value)) : Format.money(Double(value)))
+            ? (compact ? Format.compactMoney(Double(value), currency: currency) : Format.money(Double(value), currency: currency))
             : (compact ? Format.compact(value) : Format.number(value))
     }
 

@@ -6,7 +6,7 @@
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
-	<!-- Connected accounts, keys and the raw data behind them go straight to the services you connect, never to Snuffle.
+	<!-- Connected accounts (including Stripe), keys and the raw data behind them go straight to the services you connect, never to Snuffle.
 	     Anonymous usage analytics go to PostHog (ios/ANALYTICS.md): which features are used (including starting on-device dictation), where Ask settings was opened, how connects,
 	     refreshes and purchases end, replaying refresh marks, the count of projects refreshed before a stop, error categories, a random install id and the country from the IP address.
 	     问问 (server/PROTOCOL.md): a question, its optional user-attached photo, the aggregate numbers its tools return on the phone and the answer pass

@@ -10639,118 +10639,6 @@
         }
       }
     },
-    "PostHog 付费事件把金额加起来，并能列出每一笔订单；RevenueCat 只给每天的总额。金额按美元显示。" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تجمع أحداث الشراء في PostHog المبالغ وتعرض كل طلب؛ أما RevenueCat فيوفر الإجمالي اليومي فقط. تُعرض المبالغ بالدولار الأمريكي."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PostHog-Kaufevents addieren die Beträge und listen jede Bestellung auf; RevenueCat liefert nur eine Tagessumme. Beträge werden in US-Dollar angezeigt."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PostHog purchase events add up the amounts and list every order; RevenueCat only gives a daily total. Amounts are shown in US dollars."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los eventos de compra de PostHog suman los importes y muestran cada pedido; RevenueCat solo da el total diario. Los importes se muestran en dólares estadounidenses."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los eventos de compra de PostHog suman los montos y muestran cada pedido; RevenueCat solo da el total diario. Los montos se muestran en dólares estadounidenses."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les événements d'achat PostHog additionnent les montants et listent chaque commande ; RevenueCat ne donne qu'un total quotidien. Les montants sont affichés en dollars US."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PostHog ख़रीदारी इवेंट राशियों को जोड़ते हैं और हर ऑर्डर की सूची दिखाते हैं; RevenueCat सिर्फ़ रोज़ का कुल देता है। राशियाँ अमेरिकी डॉलर में दिखाई जाती हैं।"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gli eventi di acquisto PostHog sommano gli importi ed elencano ogni ordine; RevenueCat fornisce solo un totale giornaliero. Gli importi sono mostrati in dollari USA."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PostHog購入イベントは金額を合計し、すべての注文を一覧表示します。RevenueCatは1日の合計額のみです。金額は米ドルで表示されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PostHog 구매 이벤트는 금액을 합산하고 모든 주문을 보여줘요. RevenueCat은 일별 합계만 제공해요. 금액은 미국 달러로 표시돼요."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os eventos de compra do PostHog somam os valores e listam cada pedido; o RevenueCat só informa o total diário. Os valores são exibidos em dólares americanos."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os eventos de compra do PostHog somam os valores e listam cada encomenda; o RevenueCat só dá o total diário. Os valores são apresentados em dólares americanos."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "События покупок PostHog суммируют выручку и показывают каждый заказ; RevenueCat даёт только итог за день. Суммы — в долларах США."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "อีเวนต์การซื้อใน PostHog รวมยอดเงินและแสดงคำสั่งซื้อทุกรายการ ส่วน RevenueCat ให้เฉพาะยอดรวมรายวัน จำนวนเงินแสดงเป็นดอลลาร์สหรัฐ"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PostHog satın alma olayları tutarları toplar ve her siparişi listeler; RevenueCat yalnızca günlük toplamı verir. Tutarlar ABD doları olarak gösterilir."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Події покупок PostHog підсумовують суми й показують кожне замовлення; RevenueCat дає лише підсумок за день. Суми показано в доларах США."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sự kiện mua hàng PostHog cộng tổng số tiền và liệt kê từng đơn hàng; RevenueCat chỉ cung cấp tổng mỗi ngày. Số tiền hiển thị bằng đô la Mỹ."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PostHog 付費事件會把金額加總，並列出每一筆訂單；RevenueCat 只提供每天的總額。金額以美元顯示。"
-          }
-        }
-      }
-    },
     "PostHog 图表" : {
       "localizations" : {
         "ar" : {
@@ -12207,6 +12095,230 @@
         }
       }
     },
+    "Stripe" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe"
+          }
+        }
+      }
+    },
+    "Stripe 当日总额（UTC）" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إجمالي Stripe اليومي (UTC)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe-Tagessumme (UTC)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe daily total (UTC)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total diario de Stripe (UTC)"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total diario de Stripe (UTC)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total quotidien Stripe (UTC)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe रोज़ का कुल (UTC)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Totale giornaliero Stripe (UTC)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe 1日の合計（UTC）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe 일일 합계(UTC)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total diário do Stripe (UTC)"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total diário do Stripe (UTC)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Итог за день Stripe (UTC)"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยอดรวมรายวันของ Stripe (UTC)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe günlük toplamı (UTC)"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підсумок за день Stripe (UTC)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tổng mỗi ngày Stripe (UTC)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe 當日總額（UTC）"
+          }
+        }
+      }
+    },
     "phx_ 开头的个人 API 密钥" : {
       "localizations" : {
         "ar" : {
@@ -12315,6 +12427,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "phx_ 開頭的個人 API 密鑰"
+          }
+        }
+      }
+    },
+    "rk_test_ / rk_live_" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rk_test_ / rk_live_"
           }
         }
       }
@@ -20358,6 +20582,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "今天 · RevenueCat 當日總額（UTC）"
+          }
+        }
+      }
+    },
+    "今天 · Stripe 当日总额（UTC）" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اليوم · إجمالي Stripe اليومي (UTC)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute · Stripe-Tagessumme (UTC)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today · Stripe daily total (UTC)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoy · total diario de Stripe (UTC)"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoy · total diario de Stripe (UTC)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aujourd'hui · total quotidien Stripe (UTC)"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आज · Stripe रोज़ का कुल (UTC)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oggi · totale giornaliero Stripe (UTC)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日 · Stripe 1日の合計（UTC）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 · Stripe 일일 합계(UTC)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoje · total diário do Stripe (UTC)"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoje · total diário do Stripe (UTC)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сегодня · итог за день Stripe (UTC)"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "วันนี้ · ยอดรวมรายวันของ Stripe (UTC)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bugün · Stripe günlük toplamı (UTC)"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сьогодні · підсумок за день Stripe (UTC)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hôm nay · tổng mỗi ngày Stripe (UTC)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天 · Stripe 當日總額（UTC）"
           }
         }
       }
@@ -31058,6 +31394,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清單裡沒有？手動輸入套件名稱"
+          }
+        }
+      }
+    },
+    "创建受限密钥，将 /v1/account、/v1/charges 和 /v1/refunds 设为只读。此项目将统计整个 Stripe 账户的收入。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أنشئ مفتاحًا مقيّدًا مع إذن قراءة /v1/account و/v1/charges و/v1/refunds. يحتسب هذا المشروع إيرادات حساب Stripe بالكامل."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erstelle einen eingeschränkten Schlüssel mit Lesezugriff auf /v1/account, /v1/charges und /v1/refunds. Dieses Projekt erfasst den Umsatz des gesamten Stripe-Kontos."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a restricted key with read access to /v1/account, /v1/charges and /v1/refunds. This project counts revenue for the entire Stripe account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea una clave restringida con acceso de lectura a /v1/account, /v1/charges y /v1/refunds. Este proyecto contabiliza los ingresos de toda la cuenta de Stripe."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea una clave restringida con acceso de lectura a /v1/account, /v1/charges y /v1/refunds. Este proyecto contabiliza los ingresos de toda la cuenta de Stripe."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créez une clé restreinte avec accès en lecture à /v1/account, /v1/charges et /v1/refunds. Ce projet comptabilise les revenus de l’ensemble du compte Stripe."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सीमित कुंजी बनाएँ और /v1/account, /v1/charges और /v1/refunds के लिए पढ़ने की अनुमति दें। इस प्रोजेक्ट में पूरे Stripe खाते की आय गिनी जाएगी।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea una chiave con restrizioni e accesso in lettura a /v1/account, /v1/charges e /v1/refunds. Il progetto conta i ricavi dell’intero conto Stripe."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "制限付きキーを作成し、/v1/account、/v1/charges、/v1/refunds に読み取り権限を付与してください。このプロジェクトには Stripe アカウント全体の売上が集計されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제한된 키를 만들고 /v1/account, /v1/charges, /v1/refunds에 읽기 권한을 부여하세요. 이 프로젝트에는 Stripe 계정 전체의 매출이 집계됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crie uma chave restrita com acesso de leitura a /v1/account, /v1/charges e /v1/refunds. Este projeto contabiliza a receita de toda a conta Stripe."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crie uma chave restrita com acesso de leitura a /v1/account, /v1/charges e /v1/refunds. Este projeto contabiliza as receitas de toda a conta Stripe."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Создайте ключ с ограниченным доступом и разрешите чтение /v1/account, /v1/charges и /v1/refunds. Проект учитывает выручку всего аккаунта Stripe."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "สร้างคีย์แบบจำกัดสิทธิ์และให้สิทธิ์อ่าน /v1/account, /v1/charges และ /v1/refunds โปรเจกต์นี้จะนับรายได้ของทั้งบัญชี Stripe"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kısıtlı bir anahtar oluşturup /v1/account, /v1/charges ve /v1/refunds için okuma izni verin. Bu proje Stripe hesabının tamamındaki geliri sayar."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Створіть ключ з обмеженим доступом і дозвольте читання /v1/account, /v1/charges та /v1/refunds. Проєкт враховує дохід усього облікового запису Stripe."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tạo khóa hạn chế với quyền đọc /v1/account, /v1/charges và /v1/refunds. Dự án này tính doanh thu của toàn bộ tài khoản Stripe."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建立受限金鑰，將 /v1/account、/v1/charges 和 /v1/refunds 設為唯讀。此專案會統計整個 Stripe 帳戶的收入。"
           }
         }
       }
@@ -56970,6 +57418,118 @@
         }
       }
     },
+    "打开 Stripe" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فتح Stripe"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Stripe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Stripe"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Stripe"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Stripe"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe खोलें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri Stripe"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripeを開く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe 열기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir o Stripe"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir o Stripe"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть Stripe"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปิด Stripe"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe’i aç"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відкрити Stripe"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mở Stripe"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 Stripe"
+          }
+        }
+      }
+    },
     "打开时补上" : {
       "localizations" : {
         "ar" : {
@@ -72986,6 +73546,118 @@
         }
       }
     },
+    "最近 30 天，含今天 · Stripe 按 UTC 日期" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "آخر 30 يومًا، بما فيها اليوم · Stripe حسب تاريخ UTC"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letzte 30 Tage inkl. heute · Stripe, nach UTC-Datum"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last 30 days, including today · Stripe, by UTC date"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos 30 días, incluido hoy · Stripe, por fecha UTC"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos 30 días, incluido hoy · Stripe, por fecha UTC"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 derniers jours, aujourd'hui compris · Stripe, par date UTC"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आज समेत पिछले 30 दिन · Stripe, UTC तारीख के अनुसार"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ultimi 30 giorni, oggi incluso · Stripe, per data UTC"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日を含む過去30日間 · Stripe（UTC の日付）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 포함 최근 30일 · Stripe(UTC 날짜 기준)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos 30 dias, incluindo hoje · Stripe, por data UTC"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos 30 dias, incluindo hoje · Stripe, por data UTC"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Последние 30 дней, включая сегодня · Stripe, по датам UTC"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 วันล่าสุด รวมวันนี้ · Stripe ตามวันที่ UTC"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bugün dahil son 30 gün · Stripe, UTC tarihine göre"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Останні 30 днів, включно із сьогодні · Stripe, за датами UTC"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 ngày qua, gồm hôm nay · Stripe, theo ngày UTC"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 30 天，含今天 · Stripe 按 UTC 日期"
+          }
+        }
+      }
+    },
     "最近 7 天发过 %@ 的人，含今天" : {
       "localizations" : {
         "ar" : {
@@ -74218,6 +74890,118 @@
         }
       }
     },
+    "最近 7 天，含今天 · Stripe 按 UTC 日期" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "آخر 7 أيام، بما فيها اليوم · Stripe حسب تاريخ UTC"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letzte 7 Tage inkl. heute · Stripe, nach UTC-Datum"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last 7 days, including today · Stripe, by UTC date"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos 7 días, incluido hoy · Stripe, por fecha UTC"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos 7 días, incluido hoy · Stripe, por fecha UTC"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 derniers jours, aujourd'hui compris · Stripe, par date UTC"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आज समेत पिछले 7 दिन · Stripe, UTC तारीख के अनुसार"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ultimi 7 giorni, oggi incluso · Stripe, per data UTC"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日を含む過去7日間 · Stripe（UTC の日付）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 포함 최근 7일 · Stripe(UTC 날짜 기준)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos 7 dias, incluindo hoje · Stripe, por data UTC"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos 7 dias, incluindo hoje · Stripe, por data UTC"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Последние 7 дней, включая сегодня · Stripe, по датам UTC"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 วันล่าสุด รวมวันนี้ · Stripe ตามวันที่ UTC"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bugün dahil son 7 gün · Stripe, UTC tarihine göre"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Останні 7 днів, включно із сьогодні · Stripe, за датами UTC"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 ngày qua, gồm hôm nay · Stripe, theo ngày UTC"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 7 天，含今天 · Stripe 按 UTC 日期"
+          }
+        }
+      }
+    },
     "最近一天 %@ 个事件里，符合的有 %@ 个。" : {
       "localizations" : {
         "ar" : {
@@ -75356,6 +76140,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有效至 %@"
+          }
+        }
+      }
+    },
+    "有效订阅数" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الاشتراكات النشطة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktive Abonnements"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active subscriptions"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suscripciones activas"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suscripciones activas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abonnements actifs"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सक्रिय सदस्यताएँ"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbonamenti attivi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有効なサブスクリプション数"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "활성 구독 수"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assinaturas ativas"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscrições ativas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Активные подписки"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "จำนวนการสมัครสมาชิกที่ใช้งานอยู่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etkin abonelikler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Активні підписки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Số gói đăng ký đang hoạt động"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有效訂閱數"
           }
         }
       }
@@ -80189,6 +81085,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每個月"
+          }
+        }
+      }
+    },
+    "每个项目使用一个收入来源，避免重复计算。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم كل مشروع مصدر إيرادات واحدًا لتجنّب العدّ المزدوج."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Projekt nutzt eine Umsatzquelle, um Doppelzählungen zu vermeiden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each project uses one revenue source to avoid double counting."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada proyecto usa una sola fuente de ingresos para evitar duplicados."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada proyecto usa una sola fuente de ingresos para evitar duplicados."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque projet utilise une seule source de revenus pour éviter les doubles comptes."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "दोहरी गिनती से बचने के लिए हर प्रोजेक्ट आय का एक स्रोत इस्तेमाल करता है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni progetto usa una sola fonte di ricavi per evitare doppi conteggi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "二重計上を防ぐため、各プロジェクトで売上の取得元を1つ選びます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "중복 집계를 방지하기 위해 프로젝트마다 매출 출처 하나를 사용합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada projeto usa uma única fonte de receita para evitar contagem duplicada."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada projeto usa uma única fonte de receitas para evitar a dupla contagem."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для каждого проекта используется один источник выручки, чтобы избежать двойного учёта."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แต่ละโปรเจกต์ใช้แหล่งรายได้เดียวเพื่อป้องกันการนับซ้ำ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çift sayımı önlemek için her proje tek bir gelir kaynağı kullanır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Кожен проєкт використовує одне джерело доходу, щоб уникнути подвійного обліку."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mỗi dự án dùng một nguồn doanh thu để tránh tính trùng."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個專案使用一個收入來源，避免重複計算。"
           }
         }
       }
@@ -101424,6 +102432,118 @@
         }
       }
     },
+    "要查看订阅数量，请同时开启 Subscriptions 的读取权限。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لعرض عدد الاشتراكات، امنح إذن قراءة Subscriptions أيضًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für die Abozahlen ist zusätzlich Lesezugriff auf Subscriptions erforderlich."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To see subscription counts, also grant read access to Subscriptions."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para ver el número de suscripciones, permite también la lectura de Subscriptions."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para ver el número de suscripciones, permite también la lectura de Subscriptions."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour afficher le nombre d’abonnements, autorisez également la lecture de Subscriptions."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सदस्यताओं की संख्या देखने के लिए Subscriptions पढ़ने की अनुमति भी दें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per vedere il numero di abbonamenti, concedi anche l’accesso in lettura a Subscriptions."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サブスクリプション数を表示するには、Subscriptions にも読み取り権限を付与してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "구독 수를 보려면 Subscriptions에도 읽기 권한을 부여하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para ver o número de assinaturas, conceda também acesso de leitura a Subscriptions."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para ver o número de subscrições, conceda também acesso de leitura a Subscriptions."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чтобы видеть число подписок, также разрешите чтение Subscriptions."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หากต้องการดูจำนวนการสมัครสมาชิก ให้เพิ่มสิทธิ์อ่าน Subscriptions ด้วย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abonelik sayılarını görmek için Subscriptions okuma iznini de verin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Щоб бачити кількість підписок, також дозвольте читання Subscriptions."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Để xem số gói đăng ký, hãy cấp thêm quyền đọc Subscriptions."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "若要查看訂閱數量，請同時開啟 Subscriptions 的讀取權限。"
+          }
+        }
+      }
+    },
     "要重新登录" : {
       "localizations" : {
         "ar" : {
@@ -110632,114 +111752,114 @@
         }
       }
     },
-    "还没有项目连接收入来源，可以在项目设置里选择 PostHog 付费事件或 RevenueCat。" : {
+    "还没有项目连接收入来源，可以在项目设置里选择 PostHog 付费事件、RevenueCat 或 Stripe。" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يوجد مشروع بمصدر إيرادات بعد. اختر أحداث الشراء في PostHog أو RevenueCat من إعدادات المشروع."
+            "value" : "لا يوجد مشروع بمصدر إيرادات بعد. اختر أحداث الشراء في PostHog أو RevenueCat / Stripe من إعدادات المشروع."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Noch kein Projekt hat eine Umsatzquelle. Wähle in den Projekteinstellungen PostHog-Kaufevents oder RevenueCat."
+            "value" : "Noch kein Projekt hat eine Umsatzquelle. Wähle in den Projekteinstellungen PostHog-Kaufevents oder RevenueCat / Stripe."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No project has a revenue source yet. Choose PostHog purchase events or RevenueCat in a project's settings."
+            "value" : "No project has a revenue source yet. Choose PostHog purchase events or RevenueCat / Stripe in a project's settings."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ningún proyecto tiene aún una fuente de ingresos. Elige los eventos de compra de PostHog o RevenueCat en los ajustes de un proyecto."
+            "value" : "Ningún proyecto tiene aún una fuente de ingresos. Elige los eventos de compra de PostHog o RevenueCat / Stripe en los ajustes de un proyecto."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ningún proyecto tiene aún una fuente de ingresos. Elige los eventos de compra de PostHog o RevenueCat en la configuración de un proyecto."
+            "value" : "Ningún proyecto tiene aún una fuente de ingresos. Elige los eventos de compra de PostHog o RevenueCat / Stripe en la configuración de un proyecto."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun projet n'a encore de source de revenus. Choisissez les événements d'achat PostHog ou RevenueCat dans les réglages d'un projet."
+            "value" : "Aucun projet n'a encore de source de revenus. Choisissez les événements d'achat PostHog ou RevenueCat / Stripe dans les réglages d'un projet."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "अभी किसी प्रोजेक्ट में आय का स्रोत नहीं है। प्रोजेक्ट की सेटिंग्ज़ में PostHog ख़रीदारी इवेंट या RevenueCat चुनें।"
+            "value" : "अभी किसी प्रोजेक्ट में आय का स्रोत नहीं है। प्रोजेक्ट की सेटिंग्ज़ में PostHog ख़रीदारी इवेंट या RevenueCat / Stripe चुनें।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessun progetto ha ancora una fonte di entrate. Scegli gli eventi di acquisto PostHog o RevenueCat nelle impostazioni di un progetto."
+            "value" : "Nessun progetto ha ancora una fonte di entrate. Scegli gli eventi di acquisto PostHog o RevenueCat / Stripe nelle impostazioni di un progetto."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "収益ソースに接続しているプロジェクトはまだありません。プロジェクトの設定でPostHog購入イベントまたはRevenueCatを選択できます。"
+            "value" : "収益ソースに接続しているプロジェクトはまだありません。プロジェクトの設定でPostHog購入イベントまたはRevenueCat / Stripeを選択できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "아직 수익 소스가 연결된 프로젝트가 없어요. 프로젝트 설정에서 PostHog 구매 이벤트 또는 RevenueCat을 선택할 수 있어요."
+            "value" : "아직 수익 소스가 연결된 프로젝트가 없어요. 프로젝트 설정에서 PostHog 구매 이벤트 또는 RevenueCat / Stripe을 선택할 수 있어요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhum projeto tem uma fonte de receita ainda. Escolha os eventos de compra do PostHog ou o RevenueCat nos ajustes de um projeto."
+            "value" : "Nenhum projeto tem uma fonte de receita ainda. Escolha os eventos de compra do PostHog ou o RevenueCat / Stripe nos ajustes de um projeto."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhum projeto tem ainda uma fonte de receitas. Escolhe os eventos de compra do PostHog ou o RevenueCat nas definições de um projeto."
+            "value" : "Nenhum projeto tem ainda uma fonte de receitas. Escolhe os eventos de compra do PostHog ou o RevenueCat / Stripe nas definições de um projeto."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ни у одного проекта пока нет источника дохода. Выберите события покупок PostHog или RevenueCat в настройках проекта."
+            "value" : "Ни у одного проекта пока нет источника дохода. Выберите события покупок PostHog или RevenueCat / Stripe в настройках проекта."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ยังไม่มีโปรเจกต์ใดมีแหล่งรายได้ เลือกอีเวนต์การซื้อใน PostHog หรือ RevenueCat ในการตั้งค่าโปรเจกต์"
+            "value" : "ยังไม่มีโปรเจกต์ใดมีแหล่งรายได้ เลือกอีเวนต์การซื้อใน PostHog หรือ RevenueCat / Stripe ในการตั้งค่าโปรเจกต์"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Henüz hiçbir projenin gelir kaynağı yok. Bir projenin ayarlarından PostHog satın alma olaylarını veya RevenueCat’i seçin."
+            "value" : "Henüz hiçbir projenin gelir kaynağı yok. Bir projenin ayarlarından PostHog satın alma olaylarını veya RevenueCat / Stripe’i seçin."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Жоден проєкт ще не має джерела доходу. Виберіть події покупок PostHog або RevenueCat у налаштуваннях проєкту."
+            "value" : "Жоден проєкт ще не має джерела доходу. Виберіть події покупок PostHog або RevenueCat / Stripe у налаштуваннях проєкту."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chưa có dự án nào có nguồn doanh thu. Chọn sự kiện mua hàng PostHog hoặc RevenueCat trong cài đặt dự án."
+            "value" : "Chưa có dự án nào có nguồn doanh thu. Chọn sự kiện mua hàng PostHog hoặc RevenueCat / Stripe trong cài đặt dự án."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "還沒有專案連接收入來源，可以在專案設定中選擇 PostHog 付費事件或 RevenueCat。"
+            "value" : "還沒有專案連接收入來源，可以在專案設定中選擇 PostHog 付費事件或 RevenueCat / Stripe。"
           }
         }
       }
@@ -116229,6 +117349,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連接 RevenueCat"
+          }
+        }
+      }
+    },
+    "连接 Stripe" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ربط Stripe"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe verbinden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect Stripe"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar Stripe"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar Stripe"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecter Stripe"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe कनेक्ट करें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collega Stripe"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripeに接続"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe 연결"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar Stripe"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligar Stripe"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключить Stripe"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เชื่อมต่อ Stripe"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stripe’i bağla"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підключити Stripe"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối Stripe"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連接 Stripe"
           }
         }
       }

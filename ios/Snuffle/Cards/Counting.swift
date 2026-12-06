@@ -38,7 +38,7 @@ struct CountingChoices: View {
 
     enum Option: Hashable {
         case signup, firstSeen, event(String)
-        case posthogRevenue, revenueCat, noRevenue
+        case posthogRevenue, stripe, revenueCat, noRevenue
     }
 
     var body: some View {
@@ -76,7 +76,7 @@ struct CountingChoices: View {
             }
             Text(kind == .newUsers
                  ? "注册事件和自定义事件按今天触发的人数算，不分来源；开始使用是今天第一次出现、之前 30 天没来过的人，按「算哪些人」里选的来源算。"
-                 : "PostHog 付费事件把金额加起来，并能列出每一笔订单；RevenueCat 只给每天的总额。金额按美元显示。")
+                 : "每个项目使用一个收入来源，避免重复计算。")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -102,6 +102,7 @@ struct CountingChoices: View {
         case .revenue:
             var list: [Option] = []
             if project.posthog != nil { list.append(.posthogRevenue) }
+            if project.stripe != nil { list.append(.stripe) }
             if project.revenueCat != nil { list.append(.revenueCat) }
             return list + [.noRevenue]
         }
@@ -117,6 +118,7 @@ struct CountingChoices: View {
         case .revenue:
             switch project.metrics.revenue {
             case .posthogEvent: .posthogRevenue
+            case .stripe: .stripe
             case .revenueCat: .revenueCat
             case .none: .noRevenue
             }
@@ -146,7 +148,7 @@ struct CountingChoices: View {
                         ProgressView().controlSize(.small)
                     } else {
                         let metric: Metric = kind == .newUsers ? .newUsers : .revenue
-                        Text(verbatim: metric.text(values[option]))
+                        Text(verbatim: metric.text(values[option], currency: option == .stripe ? project.stripe?.details["currency"]?.string ?? "USD" : option == .posthogRevenue ? project.posthog?.baseCurrency ?? "USD" : "USD"))
                             .font(Typeface.number(26))
                             .foregroundStyle(selected ? Palette.ink : Palette.ink2)
                             .environment(\.layoutDirection, .leftToRight)
@@ -167,6 +169,7 @@ struct CountingChoices: View {
         case .firstSeen: "开始使用"
         case .event: "自定义事件"
         case .posthogRevenue: "PostHog 事件"
+        case .stripe: "Stripe"
         case .revenueCat: "RevenueCat"
         case .noRevenue: "不统计"
         }
@@ -178,6 +181,7 @@ struct CountingChoices: View {
         case .firstSeen: String(localized: "今天第一次出现、之前 30 天没来过的人")
         case .event(let name): name
         case .posthogRevenue: nil
+        case .stripe: String(localized: "Stripe 当日总额（UTC）")
         case .revenueCat: String(localized: "RevenueCat 当日总额（UTC）")
         case .noRevenue: nil
         }
@@ -198,6 +202,7 @@ struct CountingChoices: View {
         case .posthogRevenue:
             if case .posthogEvent = project.metrics.revenue { return }
             project.metrics.revenue = .posthogEvent(event: "purchase", valueProperty: "value")
+        case .stripe: project.metrics.revenue = .stripe
         case .revenueCat: project.metrics.revenue = .revenueCat
         case .noRevenue: project.metrics.revenue = .none
         }
@@ -216,6 +221,7 @@ struct CountingChoices: View {
             case .event(let name): copy.metrics.newUsers = .event(name)
             case .posthogRevenue:
                 if case .posthogEvent = copy.metrics.revenue {} else { copy.metrics.revenue = .posthogEvent(event: "purchase", valueProperty: "value") }
+            case .stripe: copy.metrics.revenue = .stripe
             case .revenueCat: copy.metrics.revenue = .revenueCat
             case .noRevenue: return nil
             }
