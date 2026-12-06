@@ -14,7 +14,7 @@ the first three, so those three tell the whole story on their own: what it shows
 5. How to connect: the way into each of those six services, in pairs (sign in, search the name, paste a read-only key).
 6. Today's revenue across projects, down to each order.
 7. Ratings and reviews from every region.
-8. Privacy: accounts and keys never pass through our servers; direct, on device, open source.
+8. Privacy: Snuffle's servers never store credentials; direct, on device, open source.
 
 What we draw never names Google Play or Android: App Review guideline 2.3.10 keeps other mobile platforms and app
 stores out of the metadata. The app's own screens may still show them, since connecting to them is what it does.

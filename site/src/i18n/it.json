@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Le tue chiavi restano", "sul tuo telefono."],
-    "sub": "Account e chiavi non passano mai dai nostri server.",
+    "sub": "Snuffle non salva le credenziali sui suoi server.",
     "rows": [
       ["Diretto", "I dati arrivano direttamente da ogni piattaforma"],
       ["Sul dispositivo", "Account e chiavi restano sul tuo telefono"],
@@ -49,7 +49,7 @@
       },
       {
         "q": "I miei dati sono al sicuro?",
-        "a": "Gli account e le chiavi che colleghi restano sul tuo telefono, e l’app chiede i tuoi dati direttamente a ogni piattaforma. Quando fai una domanda all’IA, la domanda e i dati che le servono passano dal nostro server verso OpenAI o Anthropic; a meno che tu non segnali una risposta, non li conserviamo. Le nostre statistiche d’uso anonime non includono mai i tuoi account, chiavi, numeri o recensioni. Il codice è open source su GitHub."
+        "a": "Gli account e le chiavi che colleghi restano sul tuo telefono, e l’app chiede i tuoi dati direttamente a ogni piattaforma. Quando fai una domanda all’IA, la domanda e i dati che le servono passano dal nostro server verso OpenAI o Anthropic; a meno che tu non segnali una risposta, non li conserviamo. Le nostre statistiche d’uso anonime non includono mai i tuoi account, chiavi, numeri o recensioni. Il codice è open source su GitHub. Con l’accesso tramite Stripe, il server di Snuffle inoltra i token solo durante l’autorizzazione e il rinnovo, senza salvarli né registrarli. Il telefono legge direttamente i ricavi e gli abbonamenti dell’intero account."
       },
       {
         "q": "È gratis?",

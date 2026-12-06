@@ -14,6 +14,8 @@ public enum Credential: Sendable, Equatable {
 public struct OAuthToken: Codable, Sendable, Equatable {
     /// The service's address when it runs more than one, e.g. "https://eu.posthog.com"; nil when it has one.
     public var host: String?
+    /// The account and environment bound to a Stripe grant. Absent on earlier credentials.
+    public var accountRef: String?
     public var clientId: String
     public var accessToken: String?
     public var refreshToken: String?

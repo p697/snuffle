@@ -10,6 +10,11 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
 
+/oauth/stripe
+  ! Referrer-Policy
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+
 # Pages link these with a ?v=<content hash>, so a changed file gets a new URL.
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
