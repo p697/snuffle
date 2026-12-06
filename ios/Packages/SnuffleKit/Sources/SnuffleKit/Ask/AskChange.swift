@@ -50,6 +50,9 @@ public struct AskChange: Codable, Hashable, Sendable, Identifiable {
     /// What the change does, in a line in the person's language, as the model put it.
     public var summary: String
     public var lines: [Line]
+    /// A counting change: the project's main numbers now and as they would be counted after it, so the person sees
+    /// what saying yes does to them.
+    public var numbers: [Line]?
     /// Asks the person first: it changes or removes something that already exists.
     public var confirm: Bool
     public var status: Status
