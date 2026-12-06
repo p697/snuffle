@@ -14,6 +14,13 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 bash "$here/sync-primary-checkout.sh"
 primary=$(git -C "$here" worktree list --porcelain | awk 'NR == 1 { print $2 }')
 cd "$primary/ios"
+if [[ "$mode" == testflight && -n "${SNUFFLE_RELEASE_COMMIT:-}" ]]; then
+  current=$(git rev-parse HEAD)
+  if [[ "$current" != "$SNUFFLE_RELEASE_COMMIT" ]]; then
+    echo "Main is now $current. Run release verification for that commit before uploading." >&2
+    exit 2
+  fi
+fi
 commit=$(git rev-parse --short HEAD)
 build=$(git rev-list --count HEAD)
 xcodegen generate --quiet
