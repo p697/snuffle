@@ -171,7 +171,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   while another tab is in front says 回答好了 above the tab bar. Holding a card on 总览 offers 问问这个数: the number
   rides along with the next question; a dashboard chart's menu offers 问问这张图 the same way, with the chart's id so
   问问 can explain, filter or rebuild it. Charts 问问 draws from PostHog (`chart`, `insight`, `sql`) render as the
-  dashboards do, and a change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
+  dashboards do, and a change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. Every block in a
+  conversation is one of a few surfaces (`Design/AskSurfaces.swift`): a card, the same card raised while it waits on
+  the person, a one-line strip for what is done or offered in passing, an inset; one set of state marks
+  (`StateGlyph`) and three button sizes. A change it asks about shows what moves; once made it folds into a receipt
+  with 撤销, and a change to the app is drawn as it looks (`AppEditDiff.swift`: a theme's paper, a colour, a switch)
+  there and in 改动记录. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
   only, demo mode apart): every question carries the notes (`<memory>`), an answer keeps and drops them once it is
   done (`remember`, `forget`; shown under it with an undo), and 问问记得的事 on its home and in 问问设置 lists them.
   The + beside the input is a system menu: 拍照, or 从相册选 in the system's picker (no library permission), up to ten

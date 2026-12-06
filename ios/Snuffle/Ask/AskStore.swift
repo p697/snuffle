@@ -297,6 +297,12 @@ final class AskStore {
             }
             update(turn.id) { $0.offers = [AppOffer(id: "fixture-open", kind: .open, screen: .settings, why: "Every change is in Settings", status: .shown)] }
         }
+        // Every kind of block an answer can hold, in one conversation, to look over its design.
+        if arguments.contains("-askGalleryFixture"), let project = model.projects.first(where: { $0.posthog != nil }) ?? model.projects.first {
+            let conversation = Self.galleryFixture(demo: model.settings.demoMode, project: project, numbers: AskAttachment.cardNumbers(project, model: model))
+            all.append(conversation)
+            openId = conversation.id
+        }
         // Past conversations enough to fill 最近 and send the rest to the list: one a day, the newest first.
         if arguments.contains("-askHistoryFixture") { all += Self.historyFixture(demo: model.settings.demoMode) }
         if arguments.contains("-askFollowUpFixture") {
@@ -1426,6 +1432,79 @@ final class AskStore {
         turn.seconds = 4
         turn.answer = AskAnswer(answer: "每条线是一个功能每周用过它的人数（按人去重），周一开始算一周。最近一周最高的是 entity_opened，714 人。") // l10n-ignore
         return AskConversation(projectId: project, demo: demo, turns: [turn])
+    }
+
+    /// What it carried, cited numbers and charts; a counting change waiting; receipts, a turned-down change and one
+    /// that needs a sign-in, with buttons for what only the person can do; and an answer that failed.
+    private static func galleryFixture(demo: Bool, project: Project, numbers: [AskAttachment]) -> AskConversation {
+        let id = project.id
+        var asked = AskTurn(question: "这两个数为什么对不上？") // l10n-ignore
+        let review = Review(storeId: "gallery", platform: .appStore, projectId: id, rating: 2, // l10n-ignore
+                            body: "同步经常卡住，手机上改的笔记电脑上要等好久才出现。", createdAt: .now.addingTimeInterval(-86_400 * 2)) // l10n-ignore
+        // Before the first refresh the card has no numbers yet: one as it would read.
+        let snapshot = ProjectSnapshot(projectId: id, fetchedAt: .now, dayStart: .now, values: [.totalUsers: 1_650], previous: [.totalUsers: 1_420])
+        let number = numbers.first ?? AskAttachment.cardNumber(.totalUsers, label: Metric.totalUsers.title(in: project), text: "1,650", project: project, snapshot: snapshot)
+        asked.attachments = [number].compactMap { $0 } + [.review(review, title: "App Store 评论"), chartFixture(project: id)] // l10n-ignore
+        asked.status = .done
+        asked.seconds = 7
+        let days = (22...30).map { "2026-11-\($0)" } + (1...5).map { "2026-12-0\($0)" }
+        let counts = [180, 204, 196, 240, 228, 251, 312, 266, 230, 245, 270, 288, 301, 140]
+        asked.steps = [
+            AskStep(id: "days", title: "近 14 天活跃", source: .posthog, projectId: id, // l10n-ignore
+                    visual: AskVisual(kind: .trend, points: zip(days, counts).map { .init(label: $0, value: Double($1)) }, partialLast: true), done: true),
+            AskStep(id: "countries", title: "收入 · 按国家", source: .revenueCat, projectId: id, // l10n-ignore
+                    visual: AskVisual(kind: .bars, points: [.init(label: "US", value: 612, previous: 590), .init(label: "JP", value: 248, previous: 170),
+                                                            .init(label: "DE", value: 133, previous: 150), .init(label: "GB", value: 96, previous: 92)],
+                                      money: true, split: "country"), done: true),
+        ]
+        asked.answer = AskAnswer(
+            answer: "不错的一周：新增 412 人，比上周多 18%；收入 $1,284 基本持平。\n\n涨的主要是周二的精选带来的安装；付费率没跟上。", // l10n-ignore
+            cards: [
+                AskCard(label: "7 日新增", value: 412, previous: 349, previousLabel: "上周", source: "posthog"), // l10n-ignore
+                AskCard(label: "7 日收入", value: 1_284, format: "money", currency: "USD", previous: 1_301, previousLabel: "上周", source: "revenuecat"), // l10n-ignore
+            ],
+            charts: ["days", "countries"], followUps: ["第二步掉的人去了哪？", "和上个月比呢？"] // l10n-ignore
+        )
+
+        var waiting = AskTurn(question: "可以把网站的访问也一起算上吗？") // l10n-ignore
+        waiting.status = .done
+        waiting.seconds = 5
+        waiting.answer = AskAnswer(answer: "可以。改之前看一眼数字会怎么变：") // l10n-ignore
+        var counting = AskChange(id: "gallery-counting", projectId: id, verb: .update, object: .counting, name: "口径", // l10n-ignore
+                                 summary: "把网站访客算进用户", lines: [.init("网站访客", before: "单独看", after: "算用户")], confirm: true) // l10n-ignore
+        counting.numbers = [.init("累计用户", before: "1,650", after: "2,715"), .init("7 日活跃", before: "780", after: "964"), // l10n-ignore
+                            .init("7 日新增", before: "339", after: "511"), .init("今天活跃", before: "140", after: "140")] // l10n-ignore
+        waiting.changes = [counting]
+
+        var done = AskTurn(question: "高亮换薄荷绿，换成深色，再建个注册转化图") // l10n-ignore
+        done.status = .done
+        done.seconds = 6
+        done.answer = AskAnswer(answer: "外观改好了；图表还没建。") // l10n-ignore
+        var looks = AskChange(id: "gallery-looks", projectId: nil, verb: .update, object: .appearance, name: "外观", summary: "深色主题，薄荷绿高亮", confirm: false) // l10n-ignore
+        looks.status = .applied
+        looks.undo = .app(AppEdit(part: .appearance, fields: [.init(key: "theme", before: "light", after: "dark"), .init(key: "accent", before: "lemon", after: "mint")]))
+        var chart = AskChange(id: "gallery-chart", projectId: id, verb: .create, object: .chart, name: "注册转化", summary: "注册转化按渠道", confirm: true) // l10n-ignore
+        chart.status = .declined
+        var board = AskChange(id: "gallery-board", projectId: id, verb: .delete, object: .dashboard, name: "旧版增长看板", summary: "删掉旧版增长看板", confirm: true) // l10n-ignore
+        board.status = .failed
+        board.needsSignIn = true
+        done.changes = [looks, chart, board]
+        done.offers = [
+            AppOffer(id: "gallery-linear", kind: .connect, projectId: id, connector: .linear, why: "连上后我就能看到你的 issue 和进度", status: .waiting), // l10n-ignore
+            AppOffer(id: "gallery-play", kind: .connect, projectId: id, connector: .googlePlay, why: "评论一起看", status: .shown), // l10n-ignore
+            AppOffer(id: "gallery-open", kind: .open, projectId: id, screen: .projectSettings, why: "", status: .shown),
+            AppOffer(id: "gallery-pro", kind: .pro, why: "定时提问，早上自己送到", status: .shown), // l10n-ignore
+        ]
+
+        var failed = AskTurn(question: "这周收入为什么跌了？") // l10n-ignore
+        failed.status = .failed
+        failed.failure = .offline
+        failed.steps = [
+            AskStep(id: "revenue", title: "读收入", source: .revenueCat, projectId: id, // l10n-ignore
+                    failure: SourceFailure(connector: .revenueCat, message: "", kind: .unauthorized), done: true),
+            AskStep(id: "paywall", title: "读付费墙", detail: "近 14 天展示和点击", source: .posthog, projectId: id, done: true), // l10n-ignore
+        ]
+        return AskConversation(projectId: id, demo: demo, turns: [asked, waiting, done, failed])
     }
 
     private static func imageFixture(demo: Bool) -> AskConversation {

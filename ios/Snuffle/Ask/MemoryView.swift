@@ -185,21 +185,20 @@ struct MemoryChangeRow: View {
         let full = change.full == true
         // What 问问 did still stands: the note it kept is there, or the one it dropped is gone.
         let standing = change.saved == kept && !full
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button { ask.memory.listShown = true } label: {
                 HStack(spacing: 10) {
-                    RowIcon(symbol: "brain", tint: standing || full ? Palette.ink : Palette.mute)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(status(standing: standing))
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Palette.ink2)
-                        Text(change.note.text)
-                            .font(.system(size: 14))
-                            .foregroundStyle(kept ? Palette.ink : Palette.mute)
-                            .strikethrough(!kept && !full, color: Palette.mute)
-                            .lineLimit(2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    StateGlyph(kind: full ? .attention : standing ? .done : .undone)
+                    Text(status(standing: standing))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(full ? Palette.warn : Palette.ink2)
+                        .fixedSize()
+                    Text(change.note.text)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(kept ? Palette.ink : Palette.mute)
+                        .strikethrough(!kept && !full, color: Palette.mute)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(Rectangle())
             }
@@ -208,16 +207,11 @@ struct MemoryChangeRow: View {
             .accessibilityHint(Text("问问记得的事"))
             if standing, change.saved || !ask.memory.isFull {
                 Button("撤销") { withAnimation(.snappy) { ask.undo(change) } }
-                    .font(.system(size: 13, weight: .semibold))
-                    .buttonStyle(.bordered)
-                    .tint(Palette.ink)
+                    .buttonStyle(TextButtonStyle())
                     .accessibilityIdentifier("memoryUndo")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line))
+        .stripSurface()
         .accessibilityIdentifier("memoryChange")
     }
 

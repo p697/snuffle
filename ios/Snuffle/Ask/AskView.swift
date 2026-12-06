@@ -369,7 +369,7 @@ struct AskView: View {
         photos.removeAll()
         ask.clearAttached()
         if attachments.isEmpty {
-            flight.start(turnId, question: question.trimmingCharacters(in: .whitespacesAndNewlines))
+            flight.start(turnId, question: question.trimmingCharacters(in: .whitespacesAndNewlines), attachments: attached)
             sent += 1
         }
         text = ""
@@ -684,6 +684,7 @@ final class AskFlight {
     struct Trip: Equatable {
         var turnId: UUID
         var question: String
+        var attachments: [AskAttachment]
         var from: CGRect
         var to: CGRect?
     }
@@ -695,9 +696,9 @@ final class AskFlight {
     /// The input's text, where a question sets off.
     @ObservationIgnored var input: CGRect = .zero
 
-    func start(_ turnId: UUID, question: String) {
+    func start(_ turnId: UUID, question: String, attachments: [AskAttachment]) {
         guard input != .zero else { return }
-        trip = Trip(turnId: turnId, question: question, from: input)
+        trip = Trip(turnId: turnId, question: question, attachments: attachments, from: input)
         flying = turnId
         // Never left hidden, should its bubble not be laid out.
         Task {
@@ -746,18 +747,19 @@ private struct AskFlyingQuestion: View {
         var origin: CGPoint
         var landed: () -> Void
         @State private var arrived = false
+        /// Where its words start inside the bubble: under the cards of what it carried.
+        @State private var wordsTop = AskQuestionBubble.inset.height
 
         var body: some View {
             let inset = AskQuestionBubble.inset
             let from = trip.from.offsetBy(dx: -origin.x, dy: -origin.y)
             let to = trip.to?.offsetBy(dx: -origin.x, dy: -origin.y)
-            // The bubble's corner: at the input, its text over the input's; landed, where the bubble will sit.
-            let start = CGPoint(x: from.minX - inset.width, y: from.minY - inset.height)
+            // The bubble's corner: at the input, its words over the input's; landed, where the bubble will sit.
+            let start = CGPoint(x: from.minX - inset.width, y: from.minY - wordsTop)
             let end = arrived ? to?.origin ?? start : start
-            AskQuestionBubble(question: trip.question, fill: false)
-                .animation(.easeOut(duration: 0.25)) { content in
-                    content.background(Palette.track.opacity(arrived ? 1 : 0), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                }
+            // The bubble and its cards fill in on the way.
+            AskQuestionBubble(question: trip.question, attachments: trip.attachments, fill: arrived) { wordsTop = $0 }
+                .animation(.easeOut(duration: 0.25), value: arrived)
                 .frame(width: to?.width ?? from.width + 2 * inset.width, height: to?.height, alignment: .topLeading)
                 .animation(.spring(duration: 0.42, bounce: 0)) { $0.offset(x: end.x) }
                 .animation(.spring(duration: AskTranscript.landingTime, bounce: 0)) { $0.offset(y: end.y) }

@@ -56,83 +56,81 @@ extension AskAttachment {
     }
 }
 
-/// The tiny line or bars an attachment is recognised by, in a rounded square; a glyph when it has none.
+/// Days or steps as a row of thin bars, the highest in the accent: how a chart is told apart in a chip or in the
+/// question it went with.
+struct AskSparkBars: View {
+    var values: [Double]
+    var height: CGFloat
+    /// Bars of this width; nil spreads them across the width given.
+    var barWidth: CGFloat?
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        let shown = values.map { max(0, $0) }
+        let top = shown.max() ?? 0
+        let peak = shown.indices.max { shown[$0] < shown[$1] }
+        HStack(alignment: .bottom, spacing: barWidth == nil ? 3 : 1.5) {
+            ForEach(shown.indices, id: \.self) { index in
+                UnevenRoundedRectangle(topLeadingRadius: 1.5, topTrailingRadius: 1.5, style: .continuous)
+                    .fill(index == peak ? accent : Palette.ink.opacity(0.26))
+                    .frame(width: barWidth, height: max(2, top > 0 ? height * shown[index] / top : 2))
+                    .frame(maxWidth: barWidth == nil ? .infinity : nil)
+            }
+        }
+        .frame(height: height, alignment: .bottom)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What an attachment is recognised by in a list or a chip: a chart's bars, a number's or a record's glyph.
 struct AskAttachmentGlyph: View {
     var attachment: AskAttachment
-    var size: CGFloat = 32
 
     var body: some View {
         let spark = attachment.spark
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Palette.card)
-            if attachment.kind == .cardNumber || attachment.kind == .record {
-                Image(systemName: glyph).font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(Palette.ink)
-            } else if spark.count > 1 {
-                Spark(values: spark)
-                    .stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                    .padding(size * 0.2)
+        Group {
+            if attachment.kind != .cardNumber, attachment.kind != .record, spark.count > 1 {
+                AskSparkBars(values: Array(spark.suffix(12)), height: 16, barWidth: 2.5)
             } else {
-                Image(systemName: "chart.xyaxis.line").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(Palette.ink)
+                Image(systemName: glyph).font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
             }
         }
-        .frame(width: size, height: size)
-        .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).strokeBorder(Palette.line))
+        .frame(minWidth: 18, minHeight: 18)
         .accessibilityHidden(true)
     }
 
     private var glyph: String {
         switch attachment.record?.kind {
-        case .review: "text.bubble"
+        case .review: "star.fill"
         case .order: "bag"
-        case nil: "number"
-        }
-    }
-
-    /// The values as a line across the square, lowest at the bottom.
-    private nonisolated struct Spark: Shape {
-        var values: [Double]
-
-        func path(in rect: CGRect) -> Path {
-            let low = values.min() ?? 0, high = values.max() ?? 1
-            let span = high > low ? high - low : 1
-            var path = Path()
-            for (index, value) in values.enumerated() {
-                let point = CGPoint(
-                    x: rect.minX + rect.width * CGFloat(index) / CGFloat(max(values.count - 1, 1)),
-                    y: rect.maxY - rect.height * CGFloat((value - low) / span)
-                )
-                if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
-            }
-            return path
+        case nil: attachment.kind == .cardNumber ? "number" : "chart.bar"
         }
     }
 }
 
-/// An attachment as a line: its glyph, its title and the line under it.
+/// An attachment as a line in the @ list: its glyph, its title and the line under it.
 struct AskAttachmentLabel: View {
     var attachment: AskAttachment
-    var project: Project?
 
     var body: some View {
-        HStack(spacing: 9) {
-            AskAttachmentGlyph(attachment: attachment)
+        HStack(spacing: 10) {
+            AskAttachmentGlyph(attachment: attachment).frame(width: 32)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: attachment.title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
-                HStack(spacing: 4) {
-                    if let project { ProjectBadge(project: project, size: 12) }
-                    Text(verbatim: attachment.subtitle).lineLimit(1)
-                }
-                .font(.system(size: 11, weight: attachment.kind == .cardNumber ? .semibold : .regular))
-                .foregroundStyle(Palette.ink2)
+                Text(verbatim: attachment.subtitle)
+                    .font(attachment.kind == .cardNumber ? Typeface.number(15) : .system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(1)
             }
         }
     }
 }
 
-/// What the next question carries, in the input: a row of chips, each with a way to take it off.
+/// What the next question carries, in the input: a chip each, a number with its value and a chart with its bars, each
+/// with a way to take it off.
 struct AskAttachmentChips: View {
     var attachments: [AskAttachment]
     var remove: (String) -> Void
@@ -142,20 +140,31 @@ struct AskAttachmentChips: View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(attachments) { item in
-                    HStack(spacing: 0) {
-                        AskAttachmentLabel(attachment: item, project: model.projects.first { $0.id == item.projectId })
-                            .frame(maxWidth: 200, alignment: .leading)
+                    HStack(spacing: 7) {
+                        if item.kind == .cardNumber, let project = model.projects.first(where: { $0.id == item.projectId }) {
+                            ProjectBadge(project: project, size: 16)
+                        } else {
+                            AskAttachmentGlyph(attachment: item)
+                        }
+                        Text(verbatim: item.title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                        if let number = item.number {
+                            Text(verbatim: number.text).font(Typeface.number(20)).foregroundStyle(Palette.ink).lineLimit(1).fixedSize()
+                        }
                         Button { remove(item.id) } label: {
                             Image(systemName: "xmark").font(.metaIcon).foregroundStyle(Palette.mute)
-                                .frame(width: 30, height: 44)
+                                .frame(width: 28, height: 40)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text("移除"))
                     }
-                    .padding(.leading, 6)
-                    .padding(.vertical, 6)
-                    .background(Palette.track, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(maxWidth: 230, alignment: .leading)
+                    .padding(.leading, 9)
+                    .frame(minHeight: 40)
+                    .background(Palette.pill, in: RoundedRectangle(cornerRadius: Corner.inset, style: .continuous))
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("askAttachment-\(item.id)")
@@ -169,30 +178,102 @@ struct AskAttachmentChips: View {
     }
 }
 
-/// What a sent question carried, above it: a card each, right-aligned like the question; a chart opens to what it
-/// showed then.
-struct AskAttachedStack: View {
-    var attachments: [AskAttachment]
+/// What a sent question carried, inside its bubble above the words: a card each, a number at its size with how it
+/// moved, a chart with its bars, a review with its stars and words. A chart opens to what it showed then.
+struct AskAttachedCard: View {
+    var attachment: AskAttachment
     @Environment(AppModel.self) private var model
     @State private var opened: AskAttachment?
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            ForEach(attachments) { item in
-                Button { if item.chart != nil { opened = item } } label: {
-                    AskAttachmentLabel(attachment: item, project: model.projects.first { $0.id == item.projectId })
-                        .padding(.leading, 6)
-                        .padding(.trailing, 12)
-                        .padding(.vertical, 6)
-                        .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line))
-                }
-                .buttonStyle(.plain)
-                .frame(maxWidth: 280, alignment: .trailing)
-                .accessibilityIdentifier("askAttached-\(item.id)")
+        Button { if attachment.chart != nil { opened = attachment } } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                kicker
+                content
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("askAttached-\(attachment.id)")
+        .sheet(item: $opened) { AskAttachmentSheet(attachment: $0) }
+    }
+
+    private var project: Project? { model.projects.first { $0.id == attachment.projectId } }
+
+    @ViewBuilder
+    private var kicker: some View {
+        if attachment.record?.kind == .review {
+            HStack(spacing: 6) {
+                Stars(rating: Int(attachment.values?["stars"]?.double ?? 0))
+                Spacer(minLength: 6)
+                Text(verbatim: [store, day].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(1)
+            }
+        } else {
+            switch attachment.kind {
+            case .cardNumber, .record:
+                SourceLine(title: [project?.name, attachment.title].compactMap { $0 }.joined(separator: " · "), project: project)
+            case .dashboardChart:
+                SourceLine(title: attachment.title, caption: attachment.dashboard?.name, platform: .posthog)
+            case .answerChart, .screenChart:
+                SourceLine(title: attachment.title, project: project)
             }
         }
-        .sheet(item: $opened) { AskAttachmentSheet(attachment: $0) }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let number = attachment.number {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: number.text).font(Typeface.number(30)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.6)
+                if let reference = Metric(id: number.metric)?.reference(now: number.value, before: number.previous, compact: true) {
+                    Text(reference.text).font(.system(size: 12, weight: .heavy)).foregroundStyle(reference.tone.color).lineLimit(1)
+                }
+            }
+        } else if attachment.record?.kind == .review, let text = attachment.values?["text"]?.string, !text.isEmpty {
+            Text(verbatim: text).font(.system(size: 14)).foregroundStyle(Palette.ink).lineLimit(3)
+        } else if attachment.record?.kind == .order, let amount = attachment.values?["amount"]?.double {
+            let currency = attachment.values?["currency"]?.string
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: currency.map { Format.money(amount, currency: $0) } ?? Format.money(amount))
+                    .font(Typeface.number(30)).foregroundStyle(amount < 0 ? Palette.bad : Palette.ink).lineLimit(1).minimumScaleFactor(0.6)
+                if let product = attachment.values?["product"]?.string {
+                    Text(verbatim: product).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(1)
+                }
+            }
+        } else if attachment.spark.count > 1 {
+            AskSparkBars(values: Array(attachment.spark.suffix(30)), height: 40)
+        }
+    }
+
+    /// The store a review is from.
+    private var store: String? { attachment.values?["store"]?.string.flatMap(ConnectorID.init(rawValue:))?.displayName }
+
+    /// The day it was written, as the app writes days.
+    private var day: String? {
+        guard let text = attachment.values?["date"]?.string, let date = try? Date(text + "T12:00:00Z", strategy: .iso8601) else { return nil }
+        return Format.date(date)
+    }
+
+    private struct Stars: View {
+        var rating: Int
+
+        var body: some View {
+            HStack(spacing: 1.5) {
+                ForEach(1...5, id: \.self) { star in
+                    Image(systemName: "star.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(star <= rating ? Palette.ink : Palette.faint)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("\(rating) 星"))
+        }
     }
 }
 
@@ -340,7 +421,7 @@ private struct AskAttachRow: View {
         let attached = ask.attached.contains { $0.id == item.id }
         Button(action: pick) {
             HStack {
-                AskAttachmentLabel(attachment: item, project: nil)
+                AskAttachmentLabel(attachment: item)
                 Spacer(minLength: 8)
                 if attached { Image(systemName: "checkmark").font(.metaIcon).foregroundStyle(Palette.ink) }
             }

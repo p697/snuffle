@@ -32,6 +32,8 @@ struct CategoryChart<Marks: ChartContent>: View {
                             .font(.system(size: fontSize))
                             .foregroundStyle(Palette.ink2)
                             .lineLimit(1)
+                            // `ticks` measured it and kept it clear of its neighbours; Charts would otherwise squeeze the first one.
+                            .fixedSize()
                     }
                 }
             }

@@ -226,7 +226,7 @@ private struct AskFollowUps: View {
             ForEach(Array(questions.enumerated()), id: \.element) { index, question in
                 Button { ask(question) } label: {
                     Text(question)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -325,14 +325,10 @@ private struct AskTurnView: View, Equatable {
             if let count = turn.photoCount, count > 0 {
                 AskImagesView(sources: (0..<min(count, AskPhoto.limit)).map { .sent(turn.id, $0) })
             }
-            // What it carried, above it: each chart or number opens to what went with the question.
-            if let attachments = turn.attachments, !attachments.isEmpty {
-                AskAttachedStack(attachments: attachments)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
             HStack(spacing: 0) {
                 Spacer(minLength: 56)
-                AskQuestionBubble(question: turn.question)
+                // What it carried sits in the bubble above its words: each chart opens to what went with it.
+                AskQuestionBubble(question: turn.question, attachments: turn.attachments ?? [])
                     .textSelection(.enabled)
                     // Hidden while its copy flies up from the input; the copy lands where this will be once the turn
                     // has glided to 8 under the conversation's top. Measured only then, so scrolling does not
@@ -354,25 +350,56 @@ private struct AskTurnView: View, Equatable {
     static let space = "askTurn"
 }
 
-/// A question as it sits in the conversation: a bubble on the trailing side. A long one shows its first lines and
-/// opens to the rest in place.
+/// A question as it sits in the conversation: a bubble on the trailing side, what it carried as cards inside it above
+/// its words. A long question shows its first lines and opens to the rest in place.
 struct AskQuestionBubble: View {
     var question: String
-    /// Off while it flies in, so its bubble can fill in on the way.
+    var attachments: [AskAttachment] = []
+    /// Off while it flies in, so its bubble and cards can fill in on the way.
     var fill = true
+    /// Where its words start inside it, for the copy flying in to set off from the input's words.
+    var wordsTop: ((CGFloat) -> Void)?
     @State private var open = false
     /// How tall it is whole, and as it shows.
     @State private var whole: CGFloat = 0
     @State private var shown: CGFloat = 0
 
-    /// Where the text sits inside the bubble.
+    /// Where the words sit inside the bubble.
     static let inset = CGSize(width: 14, height: 10)
     static let folded = 6
+    /// Round the cards inside: the bubble's edge, less theirs.
+    static let edge: CGFloat = 6
+    private static let space = "askQuestionBubble"
 
     var body: some View {
+        if attachments.isEmpty {
+            words
+                .padding(.horizontal, Self.inset.width)
+                .padding(.vertical, Self.inset.height)
+                .background(Palette.track.opacity(fill ? 1 : 0), in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
+        } else {
+            VStack(alignment: .leading, spacing: 9) {
+                VStack(spacing: Self.edge) {
+                    ForEach(attachments) { AskAttachedCard(attachment: $0) }
+                }
+                .opacity(fill ? 1 : 0)
+                words
+                    .padding(.horizontal, Self.inset.width - Self.edge)
+                    .padding(.bottom, Self.inset.height - Self.edge + 1)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { wordsTop?($0) }
+            }
+            .padding(Self.edge)
+            .frame(maxWidth: 300, alignment: .leading)
+            .background(Palette.track.opacity(fill ? 1 : 0), in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
+            .coordinateSpace(.named(Self.space))
+        }
+    }
+
+    private var words: some View {
         VStack(alignment: .trailing, spacing: 4) {
             text
                 .lineLimit(open ? nil : Self.folded)
+                .frame(maxWidth: attachments.isEmpty ? nil : .infinity, alignment: .leading)
                 // How tall it is whole, against how tall it shows: only a question that might not fit is measured
                 // twice.
                 .background(alignment: .top) {
@@ -406,9 +433,6 @@ struct AskQuestionBubble: View {
                 .accessibilityIdentifier("askQuestionFold")
             }
         }
-        .padding(.horizontal, Self.inset.width)
-        .padding(.vertical, Self.inset.height)
-        .background(Palette.track.opacity(fill ? 1 : 0), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private var text: some View {
@@ -513,7 +537,7 @@ private struct AskThinking: View {
                     }
                 }
             }
-            .font(.system(size: 14, weight: .medium))
+            .font(.system(size: 14, weight: .semibold))
             .lineLimit(1)
             .id(status)
             .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 4)), removal: .opacity))
@@ -549,7 +573,7 @@ private struct AskTrace: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(turn.status == .done ? Palette.up : Palette.faint)
+                    .foregroundStyle(turn.status == .done ? Palette.ink : Palette.faint)
                     .symbolEffect(.bounce, value: turn.status == .done)
                 Text(summary)
                 if !turn.steps.isEmpty {
@@ -558,7 +582,7 @@ private struct AskTrace: View {
                         .rotationEffect(.degrees(open ? 90 : 0))
                 }
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Palette.ink2)
             .frame(minHeight: 30)
             .contentShape(Rectangle())
@@ -579,17 +603,18 @@ private struct AskTrace: View {
     }
 }
 
-/// What an answer looked at, along a thin line, ticked off as each returns.
+/// What an answer looked at, along a thin line: each source by its mark, ticked off as it returns, amber where it
+/// needs the person.
 struct AskTimeline: View {
     var steps: [AskStep]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach(steps) { step in
-                HStack(alignment: .top, spacing: 8) {
+                HStack(alignment: .top, spacing: 9) {
                     icon(step).frame(width: 18, height: 18)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(step.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+                        Text(step.title).font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink)
                         if let failure = step.failure {
                             Text(failure.kind?.needsSignIn == true ? String(localized: "\(failure.connector.displayName) 要重新登录") : String(localized: "\(failure.connector.displayName) 没连上"))
                                 .font(.system(size: 12, weight: .semibold))
@@ -600,21 +625,21 @@ struct AskTimeline: View {
                     }
                     Spacer(minLength: 8)
                     Group {
-                        if step.done {
-                            Image(systemName: step.failure == nil ? "checkmark" : "exclamationmark.triangle.fill")
-                                .font(.system(size: 11, weight: .heavy))
-                                .foregroundStyle(step.failure == nil ? Palette.up : Palette.warn)
-                        } else {
+                        if !step.done {
                             ProgressView().controlSize(.mini)
+                        } else if step.failure != nil {
+                            StateGlyph(kind: .attention, size: 16)
+                        } else {
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Palette.ink)
                         }
                     }
                     .frame(width: 18, height: 18)
                 }
             }
         }
-        .padding(.leading, 14)
-        .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 1) }
-        .padding(.leading, 6)
+        .padding(.leading, 16)
+        .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 1.5) }
+        .padding(.leading, 13)
     }
 
     @ViewBuilder
@@ -626,7 +651,7 @@ struct AskTimeline: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(Palette.ink)
                 .frame(width: 18, height: 18)
-                .background(Palette.pill, in: Circle())
+                .background(Palette.pill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
     }
 }
@@ -706,7 +731,6 @@ private struct AskAnswerView: View {
                 }
                 // Rows as tall as their tallest card, not stretched by the room the newest turn keeps below.
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, -6)
             }
             if !answer.links.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -805,43 +829,53 @@ private struct AskAnswerView: View {
     }
 }
 
-/// A cited number: what it is, its value, and what it is set against.
+/// A cited number: its mark as the answer cites it, what it is, its value, and how it moved against what it is set
+/// against. Only the change is coloured.
 private struct AskCardTile: View {
     var card: AskCard
     var number: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(card.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(2)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Text(verbatim: "\(number)")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(Palette.ink)
+                    .frame(width: 16, height: 16)
+                    .background(Palette.pill, in: Circle())
+                    .accessibilityHidden(true)
+                Text(card.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(2)
+                Spacer(minLength: 0)
+                if let platform = card.platform { PlatformLogo(platform: platform, size: 14) }
+            }
             Text(card.text(card.value))
                 .font(Typeface.number(30))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            if card.change != nil || card.platform != nil {
-                HStack(spacing: 6) {
+            // What it is set against, on its own line so half a screen's width still shows it whole.
+            if card.change != nil || card.previous != nil {
+                HStack(spacing: 5) {
                     if let change = card.change {
                         Text(verbatim: (change > 0 ? "▲ " : "▼ ") + Format.percent(abs(change)))
                             .font(.system(size: 12, weight: .heavy))
                             .foregroundStyle(change < 0 ? Palette.bad : Palette.up)
                             .fixedSize()
                     }
-                    Spacer(minLength: 0)
-                    if let platform = card.platform { PlatformLogo(platform: platform, size: 16) }
+                    if let previous = card.previous {
+                        Text(verbatim: [card.previousLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.mute)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
                 }
             }
-            // What it is set against, on its own line so half a screen's width still shows it whole.
-            if let previous = card.previous {
-                Text(verbatim: [card.previousLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 13)
         .frame(maxWidth: .infinity, minHeight: 104, maxHeight: .infinity, alignment: .topLeading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .cardSurface()
         .accessibilityElement(children: .combine)
     }
 }
@@ -855,42 +889,41 @@ private struct AskFailureView: View {
     @Environment(RootSheets.self) private var sheets
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: turn.status == .stopped ? "stop.circle" : "exclamationmark.circle")
-                    .font(.rowIcon)
-                    .foregroundStyle(turn.status == .stopped ? Palette.ink2 : Palette.warn)
+                StateGlyph(kind: turn.status == .stopped ? .declined : .attention).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
+                    Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                     if let note {
-                        Text(verbatim: note).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(3)
+                        Text(verbatim: note).font(.system(size: 13)).foregroundStyle(Palette.ink2).lineLimit(3)
                     }
                 }
             }
-            HStack(spacing: 8) {
-                if let signIn {
-                    Button(String(localized: "重新登录 \(signIn.platform.displayName)")) {
-                        if let project = model.projects.first(where: { $0.id == signIn.projectId }) {
-                            sheets.openSignIn(to: signIn.platform, of: project)
+            if signIn != nil || code == "plan" || canRetry {
+                HStack(spacing: 8) {
+                    if let signIn {
+                        Button(String(localized: "重新登录 \(signIn.platform.displayName)")) {
+                            if let project = model.projects.first(where: { $0.id == signIn.projectId }) {
+                                sheets.openSignIn(to: signIn.platform, of: project)
+                            }
                         }
+                        .buttonStyle(WideButtonStyle(role: canRetry ? .secondary : .primary))
                     }
-                    .buttonStyle(PillButtonStyle(filled: true))
-                }
-                if code == "plan" {
-                    Button(String(localized: "看看 Pro")) { sheets.openPaywall(.ask) }
-                        .buttonStyle(PillButtonStyle(filled: true))
-                }
-                if canRetry {
-                    Button(turn.status == .stopped ? String(localized: "重新问") : String(localized: "再试一次")) { ask.retry(turn.id) }
-                        .buttonStyle(PillButtonStyle(filled: signIn == nil))
-                        .accessibilityIdentifier("askRetry")
+                    if code == "plan" {
+                        Button(String(localized: "看看 Pro")) { sheets.openPaywall(.ask) }
+                            .buttonStyle(WideButtonStyle())
+                    }
+                    if canRetry {
+                        Button(turn.status == .stopped ? String(localized: "重新问") : String(localized: "再试一次")) { ask.retry(turn.id) }
+                            .buttonStyle(WideButtonStyle())
+                            .accessibilityIdentifier("askRetry")
+                    }
                 }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .padding(.horizontal, -6)
+        .cardSurface()
     }
 
     private var code: String { turn.failure?.code ?? "" }
@@ -936,7 +969,6 @@ private struct AskFailureView: View {
     }
 }
 
-/// A capsule button under an answer: filled ink for the way forward, a pill for the rest.
 /// What 问问 did or asks of the person while answering: its changes, each with its go-ahead or undo, then its buttons
 /// for what only the person can do.
 struct AskTurnActions: View {
@@ -951,21 +983,5 @@ struct AskTurnActions: View {
         ForEach(turn.offers ?? []) { offer in
             AskOfferCard(offer: offer, turnId: turn.id).transition(arriving ? .opacity.combined(with: .move(edge: .bottom)) : .identity)
         }
-    }
-}
-
-struct PillButtonStyle: ButtonStyle {
-    var filled: Bool
-    /// Filled in the warning colour: a go-ahead to delete.
-    var destructive = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 14, weight: .heavy))
-            .foregroundStyle(filled ? Palette.paper : Palette.ink)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 40)
-            .background(filled ? (destructive ? Palette.bad : Palette.ink) : Palette.pill, in: Capsule())
-            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
