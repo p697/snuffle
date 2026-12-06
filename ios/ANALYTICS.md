@@ -52,6 +52,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `account_removed` | A connection (an account or key) is removed, from 设置 › 连上的服务 | `platform` |
 | `refresh_completed` | A refresh finishes revealing every card | `trigger` (manual, open, connect, retry), `projects`, `failed_projects`, `went_up`, `sale`, `duration_ms` |
 | `overview_refresh_replayed` | The overview replays the last completed refresh’s card marks | — |
+| `cat_played` | The person plays with the cat behind the refresh button: holds it until the cat comes out to be petted, until it brings a gift, or drags off the button to chase the dot | `play` (pet, gift, chase); for a gift `gift` (milestone, orders, review, ahead, sock). Never what the gift says |
 | `refresh_stopped` | The person stops a refresh before every card has landed | `trigger`, `completed_projects` (cards committed before the stop) |
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |
 | `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, ask, tasks, general |

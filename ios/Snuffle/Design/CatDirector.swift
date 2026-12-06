@@ -65,6 +65,8 @@ final class CatDirector {
     private(set) var ducked: CatSeat?
     /// The paywall is up and plays its own cat, so home shows none.
     private(set) var panels = 0
+    /// Off chasing the laser dot (`CatPlay`), drawn by the play layer, so home shows none.
+    private(set) var playing = false
     private(set) var inputs = CatInputs()
     /// How it took the latest answer, on whichever seat it sits once it gets there (`face(_:at:)`).
     private(set) var reaction: CatState.Reaction?
@@ -187,6 +189,20 @@ final class CatDirector {
 
     func panelOpened() { panels += 1 }
     func panelClosed() { panels = max(0, panels - 1) }
+
+    /// The play layer takes the cat from home to chase the dot.
+    func playTook() {
+        touched()
+        playing = true
+    }
+
+    /// Back home from the chase: the button catches it as it lands.
+    func playReturned(direction: Double) {
+        guard playing else { return }
+        playing = false
+        lastDirection = direction
+        landings += 1
+    }
 
     private func apply(_ next: CatInputs) {
         let startingVoice = next.dictatingInAsk && !inputs.dictatingInAsk
@@ -344,7 +360,7 @@ final class CatDirector {
     // MARK: What seats draw
 
     /// This seat draws the cat now.
-    func sitting(at seat: CatSeat) -> Bool { flight == nil && self.seat == seat && !(seat == .home && panels > 0) }
+    func sitting(at seat: CatSeat) -> Bool { flight == nil && self.seat == seat && !(seat == .home && (panels > 0 || playing)) }
 
     /// The seat keeps room for the cat: it is there, on its way, or just leaving.
     func expected(at seat: CatSeat) -> Bool { target == seat || self.seat == seat }
@@ -817,7 +833,7 @@ private struct FlyingCat: View {
 }
 
 /// Where the cat shows: everywhere but behind the seat it leaves or lands on.
-nonisolated private struct CatCover: Shape {
+nonisolated struct CatCover: Shape {
     var cover: CatPerch.Cover?
 
     func path(in rect: CGRect) -> Path {

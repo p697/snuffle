@@ -38,6 +38,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   refresh; pulling on a project page lets go once its project lands. Tapping the yellow button while reading
   cancels the outstanding reads and saves the cards already revealed. The notice reports how many landed. The
   next tap starts from the beginning. Once all cards land, a tap cuts the cat's finale short and starts again.
+  Holding the button plays with the cat instead (`CatPlay`): past 0.45 s it peeks and the lift no longer refreshes;
+  it comes out to be petted while a heart fills in the button, then brings the day's best news from the numbers
+  already on the phone (`CatGift`: a total-users milestone, today's orders, a new five-star review, new users ahead
+  of yesterday; a sock when there is none). Dragged off the button the finger is a laser dot it pounces on.
   Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit. Only
   what the person starts gets the show (button, pull, 重试, a new connection, or coming back with "打开 App 时自动刷新"
   on); a project read again because its counting, sources, card or followed dashboard changed lands quietly
