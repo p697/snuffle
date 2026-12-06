@@ -10,10 +10,12 @@ langs=("$@")
 if [ ${#langs[@]} -eq 0 ]; then
   while IFS= read -r lang; do langs+=("$lang"); done < <(node -e 'global.window = {}; require("./copy.js"); console.log(Object.keys(window.COPY).join("\n"))')
 fi
-count=9   # posters per language, as many as index.html draws
+count=8   # posters per language, as many as index.html draws
 profiles=$(mktemp -d)
 trap 'rm -rf "$profiles"' EXIT
 for lang in "${langs[@]}"; do
+  # Start empty, so a poster that was dropped from index.html is not left behind to be uploaded.
+  rm -rf "out/$lang"
   mkdir -p "out/$lang"
   for shot in $(seq 1 "$count"); do
     # Each Chrome needs its own profile to run side by side.

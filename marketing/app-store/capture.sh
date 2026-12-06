@@ -1,12 +1,14 @@
 #!/bin/bash
-# Takes the simulator screenshots the posters use, for each language, into screens/<lang>/:
+# Takes the simulator screenshots the posters and the website use, for each language, into screens/<lang>/:
 #   home-rest.png    the home screen at rest                                   (poster 1)
 #   ask.png          问问 answering copy.js's ask.question                      (poster 2)
 #   home.png         home right after a refresh that found something, cat out   (poster 3)
 #   reviews-ask.png  问问 answering copy.js's reviews.question                  (poster 4)
 #   money-today.png  the revenue tab on 今天                                    (poster 6)
 #   store.png        the 商店 tab                                               (poster 7)
-#   widget.png       the Home Screen with the medium Snuffle widget             (poster 9)
+#   card.png         the first project card, cut out                           (website)
+#   widget.png       the Home Screen with the medium Snuffle widget             (website)
+# site/scripts/media.sh turns them into the website's images.
 #
 # Needs: a booted iPhone 17 Pro Max simulator (1320 × 2868) with a debug build of the app installed and the medium
 # "今日" widget already placed at the top of its Home Screen (add it once by hand), plus python3 with Pillow, and the
@@ -87,16 +89,37 @@ for lang in "${langs[@]}"; do
   launch -scenario sale -refreshAfterLaunch
   for i in $(seq -w 1 60); do shot "$out/burst/$i.png"; done
 
-  # Leaving the app shows the Home Screen; the refresh above reloaded the widget.
+  # Leaving the app shows the Home Screen; the refresh above reloaded the widget (for the website).
   xcrun simctl terminate "$SIM" "$app"
   sleep 4; shot "$out/widget.png"
 
   # The refresh frame: every card landed and its digits done rolling (the same as the frame before), highlights on,
-  # cat still out. Take the last such frame.
+  # cat still out. Take the last such frame. Then cut the first project card out of the resting home screen: cards
+  # are white on the paper background, found down a column just inside their rounded corners; 待你处理 above it is
+  # shorter.
   python3 - "$out" <<'PY'
 import glob, shutil, sys
 from PIL import Image, ImageChops
 out = sys.argv[1]
+rest = Image.open(f"{out}/home-rest.png").convert("RGB")
+px = rest.load()
+paper = px[30, rest.height // 2]
+def white(x, y): return px[x, y] != paper and min(px[x, y]) >= 248
+spans, start = [], None
+for y in range(rest.height):
+    if white(72, y):
+        start = y if start is None else start
+    elif start is not None:
+        spans.append((start, y)); start = None
+spans = [s for s in spans if s[1] - s[0] > 600]
+if not spans:
+    sys.exit(f"{out}: no project card on the home screen")
+top, bottom = spans[0]
+while white(rest.width // 2, top - 1): top -= 1
+while white(rest.width // 2, bottom): bottom += 1
+left = 72
+while white(left - 1, (top + bottom) // 2): left -= 1
+rest.crop((left, top, rest.width - left, bottom)).save(f"{out}/card.png")
 def pixels(image):
     return image.get_flattened_data() if hasattr(image, "get_flattened_data") else image.getdata()
 def cat(image):  # the head above the button is dark: about 13,000 pixels when all of it is out, none at rest
