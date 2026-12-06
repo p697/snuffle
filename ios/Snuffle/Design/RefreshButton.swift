@@ -27,7 +27,7 @@ struct RefreshButton: View {
                     let charged = model.lastRefresh?.addingTimeInterval(AppModel.chargeDuration) ?? .distantPast
                     TimelineView(.explicit([Date.distantPast, charged])) { context in
                         // A short hop keeps the chin close to the paws on the curved rim.
-                        PeekingCat(state: cat, ready: context.date >= charged && !model.isRefreshing, width: head, hopLimit: 5, motion: motion)
+                        PeekingCat(state: cat, ready: context.date >= charged && !model.isRefreshing, width: head, hopLimit: 6, motion: motion)
                             .opacity(director.faded ? 0 : 1)
                     }
                 }
