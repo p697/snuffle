@@ -5,38 +5,53 @@ import SwiftUI
 /// and followed down the screen until the person scrolls up to read.
 struct AskTranscript: View {
     var conversation: AskConversation
-    /// Room at the bottom for the input and the tab bar floating over it.
-    var bottomInset: CGFloat
+    /// The input's top edge on screen. The input and the keyboard float over the conversation's foot, and the room
+    /// they take is padding at its end.
+    var composerTop: CGFloat
     /// The newest answer's questions to go on with, at its foot.
     var followUps: [String] = []
     var askFollowUp: (String) -> Void = { _ in }
     @Environment(AppModel.self) private var model
+    @Environment(AskFlight.self) private var flight
     @State private var position = ScrollPosition(idType: UUID.self)
     @State private var shownCard: ShownCard?
     @State private var geometry = Geometry()
+    /// The conversation's bottom edge on screen.
+    @State private var foot: CGFloat = 0
     @State private var phase = ScrollPhase.idle
     /// Keeps the newest words in view; touching the conversation stops it, leaving it at the end starts it again.
     @State private var following = true
-    /// When the last scroll that glides began: one asked for while it runs glides too, rather than cutting it off.
-    @State private var glidingSince = Date.distantPast
+    /// Until when a question just asked glides to the top. Nothing else moves the conversation meanwhile, so the
+    /// glide runs as one motion, alongside the question's copy flying there from the input (`AskFlight`).
+    @State private var landing = Date.distantPast
     /// How many of the latest turns are laid out; earlier ones come on asking.
     @State private var shown = Self.page
 
     static let page = 30
+    /// As long as the question's copy takes to fly up.
+    static let landingTime = 0.5
 
     /// Only what changes the layout, so scrolling does not redraw the conversation every frame.
     struct Geometry: Equatable {
-        /// The scroll view's height, the input floating over its foot.
+        /// The scroll view's height. The keyboard does not change it: the conversation stays put behind it.
         var container: CGFloat = 0
+        /// Some of the conversation is below the bottom edge.
+        var below = false
         /// The end of the conversation is out of sight below.
         var far = false
     }
 
     private var last: AskTurn? { conversation.turns.last }
 
-    /// The height the turns are seen in, between the top and the input; from the input's height now, so the newest
-    /// turn's room and the padding under it change together.
+    /// Room at the end for the input, and the keyboard while it is up, floating over it.
+    private var bottomInset: CGFloat { max(0, foot - composerTop) + 16 }
+
+    /// The height the turns are seen in, between the top and the input. The newest turn's room and the padding under
+    /// it change together, so the content's height, and where its end is scrolled to, stay the same as the input and
+    /// the keyboard come and go.
     private var visible: CGFloat { max(0, geometry.container - bottomInset) }
+
+    private var isLanding: Bool { Date.now < landing }
 
     var body: some View {
         ScrollView {
@@ -55,7 +70,8 @@ struct AskTranscript: View {
                 }
                 ForEach(conversation.turns.suffix(shown)) { turn in
                     VStack(alignment: .leading, spacing: 18) {
-                        AskTurnView(turn: turn, projectId: conversation.projectId, shownCard: $shownCard)
+                        AskTurnView(turn: turn, projectId: conversation.projectId, flying: flight.flying == turn.id,
+                                    shownCard: $shownCard)
                             .equatable()
                         if turn.id == last?.id, !followUps.isEmpty {
                             AskFollowUps(questions: followUps, ask: askFollowUp)
@@ -79,10 +95,8 @@ struct AskTranscript: View {
         // The input floats over the end of the content (its room is padding inside it), and scrolling to the bottom
         // edge ends at the content's end, so neither the safe area nor any inset counts here.
         .onScrollGeometryChange(for: Geometry.self) { scroll in
-            Geometry(
-                container: scroll.containerSize.height,
-                far: scroll.contentSize.height - scroll.contentOffset.y - scroll.containerSize.height > 80
-            )
+            let under = scroll.contentSize.height - scroll.contentOffset.y - scroll.containerSize.height
+            return Geometry(container: scroll.containerSize.height, below: under > 1, far: under > 80)
         } action: { _, value in
             geometry = value
             if !value.far, phase == .idle { following = true }
@@ -94,27 +108,36 @@ struct AskTranscript: View {
                 following = false
             } else if value == .idle, !geometry.far {
                 following = true
+                // More came while it scrolled.
+                follow()
             }
         }
         .overlay(alignment: .bottom) { AskScrim(height: bottomInset) }
         .overlay(alignment: .bottom) { jump }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { foot = $0 }
+        // Not shrunk by the keyboard. A scroll view that shrinks clamps its offset a frame before the newest turn's
+        // room catches up, and the conversation jumps.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .onChange(of: last?.id) {
             following = true
-            // The new turn is a screen tall, so its end puts its question at the top.
-            stick(animated: true)
+            land()
         }
-        // The keyboard and the input's notes come and go: the end stays where it was.
-        .onChange(of: visible) { if following { stick() } }
-        .onChange(of: growth) {
-            guard following, phase == .idle || phase == .animating, last?.isRunning == true else { return }
-            withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
+        // The input grows with what is typed, the keyboard comes and goes: the end stays in view.
+        .onChange(of: visible) {
+            guard following, !isLanding else { return }
+            withAnimation(.smooth(duration: 0.3)) { position.scrollTo(edge: .bottom) }
         }
+        // The answer being written runs past the bottom edge: it is followed down.
+        .onChange(of: geometry.below) { follow() }
         .onChange(of: last?.status) { _, status in
-            guard following else { return }
             switch status {
             case .stopped, .failed:
                 // Ended without an answer: what to do next is at the turn's foot.
-                withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(max(0, landing.timeIntervalSinceNow)))
+                    guard following else { return }
+                    withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
+                }
             case .done:
                 settle()
             default:
@@ -131,37 +154,35 @@ struct AskTranscript: View {
         }
     }
 
-    /// To the end, once what changed is laid out. While a glide to it is under way it glides again to the new end,
-    /// so the input shrinking as a question is sent does not cut the question's flight to the top short.
-    private func stick(animated: Bool = false) {
-        let glide = animated || Date.now.timeIntervalSince(glidingSince) < 0.4
-        if animated { glidingSince = .now }
+    /// A question asked: one glide puts it at the top. The new turn is a screen tall, so the end is there; and the
+    /// content's height holds as the input empties and the keyboard goes down, so the end stays where the glide set
+    /// off for.
+    private func land() {
+        landing = .now.addingTimeInterval(Self.landingTime)
+        // Once the new turn is laid out.
         Task { @MainActor in
-            withAnimation(glide ? .easeOut(duration: 0.32) : nil) { position.scrollTo(edge: .bottom) }
+            withAnimation(.spring(duration: Self.landingTime, bounce: 0)) { position.scrollTo(edge: .bottom) }
+            // Words that came while it glided.
+            try? await Task.sleep(for: .seconds(Self.landingTime + 0.02))
+            follow()
         }
+    }
+
+    /// The answer being written runs past the bottom edge: it is followed down.
+    private func follow() {
+        guard following, geometry.below, !isLanding, phase == .idle || phase == .animating, last?.isRunning == true else { return }
+        withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
     }
 
     /// An answer done: its charts, cards and actions land under the text. Just under the screen (the actions half
     /// behind the input), the end comes into view; further down, `jump` offers it rather than moving what is read.
     private func settle() {
         Task { @MainActor in
-            // A frame or two for them to be laid out and `geometry` measured.
-            try? await Task.sleep(for: .milliseconds(120))
+            // A frame or two for them to be laid out and `geometry` measured, and any glide to have ended.
+            try? await Task.sleep(for: .seconds(max(0.12, landing.timeIntervalSinceNow)))
             guard following, phase == .idle, !geometry.far else { return }
             withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
         }
-    }
-
-    /// What grows while the newest answer comes in.
-    private struct Growth: Equatable {
-        var characters = 0
-        var steps = 0
-        var done = 0
-    }
-
-    private var growth: Growth {
-        guard let last else { return Growth() }
-        return Growth(characters: last.draft.count, steps: last.steps.count, done: last.steps.count(where: \.done))
     }
 
     /// Back to the newest words, when they are out of sight below: let go of while they come in, or there once an
@@ -257,11 +278,16 @@ extension AskTurn {
 private struct AskTurnView: View, Equatable {
     var turn: AskTurn
     var projectId: UUID?
+    /// Its question's copy is flying up from the input (`AskFlight`). Passed in rather than read here: an equatable
+    /// view skipped as unchanged could miss the flight ending, and leave its question hidden.
+    var flying: Bool
     @Binding var shownCard: AskTranscript.ShownCard?
     @Environment(AskFlight.self) private var flight
     @State private var stepsOpen = false
 
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.turn == rhs.turn && lhs.projectId == rhs.projectId }
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.turn == rhs.turn && lhs.projectId == rhs.projectId && lhs.flying == rhs.flying
+    }
 
     private func showCard(_ index: Int) { shownCard = AskTranscript.ShownCard(turnId: turn.id, index: index) }
 
@@ -284,6 +310,7 @@ private struct AskTurnView: View, Equatable {
                 AskFailureView(turn: turn, projectId: projectId)
             }
         }
+        .coordinateSpace(.named(Self.space))
     }
 
     @ViewBuilder
@@ -304,32 +331,100 @@ private struct AskTurnView: View, Equatable {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             HStack(spacing: 0) {
-                Spacer(minLength: 64)
+                Spacer(minLength: 56)
                 AskQuestionBubble(question: turn.question)
                     .textSelection(.enabled)
-                    // Hidden while its copy flies up from the input; the copy lands where this is.
-                    .opacity(flight.trip?.turnId == turn.id ? 0 : 1)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(AskFlight.space)) } action: { frame in
-                        flight.measured(turn.id, frame)
+                    // Hidden while its copy flies up from the input; the copy lands where this will be once the turn
+                    // has glided to 8 under the conversation's top. Measured only then, so scrolling does not
+                    // report every bubble every frame.
+                    .opacity(flying ? 0 : 1)
+                    .onGeometryChange(for: CGRect?.self) { proxy in
+                        guard flying, let top = proxy.bounds(of: .scrollView)?.minY else { return nil }
+                        let frame = proxy.frame(in: .global)
+                        // The conversation's top on screen, this bubble's top being `-top` below it.
+                        let landing = frame.minY + top + 8 + proxy.frame(in: .named(Self.space)).minY
+                        return CGRect(x: frame.minX, y: landing, width: frame.width, height: frame.height)
+                    } action: { to in
+                        if let to { flight.measured(turn.id, to) }
                     }
             }
         }
     }
+
+    static let space = "askTurn"
 }
 
-/// A question as it sits in the conversation.
+/// A question as it sits in the conversation: a bubble on the trailing side. A long one shows its first lines and
+/// opens to the rest in place.
 struct AskQuestionBubble: View {
     var question: String
     /// Off while it flies in, so its bubble can fill in on the way.
     var fill = true
+    @State private var open = false
+    /// How tall it is whole, and as it shows.
+    @State private var whole: CGFloat = 0
+    @State private var shown: CGFloat = 0
+
+    /// Where the text sits inside the bubble.
+    static let inset = CGSize(width: 14, height: 10)
+    static let folded = 6
 
     var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            text
+                .lineLimit(open ? nil : Self.folded)
+                // How tall it is whole, against how tall it shows: only a question that might not fit is measured
+                // twice.
+                .background(alignment: .top) {
+                    if !open, mightBeLong {
+                        text.fixedSize(horizontal: false, vertical: true).hidden()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { whole = $0 }
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+            if long {
+                Button {
+                    withAnimation(.snappy(duration: 0.3)) { open.toggle() }
+                } label: {
+                    HStack(spacing: 3) {
+                        open ? Text("收起") : Text("展开")
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .bold))
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    // A thumb's room, without spreading the bubble.
+                    .padding(.vertical, 6)
+                    .padding(.horizontal, 10)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, -6)
+                    .padding(.horizontal, -10)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(open ? Text("收起") : Text("展开"))
+                .accessibilityIdentifier("askQuestionFold")
+            }
+        }
+        .padding(.horizontal, Self.inset.width)
+        .padding(.vertical, Self.inset.height)
+        .background(Palette.track.opacity(fill ? 1 : 0), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var text: some View {
         Text(question)
             .font(.system(size: 16))
             .lineSpacing(3)
             .foregroundStyle(Palette.ink)
-            .padding(.vertical, 10)
-            .background(Palette.track.opacity(fill ? 1 : 0), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    /// Runs past the folded lines: open, or folded with more than shows.
+    private var long: Bool { open || (mightBeLong && whole > shown + 1) }
+
+    /// Fewer characters than the folded lines hold at the narrowest bubble, and fewer line breaks, cannot run past
+    /// them.
+    private var mightBeLong: Bool {
+        question.count > Self.folded * 12 || question.count(where: \.isNewline) >= Self.folded
     }
 }
 
