@@ -23,6 +23,13 @@ final class SnuffleUITests: XCTestCase {
         return app
     }
 
+    /// Taps an item of a menu that is still opening.
+    private func tapMenuItem(_ app: XCUIApplication, _ label: String) {
+        let item = app.buttons[label]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "\(label) in the menu")
+        item.tap()
+    }
+
     private func refresh(_ app: XCUIApplication, during: () -> Void = {}) {
         let button = app.otherElements["refreshButton"].firstMatch.exists ? app.otherElements["refreshButton"] : app.buttons["refreshButton"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
@@ -1551,7 +1558,7 @@ final class SnuffleUITests: XCTestCase {
     /// The ⋯ on a project's numbers and charts and on 收入 takes each to 问问, in the input; 问问讲讲 on a number's sheet
     /// asks at once.
     func testAskFromEveryChart() {
-        let app = launch()
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
         refresh(app)
         let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
@@ -1565,7 +1572,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(tileMenu.waitForExistence(timeout: 10))
         attach(app, name: "project-menus")
         tileMenu.tap()
-        app.buttons["问问这个数"].tap()
+        tapMenuItem(app, "问问这个数")
         XCTAssertTrue(chip("metric-").waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["askAttachedSuggestion-0"].exists, "ways in to the number wait in the input")
         attach(app, name: "number-attached")
@@ -1576,7 +1583,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(chartMenu.waitForExistence(timeout: 10))
         for _ in 0..<6 where !chartMenu.isHittable { app.swipeUp() }
         chartMenu.tap()
-        app.buttons["问问这张图"].tap()
+        tapMenuItem(app, "问问这张图")
         XCTAssertTrue(chip("screen-new-").waitForExistence(timeout: 5))
         attach(app, name: "chart-attached")
 
@@ -1587,7 +1594,7 @@ final class SnuffleUITests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: revenue)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
         revenue.tap()
-        app.buttons["问问这张图"].tap()
+        tapMenuItem(app, "问问这张图")
         XCTAssertTrue(chip("screen-revenue-").waitForExistence(timeout: 5))
         attach(app, name: "revenue-attached")
 
