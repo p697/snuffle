@@ -164,19 +164,6 @@ public struct AskAttachment: Codable, Hashable, Sendable, Identifiable {
         )
     }
 
-    /// The tiny line that draws it in a chip: a dashboard chart's first series, an answer's days or bars.
-    public var spark: [Double] {
-        guard let chart else { return [] }
-        if chart.kind == .insight {
-            let lead = chart.result?.series.first { !$0.isPrevious }
-            if let values = lead?.values, values.count > 1 { return Array(values.suffix(30)) }
-            if let steps = chart.result?.funnels.first, steps.count > 1 { return steps.map(\.count) }
-            return []
-        }
-        if let funnel = chart.funnel { return funnel.steps.map(\.count) }
-        return chart.points.map(\.value).suffix(30)
-    }
-
     // MARK: For the model
 
     /// What a question's `<attached>` holds about these, in the order they were attached: a snapshot of each and the

@@ -411,7 +411,7 @@ private struct PulseDot: View {
 }
 
 /// Fades in and out while something is being worked on; still with Reduce Motion.
-private struct Pulse: ViewModifier {
+struct Pulse: ViewModifier {
     var on = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
