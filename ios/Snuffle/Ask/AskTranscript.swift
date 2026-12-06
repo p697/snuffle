@@ -10,8 +10,8 @@ struct AskTranscript: View {
     /// they take is padding at its end.
     var composerTop: CGFloat
     /// The newest answer's questions to go on with, at its foot.
-    var followUps: [String] = []
-    var askFollowUp: (String) -> Void = { _ in }
+    var followUps: [String]
+    var askFollowUp: (String) -> Void
     @Environment(CatDirector.self) private var director
     @Environment(AskStore.self) private var ask
     @Environment(AppModel.self) private var model
@@ -22,9 +22,10 @@ struct AskTranscript: View {
     /// The conversation's bottom edge on screen.
     @State private var foot: CGFloat = 0
     @State private var phase = ScrollPhase.idle
-    /// Keeps the newest words in view. Off when a question is asked, so its answer is read from the top as it is
-    /// written; on once the person scrolls down to the end or asks for the newest; off again at a touch.
-    @State private var following = false
+    /// Keeps the newest words in view. On for a conversation opened at its end; off when a question is asked, so its
+    /// answer is read from the top as it is written; on once the person scrolls down to the end or asks for the
+    /// newest; off again at a touch.
+    @State private var following: Bool
     /// Where a drag on the conversation began, to tell scrolling down to the end from a touch that bounced back.
     @State private var dragFrom: CGFloat?
     /// Until when a question just asked glides to the top. Nothing else moves the conversation meanwhile, so the
@@ -34,6 +35,16 @@ struct AskTranscript: View {
     @State private var shown = Self.page
 
     static let page = 30
+
+    init(conversation: AskConversation, composerTop: CGFloat, followUps: [String] = [],
+         askFollowUp: @escaping (String) -> Void = { _ in }) {
+        self.conversation = conversation
+        self.composerTop = composerTop
+        self.followUps = followUps
+        self.askFollowUp = askFollowUp
+        // An answer still being written is read from its top, like one just asked.
+        _following = State(initialValue: conversation.turns.last?.isRunning != true)
+    }
     nonisolated static let topInset: CGFloat = 8
     /// As long as the question's copy takes to fly up.
     static let landingTime = 0.5
