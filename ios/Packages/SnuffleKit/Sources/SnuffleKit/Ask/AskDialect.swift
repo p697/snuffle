@@ -65,19 +65,26 @@ public enum AskDialect {
         ]
     }
 
-    /// The conversation's opening: earlier turns as plain text, then the context and the question.
+    /// A conversation begun afresh: earlier turns as plain text, then the question's opening.
     static func start(_ api: AskAPI, history: [AskHistoryTurn], opening: [String]) -> [JSONValue] {
         let earlier: [JSONValue] = history.flatMap { turn -> [JSONValue] in
-            [["role": "user", "content": .string(AskPrompt.said(turn.question))], ["role": "assistant", "content": .string(turn.answer)]]
+            [["role": "user", "content": .string(AskPrompt.said(turn.question))], answered(turn.answer)]
         }
-        let first: JSONValue = switch api {
+        return earlier + [asking(api, opening)]
+    }
+
+    /// A question's opening as its user message.
+    static func asking(_ api: AskAPI, _ opening: [String]) -> JSONValue {
+        switch api {
         case .responses: ["role": "user", "content": .array(opening.map { ["type": "input_text", "text": .string($0)] })]
         case .messages: ["role": "user", "content": .array(opening.map { ["type": "text", "text": .string($0)] })]
         // Plain text: not every compatible endpoint takes content parts.
         case .chat: ["role": "user", "content": .string(opening.joined(separator: "\n\n"))]
         }
-        return earlier + [first]
     }
+
+    /// An earlier answer as the conversation keeps it.
+    static func answered(_ answer: String) -> JSONValue { ["role": "assistant", "content": .string(answer)] }
 
     static func photo(_ jpeg: Data, api: AskAPI) -> JSONValue {
         let encoded = jpeg.base64EncodedString()

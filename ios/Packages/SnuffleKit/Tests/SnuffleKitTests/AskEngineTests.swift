@@ -110,10 +110,10 @@ struct AskEngineTests {
         let new = Data(repeating: 0xFA, count: 192 * 1024)
         let turnId = UUID()
         let start = AskThread(api: .responses, model: "official", question: "Compare these", context: "{}",
-                              history: [.init(question: "First", answer: "OK", photoTurnId: turnId)],
+                              history: [.init(question: "First", answer: "OK", turnId: turnId)],
                               tools: AskTools.all, locale: nil, timeZone: nil)
         var thread = try JSONDecoder().decode(AskThread.self, from: JSONEncoder().encode(start)).restarted(in: api)
-        #expect(thread.history.first?.photoTurnId == turnId)
+        #expect(thread.history.first?.turnId == turnId)
         let reply: [AskEvent] = switch api {
         case .responses: Responses.answer(["Blue"])
         case .messages: Messages.answer("Blue")
@@ -148,11 +148,132 @@ struct AskEngineTests {
     @Test(arguments: [AskAPI.responses, .messages, .chat])
     func photosWithoutWordsAreShownNotAsked(_ api: AskAPI) {
         let thread = AskThread(api: api, model: "official", question: "", context: "{}",
-                               history: [.init(question: "", answer: "好可爱", photoTurnId: UUID(), photoCount: 1)],
+                               history: [.init(question: "", answer: "好可爱", turnId: UUID(), photoCount: 1)],
                                tools: AskTools.all, locale: "zh-Hans", timeZone: nil)
         let asked = thread.items.filter { $0["role"] == "user" }.map { String(decoding: $0.wireData, as: UTF8.self) }
         #expect(asked.count == 2)
         #expect(asked.allSatisfy { $0.contains("(A photo, no words.)") })
+    }
+
+    // MARK: Follow-ups
+
+    /// A follow-up's request begins with the previous question's first request, its photo included, so the provider
+    /// reads all of it from its cache; what has not changed since is not said again.
+    @Test(arguments: [AskAPI.responses, .messages, .chat])
+    func followUpsGoOnFromThePreviousRequest(_ api: AskAPI) async throws {
+        let photo = Data("cat".utf8)
+        var turns: [AskHistoryTurn] = []
+        var previous: AskThread?
+        var sent: [[JSONValue]] = []
+        for (index, question) in ["看看这只猫", "它叫团子", "新增怎么样"].enumerated() {
+            // As the app finds it: from disk.
+            let kept = try previous.map { try JSONDecoder().decode(AskThread.self, from: JSONEncoder().encode($0)) }
+            var thread = AskThread(api: api, model: "official", question: question, context: Self.context(now: "10:0\(index)"), memory: "- 喜欢简短",
+                                   history: turns, previous: kept, tools: AskTools.all, locale: "zh-Hans", timeZone: "Asia/Shanghai")
+            let reply: [AskEvent] = switch api {
+            case .responses: Responses.answer(["答\(index)"])
+            case .messages: Messages.answer("答\(index)")
+            case .chat: [AskEvent(data: #"{"choices":[{"delta":{"content":"答\#(index)"},"finish_reason":"stop"}]}"#), AskEvent(data: "[DONE]")]
+            }
+            let model = ScriptedModel([reply])
+            // The photo stays with the first question, wherever it is in the conversation.
+            _ = try await engine(model).answer(&thread, photos: [0: [photo]]) { _ in }
+            let request = try #require(model.requests.first)
+            sent.append(try #require(request[api == .responses ? "input" : "messages"]?.items).filter { $0["role"] != "system" })
+            turns.append(AskHistoryTurn(question: question, answer: "答\(index)", turnId: UUID(), photoCount: index == 0 ? 1 : nil))
+            previous = thread
+        }
+        #expect(sent.map(\.count) == [1, 3, 5])
+        #expect(Array(sent[1].prefix(sent[0].count)) == sent[0])
+        #expect(Array(sent[2].prefix(sent[1].count)) == sent[1])
+        let followUp = Self.text(sent[2][4])
+        #expect(followUp.contains(#"{"now":"2026-12-06T10:02:00Z","unchanged":true}"#))
+        #expect(!followUp.contains("numbers") && !followUp.contains("<memory>") && !followUp.contains("Locale"))
+        #expect(followUp.hasSuffix("新增怎么样"))
+    }
+
+    /// What changed since the previous question is said in full: new numbers, notes gone, another time zone.
+    @Test func aFollowUpSaysWhatChanged() throws {
+        let first = AskThread(api: .messages, model: "official", question: "Q1", context: Self.context(now: "10:00"), memory: "- 喜欢简短",
+                              history: [], tools: AskTools.all, locale: "zh-Hans", timeZone: "Asia/Shanghai")
+        let history = [AskHistoryTurn(question: "Q1", answer: "A1", turnId: UUID())]
+        let changed = AskThread(api: .messages, model: "official", question: "Q2", context: Self.context(now: "10:05", users: 60), memory: nil,
+                                history: history, previous: first, tools: AskTools.all, locale: "zh-Hans", timeZone: "Asia/Tokyo")
+        #expect(changed.items.count == 3)
+        let opening = Self.text(changed.items[2])
+        #expect(opening.contains(#""numbers":[60]"#) && !opening.contains("unchanged"))
+        #expect(opening.contains("<memory>\n(none)\n</memory>"))
+        #expect(opening.contains("Locale zh-Hans. Time zone Asia/Tokyo."))
+    }
+
+    /// Past twelve earlier turns the older half goes at once, and the next question says everything again, since
+    /// what it would point back to may have gone.
+    @Test func longConversationsLoseTheirOlderHalfAtOnce() throws {
+        var turns: [AskHistoryTurn] = []
+        var threads: [AskThread] = []
+        for index in 0...13 {
+            let thread = AskThread(api: .responses, model: "official", question: "Q\(index)", context: Self.context(now: "10:\(10 + index)"),
+                                   history: Array(turns.suffix(AskThread.maxHistory)), previous: threads.last, tools: AskTools.all, locale: "en", timeZone: "UTC")
+            if let last = threads.last, thread.history.count == last.history.count + 1 {
+                #expect(Array(thread.items.prefix(last.history.count * 2 + 1)) == Array(last.items.prefix(last.history.count * 2 + 1)))
+            }
+            threads.append(thread)
+            turns.append(AskHistoryTurn(question: "Q\(index)", answer: "A\(index)", turnId: UUID()))
+        }
+        #expect(threads.map(\.history.count) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 6])
+        let cut = threads[13]
+        #expect(cut.history.map(\.question) == ["Q7", "Q8", "Q9", "Q10", "Q11", "Q12"])
+        #expect(cut.items[0] == threads[7].items[threads[7].history.count * 2], "the turns kept are as they were sent")
+        #expect(Self.text(cut.items[12]).contains("numbers"))
+        // Unchanged numbers just before the cut were not said again.
+        #expect(Self.text(threads[12].items[24]).contains("unchanged"))
+    }
+
+    /// A conversation too long in characters keeps only its newest turns that fit.
+    @Test func historyKeepsToItsCharacters() {
+        let big = String(repeating: "x", count: 45_000)
+        var turns: [AskHistoryTurn] = []
+        var previous: AskThread?
+        for index in 0...3 {
+            let thread = AskThread(api: .messages, model: "official", question: "Q\(index)", context: "{}", attached: big,
+                                   history: turns, previous: previous, tools: AskTools.all, locale: nil, timeZone: nil)
+            turns.append(AskHistoryTurn(question: "Q\(index)", answer: "A\(index)", turnId: UUID()))
+            previous = thread
+        }
+        #expect(previous?.history.map(\.question) == ["Q1", "Q2"])
+        #expect((previous?.characters ?? 0) < AskThread.historyCharacters + 50_000)
+    }
+
+    /// Without the previous question's conversation as it was (another API, a turn answered in between, a thread
+    /// from before turns were named), the conversation begins afresh: plain earlier turns and everything said.
+    @Test func aConversationThatDoesNotMatchBeginsAfresh() {
+        func asked(_ question: String, history: [AskHistoryTurn], previous: AskThread? = nil, api: AskAPI = .responses) -> AskThread {
+            AskThread(api: api, model: "official", question: question, context: Self.context(now: "10:00"),
+                      history: history, previous: previous, tools: AskTools.all, locale: "en", timeZone: "UTC")
+        }
+        let (zero, one, two) = (AskHistoryTurn(question: "Q0", answer: "A0", turnId: UUID()), AskHistoryTurn(question: "Q1", answer: "A1", turnId: UUID()),
+                                AskHistoryTurn(question: "Q2", answer: "A2", turnId: UUID()))
+        // Q1 was still running when Q2 was asked.
+        let cases = [
+            (asked("Q1", history: [zero]), [zero, one], AskAPI.messages),
+            (asked("Q2", history: [zero]), [zero, one, two], .responses),
+            (asked("Q1", history: []), [AskHistoryTurn(question: "Q1", answer: "A1")], .responses)
+        ]
+        for (previous, history, api) in cases {
+            let thread = asked("Q3", history: history, previous: previous, api: api)
+            #expect(thread.items.count == history.count * 2 + 1)
+            #expect(thread.items[0]["content"]?.text == history[0].question)
+            #expect(Self.text(thread.items.last!).contains("numbers"))
+        }
+    }
+
+    private static func context(now time: String, users: Int = 58) -> String {
+        #"{"now":"2026-12-06T\#(time):00Z","projects":[{"id":"a1b2c3d4","numbers":[\#(users)]}]}"#
+    }
+
+    /// A user message's words, whichever API it is in.
+    private static func text(_ item: JSONValue) -> String {
+        item["content"]?.text ?? item["content"]?.items?.compactMap { $0["text"]?.text }.joined(separator: "\n") ?? ""
     }
 
     // MARK: The loop
