@@ -2014,6 +2014,43 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "对比 1")
     }
 
+    /// A dashboard off the project's shelf opens as a tab from "全部" and from a search by its name.
+    func testAttachFromAnyDashboard() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        app.buttons["askAddAttachment"].tap()
+        let at = app.buttons["附上图表或数字"]
+        XCTAssertTrue(at.waitForExistence(timeout: 5))
+        at.tap()
+        app.buttons["askAttachProject-Lumen Notes"].tap()
+        let all = app.buttons["askAttachAllBoards"]
+        if !all.waitForExistence(timeout: 10) || !all.isHittable { app.swipeUp() }
+        XCTAssertTrue(all.isHittable, "every dashboard stays in reach beside the tabs")
+        all.tap()
+        let growth = app.buttons["board-102"]
+        XCTAssertTrue(growth.waitForExistence(timeout: 5))
+        attach(app, name: "all-boards")
+        growth.tap()
+        let tab = app.buttons.matching(NSPredicate(format: "identifier == 'askAttachTab' AND label == 'Growth'")).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 5))
+        XCTAssertTrue(tab.isSelected, "the dashboard opened shows its charts")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-chart-'")).firstMatch.waitForExistence(timeout: 10))
+        attach(app, name: "all-boards-opened")
+
+        app.buttons["搜索"].tap()
+        app.textFields["askAttachSearchField"].typeText("Onboard")
+        let found = app.buttons["askAttachBoard-104"]
+        XCTAssertTrue(found.waitForExistence(timeout: 5), "dashboards are found by name, read or not")
+        attach(app, name: "all-boards-search")
+        found.tap()
+        let onboarding = app.buttons.matching(NSPredicate(format: "identifier == 'askAttachTab' AND label == 'Onboarding'")).firstMatch
+        XCTAssertTrue(onboarding.waitForExistence(timeout: 5))
+        XCTAssertTrue(onboarding.isSelected)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'askAttachTab' AND label == 'Growth'")).firstMatch.exists,
+                      "dashboards opened stay as tabs while the list is open")
+    }
+
     /// A question with a chart attached shows the chart above it, and the chart opens as it was.
     func testAnAttachedChartOpensAsItWas() {
         let app = launch(["-askConsented", "-askAttachedFixture", "-askServer", "http://127.0.0.1:1"])
