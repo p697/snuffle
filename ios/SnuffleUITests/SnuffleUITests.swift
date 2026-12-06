@@ -988,6 +988,20 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["connection-posthog"].exists)
     }
 
+    private func waitForFeedbackKeyboard(in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        let send = app.buttons["askReportSend"]
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline {
+            if keyboard.exists, keyboard.frame.minY < app.frame.maxY - 100 {
+                let gap = keyboard.frame.minY - send.frame.maxY
+                if gap >= 0, gap < 80, send.isHittable { return }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTFail("The feedback send button did not settle above the onscreen keyboard")
+    }
+
     func testDownvoteOffersOptionalFeedback() {
         let app = launch(["-feedbackFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
@@ -1007,6 +1021,7 @@ final class SnuffleUITests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         note.typeText("Missing chart")
+        waitForFeedbackKeyboard(in: app)
         attach(app, name: "feedback-keyboard")
         let screenBottom = app.frame.maxY
         let keyboardTop = min(keyboard.frame.minY, screenBottom)
@@ -1066,6 +1081,7 @@ final class SnuffleUITests: XCTestCase {
         let note = app.descendants(matching: .any)["askReportNote"].firstMatch
         note.tap()
         note.typeText("Missing chart")
+        waitForFeedbackKeyboard(in: app)
         let send = app.buttons["askReportSend"]
         send.tap()
         XCTAssertEqual(send.label, "发送中…")
@@ -1105,14 +1121,25 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
     }
 
+    private func startFreeStoreKitSession() throws -> SKTestSession {
+        let session = try SKTestSession(configurationFileNamed: "Products")
+        session.resetToDefaultState()
+        session.disableDialogs = true
+        session.clearTransactions()
+        return session
+    }
+
     /// A chart brought from another tab offers its questions inside the input, under it, until something is typed;
     /// the allowance running low shows along the input's top.
-    func testAttachedChartAndAllowanceSitInsideTheInput() {
+    func testAttachedChartAndAllowanceSitInsideTheInput() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
         let app = launch(["-askConsented", "-askAttachFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         let suggestion = app.buttons["askAttachedSuggestion-0"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
         let low = app.descendants(matching: .any)["askLow"].firstMatch
+        XCTAssertTrue(low.waitForExistence(timeout: 10))
         let input = askField(in: app)
         XCTAssertLessThan(low.frame.maxY, suggestion.frame.minY)
         XCTAssertLessThan(suggestion.frame.maxY, input.frame.minY + 1)
@@ -1365,12 +1392,14 @@ final class SnuffleUITests: XCTestCase {
 
     /// 问问's one sheet: the allowance and a pack at once, the model pushed inside it, the notes opened in place; the
     /// same sheet from the chat and from 设置.
-    func testAskSettingsFromHomeChatAndSettings() {
+    func testAskSettingsFromHomeChatAndSettings() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
         let app = launch(["-askConsented", "-askImageFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         app.buttons["askQuota"].tap()
         XCTAssertTrue(app.buttons["settingsAskModel"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["askBuyPack"].exists)
+        XCTAssertTrue(app.buttons["askBuyPack"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["memoryAdd"].exists)
         attach(app, name: "ask-panel")
         app.buttons["settingsAskModel"].tap()
@@ -1417,7 +1446,9 @@ final class SnuffleUITests: XCTestCase {
         // The left edge, as on any pushed page.
         recent.tap()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
-        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+        // UIKit enables the interactive pop after the pushed page has finished appearing.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 1, dy: 0))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
         // 问问's tab again goes home.
@@ -1635,7 +1666,10 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["拍照"].isEnabled)
         XCTAssertFalse(app.buttons["从相册选"].isEnabled)
         app.buttons["附上图表或数字"].tap()
-        app.buttons["取消"].tap()
+        let closePicker = app.buttons["askAttachClose"]
+        XCTAssertTrue(closePicker.waitForExistence(timeout: 5))
+        closePicker.tap()
+        XCTAssertTrue(closePicker.waitForNonExistence(timeout: 5))
         attach(app, name: "ask-multiple-photos")
         app.buttons["askSend"].tap()
         XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))

@@ -95,6 +95,7 @@ struct AskAttachPicker: View {
                 .frame(height: 44)
             } else {
                 RoundIconButton(systemName: "xmark", label: String(localized: "关闭")) { dismiss() }
+                    .accessibilityIdentifier("askAttachClose")
                 Spacer()
                 Text("附上")
                     .font(.system(size: 17, weight: .bold))
