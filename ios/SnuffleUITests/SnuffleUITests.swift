@@ -194,7 +194,8 @@ final class SnuffleUITests: XCTestCase {
         let status = refreshStatus(app)
         XCTAssertTrue(status.label.contains("第 1 次"))
         let button = app.buttons["refreshButton"]
-        button.press(forDuration: 4.6)
+        // Lift while the cat is still fetching. It finishes the delivery on its own.
+        button.press(forDuration: 1.6)
         let gift = app.buttons["catGift"]
         XCTAssertTrue(gift.waitForExistence(timeout: 3))
         attach(app, name: "cat-gift")
@@ -1266,23 +1267,29 @@ final class SnuffleUITests: XCTestCase {
     /// using that temporary layout lands on the keys when they return. Wait for the
     /// actual button above the keyboard, then send exactly one tap.
     private func tapMicAboveKeyboard(in app: XCUIApplication) {
+        _ = composerGapAboveKeyboard(in: app)
+        app.buttons["askMic"].tap()
+    }
+
+    private func composerGapAboveKeyboard(in app: XCUIApplication) -> CGFloat {
         let keyboard = app.keyboards.firstMatch
+        let field = askField(in: app)
         let mic = app.buttons["askMic"]
-        let deadline = Date.now.addingTimeInterval(10)
         let screenBottom = app.frame.maxY
+        let deadline = Date.now.addingTimeInterval(10)
         while Date.now < deadline {
             // XCTest exposes the keyboard below the screen before its entrance animation.
-            // Its final frame keeps the tap from landing on the composer's old position.
-            if keyboard.exists, mic.isHittable {
+            if keyboard.exists, field.isHittable, mic.isHittable {
                 let keys = keyboard.frame
-                if keys.height > 0, keys.maxY <= screenBottom + 1, mic.frame.maxY < keys.minY {
-                    mic.tap()
-                    return
+                let gap = keys.minY - mic.frame.maxY
+                if keys.height > 0, keys.maxY <= screenBottom + 1, gap > 0, field.frame.maxY <= keys.minY {
+                    return gap
                 }
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        XCTFail("Microphone did not return above the keyboard after typing")
+        XCTFail("The input and microphone did not appear above the software keyboard")
+        return .nan
     }
 
     private func askField(in app: XCUIApplication) -> XCUIElement {
@@ -1416,6 +1423,40 @@ final class SnuffleUITests: XCTestCase {
         last.swipeLeft()
         app.buttons["删除"].tap()
         XCTAssertTrue(last.waitForNonExistence(timeout: 5))
+    }
+
+    func testNewChatLiftsComposerAboveKeyboard() {
+        let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askRecent-0"].tap()
+        app.buttons["askNew"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        let automaticGap = composerGapAboveKeyboard(in: app)
+        app.typeText("42")
+        let field = askField(in: app)
+        XCTAssertEqual(field.value as? String, "42")
+
+        // Dismiss the keyboard, then measure the same home after a direct tap.
+        app.buttons["askQuota"].tap()
+        app.buttons["askSettingsClose"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        field.tap()
+        XCTAssertEqual(composerGapAboveKeyboard(in: app), automaticGap, accuracy: 2)
+    }
+
+    func testNewChatFromListWithKeyboardAlreadyOpen() {
+        let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askAll"].tap()
+        app.buttons["askRecent-0"].tap()
+        askField(in: app).tap()
+        _ = composerGapAboveKeyboard(in: app)
+
+        app.buttons["askNew"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        _ = composerGapAboveKeyboard(in: app)
+        app.typeText("42")
+        XCTAssertEqual(askField(in: app).value as? String, "42")
     }
 
     /// A long question shows its first lines in its bubble and opens to the rest in place; a short one has nothing to
