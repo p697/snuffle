@@ -177,8 +177,10 @@ final class FixtureDictationSession: DictationSession {
             return
         }
         if ProcessInfo.processInfo.arguments.contains("-arabicDictation") {
-            provisional = "PostHog"
-            update(String(repeating: "قارن عدد المستخدمين الجدد هذا الأسبوع بالأسبوع الماضي. ", count: 10) + "\nPostHog")
+            // Use an all-capitals marker so the screenshot test can read it under the live underline.
+            let tail = "REVENUE"
+            provisional = tail
+            update(String(repeating: "قارن عدد المستخدمين الجدد هذا الأسبوع بالأسبوع الماضي. ", count: 10) + "\n" + tail)
             complete = { ended(nil) }
             return
         }

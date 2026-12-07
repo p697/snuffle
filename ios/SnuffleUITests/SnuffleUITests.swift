@@ -1417,7 +1417,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["tab-ask"].tap()
         app.buttons["askMic"].tap()
         let field = askField(in: app)
-        try checkTail("PostHog", in: app, field: field)
+        try checkTail("REVENUE", in: app, field: field)
         app.buttons["askDiscardVoice"].tap()
         XCTAssertFalse(app.buttons["askSend"].exists)
     }
@@ -1507,11 +1507,8 @@ final class SnuffleUITests: XCTestCase {
         request.usesLanguageCorrection = false
         try VNImageRequestHandler(cgImage: image).perform([request])
         let bottom = (request.results ?? []).filter { $0.boundingBox.midY < 0.35 }
-        // The exact field value was checked above. The screenshot still has to show that word at the bottom;
-        // a lowercase g underlined by the live draft can be the OCR engine's second choice.
-        let visible = bottom.flatMap { $0.topCandidates(3) }.contains { $0.string.localizedCaseInsensitiveContains(word) }
-        let topReading = bottom.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-        XCTAssertTrue(visible, "Visible bottom: \(topReading)")
+            .compactMap { $0.topCandidates(1).first?.string }.joined()
+        XCTAssertTrue(bottom.localizedCaseInsensitiveContains(word), "Visible bottom: \(bottom)")
     }
 
     func testDiscardDictationRestoresTypedDraft() {
