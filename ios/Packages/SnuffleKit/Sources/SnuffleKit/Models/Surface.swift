@@ -94,10 +94,11 @@ public enum SurfaceRole: String, Codable, CaseIterable, Sendable {
 
 /// Which events belong to a surface, by the properties PostHog's SDKs set (`$lib`, `$host`, `$os`, `$is_identified`)
 /// or a HogQL condition the person wrote. An event belongs to the first surface that takes it, in `SurfaceRule.rank`
-/// order, so surfaces never overlap.
+/// order. Each event has one surface, but a person can use several.
 public indirect enum SurfaceRule: Hashable, Sendable {
     /// posthog-js on these hosts (lowercased, with port; "" for events without a host); none means any host no other
-    /// surface takes. `visitors`: true takes only visits by people not signed in, false every other visit, nil both.
+    /// surface takes. `visitors`: true takes explicitly anonymous events, false every other web event (including an
+    /// absent flag), nil both.
     case web(hosts: [String], visitors: Bool?)
     /// posthog-js in a browser extension.
     case browserExtension
@@ -118,8 +119,8 @@ public indirect enum SurfaceRule: Hashable, Sendable {
         switch self {
         case .web(let hosts, let visitors):
             switch visitors {
-            case false?: String(localized: "网页", bundle: .module)
-            case true?: String(localized: "网站访客", bundle: .module)
+            case false?: String(localized: "网页 · 已识别", bundle: .module)
+            case true?: String(localized: "网页 · 匿名访问", bundle: .module)
             case nil: hosts.count == 1 && !hosts[0].isEmpty ? hosts[0] : String(localized: "其他网站", bundle: .module)
             }
         case .browserExtension: String(localized: "浏览器插件", bundle: .module)
@@ -170,8 +171,8 @@ public indirect enum SurfaceRule: Hashable, Sendable {
             default: "$host · \(named[0]) +\(named.count - 1)"
             }
             switch visitors {
-            case false?: return String(localized: "\(site) · 登录过", bundle: .module)
-            case true?: return String(localized: "\(site) · 没登录", bundle: .module)
+            case false?: return "\(site) · ($is_identified ?? true) ≠ false"
+            case true?: return "\(site) · $is_identified = false"
             case nil: return site
             }
         case .browserExtension: return "$host · chrome-extension"
@@ -324,7 +325,7 @@ public struct SurfaceSighting: Hashable, Sendable {
     public var detail: String
     /// For apps: "iOS" (iPadOS too), "Android" or "".
     public var system: String
-    /// For the web: whether the visit was by someone signed in; nil when the SDK did not say.
+    /// For the web: the SDK’s identification flag on the event, or nil when absent.
     public var signedIn: Bool?
     public var people: Int
 
@@ -353,7 +354,7 @@ public enum SurfaceDetection {
         let seen = sightings.filter { $0.people > 0 }
         var surfaces: [ProjectSurface] = []
 
-        // The web: the product's hosts, signed in and not, then other sites.
+        // The web: the product's hosts by event identity, then other sites.
         let web = seen.filter { $0.kind == .web }
         let hosts = Set(web.map(\.detail))
         // The product's own hosts: its app URLs' and their subdomains ("app.example.com" under "www.example.com").
@@ -424,9 +425,8 @@ public enum SurfaceDetection {
         return applyingDefaults(surfaces, legacy: legacy)
     }
 
-    /// Website visitors who never signed in are watched alone where people sign in on the website or use an app or an
-    /// extension, so passing readers of a product's pages never count as its users; on a website nobody signs in to
-    /// with nothing else beside it, the readers are its users. Servers are hidden while the product has a website or
+    /// Anonymous visits are watched alone when the site also identifies visitors or has an app or extension. On a
+    /// website with only anonymous visits, the readers are its users. Servers are hidden while the product has a website or
     /// an app, so background jobs never count as users. What a person left out before (`legacy`) stays out, visitors
     /// they counted on purpose stay users, and leaving nothing out still counts everything. When that would leave no
     /// users at all (a product seen only on test hosts so far), every surface is a users' one.

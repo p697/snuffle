@@ -987,17 +987,33 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(numberName.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["slot-big-0"].label.hasPrefix("累计读者"), app.buttons["slot-big-0"].label)
 
+        // Web identity is an event property. A person can appear in both rows.
+        XCTAssertTrue(app.buttons["row-web"].label.contains("网页 · 已识别"))
         // Website visitors, watched alone, counted as users from their row.
         let visitors = app.buttons["row-visitors"]
         XCTAssertTrue(visitors.waitForExistence(timeout: 5))
+        XCTAssertTrue(visitors.label.contains("网页 · 匿名访问"))
         visitors.tap()
         let role = app.buttons["surfaceDone"]
         XCTAssertTrue(role.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["同一个人先匿名浏览，随后被网站识别（例如登录后），两行都会计入。"].exists)
         app.buttons["用户"].firstMatch.tap()
         XCTAssertTrue(app.buttons["用户"].firstMatch.isSelected)
         attach(app, name: "surface-sheet")
         role.tap()
         XCTAssertTrue(role.waitForNonExistence(timeout: 5))
+
+        // A project that identifies at sign-in can give the web row its own name.
+        let web = app.buttons["row-web"]
+        web.tap()
+        let webName = app.textFields["surfaceName"]
+        XCTAssertTrue(webName.waitForExistence(timeout: 5))
+        webName.tap()
+        let defaultName = webName.value as? String ?? ""
+        webName.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: defaultName.count) + "网页 · 已登录\n")
+        role.tap()
+        XCTAssertTrue(role.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(web.label.contains("网页 · 已登录"))
 
         // The counting page from the card.
         app.buttons["counting"].tap()
