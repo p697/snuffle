@@ -26051,6 +26051,118 @@
         }
       }
     },
+    "停止共享" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إيقاف المشاركة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freigabe beenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop sharing"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dejar de compartir"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dejar de compartir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter le partage"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "शेयर करना बंद करें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrompi condivisione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有を停止"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공유 중단"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parar de compartilhar"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parar de partilhar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прекратить передачу"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หยุดแชร์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paylaşımı durdur"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Припинити передавання"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngừng chia sẻ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止分享"
+          }
+        }
+      }
+    },
     "停止刷新" : {
       "localizations" : {
         "ar" : {
@@ -26159,6 +26271,230 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "停止重新整理"
+          }
+        }
+      }
+    },
+    "停止向 AI 分享数据" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إيقاف مشاركة البيانات مع الذكاء الاصطناعي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenfreigabe für KI beenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop sharing data with AI"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dejar de compartir datos con la IA"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dejar de compartir datos con la IA"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter le partage de données avec l’IA"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI के साथ डेटा शेयर करना बंद करें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrompi la condivisione dei dati con l’IA"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI とのデータ共有を停止"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI와 데이터 공유 중단"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parar de compartilhar dados com a IA"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parar de partilhar dados com a IA"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прекратить передачу данных ИИ"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หยุดแชร์ข้อมูลกับ AI"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yapay zekâ ile veri paylaşımını durdur"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Припинити передавання даних ШІ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngừng chia sẻ dữ liệu với AI"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止向 AI 分享資料"
+          }
+        }
+      }
+    },
+    "停止向 AI 分享数据？" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد إيقاف مشاركة البيانات مع الذكاء الاصطناعي؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenfreigabe für KI beenden?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop sharing data with AI?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Dejar de compartir datos con la IA?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Dejar de compartir datos con la IA?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter le partage de données avec l’IA ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI के साथ डेटा शेयर करना बंद करें?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrompere la condivisione dei dati con l’IA?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI とのデータ共有を停止しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI와 데이터 공유를 중단할까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parar de compartilhar dados com a IA?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parar de partilhar dados com a IA?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прекратить передачу данных ИИ?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หยุดแชร์ข้อมูลกับ AI หรือไม่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yapay zekâ ile veri paylaşımı durdurulsun mu?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Припинити передавання даних ШІ?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngừng chia sẻ dữ liệu với AI?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止向 AI 分享資料？"
           }
         }
       }
@@ -40326,6 +40662,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "合併到另一端"
+          }
+        }
+      }
+    },
+    "同一个人先匿名浏览，随后被网站识别（例如登录后），两行都会计入。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إذا تصفّح شخص الموقع دون الكشف عن هويته ثم تعرّف عليه الموقع، مثلًا بعد تسجيل الدخول، فيُحتسب في كلا الصفّين."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wer zunächst anonym surft und später von der Website erkannt wird, etwa nach der Anmeldung, zählt in beiden Zeilen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Someone who browses anonymously and is later identified by the site (for example, after signing in) counts in both rows."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si alguien navega de forma anónima y el sitio lo identifica más tarde, por ejemplo al iniciar sesión, se cuenta en ambas filas."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si alguien navega de forma anónima y el sitio lo identifica más tarde, por ejemplo al iniciar sesión, se cuenta en ambas filas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une personne qui navigue anonymement puis est identifiée par le site, par exemple après sa connexion, est comptée dans les deux lignes."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अगर कोई व्यक्ति पहले गुमनाम रहकर साइट देखता है और बाद में साइट उसे पहचान लेती है, जैसे साइन इन करने के बाद, तो उसे दोनों पंक्तियों में गिना जाता है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chi naviga in forma anonima e in seguito viene identificato dal sito, ad esempio dopo l’accesso, viene conteggiato in entrambe le righe."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匿名で閲覧した人が、その後ログインなどでサイトに識別されると、両方の行に数えられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "익명으로 둘러본 사람을 나중에 사이트에서 식별하면(예: 로그인한 경우) 두 행에 모두 집계됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quem navega de forma anônima e depois é identificado pelo site, por exemplo ao fazer login, entra na contagem das duas linhas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quem navega de forma anónima e é depois identificado pelo site, por exemplo ao iniciar sessão, é contabilizado em ambas as linhas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если человек сначала посещает сайт анонимно, а позже сайт его распознаёт, например после входа в аккаунт, он учитывается в обеих строках."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หากผู้ใช้เข้าชมโดยไม่ระบุตัวตน แล้วเว็บไซต์ระบุตัวผู้ใช้ได้ในภายหลัง เช่น หลังเข้าสู่ระบบ ระบบจะนับผู้ใช้คนนั้นในทั้งสองแถว"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce anonim olarak gezinen, daha sonra site tarafından tanınan (örneğin oturum açan) bir kişi her iki satırda da sayılır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Якщо людина спочатку переглядає сайт анонімно, а згодом сайт її розпізнає, наприклад після входу в обліковий запис, її враховано в обох рядках."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nếu một người duyệt web ẩn danh rồi được trang web nhận diện, chẳng hạn sau khi đăng nhập, người đó được tính ở cả hai dòng."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一個人先匿名瀏覽，之後被網站識別（例如登入後），兩列都會計入。"
           }
         }
       }
@@ -84190,6 +84638,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在取得價格…"
+          }
+        }
+      }
+    },
+    "正在进行的提问会停止。再次允许前，定时提问也不会发送。已有对话和记忆会保留。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ستتوقف معالجة الأسئلة الجارية. ولن تُرسل الأسئلة المجدولة حتى تسمح بالمشاركة مجددًا. ستبقى محادثاتك وذكرياتك محفوظة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laufende Anfragen werden gestoppt. Geplante Fragen werden erst wieder gesendet, wenn du die Freigabe erneut erlaubst. Deine Chats und Erinnerungen bleiben erhalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active questions will stop. Scheduled questions won’t be sent until you allow sharing again. Your chats and memories will be kept."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las consultas en curso se detendrán. Las preguntas programadas solo se enviarán cuando vuelvas a permitir que se compartan datos. Se conservarán tus chats y recuerdos."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las consultas en curso se detendrán. Las preguntas programadas solo se enviarán cuando vuelvas a permitir que se compartan datos. Se conservarán tus chats y recuerdos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les questions en cours seront interrompues. Les questions programmées ne seront envoyées qu’une fois le partage de nouveau autorisé. Vos discussions et vos souvenirs seront conservés."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जिन सवालों पर काम चल रहा है, वे रुक जाएँगे। जब तक आप फिर से शेयर करने की अनुमति नहीं देते, तय समय वाले सवाल भी नहीं भेजे जाएँगे। आपकी मौजूदा चैट और यादें सुरक्षित रहेंगी।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le domande in corso verranno interrotte. Le domande programmate non verranno inviate finché non autorizzerai di nuovo la condivisione. Le chat e i ricordi verranno conservati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進行中の質問は停止します。共有を再度許可するまで、予約した質問も送信されません。これまでの会話とメモリは保持されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "진행 중인 질문이 중단됩니다. 공유를 다시 허용할 때까지 예약된 질문도 전송되지 않습니다. 기존 대화와 기억은 보관됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As perguntas em andamento serão interrompidas. As perguntas agendadas só serão enviadas quando você permitir o compartilhamento novamente. Suas conversas e memórias serão mantidas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As perguntas em curso serão interrompidas. As perguntas agendadas só serão enviadas quando voltar a permitir a partilha. As suas conversas e memórias serão mantidas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Текущие запросы будут остановлены. Вопросы по расписанию не будут отправляться, пока вы снова не разрешите передачу данных. Ваши чаты и записи в памяти сохранятся."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ระบบจะหยุดประมวลผลคำถามปัจจุบัน และจะไม่ส่งคำถามที่ตั้งเวลาไว้จนกว่าคุณจะอนุญาตให้แชร์อีกครั้ง แชตและความจำที่มีอยู่จะยังคงอยู่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devam eden sorular durdurulur. Paylaşıma tekrar izin verene kadar zamanlanmış sorular gönderilmez. Sohbetleriniz ve anılarınız korunur."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поточні запити буде зупинено. Заплановані запитання не надсилатимуться, доки ви знову не дозволите передавання даних. Ваші чати й записи в пам’яті буде збережено."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Các câu hỏi đang xử lý sẽ dừng lại. Câu hỏi đã lên lịch sẽ chỉ được gửi khi bạn cho phép chia sẻ trở lại. Các cuộc trò chuyện và ghi nhớ hiện có sẽ được giữ lại."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "進行中的提問會停止。再次允許前，排程提問也不會送出。現有對話和記憶會保留。"
           }
         }
       }
