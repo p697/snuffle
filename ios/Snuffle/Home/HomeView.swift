@@ -11,6 +11,8 @@ struct HomeView: View {
     @State private var editingCard: Project?
     @State private var editingCounting: Project?
     @State private var editingToDos = false
+    /// The project pages open on top of the overview.
+    @State private var path: [UUID] = []
 
     var body: some View {
         // 待你处理 where the person put it, while it has something to show (`ToDoLayout.shows`).
@@ -18,7 +20,7 @@ struct HomeView: View {
         let showsToDos = model.toDoLayout.shows(todos)
         let cards = model.homeCards(toDos: showsToDos)
         let projects = Dictionary(uniqueKeysWithValues: model.projects.map { ($0.id, $0) })
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(spacing: 12) {
                     HomeHeader(showSettings: $showSettings)
@@ -57,6 +59,14 @@ struct HomeView: View {
             .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout) }
             .toolbar(.hidden, for: .navigationBar)
         }
+        #if DEBUG
+        // `-openProject "Lumen Notes"` opens that project's page: the site's screenshots use it.
+        .task {
+            guard let name = UserDefaults.standard.string(forKey: "openProject") else { return }
+            try? await Task.sleep(for: .seconds(1))
+            if let project = model.projects.first(where: { $0.name == name }) { path = [project.id] }
+        }
+        #endif
     }
 
     private func projectCard(_ project: Project, cards: [HomeCard], showsToDos: Bool) -> some View {

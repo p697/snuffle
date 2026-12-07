@@ -376,6 +376,8 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
   presses the refresh button two seconds in. `marketing/app-store/capture.sh` uses them for the App Store screenshots.
 - `-askConsented` skips 问问's first-use notice; `-askQuestion "…"` asks that question once 问问 shows, as if typed,
   for the App Store screenshots; `-askServer <url>` (debug) points 问问 at a local server.
+- `-openProject "<name>"` (debug) opens that project's page; `-storeProject "<name>"` (debug, with `-tab reviews`)
+  picks that project in 商店 and `-pickRegions` then opens its regions. The website's screenshots use them.
 - `-askHistoryFixture` (debug) adds five past conversations, one a day, so 问问's home has 最近 and the list of
   every conversation has something to search.
 - `-askAttachFixture` (debug) opens 问问's home with a dashboard chart attached to the next question, its ways in

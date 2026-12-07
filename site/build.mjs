@@ -19,8 +19,6 @@ const copies = Object.fromEntries(languages.map((language) => [language.code, lo
 const en = copies.en;
 const english = languages[0];
 const chinese = languages.find((language) => language.code === "zh-Hans");
-// The privacy policy and terms come in English and Chinese; both Chinese languages get the Chinese ones.
-const legalOf = (language) => (language.code.startsWith("zh") ? chinese : english);
 
 const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 // "[words]" in a title are drawn with the highlighter.
@@ -51,9 +49,10 @@ function size(path) {
   return [data.readUInt16LE(26) & 0x3fff, data.readUInt16LE(28) & 0x3fff];
 }
 
-function img(path, alt, { eager = false, className = "" } = {}) {
+// `eager` is for the first screen; `lazy: false` for an image that waits clipped away (lazy loading skips those).
+function img(path, alt, { eager = false, lazy = !eager, className = "" } = {}) {
   const [width, height] = size(path);
-  const loading = eager ? 'fetchpriority="high"' : 'loading="lazy"';
+  const loading = eager ? 'fetchpriority="high"' : lazy ? 'loading="lazy"' : "";
   return `<img${className ? ` class="${className}"` : ""} src="${asset(path).url}" width="${width}" height="${height}" alt="${esc(alt)}" ${loading} decoding="async">`;
 }
 
@@ -94,15 +93,20 @@ function title(tag, lines, language, className, em = emOf(lines, language)) {
 
 const phone = (screen, extra = "") => `<div class="phone"><div class="screen">${screen}<span class="island"></span></div>${extra}</div>`;
 
-function catHead({ happy = false, sniff = false, both = false } = {}) {
-  const open = [40, 80].map((x) => `<rect x="${x - 7.5}" y="50.5" width="15" height="21" rx="7.5" fill="var(--yellow)"/><ellipse cx="${x}" cy="61" rx="2.5" ry="6.6" fill="#121210"/>`).join("");
-  const closed = `<path d="M33.5 64Q40 53 46.5 64M73.5 64Q80 53 86.5 64" fill="none" stroke="var(--yellow)" stroke-width="4.5" stroke-linecap="round"/>`;
-  const eyes = both ? `<g class="eyes-open">${open}</g><g class="eyes-happy">${closed}</g>` : happy ? closed : open;
-  const scent = `<path${both ? ' class="scent"' : ""} d="M2 53Q-2 58 2 63M-5 49Q-11 58-5 67M118 53Q122 58 118 63M125 49Q131 58 125 67" fill="none" stroke="var(--cat)" stroke-width="3" stroke-linecap="round"/>`;
+// The cat's head on CatGeometry.swift's 120 × 99 grid. `eyes`: "open", "happy", "sleep", or "both" (open and happy, for
+// the refresh demo to switch between). `look` moves the pupils and `squint` shortens them; `track` lets them follow
+// the pointer (pageScript). `sniff` and `jump` add scent and motion lines.
+function catHead({ eyes = "open", look = [0, 0], squint = false, track = false, sniff = false, jump = false } = {}) {
+  const pupils = `<g class="pupils">${[40, 80].map((x) => `<ellipse cx="${x + look[0]}" cy="${61 + look[1]}" rx="2.5" ry="${squint ? 4.8 : 6.6}" fill="#121210"/>`).join("")}</g>`;
+  const open = `${[40, 80].map((x) => `<rect x="${x - 7.5}" y="50.5" width="15" height="21" rx="7.5" fill="var(--yellow)"/>`).join("")}${pupils}`;
+  const arcs = (d) => `<path d="${d}" fill="none" stroke="var(--yellow)" stroke-width="4.5" stroke-linecap="round"/>`;
+  const happy = arcs("M33.5 64Q40 53 46.5 64M73.5 64Q80 53 86.5 64");
+  const face = { open, happy, sleep: arcs("M33.5 62Q40 67 46.5 62M73.5 62Q80 67 86.5 62"), both: `<g class="eyes-open">${open}</g><g class="eyes-happy">${happy}</g>` }[eyes];
+  const lines = (className, d, width) => `<path class="${className}" d="${d}" fill="none" stroke="var(--cat)" stroke-width="${width}" stroke-linecap="round"/>`;
   const ear = "M17 54C15.5 40 17.5 25 22 15C24.2 10 29.2 9.2 32.6 12.4C40.5 19.8 48 27.5 54 35Z";
-  return `<svg class="cat-head" viewBox="0 0 120 99" aria-hidden="true">
-    <g fill="var(--cat)" stroke="var(--cat)" stroke-linejoin="round"><g stroke-width="5"><path d="${ear}"/><path d="${ear}" transform="matrix(-1 0 0 1 120 0)"/></g><path stroke-width="4" d="M50 30H70A40 28 0 0 1 110 58V64C110 85.78 93 97 60 97C27 97 10 85.78 10 64V58A40 28 0 0 1 50 30Z"/></g>
-    ${eyes}${sniff || both ? scent : ""}<path d="M55.5 75H64.5L60 80.5Z" fill="var(--yellow)" stroke="var(--yellow)" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+  return `<svg class="cat-head" viewBox="0 0 120 99"${track ? " data-look" : ""} aria-hidden="true">
+    <g fill="var(--cat)" stroke="var(--cat-line, var(--cat))" stroke-linejoin="round"><g stroke-width="5"><path d="${ear}"/><path d="${ear}" transform="matrix(-1 0 0 1 120 0)"/></g><path stroke-width="4" d="M50 30H70A40 28 0 0 1 110 58V64C110 85.78 93 97 60 97C27 97 10 85.78 10 64V58A40 28 0 0 1 50 30Z"/></g>
+    ${face}${sniff ? lines("scent", "M2 53Q-2 58 2 63M-5 49Q-11 58-5 67M118 53Q122 58 118 63M125 49Q131 58 125 67", 3) : ""}${jump ? lines("spring", "M-6 6L2 12M8-6L10 4M126 6L118 12M112-6L110 4", 3.5) : ""}<path d="M55.5 75H64.5L60 80.5Z" fill="var(--yellow)" stroke="var(--yellow)" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 }
 
 const paws = `<span class="paws" aria-hidden="true"><span class="paw"></span><span class="paw"></span></span>`;
@@ -110,26 +114,40 @@ const paws = `<span class="paws" aria-hidden="true"><span class="paw"></span><sp
 const peek = (className, options) => `<div class="peek ${className}">${catHead(options)}${paws}</div>`;
 
 const refreshArrow = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12A8 8 0 1 1 17.66 6.34M20 4V8H16"/></svg>`;
-const platforms = [
-  { key: "posthog", name: "PostHog", logo: "media/logos/posthog.svg" },
-  { key: "googleplay", name: "Google Play", logo: "media/logos/googleplay.webp" },
-  { key: "appstore", name: "App Store", logo: "media/logos/appstore.webp" },
-  { key: "revenuecat", name: "RevenueCat", logo: "media/logos/revenuecat.svg" },
-  { key: "stripe", name: "Stripe", logo: "media/logos/stripe.svg" },
-];
-const logo = (key) => platforms.find((platform) => platform.key === key).logo;
+const platforms = {
+  posthog: { name: "PostHog", logo: "media/logos/posthog.svg" },
+  revenuecat: { name: "RevenueCat", logo: "media/logos/revenuecat.svg" },
+  stripe: { name: "Stripe", logo: "media/logos/stripe.svg" },
+  appstore: { name: "App Store", logo: "media/logos/appstore.webp" },
+  googleplay: { name: "Google Play", logo: "media/logos/googleplay.webp" },
+  github: { name: "GitHub", logo: "media/logos/github.svg" },
+  linear: { name: "Linear", logo: "media/logos/linear.svg" },
+};
+const logo = (key) => platforms[key].logo;
 
+// Line icons, drawn in the yellow of the dark sections (site.css).
+const line = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 const icons = {
   github: `<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>`,
-  globe: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12H21M12 3C14.5 5.6 15.7 8.6 15.7 12S14.5 18.4 12 21C9.5 18.4 8.3 15.4 8.3 12S9.5 5.6 12 3Z"/></svg>`,
-  arrow: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M8 7H17V16"/></svg>`,
+  globe: line(`<circle cx="12" cy="12" r="9"/><path d="M3 12H21M12 3C14.5 5.6 15.7 8.6 15.7 12S14.5 18.4 12 21C9.5 18.4 8.3 15.4 8.3 12S9.5 5.6 12 3Z"/>`),
+  arrow: line(`<path d="M7 17L17 7M8 7H17V16"/>`),
+  dashboards: line(`<rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/>`),
   // Open source, direct to each platform, keys on device: code brackets, an arrow, a phone.
   trust: [
     `<path d="M8 7L3 12L8 17M16 7L21 12L16 17M13.5 4.5L10.5 19.5"/>`,
     `<path d="M3.5 12H20.5M14 5.5L20.5 12L14 18.5"/>`,
     `<path d="M6.5 5.3A2.8 2.8 0 0 1 9.3 2.5H14.7A2.8 2.8 0 0 1 17.5 5.3V18.7A2.8 2.8 0 0 1 14.7 21.5H9.3A2.8 2.8 0 0 1 6.5 18.7Z"/><path d="M10.5 5.5H13.5"/>`,
-  ].map((paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`),
-  star: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6L14.9 8.6L21.4 9.4L16.6 13.9L17.8 20.4L12 17.2L6.2 20.4L7.4 13.9L2.6 9.4L9.1 8.6Z"/></svg>`,
+  ].map(line),
+  // What 问问 does, in copy.ask.skills order: a chart, a reply, code, an edit, a bulb, a clock.
+  skills: [
+    `<path d="M4 20V10M9 20V5M14 20V13M19 20V8"/>`,
+    `<path d="M4 5H20V16H9L4 20Z"/><path d="M8 9.5H16M8 12.5H13"/>`,
+    `<path d="M8 7L3 12L8 17M16 7L21 12L16 17M14 4L10 20"/>`,
+    `<path d="M4 7H14M4 12H10M4 17H8"/><path d="M13 19L14 15L19.5 9.5A1.4 1.4 0 0 1 21.5 11.5L16 17Z"/>`,
+    `<path d="M12 3.5C8 3.5 5.5 6.3 5.5 9.6C5.5 12 6.8 13.4 8 14.6V18H16V14.6C17.2 13.4 18.5 12 18.5 9.6C18.5 6.3 16 3.5 12 3.5Z"/><path d="M9.5 21H14.5"/>`,
+    `<circle cx="12" cy="13" r="7.5"/><path d="M12 9V13L14.5 15M9.5 2.5H14.5"/>`,
+  ].map(line),
+  heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5C7 16.6 3.5 13.6 3.5 9.6C3.5 7 5.4 5 7.9 5C9.6 5 11.1 6 12 7.4C12.9 6 14.4 5 16.1 5C18.6 5 20.5 7 20.5 9.6C20.5 13.6 17 16.6 12 20.5Z"/></svg>`,
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -179,23 +197,20 @@ function badges(copy) {
 const brand = (href, label = "Snuffle") =>
   `<a class="brand" href="${href}"><img src="${asset("apple-touch-icon.png").url}" width="40" height="40" alt=""><span>${esc(label)}</span></a>`;
 
-function languageMenu(current, copy) {
-  const items = languages.map((language) => {
-    const here = language.code === current.code;
-    return `<li><a href="${language.path}" hreflang="${language.code}" lang="${language.code}" data-lang="${language.code}"${here ? ' aria-current="page"' : ""}>${esc(copies[language.code].name)}</a></li>`;
-  }).join("");
-  return `<details class="lang"><summary aria-label="${esc(copy.nav.language)}">${icons.globe}<span>${esc(copy.name)}</span></summary><ul>${items}</ul></details>`;
-}
+// The site's other language: each page links its version there.
+const otherOf = (language) => (language === english ? chinese : english);
+const switcher = (language, href) =>
+  `<a class="switch" href="${href}" hreflang="${language.code}" lang="${language.code}" data-lang="${language.code}">${icons.globe}<span>${esc(copies[language.code].name)}</span></a>`;
 
 function footer(copy, language) {
   const home = language.path;
   return `<footer class="foot">
-  ${peek("foot-cat", {})}
+  ${peek("foot-cat", { track: true })}
   <div class="wrap foot-row">
     ${brand(home)}
     <nav class="foot-links">
-      <a href="${legalOf(language).path}privacy/">${esc(copy.footer.privacy)}</a>
-      <a href="${legalOf(language).path}terms/">${esc(copy.footer.terms)}</a>
+      <a href="${language.path}privacy/">${esc(copy.footer.privacy)}</a>
+      <a href="${language.path}terms/">${esc(copy.footer.terms)}</a>
       <a href="${repo}">GitHub</a>
       <a href="mailto:${email}">${esc(copy.footer.contact)}</a>
     </nav>
@@ -206,30 +221,45 @@ function footer(copy, language) {
 
 // English pages at the root: send a first visit to the visitor's language, and from then on to the one they picked.
 // `to` is a JavaScript function from that language's code to the page to open, or to false to stay.
-const redirect = (to) => `<script>(function(){try{var s=localStorage.getItem("lang"),c=${JSON.stringify(languages.map((l) => l.code))},p=s;if(!p)for(var t of navigator.languages||[navigator.language]){t=t.toLowerCase();var b=t.split("-")[0];p=b==="zh"?(/hant|tw|hk|mo/.test(t)?"zh-Hant":"zh-Hans"):b==="es"?(t==="es"||t.indexOf("es-es")===0?"es":"es-419"):b==="pt"?(t.indexOf("pt-pt")===0?"pt-PT":"pt-BR"):c.indexOf(b)>=0?b:null;if(p)break}var u=p&&c.indexOf(p)>=0&&(${to})(p);if(u)location.replace(u)}catch(e){}})()</script>`;
+const redirect = (to) => `<script>(function(){try{var s=localStorage.getItem("lang"),c=${JSON.stringify(languages.map((l) => l.code))},p=s;if(!p)for(var t of navigator.languages||[navigator.language]){t=t.toLowerCase();var b=t.split("-")[0];p=b==="zh"?"zh-Hans":c.indexOf(b)>=0?b:null;if(p)break}var u=p&&c.indexOf(p)>=0&&(${to})(p);if(u)location.replace(u)}catch(e){}})()</script>`;
 
+// The home page's play: the cats' eyes follow the pointer; the refresh button runs the demo, and holding it puts a
+// laser dot under the finger for the cat to watch; the 问问 tabs on phones; a tap plays a mood.
 const pageScript = `<script>
-document.addEventListener("click",function(e){
-  var link=e.target.closest("[data-lang]");if(link)try{localStorage.setItem("lang",link.dataset.lang)}catch(_){}
-  document.querySelectorAll("details.lang[open]").forEach(function(d){if(!d.contains(e.target))d.open=false});
-});
+document.addEventListener("click",function(e){var link=e.target.closest("[data-lang]");if(link)try{localStorage.setItem("lang",link.dataset.lang)}catch(_){}});
 (function(){
-  var demo=document.querySelector(".demo");if(!demo)return;
-  var button=demo.querySelector(".push"),timer,still=matchMedia("(prefers-reduced-motion: reduce)").matches;
-  function run(){
-    clearTimeout(timer);demo.dataset.state="rest";void demo.offsetWidth;
-    timer=setTimeout(function(){demo.dataset.state="sniff";timer=setTimeout(function(){demo.dataset.state="found"},still?0:1100)},demo.dataset.ran?160:0);
-    demo.dataset.ran=1;
+  var still=matchMedia("(prefers-reduced-motion: reduce)").matches,eyes=[].slice.call(document.querySelectorAll("[data-look]")),x,y,frame;
+  function look(){frame=0;eyes.forEach(function(svg){var r=svg.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return;
+    var dx=x-r.left-r.width/2,dy=y-r.top-r.height*.62,d=Math.hypot(dx,dy)||1,k=Math.min(1,d/160);
+    svg.style.setProperty("--lx",(dx/d*4*k).toFixed(2)+"px");svg.style.setProperty("--ly",(dy/d*3.5*k).toFixed(2)+"px")})}
+  function point(e){x=e.clientX;y=e.clientY;if(!still&&!frame)frame=requestAnimationFrame(look)}
+  addEventListener("pointermove",point,{passive:true});
+  var demo=document.querySelector(".demo");
+  if(demo){
+    var button=demo.querySelector(".push"),timer,hold,played,laser=document.createElement("span");laser.className="laser";
+    var run=function(){
+      clearTimeout(timer);demo.dataset.state="rest";void demo.offsetWidth;
+      timer=setTimeout(function(){demo.dataset.state="sniff";timer=setTimeout(function(){demo.dataset.state="found"},still?0:1100)},demo.dataset.ran?160:0);
+      demo.dataset.ran=1;
+    };
+    var move=function(e){laser.style.translate=e.clientX+"px "+e.clientY+"px";point(e)};
+    var stop=function(){clearTimeout(hold);if(laser.isConnected){laser.remove();demo.dataset.state="found";played=true}};
+    button.addEventListener("click",function(){if(played){played=false;return}run()});
+    button.addEventListener("pointerdown",function(e){clearTimeout(hold);hold=setTimeout(function(){clearTimeout(timer);demo.dataset.state="play";document.body.append(laser);move(e)},450)});
+    addEventListener("pointermove",function(e){if(laser.isConnected)move(e)},{passive:true});
+    addEventListener("pointerup",stop);addEventListener("pointercancel",stop);
+    new IntersectionObserver(function(entries,observer){if(entries[0].isIntersecting){observer.disconnect();setTimeout(run,500)}},{threshold:.4}).observe(demo);
   }
-  button.addEventListener("click",run);
-  new IntersectionObserver(function(entries,observer){if(entries[0].isIntersecting){observer.disconnect();setTimeout(run,500)}},{threshold:.4}).observe(demo);
+  var tabs=[].slice.call(document.querySelectorAll("[role=tab]")),answers=document.querySelector(".answers");
+  tabs.forEach(function(tab,i){tab.addEventListener("click",function(){answers.dataset.on=i;tabs.forEach(function(other,j){other.setAttribute("aria-selected",i===j)})})});
+  document.querySelectorAll(".mood").forEach(function(mood){mood.addEventListener("click",function(){mood.classList.remove("play");void mood.offsetWidth;mood.classList.add("play")})});
 })();
 </script>`;
 
 // [hreflang, URL] pairs: a page's versions in other languages.
 const homeAlternates = languages.flatMap((language) => language.hreflang.map((code) => [code, url(language)]));
 const legalAlternates = (name) => languages.filter((language) => language === english || language.code.startsWith("zh"))
-  .flatMap((language) => language.hreflang.map((code) => [code, `${origin}${legalOf(language).path}${name}/`]));
+  .flatMap((language) => language.hreflang.map((code) => [code, `${origin}${language.path}${name}/`]));
 
 function head(language, copy, { title, description, path = language.path, noindex = false, alternates = homeAlternates, script = "", og = true }) {
   const canonical = origin + path;
@@ -272,7 +302,7 @@ ${preloads(language)}
 
 function structuredData(language, copy) {
   const page = url(language);
-  const shots = ["overview", "after", "revenue", "stores", "widget"].map((name) => origin + asset(media(language, name)).url);
+  const shots = ["ask", "overview", "after", "reviews", "change", "project", "revenue", "regions", "work"].map((name) => origin + asset(media(language, name)).url);
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -293,7 +323,7 @@ function structuredData(language, copy) {
         offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
         image: `${origin}/apple-touch-icon.png`,
         screenshot: shots,
-        featureList: [copy.hero.sub, copy.refresh.sub, copy.connect.sub, ...Object.values(copy.features).map((feature) => feature.sub), copy.privacy.sub],
+        featureList: [copy.hero.sub, copy.data.sub, copy.ask.sub, ...copy.ask.skills.map(([name, note]) => `${name}: ${note}`), copy.cat.sub, copy.privacy.sub],
         publisher: { "@id": `${origin}/#org` },
         sameAs: [repo, ...Object.values(stores).filter(Boolean)],
       },
@@ -310,25 +340,59 @@ function structuredData(language, copy) {
 function home(language) {
   const copy = copies[language.code];
   const m = (name) => media(language, name);
-  const stickers = [["posthog", "s1"], ["revenuecat", "s2"], ["appstore", "s3"], ["googleplay", "s4"]]
-    .map(([key, place]) => `<span class="sticker-logo ${place}"><img src="${asset(logo(key)).url}" width="64" height="64" alt=""></span>`).join("");
-  const ways = platforms.map((platform, index) => {
-    const signIn = platform.key === "stripe" && process.env.STRIPE_SIGN_IN === "1";
-    const method = signIn ? copy.connect.ways[0] : copy.connect.ways[index];
-    return `<li class="way"><img src="${asset(platform.logo).url}" width="56" height="56" alt=""><b>${platform.name}</b><span>${esc(method)}</span></li>`;
-  }).join("");
-  const feature = (key, shot, sticker) => {
-    const f = copy.features[key];
-    return `<article class="feature">
-      ${title("h3", f.title, language, "t-feature")}
-      <p>${esc(f.sub)}</p>
-      <div class="shot">${phone(img(m(shot), copy.alt[key]))}${sticker}</div>
+  const logoImg = (key, size) => `<img src="${asset(logo(key)).url}" width="${size}" height="${size}" alt="">`;
+
+  // Seven services as stickers around the phone, with --x/--y (in phone widths) for each (site.css).
+  const stickers = [["posthog", -0.68, 0.85], ["appstore", -0.62, 1.2], ["linear", -0.68, 1.55], ["revenuecat", 0.6, 0.3],
+    ["stripe", 0.66, 0.65], ["googleplay", 0.6, 1.0], ["github", 0.66, 1.35]]
+    .map(([key, x, y], index) => `<span class="sticker-logo" style="--x:${x};--y:${y};--r:${index % 2 ? 6 : -7}deg;--d:${0.35 + index * 0.07}s">${logoImg(key, 64)}</span>`).join("");
+
+  // The four kinds of data, each with its two ways in, what it brings and a screen of it.
+  const ways = copy.data.ways;
+  const stripeWay = process.env.STRIPE_SIGN_IN === "1" ? ways.signIn : ways.key;
+  const groups = [
+    ["users", [["posthog", ways.signIn], ["dashboards", ways.included]], "project"],
+    ["revenue", [["revenuecat", ways.key], ["stripe", stripeWay]], "revenue"],
+    ["stores", [["appstore", ways.search], ["googleplay", ways.google]], "regions"],
+    ["work", [["github", ways.signIn], ["linear", ways.signIn]], "work"],
+  ].map(([key, sources, shot]) => {
+    const group = copy.data.groups[key];
+    const items = sources.map(([source, how]) => {
+      const [mark, name] = source === "dashboards" ? [`<span class="glyph">${icons.dashboards}</span>`, copy.data.dashboards] : [logoImg(source, 38), platforms[source].name];
+      return `<li class="source">${mark}<span><b>${esc(name)}</b><span class="how">${esc(how)}</span></span></li>`;
+    }).join("");
+    return `<article class="group">
+      <div class="group-card">
+        ${title("h3", group.title, language, "t-group")}
+        <ul class="sources">${items}</ul>
+        <ul class="tags">${group.tags.map((tag) => `<li>${esc(tag)}</li>`).join("")}</ul>
+      </div>
+      <div class="group-shot">${phone(img(m(shot), copy.alt[shot]))}</div>
     </article>`;
-  };
+  }).join("");
+
+  // 问问: three questions and their answers (tabs on phones), then what else it does.
+  const answers = [["ask", "ask"], ["reviews", "reviews"], ["change", "change"]].map(([shot, alt], index) => `<figure class="answer" id="answer-${index}" role="tabpanel">
+      <p class="bubble">${esc(copy.ask.questions[index])}</p>
+      ${phone(img(m(shot), copy.alt[alt]))}
+    </figure>`).join("");
+  const tabs = copy.ask.tabs.map((tab, index) => `<button type="button" role="tab" aria-controls="answer-${index}" aria-selected="${index === 0}">${esc(tab)}</button>`).join("");
+  const skills = copy.ask.skills.map(([name, note], index) => `<li>${icons.skills[index]}<b>${esc(name)}</b><span>${esc(note)}</span></li>`).join("");
+
+  // The cat's moods, as the app draws them.
+  const moods = [
+    ["sniff", catHead({ sniff: true }), ""],
+    ["jump", catHead({ eyes: "happy", jump: true }), ""],
+    ["look", catHead({ look: [-4, 0] }), `<span class="dots"><i></i><i></i><i></i></span>`],
+    ["read", catHead({ look: [2, 5], squint: true }), ""],
+    ["nap", catHead({ eyes: "sleep" }), `<span class="zz">z<small>z</small></span>`],
+    ["purr", catHead({ eyes: "happy" }), `<span class="heart">${icons.heart}</span>`],
+  ].map(([key, head, extra], index) => `<li class="mood mood-${key}">${extra}${head}<b>${esc(copy.cat.moods[index][0])}</b><span class="when">${esc(copy.cat.moods[index][1])}</span></li>`).join("");
+
   const wordEm = emOf(copy.privacy.rows.map(([word]) => word), language);
-  const facts = copy.privacy.rows.map(([word, note], index) => `<div class="fact">
+  const facts = copy.privacy.rows.map(([word, note], index, rows) => `<div class="fact">
       ${title("dt", word, language, "t-word", wordEm)}
-      <dd>${esc(note)}${index === 2 ? ` <a class="code-link" href="${repo}">${esc(copy.privacy.code)}${icons.arrow}</a>` : ""}</dd>
+      <dd>${esc(note)}${index === rows.length - 1 ? ` <a class="code-link" href="${repo}">${esc(copy.privacy.code)}${icons.arrow}</a>` : ""}</dd>
     </div>`).join("");
 
   const script = language === english ? redirect(`function(p){return p!=="en"&&"/"+p.toLowerCase()+"/"}`) : "";
@@ -341,7 +405,7 @@ function home(language) {
     ${brand(language.path)}
     <nav class="tools">
       <a class="icon-link" href="${repo}" aria-label="GitHub">${icons.github}</a>
-      ${languageMenu(language, copy)}
+      ${switcher(otherOf(language), otherOf(language).path)}
     </nav>
   </header>
   <main id="top">
@@ -352,48 +416,53 @@ function home(language) {
       ${badges(copy)}
     </div>
     <div class="stage">
-      ${phone(img(m("overview"), copy.alt.overview, { eager: true }))}
+      ${phone(img(m("ask"), copy.alt.ask, { eager: true }))}
+      ${peek("hero-cat", { track: true })}
+      <p class="question" aria-hidden="true">${esc(copy.ask.questions[0])}</p>
       ${stickers}
-      ${peek("hero-cat", {})}
     </div>
   </section>
   <ul class="trust">${copy.trust.map((label, index) => `<li>${icons.trust[index]}<b>${esc(label)}</b></li>`).join("")}</ul>
 </div>
 
-<section class="band ink refresh">
-  <div class="wrap split">
-    <div class="pitch">
-      ${title("h2", copy.refresh.title, language, "t-section")}
-      <p class="lead">${esc(copy.refresh.sub)}</p>
-    </div>
-    <div class="demo" data-state="rest">
-      ${phone(`${img(m("overview"), copy.alt.refreshBefore, { className: "before" })}${img(m("after"), copy.alt.refreshAfter, { className: "after" })}`,
-        `<div class="demo-cat">${catHead({ both: true })}</div>
-        <button class="push" type="button" aria-label="${esc(copy.refresh.button)}">${refreshArrow}</button>
-        <div class="demo-paws">${paws}</div>`)}
-    </div>
-  </div>
-</section>
-
-<section class="band paper connect">
+<section class="band paper data">
   <div class="wrap">
     <div class="pitch">
-      ${title("h2", copy.connect.title, language, "t-section")}
-      <p class="lead">${esc(copy.connect.sub)}</p>
+      ${title("h2", copy.data.title, language, "t-section")}
+      <p class="lead">${esc(copy.data.sub)}</p>
     </div>
-    <div class="flow">
-      <ul class="ways">${ways}</ul>
-      <svg class="flow-arrow" viewBox="0 0 120 130" aria-hidden="true"><path d="M60 6V112M24 80L60 116L96 80"/></svg>
-      <figure class="card-shot">${img(m("card"), copy.alt.card)}${peek("card-cat", { happy: true, sniff: true })}</figure>
-    </div>
+    <div class="groups">${groups}</div>
   </div>
 </section>
 
-<section class="band yellow features">
-  <div class="wrap trio">
-    ${feature("revenue", "revenue", "")}
-    ${feature("stores", "stores", `<span class="sticker stars" aria-hidden="true">${icons.star.repeat(5)}</span>`)}
-    ${feature("widgets", "widget", `<span class="sticker pro" aria-hidden="true">PRO</span>`)}
+<section class="band ink ask">
+  <div class="wrap">
+    <div class="pitch">
+      ${title("h2", copy.ask.title, language, "t-section")}
+      <p class="lead">${esc(copy.ask.sub)}</p>
+    </div>
+    <div class="tabs" role="tablist">${tabs}</div>
+    <div class="answers" data-on="0">${answers}</div>
+    <ul class="skills">${skills}</ul>
+  </div>
+</section>
+
+<section class="band yellow cat">
+  <div class="wrap">
+    <div class="split">
+      <div class="pitch">
+        ${title("h2", copy.cat.title, language, "t-section")}
+        <p class="lead">${esc(copy.cat.sub)}</p>
+      </div>
+      <div class="demo" data-state="rest">
+        ${phone(`${img(m("overview"), copy.alt.refreshBefore, { className: "before" })}${img(m("after"), copy.alt.refreshAfter, { className: "after", lazy: false })}`,
+          `<div class="demo-cat">${catHead({ eyes: "both", sniff: true, track: true })}</div>
+          <button class="push" type="button" aria-label="${esc(copy.cat.button)}">${refreshArrow}</button>
+          <div class="demo-paws">${paws}</div>`)}
+      </div>
+    </div>
+    <ul class="moods">${moods}</ul>
+    <p class="tease">${esc(copy.cat.tease)}</p>
   </div>
 </section>
 
@@ -403,14 +472,14 @@ function home(language) {
       ${title("h2", copy.privacy.title, language, "t-section")}
       <p class="lead">${esc(copy.privacy.sub)}</p>
     </div>
-    <dl class="facts">${facts}</dl>
+    <dl class="facts"><div class="doze" aria-hidden="true">${catHead({ eyes: "sleep" })}<span class="zz">z<small>z</small></span></div>${facts}</dl>
   </div>
 </section>
 
 <section class="band paper faq" id="faq">
   <div class="wrap narrow">
     ${title("h2", copy.faq.title, language, "t-section")}
-    <div class="qa">${copy.faq.items.map(({ q, a }) => `<details><summary><h3>${esc(q)}</h3><span class="plus" aria-hidden="true"></span></summary><p>${esc(a)}</p></details>`).join("")}</div>
+    <div class="qa">${copy.faq.items.map(({ q, a }, index) => `<details${index === 0 ? " open" : ""}><summary><h3>${esc(q)}</h3><span class="plus" aria-hidden="true"></span></summary><p>${esc(a)}</p></details>`).join("")}</div>
   </div>
 </section>
 
@@ -435,13 +504,10 @@ ${pageScript}
 // `other` is the same page in another language, linked from the header.
 function simple(language, { path, title: pageTitle, body, noindex = false, description = "", alternates = [], script = "", other }) {
   const copy = copies[language.code];
-  const switcher = other
-    ? `<a class="switch" href="${other.path}" hreflang="${other.language.code}" lang="${other.language.code}" data-lang="${other.language.code}">${icons.globe}<span>${esc(copies[other.language.code].name)}</span></a>`
-    : "";
   return `${head(language, copy, { title: pageTitle, description, path, noindex, alternates, script, og: false })}
 </head>
 <body class="doc">
-<header class="bar wrap">${brand(language.path)}${switcher}</header>
+<header class="bar wrap">${brand(language.path)}${other ? switcher(other.language, other.path) : ""}</header>
 <main class="wrap prose">
 ${body}
 </main>
@@ -515,11 +581,11 @@ function llms() {
 
 > ${en.meta.description}
 
-${en.faq.items[0].a}
+${en.faq.items.find(({ q }) => q === "What is Snuffle?").a}
 
 - Status: coming soon to the App Store (iPhone); Android to follow.
 - Also listed as "Snuffle: App Metrics & Reviews".
-- Website in ${languages.length} languages; contact ${email}.
+- Website in English and Simplified Chinese; contact ${email}.
 
 ## Questions
 

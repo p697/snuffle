@@ -30,31 +30,30 @@ copy, never "apps", since Snuffle follows websites and services too.
 - `copy.js`: the text of every poster in every language, and the font each language uses.
 - `index.html`: the layout. Open it in Chrome for a contact sheet of all languages; `?lang=de&shot=3` shows one poster.
 - `capture.sh`: takes the simulator screenshots into `screens/<lang>/` (git-ignored). The website's phones use the
-  same screenshots (`site/scripts/media.sh`), plus two only it shows: a project card cut out and the Home Screen
-  widget.
+  same screenshots (`site/scripts/media.sh`), plus four only it shows, taken for the languages the website has.
 - `render.sh`: renders the posters into `out/<lang>/1.png` … `8.png`, plus the 1206 × 2622 copies App Store Connect
   takes in `out/<lang>/upload/` (git-ignored).
 
 ## Making them
 
 1. Build the app for the simulator (debug) and install it on an iPhone 17 Pro Max simulator.
-2. Once, by hand: add the medium "今日" widget at the top of that simulator's Home Screen (for the website).
-3. Run the server locally with real model keys (`server/README.md` › Local): the simulator cannot App Attest, so it
+2. Run the server locally with real model keys (`server/README.md` › Local): the simulator cannot App Attest, so it
    cannot ask snuffle.ai. Each question clears the local D1's week first, so the install's free week never runs out.
    A debug build's build number is 1: if the server answers 426, lower the local `valves` row's `min_build`.
-4. `SIM=<udid> ASK_SERVER=http://localhost:8787 ./capture.sh` (all languages, about four minutes each; pass language
+3. `SIM=<udid> ASK_SERVER=http://localhost:8787 ./capture.sh` (all languages, about four minutes each; pass language
    codes to do a few). Each language asks `ask.question` and `reviews.question` from `copy.js`, in that language
-   (`-askQuestion`). Answers differ from run to run: read both before rendering, and capture a language again when
-   one is weak or failed.
-5. Demo orders differ on every capture: set each language's `revenue.sticker` in `copy.js` to an order its
+   (`-askQuestion`), and for the website's languages also the two questions under `shots` in
+   `site/src/i18n/<lang>.json`. Answers differ from run to run: read them all before rendering, and capture a
+   language again when one is weak or failed.
+4. Demo orders differ on every capture: set each language's `revenue.sticker` in `copy.js` to an order its
    `screens/<lang>/money-today.png` shows, written as that screen writes it.
-6. `./render.sh`, then look over `index.html` before uploading.
-7. Upload `out/<lang>/upload/1.png` … `8.png`, in order, to that language's iPhone screenshots in App Store Connect.
+5. `./render.sh`, then look over `index.html` before uploading.
+6. Upload `out/<lang>/upload/1.png` … `8.png`, in order, to that language's iPhone screenshots in App Store Connect.
    Folder names are Apple's locales except en → en-US, de → de-DE, es → es-ES, es-419 → es-MX, fr → fr-FR and
    ar → ar-SA.
 
 Headlines in Chinese, Japanese, Korean, Thai, Hindi and Arabic use Noto Sans from Google Fonts; every other language
 uses SF Pro's compressed width, so render on a Mac with SF Pro installed (Apple's developer fonts).
 
-The debug launch arguments `capture.sh` relies on (`-storeShots`, `-tab`, `-refreshAfterLaunch`, `-askQuestion`) are listed in
-`ios/README.md`; `-revenuePeriod today` sets the 收入 tab's saved period through the argument domain.
+The debug launch arguments `capture.sh` relies on (`-storeShots`, `-tab`, `-refreshAfterLaunch`, `-askQuestion`,
+`-openProject`, `-storeProject`, `-pickRegions`) are listed in `ios/README.md`; `-revenuePeriod today` sets the 收入 tab's saved period through the argument domain.

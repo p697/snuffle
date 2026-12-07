@@ -104,6 +104,20 @@ struct StoreView: View {
             .sheet(isPresented: $pickingRegion) {
                 if let focused { RegionsSheet(project: focused, region: $region) }
             }
+            #if DEBUG
+            // `-storeProject "Lumen Notes"` picks that project and `-pickRegions` opens its regions: the site's
+            // screenshots use them.
+            .task {
+                guard let name = UserDefaults.standard.string(forKey: "storeProject") else { return }
+                try? await Task.sleep(for: .seconds(1))
+                guard let project = storeProjects.first(where: { $0.name == name }) else { return }
+                pick(project.id)
+                if ProcessInfo.processInfo.arguments.contains("-pickRegions") {
+                    try? await Task.sleep(for: .seconds(1))
+                    pickingRegion = true
+                }
+            }
+            #endif
         }
     }
 

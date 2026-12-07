@@ -13,20 +13,19 @@ if [ ${#langs[@]} -eq 0 ]; then
 fi
 lower() { echo "$1" | tr '[:upper:]' '[:lower:]'; }
 
-# capture.sh name → site name. The resting home screen is both the hero and the "before" of the refresh demo.
+# capture.sh name → site name. The resting home screen is the "before" of the refresh demo.
 for lang in "${langs[@]}"; do
   dir="public/media/$(lower "$lang")"
   mkdir -p "$dir"
-  for pair in home-rest:overview home:after card:card money-today:revenue store:stores widget:widget; do
+  for pair in home-rest:overview home:after ask:ask reviews-ask:reviews ask-change:change ask-work:work project:project money-today:revenue regions:regions; do
     src="$screens/$lang/${pair%%:*}.png"
     [ -f "$src" ] || { echo "missing $src: run marketing/app-store/capture.sh $lang first" >&2; exit 1; }
-    width=900; [ "${pair##*:}" = card ] && width=1000
-    cwebp -quiet -q 82 -m 6 -sharp_yuv -resize "$width" 0 "$src" -o "$dir/${pair##*:}.webp"
+    cwebp -quiet -q 82 -m 6 -sharp_yuv -resize 900 0 "$src" -o "$dir/${pair##*:}.webp"
   done
 done
 
 mkdir -p public/media/logos
-cp ../marketing/app-store/logos/posthog.svg ../marketing/app-store/logos/revenuecat.svg public/media/logos/
+for logo in posthog revenuecat stripe github linear; do cp "../marketing/app-store/logos/$logo.svg" public/media/logos/; done
 for logo in appstore googleplay; do
   cwebp -quiet -q 90 -resize 128 0 "../marketing/app-store/logos/$logo.png" -o "public/media/logos/$logo.webp"
 done
