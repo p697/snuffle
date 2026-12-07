@@ -25,6 +25,8 @@ struct RootView: View {
     @State private var landed: AskStore.Landed?
     /// Its few seconds are up: the cat goes home before the bar does.
     @State private var landedLeaving = false
+    /// 「换成战报卡」 after a screenshot, while it is up.
+    @State private var screenshot: UUID?
     /// The one cat: where it is and where it jumps to.
     @State private var director = CatDirector()
     /// Play with the cat by holding the refresh button.
@@ -75,6 +77,7 @@ struct RootView: View {
             AddProjectFlow(model: model, target: .project(request.projectId), locked: true, opening: request.opening)
         }
         .sheet(item: $sheets.signIn) { request in ReconnectSheet(project: request.project, platform: request.platform) }
+        .sheet(item: $sheets.share) { request in ShareSheet(request: request) }
         .sheet(isPresented: Binding(get: { tasks.listShown }, set: { shown in
             tasks.listShown = shown
             if !shown { tasks.editing = nil }
@@ -176,10 +179,26 @@ struct RootView: View {
                     .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+                if screenshot != nil, landed == nil {
+                    ScreenshotOffer {
+                        screenshot = nil
+                        ScreenshotOffer.Patience.reset()
+                        sheets.openShare(.today(project: nil), from: .screenshot)
+                    } close: {
+                        screenshot = nil
+                        ScreenshotOffer.Patience.ignored()
+                        Analytics.shareOffered(.screenshot, dismissed: true)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             } }
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .animation(.snappy(duration: 0.3), value: landed)
+        .animation(.snappy(duration: 0.3), value: screenshot)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in offerCard() }
         .background { CatCues(tab: tab, typing: typing, landedShown: landed != nil && !landedLeaving) }
         // Any touch wakes the cat from a doze.
         .background { TouchWatch { director.touched() } }
@@ -213,6 +232,20 @@ struct RootView: View {
         }
         .onChange(of: tab) { _, value in
             if value == .ask { landed = nil }
+        }
+    }
+
+    /// A screenshot of the numbers (总览, 收入, 商店) with nothing over them: offer the card instead, for six seconds.
+    private func offerCard() {
+        guard tab != .ask, sheets.share == nil, sheets.paywall == nil, sheets.sources == nil, sheets.signIn == nil, ScreenshotOffer.Patience.offers, !ShareComposer(model: model).projects().isEmpty else { return }
+        let id = UUID()
+        screenshot = id
+        Analytics.shareOffered(.screenshot)
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            guard screenshot == id else { return }
+            screenshot = nil
+            ScreenshotOffer.Patience.ignored()
         }
     }
 
@@ -383,6 +416,8 @@ final class RootSheets {
     var signIn: SignInRequest?
     /// Each time 待你处理 sends the person to the reviews waiting for a reply on the 商店 tab: every project's, or one's.
     var reviewsToAnswer: ReviewsRequest?
+    /// The share panel (战报卡).
+    var share: ShareRequest?
 
     init(paywall: PaywallReason? = nil) {
         self.paywall = paywall
@@ -396,6 +431,7 @@ final class RootSheets {
     }
     func openSignIn(to platform: ConnectorID, of project: Project) { signIn = SignInRequest(project: project, platform: platform) }
     func openReviewsToAnswer(of project: UUID? = nil) { reviewsToAnswer = ReviewsRequest(project: project) }
+    func openShare(_ moment: ShareMoment, from entry: ShareEntry) { share = ShareRequest(moment: moment, entry: entry) }
 }
 
 struct ReviewsRequest: Equatable {

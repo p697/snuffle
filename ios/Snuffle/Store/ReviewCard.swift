@@ -15,6 +15,7 @@ struct ReviewCard: View {
     var onReply: () -> Void
     @Environment(ReviewTranslator.self) private var translator
     @Environment(AppModel.self) private var model
+    @Environment(RootSheets.self) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The draft in the reader's language, while the review is shown translated; it is published as written.
     @State private var draftShown: String?
@@ -33,6 +34,21 @@ struct ReviewCard: View {
                         Highlighter(on: model.newReviews.contains(review.id) && !fading, fading: fading, height: 9)
                     }
                 Spacer()
+                if showsOff {
+                    Button { share() } label: {
+                        Label("晒一晒", systemImage: "square.and.arrow.up")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Palette.ink)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 28)
+                            .background(Palette.pill, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -8)
+                    .accessibilityIdentifier("shareReview-\(review.storeId)")
+                }
                 Text(review.platform.displayName)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.ink2)
@@ -97,6 +113,9 @@ struct ReviewCard: View {
                 AskThisButton(title: "让问问起草回复", systemImage: "pencil.line", question: String(localized: "帮我起草一条回复"), entry: .record, item: { attachment })
             }
             setAside
+            if showsOff {
+                Button("晒一晒", systemImage: "square.and.arrow.up", action: share)
+            }
         }
         .marksSeen(.review(review.id), marked: model.newReviews.contains(review.id))
         .task(id: review) { translator.appeared(review) }
@@ -108,6 +127,11 @@ struct ReviewCard: View {
             draftShown = try? await translator.translate(draft, from: source, to: translator.reader)
         }
     }
+
+    /// Four and five stars are worth showing off, as a share card.
+    private var showsOff: Bool { review.rating >= 4 }
+
+    private func share() { sheets.openShare(.review(review), from: .review) }
 
     /// The review as 问问 reads it, named by its title or the start of what it says.
     private var attachment: AskAttachment {

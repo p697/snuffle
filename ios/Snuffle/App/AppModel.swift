@@ -104,6 +104,9 @@ final class AppModel {
     private(set) var refreshProgress: Double = 0
     /// From the cat's last reaction until it is back in, when no source failed: the button shows a tick.
     private(set) var refreshDone = false
+    /// Bumped once a refresh the person started has gone through and the cat is back in: the moment to offer a share
+    /// card (`CatPlay.offerAfterRefresh`).
+    private(set) var shareOffers = 0
     /// Every card of the running refresh has landed: only its end (the cat's reaction) is left, which a tap cuts short.
     private(set) var cardsLanded = false
     /// What 待你处理 is still reading; account numbers can outlast the refresh's cards.
@@ -592,6 +595,7 @@ final class AppModel {
         refreshDone = false
         // The refresh queued next says how it went instead.
         guard queuedRefresh == nil else { return }
+        if run.trigger == .manual, problem == nil { shareOffers += 1 }
         // Once the cat is back in, so it never covers the note.
         if case .retrying(let tried) = notice, problem == nil {
             show(.fixed(tried))
@@ -1550,6 +1554,7 @@ final class AppModel {
             }
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)
             UserDefaults.standard.removeObject(forKey: "dismissedDashboardOffers")
+            for key in ShareSheet.Keys.all + [ScreenshotOffer.Patience.key] { UserDefaults.standard.removeObject(forKey: key) }
             dismissedDashboardOffers = []
             settings = AppSettings()
             workspace = Workspace()

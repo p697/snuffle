@@ -453,7 +453,7 @@ struct CatHead: View {
 }
 
 /// Between sniffs the clock advances but the drawing often stays identical. Reuse it until the pose changes.
-private struct CatFace: View, nonisolated Equatable {
+struct CatFace: View, nonisolated Equatable {
     let pose: CatHead.Pose
     let unit: CGFloat
     let bob: CGFloat
