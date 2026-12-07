@@ -45,22 +45,26 @@ h2 { margin: 30px 0 12px; font-size: 20px; scroll-margin-top: 16px }
 .lookup button { background: var(--track); color: var(--ink); min-height: 32px; padding: 4px 10px }
 .muted, .empty { color: var(--secondary) }
 .bad { color: var(--bad) } .good { color: var(--good) }
-.activity { display: grid; grid-template-columns: minmax(210px,.85fr) minmax(0,1.15fr); align-items: center; gap: clamp(22px,4vw,68px);
-  padding: clamp(22px,2.6vw,38px); border-radius: 22px; background: var(--strip); color: var(--strip-text) }
-.eyeline, figcaption, .axis, .outcomes { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-weight: 650 }
-.eyeline time, figcaption span, .axis { font: 11px/1.5 ui-monospace,monospace; color: var(--strip-muted) }
-.total { display: block; font-size: clamp(50px,5.5vw,86px); line-height: 1.14; font-weight: 850; letter-spacing: -.06em; font-variant-numeric: tabular-nums }
-.total a, .outcomes a { text-decoration: none }
-.total a:hover, .outcomes a:hover { text-decoration: underline }
-.outcomes { gap: 14px; color: var(--strip-muted); font-size: 12px }
-.outcomes b { color: var(--strip-text) }
+.overview-filters, .today-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px }
+.overview-filters { justify-content: space-between }
+.overview-filters .section-links { margin: 0 }
+.overview-panels { display: grid; grid-template-columns: minmax(0,2fr) minmax(200px,1fr); gap: 12px; margin: 12px 0 }
+.activity, .budget { display: grid; gap: 18px; padding: clamp(18px,2vw,30px); border-radius: 18px }
+.activity { background: var(--strip); color: var(--strip-text) }
+.budget { background: var(--card); border: 1px solid var(--line); gap: 10px }
+.budget h2 { margin: 0; font-size: 16px }
+.budget .card { border: 0; border-radius: 0; padding: 0 }
+.budget a { font-size: 12px; justify-self: start }
+figcaption, .axis { display: flex; align-items: center; font-weight: 650 }
+figcaption span, .axis { font: 11px/1.5 ui-monospace,monospace; color: var(--strip-muted) }
 figure { margin: 0; min-width: 0 }
 figcaption, .axis { justify-content: space-between }
-.plot { height: 74px; display: flex; gap: clamp(2px,.5vw,8px); margin: 8px 0 3px; border-bottom: 1px solid var(--bar);
+.plot { height: 135px; display: flex; gap: 1px; margin: 8px 0 3px; border-bottom: 1px solid var(--bar);
   background: repeating-linear-gradient(to top,transparent 0 calc(50% - 1px),color-mix(in srgb,var(--bar) 32%,transparent) calc(50% - 1px) 50%) }
-.plot a { display: flex; flex: 1; align-items: end; padding-inline: 1px }
+.plot a { display: flex; flex: 1; align-items: end; min-width: 0 }
 .plot i { width: 100%; background: var(--bar); border-radius: 4px 4px 0 0 }
 .plot a:last-child i, .plot a:hover i, .plot a:focus-visible i { background: var(--accent) }
+.activity figure + figure .plot { height: 45px }
 .cards, .pair { display: grid; gap: 12px }
 .cards { grid-template-columns: repeat(auto-fit,minmax(min(170px,100%),1fr)) }
 .metrics { grid-template-columns: repeat(4,minmax(0,1fr)); margin-top: 12px }
@@ -152,8 +156,8 @@ ul { margin: 6px 0; padding-left: 20px }.step { padding-left: 16px; border-left:
   .navigation a { flex-direction: column; gap: 3px; padding: 6px 0; font-size: 12px }
   main { padding: 20px 14px 48px } .page-heading { margin-bottom: 16px }
   .lookup { gap: 2px } .lookup input { width: 8em; font-size: 12px }
-  .activity { grid-template-columns: minmax(0,1fr); gap: 18px }
-  .plot { height: 58px } .pair { grid-template-columns: minmax(0,1fr) }
+  .overview-panels { grid-template-columns: minmax(0,1fr) }
+  .plot { height: 110px } .pair { grid-template-columns: minmax(0,1fr) }
   .card { padding: 14px } .cards { gap: 8px } th, td { padding: 9px 11px }
 }
 `;
