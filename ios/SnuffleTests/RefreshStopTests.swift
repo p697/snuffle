@@ -11,8 +11,9 @@ final class RefreshStopTests: XCTestCase {
         model.update { $0.demoMode = true }
         await model.refreshAll()
         let projects = model.refreshable
-        let first = DemoWorld.ferryId
-        let second = DemoWorld.lumenId
+        // Ferry finishes its demo read before Lumen. The visible reveal still follows card order.
+        let first = projects[0].id
+        let second = projects[1].id
         let before = model.cache
         let completedRounds = model.refreshCountToday
 
@@ -23,8 +24,11 @@ final class RefreshStopTests: XCTestCase {
         XCTAssertFalse(model.isRefreshing)
 
         model.tapRefresh()
+        await waitForLift(first, in: model)
+        XCTAssertEqual(projects.filter { model.stage($0.id) == .loading }.map(\.id), [first])
         await model.refreshAll(until: first)
-        XCTAssertEqual(model.stage(second), .loading)
+        await waitForLift(second, in: model)
+        XCTAssertEqual(projects.filter { model.stage($0.id) == .loading }.map(\.id), [second])
         // The waiting project pull must release as soon as the button stops its run.
         Task { model.tapRefresh() }
         await model.refreshAll(until: second)
@@ -49,9 +53,18 @@ final class RefreshStopTests: XCTestCase {
         await model.refreshAll(until: DemoWorld.atlasId)
         XCTAssertFalse(model.canStopRefresh)
         XCTAssertNotEqual(model.snapshot(second)?.fetchedAt, partial.snapshots[second]?.fetchedAt)
-        // A tap during the finale still starts the next full refresh.
-        model.tapRefresh()
+        // A tap during the finale queues a new round with the open project first.
+        model.tapRefresh(first: second)
+        await waitForLift(second, in: model)
+        XCTAssertEqual(projects.filter { model.stage($0.id) == .loading }.map(\.id), [second])
         await model.refreshAll()
         XCTAssertEqual(model.refreshCountToday, completedRounds + 2)
+    }
+
+    private func waitForLift(_ project: UUID, in model: AppModel) async {
+        let deadline = ContinuousClock.now + .seconds(4)
+        while model.stage(project) != .loading && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 }
