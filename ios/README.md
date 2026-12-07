@@ -59,7 +59,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   `RowIcon(glyph:)`, as 问点别的 and 问问设置 do), and a suggested question leads with which way it points
   (`AskSuggestions.Kind.icon`) wherever it is offered. A button stands on glass (`RoundIconButton`, like the navigation bar's
   own), ink (a screen's one primary action) or nothing (secondary actions inside a card). There is one cat in the app: `CatDirector` decides
-  where it sits (behind the refresh button, beside 问问's newest answer, on 问问's input while typing, or on 「回答好了」)
+  where it sits (behind the refresh button, beside 问问's newest answer, on 问问's input on its home or while typing, or
+  on 「回答好了」)
   and `CatStage` draws it jumping between those seats; between the button and the input, which the keyboard covers
   and uncovers, it ducks behind one and comes up behind the other. On send it rides the composer down until the
   keyboard closes and the newest question reaches its place. A scroll that never settles gets a fade. Where it sits it lives on its own
@@ -172,9 +173,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   问问 makes, changes and deletes tasks from what the person asks (`TaskTools`); a task's own question may not. A
   task the plan does not allow gets what the plan can do instead (a reminder at that time) and, under the answer, the
   way to Pro.
-  问问 (`Ask/`) opens on a home of its latest three conversations (最近, scheduled tasks' among them) over the
-  questions worth asking; 全部 lists every conversation kept on the phone, searched by question or answer and deleted
-  by swiping. Each conversation opens over the page it came from, with a back button and the left-edge swipe; 问问's
+  问问 (`Ask/`) opens on a home that is one line from the cat over the input, which sits a little above the middle
+  (`AskHome`, the same input as every conversation's, springing to the foot as one opens), and up to three short
+  questions under it; a capsule over it leads back to a conversation still going or not read. The top-left button, or
+  a swipe to the right, pulls out the drawer of every conversation kept on the phone (`AskDrawer`), today's first,
+  each marked by its task, a photo sent in it or the projects its answers read, searched by question or answer and
+  deleted by holding. Each conversation opens over the page it came from, with a back button and the left-edge swipe; 问问's
   tab again goes home, and 新对话 goes home with the keyboard up. A sent question flies from the input to the top of the screen and the
   answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in); the transcript
   follows the answer until the person scrolls up. Like an article's illustrations, each figure the answer places

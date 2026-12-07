@@ -1439,8 +1439,39 @@ final class SnuffleUITests: XCTestCase {
         return .nan
     }
 
+    /// On 问问's home the input sits between its line and its questions, also once a conversation has slid off it.
+    private func assertInputCentered(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let headline = app.staticTexts["askLine"]
+        let question = app.descendants(matching: .any)["askSuggestion-0"]
+        let field = askField(in: app)
+        var gaps = (above: CGFloat.zero, below: CGFloat.zero)
+        // The input springs up from the foot as the conversation goes.
+        let deadline = Date.now.addingTimeInterval(5)
+        while Date.now < deadline {
+            if headline.exists, question.exists, field.exists {
+                gaps = (field.frame.minY - headline.frame.maxY, question.frame.minY - field.frame.maxY)
+                if gaps.above > 0, gaps.below > 0 { return }
+            }
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.2))
+        }
+        XCTFail("the input is not between the line and the questions: \(gaps)", file: file, line: line)
+    }
+
     private func askField(in app: XCUIApplication) -> XCUIElement {
         app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+    }
+
+    /// Taps an element once it has stopped moving. 问问's input springs between the home's middle and a conversation's
+    /// foot, and a tap aimed at it mid-flight lands where it was.
+    private func tapOnceSettled(_ element: XCUIElement) {
+        var last = CGRect.null
+        for _ in 0..<20 {
+            let frame = element.frame
+            if frame == last { break }
+            last = frame
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        element.tap()
     }
 
     private func checkTail(_ word: String, in app: XCUIApplication, field: XCUIElement) throws {
@@ -1507,6 +1538,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["settingsAskMemory"].tap()
         XCTAssertTrue(app.buttons["memoryAdd"].waitForNonExistence(timeout: 5))
         app.buttons["askSettingsClose"].tap()
+        app.buttons["askAll"].tap()
         app.buttons["askRecent-0"].tap()
         XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["askQuota"].exists, "settings are on the home, the allowance in the input")
@@ -1520,65 +1552,105 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settingsAsk"].waitForExistence(timeout: 5))
     }
 
-    /// The home lists the latest conversations; each opens over it, and back, the left edge or 问问's tab again
-    /// return to the home. Past three, the rest are in a list that searches answers too and deletes by swiping.
-    func testAskConversationsFromHome() {
+    /// Every conversation is in the drawer at the top left, not on the home: each opens in place, and back, the left
+    /// edge or 问问's tab again return to the home. The drawer comes out by its button or a swipe to the right, goes by
+    /// a swipe back or a tap beside it, searches answers too, comes back out to the whole list and deletes by holding.
+    func testAskConversationsFromTheDrawer() {
         let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
+        let all = app.buttons["askAll"]
         let recent = app.buttons["askRecent-0"]
-        XCTAssertTrue(recent.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["askRecent-3"].exists, "the home keeps three")
+        let home = app.buttons["askTasks"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        XCTAssertFalse(recent.exists, "the home lists none")
+        assertInputCentered(in: app)
         attach(app, name: "ask-home")
+        all.tap()
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["askRecent-4"].exists)
+        attach(app, name: "ask-all")
         recent.tap()
         let back = app.buttons["askBack"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertTrue(recent.waitForNonExistence(timeout: 5), "the drawer goes as the conversation opens")
         attach(app, name: "ask-conversation")
         back.tap()
-        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        assertInputCentered(in: app)
+        attach(app, name: "ask-home-back")
         // The left edge, as on any pushed page.
+        all.tap()
         recent.tap()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         // UIKit enables the interactive pop after the pushed page has finished appearing.
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 1, dy: 0))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
-        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        assertInputCentered(in: app)
         // 问问's tab again goes home.
+        all.tap()
         recent.tap()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         app.buttons["tab-ask"].tap()
-        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
-        // Every conversation, found by its answer.
-        app.buttons["askAll"].tap()
-        XCTAssertTrue(app.buttons["askRecent-4"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["askNew"].exists)
-        attach(app, name: "ask-all")
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        // Pulled out to the right from the home, pushed back to the left.
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.72))
+        low.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.72)))
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.72))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.72)))
+        XCTAssertTrue(recent.waitForNonExistence(timeout: 5))
+        // Found by its answer.
+        all.tap()
         let search = app.textFields["askSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("日本")
-        XCTAssertTrue(app.buttons["askRecent-0"].waitForExistence(timeout: 5))
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["askRecent-1"].exists)
         attach(app, name: "ask-search")
-        app.buttons["askRecent-0"].tap()
+        recent.tap()
         XCTAssertTrue(app.staticTexts["收入是从哪些国家来的？"].waitForExistence(timeout: 5))
         back.tap()
-        // Back on the list, its search kept, once the conversation has slid away.
-        XCTAssertTrue(app.buttons["askNew"].waitForNonExistence(timeout: 5))
-        XCTAssertEqual(search.value as? String, "日本")
-        back.tap()
-        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
-        // Swiped away in the list.
-        app.buttons["askAll"].tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        // Out again, the whole list; a tap beside it puts it away.
+        all.tap()
         let last = app.buttons["askRecent-4"]
         XCTAssertTrue(last.waitForExistence(timeout: 5))
-        last.swipeLeft()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.6)).tap()
+        XCTAssertTrue(last.waitForNonExistence(timeout: 5))
+        // Held, deleted.
+        all.tap()
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        last.press(forDuration: 1)
         app.buttons["删除"].tap()
         XCTAssertTrue(last.waitForNonExistence(timeout: 5))
+    }
+
+    /// Right to left, the history button and the drawer are on the right, and the drawer goes back that way.
+    func testAskDrawerRightToLeft() {
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"], language: "ar")
+        app.launch()
+        app.buttons["tab-ask"].tap()
+        let all = app.buttons["askAll"]
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(all.frame.midX, app.frame.midX)
+        assertInputCentered(in: app)
+        all.tap()
+        let recent = app.buttons["askRecent-0"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(recent.frame.maxX, app.frame.maxX - 30, "the drawer comes in from the right")
+        attach(app, name: "ar-ask-drawer")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.72))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.72)))
+        XCTAssertTrue(recent.waitForNonExistence(timeout: 5))
     }
 
     func testNewChatLiftsComposerAboveKeyboard() {
         let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
+        app.buttons["askAll"].tap()
         app.buttons["askRecent-0"].tap()
         app.buttons["askNew"].tap()
         XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
@@ -1600,7 +1672,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["tab-ask"].tap()
         app.buttons["askAll"].tap()
         app.buttons["askRecent-0"].tap()
-        askField(in: app).tap()
+        tapOnceSettled(askField(in: app))
         _ = composerGapAboveKeyboard(in: app)
 
         app.buttons["askNew"].tap()
@@ -1782,6 +1854,7 @@ final class SnuffleUITests: XCTestCase {
     func testAskDenseTrendSelectionAndScrolling() {
         let app = launch(["-askConsented", "-askTrendFixture"])
         app.buttons["tab-ask"].tap()
+        app.buttons["askAll"].tap()
         let recent = app.buttons["askRecent-0"]
         XCTAssertTrue(recent.waitForExistence(timeout: 5))
         recent.tap()
@@ -1816,6 +1889,7 @@ final class SnuffleUITests: XCTestCase {
     func testAskAnswerShowsPictures() {
         let app = launch(["-askConsented", "-askImageFixture"])
         app.buttons["tab-ask"].tap()
+        app.buttons["askAll"].tap()
         let recent = app.buttons["askRecent-0"]
         XCTAssertTrue(recent.waitForExistence(timeout: 5))
         recent.tap()
@@ -1865,8 +1939,9 @@ final class SnuffleUITests: XCTestCase {
         close.tap()
     }
 
-    /// The morning brief from 问问's home: it opens on its page, a test run writes the brief on the phone (no server,
-    /// no consent needed) into the task's conversation, which then sits in 最近 under the task's name.
+    /// The morning brief, offered on 问问's home on a first visit: it opens on its page, a test run writes the brief on
+    /// the phone (no server, no consent needed) into the task's conversation, which then sits in 全部对话 under the
+    /// task's name.
     func testMorningBriefFromAsk() {
         let app = launch()
         refresh(app)
@@ -1887,6 +1962,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["askRateUp"].exists, "a brief written by rules has nothing to rate")
         attach(app, name: "brief")
         app.buttons["askBack"].tap()
+        app.buttons["askAll"].tap()
         let recent = app.buttons["askRecent-0"]
         XCTAssertTrue(recent.waitForExistence(timeout: 5))
         attach(app, name: "recent")
