@@ -1,6 +1,7 @@
 import Observation
 import SnuffleKit
 import StoreKit
+import WidgetKit
 
 /// Snuffle Pro through StoreKit 2: monthly, yearly (7-day free trial) and lifetime; and packs of 问问 questions.
 @MainActor
@@ -37,6 +38,9 @@ final class ProStore {
     private(set) var trialEligible = false
 
     private var updates: Task<Void, Never>?
+    /// The latest entitlement read. Each read waits for the one before, so reads write in the order they were asked
+    /// for and a slow one never writes back an older plan over a newer one.
+    @ObservationIgnored private var entitlementRead: Task<Void, Never>?
 
     init() {
         #if DEBUG
@@ -166,7 +170,26 @@ final class ProStore {
         onPurchasesChanged?()
     }
 
+    /// Back on screen. A plan that lapsed while the app was away sends no `Transaction.updates`, so StoreKit is read
+    /// again; 问问 hears about it only when the plan changed.
+    func refreshOnOpen() async {
+        let plan = activeProductId
+        await refreshEntitlements()
+        if activeProductId != plan { onPurchasesChanged?() }
+    }
+
     func refreshEntitlements() async {
+        let previous = entitlementRead
+        let read = Task {
+            await previous?.value
+            await readEntitlements()
+        }
+        entitlementRead = read
+        await read.value
+    }
+
+    private func readEntitlements() async {
+        let wasPro = isPro
         var lifetime: String?
         var subscription: (transaction: Transaction, jws: String)?
         for await result in Transaction.currentEntitlements {
@@ -190,7 +213,8 @@ final class ProStore {
         isPro = active != nil
         Analytics.setPro(isPro)
         UserDefaults(suiteName: SharedContainer.appGroup)?.set(isPro, forKey: Self.sharedFlag)
-        // Read after the plan is set, so a refresh running at the same time never writes back an older plan.
+        // Widgets draw numbers or the upgrade note from `sharedFlag`.
+        if isPro != wasPro { WidgetCenter.shared.reloadAllTimelines() }
         var renews = false
         if let subscription { renews = await Self.renews(subscription.transaction) }
         subscriptionRenews = renews

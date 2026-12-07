@@ -81,6 +81,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task { await model.refreshOnOpenIfNeeded() }
+            Task { await model.pro.refreshOnOpen() }
             ask.resumeInterrupted()
             tasks.catchUp()
             // Back on screen, maybe on another network: reviews Google missed try again.
