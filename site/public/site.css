@@ -117,6 +117,8 @@ a { color: inherit; }
 .actor { --s: 120px; left: 0; top: 0; z-index: 7; pointer-events: none; transform-origin: 50% 0; will-change: transform; }
 .actor.behind { z-index: 2; }
 .actor-paws { z-index: 8; }
+.actor.edge { z-index: 30; }
+.actor-paws.edge { z-index: 31; }
 .actor.flying { z-index: 40; }
 .actor.dark { --cat-line: var(--yellow); color: var(--yellow); }
 .actor .cat-head { pointer-events: visiblePainted; cursor: pointer; transition: translate 0.45s cubic-bezier(0.3, 1.5, 0.5, 1); }
