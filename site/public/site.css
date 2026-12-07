@@ -112,6 +112,57 @@ a { color: inherit; }
 .paw::before { left: 33%; }
 .paw::after { right: 33%; }
 
+/* The page's one cat (site.js): placed in page coordinates and scaled from a 120px drawing; the paws are a layer of
+   their own, so the head can sit behind the refresh button while the paws hold its front. */
+.actor { --s: 120px; left: 0; top: 0; z-index: 7; pointer-events: none; transform-origin: 50% 0; will-change: transform; }
+.actor.behind { z-index: 2; }
+.actor-paws { z-index: 8; }
+.actor.edge { z-index: 30; }
+.actor-paws.edge { z-index: 31; }
+.actor.flying { z-index: 40; }
+.actor.dark { --cat-line: var(--yellow); color: var(--yellow); }
+.actor .cat-head { pointer-events: visiblePainted; cursor: pointer; transition: translate 0.45s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.actor .paws { transition: opacity 0.2s, translate 0.4s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.actor[data-mood="duck"] .cat-head { translate: 0 calc(var(--s) * 0.45); transition-duration: 0.25s; transition-timing-function: ease-in; }
+.actor-paws[data-mood="duck"] .paws { opacity: 0; translate: 0 calc(var(--s) * 0.12); }
+.actor :is(.eyes-happy, .eyes-sleep, .scent, .spring, .dots, .zz, .heart) { opacity: 0; transition: opacity 0.15s; }
+.actor .eyes-open { transform-box: view-box; transform-origin: 60px 61px; transition: opacity 0.15s, transform 0.08s; }
+.actor .pupils ellipse { transform-box: fill-box; transform-origin: center; transition: transform 0.2s; }
+.actor:is([data-mood="jump"], [data-mood="happy"], [data-mood="purr"], [data-act="purr"], [data-act="hop"]) .eyes-happy { opacity: 1; }
+.actor:is([data-mood="jump"], [data-mood="happy"], [data-mood="purr"], [data-act="purr"], [data-act="hop"]) .eyes-open { opacity: 0; }
+.actor[data-mood="nap"]:not([data-act]) .eyes-sleep { opacity: 1; }
+.actor[data-mood="nap"]:not([data-act]) .eyes-open { opacity: 0; }
+.actor[data-act="blink"] .eyes-open { transform: scaleY(0.1); }
+.actor:is([data-mood="sniff"], [data-act="sniff"]) .scent { animation: sniff 0.45s ease-in-out infinite alternate; }
+.actor:is([data-mood="jump"], [data-act="hop"]) .spring { opacity: 1; }
+.actor[data-mood="jump"] .cat-head { animation: jump 1.3s ease-in-out infinite; }
+.actor[data-act="hop"] .cat-head { animation: jump 0.7s ease-in-out; }
+.actor[data-mood="around"] .dots { opacity: 1; }
+.actor[data-mood="around"] .dots i { animation: blink 0.9s ease-in-out infinite; }
+.actor[data-mood="around"] .dots i + i { animation-delay: 0.15s; }
+.actor[data-mood="around"] .dots i + i + i { animation-delay: 0.3s; }
+.actor[data-mood="around"] .pupils { animation: around 2.4s ease-in-out infinite; }
+.actor[data-mood="read"] .pupils ellipse { transform: scaleY(0.72); }
+.actor[data-mood="read"] .pupils { animation: read 1.8s ease-in-out infinite; }
+.actor[data-mood="nap"]:not([data-act]) .zz { opacity: 1; animation: drift 2.2s ease-in-out infinite; }
+.actor:is([data-mood="purr"], [data-act="purr"]) .heart { opacity: 1; animation: beat 0.9s ease-in-out infinite; }
+.actor:is([data-mood="purr"], [data-act="purr"]) .cat-head { animation: purr 0.18s ease-in-out infinite; }
+.actor .dots { position: absolute; top: -92px; inset-inline-end: -26px; display: flex; gap: 4px; padding: 8px 10px; border-radius: 999px; background: var(--ink); }
+.actor.dark .dots { background: var(--yellow); }
+.actor .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--paper); }
+.actor.dark .dots i { background: var(--ink); }
+.actor .zz { position: absolute; top: -88px; inset-inline-end: -14px; font-size: 24px; font-weight: 900; line-height: 1; }
+.actor .zz small { font-size: 0.68em; }
+.actor .heart { position: absolute; top: -90px; inset-inline-end: -10px; width: 28px; }
+.actor .heart svg { fill: #ff5a4e; }
+@keyframes jump { 40% { translate: 0 -16%; } 60% { translate: 0 -16%; } }
+@keyframes around { 20%, 40% { transform: translate(-4px, 0); } 60%, 80% { transform: translate(4px, 0); } }
+@keyframes read { 20% { transform: translate(-4px, 1px); } 45% { transform: translate(2px, 1px); } 70% { transform: translate(-4px, 2px); } }
+@keyframes drift { 50% { translate: 4px -8px; opacity: 0.5; } }
+@keyframes beat { 30% { scale: 1.35; } 60% { scale: 0.95; } }
+@keyframes purr { 50% { translate: 1.5px 0; } }
+@keyframes blink { 50% { opacity: 0.2; } }
+
 /* ---------- Hero ---------- */
 
 .hero { position: relative; overflow: hidden; background: var(--yellow); }
@@ -205,61 +256,26 @@ a { color: inherit; }
 .demo[data-state="sniff"] .push svg, .demo[data-state="found"] .push svg { rotate: 360deg; }
 .demo[data-state="rest"] .push svg { transition: none; }
 .push:focus-visible { outline-offset: 6px; border-radius: 50%; }
-.demo-cat, .demo-paws { --s: calc(var(--w) * 0.413); position: absolute; left: 50%; bottom: calc(var(--w) * 0.317); width: var(--s); height: 0; translate: -50% 0; }
-.demo-cat { z-index: 2; }
-.demo-paws { z-index: 4; }
-.demo-cat .cat-head { transition: translate 0.5s cubic-bezier(0.3, 1.5, 0.5, 1); }
-.demo[data-state="rest"] .demo-cat .cat-head { translate: 0 calc(var(--s) * 0.45); transition-duration: 0.25s; transition-timing-function: ease-in; }
-.demo-paws .paws { transition: opacity 0.2s, translate 0.4s cubic-bezier(0.3, 1.5, 0.5, 1); }
-.demo[data-state="rest"] .demo-paws .paws { opacity: 0; translate: 0 calc(var(--s) * 0.12); }
-.demo .eyes-happy, .demo .scent { opacity: 0; }
-.demo[data-state="found"] .eyes-happy { opacity: 1; }
-.demo[data-state="found"] .eyes-open { opacity: 0; }
-.demo[data-state="sniff"] .scent { animation: sniff 0.5s ease-in-out infinite alternate; }
 @keyframes sniff { from { opacity: 0.2; } to { opacity: 1; } }
 /* Holding the button: a laser dot under the finger, for the cat to watch. */
 .laser { position: fixed; z-index: 50; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: #ff3b30; pointer-events: none;
   box-shadow: 0 0 0 7px rgba(255, 59, 48, 0.28), 0 0 22px 6px rgba(255, 59, 48, 0.45); }
 
 .cat { padding-bottom: clamp(80px, 9vw, 120px); }
-.moods { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin: clamp(64px, 7vw, 96px) 0 0; padding: 0; list-style: none; }
-.mood { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 34px 12px 22px; border: var(--line) solid var(--ink);
-  border-radius: 28px; background: var(--card); text-align: center; -webkit-tap-highlight-color: transparent; }
-.mood .cat-head { position: static; width: min(118px, 78%); }
-.mood b { margin-top: 14px; font-size: clamp(18px, 1.6vw, 22px); font-weight: 800; line-height: 1.25; }
+.moods { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin: clamp(80px, 8vw, 110px) 0 0; padding: 0; list-style: none; }
+.mood { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; height: 100%; padding: 24px 12px 20px; border: var(--line) solid var(--ink);
+  border-radius: 28px; background: var(--card); color: var(--ink); font: inherit; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: translate 0.2s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.mood svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) { .mood:hover { translate: 0 -4px; } }
+.mood:active { translate: 0 2px; }
+.mood b { margin-top: 10px; font-size: clamp(18px, 1.6vw, 22px); font-weight: 800; line-height: 1.25; }
 .mood .when { font-size: 15px; font-weight: 700; line-height: 1.3; opacity: 0.6; }
-.dots { position: absolute; top: 14px; inset-inline-end: 16px; display: flex; gap: 4px; padding: 8px 10px; border-radius: 999px; background: var(--ink); }
-.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--paper); }
-.zz { position: absolute; top: 12px; inset-inline-end: 22px; font-size: 22px; font-weight: 900; line-height: 1; }
-.zz small { font-size: 0.68em; }
-.heart { position: absolute; top: 12px; inset-inline-end: 18px; width: 28px; }
-.heart svg { fill: #ff5a4e; }
 .tease { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 34px 0 0; font-size: 19px; font-weight: 700; text-align: center; }
 .tease::before { content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 6px rgba(255, 59, 48, 0.25); }
-/* Hovering or tapping a mood plays it. */
-.mood:is(:hover, .play) .scent { animation: sniff 0.45s ease-in-out 4 alternate; }
-.mood-jump:is(:hover, .play) .cat-head { animation: jump 0.8s ease-in-out; }
-.mood-look:is(:hover, .play) .pupils { animation: look 1.6s ease-in-out; }
-.mood-look:is(:hover, .play) .dots i { animation: blink 0.6s ease-in-out 2; }
-.mood-look:is(:hover, .play) .dots i + i { animation-delay: 0.15s; }
-.mood-look:is(:hover, .play) .dots i + i + i { animation-delay: 0.3s; }
-.mood-read:is(:hover, .play) .pupils { animation: read 1.4s ease-in-out; }
-.mood-nap:is(:hover, .play) .zz { animation: drift 1.6s ease-in-out; }
-.mood-purr:is(:hover, .play) .heart { animation: beat 0.9s ease-in-out; }
-.mood-purr:is(:hover, .play) .cat-head { animation: purr 0.18s ease-in-out 5; }
-@keyframes jump { 40% { translate: 0 -18%; } 60% { translate: 0 -18%; } }
-@keyframes look { 30% { transform: translate(8px, 0); } 60% { transform: translate(8px, 0); } }
-@keyframes read { 20% { transform: translate(-5px, 0); } 45% { transform: translate(1px, 0); } 70% { transform: translate(-5px, 1px); } }
-@keyframes drift { 50% { translate: 4px -8px; opacity: 0.4; } }
-@keyframes beat { 30% { scale: 1.35; } 60% { scale: 0.95; } }
-@keyframes purr { 50% { translate: 1.5px 0; } }
-@keyframes blink { 50% { opacity: 0.2; } }
 
-/* Privacy: giant words between rules, the cat dozing on the top one. */
+/* Privacy: giant words between rules; the cat naps on the top one. */
 .facts { position: relative; margin: clamp(56px, 6vw, 88px) 0 0; }
-.doze { --cat-line: var(--yellow); position: absolute; bottom: 100%; inset-inline-end: 8%; width: clamp(64px, 7vw, 96px); margin-bottom: -2px; }
-.doze .cat-head { position: static; width: 100%; }
-.doze .zz { position: absolute; top: -10%; inset-inline-end: -28%; color: var(--yellow); }
 .fact { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: end; gap: 10px clamp(24px, 4vw, 64px);
   padding-block: clamp(18px, 2.2vw, 30px); border-top: var(--line) solid var(--paper); }
 .fact:last-child { border-bottom: var(--line) solid var(--paper); }
@@ -283,13 +299,13 @@ a { color: inherit; }
 .qa details[open] .plus { rotate: 45deg; }
 .qa p { max-width: 42em; margin: 0 0 clamp(22px, 2.6vw, 30px); font-size: clamp(18px, 1.55vw, 21px); line-height: 1.62; color: rgba(18, 18, 16, 0.78); }
 
-/* The end: the footer's ink panel with the big cat on its edge. */
+/* The end: the cat tosses the badges down from the headline; the footer's ink panel, with the cat big on its edge at the very bottom. */
 .final { padding-bottom: clamp(170px, 19vw, 260px); }
 .center { display: flex; flex-direction: column; align-items: center; text-align: center; }
 .final .stores { justify-content: center; }
+.get.held { opacity: 0; }
 .foot { position: relative; margin-top: calc(-1 * clamp(32px, 5vw, 72px)); padding-block: clamp(44px, 5vw, 64px) clamp(32px, 4vw, 48px); background: var(--ink);
   color: var(--paper); border-radius: clamp(32px, 5vw, 72px) clamp(32px, 5vw, 72px) 0 0; }
-.foot-cat { --s: clamp(170px, 21vw, 300px); --outline: var(--yellow); top: 0; inset-inline-start: min(calc(77% - var(--s) / 2), calc(100% - var(--s) - 8px)); }
 .foot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 44px; }
 .foot .brand img { box-shadow: none; }
 .foot-links { display: flex; flex-wrap: wrap; gap: 8px 28px; }
@@ -353,14 +369,11 @@ body.doc { background: var(--paper); }
   .group-shot { --w: 220px; height: 230px; margin: 18px 0 0; padding: 0; -webkit-mask-image: none; mask-image: none; }
   .group-shot .phone { --w: 220px; }
   .moods { gap: 8px; }
-  .mood { padding: 20px 4px 12px; border-radius: 20px; }
-  .mood b { margin-top: 8px; font-size: 16px; }
+  .moods { row-gap: 64px; margin-top: 76px; }
+  .mood { padding: 18px 4px 12px; border-radius: 20px; }
+  .mood svg { width: 28px; height: 28px; }
+  .mood b { margin-top: 6px; font-size: 16px; }
   .mood .when { font-size: 13px; }
-  .dots { top: 8px; inset-inline-end: 8px; gap: 3px; padding: 5px 7px; }
-  .dots i { width: 4px; height: 4px; }
-  .zz, .heart { top: 8px; inset-inline-end: 10px; }
-  .zz { font-size: 17px; }
-  .heart { width: 20px; }
   .tease { font-size: 16px; }
 }
 @media (max-width: 560px) {
