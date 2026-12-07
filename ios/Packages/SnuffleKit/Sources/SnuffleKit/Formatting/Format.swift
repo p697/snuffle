@@ -86,6 +86,13 @@ public enum Format {
         return date.formatted(style)
     }
 
+    /// "December 7, 2026" or "2026年12月7日": a whole date, as on a certificate.
+    public static func date(_ date: Date) -> String { self.date(date, locale: .current) }
+
+    static func date(_ date: Date, locale: Locale) -> String {
+        date.formatted(Date.FormatStyle(date: .long, time: .omitted).locale(latin(locale)))
+    }
+
     /// "1,234", "12.5", "0.42": a chart's value as the person writes numbers. Whole numbers stay whole; others get
     /// `digits` decimals, or up to two. `compact` shortens large ones: "1.2K", "120万".
     public static func decimal(_ value: Double, digits: Int? = nil, compact: Bool = false) -> String {

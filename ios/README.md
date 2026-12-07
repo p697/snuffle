@@ -68,7 +68,14 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   answer's `mood`. A refresh always tells one story, a sniff, then the biggest news it found (`AppModel.finale`):
   two hops for a sale; for the first read of a product of the person's own, a longer sniff and a slow blink and
   never a celebration; a grin when numbers went up; ears back and a look at the cards when a source failed; a look
-  around when nothing changed. Between midnight and five its eyelids hang and nothing new gets a yawn. After three
+  around when nothing changed. A refresh that reaches a milestone (`AwardBook`, in the app group: total users
+  100/200/500…, the first money, MRR and subscriptions by tens, the most new users in a day after two weeks watched,
+  the first five-star rating, ratings by 100/200/500…; the first read of a number only sets where it stands, a leap
+  is a recount) ends on a stare instead: the cat dives into the button and brings the award's card
+  (`CatPlay.bring`), which opens a certificate with 晒一晒 (the share panel's `award` moment) in place of the share
+  button that refresh would have offered; one a day, the rest straight to 设置 › 它叼来的. The widget's and
+  the listings' reads keep theirs for the next refresh the person starts. Between midnight and five its eyelids
+  hang and nothing new gets a yawn. After three
   days without a refresh it is found asleep (two z's) and wakes with a stretch, a yawn and a slow blink before it
   sniffs. It wears a bow on its left ear with Pro, and a hat on the anniversary of the first refresh and on New
   Year's Day (Lunar New Year too with a Chinese first language), from what it remembers (`CatMemory`: only a date

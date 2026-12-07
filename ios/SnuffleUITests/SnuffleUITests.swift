@@ -257,6 +257,87 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(status.label.contains("第 2 次"))
     }
 
+    /// A refresh that reaches a milestone ends with the cat diving into the button for the award's card; the card opens
+    /// the certificate, whose 晒一晒 opens the share panel over it, and 收下 puts it away.
+    func testMilestoneRefreshBringsAnAward() {
+        let app = openAward("zh-Hans")
+        // The award stands in for the share button after that refresh; 晒一晒 is on its certificate.
+        XCTAssertFalse(app.buttons["shareBadge"].exists)
+        app.buttons["awardShare"].tap()
+        let save = app.buttons["shareSave"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        attach(app, name: "award-share")
+        // 更多 finds the top of the stack over the full-screen certificate. The system's sheet is another process's: it
+        // shows as the panel no longer taking taps. A tap above it puts it away.
+        app.buttons["shareMore"].tap()
+        XCTAssertTrue(waitUntil(15) { !save.isHittable }, "the system's share sheet over the panel")
+        sleep(3)
+        attach(app, name: "award-share-more")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(waitUntil(5) { save.isHittable }, "the panel is still there after it")
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        let take = app.buttons["awardTake"]
+        take.tap()
+        XCTAssertTrue(take.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["catAward"].exists, "the card was opened, not left behind")
+    }
+
+    /// The award's card and certificate in a long language and right to left.
+    func testAwardLayout_de() { openAward("de").buttons["awardTake"].tap() }
+    func testAwardLayout_ar() { openAward("ar").buttons["awardTake"].tap() }
+
+    /// Refreshes with an award to bring and opens its certificate from the cat's card.
+    private func openAward(_ language: String) -> XCUIApplication {
+        let app = makeApp(["-resetState", "-demo", "-catAward"], language: language)
+        app.launch()
+        let button = app.buttons["refreshButton"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+        let card = app.buttons["catAward"]
+        XCTAssertTrue(card.waitForExistence(timeout: 25), "the award's card in \(language)")
+        XCTAssertTrue(card.label.contains("1"))
+        attach(app, name: "award-card-\(language)")
+        card.tap()
+        XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
+        // Past the certificate's entrance.
+        sleep(1)
+        attach(app, name: "award-certificate-\(language)")
+        return app
+    }
+
+    /// Outside demo mode an award stays on the wall in 设置 › 它叼来的, where it opens again.
+    func testAwardsWallKeepsWhatTheCatBrought() {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-catAward"])
+        app.launch()
+        let button = app.buttons["refreshButton"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        app.buttons["settings"].tap()
+        XCTAssertTrue(app.buttons["upgradePro"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["settingsAwards"].exists, "no wall before the first award")
+        app.buttons["完成"].tap()
+        button.tap()
+        let card = app.buttons["catAward"]
+        XCTAssertTrue(card.waitForExistence(timeout: 25))
+        card.tap()
+        XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
+        app.buttons["awardTake"].tap()
+        app.buttons["settings"].tap()
+        let row = app.buttons["settingsAwards"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("1 张奖状"), row.label)
+        row.tap()
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '奖状' AND label CONTAINS '累计用户'")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        attach(app, name: "awards-wall")
+        tile.tap()
+        let done = app.buttons["awardTake"]
+        XCTAssertTrue(done.waitForExistence(timeout: 3))
+        XCTAssertEqual(done.label, "完成")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 3))
+    }
+
     /// After a refresh the cat brings the day's news with 晒一晒 and a ×. 晒一晒 opens the panel, which swipes between
     /// styles, hides the numbers and copies the card.
     func testShareCardFromTheCatsGift() {
@@ -2486,7 +2567,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     /// One cat in the whole app: at home behind the button, on 问问's consent card and on its input while typing, and
-    /// on the paywall's panel instead of at home. `-catProbe` makes each cat drawn findable.
+    /// on the paywall's panel or an award's certificate instead of at home. `-catProbe` makes each cat drawn findable.
     func testOnlyOneCat() {
         var app = launch(["-catProbe"])
         let cats = app.descendants(matching: .any).matching(identifier: "snuffle")
@@ -2531,6 +2612,25 @@ final class SnuffleUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         one("with the paywall up")
         attach(app, name: "cat-paywall")
+
+        app = launch(["-catProbe", "-catAward"])
+        app.buttons["refreshButton"].tap()
+        let award = app.buttons["catAward"]
+        XCTAssertTrue(award.waitForExistence(timeout: 25))
+        one("with the award's card up")
+        award.tap()
+        XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
+        one("on the certificate")
+    }
+
+    /// Whether `condition` came true within `seconds`, for what no element's existence shows.
+    private func waitUntil(_ seconds: Double, _ condition: () -> Bool) -> Bool {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while !condition() {
+            guard Date.now < deadline else { return false }
+            usleep(250_000)
+        }
+        return true
     }
 
     private func attach(_ app: XCUIApplication, name: String) {

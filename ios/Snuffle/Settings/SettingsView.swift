@@ -2,7 +2,7 @@ import SnuffleKit
 import SwiftUI
 
 /// Pages pushed inside 设置.
-enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), changes }
+enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), changes, awards }
 
 /// 设置: Pro, the projects, the connections, 问问's model and memory, how the app looks and refreshes, and demo mode.
 struct SettingsView: View {
@@ -14,6 +14,8 @@ struct SettingsView: View {
     @State private var scenario = DemoWorld.Scenario.natural
     @State private var path: [SettingsRoute]
     @State private var askShown = false
+    /// How many awards the cat brought, read when 设置 opens.
+    @State private var awards = 0
 
     /// `path` opens on a page inside, as 总览's 调整顺序 does with the projects.
     init(path: [SettingsRoute] = []) {
@@ -36,6 +38,8 @@ struct SettingsView: View {
                         if let connection = model.workspace.connections.first(where: { $0.id == id }) { ConnectionView(connection: connection) }
                     case .changes:
                         ChangeLogView()
+                    case .awards:
+                        AwardsView()
                     }
                 }
         }
@@ -76,6 +80,7 @@ struct SettingsView: View {
         .background(Palette.paper.ignoresSafeArea())
         .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
         .askPanel(isPresented: $askShown)
+        .onAppear { awards = SharedContainer.awards.load()?.awards.count ?? 0 }
         .manageSubscriptionsSheet(isPresented: $manage)
     }
 
@@ -192,6 +197,14 @@ struct SettingsView: View {
                 placeRow(String(localized: "改动记录"), icon: RowIcon(symbol: "clock.arrow.circlepath"), subtitle: String(localized: "你和问问改过的设置"))
             }
             .accessibilityIdentifier("settingsChanges")
+            // Once the cat has brought one, outside demo mode.
+            if !model.settings.demoMode, awards > 0 {
+                RowDivider()
+                NavigationLink(value: SettingsRoute.awards) {
+                    placeRow(String(localized: "它叼来的"), icon: RowIcon(symbol: "rosette"), value: String(localized: "\(awards) 张奖状", comment: "How many awards the cat brought, on a Settings row."))
+                }
+                .accessibilityIdentifier("settingsAwards")
+            }
         }
         .buttonStyle(.plain)
     }

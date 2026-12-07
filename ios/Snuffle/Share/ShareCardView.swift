@@ -64,7 +64,7 @@ struct ShareCardView: View {
         case .numbers(_, _, .today): String(localized: "今日战报")
         case .numbers(_, _, .week): String(localized: "近 7 天战报")
         case .refreshes: String(localized: "今天的刷新")
-        case .milestone: String(localized: "新里程碑")
+        case .milestone, .award: String(localized: "新里程碑")
         case .sales, .order: String(localized: "开单了")
         case .review: String(localized: "收到好评")
         case .answer: String(localized: "问 Snuffle")
@@ -153,6 +153,8 @@ struct ShareCardView: View {
             Headline(project: nil, label: String(localized: "今天刷新次数"), value: Format.number(count), highlight: count > 0)
         case .milestone(let project, let mark):
             Headline(project: project, label: String(localized: "总用户刚过"), value: Format.number(mark), highlight: true)
+        case .award(let project, let label, let value, let words):
+            Headline(project: project, label: label, value: value, highlight: true, words: words)
         case .sales(let project, let count, let revenue):
             let caption = count == 1 ? String(localized: "今天第一单") : String(localized: "今天 \(count) 单", comment: "Today's number of sales, above the money they brought in.")
             if let revenue {
