@@ -2226,6 +2226,14 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertGreaterThan(heading.frame.height, 32, "a long chart title fits across more than two lines")
         XCTAssertGreaterThanOrEqual(source.frame.minY, heading.frame.maxY - 1)
         XCTAssertTrue(app.buttons["askAttachChart"].exists)
+        // The transcript initially lands near the end of the answer. Bring the whole heading into view.
+        let visibleTop = app.frame.minY + app.frame.height * 0.17
+        if heading.frame.minY < visibleTop {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.29))
+            let end = start.withOffset(CGVector(dx: 0, dy: visibleTop - heading.frame.minY + 20))
+            start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertGreaterThanOrEqual(heading.frame.minY, visibleTop - 8)
         attach(app, name: "\(language)-long-chart-header")
     }
 
