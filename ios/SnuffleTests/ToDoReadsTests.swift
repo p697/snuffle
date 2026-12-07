@@ -16,8 +16,9 @@ final class ToDoReadsTests: XCTestCase {
         let before = try XCTUnwrap(model.toDos.card.first { $0.kind == .reviews(project: nil) })
 
         model.tapRefresh()
+        await until(model) { $0.toDoReads != ToDoReads() }
         XCTAssertTrue(model.toDoReads.reviews)
-        XCTAssertEqual(model.toDoReads.connections, [DemoWorld.demoAccount])
+        XCTAssertEqual(model.toDoReads.connections, Set(DemoWorld.connections.map(\.id)))
         XCTAssertEqual(model.toDos.card.filter(model.toDoReads.contains).count, model.toDos.card.count, "every cell is read")
         XCTAssertEqual(model.toDos.card.first { $0.id == before.id }, before, "reviews hold until they land")
 
@@ -26,6 +27,7 @@ final class ToDoReadsTests: XCTestCase {
         XCTAssertEqual(model.toDoReads, ToDoReads())
 
         model.tapRefresh()
+        await until(model) { $0.toDoReads != ToDoReads() }
         XCTAssertNotEqual(model.toDoReads, ToDoReads())
         model.tapRefresh()
         XCTAssertEqual(model.toDoReads, ToDoReads(), "a stop ends every read")
@@ -33,8 +35,12 @@ final class ToDoReadsTests: XCTestCase {
 
     /// Account numbers can land after the last card.
     private func settle(_ model: AppModel) async {
+        await until(model) { $0.toDoReads == ToDoReads() }
+    }
+
+    private func until(_ model: AppModel, _ condition: (AppModel) -> Bool) async {
         let deadline = ContinuousClock.now + .seconds(4)
-        while model.toDoReads != ToDoReads() && ContinuousClock.now < deadline {
+        while !condition(model) && ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(10))
         }
     }
