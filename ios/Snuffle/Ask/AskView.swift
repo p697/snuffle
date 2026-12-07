@@ -1,19 +1,20 @@
 import SnuffleKit
 import SwiftUI
 
-/// Where 问问 is, over its home: the list of every conversation, or one conversation.
+/// A conversation pushed over 问问's home.
 enum AskRoute: Hashable {
-    case all
     case conversation(UUID)
 }
 
-/// 问问: a home with the latest conversations and the questions worth asking near the thumb, and each conversation
-/// pushed over it, with a way back. Asking from the home opens the new conversation in place, under the same input;
-/// the tab bar stays, so the numbers on the other tabs are one tap away while an answer comes.
+/// 问问: a home that is one input in the middle of the screen with the cat on it, each conversation pushed over it
+/// with a way back, and every conversation in a drawer pulled out from the left. Asking from the home opens the new
+/// conversation in place as the input drops to its foot; going back, it rises to the middle again. The tab bar stays,
+/// so the numbers on the other tabs are one tap away while an answer comes.
 struct AskView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
+    @Environment(AskDrawer.self) private var drawer
     @Environment(\.tabBarClearance) private var clearance
     @Environment(\.keyboardShown) private var keyboardShown
     @Environment(\.pageShown) private var shown
@@ -28,9 +29,18 @@ struct AskView: View {
     @State private var feedbackSent = false
     @State private var receipt: UUID?
     @State private var settingsShown = false
+    /// The input's card and what rides on it, without the room under it.
     @State private var composerHeight: CGFloat = 0
     /// The input's top edge on screen: it rides up with the keyboard, which a conversation stays behind.
     @State private var composerTop: CGFloat = 0
+    /// The input sits in the home's slot rather than at the foot: springs over as the pages change.
+    @State private var centered = true
+    /// The top of the home's slot for the input, down its page (`AskHome.page`), and the input's height at rest that
+    /// it keeps.
+    @State private var slotTop: CGFloat?
+    @State private var slotHeight: CGFloat = 52
+    /// Where the input's layer starts on screen, for the input's own place on screen.
+    @State private var spotTop: CGFloat = 0
     /// The @ list is open.
     @State private var picking = false
     @State private var resumeTypingAfterPicker = false
@@ -46,17 +56,23 @@ struct AskView: View {
     private var pathConversation: UUID? {
         if case .conversation(let id)? = path.last { id } else { nil }
     }
-    /// The input belongs to the home and to a conversation, not to the list, which has its own search field.
-    private var showsComposer: Bool { path.last != .all }
+    /// Room inside the input above its card: the waveform's while dictating (`ComposerPerch`).
+    private var lead: CGFloat { dictation.phase != .idle ? 30 : 0 }
+    /// Room under the input: clear of the cat's ears over the refresh button, or just above the keys.
+    private var foot: CGFloat { keyboardShown ? (centered ? 12 : 8) : clearance + 16 }
+    /// On a small phone the keys push the input up over the line above it.
+    private var lifted: Bool {
+        guard centered, keyboardShown, let slotTop else { return false }
+        return composerTop - spotTop + lead < slotTop - 1
+    }
+    private var canOpenDrawer: Bool { shown && path.isEmpty && !ask.conversations.isEmpty }
 
-    var body: some View {
-        @Bindable var ask = ask
+    /// The pages, and over them the one input, the refresh's note while dictating and a question in flight.
+    private var layers: some View {
         NavigationStack(path: $path) {
             home
                 .navigationDestination(for: AskRoute.self) { route in
                     switch route {
-                    case .all:
-                        AskConversationList { open($0, from: .list) }
                     case .conversation(let id):
                         conversationPage(id)
                     }
@@ -66,17 +82,21 @@ struct AskView: View {
         // even while the outgoing transcript extends behind the keyboard.
         .frame(minHeight: 0, maxHeight: .infinity)
         .background(Palette.paper)
-        .overlay(alignment: .bottom) {
-            if showsComposer {
-                composer.transition(.opacity)
+        // One input for the home and every conversation, placed by a layout so the keys' own animation carries it.
+        .overlay {
+            ComposerSpot(slot: centered ? slotTop : nil, lead: lead, foot: foot) {
+                composer
+                    // Not at the foot for a frame before the home's slot is known.
+                    .opacity(centered && slotTop == nil ? 0 : 1)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { spotTop = $0 }
         }
-        .animation(.easeOut(duration: 0.2), value: showsComposer)
+        // Dictating at a conversation's foot, the refresh's note goes over the input; on the home it stays over the bar.
         .overlay(alignment: .bottom) {
-            if shown && !keyboardShown && dictation.phase != .idle {
+            if shown && !keyboardShown && dictation.phase != .idle && !centered {
                 RefreshNoticeBar()
                     .padding(.horizontal, 12)
-                    .padding(.bottom, composerHeight + 12)
+                    .padding(.bottom, foot + composerHeight + 12)
             }
         }
         .overlay { AskFlyingQuestion() }
@@ -84,87 +104,120 @@ struct AskView: View {
         .sensoryFeedback(trigger: sent) { _, _ in
             model.settings.haptics ? .impact(weight: .light, intensity: 0.7) : nil
         }
-        // The pages follow the conversation open in the store: a question asked, an answer landing, a shortcut.
-        // One opens in place, the question flying up from the input rather than the page sliding in; going home
-        // slides back.
-        .onChange(of: ask.openId, initial: true) { _, id in
-            guard id != pathConversation else { return }
-            guard let id else { return path.removeAll() }
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                path = (path.first == .all ? [.all] : []) + [.conversation(id)]
-            }
-        }
-        // And the store follows the pages: back, the edge swipe, a conversation opened from a list.
-        .onChange(of: path) { _, _ in
-            if ask.openId != pathConversation { ask.open(pathConversation) }
-            if !focusOnHomeArrival { focused = false }
-        }
-        .onChange(of: ask.homeToken) { path.removeAll() }
-        // Something attached, here or on another tab: type the question about it.
-        // On first showing, old and new are the same count.
-        .onChange(of: ask.attached.count, initial: true) { old, count in
-            if count > 0, count >= old { focused = true }
-        }
-        // Opened by a shortcut to type: the keyboard comes up once the tab has settled.
-        .task(id: ask.wantsTyping) {
-            guard ask.wantsTyping else { return }
-            try? await Task.sleep(for: .milliseconds(350))
-            focused = true
-            ask.wantsTyping = false
-        }
-        // Nothing goes to snuffle.ai before the person agreed to ask.
-        .task(id: shown && ask.consented && scenePhase == .active) {
-            if shown, ask.consented, scenePhase == .active { await ask.refreshAccount() }
-        }
-        .onChange(of: shown) {
-            if !shown {
-                focusOnHomeArrival = false
-                dictation.cancel()
-            }
-        }
-        .onChange(of: scenePhase) { if scenePhase == .background { dictation.cancel() } }
-        .onChange(of: settingsShown || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil || ask.waiting != nil) { _, presented in
-            if presented { dictation.cancel() }
-        }
-        .onDisappear { dictation.cancel() }
-        .onChange(of: ask.openId) { _, _ in
-            dictation.cancel()
-            photos.removeAll()
-            loadingPhoto = false
-        }
-        .alert("无法保存照片", isPresented: Binding(get: { ask.photoWriteFailed }, set: { ask.photoWriteFailed = $0 })) {
-            Button("好") {}
-        }
-        .sheet(item: Binding(get: { shown ? ask.waiting : nil }, set: { if $0 == nil { ask.cancelWaiting() } }),
-               onDismiss: resumeAcceptedQuestion) { _ in
-            AskConsentSheet {
-                accepted = ask.acceptConsent()
-            } decline: {
-                ask.cancelWaiting()
-            }
-        }
-        .sheet(item: $ask.feedbackTurn, onDismiss: {
-            if feedbackSent {
-                receipt = UUID()
-                feedbackSent = false
-            }
-        }) { turn in
-            AskReportSheet(turnId: turn.id) { feedbackSent = true }
-        }
-        .sheet(isPresented: $picking, onDismiss: {
-            if resumeTypingAfterPicker { focused = true }
-        }) {
-            AskAttachPicker(projects: ask.projects(for: conversation?.projectId ?? scope), conversation: conversation)
-        }
-        .askPanel(isPresented: $settingsShown)
     }
 
-    /// Opens a conversation from a list on 问问, sliding it in over the list.
+    /// The pages and the input follow the store, and the store the pages.
+    private func followingPages(_ content: some View) -> some View {
+        content
+            // The pages follow the conversation open in the store: a question asked, an answer landing, one picked in the
+            // drawer, a shortcut. One opens in place, the question flying up from the input rather than the page sliding
+            // in; going home slides back.
+            .onChange(of: ask.openId, initial: true) { _, id in
+                guard id != pathConversation else { return }
+                guard let id else { return path.removeAll() }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { path = [.conversation(id)] }
+            }
+            // And the store follows the pages: back, the edge swipe, a conversation opened from 接着聊.
+            .onChange(of: path) { _, _ in
+                if ask.openId != pathConversation { ask.open(pathConversation) }
+                if !focusOnHomeArrival { focused = false }
+            }
+            // The input drops to the foot as a conversation opens and rises back to the middle on the way home, in one
+            // stroke with the page; where it starts, it is put at once.
+            .onChange(of: path.isEmpty, initial: true) { old, home in
+                guard old != home else { return centered = home }
+                withAnimation(.spring(duration: 0.45, bounce: 0)) { centered = home }
+            }
+            // The slot keeps the input's height at rest; typing taller, it grows down over the questions, which make way.
+            .onChange(of: composerHeight) { _, height in
+                if centered, !keyboardShown, dictation.phase == .idle, height > 0 { slotHeight = height }
+            }
+            .onChange(of: ask.homeToken) {
+                path.removeAll()
+                drawer.close()
+            }
+            .onChange(of: drawer.visible) { _, visible in
+                if visible {
+                    focused = false
+                    dictation.cancel()
+                }
+            }
+    }
+
+    var body: some View {
+        @Bindable var ask = ask
+        followingPages(layers)
+            // Something attached, here or on another tab: type the question about it.
+            // On first showing, old and new are the same count.
+            .onChange(of: ask.attached.count, initial: true) { old, count in
+                if count > 0, count >= old { focused = true }
+            }
+            // Opened by a shortcut to type: the keyboard comes up once the tab has settled.
+            .task(id: ask.wantsTyping) {
+                guard ask.wantsTyping else { return }
+                try? await Task.sleep(for: .milliseconds(350))
+                focused = true
+                ask.wantsTyping = false
+            }
+            // Nothing goes to snuffle.ai before the person agreed to ask.
+            .task(id: shown && ask.consented && scenePhase == .active) {
+                if shown, ask.consented, scenePhase == .active { await ask.refreshAccount() }
+            }
+            .onChange(of: shown) {
+                if !shown {
+                    focusOnHomeArrival = false
+                    dictation.cancel()
+                    drawer.close()
+                }
+            }
+            .onChange(of: scenePhase) { if scenePhase == .background { dictation.cancel() } }
+            .onChange(of: settingsShown || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil || ask.waiting != nil) { _, presented in
+                if presented { dictation.cancel() }
+            }
+            .onDisappear { dictation.cancel() }
+            .onChange(of: ask.openId) { _, _ in
+                dictation.cancel()
+                photos.removeAll()
+                loadingPhoto = false
+            }
+            .alert("无法保存照片", isPresented: Binding(get: { ask.photoWriteFailed }, set: { ask.photoWriteFailed = $0 })) {
+                Button("好") {}
+            }
+            .sheet(item: Binding(get: { shown ? ask.waiting : nil }, set: { if $0 == nil { ask.cancelWaiting() } }),
+                   onDismiss: resumeAcceptedQuestion) { _ in
+                AskConsentSheet {
+                    accepted = ask.acceptConsent()
+                } decline: {
+                    ask.cancelWaiting()
+                }
+            }
+            .sheet(item: $ask.feedbackTurn, onDismiss: {
+                if feedbackSent {
+                    receipt = UUID()
+                    feedbackSent = false
+                }
+            }) { turn in
+                AskReportSheet(turnId: turn.id) { feedbackSent = true }
+            }
+            .sheet(isPresented: $picking, onDismiss: {
+                if resumeTypingAfterPicker { focused = true }
+            }) {
+                AskAttachPicker(projects: ask.projects(for: conversation?.projectId ?? scope), conversation: conversation)
+            }
+            .askPanel(isPresented: $settingsShown)
+    }
+
+    /// Opens a conversation from 接着聊 on the home, sliding it in.
     private func open(_ id: UUID, from list: Analytics.AskListEntry) {
         Analytics.askConversationOpened(from: list)
         path.append(.conversation(id))
+    }
+
+    private func openDrawer() {
+        focused = false
+        drawer.open()
     }
 
     // MARK: Home
@@ -172,14 +225,28 @@ struct AskView: View {
     private var home: some View {
         VStack(spacing: 0) {
             homeHeader
-            AskStart(scope: scope, bottomInset: composerHeight + 16) {
+            AskHome(scope: scope, slotHeight: slotHeight, settled: centered, typing: focused || dictation.phase != .idle,
+                    lifted: lifted, slotMoved: { slotTop = $0 }) {
                 open($0, from: .home)
-            } showAll: {
-                path.append(.all)
+            } openAll: {
+                openDrawer()
+            } edit: { question in
+                text = question
+                focused = true
             }
             .frame(maxHeight: .infinity)
+            .padding(.bottom, clearance)
         }
+        .coordinateSpace(.named(AskHome.page))
         .background(Palette.paper)
+        // The keys come up over the home without moving it: the input stays in its slot while it fits.
+        .ignoresSafeArea(.keyboard)
+        // A tap off the input puts the keys away.
+        .contentShape(Rectangle())
+        .onTapGesture { focused = false }
+        // Pulled to the right, the drawer of every conversation comes out with the finger.
+        .gesture(DrawerPan(opens: true, forward: drawer.forward, enabled: canOpenDrawer,
+                           began: drawer.hold, moved: drawer.drag, ended: drawer.release))
         .background {
             AskHomeAppearance {
                 guard focusOnHomeArrival else { return }
@@ -190,11 +257,22 @@ struct AskView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
+    /// Every conversation at the top left, with a dot while one has an answer not read yet; the allowance and the
+    /// scheduled tasks at the right. Nothing asked yet, there is nothing to look back on.
     private var homeHeader: some View {
         HStack(alignment: .center, spacing: 10) {
-            Text("问问").font(Typeface.title(34)).foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .fixedSize()
+            if !ask.conversations.isEmpty {
+                RoundIconButton(label: String(localized: "全部对话"), action: openDrawer) {
+                    HistoryLines()
+                        .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .frame(width: 22, height: 22)
+                        .flipsForRightToLeftLayoutDirection(true)
+                }
+                .overlay(alignment: .topTrailing) { if ask.hasUnread { UnreadDot() } }
+                .accessibilityValue(ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
+                .accessibilityIdentifier("askAll")
+                .transition(.opacity)
+            }
             if model.marksDemo {
                 Text("示例").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).fixedSize()
             }
@@ -209,9 +287,10 @@ struct AskView: View {
             }
             .accessibilityIdentifier("askTasks")
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 4)
+        .animation(.snappy(duration: 0.25), value: ask.conversations.isEmpty)
     }
 
     // MARK: Conversation
@@ -237,8 +316,8 @@ struct AskView: View {
         .swipesBack()
     }
 
-    /// Back to where it was opened from, with a dot while another conversation has an answer not yet read; the task's
-    /// name or the first question; and a new question, asked from the home.
+    /// Back to the home, with a dot while another conversation has an answer not yet read; the task's name or the
+    /// first question; and a new question, asked from the home.
     private func conversationHeader(_ conversation: AskConversation) -> some View {
         HStack(spacing: 10) {
             AskBackButton(unread: ask.conversations.contains { $0.unread && $0.id != conversation.id })
@@ -258,11 +337,7 @@ struct AskView: View {
     /// The task's name or the first question, with what it is about.
     private func title(of conversation: AskConversation) -> some View {
         HStack(spacing: 7) {
-            if let id = conversation.taskId {
-                TaskBadge(kind: tasks.task(id)?.kind ?? .brief, size: 22)
-            } else if let project = ask.project(conversation.projectId) {
-                ProjectBadge(project: project, size: 22)
-            }
+            AskConversationIcon(conversation: conversation, size: 22, showsChat: false)
             Text(conversation.taskId.flatMap { tasks.task($0) }.map(TaskText.name) ?? conversation.title)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Palette.ink)
@@ -295,7 +370,7 @@ struct AskView: View {
     // MARK: Input
 
     /// Only the input, with what belongs to the next question inside it: nothing floats over its top edge, where
-    /// the cat sits while the person types.
+    /// the cat sits.
     private var composer: some View {
         AskInput(
             text: $text,
@@ -320,15 +395,24 @@ struct AskView: View {
             focused = false
             picking = true
         }
-        .modifier(ComposerPerch(voice: dictation, text: $text))
+        .modifier(ComposerPerch(voice: dictation, text: $text, resting: centered && !focused && text.isEmpty ? restingGaze : nil))
         .padding(.horizontal, 12)
-        // Clear of the cat's ears over the refresh button; on the keys while they are up.
-        .padding(.bottom, keyboardShown ? 8 : clearance + 16)
         // On screen: a conversation is pushed in a page of its own, outside any coordinate space named here.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             composerHeight = frame.height
             composerTop = frame.minY
         }
+    }
+
+    /// Where the cat on the home's input looks while nothing is typed: up at a conversation still going or answered,
+    /// down at the refresh button when the numbers are old, else ahead.
+    private var restingGaze: ComposerPerch.Resting {
+        if ask.isAnswering || ask.hasUnread { return .look(CGPoint(x: -0.3, y: -0.8)) }
+        if AskHomeLine.stale(last: model.cache.lastRefresh, refreshing: model.isRefreshing,
+                             projects: !ask.projects(for: scope).isEmpty, now: .now) {
+            return .look(CGPoint(x: -0.5, y: 0.9))
+        }
+        return .ahead
     }
 
     private var placeholder: String {
@@ -390,155 +474,28 @@ struct AskView: View {
     }
 }
 
-/// 问问's home below its header: the brief on offer, the latest conversations and the questions worth asking from the
-/// last refresh, low on the screen where the thumb is.
-private struct AskStart: View {
-    var scope: UUID?
-    var bottomInset: CGFloat
-    var open: (UUID) -> Void
-    var showAll: () -> Void
-    @Environment(AppModel.self) private var model
-    @Environment(AskStore.self) private var ask
-    @Environment(TaskStore.self) private var tasks
-    @AppStorage("briefOfferHidden") private var briefOfferHidden = false
+/// 全部对话's mark: a long line over a short one, as chat apps have it, unlike the round 定时 beside it.
+private nonisolated struct HistoryLines: Shape {
+    func path(in rect: CGRect) -> Path {
+        let unit = min(rect.width, rect.height) / 24
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * unit, y: rect.minY + y * unit) }
+        var path = Path()
+        path.move(to: point(4.5, 8.5))
+        path.addLine(to: point(19.5, 8.5))
+        path.move(to: point(4.5, 15.5))
+        path.addLine(to: point(13.5, 15.5))
+        return path
+    }
+}
 
-    /// Conversations on the home; the rest are a tap away, in the list.
-    static let recent = 3
-
-    private var projects: [Project] { ask.projects(for: scope) }
-
+/// A dot on a round header button's corner, ringed in the paper: an answer not read yet.
+private struct UnreadDot: View {
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                briefOffer
-                recent
-                suggestions
-            }
-            .padding(.horizontal, 16)
-            // Inside the content rather than as a margin: the bottom anchor below lines up the content's own end.
-            .padding(.bottom, bottomInset)
-        }
-        .scrollIndicators(.hidden)
-        .scrollDismissesKeyboard(.interactively)
-        // Short, it sits at the bottom; long, it opens at the bottom.
-        .defaultScrollAnchor(.bottom)
-        .overlay(alignment: .bottom) { AskScrim(height: bottomInset) }
-        #if DEBUG
-        .task { await askAtLaunch() }
-        #endif
-    }
-
-    #if DEBUG
-    private static var askedAtLaunch = false
-
-    /// `-askSuggestion rise` asks the first question worth asking of that kind once, when the page first shows:
-    /// `marketing/app-store/capture.sh` takes the answer for the App Store screenshots.
-    private func askAtLaunch() async {
-        guard !Self.askedAtLaunch, let kind = UserDefaults.standard.string(forKey: "askSuggestion").flatMap(AskSuggestions.Kind.init) else { return }
-        Self.askedAtLaunch = true
-        try? await Task.sleep(for: .seconds(1))
-        let list = AskSuggestions.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) }
-        guard let suggestion = list.first(where: { $0.kind == kind }) else { return }
-        ask.ask(suggestion.question(in: projects, scoped: scope != nil), about: suggestion.projectId ?? scope, from: .suggestion)
-    }
-    #endif
-
-    /// The brief, offered until the person has a task or waves it off.
-    @ViewBuilder
-    private var briefOffer: some View {
-        if tasks.tasks.isEmpty, !briefOfferHidden, tasks.canAdd {
-            Button {
-                tasks.add(TaskStore.briefTemplate(), via: .template)
-                tasks.listShown = true
-            } label: {
-                HStack(spacing: 12) {
-                    TaskBadge(kind: .brief)
-                    Text("每天 8 点给我发早报")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "plus").font(.metaIcon).foregroundStyle(Palette.mute)
-                }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 52)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .contextMenu {
-                Button("不再显示", systemImage: "eye.slash") { briefOfferHidden = true }
-            }
-            .accessibilityIdentifier("askBriefOffer")
-        }
-    }
-
-    /// The latest conversations, scheduled tasks' among them, and the way to all of them past the first few.
-    @ViewBuilder
-    private var recent: some View {
-        let all = ask.conversations
-        if !all.isEmpty {
-            HStack(alignment: .firstTextBaseline) {
-                SectionLabel(String(localized: "最近"))
-                if all.count > Self.recent {
-                    Button(action: showAll) {
-                        HStack(spacing: 3) {
-                            Text("全部 \(min(all.count, AskStore.keep))")
-                            Image(systemName: "chevron.forward").font(.metaIcon)
-                        }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Palette.ink2)
-                        .frame(minHeight: 32)
-                        .padding(.horizontal, 6)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("askAll")
-                }
-            }
-            .padding(.top, 4)
-            CardGroup {
-                ForEach(Array(all.prefix(Self.recent).enumerated()), id: \.element.id) { index, conversation in
-                    if index > 0 { RowDivider() }
-                    Button { open(conversation.id) } label: {
-                        RecentRow(conversation: conversation, project: ask.project(conversation.projectId))
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button("删除", systemImage: "trash", role: .destructive) { ask.delete(conversation.id) }
-                    }
-                    .accessibilityIdentifier("askRecent-\(index)")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var suggestions: some View {
-        let list = AskSuggestions.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) }
-        if !list.isEmpty {
-            SectionLabel(String(localized: "值得问")).padding(.top, 4)
-            CardGroup {
-                ForEach(Array(list.enumerated()), id: \.element.id) { index, suggestion in
-                    if index > 0 { RowDivider() }
-                    Button {
-                        ask.ask(suggestion.question(in: projects, scoped: scope != nil), about: suggestion.projectId ?? scope, from: .suggestion)
-                    } label: {
-                        SuggestionRow(suggestion: suggestion, about: about(suggestion))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(ask.isOut && ask.consented)
-                    .accessibilityIdentifier("askSuggestion-\(index)")
-                }
-            }
-        }
-    }
-
-    /// What a suggestion is about, over its question, when the home covers more than one project.
-    private func about(_ suggestion: AskSuggestions.Suggestion) -> String? {
-        guard scope == nil, projects.count > 1 else { return nil }
-        if let project = ask.project(suggestion.projectId) { return project.name }
-        return suggestion.kind == .compare ? String(localized: "\(projects.count) 个项目") : String(localized: "全部项目")
+        Circle().fill(Palette.ink).frame(width: 9, height: 9)
+            .padding(2)
+            .background(Palette.paper, in: Circle())
+            .offset(x: 1, y: -1)
+            .accessibilityHidden(true)
     }
 }
 
@@ -567,141 +524,9 @@ private struct AskBackButton: View {
 
     var body: some View {
         RoundIconButton(systemName: "chevron.backward", label: String(localized: "返回")) { dismiss() }
-            .overlay(alignment: .topTrailing) {
-                if unread {
-                    Circle().fill(Palette.ink).frame(width: 9, height: 9)
-                        .padding(2)
-                        .background(Palette.paper, in: Circle())
-                        .offset(x: 1, y: -1)
-                        .accessibilityHidden(true)
-                }
-            }
+            .overlay(alignment: .topTrailing) { if unread { UnreadDot() } }
             .accessibilityValue(unread ? Text("有新回答") : Text(verbatim: ""))
             .accessibilityIdentifier("askBack")
-    }
-}
-
-/// Every conversation on this phone, today's first, found by what was asked or answered; swiping one away deletes it.
-private struct AskConversationList: View {
-    var open: (UUID) -> Void
-    @Environment(AskStore.self) private var ask
-    @Environment(TaskStore.self) private var tasks
-    @State private var query = ""
-    @FocusState private var searching: Bool
-
-    var body: some View {
-        let found = matches
-        let today = found.filter { Calendar.current.isDateInToday($0.updatedAt) }
-        let earlier = found.filter { !Calendar.current.isDateInToday($0.updatedAt) }
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                AskBackButton()
-                PageTitle(title: String(localized: "对话"))
-                searchField
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 6)
-            List {
-                if !today.isEmpty { section(String(localized: "今天"), today, offset: 0) }
-                if !earlier.isEmpty { section(String(localized: "更早"), earlier, offset: today.count) }
-                Section {
-                    Group {
-                        if found.isEmpty {
-                            Text("没有找到相关对话")
-                                .font(.system(size: 15))
-                                .foregroundStyle(Palette.ink2)
-                                .frame(maxWidth: .infinity, minHeight: 80)
-                        }
-                        HStack(spacing: 4) {
-                            Image(systemName: "iphone")
-                            Text("只在本机")
-                        }
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.mute)
-                        .padding(.horizontal, 6)
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                }
-            }
-            .listStyle(.insetGrouped)
-            .listSectionSpacing(14)
-            .environment(\.defaultMinListRowHeight, 0)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.immediately)
-            .contentMargins(.horizontal, 16, for: .scrollContent)
-            .contentMargins(.top, 8, for: .scrollContent)
-            .clearsTabBar()
-        }
-        .background(Palette.paper)
-        .toolbar(.hidden, for: .navigationBar)
-        .swipesBack()
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Palette.mute)
-            TextField("搜索问题和回答", text: $query)
-                .focused($searching)
-                .submitLabel(.search)
-                .accessibilityIdentifier("askSearch")
-            if !query.isEmpty {
-                Button {
-                    query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.faint)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("清除"))
-            }
-        }
-        .font(.system(size: 16))
-        .padding(.horizontal, 12)
-        .frame(minHeight: 44)
-        .background(Palette.track, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    /// The kept conversations whose questions, answers or task name hold every word typed. At most `AskStore.keep`
-    /// conversations, read on the phone.
-    private var matches: [AskConversation] {
-        let all = Array(ask.conversations.prefix(AskStore.keep))
-        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty else { return all }
-        return all.filter { conversation in
-            let name = conversation.taskId.flatMap { tasks.task($0) }.map(TaskText.name)
-            return words.allSatisfy { word in
-                name?.localizedStandardContains(word) == true || conversation.turns.contains {
-                    $0.question.localizedStandardContains(word) || $0.answer?.answer.localizedStandardContains(word) == true
-                }
-            }
-        }
-    }
-
-    private func section(_ title: String, _ conversations: [AskConversation], offset: Int) -> some View {
-        Section {
-            ForEach(Array(conversations.enumerated()), id: \.element.id) { index, conversation in
-                Button {
-                    searching = false
-                    open(conversation.id)
-                } label: {
-                    RecentRow(conversation: conversation, project: ask.project(conversation.projectId))
-                }
-                .buttonStyle(.plain)
-                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                .listRowBackground(Palette.card)
-                .listRowSeparatorTint(Palette.line)
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button("删除", systemImage: "trash", role: .destructive) { ask.delete(conversation.id) }
-                }
-                .accessibilityIdentifier("askRecent-\(offset + index)")
-            }
-        } header: {
-            SectionLabel(title)
-                .textCase(nil)
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
-        }
     }
 }
 
@@ -805,40 +630,6 @@ private struct AskFlyingQuestion: View {
     }
 }
 
-/// A question worth asking, its telling part in bold: led by which way it points, and, when the home covers more
-/// than one project, what it is about over it.
-private struct SuggestionRow: View {
-    var suggestion: AskSuggestions.Suggestion
-    var about: String?
-
-    var body: some View {
-        HStack(spacing: 12) {
-            suggestion.kind.icon
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                if let about {
-                    Text(verbatim: about)
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Palette.mute)
-                        .lineLimit(1)
-                }
-                Text(attributed)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Palette.ink)
-                    .multilineTextAlignment(.leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "arrow.up.forward").font(.metaIcon).foregroundStyle(Palette.faint)
-        }
-        .padding(.vertical, 8)
-        .frame(minHeight: 52)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-
-    private var attributed: AttributedString { suggestion.kind.text(suggestion.text, highlight: suggestion.highlight) }
-}
-
 /// A suggested question as it shows wherever it is offered: led by which way it points, its telling part in bold in
 /// the same colour.
 extension AskSuggestions.Kind {
@@ -859,81 +650,6 @@ extension AskSuggestions.Kind {
             result[range].foregroundColor = self == .drop ? Palette.bad : self == .rise ? Palette.up : Palette.ink
         }
         return result
-    }
-}
-
-/// A conversation in a list: the task or project it is about, its name or first question, and when it last moved.
-private struct RecentRow: View {
-    @Environment(TaskStore.self) private var tasks
-    var conversation: AskConversation
-    var project: Project?
-
-    var body: some View {
-        HStack(spacing: 12) {
-            badge
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 15, weight: conversation.unread ? .bold : .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                HStack(spacing: 4) {
-                    Text(project?.name ?? String(localized: "全部项目"))
-                    Text(verbatim: "·")
-                    if conversation.isRunning {
-                        Text("正在回答…")
-                    } else {
-                        Text(conversation.updatedAt, format: .relative(presentation: .named))
-                    }
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.ink2)
-                .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if conversation.unread {
-                Circle().fill(Palette.ink).frame(width: 8, height: 8).accessibilityLabel(Text("有新回答"))
-            }
-        }
-        .frame(minHeight: 56)
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private var badge: some View {
-        if let id = conversation.taskId {
-            TaskBadge(kind: tasks.task(id)?.kind ?? .brief, size: 30)
-        } else if let project {
-            ProjectBadge(project: project, size: 30)
-        } else {
-            AllProjectsBadge(size: 30)
-        }
-    }
-
-    /// A task's conversation goes by the task's name; one whose task was deleted keeps its first run's title.
-    private var title: String {
-        conversation.taskId.flatMap { tasks.task($0) }.map(TaskText.name) ?? conversation.title
-    }
-}
-
-/// Every project at once: the first two projects' badges, one over the other.
-private struct AllProjectsBadge: View {
-    var size: CGFloat
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let projects = model.projects.prefix(2)
-        let small = size * 0.7
-        ZStack {
-            ForEach(Array(projects.enumerated()), id: \.element.id) { index, project in
-                ProjectBadge(project: project, size: small)
-                    .padding(1.5)
-                    .background(Palette.card, in: RoundedRectangle(cornerRadius: (small + 3) * 0.29, style: .continuous))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: index == 0 ? .topLeading : .bottomTrailing)
-                    .zIndex(Double(-index))
-            }
-        }
-        .frame(width: size + 2, height: size + 2)
-        .accessibilityHidden(true)
     }
 }
 
@@ -1348,16 +1064,26 @@ struct AskEntryRow: View {
 /// The only views that follow the audio envelope. Text layout and the conversation
 /// update on recognition results, never on audio buffers.
 private struct ComposerPerch: ViewModifier {
+    /// How the cat waits on the home's input while nothing is typed: looking ahead, or at something.
+    enum Resting { case ahead, look(CGPoint) }
+
     let voice: AskDictation
     @Binding var text: String
+    /// Waiting on the home; nil while the person types, when it watches the caret.
+    var resting: Resting?
     @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {
         let active = voice.phase != .idle
         let listening = voice.phase == .listening
+        let gaze: CGPoint? = switch resting {
+        case nil: CatLife.caret(after: text)
+        case .ahead: nil
+        case .look(let point): point
+        }
         let cat = active
             ? CatState(out: true, listening: true, voiceLevel: still || !listening ? 0 : voice.levels.last, gaze: CGPoint(x: 0.35, y: 0.2))
-            : CatState(out: true, gaze: CatLife.caret(after: text), nudge: text.count)
+            : CatState(out: true, gaze: gaze, nudge: text.count)
         content
             .catPerch(.composer, width: 44, x: active ? 110 : -78, cat: cat)
             .overlay(alignment: .topLeading) {

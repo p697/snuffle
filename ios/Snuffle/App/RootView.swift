@@ -29,6 +29,8 @@ struct RootView: View {
     @State private var director = CatDirector()
     /// Play with the cat by holding the refresh button.
     @State private var play = CatPlay()
+    /// Every conversation, pulled out from the left of 问问's home over the tabs.
+    @State private var drawer = AskDrawer()
 
     /// Debug builds launched with `-paywall history` open on the paywall for that reason, so UI tests reach
     /// the entries demo mode leaves unlocked.
@@ -126,11 +128,17 @@ struct RootView: View {
         .environment(sheets)
         .environment(director)
         .environment(play)
+        .environment(drawer)
     }
 
     /// The bar floats over the pages. A bottom safe-area inset does not reach the scroll views inside each tab's
-    /// NavigationStack, so every scrolling page adds the bar's measured height itself (`clearsTabBar()`).
+    /// NavigationStack, so every scrolling page adds the bar's measured height itself (`clearsTabBar()`). All of it
+    /// slides aside for 问问's drawer.
     private var tabs: some View {
+        AskDrawerHost { pages }
+    }
+
+    private var pages: some View {
         ZStack(alignment: .bottom) {
             ZStack {
                 page(.today) { HomeView() }
@@ -148,8 +156,8 @@ struct RootView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                     .transition(.move(edge: .bottom))
                 // Clear of the cat's ears at rest; it only comes out further while a refresh runs.
-                // During dictation AskView places this above the live draft and its stop button.
-                if tab != .ask || ask.dictation.phase == .idle {
+                // Dictating at a conversation's foot, AskView places this above the live draft and its stop button.
+                if tab != .ask || ask.dictation.phase == .idle || ask.openId == nil {
                     RefreshNoticeBar()
                         .padding(.horizontal, 12)
                         .padding(.bottom, barHeight + 16)

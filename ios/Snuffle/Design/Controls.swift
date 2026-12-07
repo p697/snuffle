@@ -35,15 +35,15 @@ struct PlatformLogo: View {
 
 /// A 44 pt round header button: glass like the navigation bar's own (close, back, history), or ink for the screen's
 /// one primary action.
-struct RoundIconButton: View {
-    var systemName: String
+struct RoundIconButton<Icon: View>: View {
     var label: String
     var primary = false
     var action: () -> Void
+    @ViewBuilder var icon: Icon
 
     var body: some View {
         Button(action: action) {
-            let icon = Image(systemName: systemName)
+            let icon = icon
                 .font(.navIcon)
                 .foregroundStyle(primary ? Palette.paper : Palette.ink)
                 .frame(width: 44, height: 44)
@@ -56,6 +56,12 @@ struct RoundIconButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+extension RoundIconButton where Icon == Image {
+    init(systemName: String, label: String, primary: Bool = false, action: @escaping () -> Void) {
+        self.init(label: label, primary: primary, action: action) { Image(systemName: systemName) }
     }
 }
 
@@ -302,10 +308,12 @@ extension String {
     func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
 }
 
-/// Lays its children out in lines, starting a new line when the next one does not fit.
+/// Lays its children out in lines, starting a new line when the next one does not fit; each line from the leading
+/// edge, or centered.
 struct FlowLayout: Layout {
     var spacing: CGFloat
     var lineSpacing: CGFloat
+    var centered = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
@@ -317,7 +325,7 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for line in lines(subviews, width: bounds.width) {
-            var x = bounds.minX
+            var x = bounds.minX + (centered ? max(0, bounds.width - line.width) / 2 : 0)
             for index in line.indices {
                 let size = Self.size(of: subviews[index], width: bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y + (line.height - size.height) / 2), proposal: ProposedViewSize(size))
