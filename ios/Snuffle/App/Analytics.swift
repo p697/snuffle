@@ -312,6 +312,11 @@ enum Analytics {
         capture("cat_played", properties)
     }
 
+    /// The cat brought an award at the end of a refresh. Only its kind, never its number or product.
+    static func awardBrought(_ kind: Award.Kind) {
+        capture("award_brought", ["kind": kind.name])
+    }
+
     enum ShareWay: String {
         case photos, copy, system
     }

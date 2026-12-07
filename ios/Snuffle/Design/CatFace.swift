@@ -105,22 +105,6 @@ struct CatFace: View, nonisolated Equatable {
             canvas.fill(pompom, with: eye)
             canvas.stroke(pompom, with: cat, style: outline)
         }
-        if wear.bow {
-            // On the left ear, so it turns with it.
-            canvas.drawLayer { layer in
-                layer.translateBy(x: pivot.x, y: pivot.y)
-                layer.rotate(by: .degrees(-pose.leftEar))
-                layer.translateBy(x: -pivot.x, y: -pivot.y)
-                let thin = StrokeStyle(lineWidth: CatGeometry.bowStroke, lineJoin: .round)
-                let bow = Path(CatGeometry.bow)
-                layer.fill(bow, with: eye)
-                layer.stroke(bow, with: cat, style: thin)
-                let knot = CatGeometry.bowKnot, size = CatGeometry.bowKnotSize
-                let knotPath = Path(ellipseIn: CGRect(x: knot.x - size.width / 2, y: knot.y - size.height / 2, width: size.width, height: size.height))
-                layer.fill(knotPath, with: eye)
-                layer.stroke(knotPath, with: cat, style: thin)
-            }
-        }
 
         for center in CatGeometry.eyes {
             if pose.happy {

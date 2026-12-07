@@ -372,6 +372,11 @@ struct ShareComposer {
         case .milestone(let id, let mark):
             guard let found = projects.first(where: { $0.id == id }) else { return wrap(.refreshes(refreshes)) }
             return wrap(.milestone(found, mark: mark))
+        case .award(let award):
+            guard let found = projects.first(where: { $0.id == award.projectId }) else { return wrap(.refreshes(refreshes)) }
+            let text = AwardText(award)
+            // Masked, a money award says only what it counts: 第一笔收入, MRR.
+            return wrap(masked ? .award(found, label: nil, value: text.label, words: true) : .award(found, label: text.label, value: text.headline, words: false))
         case .sales(let id):
             guard let found = projects.first(where: { $0.id == id }) else { return wrap(.refreshes(refreshes)) }
             let snapshot = today(found.id, now: now)

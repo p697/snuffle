@@ -1,24 +1,26 @@
 import SnuffleKit
 import SwiftUI
 
+private let entryHeight: CGFloat = 428
+
 /// Entrances share one short sheet. Pickers, results and credential forms can use the full height.
 struct ConnectionDetents: ViewModifier {
-    var route: ConnectRoute?
+    var platform: ConnectorID?
     var session: ConnectSession
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var size = PresentationDetent.large
-    private let short = PresentationDetent.height(428)
+    @State private var size = PresentationDetent.height(entryHeight)
+    private var short: PresentationDetent { .height(entryHeight) }
 
     private var compact: Bool {
-        guard case .connect(let platform) = route else { return false }
+        guard let platform else { return false }
         return session.expandedSource != platform && !textSize.isAccessibilitySize
     }
 
     func body(content: Content) -> some View {
         content
-            .presentationDetents(compact ? [short, .large] : [.large], selection: $size)
+            .presentationDetents(compact ? [short, .large] : [.large], selection: compact ? $size : .constant(.large))
             .presentationDragIndicator(compact ? .visible : .automatic)
-            .onChange(of: compact, initial: true) { _, compact in size = compact ? short : .large }
+            .onChange(of: compact) { _, compact in if compact { size = short } }
     }
 }
 
@@ -154,7 +156,6 @@ struct ConnectionEntry<Actions: View>: View {
     var back: (() -> Void)?
     var busy = false
     var error: String?
-    var automatic = true
     var reuse: ((Connection) -> Void)?
     @ViewBuilder var actions: Actions
     @Environment(AppModel.self) private var model
@@ -180,6 +181,7 @@ struct ConnectionEntry<Actions: View>: View {
                             else { dismiss() }
                         }
                         .disabled(busy)
+                        .accessibilityIdentifier("connectionBack")
                         Spacer()
                         PermissionsButton(platform: platform, access: choosing && platform == .appStore ? .reply : access)
                     }
@@ -193,6 +195,7 @@ struct ConnectionEntry<Actions: View>: View {
                                     Text("用 \(first.title) 继续").padding(.horizontal, 18).sniffing(busy)
                                 }
                                 .buttonStyle(PrimaryButtonStyle())
+                                .accessibilityIdentifier("reuseAccount")
                             } else {
                                 Menu {
                                     ForEach(accounts) { account in
@@ -205,6 +208,7 @@ struct ConnectionEntry<Actions: View>: View {
                                 .buttonStyle(PrimaryButtonStyle())
                             }
                             ConnectionLink(title: "换个账号") { another = true }
+                                .accessibilityIdentifier("useAnotherAccount")
                         } else {
                             actions
                         }
@@ -215,15 +219,12 @@ struct ConnectionEntry<Actions: View>: View {
                 .padding(.horizontal, 22)
                 .padding(.top, 18)
                 .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                .frame(maxWidth: .infinity, minHeight: min(entryHeight, geometry.size.height))
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .sheetPage()
         .onAppear { session.expandedSource = nil }
-        .task {
-            if automatic, let only = session.onlySavedAccount(platform, in: model), choosing { reuse?(only) }
-        }
     }
 
     private func hero(_ summary: String) -> some View {

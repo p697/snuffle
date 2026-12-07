@@ -75,6 +75,53 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(first.isSelected)
     }
 
+    func testProjectOpensLinearConfirmationDirectly() {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-sampleConnections"])
+        app.launch()
+        app.buttons["card-Pocket Ferry"].tap()
+        let tile = app.buttons["addSource-linear"]
+        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        tile.tap()
+        XCTAssertTrue(app.buttons["reuseAccount"].waitForExistence(timeout: 5))
+        app.buttons["connectionBack"].tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["关闭"].isHittable)
+    }
+
+    func testSavedLinearAccountWaitsForConfirmation() { checkLinearSetup(language: "zh-Hans") }
+    func testSavedLinearAccountGermanLayout() { checkLinearSetup(language: "de") }
+    func testSavedLinearAccountArabicLayout() { checkLinearSetup(language: "ar") }
+
+    private func checkLinearSetup(language: String) {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-sampleConnections"], language: language)
+        app.launch()
+        app.buttons["homeAddProject"].tap()
+        app.buttons["target-Pocket Ferry"].tap()
+        let tile = app.buttons["addSource-linear"]
+        let origin = tile.frame
+        let reuse = app.buttons["reuseAccount"]
+        let back = app.buttons["connectionBack"]
+        tile.tap()
+        XCTAssertTrue(reuse.waitForExistence(timeout: 5))
+        XCTAssertTrue(reuse.isHittable)
+        app.buttons["useAnotherAccount"].tap()
+        XCTAssertTrue(app.buttons["linearSignIn"].isHittable)
+        back.tap()
+        reuse.tap()
+        let team = app.buttons["linearTeam-FERRY"]
+        XCTAssertTrue(team.waitForExistence(timeout: 5))
+        XCTAssertTrue(team.isSelected)
+        app.buttons["changeAccount"].tap()
+        back.tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        XCTAssertEqual(tile.frame.minY, origin.minY, accuracy: 2)
+        tile.tap()
+        XCTAssertTrue(reuse.waitForExistence(timeout: 5))
+        reuse.tap()
+        app.buttons["linearUseTeams"].tap()
+        XCTAssertTrue(app.buttons["source-linear"].waitForExistence(timeout: 5))
+    }
+
     func testWelcomeOffersDemoAndConnect() {
         let app = makeApp(["-resetState"])
         app.launch()
@@ -210,18 +257,97 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(status.label.contains("第 2 次"))
     }
 
-    /// After a refresh the cat brings the day's news with 晒一晒 and a ×. 晒一晒 opens the panel, which swipes between
-    /// styles, hides the numbers and copies the card.
+    /// A refresh that reaches a milestone ends with the cat diving into the button for the award's card; the card opens
+    /// the certificate, whose 晒一晒 opens the share panel over it, and 收下 puts it away.
+    func testMilestoneRefreshBringsAnAward() {
+        let app = openAward("zh-Hans")
+        // The award stands in for the share button after that refresh; 晒一晒 is on its certificate.
+        XCTAssertFalse(app.buttons["shareBadge"].exists)
+        app.buttons["awardShare"].tap()
+        let save = app.buttons["shareSave"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        attach(app, name: "award-share")
+        // 更多 finds the top of the stack over the full-screen certificate. The system's sheet is another process's: it
+        // shows as the panel no longer taking taps. A tap above it puts it away.
+        app.buttons["shareMore"].tap()
+        XCTAssertTrue(waitUntil(15) { !save.isHittable }, "the system's share sheet over the panel")
+        sleep(3)
+        attach(app, name: "award-share-more")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(waitUntil(5) { save.isHittable }, "the panel is still there after it")
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        let take = app.buttons["awardTake"]
+        take.tap()
+        XCTAssertTrue(take.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["catAward"].exists, "the card was opened, not left behind")
+    }
+
+    /// The award's card and certificate in a long language and right to left.
+    func testAwardLayout_de() { openAward("de").buttons["awardTake"].tap() }
+    func testAwardLayout_ar() { openAward("ar").buttons["awardTake"].tap() }
+
+    /// Refreshes with an award to bring and opens its certificate from the cat's card.
+    private func openAward(_ language: String) -> XCUIApplication {
+        let app = makeApp(["-resetState", "-demo", "-catAward"], language: language)
+        app.launch()
+        let button = app.buttons["refreshButton"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+        let card = app.buttons["catAward"]
+        XCTAssertTrue(card.waitForExistence(timeout: 25), "the award's card in \(language)")
+        XCTAssertTrue(card.label.contains("1"))
+        attach(app, name: "award-card-\(language)")
+        card.tap()
+        XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
+        // Past the certificate's entrance.
+        sleep(1)
+        attach(app, name: "award-certificate-\(language)")
+        return app
+    }
+
+    /// Outside demo mode an award stays on the wall in 设置 › 它叼来的, where it opens again.
+    func testAwardsWallKeepsWhatTheCatBrought() {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-catAward"])
+        app.launch()
+        let button = app.buttons["refreshButton"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        app.buttons["settings"].tap()
+        XCTAssertTrue(app.buttons["upgradePro"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["settingsAwards"].exists, "no wall before the first award")
+        app.buttons["完成"].tap()
+        button.tap()
+        let card = app.buttons["catAward"]
+        XCTAssertTrue(card.waitForExistence(timeout: 25))
+        card.tap()
+        XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
+        app.buttons["awardTake"].tap()
+        app.buttons["settings"].tap()
+        let row = app.buttons["settingsAwards"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("1 张奖状"), row.label)
+        row.tap()
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '奖状' AND label CONTAINS '累计用户'")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        attach(app, name: "awards-wall")
+        tile.tap()
+        let done = app.buttons["awardTake"]
+        XCTAssertTrue(done.waitForExistence(timeout: 3))
+        XCTAssertEqual(done.label, "完成")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 3))
+    }
+
+    /// A refresh puts nothing over the numbers. Held, the cat brings the day's news with 晒一晒, which opens the panel;
+    /// it swipes between styles, hides the numbers and copies the card.
     func testShareCardFromTheCatsGift() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
-        let close = app.buttons["catGiftClose"], giftShare = app.buttons["catGiftShare"]
+        let gift = app.buttons["catGift"], giftShare = app.buttons["catGiftShare"]
         refresh(app)
-        XCTAssertTrue(close.waitForExistence(timeout: 6))
-        close.tap()
-        XCTAssertTrue(giftShare.waitForNonExistence(timeout: 3))
-        // A new sale is new news: the next refresh brings another.
-        refresh(app)
+        XCTAssertTrue(app.buttons["shareBadge"].waitForExistence(timeout: 10))
+        XCTAssertFalse(gift.exists, "no card over the numbers after a refresh")
+        app.buttons["refreshButton"].press(forDuration: 1.6)
         XCTAssertTrue(giftShare.waitForExistence(timeout: 6))
         attach(app, name: "share-gift")
         giftShare.tap()
@@ -236,21 +362,14 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
     }
 
-    /// With no news left to bring, the share button comes out beside the cat after a refresh, goes away with the tab,
-    /// and opens the panel for every project.
-    func testShareButtonAfterAQuietRefresh() {
-        let app = launch(["-scenario", "quiet"])
+    /// After a refresh the share button comes out beside the cat, goes away with the tab, and opens the panel for every
+    /// project.
+    func testShareButtonAfterARefresh() {
+        let app = launch()
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
-        let badge = app.buttons["shareBadge"], close = app.buttons["catGiftClose"]
-        for _ in 0..<8 {
-            refresh(app)
-            let deadline = Date.now.addingTimeInterval(10)
-            while !badge.exists, !close.exists, Date.now < deadline { usleep(200_000) }
-            if badge.exists { break }
-            XCTAssertTrue(close.exists, "a gift or the share button follows a refresh")
-            close.tap()
-        }
-        XCTAssertTrue(badge.exists)
+        let badge = app.buttons["shareBadge"]
+        refresh(app)
+        XCTAssertTrue(badge.waitForExistence(timeout: 10))
         attach(app, name: "share-badge")
         app.buttons["tab-money"].tap()
         XCTAssertTrue(badge.waitForNonExistence(timeout: 3))
@@ -634,8 +753,8 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["stripeSignIn"].waitForExistence(timeout: 5))
     }
 
-    func testConnectFlowAndManagementPages() {
-        var app = makeApp(["-resetState"])
+    func testNewProjectConnectorEntries() {
+        let app = makeApp(["-resetState"])
         app.launch()
         app.buttons["startConnecting"].tap()
         XCTAssertTrue(app.buttons["posthogSignIn"].waitForExistence(timeout: 5))
@@ -679,8 +798,10 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["返回"].tap()
         app.buttons["startDemo"].tap()
         XCTAssertTrue(app.staticTexts["总览"].waitForExistence(timeout: 5))
+    }
 
-        app = makeApp(["-resetState", "-sampleWorkspace"])
+    func testConnectFlowAndManagementPages() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
         // The + connects services to a project: pick one, open a connected service, connect a missing one.
         app.buttons["homeAddProject"].tap()
@@ -870,32 +991,48 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["surfaceAuto"].isSelected)
     }
 
-    /// A card's menu moves it up or down; the first has no 向上移动 and the last no 向下移动.
-    func testHomeCardsMoveUpAndDown() {
-        let app = makeApp(["-resetState", "-sampleWorkspace"])
-        app.launch()
-        let first = app.buttons["card-Lumen Notes"]
-        let second = app.buttons["card-Pocket Ferry"]
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
+    /// Reordering opens Projects from the card menu, where a drag changes the Overview order.
+    func testHomeCardReorderMenu() {
+        let app = checkHomeCardReorderMenu(language: "zh-Hans", reorder: "调整顺序", removed: ["向上移动", "向下移动"])
+        let first = app.buttons["projectRow-Lumen Notes"]
+        let second = app.buttons["projectRow-Pocket Ferry"]
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
         XCTAssertLessThan(first.frame.minY, second.frame.minY)
-
-        first.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["向下移动"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["向上移动"].exists, "the first card cannot go up")
-        attach(app, name: "home-card-menu")
-        app.buttons["向下移动"].tap()
-        XCTAssertTrue(app.buttons["向下移动"].waitForNonExistence(timeout: 5))
+        first.press(forDuration: 1, thenDragTo: second, withVelocity: .slow, thenHoldForDuration: 0.6)
         XCTAssertGreaterThan(first.frame.minY, second.frame.minY)
 
-        // The last card starts under the tab bar.
-        app.swipeUp()
-        let last = app.buttons["card-Quiet Atlas"]
-        last.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["向上移动"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["向下移动"].exists, "the last card cannot go down")
-        app.buttons["向上移动"].tap()
-        XCTAssertTrue(app.buttons["向上移动"].waitForNonExistence(timeout: 5))
-        XCTAssertLessThan(last.frame.minY, first.frame.minY)
+        app.buttons["返回"].tap()
+        app.buttons["完成"].tap()
+        let firstCard = app.buttons["card-Lumen Notes"]
+        let secondCard = app.buttons["card-Pocket Ferry"]
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(firstCard.frame.minY, secondCard.frame.minY)
+    }
+
+    func testHomeCardReorderMenuGerman() {
+        checkHomeCardReorderMenu(language: "de", reorder: "Neu anordnen", removed: ["Nach oben", "Nach unten"])
+    }
+
+    func testHomeCardReorderMenuArabic() {
+        checkHomeCardReorderMenu(language: "ar", reorder: "إعادة الترتيب", removed: ["نقل لأعلى", "نقل لأسفل"])
+    }
+
+    @discardableResult
+    private func checkHomeCardReorderMenu(language: String, reorder: String, removed: [String]) -> XCUIApplication {
+        let app = makeApp(["-resetState", "-sampleWorkspace"], language: language)
+        app.launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.press(forDuration: 1.2)
+        let action = app.buttons[reorder]
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        for label in removed {
+            XCTAssertFalse(app.buttons[label].exists, label)
+        }
+        attach(app, name: "home-card-menu-\(language)")
+        action.tap()
+        XCTAssertTrue(app.buttons["projectRow-Lumen Notes"].waitForExistence(timeout: 5))
+        return app
     }
 
     /// Holding a number drags it: onto another number the two trade places, onto "再加一行数" it starts a second row,
@@ -2437,7 +2574,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     /// One cat in the whole app: at home behind the button, on 问问's consent card and on its input while typing, and
-    /// on the paywall's panel instead of at home. `-catProbe` makes each cat drawn findable.
+    /// on the paywall's panel or an award's certificate instead of at home. `-catProbe` makes each cat drawn findable.
     func testOnlyOneCat() {
         var app = launch(["-catProbe"])
         let cats = app.descendants(matching: .any).matching(identifier: "snuffle")
@@ -2482,6 +2619,25 @@ final class SnuffleUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         one("with the paywall up")
         attach(app, name: "cat-paywall")
+
+        app = launch(["-catProbe", "-catAward"])
+        app.buttons["refreshButton"].tap()
+        let award = app.buttons["catAward"]
+        XCTAssertTrue(award.waitForExistence(timeout: 25))
+        one("with the award's card up")
+        award.tap()
+        XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
+        one("on the certificate")
+    }
+
+    /// Whether `condition` came true within `seconds`, for what no element's existence shows.
+    private func waitUntil(_ seconds: Double, _ condition: () -> Bool) -> Bool {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while !condition() {
+            guard Date.now < deadline else { return false }
+            usleep(250_000)
+        }
+        return true
     }
 
     private func attach(_ app: XCUIApplication, name: String) {

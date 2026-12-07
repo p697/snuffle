@@ -107,7 +107,7 @@ struct StoreDonePage: View {
         .sheet(isPresented: Bindable(session).upgradingStore) {
             AppStoreConnectPage(upgrade: true) { session.upgradingStore = false }
                 .environment(session)
-                .modifier(ConnectionDetents(route: .connect(.appStore), session: session))
+                .modifier(ConnectionDetents(platform: .appStore, session: session))
         }
         .task(id: readKey) { await load() }
     }
@@ -230,6 +230,7 @@ struct StoreDonePage: View {
         guard id != appKey else { return }
         if platform == .appStore, let app = session.appStoreApps.first(where: { $0.id == id }), let link = session.project.appStore {
             session.project.appStore = AppStoreLink(connectionId: link.connectionId, appId: app.id, appName: app.name, bundleId: app.bundleId)
+            session.listingIcon = nil
             probed = nil
         } else if platform == .googlePlay, let link = session.project.googlePlay {
             session.project.googlePlay = GooglePlayLink(connectionId: link.connectionId, packageName: id)

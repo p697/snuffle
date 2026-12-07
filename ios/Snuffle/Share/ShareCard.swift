@@ -9,6 +9,8 @@ enum ShareMoment: Hashable {
     case week(project: UUID?)
     /// Total users went past `mark`.
     case milestone(project: UUID, mark: Int)
+    /// An award the cat brought (奖状).
+    case award(Award)
     /// Today's orders so far.
     case sales(project: UUID)
     case order(Order)
@@ -20,7 +22,7 @@ enum ShareMoment: Hashable {
         switch self {
         case .today: "today"
         case .week: "week"
-        case .milestone: "milestone"
+        case .milestone, .award: "milestone"
         case .sales: "sales"
         case .order: "order"
         case .review: "review"
@@ -40,6 +42,7 @@ enum ShareMoment: Hashable {
     var hasMoney: Bool {
         switch self {
         case .today, .week, .sales, .order: true
+        case .award(let award): award.kind.isMoney
         default: false
         }
     }
@@ -194,6 +197,8 @@ struct ShareContent: Equatable {
         case numbers([ShareBoard], style: ShareStyle, period: SharePeriod)
         case refreshes(Int)
         case milestone(Project, mark: Int)
+        /// An award: what it counts over its figure, or, masked, only what it counts.
+        case award(Project, label: String?, value: String, words: Bool)
         /// Today's orders: the count and, unless masked, the money.
         case sales(Project, count: Int, revenue: String?)
         case order(Project, title: String, tag: String?, amount: String?)
@@ -214,7 +219,7 @@ struct ShareContent: Equatable {
             if boards.contains(where: { $0.mood == .up }) { return .up }
             return boards.allSatisfy { $0.mood == .down } && !boards.isEmpty ? .down : .flat
         case .refreshes(let count): return count > 0 ? .up : .flat
-        case .sales, .order, .milestone, .review, .answer: return .up
+        case .sales, .order, .milestone, .award, .review, .answer: return .up
         }
     }
 
@@ -222,7 +227,7 @@ struct ShareContent: Equatable {
     var projects: [Project] {
         switch body {
         case .numbers(let boards, _, _): boards.map(\.project)
-        case .milestone(let project, _), .sales(let project, _, _), .order(let project, _, _, _), .review(let project, _, _, _, _): [project]
+        case .milestone(let project, _), .award(let project, _, _, _), .sales(let project, _, _), .order(let project, _, _, _), .review(let project, _, _, _, _): [project]
         case .refreshes, .answer: []
         }
     }

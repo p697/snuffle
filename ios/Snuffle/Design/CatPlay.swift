@@ -4,7 +4,8 @@ import SwiftUI
 /// Holding the refresh button plays with the cat behind it; a tap still refreshes. Held `peekAt` it peeks up at the
 /// finger, and the lift no longer refreshes. At `petAt` it comes out to be petted, kneading the button and purring
 /// while a heart in the button fills. Full at `fullAt`, it dives into the button, rummages, and brings back the day's
-/// best news (`CatGift`), or a sock. Dragged off the button after the peek, the finger becomes a laser dot: the cat
+/// best news (`CatGift`), or a sock. A refresh that reaches a milestone sends it in the same way for its award
+/// (`bring`). Dragged off the button after the peek, the finger becomes a laser dot: the cat
 /// watches it and pounces whenever it stops, and goes home once the finger lifts. Timers here only step the phases;
 /// frames are drawn only while something moves.
 @MainActor
@@ -31,8 +32,8 @@ final class CatPlay {
         var project: Project?
     }
 
-    /// How long a gift's card stays up: one brought after a refresh, with 晒一晒 on it, a little longer.
-    static let cardShown = 6.5, offerShown = 10.0
+    /// How long a gift's card stays up.
+    static let cardShown = 6.5
     /// How long the share button beside the refresh button waits.
     static let badgeShown = 30.0
 
@@ -75,6 +76,10 @@ final class CatPlay {
     /// The envelope between its paws, just brought up.
     private(set) var envelope = false
     private(set) var card: Card?
+    /// A milestone it brought after a refresh, on its card above the button.
+    private(set) var award: Award?
+    /// The award open on its certificate.
+    var certificate: Award?
     /// The share button beside the refresh button, after a manual refresh with no gift to bring.
     private(set) var badge = false
     /// The laser dot, in `space`.
@@ -101,6 +106,7 @@ final class CatPlay {
     @ObservationIgnored private var hunt: Task<Void, Never>?
     @ObservationIgnored private var still: Task<Void, Never>?
     @ObservationIgnored private var cardTimer: Task<Void, Never>?
+    @ObservationIgnored private var awardTimer: Task<Void, Never>?
     @ObservationIgnored private var badgeTimer: Task<Void, Never>?
     @ObservationIgnored private var stillAt: CGPoint?
     @ObservationIgnored private var reactions = 0
@@ -247,6 +253,17 @@ final class CatPlay {
     private func fetch() {
         phase = .fetch
         purring?.cancel()
+        rummage { [weak self] in
+            guard let self else { return }
+            let card = nextCard() ?? Card()
+            show(card)
+            Analytics.catPlayed(.gift, gift: card.gift?.kind.name ?? "sock")
+        }
+    }
+
+    /// Down into the button, a rummage, and back up with an envelope that becomes what `reveal` shows; a look up at it,
+    /// then more petting if the finger is still down, else back to rest.
+    private func rummage(_ reveal: @escaping @MainActor () -> Void) {
         script = Task { [weak self] in
             guard let self else { return }
             // Down into the button.
@@ -268,9 +285,7 @@ final class CatPlay {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             envelope = false
-            let card = nextCard() ?? Card()
-            show(card)
-            Analytics.catPlayed(.gift, gift: card.gift?.kind.name ?? "sock")
+            reveal()
             cat = CatState(out: true, gaze: CGPoint(x: 0, y: -0.9))
             try? await Task.sleep(for: .milliseconds(550))
             guard !Task.isCancelled else { return }
@@ -294,13 +309,13 @@ final class CatPlay {
         return Card(gift: gift, project: projects.first { $0.id == gift.projectId })
     }
 
-    private func show(_ card: Card, for seconds: Double = CatPlay.cardShown) {
+    private func show(_ card: Card) {
         dismissBadge()
         self.card = card
         AccessibilityNotification.Announcement(CatGiftCard.spoken(card)).post()
         cardTimer?.cancel()
         cardTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+            try? await Task.sleep(for: .seconds(Self.cardShown))
             guard !Task.isCancelled, self?.card?.id == card.id else { return }
             self?.card = nil
         }
@@ -311,20 +326,55 @@ final class CatPlay {
         card = nil
     }
 
-    /// After a manual refresh that went through: the cat brings the day's next good news on a card with 晒一晒, or,
-    /// with none left to bring, the share button comes out beside it. Each gift comes once a launch, so a second
-    /// refresh with nothing new offers the button. Not while the cat is at play or a card is up.
-    func offerAfterRefresh() {
-        guard phase == .idle, chaser == nil, card == nil else { return }
-        if let card = nextCard() {
-            show(card, for: Self.offerShown)
-            Analytics.shareOffered(.gift)
-        } else {
-            showBadge()
+    // MARK: Awards
+
+    /// A refresh ended on a milestone (`AppModel.arrivedAward`), the cat staring at the cards: it dives into the button
+    /// and comes back up with the award's card. Away from the button, the card comes up alone.
+    func bring(_ award: Award) {
+        Analytics.awardBrought(award.kind)
+        dismissBadge()
+        // The same news is not brought again as the day's gift.
+        if case .users(let mark) = award.kind { given.insert("milestone:\(award.projectId):\(mark)") }
+        guard phase == .idle || phase == .after, director?.seat == .home, director?.flight == nil else {
+            show(award)
+            return
+        }
+        script?.cancel()
+        purring?.cancel()
+        card = nil
+        phase = .fetch
+        rummage { [weak self] in self?.show(award) }
+    }
+
+    private func show(_ award: Award) {
+        self.award = award
+        AccessibilityNotification.Announcement(AwardText(award).spoken).post()
+        awardTimer?.cancel()
+        // It stays a while longer than a gift: it is worth opening, and it waits on the wall after.
+        awardTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(12))
+            guard !Task.isCancelled, self?.award?.id == award.id else { return }
+            self?.award = nil
         }
     }
 
-    private func showBadge() {
+    /// Opens the award's certificate from its card.
+    func openAward() {
+        awardTimer?.cancel()
+        certificate = award
+        award = nil
+    }
+
+    func dismissAward() {
+        awardTimer?.cancel()
+        award = nil
+    }
+
+    /// After a manual refresh that went through, the share button comes out beside the refresh button, clear of the
+    /// numbers: nothing is put over them. The day's news on a card is for holding the button. Not while the cat is at
+    /// play or a card is up.
+    func offerAfterRefresh() {
+        guard phase == .idle, chaser == nil, card == nil, award == nil, certificate == nil else { return }
         badge = true
         Analytics.shareOffered(.refresh)
         badgeTimer?.cancel()
@@ -506,7 +556,7 @@ final class CatPlay {
     }
 }
 
-/// Over the tabs: the dot, the cat while it chases it, and the gift's card.
+/// Over the tabs: the dot, the cat while it chases it, the gift's card and an award's, and the award's certificate.
 struct CatPlayLayer: View {
     @Binding var tab: Tab
     @Environment(CatPlay.self) private var play
@@ -517,6 +567,7 @@ struct CatPlayLayer: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        @Bindable var play = play
         GeometryReader { proxy in
             let origin = proxy.frame(in: .named(CatPlay.space)).origin
             ZStack(alignment: .topLeading) {
@@ -546,6 +597,12 @@ struct CatPlayLayer: View {
                     .frame(width: 280, height: 240, alignment: .bottom)
                     .position(x: play.button.midX - origin.x, y: CatPlace.button.perch(in: play.button).head.minY - 14 - 120 - origin.y)
                 }
+                if let award = play.award {
+                    AwardCard(award: award, project: model.projects.first { $0.id == award.projectId }, open: play.openAward, close: play.dismissAward)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.4, anchor: .bottom).combined(with: .opacity))
+                        .frame(width: 280, height: 240, alignment: .bottom)
+                        .position(x: play.button.midX - origin.x, y: CatPlace.button.perch(in: play.button).head.minY - 14 - 120 - origin.y)
+                }
                 if play.badge {
                     ShareBadge {
                         sheets.openShare(.today(project: nil), from: .refresh)
@@ -557,6 +614,7 @@ struct CatPlayLayer: View {
                 }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.7), value: play.card?.id)
+            .animation(.spring(response: 0.4, dampingFraction: 0.62), value: play.award?.id)
             .animation(.spring(response: 0.4, dampingFraction: 0.6), value: play.badge)
             .animation(.easeOut(duration: 0.15), value: play.dot == nil)
         }
@@ -578,7 +636,16 @@ struct CatPlayLayer: View {
         .onChange(of: director.flight != nil || director.seat != .home) { _, away in if away { play.abort() } }
         .onChange(of: tab) {
             play.dismissCard()
+            play.dismissAward()
             play.dismissBadge()
+        }
+        .onChange(of: model.arrivedAward) { _, award in
+            guard let award else { return }
+            model.awardTaken()
+            play.bring(award)
+        }
+        .fullScreenCover(item: $play.certificate) { award in
+            AwardCertificate(award: award, project: model.projects.first { $0.id == award.projectId })
         }
     }
 

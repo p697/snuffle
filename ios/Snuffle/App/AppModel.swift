@@ -28,12 +28,13 @@ struct ToDoReads: Equatable {
 
 /// How the cat looks: the refresh's choreography behind the button, and what each seat shows (`CatDirector`).
 struct CatState: Equatable {
-    /// `look`: nothing changed anywhere; the cat looks left and right and has nothing to say. `flat`: a source failed;
+    /// `look`: nothing changed anywhere; the cat looks left and right and has nothing to say. `stare`: a milestone
+    /// (`Award`); ears up, it stares at the cards a moment before diving into the button for it. `flat`: a source failed;
     /// ears back, it looks up at the cards. `meet`: the first read of a product of the person's own; it looks up at
     /// the cards and blinks slowly, and never hops for it. `yawn`: it stretches up and yawns, waking after days away or
     /// with nothing new late at night. 问问's answers: `calm` a slow blink, `concerned` ears back and eyes down,
     /// `puzzled` a tilt with one ear down.
-    enum Reaction: Equatable { case glee, cheer, blink, flat, look, meet, yawn, calm, concerned, puzzled }
+    enum Reaction: Equatable { case glee, cheer, blink, flat, look, meet, yawn, calm, concerned, puzzled, stare }
 
     var out = false
     var sniffing = false
@@ -109,6 +110,8 @@ final class AppModel {
     @ObservationIgnored private var catMemory = SharedContainer.catMemory.load() ?? CatMemory()
     /// Today is a day for the cat's hat: worked out at launch, when the app comes to the front and after a refresh.
     private var catHat = false
+    /// A milestone the refresh just ended on, for the cat to bring from the button (`CatPlay.bring`).
+    private(set) var arrivedAward: Award?
     /// Progress of the current refresh (0…1): the button's arrow grows back to full length as it rises.
     private(set) var refreshProgress: Double = 0
     /// From the cat's last reaction until it is back in, when no source failed: the button shows a tick.
@@ -196,10 +199,8 @@ final class AppModel {
 
     // MARK: The cat's days
 
-    /// What the cat wears today: a bow with Pro, a hat on the person's anniversary or New Year.
-    var catWear: CatWear {
-        Self.storeShots ? CatWear() : CatWear(bow: pro.isPro, hat: catHat)
-    }
+    /// What the cat wears today: a hat on the person's anniversary or New Year.
+    var catWear: CatWear { CatWear(hat: !Self.storeShots && catHat) }
 
     /// The person has been away long enough for the cat to have fallen asleep behind the button (`CatMemory.away`;
     /// not in demo mode, whose numbers are not theirs): the next refresh wakes it with a stretch, a yawn and a slow
@@ -222,7 +223,7 @@ final class AppModel {
 
     /// Works out today's hat; call when the day may have changed.
     func updateCatDay() {
-        var hat = CatWear.today(pro: false, memory: catMemory).hat
+        var hat = CatWear.today(memory: catMemory).hat
         #if DEBUG
         if Self.catOverrides.contains("-catHat") { hat = true }
         #endif
@@ -230,7 +231,8 @@ final class AppModel {
     }
 
     #if DEBUG
-    /// Debug builds launched with `-catAway`, `-catNight` or `-catHat` show those moments whatever the date.
+    /// Debug builds launched with `-catAway`, `-catNight` or `-catHat` show those moments whatever the date; with
+    /// `-catAward` a refresh ends on a thousand users for the first project, kept on the wall outside demo mode.
     private static let catOverrides = Set(ProcessInfo.processInfo.arguments.filter { $0.hasPrefix("-cat") })
     #endif
 
@@ -274,7 +276,7 @@ final class AppModel {
 
     var needsOnboarding: Bool { !settings.demoMode && workspace.projects.isEmpty }
 
-    /// App Store captures hide sample marks and the cat's accessories, and keep the demo and refresh appearance
+    /// App Store captures hide sample marks and the cat's hat, and keep the demo and refresh appearance
     /// independent of the time of day.
     private static let storeShots: Bool = {
         #if DEBUG
@@ -355,7 +357,7 @@ final class AppModel {
         return cards
     }
 
-    /// Trades places with the card `offset` places away on 总览 (向上移动 / 向下移动).
+    /// Trades places with the card `offset` places away (accessibility actions in 设置 › 项目).
     func moveOnHome(_ card: HomeCard, by offset: Int, toDos: Bool) {
         var cards = homeCards(toDos: toDos)
         guard let from = cards.firstIndex(of: card), cards.indices.contains(from + offset) else { return }
@@ -635,10 +637,30 @@ final class AppModel {
 
         cache.recordRefresh(at: Date(), overviewMarks: overviewMarks)
         saveCache()
+        var award: Award?
         if !settings.demoMode {
             catMemory = SharedContainer.catMemory.recordRefresh(at: Date())
             updateCatDay()
+            award = SharedContainer.awards.update { book in
+                for project in projects {
+                    if let snapshot = cache.snapshots[project.id] { book.observe(snapshot, of: project, refresh: catMemory.refreshes) }
+                }
+                return book.bring()
+            }
         }
+        #if DEBUG
+        if award == nil, Self.catOverrides.contains("-catAward"), let project = projects.first {
+            let refresh = catMemory.refreshes
+            if settings.demoMode {
+                award = Award(kind: .users(1_000), projectId: project.id, projectName: project.name, date: Date(), refresh: refresh)
+            } else {
+                award = SharedContainer.awards.update { book in
+                    book.reach(.users(1_000), for: project, refresh: refresh)
+                    return book.bring()
+                }
+            }
+        }
+        #endif
         batch.network.scheduleBackground {
             followDashboards(projects)
             rereadFollowedDashboards()
@@ -655,16 +677,19 @@ final class AppModel {
         cat.sniffing = false
         refreshDone = problem == nil
         let nothingNew = quietProjects == projects.count
-        let finale = Self.finale(sale: anySale, met: met, wentUp: total.isUp, failed: problem != nil, nothingNew: nothingNew, night: cat.sleepy)
+        let finale = award == nil ? Self.finale(sale: anySale, met: met, wentUp: total.isUp, failed: problem != nil, nothingNew: nothingNew, night: cat.sleepy) : .stare
         react(finale)
         await endPause(Self.finalePause(finale))
         guard !Task.isCancelled else { return }
+        // Before the cat goes back in, so it dives for the award instead.
+        arrivedAward = award
         cat = CatState()
         refreshProgress = 0
         refreshDone = false
         // The refresh queued next says how it went instead.
         guard queuedRefresh == nil else { return }
-        if run.trigger == .manual, problem == nil { shareOffers += 1 }
+        // An award brought has its own 晒一晒 on its certificate.
+        if run.trigger == .manual, problem == nil, award == nil { shareOffers += 1 }
         // Once the cat is back in, so it never covers the note.
         if case .retrying(let tried) = notice, problem == nil {
             show(.fixed(tried))
@@ -822,6 +847,10 @@ final class AppModel {
                 for await (project, listings) in group {
                     guard !Task.isCancelled else { return }
                     let added = cache.land(listings, for: project)
+                    // Brought at the next refresh, as it lands after this one's show.
+                    if !settings.demoMode {
+                        SharedContainer.awards.update { $0.observe(cache.listings[project.id] ?? listings, of: project, refresh: catMemory.refreshes) }
+                    }
                     if marked, round == markRound, !added.isEmpty { ratingMarks[project.id] = added }
                     adoptStorefronts(of: project.id)
                     if let project = next.next() { submit(project) }
@@ -895,6 +924,7 @@ final class AppModel {
     /// How long a refresh's last reaction holds the cat out before it goes back in.
     static func finalePause(_ reaction: CatState.Reaction) -> Duration {
         switch reaction {
+        case .stare: .milliseconds(450)
         case .cheer: .milliseconds(1250)
         case .look: .milliseconds(1600)
         case .meet: .milliseconds(1800)
@@ -903,6 +933,9 @@ final class AppModel {
         default: .milliseconds(900)
         }
     }
+
+    /// The cat took the award to bring it (`CatPlay.bring`).
+    func awardTaken() { arrivedAward = nil }
 
     var canReplayOverview: Bool { !isRefreshing && !cache.overviewMarks.isEmpty }
 
@@ -1645,7 +1678,7 @@ final class AppModel {
         let arguments = ProcessInfo.processInfo.arguments
         SharedContainer.hidesDemoMarks = Self.storeShots
         if arguments.contains("-resetState") {
-            for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url, SharedContainer.catMemory.url] {
+            for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url, SharedContainer.catMemory.url, SharedContainer.awards.url] {
                 try? FileManager.default.removeItem(at: store)
             }
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)

@@ -143,6 +143,10 @@ nonisolated enum CatLife {
         case .puzzled:
             let k = ease(t / 0.3)
             return Move(look: CGPoint(x: -0.35 * k, y: -0.45 * k), leftEar: 24 * k, rightEar: -4 * k, tilt: 11 * k)
+        case .stare:
+            // Ears straight up, eyes wide on the cards, rising a little: something big just happened.
+            let k = ease(t / 0.18)
+            return Move(look: CGPoint(x: 0.3 * k, y: -1 * k), leftEar: -12 * k, rightEar: -12 * k, lift: 3 * k)
         default:
             return nil
         }

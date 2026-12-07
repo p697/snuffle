@@ -138,8 +138,7 @@ struct PostHogSignIn: View {
     @Environment(\.webAuthenticationSession) private var webAuth
     /// Awaited, so the button keeps saying it is busy while the flow links an obvious project.
     var signedIn: () async -> Void
-    /// On its own page the only saved account is used straight away; in the start page's card it waits for a tap.
-    var automatic = false
+    var standalone = false
     @State private var region = PostHogOAuth.Region.us
     @State private var restoredRegion = false
     @State private var useKey = false
@@ -149,7 +148,7 @@ struct PostHogSignIn: View {
     @State private var error: String?
 
     var body: some View {
-        if automatic {
+        if standalone {
             ConnectionEntry(platform: .posthog, subtitle: String(localized: "查看新增、活跃用户和看板"),
                             access: useKey ? .key : .edit, back: backToLogin,
                             busy: busy || busyAccount != nil, error: error, reuse: { saved in Task { await reuse(saved) } }) {
@@ -332,15 +331,6 @@ private struct SavedAccountsInline: View {
     }
 }
 
-/// PostHog on its own page, for adding it after another source.
-struct PostHogConnectPage: View {
-    var signedIn: () async -> Void
-
-    var body: some View {
-        PostHogSignIn(signedIn: signedIn, automatic: true)
-    }
-}
-
 /// After signing in: one tap on a PostHog project links it, names the project and picks how to count.
 struct PostHogPickPage: View {
     @Environment(ConnectSession.self) private var session
@@ -385,6 +375,13 @@ struct PostHogPickPage: View {
 /// Links a PostHog project and picks counting defaults: the events it really sends, and the counting of its own
 /// dashboards when they have one.
 enum PostHogLinker {
+    static func linkOnlyProject(in session: ConnectSession, model: AppModel) async -> Bool {
+        guard let project = session.automaticPostHogProject(in: model.workspace),
+              let account = session.postHogConnection else { return false }
+        await link(project, account: account, session: session, model: model)
+        return true
+    }
+
     static func link(_ item: PostHogProject, account: Connection, session: ConnectSession, model: AppModel) async {
         let zone = item.timezone ?? TimeZone.current.identifier
         // Another PostHog project than the one picked before: its dashboard counting is not this one's.
@@ -439,7 +436,7 @@ struct RevenueCatConnectPage: View {
             }
         } else {
             ConnectionEntry(platform: .revenueCat, subtitle: String(localized: "每日收入、在订人数、试用和 MRR"),
-                            busy: busy || busyAccount != nil, error: error, automatic: false,
+                            busy: busy || busyAccount != nil, error: error,
                             reuse: { saved in Task { await reuse(saved) } }) {
                 KeyActions(platform: .revenueCat, placeholder: "sk_ 开头的 V2 密钥", key: $key,
                            valid: key.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("sk_"),
@@ -609,7 +606,7 @@ struct AppStoreConnectPage: View {
         case .start:
             ConnectionEntry(platform: .appStore, subtitle: session.project.appStore?.appName ?? String(localized: "免登录查看公开评分和评论"),
                             access: session.project.appStore == nil ? .catalog : .reply, busy: busyAccount != nil,
-                            error: error, automatic: model.openedKeyFile == nil,
+                            error: error,
                             reuse: { account in Task { await reuse(account) } }) {
                 if session.project.appStore == nil {
                     Button { step = .search; error = nil } label: { Label("搜索 App", systemImage: "magnifyingglass") }
@@ -744,7 +741,7 @@ struct AppStoreConnectPage: View {
     private func link(_ app: PublicApp) {
         session.project.appStore = AppStoreLink(connectionId: nil, appId: app.id, appName: app.name, bundleId: app.bundleId)
         session.name(fromStore: app.name)
-        session.adoptIcon(app.icon, appId: app.id)
+        session.listingIcon = app.icon
         session.track(.appStore, .search, .succeeded)
         linked()
     }
@@ -942,7 +939,7 @@ struct AppStoreConnectPage: View {
         let countries = session.project.appStore?.appId == app.id ? session.project.appStore?.countries ?? [] : []
         session.project.appStore = AppStoreLink(connectionId: account.id, appId: app.id, appName: app.name, bundleId: app.bundleId, countries: countries)
         session.name(fromStore: app.name)
-        session.adoptIcon(nil, appId: app.id)
+        session.listingIcon = nil
         linked()
     }
 }

@@ -3,14 +3,14 @@
 set -euo pipefail
 
 usage() {
-  echo 'Usage: scripts/ios-verify.sh quick [UI test name ...] | full [--purchases]' >&2
+  echo 'Usage: scripts/ios-verify.sh quick [--purchases] [UI test name ...] | full [--purchases]' >&2
   exit 2
 }
 
 mode=${1:-}
 case "$mode" in quick | full) shift ;; *) usage ;; esac
 purchases=false
-if [[ "$mode" == full && ${1:-} == --purchases ]]; then
+if [[ ${1:-} == --purchases ]]; then
   purchases=true
   shift
 fi

@@ -233,7 +233,7 @@ struct CatHead: View {
         .onChange(of: Cue(reaction: state.reaction, token: state.reactionToken)) {
             reactionStart = .now
             // A reaction that plays out over time (`CatLife.reaction`): the clock runs meanwhile.
-            if [.calm, .concerned, .puzzled, .flat, .meet, .yawn].contains(state.reaction) { play(.react) }
+            if [.calm, .concerned, .puzzled, .flat, .meet, .yawn, .stare].contains(state.reaction) { play(.react) }
             // An answer worth cheering (the director's, not a refresh's) gets a light tap with its hops.
             if state.reaction == .cheer, director?.reaction == .cheer { model?.feedback.cheer() }
         }
@@ -317,7 +317,7 @@ struct CatHead: View {
         if !Task.isCancelled, act == played { act = nil }
     }
 
-    /// What it wears today (`CatWear`): a bow with Pro, a hat on a day worth one.
+    /// What it wears today (`CatWear`): a hat on a day worth one.
     private var wear: CatWear { model?.catWear ?? CatWear() }
 
     /// Nothing touched for a while, nothing to watch: it dozes where it sits (`CatDirector.dozing`).
@@ -389,7 +389,7 @@ struct CatHead: View {
             pose.leftEar = -7
             pose.rightEar = -7
         case .blink: pose.lid = 0.9
-        case .flat, .look, .meet, .yawn, .calm, .concerned, .puzzled, nil: break
+        case .flat, .look, .meet, .yawn, .calm, .concerned, .puzzled, .stare, nil: break
         }
         if state.sleepy, state.sniffing { pose.lid = CatLife.sleepyLid }
         if state.listening {

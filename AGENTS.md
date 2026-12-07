@@ -66,11 +66,11 @@ folder's README. Product and architecture follow the code; fix docs you find sta
     `-test-timeouts-enabled YES -maximum-test-execution-time-allowance 180` (as `scripts/ios-verify.sh` does) and
     runs under `timeout`, so a hang fails instead of waiting: the first run on a new simulator can hang on
     StoreKit's cold start and never return.
-  - internal TestFlight: verify the latest merged commit with `scripts/ios-verify.sh quick` plus the affected UI
-    cases. Its default smoke cases cover launch, refresh and Ask consent. Select affected cases from the changes
-    since the last uploaded build. Reuse successful build and SnuffleKit CI results when they cover the same inputs.
-  - external TestFlight, App Store review, and high-risk changes (purchases, sign-in, permissions, or shared
-    navigation and other cross-cutting changes): require full iOS regression for the release commit. Reuse the
-    nightly or manual `iOS full regression` result for that exact SHA, or run it before upload. Include
-    `ProStoreTests` when purchases change. See "Release" in `ios/README.md` for the commands.
+  - internal TestFlight: verify the latest merged commit with `scripts/ios-verify.sh quick` and the UI cases
+    affected since the last uploaded build. Its default smoke cases cover launch, refresh and Ask consent. For
+    purchases, sign-in, permissions or shared navigation, exercise the affected flows and include `--purchases`
+    when purchasing changes. Reuse successful checks when they cover identical inputs.
+  - external TestFlight and App Store review: require full iOS regression for the release commit. Reuse the
+    nightly or manual `iOS full regression` result for that exact SHA, or run it before distribution or submission.
+    Include `ProStoreTests` when purchases change. See "Release" in `ios/README.md` for the commands.
   - docs only: nothing to build.

@@ -238,7 +238,7 @@ struct RootView: View {
 
     /// A screenshot of the numbers (总览, 收入, 商店) with nothing over them: offer the card instead, for six seconds.
     private func offerCard() {
-        guard tab != .ask, sheets.share == nil, sheets.paywall == nil, sheets.sources == nil, sheets.signIn == nil, ScreenshotOffer.Patience.offers, !ShareComposer(model: model).projects().isEmpty else { return }
+        guard tab != .ask, sheets.share == nil, play.certificate == nil, sheets.paywall == nil, sheets.sources == nil, sheets.signIn == nil, ScreenshotOffer.Patience.offers, !ShareComposer(model: model).projects().isEmpty else { return }
         let id = UUID()
         screenshot = id
         Analytics.shareOffered(.screenshot)

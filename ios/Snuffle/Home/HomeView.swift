@@ -3,12 +3,15 @@ import SwiftUI
 
 /// 总览: one card per project, every number the way the project counts it. The refresh button lives in the tab bar.
 struct HomeView: View {
+    private enum SettingsSheet: Identifiable {
+        case settings, projects
+        var id: Self { self }
+    }
+
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showSettings = false
-    /// Where 设置 opens: its first page, or the projects for 调整顺序.
-    @State private var settingsPath: [SettingsRoute] = []
+    @State private var settingsSheet: SettingsSheet?
     @State private var editingCard: Project?
     @State private var editingCounting: Project?
     @State private var editingToDos = false
@@ -20,19 +23,24 @@ struct HomeView: View {
         let todos = model.toDos.card
         let showsToDos = model.toDoLayout.shows(todos)
         let cards = model.homeCards(toDos: showsToDos)
+        let canReorder = cards.count > 1
         let projects = Dictionary(uniqueKeysWithValues: model.projects.map { ($0.id, $0) })
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    HomeHeader(showSettings: $showSettings)
+                    HomeHeader { settingsSheet = .settings }
                     ForEach(cards, id: \.self) { card in
                         switch card {
                         case .toDos:
                             ToDoCard(todos: todos, reads: model.toDoReads)
-                                .contextMenu { if !model.settings.demoMode { toDoMenu(cards) } }
+                                .contextMenu {
+                                    if !model.settings.demoMode {
+                                        toDoMenu(canReorder: canReorder, isLast: cards.last == .toDos)
+                                    }
+                                }
                                 .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
                         case .project(let id):
-                            if let project = projects[id] { projectCard(project, cards: cards, showsToDos: showsToDos) }
+                            if let project = projects[id] { projectCard(project, canReorder: canReorder) }
                         }
                     }
                     if model.projects.isEmpty {
@@ -54,7 +62,9 @@ struct HomeView: View {
                     ProjectDetailView(project: project)
                 }
             }
-            .sheet(isPresented: $showSettings, onDismiss: { settingsPath = [] }) { SettingsView(path: settingsPath) }
+            .sheet(item: $settingsSheet) { sheet in
+                SettingsView(path: sheet == .projects ? [.projects] : [])
+            }
             .sheet(item: $editingCard) { project in CardEditor(project: project) }
             .sheet(item: $editingCounting) { project in CountingEditor(project: project) }
             .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout) }
@@ -70,7 +80,7 @@ struct HomeView: View {
         #endif
     }
 
-    private func projectCard(_ project: Project, cards: [HomeCard], showsToDos: Bool) -> some View {
+    private func projectCard(_ project: Project, canReorder: Bool) -> some View {
         NavigationLink(value: project.id) {
             ProjectCard(project: project)
         }
@@ -87,17 +97,17 @@ struct HomeView: View {
                 if project.posthog != nil {
                     Button("口径", systemImage: "function") { editingCounting = project }
                 }
-                moveButtons(.project(project.id), cards: cards, showsToDos: showsToDos)
+                if canReorder { reorderButton }
             }
         }
     }
 
     /// 待你处理's menu: what it holds, where it sits, or off 总览 (back from 设置 › 项目).
     @ViewBuilder
-    private func toDoMenu(_ cards: [HomeCard]) -> some View {
+    private func toDoMenu(canReorder: Bool, isLast: Bool) -> some View {
         Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingToDos = true }
-        moveButtons(.toDos, cards: cards, showsToDos: true)
-        if cards.last != .toDos {
+        if canReorder { reorderButton }
+        if !isLast {
             Button("移到最下面", systemImage: "arrow.down.to.line") { animate { model.moveToDosToBottom() } }
         }
         Button("隐藏", systemImage: "eye.slash") {
@@ -106,19 +116,9 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder
-    private func moveButtons(_ card: HomeCard, cards: [HomeCard], showsToDos: Bool) -> some View {
-        if card != cards.first {
-            Button("向上移动", systemImage: "arrow.up") { animate { model.moveOnHome(card, by: -1, toDos: showsToDos) } }
-        }
-        if card != cards.last {
-            Button("向下移动", systemImage: "arrow.down") { animate { model.moveOnHome(card, by: 1, toDos: showsToDos) } }
-        }
-        if cards.count > 2 {
-            Button("调整顺序", systemImage: "arrow.up.arrow.down") {
-                settingsPath = [.projects]
-                showSettings = true
-            }
+    private var reorderButton: some View {
+        Button("调整顺序", systemImage: "arrow.up.arrow.down") {
+            settingsSheet = .projects
         }
     }
 
@@ -131,7 +131,7 @@ struct HomeView: View {
 private struct HomeHeader: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Binding var showSettings: Bool
+    var openSettings: () -> Void
 
     /// 总览, the way out of demo mode, then a short muted line with when the last refresh was. While a refresh runs
     /// the title rolls over to its count ("第 12 次") and the line says when the one before it was. Where the title and
@@ -183,7 +183,7 @@ private struct HomeHeader: View {
             if !model.settings.demoMode {
                 HomeAddButton()
             }
-            RoundIconButton(systemName: "gearshape", label: String(localized: "设置")) { showSettings = true }
+            RoundIconButton(systemName: "gearshape", label: String(localized: "设置"), action: openSettings)
                 .accessibilityIdentifier("settings")
         }
         .padding(.horizontal, 4)

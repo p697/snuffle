@@ -18,7 +18,7 @@ struct StripeConnectPage: View {
     var body: some View {
         ConnectionEntry(platform: .stripe, subtitle: String(localized: "查看整个账户的收入、订单和订阅"),
                         back: backToLogin,
-                        busy: busy, error: error, automatic: false,
+                        busy: busy, error: error,
                         reuse: { saved in Task { await connect(saved) } }) {
             if let signIn, !useKey {
                 Button(busy ? "等待授权…" : "用 Stripe 账号登录") { Task { await connect(nil, auth: signIn) } }
@@ -37,6 +37,8 @@ struct StripeConnectPage: View {
                 }
             } else {
                 ScentLoader()
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .background(Palette.card, in: Capsule())
                 ConnectionLink(title: "使用密钥连接", symbol: "key") { useKey = true }
             }
         }
