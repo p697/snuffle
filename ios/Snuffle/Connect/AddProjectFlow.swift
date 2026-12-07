@@ -79,9 +79,11 @@ struct AddProjectFlow: View {
                 open: open,
                 postHogSignedIn: postHogSignedIn
             )
-            .navigationDestination(for: HubRoute.self, destination: page)
+            .accessibilityHidden(connecting != nil)
+            .navigationDestination(for: HubRoute.self) { route in
+                page(route).accessibilityHidden(connecting != nil)
+            }
         }
-        .accessibilityHidden(connecting != nil)
         .sheet(item: $connecting) { setup in
             ConnectorSetup(platform: setup.platform, searchOnly: setup.searchOnly) {
                 guard connecting?.id == setup.id else { return }
