@@ -60,20 +60,18 @@ extension FileStore where Value == CatMemory {
     }
 }
 
-/// What the cat wears today: a bow once the person has Pro, a party hat on a day worth one.
+/// What the cat wears today: a party hat on a day worth one.
 public struct CatWear: Equatable, Sendable {
-    public var bow = false
     public var hat = false
 
-    public init(bow: Bool = false, hat: Bool = false) {
-        self.bow = bow
+    public init(hat: Bool = false) {
         self.hat = hat
     }
 
     /// The hat comes out on their anniversary and on New Year's Day; with a Chinese first language, on the first day
     /// of the lunar year too. At most a few days a year, so it stays a surprise.
-    public static func today(pro: Bool, memory: CatMemory, now: Date = .now, calendar: Calendar = .current, language: String? = Locale.preferredLanguages.first) -> CatWear {
-        CatWear(bow: pro, hat: memory.anniversary(on: now, calendar: calendar) != nil || isNewYear(now, calendar: calendar, language: language))
+    public static func today(memory: CatMemory, now: Date = .now, calendar: Calendar = .current, language: String? = Locale.preferredLanguages.first) -> CatWear {
+        CatWear(hat: memory.anniversary(on: now, calendar: calendar) != nil || isNewYear(now, calendar: calendar, language: language))
     }
 
     static func isNewYear(_ date: Date, calendar: Calendar, language: String?) -> Bool {

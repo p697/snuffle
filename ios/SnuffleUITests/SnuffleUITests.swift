@@ -338,18 +338,16 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(done.waitForNonExistence(timeout: 3))
     }
 
-    /// After a refresh the cat brings the day's news with 晒一晒 and a ×. 晒一晒 opens the panel, which swipes between
-    /// styles, hides the numbers and copies the card.
+    /// A refresh puts nothing over the numbers. Held, the cat brings the day's news with 晒一晒, which opens the panel;
+    /// it swipes between styles, hides the numbers and copies the card.
     func testShareCardFromTheCatsGift() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
-        let close = app.buttons["catGiftClose"], giftShare = app.buttons["catGiftShare"]
+        let gift = app.buttons["catGift"], giftShare = app.buttons["catGiftShare"]
         refresh(app)
-        XCTAssertTrue(close.waitForExistence(timeout: 6))
-        close.tap()
-        XCTAssertTrue(giftShare.waitForNonExistence(timeout: 3))
-        // A new sale is new news: the next refresh brings another.
-        refresh(app)
+        XCTAssertTrue(app.buttons["shareBadge"].waitForExistence(timeout: 10))
+        XCTAssertFalse(gift.exists, "no card over the numbers after a refresh")
+        app.buttons["refreshButton"].press(forDuration: 1.6)
         XCTAssertTrue(giftShare.waitForExistence(timeout: 6))
         attach(app, name: "share-gift")
         giftShare.tap()
@@ -364,21 +362,14 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
     }
 
-    /// With no news left to bring, the share button comes out beside the cat after a refresh, goes away with the tab,
-    /// and opens the panel for every project.
-    func testShareButtonAfterAQuietRefresh() {
-        let app = launch(["-scenario", "quiet"])
+    /// After a refresh the share button comes out beside the cat, goes away with the tab, and opens the panel for every
+    /// project.
+    func testShareButtonAfterARefresh() {
+        let app = launch()
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
-        let badge = app.buttons["shareBadge"], close = app.buttons["catGiftClose"]
-        for _ in 0..<8 {
-            refresh(app)
-            let deadline = Date.now.addingTimeInterval(10)
-            while !badge.exists, !close.exists, Date.now < deadline { usleep(200_000) }
-            if badge.exists { break }
-            XCTAssertTrue(close.exists, "a gift or the share button follows a refresh")
-            close.tap()
-        }
-        XCTAssertTrue(badge.exists)
+        let badge = app.buttons["shareBadge"]
+        refresh(app)
+        XCTAssertTrue(badge.waitForExistence(timeout: 10))
         attach(app, name: "share-badge")
         app.buttons["tab-money"].tap()
         XCTAssertTrue(badge.waitForNonExistence(timeout: 3))
