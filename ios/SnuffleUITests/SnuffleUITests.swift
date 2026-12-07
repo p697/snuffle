@@ -681,8 +681,8 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["stripeSignIn"].waitForExistence(timeout: 5))
     }
 
-    func testConnectFlowAndManagementPages() {
-        var app = makeApp(["-resetState"])
+    func testNewProjectConnectorEntries() {
+        let app = makeApp(["-resetState"])
         app.launch()
         app.buttons["startConnecting"].tap()
         XCTAssertTrue(app.buttons["posthogSignIn"].waitForExistence(timeout: 5))
@@ -726,8 +726,10 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["返回"].tap()
         app.buttons["startDemo"].tap()
         XCTAssertTrue(app.staticTexts["总览"].waitForExistence(timeout: 5))
+    }
 
-        app = makeApp(["-resetState", "-sampleWorkspace"])
+    func testConnectFlowAndManagementPages() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
         // The + connects services to a project: pick one, open a connected service, connect a missing one.
         app.buttons["homeAddProject"].tap()
