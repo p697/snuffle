@@ -274,7 +274,7 @@ struct AskEngineTests {
         #expect(Self.text(threads[12].items[24]).contains("unchanged"))
     }
 
-    /// A conversation too long in characters keeps only its newest turns that fit.
+    /// A conversation too long in characters keeps only its newest turns that fit in half of them.
     @Test func historyKeepsToItsCharacters() {
         let big = String(repeating: "x", count: 45_000)
         var turns: [AskHistoryTurn] = []
@@ -285,7 +285,7 @@ struct AskEngineTests {
             turns.append(AskHistoryTurn(question: "Q\(index)", answer: "A\(index)", turnId: UUID()))
             previous = thread
         }
-        #expect(previous?.history.map(\.question) == ["Q1", "Q2"])
+        #expect(previous?.history.map(\.question) == ["Q2"])
         #expect((previous?.characters ?? 0) < AskThread.historyCharacters + 50_000)
     }
 
@@ -310,6 +310,186 @@ struct AskEngineTests {
             #expect(thread.items[0]["content"]?.text == history[0].question)
             #expect(Self.text(thread.items.last!).contains("numbers"))
         }
+    }
+
+    /// One question run to its answer after one read, as the app keeps it, and its turn.
+    private func asked(
+        _ question: String, api: AskAPI, after turns: [AskHistoryTurn] = [], previous: AskThread? = nil, model name: String = "official",
+        tools: [ToolSpec] = AskTools.all, reads: Int = 1, answer: String, photo: (turn: UUID?, jpeg: Data)? = nil, attached: String? = nil
+    ) async throws -> (thread: AskThread, turn: AskHistoryTurn, requests: [JSONValue]) {
+        let kept = try previous.map { try JSONDecoder().decode(AskThread.self, from: JSONEncoder().encode($0)) }
+        var thread = AskThread(api: api, model: name, question: question, context: Self.context(now: "10:00"), attached: attached,
+                               history: turns, previous: kept, tools: tools, locale: "zh-Hans", timeZone: "Asia/Shanghai")
+        let id = "\(question)-\(thread.items.count)"
+        let calls: [[AskEvent]] = (0..<reads).map { read in
+            switch api {
+            case .messages: Messages.toolUse(id: "\(id)-\(read)", name: "metric_window", json: [#"{"q":"\#(question)\#(read)"}"#])
+            case .responses: Responses.toolCall(id: "\(id)-\(read)", name: "metric_window", arguments: #"{"q":"\#(question)\#(read)"}"#)
+            case .chat: [AskEvent(data: #"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"\#(id)-\#(read)","function":{"name":"metric_window","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#), AskEvent(data: "[DONE]")]
+            }
+        }
+        let answered: [AskEvent] = switch api {
+        case .messages: Messages.toolUse(id: "\(id)-answer", name: "answer", json: [answer])
+        case .responses: Responses.answer([answer])
+        case .chat: [AskEvent(data: (["choices": [["delta": ["content": .string(answer)], "finish_reason": "stop"]]] as JSONValue).json), AskEvent(data: "[DONE]")]
+        }
+        let model = ScriptedModel(calls + [answered])
+        // As the app finds photos: by turn, this question's after the earlier ones.
+        let index = photo.flatMap { photo in photo.turn.map { id in thread.history.firstIndex { $0.turnId == id } } ?? thread.history.count }
+        _ = try await engine(model).answer(&thread, photos: index.map { [$0: [photo!.jpeg]] } ?? [:]) { _ in }
+        let turn = AskHistoryTurn(question: question, answer: AskAnswer.read(answer, pages: [:])?.answer ?? answer, turnId: UUID(),
+                                  photoCount: photo != nil && photo?.turn == nil ? 1 : nil)
+        return (thread, turn, model.requests)
+    }
+
+    private static func said(_ text: String, citing callId: String? = nil) -> String {
+        let cards = callId.map { #"[{"label":"新增","value":58,"format":"count","currency":null,"previous":94,"previousLabel":null,"note":null,"source":"posthog","callId":"\#($0)"}]"# } ?? "[]"
+        return #"{"answer":"\#(text)","cards":\#(cards),"reviews":[],"followUps":[],"links":[],"mood":"neutral","remember":[],"forget":[]}"#
+    }
+
+    /// A follow-up goes on from the previous question's whole conversation, its reads and its answer included, so
+    /// the model sees what was read and the provider reads all of it from its cache: the follow-up's first request
+    /// begins with the previous question's last one and its reply. The answer may cite what was read before, and
+    /// results go on being named where the earlier ones stopped.
+    @Test(arguments: [AskAPI.messages, .responses])
+    func aFollowUpKeepsWhatThePreviousQuestionRead(_ api: AskAPI) async throws {
+        let first = try await asked("Q1", api: api, answer: Self.said("新增 58。"))
+        let firstCall = try #require(first.thread.steps.first?.callId)
+        let second = try await asked("Q2", api: api, after: [first.turn], previous: first.thread, answer: Self.said("还是 58。", citing: firstCall))
+        let key = api == .responses ? "input" : "messages"
+        let before = try #require(first.requests.last?[key]?.items) + first.thread.items.suffix(1)
+        let sent = try #require(second.requests.first?[key]?.items)
+        #expect(Array(sent.prefix(before.count)) == before)
+        let opening = try #require(second.thread.openings?.last)
+        #expect(second.thread.openings?.first == 0 && second.thread.items[opening]["role"] == "user")
+        #expect(Self.text(second.thread.items[opening]).hasSuffix("Q2"))
+        if api == .messages {
+            // The answer tool's call is closed by the next message, as Anthropic requires, and the thinking stays.
+            let parts = try #require(second.thread.items[opening]["content"]?.items)
+            #expect(parts.first?["type"] == "tool_result" && parts.first?["content"] == "Shown.")
+            #expect(parts.first?["tool_use_id"] == first.thread.items.last?["content"]?.items?.last?["id"])
+            #expect(sent.contains { $0["content"]?.items?.contains { $0["type"] == "thinking" } == true })
+        } else {
+            #expect(sent.contains { $0["type"] == "reasoning" } && opening == before.count)
+        }
+        #expect(second.thread.earlier == first.thread.outputs)
+        #expect(second.thread.steps.count == 1 && second.thread.resultName(0) == "r2")
+        let answer = try #require(AskAnswer.read(Self.said("还是 58。", citing: firstCall), pages: [:]))
+            .verified(outputs: second.thread.citable, context: second.thread.readable)
+        #expect(answer.cards.map(\.callId) == [firstCall])
+        // A third question names after both.
+        let third = try await asked("Q3", api: api, after: [first.turn, second.turn], previous: second.thread, answer: Self.said("好。"))
+        #expect(third.thread.openings?.count == 3 && third.thread.resultName(0) == "r3")
+        #expect(Set(third.thread.earlier?.keys ?? [:].keys) == Set(first.thread.outputs.keys).union(second.thread.outputs.keys))
+    }
+
+    /// What the model thought is bound to the conversation exactly as it was sent, instructions, tools, model and
+    /// photos included: when any of them changes it all goes, and the rest stays as it was.
+    @Test(arguments: [AskAPI.messages, .responses])
+    func thinkingGoesWhenWhatItWasWrittenWithChanges(_ api: AskAPI) async throws {
+        let photo = Data("cat".utf8)
+        let first = try await asked("Q1", api: api, answer: Self.said("新增 58。"), photo: (turn: nil, jpeg: photo))
+        func thinks(_ items: [JSONValue]) -> Bool {
+            items.contains { $0["type"] == "reasoning" || $0["content"]?.items?.contains { $0["type"] == "thinking" } == true }
+        }
+        let key = api == .responses ? "input" : "messages"
+        func sentBefore(_ run: (thread: AskThread, turn: AskHistoryTurn, requests: [JSONValue])) -> [JSONValue] {
+            Array((run.requests.first?[key]?.items ?? []).prefix(run.thread.openings!.last!))
+        }
+        #expect(first.thread.bound != nil)
+        let same = try await asked("Q2", api: api, after: [first.turn], previous: first.thread, answer: Self.said("好。"), photo: (turn: first.turn.turnId, jpeg: photo))
+        #expect(thinks(sentBefore(same)))
+        let changes: [(String, [ToolSpec], (turn: UUID?, jpeg: Data)?)] = [
+            ("anthropic:other", AskTools.all, (turn: first.turn.turnId, jpeg: photo)),
+            ("official", Array(AskTools.all.dropLast()), (turn: first.turn.turnId, jpeg: photo)),
+            ("official", AskTools.all, nil)
+        ]
+        for (model, tools, shown) in changes {
+            let changed = try await asked("Q2", api: api, after: [first.turn], previous: first.thread, model: model, tools: tools, answer: Self.said("好。"), photo: shown)
+            let sent = sentBefore(changed)
+            #expect(!sent.isEmpty && !thinks(sent))
+            #expect(changed.thread.earlier == first.thread.outputs)
+            for opening in changed.thread.openings ?? [] { #expect(changed.thread.items[opening]["role"] == "user") }
+            #expect(Self.text(changed.thread.items[changed.thread.openings![0]]).hasSuffix("Q1"))
+            #expect(Self.text(changed.thread.items[changed.thread.openings!.last!]).hasSuffix("Q2"))
+        }
+        // A service connected within the question: its earlier thinking was written with the tools before.
+        var connected = first.thread
+        connected.bound = nil
+        let after = try await asked("Q2", api: api, after: [first.turn], previous: connected, answer: Self.said("好。"), photo: (turn: first.turn.turnId, jpeg: photo))
+        #expect(!thinks(sentBefore(after)))
+    }
+
+    /// An OpenAI-compatible endpoint, and a question answered without a call (a brief written by rules), go on from
+    /// the question with its answer as plain text.
+    @Test func chatAndUnansweredThreadsKeepTheAnswerAsText() async throws {
+        let chat = try await asked("Q1", api: .chat, answer: Self.said("新增 58。"))
+        let next = AskThread(api: .chat, model: "official", question: "Q2", context: "{}", history: [chat.turn], previous: chat.thread,
+                             tools: AskTools.all, locale: nil, timeZone: nil)
+        #expect(next.items.count == 3 && next.items[1] == ["role": "assistant", "content": "新增 58。"] && next.openings == [0, 2])
+        #expect(next.earlier == nil && next.resultName(0) == "r1")
+        let brief = AskThread(api: .messages, model: "official", question: "Q1", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
+        let turn = AskHistoryTurn(question: "Q1", answer: "Brief", turnId: UUID())
+        let after = AskThread(api: .messages, model: "official", question: "Q2", context: "{}", history: [turn], previous: brief,
+                              tools: AskTools.all, locale: nil, timeZone: nil)
+        #expect(after.items.count == 3 && after.items[1] == ["role": "assistant", "content": "Brief"])
+    }
+
+    /// Photos are found by where their turn opens, however long the turns before it are; and after older turns go,
+    /// the kept turns are as they were sent, the first without results for calls that went, and what they read is
+    /// still citable while the reads are there.
+    @Test func longConversationsKeepWholeTurnsAndTheirPhotos() async throws {
+        let photo = Data("cat".utf8)
+        let big = String(repeating: "x", count: 30_000)
+        var turns: [AskHistoryTurn] = []
+        var runs: [(thread: AskThread, turn: AskHistoryTurn, requests: [JSONValue])] = []
+        for index in 0...5 {
+            // Q1 has the photo, and later questions send it with Q1 while Q1 is kept.
+            let shown = index == 1 ? (turn: nil, jpeg: photo) : index > 1 ? (turn: turns[1].turnId, jpeg: photo) : nil
+            let run = try await asked("Q\(index)", api: .messages, after: turns, previous: runs.last?.thread, reads: index % 2 + 1,
+                                      answer: Self.said("A\(index)"), photo: shown, attached: big)
+            runs.append(run)
+            turns.append(run.turn)
+        }
+        // Past the characters the conversation keeps half of them, so the next questions go on before another cut.
+        #expect(runs.map(\.thread.history.count) == [0, 1, 2, 3, 1, 2])
+        for run in runs {
+            let thread = run.thread
+            #expect(thread.openings?.count == thread.history.count + 1)
+            for opening in thread.openings ?? [] { #expect(thread.items[opening]["role"] == "user") }
+            #expect(thread.characters < AskThread.historyCharacters + 80_000)
+            // The photo is on Q1's question in every request that holds it, and nowhere else.
+            let withPhoto = (run.requests.first?["messages"]?.items ?? []).filter { $0["content"]?.items?.contains { $0["type"] == "image" } == true }
+            #expect(withPhoto.map { Self.text($0).hasSuffix("Q1") } == (thread.history.contains { $0.question == "Q1" } || thread.question == "Q1" ? [true] : []))
+        }
+        let cut = runs[4].thread
+        #expect(cut.history.map(\.question) == ["Q3"])
+        #expect(cut.items[0]["content"]?.items?.contains { $0["type"] == "tool_result" } == false)
+        #expect(Self.text(cut.items[0]).hasSuffix("Q3"))
+        let kept = cut.items.prefix(cut.openings!.last!)
+        #expect(!kept.contains { $0["content"]?.items?.contains { $0["type"] == "thinking" } == true })
+        #expect(cut.earlier == runs[3].thread.outputs)
+        // After the cut the conversation goes on as it was sent: Q5 begins with Q4's last request and its reply.
+        let q4 = (runs[4].requests.last?["messages"]?.items ?? []) + runs[4].thread.items.suffix(1)
+        let q5 = runs[5].requests.first?["messages"]?.items ?? []
+        #expect(q4.count > 1 && Array(q5.prefix(q4.count)) == q4)
+    }
+
+    /// A last turn longer than the conversation may keep begins the next question afresh, its answer as text; a
+    /// thread from before turns' openings were kept goes on as it did.
+    @Test func aTurnTooLongAndAnOldThreadStillGoOn() async throws {
+        let big = String(repeating: "x", count: AskThread.historyCharacters)
+        let huge = try await asked("Q1", api: .messages, answer: Self.said("A1"), attached: big)
+        let next = AskThread(api: .messages, model: "official", question: "Q2", context: "{}", history: [huge.turn], previous: huge.thread,
+                             tools: AskTools.all, locale: nil, timeZone: nil)
+        #expect(next.items.count == 3 && next.items[1] == ["role": "assistant", "content": "A1"] && next.earlier == nil)
+        var old = try await asked("Q1", api: .responses, answer: Self.said("A1")).thread
+        old.openings = nil
+        old.items = Array(old.items.prefix(1))
+        let after = AskThread(api: .responses, model: "official", question: "Q2", context: "{}",
+                              history: [AskHistoryTurn(question: "Q1", answer: "A1", turnId: UUID())], previous: old,
+                              tools: AskTools.all, locale: nil, timeZone: nil)
+        #expect(after.items.count == 3 && after.items[0] == old.items[0] && after.openings == [0, 2])
     }
 
     private static func context(now time: String, users: Int = 58) -> String {
@@ -676,6 +856,7 @@ struct AskEngineTests {
         #expect(model.requests[1]["tools"]?.items?.compactMap { $0["name"]?.string }.contains("issues") == true)
         #expect(thread.steps[1].output == Self.output, "the new tool runs")
         #expect(thread.tools?.contains("changes") == true, "and stays for a follow-up's restart")
+        #expect(thread.bound == nil, "the thinking before it was written with the tools before")
     }
 
     private func engine(_ model: ScriptedModel, search: @escaping AskEngine.Search = { _ in [] }) -> AskEngine {

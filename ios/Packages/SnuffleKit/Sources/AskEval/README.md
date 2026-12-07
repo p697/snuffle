@@ -53,6 +53,27 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## Follow-ups keep what was read, 2026-12-07
+
+A follow-up went on from the previous question's opening with its answer as plain text, so the model saw numbers
+without the reads behind them: in C1–C3 Sonnet now and then told the person an earlier answer was not checked and
+should not be trusted, or read the same data again. A follow-up now goes on from the previous question's whole
+conversation (reads, results, the `answer` call). C1–C5 five times and the chat conversations twice, against main:
+
+| Run | Configuration | Answered | Took back an earlier answer | Read again from an earlier turn | Tool calls | Mean cost | First words | Follow-ups cached |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Main | anthropic/claude-sonnet-5-5:low | 77/78 | 6 | 5 | 79 | $0.0229 | 8.2 s | 98% |
+| Whole conversation | anthropic/claude-sonnet-5-5:low | 77/81 | 0 | 0 | 71 | $0.0140 | 6.8 s | 97% |
+| Main, chat | anthropic/claude-sonnet-5-5:low | 87/90 | 0 | – | 0 | $0.0120 | 4.4 s | 99% |
+| Whole conversation, chat | anthropic/claude-sonnet-5-5:low | 92/92 | 0 | – | 0 | $0.0069 | 4.5 s | 98% |
+| Main | openai/gpt-6.1-terra:low | 15/15 | 0 | 1 | 34 | $0.0089 | 9.2 s | 99% |
+| Whole conversation | openai/gpt-6.1-terra:low | 15/15 | 0 | 0 | 17 | $0.0039 | 8.9 s | 98% |
+
+Unanswered questions were rate limits and TLS errors. No answer showed markup. A follow-up's first call caches a
+point less: the previous answer call and its thinking are new to it, as the plain answer was. Anthropic binds
+thinking to the conversation, instructions, tools, model and photos it was written with, so it goes on only while
+those are unchanged; it all goes on a cut or a change.
+
 ## Answer calls written out as text, 2026-12-07
 
 A person saw `answer` and `<invoke name="answer"><parameter name="answer">…` as 问问's reply to the third question

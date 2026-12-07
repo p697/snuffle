@@ -66,11 +66,11 @@ public enum AskDialect {
     }
 
     /// A conversation begun afresh: earlier turns as plain text, then the question's opening.
-    static func start(_ api: AskAPI, history: [AskHistoryTurn], opening: [String]) -> [JSONValue] {
+    static func start(_ api: AskAPI, history: [AskHistoryTurn], opening: JSONValue) -> [JSONValue] {
         let earlier: [JSONValue] = history.flatMap { turn -> [JSONValue] in
             [["role": "user", "content": .string(AskPrompt.said(turn.question))], answered(turn.answer)]
         }
-        return earlier + [asking(api, opening)]
+        return earlier + [opening]
     }
 
     /// A question's opening as its user message.
@@ -85,6 +85,92 @@ public enum AskDialect {
 
     /// An earlier answer as the conversation keeps it.
     static func answered(_ answer: String) -> JSONValue { ["role": "assistant", "content": .string(answer)] }
+
+    /// Whether `item`, the last of a question's conversation, is its answer: Anthropic's assistant turn (the answer
+    /// tool's call, or text from a call that could not call it), OpenAI's message.
+    static func answers(_ api: AskAPI, _ item: JSONValue?) -> Bool {
+        switch api {
+        case .messages: item?["role"]?.text == "assistant"
+        case .responses: item?["type"]?.text == "message"
+        case .chat: item?["role"]?.text == "assistant" && item?["tool_calls"] == nil
+        }
+    }
+
+    /// `item` without what the model thought before it (Anthropic's thinking, OpenAI's reasoning), which is valid
+    /// only in the conversation it was written in, by the model that wrote it; nil when that is all there is.
+    static func withoutThinking(_ api: AskAPI, _ item: JSONValue) -> JSONValue? {
+        switch api {
+        case .messages:
+            guard var content = item["content"]?.items else { return item }
+            content.removeAll { ["thinking", "redacted_thinking"].contains($0["type"]?.text) }
+            guard !content.isEmpty else { return nil }
+            var kept = item
+            kept.set("content", .array(content))
+            return kept
+        case .responses:
+            return item["type"]?.text == "reasoning" ? nil : item
+        case .chat:
+            return item
+        }
+    }
+
+    /// What goes after a kept conversation for the next question: a result for each call it left open (the answer
+    /// tool's, which was shown, and any made beside it, which were not run), then the question's opening.
+    static func following(_ api: AskAPI, _ items: [JSONValue], opening: JSONValue) -> [JSONValue] {
+        let calls = items.flatMap { calls(api, in: $0) }
+        let answeredIds = Set(items.flatMap { answeredIds(api, in: $0) })
+        let open = calls.filter { !answeredIds.contains($0.id) }.map { (id: $0.id, output: $0.name == answerTool ? "Shown." : "Not run.") }
+        guard !open.isEmpty else { return [opening] }
+        switch api {
+        case .messages:
+            // Results open the next user message, as Anthropic requires right after the call.
+            var message = opening
+            let results = outputs(api, open).first?["content"]?.items ?? []
+            message.set("content", .array(results + (opening["content"]?.items ?? [])))
+            return [message]
+        case .responses, .chat:
+            return outputs(api, open) + [opening]
+        }
+    }
+
+    /// The user message that now begins a conversation whose older turns went: without results for calls that went
+    /// with them.
+    static func beginning(_ message: JSONValue) -> JSONValue {
+        guard let content = message["content"]?.items else { return message }
+        var kept = message
+        kept.set("content", .array(content.filter { $0["type"]?.text != "tool_result" }))
+        return kept
+    }
+
+    /// The ids of the tool calls `items` hold.
+    static func callIds(in items: [JSONValue]) -> Set<String> {
+        Set(items.flatMap { item in [AskAPI.messages, .responses, .chat].flatMap { calls($0, in: item).map(\.id) } })
+    }
+
+    private static func calls(_ api: AskAPI, in item: JSONValue) -> [(id: String, name: String)] {
+        switch api {
+        case .messages:
+            guard item["role"]?.text == "assistant" else { return [] }
+            return (item["content"]?.items ?? []).filter { $0["type"]?.text == "tool_use" }.map { ($0["id"]?.text ?? "", $0["name"]?.text ?? "") }
+        case .responses:
+            guard item["type"]?.text == "function_call" else { return [] }
+            return [(item["call_id"]?.text ?? "", item["name"]?.text ?? "")]
+        case .chat:
+            return (item["tool_calls"]?.items ?? []).map { ($0["id"]?.text ?? "", $0["function"]?["name"]?.text ?? "") }
+        }
+    }
+
+    private static func answeredIds(_ api: AskAPI, in item: JSONValue) -> [String] {
+        switch api {
+        case .messages:
+            guard item["role"]?.text == "user" else { return [] }
+            return (item["content"]?.items ?? []).filter { $0["type"]?.text == "tool_result" }.compactMap { $0["tool_use_id"]?.text }
+        case .responses:
+            return item["type"]?.text == "function_call_output" ? [item["call_id"]?.text ?? ""] : []
+        case .chat:
+            return item["role"]?.text == "tool" ? [item["tool_call_id"]?.text ?? ""] : []
+        }
+    }
 
     static func photo(_ jpeg: Data, api: AskAPI) -> JSONValue {
         let encoded = jpeg.base64EncodedString()
