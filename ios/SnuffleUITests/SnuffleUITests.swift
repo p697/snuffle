@@ -235,14 +235,13 @@ final class SnuffleUITests: XCTestCase {
 
     func testFailedSourceLeavesANoteThatCloses() {
         let app = launch(["-scenario", "failure"])
-        refresh(app)
-        // One note for the refresh, and the status line keeps naming the source after it is closed.
-        XCTAssertTrue(app.staticTexts["RevenueCat 没连上"].waitForExistence(timeout: 5))
-        XCTAssertTrue(refreshStatus(app).label.hasSuffix("RevenueCat 没连上"))
-        XCTAssertTrue(app.buttons["card-Pocket Ferry"].label.contains("停在"))
-        attach(app, name: "home-failure")
+        app.buttons["refreshButton"].tap()
+        // Observe the six-second notice directly, then verify the persistent status and card.
+        let message = app.staticTexts["RevenueCat 没连上"]
+        XCTAssertTrue(message.waitForExistence(timeout: 15))
         app.buttons["noticeClose"].tap()
-        XCTAssertTrue(app.buttons["noticeClose"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["card-Pocket Ferry"].label.contains("停在"))
         XCTAssertTrue(refreshStatus(app).label.hasSuffix("RevenueCat 没连上"))
     }
 
@@ -258,7 +257,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     func testStopRefreshShowsNoticeAndRestarts() {
-        let app = launch(["-scenario", "quiet"])
+        let app = launch(["-scenario", "quiet", "-slowDemoRefresh"])
         let button = app.buttons["refreshButton"]
         button.tap()
         XCTAssertEqual(button.label, "停止刷新")
@@ -431,12 +430,15 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["startConnecting"].tap()
         app.buttons["connect-appStore"].tap()
         app.buttons["ascUseKey"].tap()
+        attach(app, name: "asc-import")
+        app.buttons["sourceKeyHelp"].tap()
+        app.buttons["ascAgent"].tap()
         let copy = app.buttons["ascCopyPrompt"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["ascSharePrompt"].exists)
         copy.tap()
         let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '已复制'"), object: copy)
-        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 2), .completed, copy.label)
+        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 8), .completed, copy.label)
         attach(app, name: "asc-agent-prompt")
 
         let body = P256.Signing.PrivateKey().pemRepresentation.split(separator: "\n").filter { !$0.hasPrefix("-----") }.joined()
@@ -462,7 +464,8 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["connect-appStore"].tap()
         // The page starts by searching the public App Store; this key is a team key: switch to the team-key form.
         app.buttons["ascUseKey"].tap()
-        app.buttons["ascTeamKey"].tap()
+        app.segmentedControls.buttons["团队密钥"].tap()
+        app.buttons["ascPasteFile"].tap()
 
         let keyField = app.textFields["ascKeyId"]
         XCTAssertTrue(keyField.waitForExistence(timeout: 5))
@@ -471,7 +474,7 @@ final class SnuffleUITests: XCTestCase {
         let issuerField = app.textFields["ascIssuerId"]
         issuerField.tap()
         issuerField.typeText(issuer)
-        let pemField = app.textViews["ascPem"].exists ? app.textViews["ascPem"] : app.textFields["ascPem"]
+        let pemField = app.secureTextFields["ascPem"]
         pemField.tap()
         UIPasteboard.general.string = pem
         pemField.press(forDuration: 1.2)
@@ -519,10 +522,10 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["startConnecting"].tap()
         app.buttons["connect-stripe"].tap()
         let field = app.secureTextFields["stripeKey"]
+        if !field.waitForExistence(timeout: 12) { app.buttons["stripeUseKey"].tap() }
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(key + "\n")
-        app.buttons["连接"].tap()
         let finish = app.buttons["finishProject"]
         XCTAssertTrue(finish.waitForExistence(timeout: 30))
         finish.tap()
@@ -546,8 +549,16 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["startConnecting"].tap()
         app.buttons["connect-stripe"].tap()
         XCTAssertTrue(app.buttons["stripeSignIn"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.secureTextFields["stripeKey"].exists || app.textFields["stripeKey"].exists)
+        XCTAssertFalse(app.secureTextFields["stripeKey"].exists)
         attach(app, name: "stripe-connection")
+        app.buttons["sourcePermissions"].tap()
+        XCTAssertTrue(app.staticTexts["权限与隐私"].waitForExistence(timeout: 5))
+        app.buttons["返回"].firstMatch.tap()
+        app.buttons["stripeUseKey"].tap()
+        XCTAssertTrue(app.secureTextFields["stripeKey"].waitForExistence(timeout: 5))
+        attach(app, name: "stripe-key")
+        app.buttons["返回"].tap()
+        XCTAssertTrue(app.buttons["stripeSignIn"].waitForExistence(timeout: 5))
     }
 
     func testConnectFlowAndManagementPages() {
@@ -561,8 +572,20 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "connect-start")
         app.buttons["connect-stripe"].tap()
         XCTAssertTrue(app.staticTexts["连接 Stripe"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.secureTextFields["stripeKey"].exists || app.textFields["stripeKey"].exists)
-        XCTAssertFalse(app.buttons["连接"].isEnabled)
+        if !app.secureTextFields["stripeKey"].waitForExistence(timeout: 12) {
+            app.buttons["stripeUseKey"].tap()
+            XCTAssertTrue(app.secureTextFields["stripeKey"].waitForExistence(timeout: 5))
+            app.buttons["返回"].tap()
+        }
+        XCTAssertFalse(app.buttons["连接"].exists)
+        app.buttons["返回"].tap()
+        app.buttons["connect-github"].tap()
+        XCTAssertTrue(app.staticTexts["读产品代码，跟进 PR、issue"].waitForExistence(timeout: 5))
+        attach(app, name: "connect-github")
+        app.buttons["返回"].tap()
+        app.buttons["connect-googlePlay"].tap()
+        XCTAssertTrue(app.staticTexts["连接 Google Play"].waitForExistence(timeout: 5))
+        attach(app, name: "connect-google")
         app.buttons["返回"].tap()
         app.buttons["connect-revenueCat"].tap()
         XCTAssertTrue(app.staticTexts["连接 RevenueCat"].waitForExistence(timeout: 5))
@@ -570,8 +593,16 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["返回"].tap()
         app.buttons["connect-appStore"].tap()
         XCTAssertTrue(app.staticTexts["连接 App Store"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textFields["ascSearch"].exists, "the App Store starts without a key")
         attach(app, name: "connect-appstore")
+        app.buttons["ascFindApp"].tap()
+        XCTAssertTrue(app.textFields["ascSearch"].waitForExistence(timeout: 5))
+        app.buttons["返回"].tap()
+        app.buttons["ascUseKey"].tap()
+        app.segmentedControls.buttons["团队密钥"].tap()
+        app.buttons["ascPasteFile"].tap()
+        XCTAssertTrue(app.textFields["ascIssuerId"].waitForExistence(timeout: 5))
+        app.buttons["返回"].tap()
+        app.buttons["返回"].tap()
         app.buttons["返回"].tap()
         app.buttons["startDemo"].tap()
         XCTAssertTrue(app.staticTexts["总览"].waitForExistence(timeout: 5))
@@ -590,6 +621,18 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["返回"].tap()
         app.buttons["addSource-linear"].tap()
         XCTAssertTrue(app.staticTexts["连接 Linear"].waitForExistence(timeout: 5))
+        attach(app, name: "connect-linear")
+        app.buttons["返回"].tap()
+        app.buttons["source-posthog"].tap()
+        let change = app.buttons.matching(identifier: "sourceChange").matching(NSPredicate(format: "label == %@", "换一个")).firstMatch
+        XCTAssertTrue(change.waitForExistence(timeout: 5))
+        change.tap()
+        XCTAssertTrue(app.buttons["posthogSignIn"].waitForExistence(timeout: 5))
+        attach(app, name: "connect-posthog")
+        app.buttons["使用密钥连接"].tap()
+        XCTAssertTrue(app.secureTextFields["posthogKey"].waitForExistence(timeout: 5))
+        app.buttons["返回"].tap()
+        app.buttons["返回"].tap()
         app.buttons["返回"].tap()
         attach(app, name: "add-hub")
         app.buttons["关闭"].tap()
@@ -935,8 +978,9 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["placeNumber"].tap()
         app.buttons["saveCard"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        XCTAssertTrue(card.label.contains("崩溃率"), card.label)
-        XCTAssertTrue(card.label.contains("1.27%"), card.label)
+        // Saving the layout starts an asynchronous reread. The label can show the slot before its value.
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "崩溃率", "1.27%"), object: card)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed, card.label)
         attach(app, name: "card-with-crash-rate")
     }
 

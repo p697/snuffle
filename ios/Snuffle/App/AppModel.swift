@@ -1433,7 +1433,13 @@ final class AppModel {
     }
 
     private func startDemo() {
-        let provider = DemoProvider(world: SharedContainer.demoWorld.load(), lateInDay: Self.storeShots, persist: { SharedContainer.demoWorld.save($0) })
+        #if DEBUG
+        // Exercise stopping an in-flight refresh even when accessibility snapshots take several seconds.
+        let latency: Duration = ProcessInfo.processInfo.arguments.contains("-slowDemoRefresh") ? .seconds(2) : .milliseconds(350)
+        #else
+        let latency: Duration = .milliseconds(350)
+        #endif
+        let provider = DemoProvider(world: SharedContainer.demoWorld.load(), latency: latency, lateInDay: Self.storeShots, persist: { SharedContainer.demoWorld.save($0) })
         demo = provider
         Task { await seedDemoIfEmpty(provider) }
     }

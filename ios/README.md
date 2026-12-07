@@ -84,7 +84,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
   The + on 总览 opens 添加 (`Connect/AddProjectFlow.swift`): the projects in a row (the one opened last picked, 新项目
   last) over the services as tiles (`SourceSlots`). A missing one is connected there and lands in the picked project at
-  once, reusing the only signed-in account; a connected one opens its page (`Projects/SourcePage.swift`: account, what
+  once. Service entrances use a compact sheet with paired icons, permissions and one primary action.
+  Credential help is on demand. App and project pickers expand, as do multi-select repository and team lists.
+  The new-project hub keeps inline PostHog login. Public App Store listings can enable replies with
+  a personal or team key for the same app, preserving storefronts. Eligible saved accounts can be reused.
+  In the hub, a connected one opens its page (`Projects/SourcePage.swift`: account, what
   it reads, signing in again, the reminder, disconnecting). A project's sources, its settings and a number that stopped
   open the same flow locked to that project. A new project connects one source (PostHog follows the counting of its own
   dashboards when they show one, `PostHogLinker`), then shows the card with the sources as tiles; a project that goes by

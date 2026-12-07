@@ -4,6 +4,7 @@ import SwiftUI
 /// Pages of the connect flows.
 enum ConnectRoute: Hashable {
     case connect(ConnectorID)
+    case searchApp
     case pickPostHog
     case done(ConnectorID)
     case connected
@@ -57,12 +58,13 @@ struct AddProjectFlow: View {
             )
             .navigationDestination(for: ConnectRoute.self, destination: page)
         }
+        .modifier(ConnectionDetents(route: path.last, session: session))
         .environment(session)
         .onAppear { model.openConnectFlows += 1 }
         .onDisappear { model.openConnectFlows -= 1 }
         // A key file opened from Files or AirDrop while this flow is up: show the App Store page, which takes it.
         .onChange(of: model.openedKeyFile) { _, file in
-            if file != nil, path.last != .connect(.appStore) { path.append(.connect(.appStore)) }
+            if file != nil, !session.upgradingStore, path.last != .connect(.appStore) { path.append(.connect(.appStore)) }
         }
         .task(id: justAdded) {
             guard justAdded != nil else { return }
@@ -100,6 +102,7 @@ struct AddProjectFlow: View {
         case .connect(.github): GitHubConnectPage(linked: linked)
         case .connect(.linear): LinearConnectPage(linked: linked)
         case .connect: EmptyView()
+        case .searchApp: AppStoreConnectPage(searchOnly: true) { path.append(.done(.appStore)) }
         case .pickPostHog: PostHogPickPage(chosen: linked)
         case .done(.revenueCat): RevenueCatDonePage(next: linked)
         case .done(let platform): StoreDonePage(platform: platform, next: linked)
@@ -107,17 +110,25 @@ struct AddProjectFlow: View {
             ConnectedPage(addSource: { path.append(.connect($0)) }, merge: merge, finish: finish)
         case .source(let platform):
             if let targetId {
-                SourcePage(projectId: targetId, platform: platform, reconnect: { path.append(.connect(platform)) }) {
+                SourcePage(projectId: targetId, platform: platform, reconnect: { intent in
+                    session.signsInAgain = intent == .renew
+                    if intent == .change, platform == .appStore, session.project.appStore?.hasKey == false {
+                        path.append(.searchApp)
+                    } else {
+                        path.append(.connect(platform))
+                    }
+                }) {
                     choose(targetId)
                     path.removeAll()
                 }
+                .onAppear { session.signsInAgain = false }
             }
         }
     }
 
     /// One PostHog project is obviously the one, unless another project reads it; otherwise a choice.
     private func postHogSignedIn() async {
-        if let only = session.onlyFreePostHogProject(in: model.workspace), let account = session.postHogConnection {
+        if let only = session.automaticPostHogProject(in: model.workspace), let account = session.postHogConnection {
             await PostHogLinker.link(only, account: account, session: session, model: model)
             linked()
         } else {
@@ -172,7 +183,6 @@ struct AddProjectFlow: View {
 private struct HubPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accent) private var accent
     var offersDemo: Bool
     var locked: Bool
     var targetId: UUID?
@@ -266,23 +276,10 @@ private struct HubPage: View {
 
     @ViewBuilder
     private var newProject: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                PlatformLogo(platform: .posthog, size: 44)
-                Text(verbatim: "PostHog").font(.system(size: 20, weight: .heavy)).foregroundStyle(Palette.ink)
-                Spacer(minLength: 4)
-                Text("推荐")
-                    .font(.system(size: 12, weight: .heavy))
-                    .foregroundStyle(Palette.onAccent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(accent, in: Capsule())
-            }
-            PostHogSignIn(signedIn: postHogSignedIn)
-        }
-        .padding(18)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2))
+        PostHogSignIn(signedIn: postHogSignedIn)
+            .padding(18)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2))
         LazyVGrid(columns: SourceSlots.columns, spacing: 10) {
             ForEach(Connectors.ids.filter { $0 != .posthog }) { platform in
                 Button {
@@ -538,6 +535,7 @@ struct ConnectSourceSheet: View {
                     }
                 }
         }
+        .modifier(ConnectionDetents(route: path.last ?? .connect(platform), session: session))
         .environment(session)
         .onAppear { model.openConnectFlows += 1 }
         .onDisappear { model.openConnectFlows -= 1 }
@@ -548,7 +546,7 @@ struct ConnectSourceSheet: View {
         switch platform {
         case .posthog:
             PostHogConnectPage {
-                if let only = session.onlyFreePostHogProject(in: model.workspace), let account = session.postHogConnection {
+                if let only = session.automaticPostHogProject(in: model.workspace), let account = session.postHogConnection {
                     await PostHogLinker.link(only, account: account, session: session, model: model)
                     done()
                 } else {
