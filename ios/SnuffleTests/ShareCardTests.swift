@@ -81,6 +81,6 @@ final class ShareCardTests: XCTestCase {
                 XCTAssertEqual(image.size.height * image.scale, 1350)
             }
         }
-        XCTAssertNotNil(ShareCardView.image(ShareContent(body: .refreshes(7), refreshes: 7, date: .now), background: .ink, accent: .yellow))
+        XCTAssertNotNil(ShareCardView.image(ShareContent(body: .refreshes(7), refreshes: 7, date: .now, wear: CatWear(bow: true, hat: true)), background: .ink, accent: .yellow))
     }
 }

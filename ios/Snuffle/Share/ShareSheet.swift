@@ -357,7 +357,7 @@ struct ShareComposer {
 
     func content(_ moment: ShareMoment, period: SharePeriod = .today, project: UUID? = nil, style: ShareStyle = .big, masked: Bool = false, now: Date = .now) -> ShareContent {
         let refreshes = model.refreshCountToday
-        func wrap(_ body: ShareContent.Body) -> ShareContent { ShareContent(body: body, refreshes: refreshes, date: now) }
+        func wrap(_ body: ShareContent.Body) -> ShareContent { ShareContent(body: body, refreshes: refreshes, date: now, wear: model.catWear) }
         let projects = model.projects
         switch moment {
         case .today where style == .refreshes:

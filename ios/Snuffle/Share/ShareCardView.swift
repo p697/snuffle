@@ -105,7 +105,7 @@ struct ShareCardView: View {
         .padding(.horizontal, 14)
         // The cat behind the panel's top trailing corner, only its face above the edge, paws over it.
         .background(alignment: .topTrailing) {
-            CatStill(pose: pose, width: 92)
+            CatStill(pose: pose, wear: content.wear, width: 92)
                 .padding(.trailing, 34)
         }
         .overlay(alignment: .topTrailing) {
@@ -126,6 +126,7 @@ struct ShareCardView: View {
             // Asleep: nothing new.
             pose.lid = 1
             pose.tilt = -6
+            pose.asleep = true
         case .down:
             pose.leftEar = 30
             pose.rightEar = 30
@@ -190,12 +191,13 @@ struct ShareCardView: View {
 /// The cat's head as it peeks over an edge, still: the card's cat, which neither moves nor takes touches.
 private struct CatStill: View {
     var pose: CatHead.Pose
+    var wear: CatWear
     var width: CGFloat
     @Environment(\.accent) private var accent
 
     var body: some View {
         let unit = width / CatGeometry.size.width
-        CatFace(pose: pose, unit: unit, bob: 0, squash: 0, accent: accent)
+        CatFace(pose: pose, unit: unit, bob: 0, squash: 0, accent: accent, wear: wear)
             .frame(width: width, height: CatGeometry.size.height * unit)
             .overlay {
                 // Asleep, its shut eyes show as two lines.

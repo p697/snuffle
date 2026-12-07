@@ -205,6 +205,8 @@ struct ShareContent: Equatable {
     /// Today's refreshes and the time, at the foot.
     var refreshes: Int
     var date: Date
+    /// What the app's cat wears today, so the card's cat matches it.
+    var wear = CatWear()
 
     var mood: ShareMood {
         switch body {

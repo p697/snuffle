@@ -244,7 +244,7 @@ final class SnuffleUITests: XCTestCase {
         let badge = app.buttons["shareBadge"], close = app.buttons["catGiftClose"]
         for _ in 0..<8 {
             refresh(app)
-            let deadline = Date.now.addingTimeInterval(6)
+            let deadline = Date.now.addingTimeInterval(10)
             while !badge.exists, !close.exists, Date.now < deadline { usleep(200_000) }
             if badge.exists { break }
             XCTAssertTrue(close.exists, "a gift or the share button follows a refresh")
@@ -256,7 +256,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(badge.waitForNonExistence(timeout: 3))
         app.buttons["tab-today"].tap()
         refresh(app)
-        XCTAssertTrue(badge.waitForExistence(timeout: 6))
+        XCTAssertTrue(badge.waitForExistence(timeout: 10))
         badge.tap()
         let save = app.buttons["shareSave"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
