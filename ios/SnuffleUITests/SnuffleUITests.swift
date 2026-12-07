@@ -75,6 +75,53 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(first.isSelected)
     }
 
+    func testProjectOpensLinearConfirmationDirectly() {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-sampleConnections"])
+        app.launch()
+        app.buttons["card-Pocket Ferry"].tap()
+        let tile = app.buttons["addSource-linear"]
+        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        tile.tap()
+        XCTAssertTrue(app.buttons["reuseAccount"].waitForExistence(timeout: 5))
+        app.buttons["connectionBack"].tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["关闭"].isHittable)
+    }
+
+    func testSavedLinearAccountWaitsForConfirmation() { checkLinearSetup(language: "zh-Hans") }
+    func testSavedLinearAccountGermanLayout() { checkLinearSetup(language: "de") }
+    func testSavedLinearAccountArabicLayout() { checkLinearSetup(language: "ar") }
+
+    private func checkLinearSetup(language: String) {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-sampleConnections"], language: language)
+        app.launch()
+        app.buttons["homeAddProject"].tap()
+        app.buttons["target-Pocket Ferry"].tap()
+        let tile = app.buttons["addSource-linear"]
+        let origin = tile.frame
+        let reuse = app.buttons["reuseAccount"]
+        let back = app.buttons["connectionBack"]
+        tile.tap()
+        XCTAssertTrue(reuse.waitForExistence(timeout: 5))
+        XCTAssertTrue(reuse.isHittable)
+        app.buttons["useAnotherAccount"].tap()
+        XCTAssertTrue(app.buttons["linearSignIn"].isHittable)
+        back.tap()
+        reuse.tap()
+        let team = app.buttons["linearTeam-FERRY"]
+        XCTAssertTrue(team.waitForExistence(timeout: 5))
+        XCTAssertTrue(team.isSelected)
+        app.buttons["changeAccount"].tap()
+        back.tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        XCTAssertEqual(tile.frame.minY, origin.minY, accuracy: 2)
+        tile.tap()
+        XCTAssertTrue(reuse.waitForExistence(timeout: 5))
+        reuse.tap()
+        app.buttons["linearUseTeams"].tap()
+        XCTAssertTrue(app.buttons["source-linear"].waitForExistence(timeout: 5))
+    }
+
     func testWelcomeOffersDemoAndConnect() {
         let app = makeApp(["-resetState"])
         app.launch()
@@ -715,8 +762,8 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["stripeSignIn"].waitForExistence(timeout: 5))
     }
 
-    func testConnectFlowAndManagementPages() {
-        var app = makeApp(["-resetState"])
+    func testNewProjectConnectorEntries() {
+        let app = makeApp(["-resetState"])
         app.launch()
         app.buttons["startConnecting"].tap()
         XCTAssertTrue(app.buttons["posthogSignIn"].waitForExistence(timeout: 5))
@@ -760,8 +807,10 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["返回"].tap()
         app.buttons["startDemo"].tap()
         XCTAssertTrue(app.staticTexts["总览"].waitForExistence(timeout: 5))
+    }
 
-        app = makeApp(["-resetState", "-sampleWorkspace"])
+    func testConnectFlowAndManagementPages() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
         app.launch()
         // The + connects services to a project: pick one, open a connected service, connect a missing one.
         app.buttons["homeAddProject"].tap()
