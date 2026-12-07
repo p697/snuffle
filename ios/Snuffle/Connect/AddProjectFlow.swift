@@ -1,15 +1,29 @@
 import SnuffleKit
 import SwiftUI
 
-/// Pages of the connect flows.
+/// The two destinations a source tile can open.
 enum ConnectRoute: Hashable {
     case connect(ConnectorID)
-    case searchApp
-    case pickPostHog
-    case done(ConnectorID)
-    case connected
-    /// One source of a saved project: what it reads, signing in again, letting it go.
     case source(ConnectorID)
+}
+
+private enum HubRoute: Hashable {
+    case source(ConnectorID), pickPostHog, connected
+}
+
+/// A dismissed setup can still have a request in flight. It edits its own project until completion.
+private struct SourceSetup: Identifiable {
+    let id = UUID()
+    let platform: ConnectorID
+    let draft: ConnectSession
+    let searchOnly: Bool
+
+    init(_ platform: ConnectorID, from session: ConnectSession, renew: Bool = false, searchOnly: Bool = false) {
+        self.searchOnly = searchOnly
+        self.platform = platform
+        draft = ConnectSession(project: session.project, isNewProject: session.isNewProject)
+        draft.signsInAgain = renew
+    }
 }
 
 /// The project 添加 connects to when it opens.
@@ -32,15 +46,24 @@ struct AddProjectFlow: View {
     let offersDemo: Bool
     let locked: Bool
     @State private var session: ConnectSession
-    @State private var path: [ConnectRoute]
+    @State private var path: [HubRoute]
+    @State private var connecting: SourceSetup?
     /// The service just connected to the target, marked on its tile for a moment.
     @State private var justAdded: ConnectorID?
 
     init(model: AppModel, offersDemo: Bool = false, target: ConnectTarget = .recent, locked: Bool = false, opening: ConnectRoute? = nil) {
         self.offersDemo = offersDemo
         self.locked = locked
-        _session = State(initialValue: Self.session(for: target, in: model))
-        _path = State(initialValue: opening.map { [$0] } ?? [])
+        let session = Self.session(for: target, in: model)
+        _session = State(initialValue: session)
+        if case .source(let platform) = opening {
+            _path = State(initialValue: [.source(platform)])
+        } else {
+            _path = State(initialValue: [])
+        }
+        if case .connect(let platform) = opening {
+            _connecting = State(initialValue: SourceSetup(platform, from: session))
+        }
     }
 
     private var targetId: UUID? { session.original?.id }
@@ -53,18 +76,34 @@ struct AddProjectFlow: View {
                 targetId: targetId,
                 justAdded: justAdded,
                 choose: choose,
-                open: { path.append($0) },
+                open: open,
                 postHogSignedIn: postHogSignedIn
             )
-            .navigationDestination(for: ConnectRoute.self, destination: page)
+            .navigationDestination(for: HubRoute.self, destination: page)
         }
-        .modifier(ConnectionDetents(route: path.last, session: session))
+        .sheet(item: $connecting) { setup in
+            ConnectorSetup(platform: setup.platform, searchOnly: setup.searchOnly) {
+                guard connecting?.id == setup.id else { return }
+                // The parent owns any project icon fetch running while a second source is connected.
+                var project = setup.draft.project
+                project.iconVersion = session.project.iconVersion
+                session.project = project
+                if setup.platform == .appStore, let app = project.appStore {
+                    session.adoptIcon(setup.draft.listingIcon, appId: app.appId)
+                }
+                connecting = nil
+                linked(added: setup.platform)
+            }
+            .environment(setup.draft)
+        }
         .environment(session)
         .onAppear { model.openConnectFlows += 1 }
         .onDisappear { model.openConnectFlows -= 1 }
         // A key file opened from Files or AirDrop while this flow is up: show the App Store page, which takes it.
         .onChange(of: model.openedKeyFile) { _, file in
-            if file != nil, !session.upgradingStore, path.last != .connect(.appStore) { path.append(.connect(.appStore)) }
+            if file != nil, connecting?.platform != .appStore || connecting?.searchOnly == true {
+                open(.connect(.appStore))
+            }
         }
         .task(id: justAdded) {
             guard justAdded != nil else { return }
@@ -91,61 +130,51 @@ struct AddProjectFlow: View {
         session = Self.session(for: id.map(ConnectTarget.project) ?? .newProject, in: model)
     }
 
-    @ViewBuilder
-    private func page(_ route: ConnectRoute) -> some View {
+    /// Present the entrance over the hub so the list keeps its height and scroll position.
+    private func open(_ route: ConnectRoute) {
         switch route {
-        case .connect(.posthog): PostHogConnectPage(signedIn: postHogSignedIn)
-        case .connect(.stripe): StripeConnectPage(linked: linked)
-        case .connect(.revenueCat): RevenueCatConnectPage { path.append(.done(.revenueCat)) }
-        case .connect(.appStore): AppStoreConnectPage { path.append(.done(.appStore)) }
-        case .connect(.googlePlay): GooglePlayConnectPage { path.append(.done(.googlePlay)) }
-        case .connect(.github): GitHubConnectPage(linked: linked)
-        case .connect(.linear): LinearConnectPage(linked: linked)
-        case .connect: EmptyView()
-        case .searchApp: AppStoreConnectPage(searchOnly: true) { path.append(.done(.appStore)) }
-        case .pickPostHog: PostHogPickPage(chosen: linked)
-        case .done(.revenueCat): RevenueCatDonePage(next: linked)
-        case .done(let platform): StoreDonePage(platform: platform, next: linked)
+        case .connect(let platform): connecting = SourceSetup(platform, from: session)
+        case .source(let platform): path.append(.source(platform))
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ route: HubRoute) -> some View {
+        switch route {
+        case .pickPostHog: PostHogPickPage { linked(added: .posthog) }
         case .connected:
-            ConnectedPage(addSource: { path.append(.connect($0)) }, merge: merge, finish: finish)
+            ConnectedPage(addSource: { open(.connect($0)) }, merge: merge, finish: finish)
         case .source(let platform):
             if let targetId {
                 SourcePage(projectId: targetId, platform: platform, reconnect: { intent in
-                    session.signsInAgain = intent == .renew
-                    if intent == .change, platform == .appStore, session.project.appStore?.hasKey == false {
-                        path.append(.searchApp)
-                    } else {
-                        path.append(.connect(platform))
-                    }
+                    let search = intent == .change && platform == .appStore && session.project.appStore?.hasKey == false
+                    connecting = SourceSetup(platform, from: session, renew: intent == .renew, searchOnly: search)
                 }) {
                     choose(targetId)
                     path.removeAll()
                 }
-                .onAppear { session.signsInAgain = false }
             }
         }
     }
 
     /// One PostHog project is obviously the one, unless another project reads it; otherwise a choice.
     private func postHogSignedIn() async {
-        if let only = session.automaticPostHogProject(in: model.workspace), let account = session.postHogConnection {
-            await PostHogLinker.link(only, account: account, session: session, model: model)
-            linked()
+        if await PostHogLinker.linkOnlyProject(in: session, model: model) {
+            linked(added: .posthog)
         } else {
             path.append(.pickPostHog)
         }
     }
 
     /// A source linked: a new project goes on to its summary, a saved one keeps it now and is read again.
-    private func linked() {
+    private func linked(added: ConnectorID) {
         guard let original = session.original else { return showConnected() }
         let saved = session.finished
         model.save(project: saved)
         Task { await model.reread([saved]) }
-        let added = path.lazy.compactMap { route -> ConnectorID? in if case .connect(let platform) = route { platform } else { nil } }.first
         choose(saved.id)
         path.removeAll()
-        if let added, saved.links(added) != original.links(added) {
+        if saved.links(added) != original.links(added) {
             withAnimation(.snappy) { justAdded = added }
         }
     }
@@ -513,7 +542,6 @@ struct ConnectSourceSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var session: ConnectSession
-    @State private var path: [ConnectRoute] = []
 
     init(platform: ConnectorID, project: Binding<Project>, signsInAgain: Bool = false) {
         self.platform = platform
@@ -524,48 +552,64 @@ struct ConnectSourceSheet: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            root
-                .navigationDestination(for: ConnectRoute.self) { route in
-                    switch route {
-                    case .pickPostHog: PostHogPickPage(chosen: done)
-                    case .done(.revenueCat): RevenueCatDonePage(next: done)
-                    case .done(let platform): StoreDonePage(platform: platform, next: done)
-                    default: EmptyView()
-                    }
-                }
+        ConnectorSetup(platform: platform) {
+            project = session.finished
+            dismiss()
         }
-        .modifier(ConnectionDetents(route: path.last ?? .connect(platform), session: session))
         .environment(session)
         .onAppear { model.openConnectFlows += 1 }
         .onDisappear { model.openConnectFlows -= 1 }
+    }
+}
+
+/// The same sheet hosts account confirmation, resource selection and results from every entrance.
+private struct ConnectorSetup: View {
+    var platform: ConnectorID
+    var searchOnly = false
+    var done: () -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(ConnectSession.self) private var session
+    private enum Step: Hashable { case pickPostHog, result }
+    @State private var path: [Step] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            root
+                .navigationDestination(for: Step.self) { step in
+                    switch step {
+                    case .pickPostHog: PostHogPickPage(chosen: done)
+                    case .result where platform == .revenueCat: RevenueCatDonePage(next: done)
+                    case .result: StoreDonePage(platform: platform, next: done)
+                    }
+                }
+        }
+        .modifier(ConnectionDetents(platform: path.isEmpty && !searchOnly ? platform : nil, session: session))
+        .onChange(of: model.openedKeyFile) { _, file in
+            if file != nil, platform == .appStore, !searchOnly, !session.upgradingStore, !path.isEmpty {
+                path.removeAll()
+            }
+        }
     }
 
     @ViewBuilder
     private var root: some View {
         switch platform {
         case .posthog:
-            PostHogConnectPage {
-                if let only = session.automaticPostHogProject(in: model.workspace), let account = session.postHogConnection {
-                    await PostHogLinker.link(only, account: account, session: session, model: model)
+            PostHogSignIn(signedIn: {
+                if await PostHogLinker.linkOnlyProject(in: session, model: model) {
                     done()
                 } else {
                     path.append(.pickPostHog)
                 }
-            }
+            }, standalone: true)
         case .stripe: StripeConnectPage(linked: done)
-        case .revenueCat: RevenueCatConnectPage { path.append(.done(.revenueCat)) }
-        case .appStore: AppStoreConnectPage { path.append(.done(.appStore)) }
-        case .googlePlay: GooglePlayConnectPage { path.append(.done(.googlePlay)) }
+        case .revenueCat: RevenueCatConnectPage { path.append(.result) }
+        case .appStore: AppStoreConnectPage(searchOnly: searchOnly) { path.append(.result) }
+        case .googlePlay: GooglePlayConnectPage { path.append(.result) }
         case .github: GitHubConnectPage(linked: done)
         case .linear: LinearConnectPage(linked: done)
         default: EmptyView()
         }
-    }
-
-    private func done() {
-        project = session.finished
-        dismiss()
     }
 }
 

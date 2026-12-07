@@ -16,9 +16,8 @@ final class ConnectSession {
     var postHogProjects: [PostHogProject] = []
     var revenueCatProjects: [RevenueCatProject] = []
     var appStoreApps: [AppStoreApp] = []
+    @ObservationIgnored var listingIcon: URL?
     var googleApps: [GooglePlayApp] = []
-    /// Platforms whose only saved account was already used without asking, so going back lets the person choose.
-    @ObservationIgnored private var usedOnlyAccount: Set<ConnectorID> = []
     /// Signing in again (for more access, or after the service turned the account away): never the saved account.
     @ObservationIgnored var signsInAgain = false
     /// The App Store icon fetched for a new project: shown at once, written to disk only when the project is saved.
@@ -28,15 +27,6 @@ final class ConnectSession {
     init(project: Project, isNewProject: Bool) {
         self.project = project
         original = isNewProject ? nil : project
-    }
-
-    /// The one account signed in on `platform` that still works, to use without asking; only the first time a flow
-    /// asks, so coming back to a page shows the accounts and the way to sign in with another.
-    func onlySavedAccount(_ platform: ConnectorID, in model: AppModel) -> Connection? {
-        guard !signsInAgain, usedOnlyAccount.insert(platform).inserted else { return nil }
-        let accounts = model.workspace.connections.filter { $0.connector == platform }
-        guard accounts.count == 1, let only = accounts.first, !model.needsSignIn(only) else { return nil }
-        return only
     }
 
     /// Records one attempt to sign in to or verify a platform account.

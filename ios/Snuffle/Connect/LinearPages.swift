@@ -92,7 +92,7 @@ struct LinearConnectPage: View {
     private func load(_ saved: Connection) async {
         error = nil
         do {
-            let found = try await model.tokens.withLinear(saved.id, http: HTTPClient()) { try await $0.teams() }
+            let found = try await readTeams(saved)
             let linked = Set(session.project.links(.linear).filter { $0.connectionId == saved.id }.map(\.resourceId))
             picked = linked.isEmpty ? Set(session.likelyTeams(found, workspace: saved.title).map(\.id)) : linked
             account = saved
@@ -104,6 +104,15 @@ struct LinearConnectPage: View {
         } catch {
             self.error = describe(error)
         }
+    }
+
+    private func readTeams(_ saved: Connection) async throws -> [LinearClient.Team] {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-sampleConnections") {
+            return [.init(id: "demo-ferry-team", key: "FERRY", name: "Pocket Ferry")]
+        }
+        #endif
+        return try await model.tokens.withLinear(saved.id, http: HTTPClient()) { try await $0.teams() }
     }
 
     private func pick(_ teams: [LinearClient.Team], workspace: String) -> some View {
