@@ -477,19 +477,20 @@ final class AppModel {
         var anySale = false
         var failedProjects = 0
         var quietProjects = 0
-        var nextFeedback = ContinuousClock.now
-        for await event in batch.events {
+        var events = batch.events.makeAsyncIterator()
+        var ready: [Int: RefreshResult] = [:]
+        for (index, project) in projects.enumerated() {
             guard !Task.isCancelled else { return }
-            let project: Project
-            let result: RefreshResult
-            switch event {
-            case .started(let index):
-                stages[projects[index].id] = .loading
-                continue
-            case .ready(let index, let ready):
-                project = projects[index]
-                result = ready
+            stages[project.id] = .loading
+            let earliestLanding = ContinuousClock.now + .milliseconds(650)
+            // The independent batch keeps admitting projects while the visible card has its turn.
+            while ready[index] == nil {
+                guard let event = await events.next(), !Task.isCancelled else { return }
+                if case .ready(let finished, let result) = event { ready[finished] = result }
             }
+            guard let result = ready.removeValue(forKey: index) else { return }
+            try? await Task.sleep(until: earliestLanding, clock: .continuous)
+            guard !Task.isCancelled else { return }
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = land(result, for: project)
@@ -500,17 +501,12 @@ final class AppModel {
             let change = overview?.increases ?? .none
             stages[project.id] = nil
 
-            let quiet = overview == SnapshotChange.none
-            if quiet { quietProjects += 1 }
-            // Cards that finish together share one haptic sequence.
-            if ContinuousClock.now >= nextFeedback {
-                if quiet {
-                    feedback.settle()
-                } else {
-                    let headline = layout(project).big[0]
-                    playTicks(columns: headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count)
-                }
-                nextFeedback = .now + .milliseconds(450)
+            if overview == SnapshotChange.none {
+                quietProjects += 1
+                feedback.settle()
+            } else {
+                let headline = layout(project).big[0]
+                playTicks(columns: headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count)
             }
             run.landed(project.id)
             if run.completed.count == 1 { observePersonal(batch.personal) }
@@ -530,6 +526,8 @@ final class AppModel {
                 feedback.sale()
             }
             refreshProgress = Double(run.completed.count) / Double(projects.count)
+            // Let the scale and rolling digits settle before lifting the next card.
+            if !cardsLanded { try? await Task.sleep(for: .milliseconds(450)) }
         }
         guard !Task.isCancelled else { return }
         // The last card's rise is seen before the cat's own reaction takes over.
