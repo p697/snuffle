@@ -93,18 +93,19 @@ function title(tag, lines, language, className, em = emOf(lines, language)) {
 
 const phone = (screen, extra = "") => `<div class="phone"><div class="screen">${screen}<span class="island"></span></div>${extra}</div>`;
 
-// The cat's head on CatGeometry.swift's 120 × 99 grid. `eyes`: "open", "happy", "sleep", or "both" (open and happy, for
-// the refresh demo to switch between). `look` moves the pupils and `squint` shortens them; `track` lets them follow
-// the pointer (pageScript). `sniff` and `jump` add scent and motion lines.
-function catHead({ eyes = "open", look = [0, 0], squint = false, track = false, sniff = false, jump = false } = {}) {
+// The cat's head on CatGeometry.swift's 120 × 99 grid. `eyes`: "open", "happy", "sleep", or "all" (each in its own group,
+// for site.js to switch between). `look` moves the pupils and `squint` shortens them. `sniff` and `jump` add scent and
+// motion lines.
+function catHead({ eyes = "open", look = [0, 0], squint = false, sniff = false, jump = false } = {}) {
   const pupils = `<g class="pupils">${[40, 80].map((x) => `<ellipse cx="${x + look[0]}" cy="${61 + look[1]}" rx="2.5" ry="${squint ? 4.8 : 6.6}" fill="#121210"/>`).join("")}</g>`;
   const open = `${[40, 80].map((x) => `<rect x="${x - 7.5}" y="50.5" width="15" height="21" rx="7.5" fill="var(--yellow)"/>`).join("")}${pupils}`;
   const arcs = (d) => `<path d="${d}" fill="none" stroke="var(--yellow)" stroke-width="4.5" stroke-linecap="round"/>`;
   const happy = arcs("M33.5 64Q40 53 46.5 64M73.5 64Q80 53 86.5 64");
-  const face = { open, happy, sleep: arcs("M33.5 62Q40 67 46.5 62M73.5 62Q80 67 86.5 62"), both: `<g class="eyes-open">${open}</g><g class="eyes-happy">${happy}</g>` }[eyes];
+  const sleep = arcs("M33.5 62Q40 67 46.5 62M73.5 62Q80 67 86.5 62");
+  const face = { open, happy, sleep, all: `<g class="eyes-open">${open}</g><g class="eyes-happy">${happy}</g><g class="eyes-sleep">${sleep}</g>` }[eyes];
   const lines = (className, d, width) => `<path class="${className}" d="${d}" fill="none" stroke="var(--cat)" stroke-width="${width}" stroke-linecap="round"/>`;
   const ear = "M17 54C15.5 40 17.5 25 22 15C24.2 10 29.2 9.2 32.6 12.4C40.5 19.8 48 27.5 54 35Z";
-  return `<svg class="cat-head" viewBox="0 0 120 99"${track ? " data-look" : ""} aria-hidden="true">
+  return `<svg class="cat-head" viewBox="0 0 120 99" aria-hidden="true">
     <g fill="var(--cat)" stroke="var(--cat-line, var(--cat))" stroke-linejoin="round"><g stroke-width="5"><path d="${ear}"/><path d="${ear}" transform="matrix(-1 0 0 1 120 0)"/></g><path stroke-width="4" d="M50 30H70A40 28 0 0 1 110 58V64C110 85.78 93 97 60 97C27 97 10 85.78 10 64V58A40 28 0 0 1 50 30Z"/></g>
     ${face}${sniff ? lines("scent", "M2 53Q-2 58 2 63M-5 49Q-11 58-5 67M118 53Q122 58 118 63M125 49Q131 58 125 67", 3) : ""}${jump ? lines("spring", "M-6 6L2 12M8-6L10 4M126 6L118 12M112-6L110 4", 3.5) : ""}<path d="M55.5 75H64.5L60 80.5Z" fill="var(--yellow)" stroke="var(--yellow)" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 }
@@ -112,6 +113,13 @@ function catHead({ eyes = "open", look = [0, 0], squint = false, track = false, 
 const paws = `<span class="paws" aria-hidden="true"><span class="paw"></span><span class="paw"></span></span>`;
 // A cat looking over the top edge of whatever it is placed on; style sets its size, place and paw outline.
 const peek = (className, options) => `<div class="peek ${className}">${catHead(options)}${paws}</div>`;
+
+// The page's one cat, for site.js to clone: the head with every face and what it shows with them, and the paws as a
+// layer of their own, so they can hold the front of an edge the head sits behind (the refresh button).
+const catTemplate = () => `<template id="cat">
+  <div class="peek actor" aria-hidden="true">${catHead({ eyes: "all", sniff: true, jump: true })}<span class="dots"><i></i><i></i><i></i></span><span class="zz">z<small>z</small></span><span class="heart">${icons.heart}</span></div>
+  <div class="peek actor actor-paws" aria-hidden="true">${paws}</div>
+</template>`;
 
 const refreshArrow = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12A8 8 0 1 1 17.66 6.34M20 4V8H16"/></svg>`;
 const platforms = {
@@ -148,6 +156,15 @@ const icons = {
     `<circle cx="12" cy="13" r="7.5"/><path d="M12 9V13L14.5 15M9.5 2.5H14.5"/>`,
   ].map(line),
   heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5C7 16.6 3.5 13.6 3.5 9.6C3.5 7 5.4 5 7.9 5C9.6 5 11.1 6 12 7.4C12.9 6 14.4 5 16.1 5C18.6 5 20.5 7 20.5 9.6C20.5 13.6 17 16.6 12 20.5Z"/></svg>`,
+  // The cat's moods, in copy.cat.moods order: scent, a jump, looking around, reading, a nap, a heart.
+  moods: [
+    `<path d="M8.5 8Q6 12 8.5 16M4.5 5Q-0.5 12 4.5 19M15.5 8Q18 12 15.5 16M19.5 5Q24.5 12 19.5 19"/>`,
+    `<path d="M12 19V5M6.5 10.5L12 5L17.5 10.5M5 21H19"/>`,
+    `<rect x="2.5" y="6.5" width="19" height="11" rx="5.5"/><path d="M8 12H8.01M12 12H12.01M16 12H16.01" stroke-width="3"/>`,
+    `<path d="M4 6.5H20M4 11.5H20M4 16.5H13"/>`,
+    `<path d="M4 6H11L4 14H11M14 12H20L14 19H20"/>`,
+    `<path d="M12 20.5C7 16.6 3.5 13.6 3.5 9.6C3.5 7 5.4 5 7.9 5C9.6 5 11.1 6 12 7.4C12.9 6 14.4 5 16.1 5C18.6 5 20.5 7 20.5 9.6C20.5 13.6 17 16.6 12 20.5Z"/>`,
+  ].map(line),
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -205,7 +222,6 @@ const switcher = (language, href) =>
 function footer(copy, language) {
   const home = language.path;
   return `<footer class="foot">
-  ${peek("foot-cat", { track: true })}
   <div class="wrap foot-row">
     ${brand(home)}
     <nav class="foot-links">
@@ -223,38 +239,6 @@ function footer(copy, language) {
 // `to` is a JavaScript function from that language's code to the page to open, or to false to stay.
 const redirect = (to) => `<script>(function(){try{var s=localStorage.getItem("lang"),c=${JSON.stringify(languages.map((l) => l.code))},p=s;if(!p)for(var t of navigator.languages||[navigator.language]){t=t.toLowerCase();var b=t.split("-")[0];p=b==="zh"?"zh-Hans":c.indexOf(b)>=0?b:null;if(p)break}var u=p&&c.indexOf(p)>=0&&(${to})(p);if(u)location.replace(u)}catch(e){}})()</script>`;
 
-// The home page's play: the cats' eyes follow the pointer; the refresh button runs the demo, and holding it puts a
-// laser dot under the finger for the cat to watch; the 问问 tabs on phones; a tap plays a mood.
-const pageScript = `<script>
-document.addEventListener("click",function(e){var link=e.target.closest("[data-lang]");if(link)try{localStorage.setItem("lang",link.dataset.lang)}catch(_){}});
-(function(){
-  var still=matchMedia("(prefers-reduced-motion: reduce)").matches,eyes=[].slice.call(document.querySelectorAll("[data-look]")),x,y,frame;
-  function look(){frame=0;eyes.forEach(function(svg){var r=svg.getBoundingClientRect();if(r.bottom<0||r.top>innerHeight)return;
-    var dx=x-r.left-r.width/2,dy=y-r.top-r.height*.62,d=Math.hypot(dx,dy)||1,k=Math.min(1,d/160);
-    svg.style.setProperty("--lx",(dx/d*4*k).toFixed(2)+"px");svg.style.setProperty("--ly",(dy/d*3.5*k).toFixed(2)+"px")})}
-  function point(e){x=e.clientX;y=e.clientY;if(!still&&!frame)frame=requestAnimationFrame(look)}
-  addEventListener("pointermove",point,{passive:true});
-  var demo=document.querySelector(".demo");
-  if(demo){
-    var button=demo.querySelector(".push"),timer,hold,played,laser=document.createElement("span");laser.className="laser";
-    var run=function(){
-      clearTimeout(timer);demo.dataset.state="rest";void demo.offsetWidth;
-      timer=setTimeout(function(){demo.dataset.state="sniff";timer=setTimeout(function(){demo.dataset.state="found"},still?0:1100)},demo.dataset.ran?160:0);
-      demo.dataset.ran=1;
-    };
-    var move=function(e){laser.style.translate=e.clientX+"px "+e.clientY+"px";point(e)};
-    var stop=function(){clearTimeout(hold);if(laser.isConnected){laser.remove();demo.dataset.state="found";played=true}};
-    button.addEventListener("click",function(){if(played){played=false;return}run()});
-    button.addEventListener("pointerdown",function(e){clearTimeout(hold);hold=setTimeout(function(){clearTimeout(timer);demo.dataset.state="play";document.body.append(laser);move(e)},450)});
-    addEventListener("pointermove",function(e){if(laser.isConnected)move(e)},{passive:true});
-    addEventListener("pointerup",stop);addEventListener("pointercancel",stop);
-    new IntersectionObserver(function(entries,observer){if(entries[0].isIntersecting){observer.disconnect();setTimeout(run,500)}},{threshold:.4}).observe(demo);
-  }
-  var tabs=[].slice.call(document.querySelectorAll("[role=tab]")),answers=document.querySelector(".answers");
-  tabs.forEach(function(tab,i){tab.addEventListener("click",function(){answers.dataset.on=i;tabs.forEach(function(other,j){other.setAttribute("aria-selected",i===j)})})});
-  document.querySelectorAll(".mood").forEach(function(mood){mood.addEventListener("click",function(){mood.classList.remove("play");void mood.offsetWidth;mood.classList.add("play")})});
-})();
-</script>`;
 
 // [hreflang, URL] pairs: a page's versions in other languages.
 const homeAlternates = languages.flatMap((language) => language.hreflang.map((code) => [code, url(language)]));
@@ -379,15 +363,9 @@ function home(language) {
   const tabs = copy.ask.tabs.map((tab, index) => `<button type="button" role="tab" aria-controls="answer-${index}" aria-selected="${index === 0}">${esc(tab)}</button>`).join("");
   const skills = copy.ask.skills.map(([name, note], index) => `<li>${icons.skills[index]}<b>${esc(name)}</b><span>${esc(note)}</span></li>`).join("");
 
-  // The cat's moods, as the app draws them.
-  const moods = [
-    ["sniff", catHead({ sniff: true }), ""],
-    ["jump", catHead({ eyes: "happy", jump: true }), ""],
-    ["look", catHead({ look: [-4, 0] }), `<span class="dots"><i></i><i></i><i></i></span>`],
-    ["read", catHead({ look: [2, 5], squint: true }), ""],
-    ["nap", catHead({ eyes: "sleep" }), `<span class="zz">z<small>z</small></span>`],
-    ["purr", catHead({ eyes: "happy" }), `<span class="heart">${icons.heart}</span>`],
-  ].map(([key, head, extra], index) => `<li class="mood mood-${key}">${extra}${head}<b>${esc(copy.cat.moods[index][0])}</b><span class="when">${esc(copy.cat.moods[index][1])}</span></li>`).join("");
+  // The cat's moods: the cat hops onto the one picked and plays it (site.js).
+  const moods = ["sniff", "jump", "around", "read", "nap", "purr"].map((key, index) => `<li><button class="mood" type="button" data-mood="${key}">
+      ${icons.moods[index]}<b>${esc(copy.cat.moods[index][0])}</b><span class="when">${esc(copy.cat.moods[index][1])}</span></button></li>`).join("");
 
   const wordEm = emOf(copy.privacy.rows.map(([word]) => word), language);
   const facts = copy.privacy.rows.map(([word, note], index, rows) => `<div class="fact">
@@ -417,7 +395,7 @@ function home(language) {
     </div>
     <div class="stage">
       ${phone(img(m("ask"), copy.alt.ask, { eager: true }))}
-      ${peek("hero-cat", { track: true })}
+      ${peek("hero-cat")}
       <p class="question" aria-hidden="true">${esc(copy.ask.questions[0])}</p>
       ${stickers}
     </div>
@@ -456,9 +434,7 @@ function home(language) {
       </div>
       <div class="demo" data-state="rest">
         ${phone(`${img(m("overview"), copy.alt.refreshBefore, { className: "before" })}${img(m("after"), copy.alt.refreshAfter, { className: "after", lazy: false })}`,
-          `<div class="demo-cat">${catHead({ eyes: "both", sniff: true, track: true })}</div>
-          <button class="push" type="button" aria-label="${esc(copy.cat.button)}">${refreshArrow}</button>
-          <div class="demo-paws">${paws}</div>`)}
+          `<button class="push" type="button" aria-label="${esc(copy.cat.button)}">${refreshArrow}</button>`)}
       </div>
     </div>
     <ul class="moods">${moods}</ul>
@@ -472,7 +448,7 @@ function home(language) {
       ${title("h2", copy.privacy.title, language, "t-section")}
       <p class="lead">${esc(copy.privacy.sub)}</p>
     </div>
-    <dl class="facts"><div class="doze" aria-hidden="true">${catHead({ eyes: "sleep" })}<span class="zz">z<small>z</small></span></div>${facts}</dl>
+    <dl class="facts">${facts}</dl>
   </div>
 </section>
 
@@ -486,12 +462,13 @@ function home(language) {
 <section class="band yellow final">
   <div class="wrap center">
     ${title("h2", copy.final.title, language, "t-final")}
-    ${badges(copy)}
+    <div class="get">${badges(copy)}</div>
   </div>
 </section>
 </main>
 ${footer(copy, language)}
-${pageScript}
+${catTemplate()}
+<script src="${asset("site.js").url}" defer></script>
 </body>
 </html>
 `;
