@@ -37,6 +37,9 @@ struct WelcomeView: View {
             panel
         }
         .background(colors.fill.ignoresSafeArea())
+        .overlay {
+            if adding { Rectangle().fill(.thinMaterial).ignoresSafeArea().accessibilityHidden(true) }
+        }
         .sheet(isPresented: $adding) { AddProjectFlow(model: model, offersDemo: true) }
         .task { await play() }
     }

@@ -8,7 +8,8 @@ struct SourcePage: View {
     var projectId: UUID
     var platform: ConnectorID
     /// Connecting it again: signing in, or picking something else to read.
-    var reconnect: () -> Void
+    enum Intent { case renew, change, enableReplies }
+    var reconnect: (Intent) -> Void
     var disconnected: () -> Void
     @Environment(AppModel.self) private var model
     @State private var confirming = false
@@ -23,6 +24,9 @@ struct SourcePage: View {
                         problem(failure)
                     }
                     facts(project)
+                    if platform == .appStore, project.appStore?.hasKey == false {
+                        ConnectionLink(title: "开启评论回复", symbol: "bubble.left") { reconnect(.enableReplies) }
+                    }
                     if let other = model.workspace.project(sharing: platform, with: project) {
                         Text("\(other.name) 也连着它")
                             .font(.system(size: 13, weight: .semibold))
@@ -94,7 +98,7 @@ struct SourcePage: View {
             } else {
                 Button(signIn ? String(localized: "重新登录") : String(localized: "重试")) {
                     if signIn {
-                        reconnect()
+                        reconnect(.renew)
                     } else {
                         Task { await model.retry([projectId]) }
                     }
@@ -138,7 +142,7 @@ struct SourcePage: View {
                         .foregroundStyle(Palette.ink)
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("换一个", action: reconnect)
+                    Button("换一个") { reconnect(.change) }
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Palette.ink2)
                         .frame(minHeight: 44)

@@ -10,47 +10,59 @@ struct StripeConnectPage: View {
     var linked: () -> Void
     @State private var key = ""
     @State private var busy = false
-    @State private var busyAccount: UUID?
     @State private var error: String?
 
+    @State private var useKey = false
+    @State private var checkedSignIn = false
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                BackButton()
-                SourceHeader(platform: .stripe, title: String(localized: "连接 Stripe"), subtitle: StripeConnector().purpose)
-                SavedAccounts(platform: .stripe, busyId: busyAccount, automatic: false) { saved in
-                    Task { await connect(saved) }
-                }
-                if let signIn {
-                    Button("用 Stripe 账号登录") { Task { await connect(nil, auth: signIn) } }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .accessibilityIdentifier("stripeSignIn")
-                    FinePrint(text: "通过 Stripe 登录时，Snuffle 服务器只在授权和续期时中转令牌，不保存或记录。手机直接读取整个账户的收入和订阅。")
-                    Divider()
-                }
-                FinePrint(text: "创建受限密钥，将 /v1/account、/v1/charges 和 /v1/refunds 设为只读。此项目将统计整个 Stripe 账户的收入。")
-                FinePrint(text: "要查看订阅数量，请同时开启 Subscriptions 的读取权限。")
-                OutLink(title: String(localized: "打开 Stripe"), url: URL(string: "https://dashboard.stripe.com/apikeys")!)
-                KeyField(placeholder: "rk_test_ / rk_live_", text: $key, secure: true)
-                    .accessibilityIdentifier("stripeKey")
-                Button(busy ? "验证中…" : "连接") { Task { await connect(nil) } }
+        ConnectionEntry(platform: .stripe, subtitle: String(localized: "查看整个账户的收入、订单和订阅"),
+                        back: backToLogin,
+                        busy: busy, error: error, automatic: false,
+                        reuse: { saved in Task { await connect(saved) } }) {
+            if let signIn, !useKey {
+                Button(busy ? "等待授权…" : "用 Stripe 账号登录") { Task { await connect(nil, auth: signIn) } }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(!StripeClient.accepts(key.trimmingCharacters(in: .whitespacesAndNewlines)) || busy)
-                ErrorText(text: error)
+                    .accessibilityIdentifier("stripeSignIn")
+                ConnectionLink(title: "使用密钥连接", symbol: "key") { useKey = true; error = nil }
+                    .accessibilityIdentifier("stripeUseKey")
+            } else if checkedSignIn || useKey {
+                KeyActions(platform: .stripe, placeholder: "输入受限密钥", key: $key,
+                           valid: StripeClient.accepts(key.trimmingCharacters(in: .whitespacesAndNewlines)),
+                           busy: busy, connect: { Task { await connect(nil) } }) {
+                    NumberedStep(number: 1, text: "创建受限密钥，将账户、付款与退款、余额设为只读。")
+                    NumberedStep(number: 2, text: "要查看订阅数量，请同时开启 Subscriptions 的读取权限。")
+                    NumberedStep(number: 3, text: "复制密钥，回到这里粘贴。")
+                    OutLink(title: String(localized: "打开 Stripe"), url: URL(string: "https://dashboard.stripe.com/apikeys")!)
+                }
+            } else {
+                ProgressView()
+                ConnectionLink(title: "使用密钥连接", symbol: "key") { useKey = true }
             }
-            .padding(16)
-            .disabled(busy)
         }
-        .sheetPage()
-        .task { signIn = await StripeOAuth.available() }
+        .task {
+            guard !checkedSignIn else { return }
+            signIn = await StripeOAuth.available()
+            checkedSignIn = true
+        }
+    }
+
+    private var backToLogin: (() -> Void)? {
+        if useKey && signIn != nil { return { showLogin() } }
+        return nil
+    }
+
+    private func showLogin() {
+        useKey = false
+        key = ""
+        error = nil
     }
 
     private func connect(_ existing: Connection?, auth: StripeOAuth? = nil) async {
         guard !busy else { return }
         busy = true
-        busyAccount = existing?.id
         error = nil
-        defer { busy = false; busyAccount = nil }
+        defer { busy = false }
         let method: Analytics.ConnectMethod = existing != nil ? .saved : (auth == nil ? .key : .oauth)
         do {
             let credential: Credential
@@ -75,6 +87,9 @@ struct StripeConnectPage: View {
             case .token(let key):
                 link = account.link(connectionId: nil, sandbox: StripeClient.isSandboxKey(key.value))
             case .signingKey: throw SourceError.missingCredential(.stripe)
+            }
+            if session.signsInAgain, let current = session.original?.stripe, current.resourceId != link.resourceId {
+                throw SourceError.invalidKey(String(localized: "没找到「\(current.name)」"))
             }
             if let project = session.addedAs(.stripe, id: link.resourceId, in: model.workspace) {
                 error = String(localized: "已添加：\(project)")
