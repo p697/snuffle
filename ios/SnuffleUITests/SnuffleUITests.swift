@@ -1872,7 +1872,7 @@ final class SnuffleUITests: XCTestCase {
         app.alerts.buttons["取消"].tap()
         XCTAssertTrue(revoke.isHittable)
         revoke.tap()
-        app.alerts.buttons["askConfirmRevoke"].tap()
+        app.alerts.buttons["askConfirmRevoke"].firstMatch.tap()
         XCTAssertTrue(revoke.waitForNonExistence(timeout: 5))
 
         app.terminate()
@@ -1900,7 +1900,7 @@ final class SnuffleUITests: XCTestCase {
             let revoke = app.buttons["askRevokeConsent"]
             XCTAssertTrue(revoke.isHittable)
             revoke.tap()
-            let confirm = app.alerts.buttons["askConfirmRevoke"]
+            let confirm = app.alerts.buttons["askConfirmRevoke"].firstMatch
             XCTAssertTrue(confirm.isHittable)
             attach(app, name: "ask-withdrawal-" + language)
             confirm.tap()
