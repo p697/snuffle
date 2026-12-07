@@ -133,7 +133,15 @@ a { color: inherit; }
 .actor[data-mood="nap"]:not([data-act]) .eyes-sleep { opacity: 1; }
 .actor[data-mood="nap"]:not([data-act]) .eyes-open { opacity: 0; }
 .actor[data-act="blink"] .eyes-open { transform: scaleY(0.1); }
-.actor:is([data-mood="sniff"], [data-act="sniff"]) .scent { animation: sniff 0.45s ease-in-out infinite alternate; }
+/* The app's sniff (SniffClock): two quick ones every 1.2 s, at 8% and 24% — the scent lines puff, the nose swells,
+   the head bobs. */
+.actor:is([data-mood="sniff"], [data-act="sniff"]) .scent { animation: scent 1.2s linear infinite; }
+.actor:is([data-mood="sniff"], [data-act="sniff"]) .nose { animation: nose 1.2s linear infinite; }
+.actor[data-mood="sniff"]:not([data-act]) .cat-head { animation: bob 1.2s linear infinite; }
+.actor :is(.nose, .ear-r) { transform-box: view-box; }
+.actor .nose { transform-origin: 60px 77px; }
+.actor .ear-r { transform-origin: 86px 44px; }
+.actor[data-act="flick"] .ear-r { animation: flick 0.22s linear; }
 .actor:is([data-mood="jump"], [data-act="hop"]) .spring { opacity: 1; }
 .actor[data-mood="jump"] .cat-head { animation: jump 1.3s ease-in-out infinite; }
 .actor[data-act="hop"] .cat-head { animation: jump 0.7s ease-in-out; }
@@ -155,6 +163,10 @@ a { color: inherit; }
 .actor .zz small { font-size: 0.68em; }
 .actor .heart { position: absolute; top: -90px; inset-inline-end: -10px; width: 28px; }
 .actor .heart svg { fill: #ff5a4e; }
+@keyframes scent { 0%, 1%, 17%, 33%, 100% { opacity: 0; } 9%, 25% { opacity: 1; } }
+@keyframes nose { 0%, 16%, 32%, 100% { scale: 1; } 8%, 24% { scale: 1.45; } }
+@keyframes bob { 0%, 16%, 32%, 100% { translate: 0 0; } 8%, 24% { translate: 0 -3%; } }
+@keyframes flick { 25% { rotate: 16deg; } 50% { rotate: 0deg; } 75% { rotate: 10deg; } }
 @keyframes jump { 40% { translate: 0 -16%; } 60% { translate: 0 -16%; } }
 @keyframes around { 20%, 40% { transform: translate(-4px, 0); } 60%, 80% { transform: translate(4px, 0); } }
 @keyframes read { 20% { transform: translate(-4px, 1px); } 45% { transform: translate(2px, 1px); } 70% { transform: translate(-4px, 2px); } }
@@ -256,7 +268,6 @@ a { color: inherit; }
 .demo[data-state="sniff"] .push svg, .demo[data-state="found"] .push svg { rotate: 360deg; }
 .demo[data-state="rest"] .push svg { transition: none; }
 .push:focus-visible { outline-offset: 6px; border-radius: 50%; }
-@keyframes sniff { from { opacity: 0.2; } to { opacity: 1; } }
 /* Holding the button: a laser dot under the finger, for the cat to watch. */
 .laser { position: fixed; z-index: 50; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: #ff3b30; pointer-events: none;
   box-shadow: 0 0 0 7px rgba(255, 59, 48, 0.28), 0 0 22px 6px rgba(255, 59, 48, 0.45); }
