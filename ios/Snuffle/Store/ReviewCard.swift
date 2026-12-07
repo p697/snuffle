@@ -44,6 +44,7 @@ struct ReviewCard: View {
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(5)
+                .accessibilityIdentifier("reviewBody-\(review.storeId)")
             HStack(spacing: 8) {
                 Text(verbatim: meta)
                     .font(.system(size: 12))
