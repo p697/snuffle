@@ -387,6 +387,10 @@ enum Analytics {
     }
 
     /// The person agreed, once, to send questions to the model.
+    static func askConsentRevoked() {
+        capture("ask_consent_revoked")
+    }
+
     static func askConsented() {
         capture("ask_consented")
     }
