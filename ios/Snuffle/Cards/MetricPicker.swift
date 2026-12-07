@@ -32,7 +32,7 @@ private struct LibraryRow: View {
                     .foregroundStyle(enabled ? Palette.ink : Palette.ink2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if loading {
-                    ProgressView().controlSize(.small)
+                    ScentLoader().controlSize(.small)
                 } else if let value {
                     Text(verbatim: value)
                         .font(Typeface.number(24))
@@ -305,7 +305,7 @@ struct CardMetricPicker: View {
         } else if let boardError {
             Text(verbatim: boardError).font(.system(size: 14)).foregroundStyle(Palette.ink2).padding(.horizontal, 6)
         } else {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 80)
+            ScentLoader().frame(maxWidth: .infinity, minHeight: 80)
         }
     }
 
@@ -472,7 +472,7 @@ private struct BoardNumbers: View {
                 if let error = run.loadError {
                     Text(verbatim: error).font(.system(size: 14)).foregroundStyle(Palette.ink2).frame(minHeight: 54)
                 } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 54)
+                    ScentLoader().frame(maxWidth: .infinity, minHeight: 54)
                 }
             } else if tiles.isEmpty {
                 Text("这个看板里没有单个的数").font(.system(size: 14)).foregroundStyle(Palette.ink2).frame(minHeight: 54)
@@ -530,7 +530,7 @@ private struct BoardNumbers: View {
             HStack(spacing: 12) {
                 Text(verbatim: name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                ProgressView().controlSize(.small)
+                ScentLoader().controlSize(.small)
             }
             .frame(minHeight: 54)
             .task { await run.need(tile, project: project, provider: model.provider) }

@@ -29,7 +29,7 @@ struct AllBoardsView: View {
                     ErrorText(text: failure)
                     Button("再试一次") { Task { await load() } }.font(.system(size: 15, weight: .bold))
                 } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                    ScentLoader().controlSize(.large).frame(maxWidth: .infinity, minHeight: 200)
                 }
             }
             .padding(16)

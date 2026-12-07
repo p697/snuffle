@@ -94,7 +94,7 @@ struct SourcePage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if model.isRefreshing, model.stage(projectId) != .rest {
-                ProgressView().controlSize(.small).frame(minWidth: 44, minHeight: 44)
+                ScentLoader().controlSize(.small).frame(minWidth: 44, minHeight: 44)
             } else {
                 Button(signIn ? String(localized: "重新登录") : String(localized: "重试")) {
                     if signIn {

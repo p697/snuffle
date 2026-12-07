@@ -372,7 +372,7 @@ struct FilterChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if busy {
-                    ProgressView().controlSize(.small)
+                    ScentLoader().controlSize(.mini)
                 } else if let icon {
                     Image(systemName: icon).font(.system(size: 12, weight: .bold))
                 }

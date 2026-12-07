@@ -431,7 +431,7 @@ private struct AskPickBoard: View {
         let run = model.dashboardRun(for: project, ref)
         LazyVStack(alignment: .leading, spacing: 10) {
             if run.detail == nil {
-                if let error = run.loadError { ErrorText(text: error) } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
+                if let error = run.loadError { ErrorText(text: error) } else { ScentLoader().controlSize(.large).frame(maxWidth: .infinity, minHeight: 120) }
             } else if run.chartCount == 0 {
                 Text("这个看板还没有图").font(.system(size: 15)).foregroundStyle(Palette.ink2).frame(maxWidth: .infinity, minHeight: 120)
             }
@@ -666,7 +666,7 @@ private struct AskAttachSearch: View {
             }
             if reading > 0 {
                 HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
+                    ScentLoader().controlSize(.small)
                     Text("还在读 \(reading) 个看板").font(.system(size: 14)).foregroundStyle(Palette.mute)
                 }
                 .padding(.vertical, 8)
