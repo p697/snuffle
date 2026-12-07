@@ -1,6 +1,7 @@
 import Observation
 import SnuffleKit
 import StoreKit
+import WidgetKit
 
 /// Snuffle Pro through StoreKit 2: monthly, yearly (7-day free trial) and lifetime; and packs of 问问 questions.
 @MainActor
@@ -178,6 +179,14 @@ final class ProStore {
         return entitlement
     }
 
+    /// Back on screen. A plan that lapsed while the app was away sends no `Transaction.updates`, so StoreKit is read
+    /// again; 问问 hears about it only when the plan changed.
+    func refreshOnOpen() async {
+        let plan = activeProductId
+        await refreshEntitlements()
+        if activeProductId != plan { onPurchasesChanged?() }
+    }
+
     func refreshEntitlements() async {
         // A purchase or refund may arrive during an older read. Scan again after that read completes.
         if let entitlementRead { _ = await entitlementRead.value }
@@ -220,10 +229,13 @@ final class ProStore {
         if ProcessInfo.processInfo.arguments.contains("-forcePro") { active = active ?? Self.lifetime }
         #endif
         activeProductId = active
-        if !hasReadEntitlements || isPro != (active != nil) {
+        let flipped = isPro != (active != nil)
+        if !hasReadEntitlements || flipped {
             isPro = active != nil
             Analytics.setPro(isPro)
             UserDefaults(suiteName: SharedContainer.appGroup)?.set(isPro, forKey: Self.sharedFlag)
+            // Widgets draw numbers or the upgrade note from `sharedFlag`.
+            if flipped { WidgetCenter.shared.reloadAllTimelines() }
         }
         hasReadEntitlements = true
         return subscription?.transaction

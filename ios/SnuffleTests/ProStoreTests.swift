@@ -52,6 +52,27 @@ final class ProStoreTests: XCTestCase {
         XCTAssertNil(store.availableTrialDays)
     }
 
+    /// A plan that simply lapses sends no `Transaction.updates`; coming back to the app reads it again.
+    func testLapsedPlanDropsProOnOpen() async throws {
+        session.timeRate = .oneRenewalEveryTenSeconds
+        let store = ProStore()
+        await store.loadProducts()
+        _ = try await store.purchase(try XCTUnwrap(store.product(ProStore.monthly)))
+        XCTAssertTrue(store.isPro)
+        await store.refreshOnOpen()
+        XCTAssertTrue(store.isPro, "a plan still running stays")
+        var told = false
+        store.onPurchasesChanged = { told = true }
+
+        let transaction = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == ProStore.monthly })
+        try session.disableAutoRenewForTransaction(identifier: transaction.identifier)
+        await Self.waitUntilNotPro(store, within: .seconds(20)) { await $0.refreshOnOpen() }
+        XCTAssertFalse(store.isPro, "a lapsed plan takes Pro away on open")
+        XCTAssertNil(store.activeProductId)
+        XCTAssertFalse(try XCTUnwrap(UserDefaults(suiteName: SharedContainer.appGroup)).bool(forKey: ProStore.sharedFlag))
+        XCTAssertTrue(told, "问问 hears that Pro ended")
+    }
+
     func testStartsFromLastAnswerUntilStoreKitChecks() async throws {
         let shared = try XCTUnwrap(UserDefaults(suiteName: SharedContainer.appGroup))
         shared.set(true, forKey: ProStore.sharedFlag)
@@ -174,11 +195,12 @@ final class ProStoreTests: XCTestCase {
     }
 
     /// StoreKit's local entitlement cache catches up a moment after expiry or refund.
-    private static func waitUntilNotPro(_ store: ProStore, within limit: Duration = .seconds(4)) async {
+    private static func waitUntilNotPro(_ store: ProStore, within limit: Duration = .seconds(4),
+                                        refresh: (ProStore) async -> Void = { await $0.refreshEntitlements() }) async {
         let deadline = ContinuousClock.now + limit
         while store.isPro, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(100))
-            await store.refreshEntitlements()
+            await refresh(store)
         }
     }
 
