@@ -217,10 +217,10 @@ window.COPY = {
   tr: {
     overview: { title: ["Kullanıcılar, gelir,", "yorumlar.", "Hepsi tek uygulamada."], trust: ["Açık kaynak", "Doğrudan bağlantı", "Anahtarlar cihazda"] },
     ask: { title: ["Rakamlar değişti mi?", "Nedenini [sor]."], sub: "Verilerini, yorumlarını ve kodunu inceler. Her rakamın kaynağını gösterir.",
-      question: "Lumen Notes’un geliri son iki günde neden düştü?" },
+      question: "Lumen Notes’un geliri son iki günde neden düştü? Grafikte gösterir misin?" },
     refresh: { title: ["Tek dokunuş.", "[Neyin arttığını] gör."], sub: "Yeni kullanıcılar, yeni satışlar. Her artış parlar." },
     reviews: { title: ["Olumsuz yorumlar mı?", "[Yanıt taslağın] hazır."], sub: "Yorumları okur, GitHub ve Linear’da düzeltmeyi bulur.",
-      question: "Bu hafta Lumen Notes’a gelen olumsuz yorumlarda nelerden şikâyet ediliyor?" },
+      question: "Bu hafta Lumen Notes’a gelen olumsuz yorumları kısaca özetler misin?" },
     connect: { title: ["[Giriş yap],", "verilerin gelsin."], sub: "Başlamak için tek bir hizmeti bağlaman yeterli.",
       ways: ["Hesapla giriş yap", "Adıyla ara", "Salt okunur anahtarı yapıştır", "Salt okunur anahtarı yapıştır", "Hesapla giriş yap", "Hesapla giriş yap"] },
     revenue: { title: ["Bugünün geliri,", "tek bakışta."], sub: "Tüm projelerinin toplamı, sipariş sipariş.", sticker: "+$20" },
