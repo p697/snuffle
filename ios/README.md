@@ -292,14 +292,15 @@ as `SNUFFLE_SIMULATOR` to select it explicitly. A simulator booted by the script
 
 ```bash
 scripts/ios-verify.sh quick testNewChatLiftsComposerAboveKeyboard
+scripts/ios-verify.sh quick --purchases testPaywallPosterAndPlans
 scripts/ios-verify.sh full
 scripts/ios-verify.sh full --purchases
 ```
 
 Quick verification always covers launch, refresh and Ask consent. Pass the UI test names for the changed
 screens. For layout changes, include `testLanguage_de` and `testLanguage_ar`. Full regression includes all UI
-cases and takes about 30 minutes on a healthy simulator. Each test has a three-minute timeout. Use
-`--purchases` for changes to purchasing to include the StoreKit unit tests. The photo selection test needs at
+cases. Each test has a three-minute timeout. In either mode, use `--purchases` for changes to purchasing to
+include the StoreKit unit tests. The photo selection test needs at
 least ten photos in the simulator library. The regression workflow seeds it with the site's public demo screenshots.
 
 The run scheme uses `Snuffle/Products.storekit`, so purchases work in the simulator without App Store Connect.
@@ -415,11 +416,11 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
 The App Store record is "Snuffle" (`ai.snuffle.app`, team C8TM82D73W). Pro uses the product IDs in
 `Products.storekit`. Build from the latest merged `main`. TestFlight upload requires the owner's go-ahead.
 
-1. Select the commit from `origin/main`. For an internal TestFlight build, review the changes since the last
-   upload, then run quick verification with the affected UI cases. Reuse successful build and SnuffleKit CI
-   results when they cover the same inputs, and run the missing checks.
-2. For external testing, App Store review, or high-risk changes, use full regression for the release commit. The
-   `iOS full regression` workflow runs nightly on `main` and can be started early with
+1. Select the commit from `origin/main`. For internal TestFlight, run quick verification with the UI cases
+   affected since the last upload. Exercise changed purchase, sign-in, permission and shared navigation flows,
+   and add `--purchases` for purchase changes. Reuse successful checks when they cover identical inputs.
+2. Before distributing a build to external testers or submitting to App Store review, use full regression for
+   the release commit. The `iOS full regression` workflow runs nightly on `main` and can be started early with
    `gh workflow run ios-regression.yml --ref main`. Add `-f purchases=true` when purchasing changes. Check for a
    successful run for the exact release SHA with the command below. A purchase change needs a run titled
    `iOS full regression (with purchases)`. For local full verification, also run the SnuffleKit tests.
