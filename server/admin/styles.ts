@@ -50,21 +50,37 @@ h2 { margin: 30px 0 12px; font-size: 20px; scroll-margin-top: 16px }
 .overview-filters .section-links { margin: 0 }
 .overview-panels { display: grid; grid-template-columns: minmax(0,2fr) minmax(200px,1fr); gap: 12px; margin: 12px 0 }
 .activity, .budget { display: grid; gap: 18px; padding: clamp(18px,2vw,30px); border-radius: 18px }
-.activity { background: var(--strip); color: var(--strip-text) }
+.activity { background: var(--card); border: 1px solid var(--line); align-content: center; gap: 22px; --gold: #9d7414 }
+@media (prefers-color-scheme: dark) { .activity { --gold: #dbbc51 } }
 .budget { background: var(--card); border: 1px solid var(--line); gap: 10px }
 .budget h2 { margin: 0; font-size: 16px }
 .budget .card { border: 0; border-radius: 0; padding: 0 }
 .budget a { font-size: 12px; justify-self: start }
-figcaption, .axis { display: flex; align-items: center; font-weight: 650 }
-figcaption span, .axis { font: 11px/1.5 ui-monospace,monospace; color: var(--strip-muted) }
-figure { margin: 0; min-width: 0 }
-figcaption, .axis { justify-content: space-between }
-.plot { height: 135px; display: flex; gap: 1px; margin: 8px 0 3px; border-bottom: 1px solid var(--bar);
-  background: repeating-linear-gradient(to top,transparent 0 calc(50% - 1px),color-mix(in srgb,var(--bar) 32%,transparent) calc(50% - 1px) 50%) }
-.plot a { display: flex; flex: 1; align-items: end; min-width: 0 }
-.plot i { width: 100%; background: var(--bar); border-radius: 4px 4px 0 0 }
-.plot a:last-child i, .plot a:hover i, .plot a:focus-visible i { background: var(--accent) }
-.activity figure + figure .plot { height: 45px }
+.trend { margin: 0; min-width: 0 }
+.trend figcaption { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 13px; font-weight: 700 }
+.trend small, .scale, .axis, .readout time { color: var(--secondary); font: 11px/1.3 ui-monospace,monospace }
+.trend-grid { display: grid; grid-template-columns: 6ch minmax(0,1fr); gap: 5px 10px }
+.scale { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between }
+.plot { position: relative; display: flex; height: 130px; isolation: isolate; border-bottom: 1px solid var(--line);
+  background: repeating-linear-gradient(to top,transparent 0 calc(50% - 1px),var(--line) calc(50% - 1px) 50%) }
+.plot a { flex: 1; min-width: 0; display: flex; align-items: end; justify-content: center; text-decoration: none }
+.trend-cost i { width: 65%; max-width: 28px; height: var(--value); background: var(--gold); border-radius: 3px 3px 0 0 }
+.trend-runs .plot { height: 52px }
+.run-line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none }
+.run-line polyline { fill: none; stroke: var(--secondary); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.trend-runs i { position: relative; bottom: var(--value); width: 7px; height: 7px; border-radius: 50%; transform: translateY(50%); opacity: 0; background: var(--ink) }
+.plot a:is(:hover,:focus-visible) { background: color-mix(in srgb,var(--gold) 16%,transparent) }
+.plot a:is(:hover,:focus-visible) i { background: var(--ink); opacity: 1 }
+.readout { position: absolute; z-index: 1; pointer-events: none; display: none; width: 152px;
+  left: clamp(0px,calc(var(--x) - 76px),calc(100% - 152px)); bottom: calc(100% + 4px);
+  background: var(--ink); color: var(--card); border-radius: 10px; padding: 9px 12px; box-shadow: 0 3px 12px #0003; font-size: 12px }
+.readout time { color: inherit; opacity: .75; margin-bottom: 3px }
+.readout > span { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums }
+.plot a:hover .readout, .plot:not(:has(a:hover)) a:focus-visible .readout { display: grid }
+.axis { position: relative; grid-column: 2; height: 15px }
+.axis span { position: absolute; left: var(--x); transform: translateX(-50%); white-space: nowrap }
+.axis span:first-child { transform: none; left: 0 }
+.axis span:last-child { transform: translateX(-100%); left: 100% }
 .cards, .pair { display: grid; gap: 12px }
 .cards { grid-template-columns: repeat(auto-fit,minmax(min(170px,100%),1fr)) }
 .metrics { grid-template-columns: repeat(4,minmax(0,1fr)); margin-top: 12px }
