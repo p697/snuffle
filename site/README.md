@@ -1,19 +1,20 @@
 # snuffle.ai
 
-A static site in the app's 19 languages, served on snuffle.ai by the server Worker (`../server`), which runs code
+A static site in English and Simplified Chinese (the app's other languages will follow), served on snuffle.ai by the server Worker (`../server`), which runs code
 only for `/api/*`; `wrangler.jsonc` here is for local preview and the bundle check. `build.mjs` (plain Node, no
 dependencies) writes it into `dist/`:
 
-- the home page, English at `/` and every other language at `/<code>/` (`/zh-hans/`, `/pt-br/`, …), each with its
-  own social card, canonical and hreflang links, and JSON-LD; `/` sends first-time visitors to their browser's
-  language, and a language picked from the menu sticks;
+- the home page, English at `/` and Chinese at `/zh-hans/`, each with its own social card, canonical and hreflang
+  links, and JSON-LD; `/` sends first-time visitors whose browser prefers Chinese to `/zh-hans/`, and a language
+  picked from the header link sticks. `public/_redirects` sends the addresses of the languages the site used to have
+  to one of the two;
 - the privacy policy and terms in English (`/privacy/`, `/terms/`) and Chinese (`/zh-hans/privacy/`,
-  `/zh-hans/terms/`), from `src/pages/<name>.<code>.html`; the Chinese home pages link the Chinese ones, and since the app
-  links the English URLs for every language, those send Chinese-speaking visitors on to the Chinese ones;
+  `/zh-hans/terms/`), from `src/pages/<name>.<code>.html`; since the app links the English URLs for every language,
+  those send Chinese-speaking visitors on to the Chinese ones;
 - the 404 page (`src/pages/`) and where a PostHog, Stripe or Linear sign-in lands if it did not go back to the app;
 - what the PostHog, Stripe and Linear OAuth sign-ins need: `oauth/posthog-client.json`, the `oauth/posthog`, `oauth/stripe` and `oauth/linear`
   https redirects, and `.well-known/apple-app-site-association`, which hands them back to the app;
-- `sitemap.xml` (with every language's alternates), `robots.txt` and `llms.txt` (a plain summary for AI search,
+- `sitemap.xml` (with both languages' alternates), `robots.txt` and `llms.txt` (a plain summary for AI search,
   generated from the English copy).
 
 ```bash
@@ -45,7 +46,7 @@ Headlines use Sofia Sans Extra Condensed Black for Latin and Cyrillic. Other scr
 `src/copy.mjs`, cut down to the characters their headlines use. Each headline is sized so its longest line fills the
 column; the build works out that line's width from the font's advance widths.
 
-After changing a headline in Chinese, Japanese, Korean, Vietnamese, Thai, Hindi or Arabic, run `pnpm run fonts`.
+After changing a Chinese headline, run `pnpm run fonts`.
 It downloads the cut-down fonts again. `node build.mjs` fails and names any character that a headline font lacks.
 
 ## App screens and social cards
@@ -57,7 +58,9 @@ The phones show real app screens from `marketing/app-store/capture.sh`. After a 
 ```
 
 It converts the screens to WebP and renders each language's 1200 × 630 card with headless Chrome. It needs
-`cwebp`, Google Chrome and Python with Pillow.
+`cwebp`, Google Chrome and Python with Pillow. Besides the posters' screens, the site shows four that `capture.sh`
+takes only for the languages in `src/i18n/`: a project page, the stores' regions, and 问问 answering the two questions
+under `shots` in that language's copy.
 
 ## Launch
 
@@ -67,6 +70,7 @@ URL is set, its badge becomes a link and the app's JSON-LD lists it.
 ## Adding a language
 
 1. Add it to `languages` in `src/copy.mjs`.
-2. Add `src/i18n/<code>.json`.
+2. Add `src/i18n/<code>.json`, translated from `en.json`.
 3. If it needs its own headline font, run `pnpm run fonts`.
-4. Run `./scripts/media.sh <code>`.
+4. Run `marketing/app-store/capture.sh <code>`, then `./scripts/media.sh <code>`.
+5. Drop its line from `public/_redirects`.
