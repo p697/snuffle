@@ -1910,6 +1910,54 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(allow.exists)
     }
 
+    func testAskConsentWithdrawalPersistsAndGatesRetry() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1", "-tab", "ask"])
+        app.buttons["askSuggestion-0"].tap()
+        XCTAssertTrue(app.buttons["askRetry"].waitForExistence(timeout: 15))
+        app.buttons["askBack"].tap()
+        app.buttons["askQuota"].tap()
+        let revoke = app.buttons["askRevokeConsent"]
+        revoke.tap()
+        app.alerts.buttons["取消"].tap()
+        XCTAssertTrue(revoke.isHittable)
+        revoke.tap()
+        app.alerts.buttons["askConfirmRevoke"].firstMatch.tap()
+        XCTAssertTrue(revoke.waitForNonExistence(timeout: 5))
+
+        app.terminate()
+        let reopened = makeApp(["-demo", "-askServer", "http://127.0.0.1:1", "-tab", "ask"])
+        reopened.launch()
+        reopened.buttons["askAll"].tap()
+        reopened.buttons["askRecent-0"].tap()
+        reopened.buttons["askRetry"].tap()
+        let allow = reopened.buttons["askConsent"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        reopened.buttons["askConsentDecline"].tap()
+        reopened.buttons["askRetry"].tap()
+        allow.tap()
+        XCTAssertTrue(reopened.buttons["askRetry"].waitForExistence(timeout: 15))
+        reopened.buttons["askBack"].tap()
+        reopened.buttons["askQuota"].tap()
+        XCTAssertTrue(reopened.buttons["askRevokeConsent"].waitForExistence(timeout: 5))
+    }
+
+    func testAskWithdrawalInGermanAndArabic() {
+        for language in ["de", "ar"] {
+            let app = makeApp(["-resetState", "-demo", "-askConsented", "-askServer", "http://127.0.0.1:1", "-tab", "ask"], language: language)
+            app.launch()
+            app.buttons["askQuota"].tap()
+            let revoke = app.buttons["askRevokeConsent"]
+            XCTAssertTrue(revoke.isHittable)
+            revoke.tap()
+            let confirm = app.alerts.buttons["askConfirmRevoke"].firstMatch
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            attach(app, name: "ask-withdrawal-" + language)
+            confirm.tap()
+            XCTAssertTrue(revoke.waitForNonExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
     func testAskPhotoMenuCameraAndPickerCancellation() {
         let app = makeApp(["-resetState", "-demo"])
         app.launch()
