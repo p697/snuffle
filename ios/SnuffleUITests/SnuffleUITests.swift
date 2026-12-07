@@ -31,14 +31,11 @@ final class SnuffleUITests: XCTestCase {
         item.tap()
     }
 
-    /// Goes to another tab from 问问. Something attached opens the input ready to type, and the tab bar waits under the
-    /// keyboard, so the keys go first: the page above the input dragged down into them, as a person would (it
-    /// dismisses interactively, so a drag that stops above the keys leaves them up).
+    /// An attachment focuses the home composer. Tap its background to reveal the tab bar again.
     private func leaveAsk(_ app: XCUIApplication, to tab: String) {
         if app.keyboards.firstMatch.exists {
-            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
-            top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
-            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a drag down into the keys puts them away")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a tap outside the home composer puts the keys away")
         }
         let button = app.buttons[tab]
         XCTAssertTrue(button.waitForExistence(timeout: 5), "the tab bar is back")
@@ -715,21 +712,25 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["chartMenu-1011"].waitForExistence(timeout: 10))
 
         let retention = app.buttons["chartMenu-10103"]
-        // Drag in the page margin so the gesture scrolls vertically even beside an interactive chart.
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.76))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.44))
-        for _ in 0..<12 {
-            if retention.exists, retention.isHittable, retention.frame.midY < app.frame.midY { break }
+        let title = app.staticTexts["Weekly retention"]
+        let top = app.frame.minY + app.frame.height * 0.15
+        // Stop on the title, which exists even while the lazy chart is still loading its menu.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.065, dy: 0.73))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.065, dy: 0.57))
+        for _ in 0..<18 {
+            if title.exists, (top..<app.frame.midY).contains(title.frame.midY) { break }
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
-        XCTAssertTrue(retention.isHittable)
+        attach(app, name: "retention-after-scroll")
+        XCTAssertTrue(retention.waitForExistence(timeout: 10))
         let y = retention.frame.midY
-        XCTAssertLessThan(y, app.frame.midY, "bring the retention grid on screen with its title")
+        XCTAssertTrue((top..<app.frame.midY).contains(y), "bring the retention grid on screen with its title")
         for _ in 0..<4 {
             try await Task.sleep(for: .milliseconds(150))
-            XCTAssertTrue(retention.isHittable)
             XCTAssertEqual(retention.frame.midY, y, accuracy: 1, "the chart stays in place after scrolling stops")
         }
+        retention.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["问问这张图"].waitForExistence(timeout: 5))
     }
 
     /// A dashboard chart onto the card: one of its numbers, renamed, as a small number; then as the days of a surface
@@ -998,10 +999,22 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "store-ferry")
         app.buttons["storeScope-all"].tap()
         app.buttons["storeRow-Quiet Atlas"].tap()
-        XCTAssertTrue(app.buttons["storeScope-Quiet Atlas"].isHittable, "the picked project's chip scrolls into view")
-        XCTAssertTrue(app.buttons["connectSlot-appStore"].waitForExistence(timeout: 5))
+        let picked = app.buttons["storeScope-Quiet Atlas"]
+        XCTAssertTrue(picked.waitForExistence(timeout: 5))
+        let visibleSelection = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard picked.exists else { return false }
+            let frame = picked.frame
+            let visible = frame.intersection(app.frame)
+            return !visible.isEmpty && visible.width >= frame.width - 2 && visible.height >= frame.height - 2
+        }, object: nil)
+        let selected = XCTWaiter.wait(for: [visibleSelection], timeout: 5)
         attach(app, name: "store-atlas")
-        app.buttons["storeScope-Lumen Notes"].tap()
+        XCTAssertEqual(selected, .completed, "the picked project's chip scrolls into view")
+        XCTAssertTrue(app.buttons["connectSlot-appStore"].waitForExistence(timeout: 5))
+        let lumenChip = app.buttons["storeScope-Lumen Notes"]
+        for _ in 0..<4 where !lumenChip.exists || !app.frame.contains(lumenChip.frame) { picked.swipeRight() }
+        XCTAssertTrue(lumenChip.waitForExistence(timeout: 5))
+        lumenChip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let one = app.buttons.matching(NSPredicate(format: "label == '1 星'")).firstMatch
         XCTAssertTrue(one.waitForExistence(timeout: 5))
         one.tap()
@@ -1035,11 +1048,19 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["storeScope-all"].waitForExistence(timeout: 5), "every project's reviews")
         let reply = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'reply-'")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
-        for _ in 0..<4 where !reply.isHittable { app.swipeUp() }
-        attach(app, name: "todo-store")
         let answered = app.buttons[reply.identifier]
-        // Held on the review's text, above its reply button.
-        reply.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -2)).press(forDuration: 1.2)
+        let review = app.staticTexts["reviewBody-" + reply.identifier.dropFirst("reply-".count)]
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        let viewport = app.frame
+        let visible = (viewport.minY + viewport.height * 0.16)..<(viewport.minY + viewport.height * 0.82)
+        for _ in 0..<4 {
+            let y = review.frame.midY
+            if visible.contains(y) { break }
+            if y < visible.lowerBound { app.swipeDown() } else { app.swipeUp() }
+        }
+        attach(app, name: "todo-store")
+        XCTAssertTrue(visible.contains(review.frame.midY))
+        review.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
         let aside = app.buttons["不用回"]
         XCTAssertTrue(aside.waitForExistence(timeout: 5))
         aside.tap()
@@ -1202,15 +1223,15 @@ final class SnuffleUITests: XCTestCase {
         let input = askField(in: app)
         XCTAssertLessThanOrEqual(followUps.frame.maxY, input.frame.minY)
         attach(app, name: "ask-followups")
-        input.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        let end = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: followUps.buttons.firstMatch)
-        XCTAssertEqual(XCTWaiter.wait(for: [end], timeout: 5), .completed)
+        tapOnceSettled(input)
+        _ = composerGapAboveKeyboard(in: app)
         XCTAssertLessThanOrEqual(followUps.frame.maxY, input.frame.minY)
         attach(app, name: "ask-followups-keyboard")
-        followUps.buttons.firstMatch.tap()
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: followUps)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
+        let first = followUps.buttons.firstMatch
+        let question = first.label
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(followUps.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[question].waitForExistence(timeout: 5), "the visible follow-up becomes the next question")
     }
 
     private func startFreeStoreKitSession() throws -> SKTestSession {
@@ -1333,13 +1354,14 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["tab-ask"].tap()
         app.buttons["askMic"].tap()
         app.buttons["refreshButton"].tap()
-        let close = app.buttons["noticeClose"]
-        XCTAssertTrue(close.waitForExistence(timeout: 25))
+        let notice = app.descendants(matching: .any)["refreshNotice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 25))
         let cat = app.descendants(matching: .any).matching(identifier: "snuffle").firstMatch
-        XCTAssertLessThan(close.frame.maxY, cat.frame.minY)
+        let discard = app.buttons["askDiscardVoice"]
         attach(app, name: "ask-voice-refresh-notice")
+        XCTAssertGreaterThan(notice.frame.minY, max(cat.frame.maxY, discard.frame.maxY), "the notice sits below the centered dictation controls")
         XCTAssertTrue(app.buttons["askMic"].isHittable)
-        XCTAssertTrue(app.buttons["askDiscardVoice"].isHittable)
+        XCTAssertTrue(discard.isHittable)
     }
 
     func testDictationShowsWordsThenStopsForEditing() {
@@ -1395,7 +1417,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["tab-ask"].tap()
         app.buttons["askMic"].tap()
         let field = askField(in: app)
-        try checkTail("PostHog", in: app, field: field)
+        try checkTail("REVENUE", in: app, field: field)
         app.buttons["askDiscardVoice"].tap()
         XCTAssertFalse(app.buttons["askSend"].exists)
     }
@@ -2204,12 +2226,16 @@ final class SnuffleUITests: XCTestCase {
             sleep(1)
             attach(app, name: "bottom-\(tab)")
         }
-        // The last card of 总览 can be reached above the bar once scrolled to the end. Its frame is not
-        // checked: SwiftUI reports a combined NavigationLink taller than the screen. The screenshot shows the gap.
+        // The last card of 总览 must fit above the bar and open the project.
         app.buttons["tab-today"].tap()
         for _ in 0..<6 { app.swipeUp(velocity: .fast) }
         sleep(1)
-        XCTAssertTrue(app.buttons["card-Quiet Atlas"].isHittable)
+        attach(app, name: "bottom-today-after-return")
+        let last = app.buttons["card-Quiet Atlas"]
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        XCTAssertLessThan(last.frame.maxY, app.buttons["tab-today"].frame.minY)
+        last.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.1)).tap()
+        XCTAssertTrue(app.buttons["boardChip-overview"].waitForExistence(timeout: 5))
     }
 
     // Every shipped language: the tabs and settings show no leftover Chinese, and right-to-left Arabic mirrors the
