@@ -39,16 +39,11 @@ struct CatMemoryTests {
 
     @Test func hatOnNewYearAndLunarNewYearForChinese() {
         let memory = CatMemory()
-        #expect(CatWear.today(pro: false, memory: memory, now: date(2027, 1, 1), calendar: calendar, language: "en").hat)
+        #expect(CatWear.today(memory: memory, now: date(2027, 1, 1), calendar: calendar, language: "en").hat)
         // 2027's lunar new year falls on February 6.
-        #expect(CatWear.today(pro: false, memory: memory, now: date(2027, 2, 6), calendar: calendar, language: "zh-Hans-CN").hat)
-        #expect(!CatWear.today(pro: false, memory: memory, now: date(2027, 2, 6), calendar: calendar, language: "en").hat)
-        #expect(!CatWear.today(pro: false, memory: memory, now: date(2027, 2, 7), calendar: calendar, language: "zh-Hant").hat)
-    }
-
-    @Test func bowWithPro() {
-        #expect(CatWear.today(pro: true, memory: CatMemory(), now: date(2027, 5, 5), calendar: calendar, language: "en") == CatWear(bow: true))
-        #expect(CatWear.today(pro: false, memory: CatMemory(), now: date(2027, 5, 5), calendar: calendar, language: "en") == CatWear())
+        #expect(CatWear.today(memory: memory, now: date(2027, 2, 6), calendar: calendar, language: "zh-Hans-CN").hat)
+        #expect(!CatWear.today(memory: memory, now: date(2027, 2, 6), calendar: calendar, language: "en").hat)
+        #expect(!CatWear.today(memory: memory, now: date(2027, 2, 7), calendar: calendar, language: "zh-Hant").hat)
     }
 
     @Test func decodesWhatAnOlderVersionWrote() throws {

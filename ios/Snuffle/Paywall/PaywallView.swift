@@ -334,7 +334,7 @@ struct PaywallView: View {
         }
     }
 
-    /// Paid: the cat hops twice and purrs, and its bow (`CatWear`) is on before the paywall goes.
+    /// Paid: the cat hops twice and purrs before the paywall goes.
     private func celebrate() async {
         model.feedback.sale()
         cat = CatState(out: true, reaction: .cheer, reactionToken: cat.reactionToken + 1)
