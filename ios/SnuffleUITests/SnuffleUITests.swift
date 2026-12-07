@@ -1417,6 +1417,19 @@ final class SnuffleUITests: XCTestCase {
         app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
     }
 
+    /// Taps an element once it has stopped moving. 问问's input springs between the home's middle and a conversation's
+    /// foot, and a tap aimed at it mid-flight lands where it was.
+    private func tapOnceSettled(_ element: XCUIElement) {
+        var last = CGRect.null
+        for _ in 0..<20 {
+            let frame = element.frame
+            if frame == last { break }
+            last = frame
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        element.tap()
+    }
+
     private func checkTail(_ word: String, in app: XCUIApplication, field: XCUIElement) throws {
         let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value ENDSWITH %@", word), object: field)
         XCTAssertEqual(XCTWaiter.wait(for: [value], timeout: 15), .completed)
@@ -1615,7 +1628,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["tab-ask"].tap()
         app.buttons["askAll"].tap()
         app.buttons["askRecent-0"].tap()
-        askField(in: app).tap()
+        tapOnceSettled(askField(in: app))
         _ = composerGapAboveKeyboard(in: app)
 
         app.buttons["askNew"].tap()
