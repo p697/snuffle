@@ -146,6 +146,23 @@ struct AskAnswerTests {
         #expect(saved.mood == .calm, "answers kept before there were moods")
     }
 
+    /// Claude now and then writes its `answer` call out as text instead of making it, in either of two shapes, as
+    /// text or inside the answer it should have filled: what the person sees is the answer, never the markup.
+    @Test(arguments: [
+        "answer\n<invoke name=\"answer\">\n<parameter name=\"answer\">我想要微焦的。你呢？</parameter>\n<parameter name=\"cards\">[]</parameter>\n<parameter name=\"followUps\">[\"辣的\",\"咸香的\"]</parameter>\n<parameter name=\"mood\">glad</parameter>\n</invoke>\nal",
+        "<answer>我想要微焦的。你呢？</answer>\n<parameter name=\"cards\">[]</parameter>\n<parameter name=\"followUps\">[\"辣的\",\"咸香的\"]</parameter>\n<parameter name=\"mood\">glad</parameter>"
+    ])
+    func anAnswerCallWrittenOutAsTextIsReadAsTheAnswer(_ written: String) throws {
+        let inside = String(decoding: try JSONEncoder().encode(["answer": written]), as: UTF8.self)
+        for message in [written, inside] {
+            let answer = try #require(AskAnswer.read(message, pages: [:]))
+            #expect(answer.answer == "我想要微焦的。你呢？")
+            #expect(answer.followUps == ["辣的", "咸香的"])
+            #expect(answer.mood == .glad)
+        }
+        #expect(AskAnswer.read("用 <b>粗体</b> 写。", pages: [:])?.answer == "用 <b>粗体</b> 写。", "other tags stay text")
+    }
+
     @Test func anAnswerMissingPartsStillDecodes() throws {
         let answer = try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"好","cards":[{"label":"x"}]}"#.utf8))
         #expect(answer.answer == "好")

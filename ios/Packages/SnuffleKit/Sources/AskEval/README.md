@@ -53,6 +53,24 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## Answer calls written out as text, 2026-12-07
+
+A person saw `answer` and `<invoke name="answer"><parameter name="answer">…` as 问问's reply to the third question
+of a chat. Earlier answers go back into the conversation as plain text, and from the third question on Sonnet now
+and then answers in text too, writing the `answer` call out instead of making it, in one of two shapes: the tool's
+name and `<invoke …>`, or `<answer>…</answer>` and the other fields as `<parameter …>`. Six chat conversations of
+three or four questions, run twice on `anthropic/claude-sonnet-5-5:low`: 3 of 46 answers came out that way, all of
+them third or fourth questions.
+
+- **Earlier answers sent back as `answer` calls** (with a result opening the next question) ended it, 0 of 92, but
+  Sonnet then saw that no read came before its earlier answers and told the person they were made up: in C1 and C3,
+  4 of 12 follow-ups, and still 4 of 17 with a result saying the reads were made then but not kept, against 0 of 12
+  with plain text. Not shipped.
+- **Shipped:** the app reads such a call as the answer it holds, fields included, and while it streams shows only
+  the answer inside it. 91 answers in two more runs: none showed markup or lacked follow-ups.
+- **Open:** 3 calls in about 200 ran to `max_tokens` (16,000 tokens, about 80 s, then an error), twice on a third
+  or fourth chat question and once on a first; production has had none in 53 Sonnet calls.
+
 ## The answer streams, 2026-12-06
 
 In the app, Sonnet's answers showed nothing for seconds and then appeared all at once. Claude Sonnet 5.5 (and Opus

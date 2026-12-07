@@ -77,6 +77,7 @@ public struct AskEventParser: Sendable {
 /// is plain text (a Chat Completions model that ignored the shape) and streams as it is, up to a `{`. Anything
 /// unexpected stops the deltas; the whole answer is still read at the end. An end that may be an empty code block
 /// (`AskText.emptyFence`) is held back until more text shows it is not, and dropped when the answer ends with it.
+/// An `answer` call written out as text shows only the answer inside it (`WrittenCall`).
 public struct AskAnswerText: Sendable {
     private enum Phase { case opening, string, plain, closed }
     private var phase = Phase.opening
@@ -84,12 +85,13 @@ public struct AskAnswerText: Sendable {
     private var tail = ""
     private var held = ""
     private var highSurrogate: UInt16?
+    private var call = WrittenCall()
 
     public init() {}
 
     /// Feeds the next piece of the message; returns the answer text it completes (often empty).
     public mutating func push(_ chunk: String) -> String {
-        let text = held + next(chunk)
+        let text = held + call.filter(next(chunk))
         held = ""
         guard phase != .closed else { return AskText.droppingEmptyFences(text) }
         guard let start = text.firstMatch(of: AskText.emptyFenceStart)?.range.lowerBound else { return text }
@@ -127,6 +129,52 @@ public struct AskAnswerText: Sendable {
     }
 
     private static var opening: Regex<Substring> { /^\s*(?:```(?:json)?\s*)?\{\s*"answer"\s*:\s*"/ }
+
+    /// Claude now and then writes its `answer` call out as text (`AskAnswer.called`), as the message or inside the
+    /// answer: text that may open one is held until it shows the answer's start, and then only the answer passes.
+    private struct WrittenCall: Sendable {
+        private enum Phase { case deciding, inside, done, passing }
+        private var phase = Phase.deciding
+        private var buffer = ""
+
+        mutating func filter(_ text: String) -> String {
+            switch phase {
+            case .passing: return text
+            case .done: return ""
+            case .deciding:
+                buffer += text
+                if let marker = buffer.firstMatch(of: /<parameter name="answer">|<answer>/) {
+                    let rest = String(buffer[marker.range.upperBound...])
+                    buffer = ""
+                    phase = .inside
+                    return filter(rest)
+                }
+                if Self.mayOpen(buffer.drop { $0.isWhitespace }) && buffer.count < 400 { return "" }
+                phase = .passing
+                defer { buffer = "" }
+                return buffer
+            case .inside:
+                let text = buffer + text
+                buffer = ""
+                if let end = text.range(of: "</") {
+                    phase = .done
+                    return String(text[..<end.lowerBound])
+                }
+                // Perhaps the start of the closing tag.
+                if text.hasSuffix("<") {
+                    buffer = "<"
+                    return String(text.dropLast())
+                }
+                return text
+            }
+        }
+
+        /// How the written calls begin: `<answer>`, `<invoke`, or the tool's name and then a tag.
+        private static func mayOpen(_ text: Substring) -> Bool {
+            ["<answer>", "<invoke"].contains { $0.hasPrefix(text) || text.hasPrefix($0) } || "answer".hasPrefix(text)
+                || text.hasPrefix("answer") && text.dropFirst(6).first.map { $0.isWhitespace || $0 == "<" } != false
+        }
+    }
 
     private mutating func decode(_ input: String) -> String {
         tail = ""

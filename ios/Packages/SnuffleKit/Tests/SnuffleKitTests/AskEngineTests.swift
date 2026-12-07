@@ -32,6 +32,28 @@ struct AskEngineTests {
         #expect(["  Users are ", "up.", "\n\n{\"answer\":\"Users"].map { plain.push($0) }.joined() == "Users are up.\n\n")
     }
 
+    /// An `answer` call Claude wrote out as text shows only the answer inside it while it streams, as the message or
+    /// inside the answer, however the stream is cut; text that only looks like the start of one shows whole.
+    @Test func streamsOnlyTheAnswerOfACallWrittenOutAsText() throws {
+        func streamed(_ message: String, by size: Int) -> String {
+            var text = AskAnswerText()
+            return stride(from: 0, to: message.count, by: size).map { text.push(String(message.dropFirst($0).prefix(size))) }.joined()
+        }
+        let calls = [
+            "answer\n<invoke name=\"answer\">\n<parameter name=\"answer\">我想要微焦的。你呢？</parameter>\n<parameter name=\"followUps\">[\"辣的\"]</parameter>\n</invoke>\nal",
+            "<answer>我想要微焦的。你呢？</answer>\n<parameter name=\"followUps\">[\"辣的\"]</parameter>"
+        ]
+        for call in calls {
+            let inside = String(decoding: try JSONEncoder().encode(["answer": call]), as: UTF8.self)
+            for message in [call, inside] {
+                for size in [1, 4, 64] { #expect(streamed(message, by: size) == "我想要微焦的。你呢？") }
+            }
+        }
+        for plain in ["answers vary by store.", "<3 thanks!"] {
+            for size in [1, 4, 64] { #expect(streamed(plain, by: size) == plain) }
+        }
+    }
+
     @Test func dropsAnEmptyCodeBlockTheAnswerEndsWith() throws {
         func message(_ answer: String) throws -> String {
             String(decoding: try JSONEncoder().encode(["answer": answer]), as: UTF8.self)

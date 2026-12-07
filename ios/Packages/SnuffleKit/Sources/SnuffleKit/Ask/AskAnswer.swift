@@ -59,12 +59,14 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             body = String(body.drop { $0 != "\n" }).trimmingCharacters(in: .whitespacesAndNewlines)
             if body.hasSuffix("```") { body = String(body.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines) }
         }
-        guard let raw = JSONValue.parse(body)?.fields != nil ? JSONValue.parse(body) : embedded(in: body) else {
+        guard var raw = JSONValue.parse(body)?.fields != nil ? JSONValue.parse(body) : embedded(in: body) else {
             // Cut-off JSON is not an answer; plain text from a model that ignored the shape is.
             guard !body.hasPrefix("{") else { return nil }
             let text = plain(body)
             return text.isEmpty ? nil : AskAnswer(answer: text)
         }
+        // The call written out inside the answer it should have filled.
+        if let inner = raw["answer"]?.text.flatMap(called(in:)) { raw = inner }
         let answer = plain(raw["answer"]?.text ?? "")
         guard !answer.isEmpty else { return nil }
 
@@ -131,10 +133,24 @@ public struct AskAnswer: Codable, Hashable, Sendable {
 
     /// The answer object a Chat Completions model wrote after some text of its own.
     static func embedded(in text: String) -> JSONValue? {
+        if let called = called(in: text) { return called }
         guard let start = text.firstMatch(of: /\{\s*"answer"\s*:/)?.range.lowerBound,
               let end = text.lastIndex(of: "}"), start < end,
               let raw = JSONValue.parse(String(text[start...end])), raw.fields != nil else { return nil }
         return raw
+    }
+
+    /// The answer when Claude wrote its `answer` call out as text instead of making it (`<parameter name="answer">…`,
+    /// or the answer in `<answer>…</answer>` and the rest as parameters): each value, as JSON where it is JSON.
+    static func called(in text: String) -> JSONValue? {
+        guard text.contains(#"<parameter name=""#) else { return nil }
+        var fields: [String: JSONValue] = [:]
+        if let answer = text.firstMatch(of: /<answer>((?s).*?)<\/answer>/) { fields["answer"] = .string(String(answer.output.1)) }
+        for match in text.matches(of: /<parameter name="(\w+)">((?s).*?)<\/parameter>/) {
+            let value = String(match.output.2)
+            fields[String(match.output.1)] = JSONValue.parse(value).flatMap { $0.items != nil || $0.fields != nil ? $0 : nil } ?? .string(value)
+        }
+        return fields["answer"] == nil ? nil : .object(fields)
     }
 
     static let formats: Set = ["count", "money", "percent", "rating", "number"]
