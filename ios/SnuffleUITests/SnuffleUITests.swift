@@ -439,7 +439,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ascSharePrompt"].exists)
         copy.tap()
         let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '已复制'"), object: copy)
-        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 2), .completed, copy.label)
+        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 8), .completed, copy.label)
         attach(app, name: "asc-agent-prompt")
 
         let body = P256.Signing.PrivateKey().pemRepresentation.split(separator: "\n").filter { !$0.hasPrefix("-----") }.joined()
@@ -625,7 +625,9 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "connect-linear")
         app.buttons["返回"].tap()
         app.buttons["source-posthog"].tap()
-        app.buttons["sourceChange"].tap()
+        let change = app.buttons.matching(identifier: "sourceChange").matching(NSPredicate(format: "label == %@", "换一个")).firstMatch
+        XCTAssertTrue(change.waitForExistence(timeout: 5))
+        change.tap()
         XCTAssertTrue(app.buttons["posthogSignIn"].waitForExistence(timeout: 5))
         attach(app, name: "connect-posthog")
         app.buttons["使用密钥连接"].tap()

@@ -809,13 +809,10 @@ struct AppStoreConnectPage: View {
         }
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .task(id: copied) {
-            guard copied, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
-            withAnimation(.snappy) { copied = false }
-        }
+        .onDisappear { copied = false }
     }
 
-    /// Supply missing identifiers or paste the contents of the selected key.
+    /// Manual key creation instructions for the selected key type.
     private var steps: some View {
         VStack(alignment: .leading, spacing: 14) {
             if teamKey {
