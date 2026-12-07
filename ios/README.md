@@ -16,8 +16,8 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   card editor, unit, which way is good, hourly or not, a cap such as "2,500+", and for the person's, the page on the
   service that 待你处理 opens) and reads a batch through one connection; a card holds them as `Metric.reading(id)`,
   and a project that starts reading a connector gets its `cardRow` on its card while there is room. Before a refresh, `NumberPlan` (`Refresh/Readings.swift`)
-  groups what is in use by connection, so each connection is read once however many projects use it and an hourly
-  number only once its hour is up; `ReadingStore` keeps the readings by link and by connection, a failing connection
+  groups batchable reads by connection and store reads by app. Hourly numbers are read only once their hour is up.
+  `ReadingStore` keeps the readings by link and by connection, a failing connection
   keeps its last ones, and each project's snapshot takes its own from there. The App Store's rating and Google
   Play's vitals are read this way. A connector 问问 can read lists its tools (`ProvidesTools`, in `<Name>Tools.swift`
   beside it: a `ToolSpec` each, with its parameters, whether it changes anything, the shapes its results come in and
@@ -33,8 +33,14 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   `Sources/AskEval` is 问问's evaluation, a macOS command that runs questions through the real engine (its README).
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
-  into the refresh's count while it runs). A button tap or pull reads all included projects, revealed one by one
-  on whichever page is open (`refreshLift`), with a project page's own project first. Pulls join an ongoing full
+  into the refresh's count while it runs). A button tap or pull admits up to three included projects in display
+  order, starting with the open project. Each completion frees a slot immediately. Cards lift while reading
+  and update in place as soon as their own sources finish. Standalone account reads can finish after the cards.
+  The app and widget use the same scheduler (`RefreshBatch`). Within each process, `RefreshQueue` allows eight
+  refresh HTTP transfers at once, with at most three queries per PostHog project and four background transfers.
+  Foreground transfers get the next eligible slot. Apple public lookups and product pages also retain their
+  service limits. Identical reads share an in-flight request and small successful responses can be reused during
+  the round and its store listing pass (256 entries, 64 KiB each, 2 MiB of payload total). Pulls join an ongoing full
   refresh; pulling on a project page lets go once its project lands. Tapping the yellow button while reading
   cancels the outstanding reads and saves the cards already revealed. The notice reports how many landed. The
   next tap starts from the beginning. Once all cards land, a tap cuts the cat's finale short and starts again.
@@ -215,10 +221,13 @@ The three menu icons use the rounded outlines of the tab bar. Photos and data ha
 
 The picker (`Ask/AskAttachPicker.swift`) shows one project at a time, switched by the chips at the top: this
 conversation's charts, the card's numbers, then a tab per dashboard on the project's shelf and one for Snuffle's own
-charts (days, platforms, revenue, subscriptions, ratings). Up to four can be picked; the bar at the bottom attaches
-them in the order picked. Each is drawn as an `AskThumb` (its number and the chart's shape), the same in the picker,
-the input and the sent question. Dashboard charts run as they come into view, like on the project page. Hold one down
-to see it large. Search looks across every project and reads each shelf's dashboards that are not loaded yet.
+charts (days, platforms, revenue, subscriptions, ratings). "全部 N", kept at the end of the tabs, lists every dashboard
+of the project (`AllBoardsView`, as on the project page); one opened there joins the tabs until the picker closes,
+without changing the shelf. Up to four can be picked; the bar at the bottom attaches them in the order picked. Each is
+drawn as an `AskThumb` (its number and the chart's shape), the same in the picker, the input and the sent question.
+Dashboard charts run as they come into view, like on the project page. Hold one down to see it large. Search looks
+across every project: charts of the shelf's dashboards (read if not loaded yet) and of those opened, and every
+dashboard by name, which opens as a tab.
 
 ### Dictation
 
@@ -307,8 +316,11 @@ screenshot of each tab in every language.
 
 ## Stripe
 
-Connect a single Stripe account per project in Add or Project Settings. In the Stripe Dashboard create a restricted
-key. Grant read access to the resources for GET /v1/account, /v1/charges and /v1/refunds. Grant Subscriptions read
+Connect a single Stripe account per project in Add or Project Settings. When [Stripe OAuth](../server/README.md#stripe-oauth) is enabled, the same screen also offers read-only
+sign-in with Stripe. The app checks the one-time state and account, saves tokens in the shared Keychain and
+renews via snuffle.ai before expiry. The app and widgets serialize renewal through a shared file lock.
+For a key connection, in the Stripe Dashboard create a restricted
+key. Grant read access to the resources for GET /v1/account, /v1/charges and /v1/refunds. Enable Balance read for the expanded settlements used to calculate proceeds. Grant Subscriptions read
 access for active and trialing counts. Snuffle verifies the account and both payment endpoints from the phone before
 saving the key to Keychain. The account identity includes the environment, so rotating a key preserves its link.
 
@@ -356,10 +368,10 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
 - `-forcePro` unlocks Pro in debug builds only.
 - `-sampleWorkspace` (debug) makes the demo projects the person's own and reads them from the demo world, dashboards
   included, so the project pages, editors and dashboard import can be tried without signing in.
-- `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|projects` opens on that tab (`reviews` is 商店); `-refreshAfterLaunch`
+- `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|ask` opens on that tab (`reviews` is 商店); `-refreshAfterLaunch`
   presses the refresh button two seconds in. `marketing/app-store/capture.sh` uses them for the App Store screenshots.
-- `-askConsented` skips 问问's first-use notice; `-askSuggestion rise` (or `drop`, `reviews`, `compare`) asks the first
-  question worth asking of that kind once 问问 shows, for the App Store screenshots.
+- `-askConsented` skips 问问's first-use notice; `-askQuestion "…"` asks that question once 问问 shows, as if typed,
+  for the App Store screenshots; `-askServer <url>` (debug) points 问问 at a local server.
 - `-askHistoryFixture` (debug) adds five past conversations, one a day, so 问问's home has 最近 and the list of
   every conversation has something to search.
 - `-askAttachFixture` (debug) opens 问问's home with a dashboard chart attached to the next question, its ways in

@@ -97,7 +97,7 @@ public struct GooglePlayClient: Sendable {
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "timelineSpec": ["aggregationPeriod": "DAILY", "startTime": end.dayBefore.json, "endTime": end.json],
             "metrics": [vital.metric]
-        ])
+        ], options: .sortedKeys)
         return try GooglePlayParsing.rate(try await http.send(request, connector: .googlePlay), metric: vital.metric)
     }
 

@@ -14,6 +14,10 @@ public struct StripeConnector: Connector {
     public var purpose: String { String(localized: "收入和订单", bundle: .module) }
     public var sendsToModel: String { String(localized: "收入、订单和订阅的汇总，不含任何一个客户", bundle: .module) }
 
+    public func renew(_ token: OAuthToken, http: HTTPClient) async throws -> OAuthToken {
+        try await StripeOAuth.renew(token, http: http)
+    }
+
     public func unbound(_ project: inout Project) {
         if project.metrics.revenue == .stripe { project.metrics.revenue = .none }
     }
@@ -52,10 +56,11 @@ extension Project {
 
 extension LiveProvider {
     func stripe(_ project: Project) async throws -> StripeClient {
-        guard let id = project.stripe?.connectionId,
-              case .token(let key) = try await tokens.credential(id, for: .stripe) else {
-            throw SourceError.missingCredential(.stripe)
+        guard let link = project.stripe, let id = link.connectionId else { throw SourceError.missingCredential(.stripe) }
+        let credential = try await tokens.fresh(id, for: .stripe)
+        if case .oauth(let token) = credential, token.accountRef != link.resourceId {
+            throw SourceError.unauthorized(.stripe)
         }
-        return StripeClient(key: key.value, http: http)
+        return try StripeClient(credential: credential, http: http)
     }
 }

@@ -157,7 +157,9 @@ public struct PostHogClient: Sendable {
         var request = try await request("api/projects/\(projectId)/query/")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(query: query, name: "snuffle_insight", refresh: fresh ? "force_blocking" : nil))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        request.httpBody = try encoder.encode(Body(query: query, name: "snuffle_insight", refresh: fresh ? "force_blocking" : nil))
         let kind = InsightTile.Kind(query: query["kind"]?.string)
         return InsightResult.parse(try await http.decode(JSONValue.self, request, connector: .posthog), kind: kind, at: now)
     }
@@ -174,7 +176,9 @@ public struct PostHogClient: Sendable {
         var request = try await request("api/projects/\(projectId)/query/")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(query: .init(query: hogql), name: name))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        request.httpBody = try encoder.encode(Body(query: .init(query: hogql), name: name))
         let response: Response = try await http.decode(Response.self, request, connector: .posthog)
         return response.results ?? []
     }

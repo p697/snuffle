@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Suas chaves ficam", "no seu celular."],
-    "sub": "Suas contas e chaves nunca passam pelos nossos servidores.",
+    "sub": "O Snuffle não armazena credenciais nos seus servidores.",
     "rows": [
       ["Direto", "Os dados vêm direto de cada plataforma"],
       ["No celular", "Contas e chaves ficam no seu celular"],
@@ -49,7 +49,7 @@
       },
       {
         "q": "Meus dados estão seguros?",
-        "a": "As contas e chaves que você conecta ficam no seu celular, e o app pede seus dados diretamente a cada plataforma. Quando você faz uma pergunta à IA, a pergunta e os dados de que ela precisa passam pelo nosso servidor até a OpenAI ou a Anthropic; a menos que você denuncie uma resposta, não os guardamos. Nossas estatísticas de uso anônimas nunca incluem suas contas, chaves, números ou avaliações. O código é aberto e está no GitHub."
+        "a": "As contas e chaves que você conecta ficam no seu celular, e o app pede seus dados diretamente a cada plataforma. Quando você faz uma pergunta à IA, a pergunta e os dados de que ela precisa passam pelo nosso servidor até a OpenAI ou a Anthropic; a menos que você denuncie uma resposta, não os guardamos. Nossas estatísticas de uso anônimas nunca incluem suas contas, chaves, números ou avaliações. O código é aberto e está no GitHub. Ao entrar com o Stripe, o servidor do Snuffle repassa os tokens apenas na autorização e na renovação, sem armazená-los nem registrá-los. Seu celular consulta diretamente a receita e as assinaturas de toda a conta."
       },
       {
         "q": "É grátis?",

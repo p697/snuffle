@@ -14,6 +14,8 @@ count=8   # posters per language, as many as index.html draws
 profiles=$(mktemp -d)
 trap 'rm -rf "$profiles"' EXIT
 for lang in "${langs[@]}"; do
+  # Start empty, so a poster that was dropped from index.html is not left behind to be uploaded.
+  rm -rf "out/$lang"
   mkdir -p "out/$lang"
   for shot in $(seq 1 "$count"); do
     # Each Chrome needs its own profile to run side by side.

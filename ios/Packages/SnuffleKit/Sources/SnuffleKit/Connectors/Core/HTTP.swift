@@ -94,6 +94,15 @@ public struct HTTPClient: Sendable {
     }()
 
     public func send(_ request: URLRequest, connector: ConnectorID) async throws -> Data {
+        if let network = RefreshNetwork.current {
+            return try await network.read(request, connector: connector) {
+                try await perform(request, connector: connector)
+            }
+        }
+        return try await perform(request, connector: connector)
+    }
+
+    private func perform(_ request: URLRequest, connector: ConnectorID) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
