@@ -53,6 +53,7 @@ private struct AskPanelPage: View {
     var toggleMemory: () -> Void
     var openModel: () -> Void
     @State private var retrying = false
+    @State private var confirmingRevocation = false
     @State private var buying = false
     @State private var message: String?
     @State private var paywall = false
@@ -82,6 +83,13 @@ private struct AskPanelPage: View {
         .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .sheetPage()
+        .alert("停止向 AI 分享数据？", isPresented: $confirmingRevocation) {
+            Button("取消", role: .cancel) {}
+            Button("停止共享", role: .destructive) { ask.revokeConsent() }
+                .accessibilityIdentifier("askConfirmRevoke")
+        } message: {
+            Text("正在进行的提问会停止。再次允许前，定时提问也不会发送。已有对话和记忆会保留。")
+        }
         .sheet(isPresented: $paywall) { PaywallView(reason: .ask) }
         .task { if ask.consented { await ask.refreshAccount() } }
     }
@@ -271,6 +279,19 @@ private struct AskPanelPage: View {
             }
             .accessibilityIdentifier("settingsAskMemory")
             .accessibilityAddTraits(expanded ? .isSelected : [])
+            if ask.consented {
+                RowDivider()
+                Button { confirmingRevocation = true } label: {
+                    HStack(spacing: 10) {
+                        RowIcon(symbol: "hand.raised").accessibilityHidden(true)
+                        Text("停止向 AI 分享数据").font(.system(size: 16, weight: .semibold))
+                        Spacer()
+                    }
+                    .frame(minHeight: 56)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("askRevokeConsent")
+            }
         }
         .buttonStyle(.plain)
         .foregroundStyle(Palette.ink)
