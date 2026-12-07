@@ -54,6 +54,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `refresh_completed` | All project cards have landed. Duration includes sequential card animations and the final settling pause, and excludes independent account-only reads, store listings, and the cat finale | `trigger` (manual, open, connect, retry), `projects`, `failed_projects`, `went_up`, `sale`, `duration_ms` |
 | `overview_refresh_replayed` | The overview replays the last completed refresh’s card marks | — |
 | `cat_played` | The person plays with the cat behind the refresh button: holds it until the cat comes out to be petted, until it brings a gift, or drags off the button to chase the dot | `play` (pet, gift, chase); for a gift `gift` (milestone, orders, review, ahead, sock). Never what the gift says |
+| `award_brought` | A refresh the person started ends on a milestone and the cat brings its award (at most one a day) | `kind` (users, first_revenue, mrr, subscriptions, best_day, first_five_star, ratings). Never the number, the product or the store |
 | `refresh_stopped` | The person stops a refresh before every card has landed | `trigger`, `completed_projects` (cards committed before the stop) |
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |
 | `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, ask, tasks, general |

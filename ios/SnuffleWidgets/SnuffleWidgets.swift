@@ -87,7 +87,15 @@ struct RefreshAllIntent: AppIntent {
         cache.readings.prune(projects: projects, connections: connections)
         cache.recordRefresh(at: Date(), overviewMarks: marks)
         store.save(cache)
-        if !settings.demoMode { SharedContainer.catMemory.recordRefresh(at: Date()) }
+        if !settings.demoMode {
+            let memory = SharedContainer.catMemory.recordRefresh(at: Date())
+            // Kept for the cat to bring at the next refresh in the app.
+            SharedContainer.awards.update { book in
+                for project in included {
+                    if let snapshot = cache.snapshots[project.id] { book.observe(snapshot, of: project, refresh: memory.refreshes) }
+                }
+            }
+        }
         // Surfaces found here are kept, as the app keeps them, so they are not looked for on every tap.
         if !settings.demoMode, !found.isEmpty, var workspace = SharedContainer.workspace.load() {
             let adopted = found.map { workspace.adopt($0.value, for: $0.key) }

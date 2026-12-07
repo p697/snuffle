@@ -1,0 +1,264 @@
+import SnuffleKit
+import SwiftUI
+
+/// What an award says: its big figure, what it counts, and when the cat brought it.
+struct AwardText {
+    var award: Award
+
+    init(_ award: Award) { self.award = award }
+
+    /// "1,000", "$100", "+312", "★★★★★".
+    var headline: String {
+        switch award.kind {
+        case .users(let mark), .subscriptions(let mark), .ratings(let mark, _): Format.number(mark)
+        case .mrr(let mark): Format.money(Double(mark), currency: award.currency ?? "USD")
+        case .firstRevenue(let amount): amount.map { Format.money($0, currency: award.currency ?? "USD") } ?? "#1"
+        case .bestDay(let users, _): Format.delta(users: users)
+        case .firstFiveStar: "★★★★★"
+        }
+    }
+
+    /// What the figure counts: 累计用户, MRR, 第一笔收入….
+    var label: String {
+        switch award.kind {
+        case .users: Metric.totalUsers.title
+        case .subscriptions: Metric.activeSubscriptions.title
+        case .mrr: Metric.mrr.title
+        case .firstRevenue: String(localized: "第一笔收入")
+        case .bestDay: String(localized: "新用户最多的一天")
+        case .firstFiveStar: String(localized: "第一个五星评分")
+        case .ratings(_, let store): String(localized: "\(store.displayName) 评分人数", comment: "How many people rated an app on a store, under the number on an award. The store's name is App Store or Google Play.")
+        }
+    }
+
+    /// Since when a best day is the best: "自 11/1 起".
+    var since: String? {
+        guard case .bestDay(_, let since) = award.kind else { return nil }
+        return String(localized: "自 \(Format.day(since)) 起", comment: "Under the best-day label on an award: the day Snuffle began watching, so the best since then.")
+    }
+
+    /// "2026年12月7日 · 第 37 次刷新".
+    var footer: String {
+        let date = Format.date(award.date)
+        guard let refresh = award.refresh, refresh > 0 else { return date }
+        return date + " · " + String(localized: "第 \(refresh) 次刷新", comment: "On an award, after its date: which refresh brought it, counting every refresh since the app was installed.")
+    }
+
+    /// The award read out in one line, for VoiceOver.
+    var spoken: String {
+        [String(localized: "奖状"), award.projectName, label, headline, since].compactMap(\.self).joined(separator: ", ")
+    }
+}
+
+/// An award's card, tilted above the refresh button where the cat brought it. A tap opens its certificate.
+struct AwardCard: View {
+    var award: Award
+    var project: Project?
+    var open: () -> Void
+    var close: () -> Void
+
+    var body: some View {
+        let text = AwardText(award)
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    if let project { ProjectBadge(project: project, size: 14) }
+                    Text(verbatim: award.projectName + " · " + text.label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.mute)
+                        .lineLimit(1)
+                }
+                .padding(.trailing, 22)
+                Text(verbatim: text.headline)
+                    .font(Typeface.number(40))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Palette.card)
+                    .shadow(color: Palette.shadow.opacity(0.18), radius: 14, y: 8)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2.5))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(text.spoken))
+        .accessibilityIdentifier("catAward")
+        .overlay(alignment: .topTrailing) {
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Palette.mute)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("关闭"))
+            .accessibilityIdentifier("catAwardClose")
+            .padding(2)
+        }
+        .frame(maxWidth: 240)
+        .fixedSize(horizontal: false, vertical: true)
+        .rotationEffect(.degrees(-3))
+    }
+}
+
+/// An award on its certificate, the whole screen in the accent: the cat lies on top of it purring, a heart rising
+/// over its head. Paper and ink in either appearance: it is a thing, not a page.
+struct AwardCertificate: View {
+    var award: Award
+    var project: Project?
+    /// Just brought, so it is taken (收下); from the wall, only looked at again.
+    var brought = true
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppModel.self) private var model
+    @Environment(CatDirector.self) private var director: CatDirector?
+    @State private var shown = false
+
+    private static let ink = Color(hex: 0x121210)
+    private static let catWidth: CGFloat = 112
+
+    var body: some View {
+        let text = AwardText(award)
+        ZStack {
+            accent.ignoresSafeArea()
+            Confetti(shown: shown || reduceMotion)
+            VStack(spacing: 0) {
+                Spacer(minLength: 24)
+                certificate(text)
+                    .padding(.top, Self.catWidth * 0.72)
+                    .scaleEffect(shown || reduceMotion ? 1 : 0.86)
+                    .opacity(shown || reduceMotion ? 1 : 0)
+                Spacer(minLength: 24)
+                Button(brought ? String(localized: "收下") : String(localized: "完成")) { dismiss() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("awardTake")
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
+        }
+        .environment(\.colorScheme, .light)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("awardCertificate")
+        .onAppear {
+            director?.panelOpened()
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { shown = true }
+        }
+        .onDisappear { director?.panelClosed() }
+        .task {
+            // A purr under the finger while it settles on the certificate.
+            let feedback = model.feedback
+            feedback.cheer()
+            for _ in 0..<12 {
+                try? await Task.sleep(for: .milliseconds(110))
+                feedback.purr()
+            }
+        }
+    }
+
+    private func certificate(_ text: AwardText) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                if let project { ProjectBadge(project: project, size: 18) }
+                Text(verbatim: award.projectName)
+                    .font(.system(size: 13, weight: .bold))
+                    .lineLimit(1)
+            }
+            Text(verbatim: text.headline)
+                .font(Typeface.number(76))
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .padding(.top, 6)
+            Text(text.label)
+                .font(.system(size: 16, weight: .bold))
+            if let since = text.since {
+                Text(since).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.mute)
+            }
+            Text(text.footer)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Palette.mute)
+                .padding(.top, 10)
+        }
+        .foregroundStyle(Self.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 22)
+        .padding(.top, 24)
+        .padding(.bottom, 20)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(text.spoken))
+        .background(alignment: .top) {
+            // The cat behind the top edge, its chin on it.
+            ZStack(alignment: .top) {
+                PeekingCat(state: CatState(out: true, petted: !reduceMotion), width: Self.catWidth)
+                    .overlay(alignment: .topTrailing) { RisingHeart(still: reduceMotion).offset(x: 14, y: -Self.catWidth * 0.62) }
+                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Self.ink, lineWidth: 3))
+        .overlay(alignment: .top) {
+            CatPaws(out: true, width: Self.catWidth, kneading: !reduceMotion)
+                .offset(y: -Self.catWidth * CatPaws.flatDrop)
+        }
+    }
+}
+
+/// A heart rising from the purring cat and fading, again and again; held still with Reduce Motion.
+private struct RisingHeart: View {
+    var still: Bool
+
+    var body: some View {
+        TimelineView(.animation(paused: still)) { context in
+            let t = still ? 0.35 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
+            Image(systemName: "heart.fill")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(Color(hex: 0x121210))
+                .scaleEffect(0.6 + 0.5 * min(1, t * 3))
+                .offset(y: -26 * t)
+                .opacity(t < 0.7 ? 1 : (1 - t) / 0.3)
+        }
+        .frame(width: 30, height: 30)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A few bits of paper around the certificate, popping out when it opens.
+private struct Confetti: View {
+    var shown: Bool
+
+    /// Where each bit sits as a fraction of the screen, its size, turn and colour (ink or white).
+    private static let bits: [(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, turn: Double, ink: Bool, round: Bool)] = [
+        (0.08, 0.14, 10, 10, 20, true, false), (0.86, 0.18, 8, 14, -25, false, false), (0.16, 0.30, 12, 7, 40, false, false),
+        (0.92, 0.36, 9, 9, 0, true, true), (0.06, 0.62, 12, 8, 35, false, false), (0.9, 0.7, 10, 10, -15, true, false),
+        (0.78, 0.09, 7, 7, 0, false, true), (0.24, 0.08, 8, 12, -30, true, false),
+    ]
+
+    var body: some View {
+        GeometryReader { proxy in
+            ForEach(Self.bits.indices, id: \.self) { index in
+                let bit = Self.bits[index]
+                Group {
+                    if bit.round {
+                        Circle().fill(bit.ink ? Color(hex: 0x121210) : .white)
+                    } else {
+                        Rectangle().fill(bit.ink ? Color(hex: 0x121210) : .white)
+                    }
+                }
+                .frame(width: bit.w, height: bit.h)
+                .rotationEffect(.degrees(bit.turn))
+                .scaleEffect(shown ? 1 : 0.2)
+                .opacity(shown ? 1 : 0)
+                .animation(.spring(response: 0.5, dampingFraction: 0.55).delay(0.05 * Double(index)), value: shown)
+                .position(x: proxy.size.width * bit.x, y: proxy.size.height * bit.y)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}

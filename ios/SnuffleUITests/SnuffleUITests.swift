@@ -210,6 +210,64 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(status.label.contains("第 2 次"))
     }
 
+    /// A refresh that reaches a milestone ends with the cat diving into the button for the award's card; the card opens
+    /// the certificate and 收下 puts it away. The certificate keeps its layout in German and Arabic.
+    func testMilestoneRefreshBringsAnAward() {
+        for language in ["zh-Hans", "de", "ar"] {
+            let app = makeApp(["-resetState", "-demo", "-catAward"], language: language)
+            app.launch()
+            let button = app.buttons["refreshButton"]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.tap()
+            let card = app.buttons["catAward"]
+            XCTAssertTrue(card.waitForExistence(timeout: 25), "the award's card in \(language)")
+            XCTAssertTrue(card.label.contains("1"))
+            attach(app, name: "award-card-\(language)")
+            card.tap()
+            let take = app.buttons["awardTake"]
+            XCTAssertTrue(take.waitForExistence(timeout: 3))
+            // Past the certificate's entrance.
+            sleep(1)
+            attach(app, name: "award-certificate-\(language)")
+            take.tap()
+            XCTAssertTrue(take.waitForNonExistence(timeout: 3))
+            XCTAssertFalse(card.exists, "the card was opened, not left behind")
+            app.terminate()
+        }
+    }
+
+    /// Outside demo mode an award stays on the wall in 设置 › 它叼来的, where it opens again.
+    func testAwardsWallKeepsWhatTheCatBrought() {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-catAward"])
+        app.launch()
+        let button = app.buttons["refreshButton"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        app.buttons["settings"].tap()
+        XCTAssertTrue(app.buttons["upgradePro"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["settingsAwards"].exists, "no wall before the first award")
+        app.buttons["完成"].tap()
+        button.tap()
+        let card = app.buttons["catAward"]
+        XCTAssertTrue(card.waitForExistence(timeout: 25))
+        card.tap()
+        XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
+        app.buttons["awardTake"].tap()
+        app.buttons["settings"].tap()
+        let row = app.buttons["settingsAwards"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("1 张奖状"), row.label)
+        row.tap()
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '奖状' AND label CONTAINS '累计用户'")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        attach(app, name: "awards-wall")
+        tile.tap()
+        let done = app.buttons["awardTake"]
+        XCTAssertTrue(done.waitForExistence(timeout: 3))
+        XCTAssertEqual(done.label, "完成")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 3))
+    }
+
     func testReplayRestoresFadedMarksAfterRelaunch() {
         let app = launch(["-scenario", "quiet"])
         refresh(app)
@@ -2297,7 +2355,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     /// One cat in the whole app: at home behind the button, on 问问's consent card and on its input while typing, and
-    /// on the paywall's panel instead of at home. `-catProbe` makes each cat drawn findable.
+    /// on the paywall's panel or an award's certificate instead of at home. `-catProbe` makes each cat drawn findable.
     func testOnlyOneCat() {
         var app = launch(["-catProbe"])
         let cats = app.descendants(matching: .any).matching(identifier: "snuffle")
@@ -2342,6 +2400,15 @@ final class SnuffleUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         one("with the paywall up")
         attach(app, name: "cat-paywall")
+
+        app = launch(["-catProbe", "-catAward"])
+        app.buttons["refreshButton"].tap()
+        let award = app.buttons["catAward"]
+        XCTAssertTrue(award.waitForExistence(timeout: 25))
+        one("with the award's card up")
+        award.tap()
+        XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
+        one("on the certificate")
     }
 
     private func attach(_ app: XCUIApplication, name: String) {
