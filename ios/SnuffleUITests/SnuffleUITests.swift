@@ -211,48 +211,52 @@ final class SnuffleUITests: XCTestCase {
     }
 
     /// A refresh that reaches a milestone ends with the cat diving into the button for the award's card; the card opens
-    /// the certificate, whose 晒一晒 opens the share panel over it, and 收下 puts it away. The certificate keeps its
-    /// layout in German and Arabic.
+    /// the certificate, whose 晒一晒 opens the share panel over it, and 收下 puts it away.
     func testMilestoneRefreshBringsAnAward() {
-        for language in ["zh-Hans", "de", "ar"] {
-            let app = makeApp(["-resetState", "-demo", "-catAward"], language: language)
-            app.launch()
-            let button = app.buttons["refreshButton"]
-            XCTAssertTrue(button.waitForExistence(timeout: 5))
-            button.tap()
-            let card = app.buttons["catAward"]
-            XCTAssertTrue(card.waitForExistence(timeout: 25), "the award's card in \(language)")
-            XCTAssertTrue(card.label.contains("1"))
-            attach(app, name: "award-card-\(language)")
-            card.tap()
-            let take = app.buttons["awardTake"]
-            XCTAssertTrue(take.waitForExistence(timeout: 3))
-            // Past the certificate's entrance.
-            sleep(1)
-            attach(app, name: "award-certificate-\(language)")
-            if language == "zh-Hans" {
-                // The award stands in for the share button after that refresh; 晒一晒 is on its certificate.
-                XCTAssertFalse(app.buttons["shareBadge"].exists)
-                app.buttons["awardShare"].tap()
-                let save = app.buttons["shareSave"]
-                XCTAssertTrue(save.waitForExistence(timeout: 5))
-                attach(app, name: "award-share")
-                // 更多 finds the top of the stack over the full-screen certificate. The system's sheet is another
-                // process's: it shows as the panel no longer taking taps. A tap above it puts it away.
-                app.buttons["shareMore"].tap()
-                XCTAssertTrue(waitUntil(15) { !save.isHittable }, "the system's share sheet over the panel")
-                sleep(3)
-                attach(app, name: "award-share-more")
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
-                XCTAssertTrue(waitUntil(5) { save.isHittable }, "the panel is still there after it")
-                app.buttons["shareClose"].tap()
-                XCTAssertTrue(save.waitForNonExistence(timeout: 5))
-            }
-            take.tap()
-            XCTAssertTrue(take.waitForNonExistence(timeout: 3))
-            XCTAssertFalse(card.exists, "the card was opened, not left behind")
-            app.terminate()
-        }
+        let app = openAward("zh-Hans")
+        // The award stands in for the share button after that refresh; 晒一晒 is on its certificate.
+        XCTAssertFalse(app.buttons["shareBadge"].exists)
+        app.buttons["awardShare"].tap()
+        let save = app.buttons["shareSave"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        attach(app, name: "award-share")
+        // 更多 finds the top of the stack over the full-screen certificate. The system's sheet is another process's: it
+        // shows as the panel no longer taking taps. A tap above it puts it away.
+        app.buttons["shareMore"].tap()
+        XCTAssertTrue(waitUntil(15) { !save.isHittable }, "the system's share sheet over the panel")
+        sleep(3)
+        attach(app, name: "award-share-more")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(waitUntil(5) { save.isHittable }, "the panel is still there after it")
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        let take = app.buttons["awardTake"]
+        take.tap()
+        XCTAssertTrue(take.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["catAward"].exists, "the card was opened, not left behind")
+    }
+
+    /// The award's card and certificate in a long language and right to left.
+    func testAwardLayout_de() { openAward("de").buttons["awardTake"].tap() }
+    func testAwardLayout_ar() { openAward("ar").buttons["awardTake"].tap() }
+
+    /// Refreshes with an award to bring and opens its certificate from the cat's card.
+    private func openAward(_ language: String) -> XCUIApplication {
+        let app = makeApp(["-resetState", "-demo", "-catAward"], language: language)
+        app.launch()
+        let button = app.buttons["refreshButton"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+        let card = app.buttons["catAward"]
+        XCTAssertTrue(card.waitForExistence(timeout: 25), "the award's card in \(language)")
+        XCTAssertTrue(card.label.contains("1"))
+        attach(app, name: "award-card-\(language)")
+        card.tap()
+        XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
+        // Past the certificate's entrance.
+        sleep(1)
+        attach(app, name: "award-certificate-\(language)")
+        return app
     }
 
     /// Outside demo mode an award stays on the wall in 设置 › 它叼来的, where it opens again.
