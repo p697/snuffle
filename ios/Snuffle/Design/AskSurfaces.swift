@@ -139,7 +139,7 @@ struct TextButtonStyle: ButtonStyle {
     }
 }
 
-/// What a block is and where it comes from, on one line above it: a service's mark or a project's badge, then words.
+/// What a block is and where it comes from: a service's mark or a project's badge, then words.
 /// Bold over a chart under an answer, plain for the kicker over a card's own title or an attached number.
 struct SourceLine: View {
     var title: String
@@ -155,18 +155,39 @@ struct SourceLine: View {
             } else if let project {
                 ProjectBadge(project: project, size: bold ? 18 : 16)
             }
-            Text(verbatim: title)
-                .font(.system(size: bold ? 13 : 12, weight: bold ? .bold : .semibold))
-                .foregroundStyle(bold ? Palette.ink : Palette.ink2)
-                .lineLimit(2)
-                .layoutPriority(1)
             if let caption {
-                Text(verbatim: "· " + caption)
-                    .font(.system(size: bold ? 13 : 12, weight: bold ? .regular : .semibold))
-                    .foregroundStyle(Palette.ink2)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: bold ? 7 : 6) {
+                        heading
+                        source("· " + caption)
+                    }
                     .lineLimit(1)
+                    .fixedSize()
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        heading.lineLimit(bold ? nil : 2)
+                        source(caption)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                heading
+                    .lineLimit(bold ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private var heading: some View {
+        Text(verbatim: title)
+            .font(.system(size: bold ? 13 : 12, weight: bold ? .bold : .semibold))
+            .foregroundStyle(bold ? Palette.ink : Palette.ink2)
+    }
+
+    private func source(_ name: String) -> some View {
+        Text(verbatim: name)
+            .font(.system(size: bold ? 13 : 12, weight: bold ? .regular : .semibold))
+            .foregroundStyle(Palette.ink2)
     }
 }
 

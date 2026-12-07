@@ -220,6 +220,25 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "review-untranslated")
     }
 
+    func testLocalizedDemoReviewAndOverview() {
+        let app = makeApp(["-resetState", "-demo"], language: "es")
+        app.launch()
+        let inbox = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'todo-linear.inbox|'")).firstMatch
+        XCTAssertTrue(inbox.waitForExistence(timeout: 10))
+        XCTAssertTrue(inbox.label.contains("Notificaciones sin leer"), inbox.label)
+        attach(app, name: "es-overview-inbox")
+
+        app.buttons["tab-store"].tap()
+        let original = app.buttons["original-d1"]
+        XCTAssertTrue(original.waitForExistence(timeout: 8))
+        let body = app.staticTexts["reviewBody-d1"]
+        XCTAssertTrue(body.label.contains("dos cuadernos"), body.label)
+        XCTAssertTrue(body.label.contains("Pago por la app"), body.label)
+        attach(app, name: "es-demo-review")
+        original.tap()
+        XCTAssertTrue(body.label.contains("two notebooks"), body.label)
+    }
+
     func testRefreshCountsAndShowsCards() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
@@ -2182,6 +2201,32 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(followUp.isEnabled)
         followUp.tap()
         XCTAssertFalse(followUp.isEnabled)
+    }
+
+    func testLongChartHeaderGerman() {
+        checkLongChartHeader("de", title: "Lumen Notes · Entwicklung der täglich wiederkehrenden Einnahmen nach dem Ende des Einführungsangebots im Vergleich zur Vorwoche")
+    }
+
+    func testLongChartHeaderArabic() {
+        checkLongChartHeader("ar", title: "Lumen Notes · تطوّر الإيرادات اليومية المتكررة بعد انتهاء العرض الترويجي مقارنة بالأسبوع الذي سبق انتهاء العرض")
+    }
+
+    private func checkLongChartHeader(_ language: String, title: String) {
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-askTrendFixture", "-askTrendTitle", title], language: language)
+        app.launch()
+        app.buttons["tab-ask"].tap()
+        app.buttons["askAll"].tap()
+        let recent = app.buttons["askRecent-0"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        recent.tap()
+        let heading = app.staticTexts[title].firstMatch
+        let source = app.staticTexts["PostHog"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 6))
+        XCTAssertTrue(source.exists)
+        XCTAssertGreaterThan(heading.frame.height, 32, "a long chart title fits across more than two lines")
+        XCTAssertGreaterThanOrEqual(source.frame.minY, heading.frame.maxY - 1)
+        XCTAssertTrue(app.buttons["askAttachChart"].exists)
+        attach(app, name: "\(language)-long-chart-header")
     }
 
     /// The deck and viewer keep the same order, including unavailable pictures.

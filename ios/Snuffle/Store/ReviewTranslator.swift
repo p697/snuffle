@@ -104,8 +104,24 @@ final class ReviewTranslator {
         statuses[key] = .asWritten
         guard let source = ReviewLanguage.of(review), !ReviewLanguage.reads(source, as: reader) else { return nil }
         languages[key] = source
+        if let demo = Self.demoTranslation(review) {
+            statuses[key] = demo
+            return nil
+        }
         statuses[key] = .translating
         return Task { await translate(key, tries: 2) }
+    }
+
+    /// Lumen Notes' fictional review is also used in demos of Ask. Its "notebooks" are collections of notes.
+    private static func demoTranslation(_ review: Review) -> Status? {
+        #if DEBUG
+        guard !fakes else { return nil }
+        #endif
+        guard review.projectId == DemoWorld.lumenId, review.platform == .appStore, review.storeId == "d1" else { return nil }
+        return .translated(
+            title: String(localized: "同步后，我的笔记不见了", comment: "Title of the fictional Lumen Notes App Store review, shown as a translation. The original stays in English."),
+            body: String(localized: "上次更新后，我的 iPad 上有两个笔记本不见了，手机上还能看到。我付了费，请把同步问题修好。", comment: "Fictional Lumen Notes review. Notebooks are digital collections of notes, not computers. The reviewer already pays for the app.")
+        )
     }
 
     /// The person tapped 翻译: Google is asked once more, now. False when it still fails.
@@ -166,6 +182,13 @@ final class ReviewTranslator {
             }
         }
         return try await askGoogle(text, to: target, tries: tries)
+    }
+
+    /// The model usually drafts in the reviewer's language, but can also answer in the reader's when asked.
+    func previewDraft(_ draft: String, reviewer: Locale.Language) async throws -> String {
+        let source = ReviewLanguage.recognized(draft) ?? reviewer
+        guard !ReviewLanguage.reads(source, as: reader) else { return draft }
+        return try await translate(draft, from: source, to: reader)
     }
 
     /// One request to Google. Tried twice when it comes from the screen on its own: a single dropped request is

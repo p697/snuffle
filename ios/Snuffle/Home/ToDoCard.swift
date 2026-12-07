@@ -76,7 +76,7 @@ struct ToDoCard: View {
         button(todo) {
             HStack(spacing: 10) {
                 ToDoFigure(todo: todo, size: 34, reading: reads.contains(todo))
-                HStack(spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
                     caption(todo, size: 14)
                     if let note = todo.staleNote {
                         Text(verbatim: " · ").font(.system(size: 14)).foregroundStyle(Palette.ink2)
@@ -91,14 +91,14 @@ struct ToDoCard: View {
                 }
             }
             .modifier(ReadingSweep(active: reads.contains(todo), column: 0))
-            .frame(height: 40)
+            .frame(minHeight: 40)
             .padding(.top, 6)
             .padding(.bottom, 12)
         }
     }
 
     private func caption(_ todo: ToDo, size: CGFloat) -> some View {
-        HStack(spacing: 4) {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(verbatim: todo.title)
                 .foregroundStyle(todo.isDone ? Palette.mute : Palette.ink2)
                 .layoutPriority(1)
@@ -107,7 +107,8 @@ struct ToDoCard: View {
             }
         }
         .font(.system(size: size))
-        .lineLimit(1)
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func button(_ todo: ToDo, @ViewBuilder content: () -> some View) -> some View {

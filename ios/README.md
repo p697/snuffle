@@ -152,7 +152,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   for 30 seconds, then longer each time it keeps failing (up to ten minutes); the missed reviews try again quietly
   when the pause ends, when the app comes back to the screen, or when any request gets through. Tapping 翻译 asks
   Google once more and falls back to the system's translation sheet (straight away after three failed pauses).
-  A reply can go out translated into the reviewer's language the same way.
+  The fictional Lumen Notes sync review has a bundled translation and keeps its English original available. An Ask
+  draft already in the reader's language is shown as written. A reply can go out translated into the reviewer's
+  language the same way.
   A review waits for a reply while it is unanswered, under 30 days old (an answer a month late rarely reaches anyone)
   and not set aside with 不用回 in its menu (`RefreshCache.setAside`, forgotten once no store keeps the review).
   待你处理 on 总览 (`ToDos`, `Home/ToDoCard.swift`) gathers what waits for the person across projects: the reviews
