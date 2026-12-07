@@ -26,6 +26,9 @@ nonisolated struct TodayEntry: TimelineEntry {
     var secondary: Metric? = .revenueMonth
     /// The one project picked in the configuration; nil adds up every project.
     var projectName: String?
+    /// How the cat in the corner looks, and what it wears today.
+    var cat = WidgetCatMood.plain
+    var wear = CatWear()
 
     /// `metric` added up over the rows that have it; nil when none does.
     func total(_ metric: Metric) -> Double? {
@@ -56,10 +59,13 @@ nonisolated struct TodayEntry: TimelineEntry {
             return Row(id: project.id, name: project.name, monogram: project.monogram, tint: project.tint, icon: icon, currency: project.revenueCurrency, values: values, failed: snapshot?.failures.contains { !settings.mutedSources.contains($0.connector) } ?? false)
         }
         let pro = UserDefaults(suiteName: SharedContainer.appGroup)?.bool(forKey: "isPro") ?? false
+        let memory = SharedContainer.catMemory.load() ?? CatMemory()
         return TodayEntry(
             date: now, rows: rows, lastRefresh: cache.lastRefresh, unlocked: pro || settings.demoMode,
             demo: settings.demoMode && !SharedContainer.hidesDemoMarks, accent: settings.accent,
-            primary: primary, secondary: secondary, projectName: chosen?.name
+            primary: primary, secondary: secondary, projectName: chosen?.name,
+            cat: .after(rows.map { (cache.overviewMarks[$0.id], $0.failed) }, lastRefresh: settings.demoMode ? nil : cache.lastRefresh, now: now),
+            wear: .today(pro: pro, memory: memory, now: now)
         )
     }
 
@@ -73,8 +79,53 @@ nonisolated struct TodayEntry: TimelineEntry {
         lastRefresh: .now.addingTimeInterval(-900),
         unlocked: true,
         demo: true,
-        accent: .lemon
+        accent: .lemon,
+        cat: .glad
     )
+}
+
+/// How the cat in a widget's corner looks: as the app's cat ended the last refresh, still. It grins when a number
+/// went up, puts its ears back when a source failed, looks aside when nothing changed, and falls asleep once nothing
+/// has been refreshed for days (`CatMemory.away`).
+nonisolated enum WidgetCatMood: Equatable {
+    case plain, glad, worried, quiet, asleep
+
+    /// The last refresh's marks and failures for the projects shown, by the app's order: a rise over a failure, a
+    /// failure over nothing new. `lastRefresh` is nil in demo mode, whose cat never sleeps.
+    static func after(_ projects: [(mark: SnapshotChange?, failed: Bool)], lastRefresh: Date?, now: Date) -> Self {
+        if CatMemory.away(lastRefresh: lastRefresh, now: now) { return .asleep }
+        if projects.contains(where: { $0.mark?.isUp == true }) { return .glad }
+        if projects.contains(where: \.failed) { return .worried }
+        if !projects.isEmpty, projects.allSatisfy({ $0.mark == SnapshotChange.none }) { return .quiet }
+        return .plain
+    }
+
+    var pose: CatPose {
+        switch self {
+        case .plain: CatPose()
+        case .glad: CatPose(happy: true)
+        case .worried: CatPose(look: CGPoint(x: 0, y: 0.35), leftEar: 40, rightEar: 40)
+        case .quiet: CatPose(look: CGPoint(x: -1, y: 0), tilt: -5)
+        case .asleep: CatPose(look: CGPoint(x: 0, y: 0.3), lid: 1, leftEar: 8, rightEar: 8, asleep: true)
+        }
+    }
+}
+
+/// The cat in a widget's top trailing corner, its head `width` wide.
+struct WidgetCat: View {
+    var entry: TodayEntry
+    var width: CGFloat
+
+    var body: some View {
+        let unit = width / CatGeometry.size.width
+        CatFace(
+            pose: entry.cat.pose, unit: unit,
+            colors: CatColors(cat: WidgetPalette.cat, eye: WidgetPalette.accent(entry.accent), pupil: WidgetPalette.onAccent),
+            wear: entry.wear
+        )
+        .frame(width: width, height: CatGeometry.size.height * unit)
+        .accessibilityHidden(true)
+    }
 }
 
 nonisolated enum WidgetPalette {
@@ -83,6 +134,8 @@ nonisolated enum WidgetPalette {
     static let ink2 = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.73, green: 0.73, blue: 0.69, alpha: 1) : UIColor(red: 0.33, green: 0.33, blue: 0.31, alpha: 1) })
     static let bad = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 0.76, blue: 0.71, alpha: 1) : UIColor(red: 0.55, green: 0.14, blue: 0.07, alpha: 1) })
     static let onAccent = Color(red: 0.07, green: 0.07, blue: 0.06)
+    /// The app's `Palette.cat`.
+    static let cat = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.353, green: 0.353, blue: 0.322, alpha: 1) : UIColor(red: 0.07, green: 0.07, blue: 0.06, alpha: 1) })
 
     static func accent(_ accent: AppSettings.Accent) -> Color {
         switch accent {
@@ -136,6 +189,7 @@ struct TodaySmallFace<Refresh: View>: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(WidgetPalette.ink2)
                 .lineLimit(1)
+                .padding(.trailing, 40)
             Text(entry.totalText(entry.primary) ?? "–")
                 .font(.system(size: 44, weight: .heavy).width(.compressed))
                 .foregroundStyle(WidgetPalette.ink)
@@ -155,6 +209,8 @@ struct TodaySmallFace<Refresh: View>: View {
                 refresh
             }
         }
+        // Beside the heading, its ears up in the margin and its z's clear of the rounded corner, above the number.
+        .overlay(alignment: .topTrailing) { WidgetCat(entry: entry, width: 34).offset(y: -10) }
     }
 }
 
@@ -203,7 +259,8 @@ struct TodayMediumFace<Refresh: View>: View {
                 Spacer(minLength: 0)
             }
             VStack {
-                Spacer()
+                WidgetCat(entry: entry, width: 38).padding(.top, -6)
+                Spacer(minLength: 0)
                 refresh
                 Text("刷新").font(.system(size: 11, weight: .bold)).foregroundStyle(WidgetPalette.ink)
             }

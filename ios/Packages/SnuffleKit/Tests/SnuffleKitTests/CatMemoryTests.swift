@@ -21,6 +21,13 @@ struct CatMemoryTests {
         #expect(memory.refreshes == 2)
     }
 
+    @Test func asleepOnlyAfterThreeDaysAway() {
+        let last = date(2026, 3, 9)
+        #expect(!CatMemory.away(lastRefresh: nil, now: last))
+        #expect(!CatMemory.away(lastRefresh: last, now: last.addingTimeInterval(3 * 86_400 - 60)))
+        #expect(CatMemory.away(lastRefresh: last, now: last.addingTimeInterval(3 * 86_400 + 60)))
+    }
+
     @Test func anniversaryOnlyOnTheDayAfterAYear() {
         let memory = CatMemory(metOn: date(2026, 3, 9, hour: 23))
         #expect(memory.anniversary(on: date(2026, 3, 9), calendar: calendar) == nil)

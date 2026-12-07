@@ -1,13 +1,14 @@
 import CoreGraphics
 
 /// Snuffle's head on a 120-wide grid, y down: a round bun of a face with a soft, round chin, ears splayed out, accent
-/// eyes with slit pupils and a small nose. The app's cat (`CatView.swift`) and the icon (`scripts/render-icon.swift`)
-/// both draw from here, so they stay one cat.
-enum CatGeometry {
+/// eyes with slit pupils and a small nose. The app's cat and the widgets' (`CatFace`) and the icon
+/// (`scripts/render-icon.swift`) all draw from here, so they stay one cat. The paths are built once and never changed,
+/// so the widgets, which run off the main actor, read them too.
+nonisolated enum CatGeometry {
     /// The grid: ear tips near y 8, the chin at 97, the outline's stroke below it.
-    nonisolated static let size = CGSize(width: 120, height: 99)
+    static let size = CGSize(width: 120, height: 99)
     /// The bottom of the chin; the head tilts about it.
-    nonisolated static let chin = CGPoint(x: 60, y: 97)
+    static let chin = CGPoint(x: 60, y: 97)
     static let faceStroke: CGFloat = 4
     static let earStroke: CGFloat = 5
     /// The left ear turns about this point, the right one about its mirror.
@@ -22,7 +23,7 @@ enum CatGeometry {
     static let pawSpread: CGFloat = 40
 
     /// Where the refresh button's rim crosses the head.
-    nonisolated enum Rim {
+    enum Rim {
         /// Ducked out of sight.
         static let ducked: CGFloat = 3
         /// Only the ear tips show.
@@ -35,7 +36,7 @@ enum CatGeometry {
 
     /// A flat crown and wide cheeks (quarter ellipses joined by short straights), then one full curve under the face
     /// from cheek to cheek, a little squarer than an ellipse, so the chin is round and soft.
-    static let face: CGPath = {
+    nonisolated(unsafe) static let face: CGPath = {
         let k: CGFloat = 0.5523
         let full: CGFloat = 0.66
         let under = chin.y - 64, half = chin.x - 10
@@ -53,7 +54,7 @@ enum CatGeometry {
     }()
 
     /// A soft, round-tipped ear leaning out; its base hides inside the face.
-    static let leftEar: CGPath = {
+    nonisolated(unsafe) static let leftEar: CGPath = {
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 17, y: 54))
         p.addCurve(to: CGPoint(x: 22, y: 15), control1: CGPoint(x: 15.5, y: 40), control2: CGPoint(x: 17.5, y: 25))
@@ -63,12 +64,12 @@ enum CatGeometry {
         return p
     }()
 
-    static let rightEar: CGPath = {
+    nonisolated(unsafe) static let rightEar: CGPath = {
         var mirror = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: size.width, ty: 0)
         return leftEar.copy(using: &mirror)!
     }()
 
-    static let nose: CGPath = {
+    nonisolated(unsafe) static let nose: CGPath = {
         let c = noseCenter
         let p = CGMutablePath()
         p.move(to: CGPoint(x: c.x - 4.5, y: c.y - 2))
@@ -102,7 +103,7 @@ enum CatGeometry {
     static let bowKnotSize = CGSize(width: 8, height: 10)
     /// Thin, so the outline that keeps it clear of the paper leaves the wings their shape on the ear.
     static let bowStroke: CGFloat = 1.6
-    static let bow: CGPath = {
+    nonisolated(unsafe) static let bow: CGPath = {
         let p = CGMutablePath()
         for side: CGFloat in [-1, 1] {
             p.move(to: .zero)
@@ -115,7 +116,7 @@ enum CatGeometry {
     }()
 
     /// A party hat between the ears, for the few days worth one (`CatWear`): a cone, two stripes and a pompom.
-    static let hat: CGPath = {
+    nonisolated(unsafe) static let hat: CGPath = {
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 47, y: 33))
         p.addLine(to: CGPoint(x: 60, y: -1))
@@ -123,7 +124,7 @@ enum CatGeometry {
         p.closeSubpath()
         return p
     }()
-    static let hatStripes: CGPath = {
+    nonisolated(unsafe) static let hatStripes: CGPath = {
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 51.5, y: 21))
         p.addLine(to: CGPoint(x: 67.5, y: 27))
@@ -136,7 +137,7 @@ enum CatGeometry {
     static let hatRise: CGFloat = 11
 
     /// Two z's over the right ear, the second smaller and higher: asleep.
-    static let sleep: CGPath = {
+    nonisolated(unsafe) static let sleep: CGPath = {
         let p = CGMutablePath()
         for (x, y, size) in [(CGFloat(103), CGFloat(-2), CGFloat(10)), (117, -15, 7)] {
             p.move(to: CGPoint(x: x, y: y))
