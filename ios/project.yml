@@ -77,6 +77,9 @@ targets:
     platform: iOS
     sources:
       - path: SnuffleWidgets
+      # One cat: the widgets draw it from the app's own geometry and face.
+      - path: Snuffle/Design/CatGeometry.swift
+      - path: Snuffle/Design/CatFace.swift
     dependencies:
       - package: SnuffleKit
       - sdk: WidgetKit.framework

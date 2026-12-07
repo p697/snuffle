@@ -199,18 +199,14 @@ final class AppModel {
     /// What the cat wears today: a bow with Pro, a hat on the person's anniversary or New Year.
     var catWear: CatWear { CatWear(bow: pro.isPro, hat: catHat) }
 
-    /// Days without a refresh after which the cat has fallen asleep behind the button: the next refresh wakes it with
-    /// a stretch, a yawn and a slow blink before it sniffs.
-    static let awayDays: Double = 3
-
-    /// The person has been away long enough for the cat to have fallen asleep (not in demo mode, whose numbers are
-    /// not theirs).
+    /// The person has been away long enough for the cat to have fallen asleep behind the button (`CatMemory.away`;
+    /// not in demo mode, whose numbers are not theirs): the next refresh wakes it with a stretch, a yawn and a slow
+    /// blink before it sniffs.
     var catAway: Bool {
         #if DEBUG
         if Self.catOverrides.contains("-catAway") { return true }
         #endif
-        guard !settings.demoMode, let last = cache.lastRefresh else { return false }
-        return Date().timeIntervalSince(last) > Self.awayDays * 86_400
+        return !settings.demoMode && CatMemory.away(lastRefresh: cache.lastRefresh, now: Date())
     }
 
     /// Midnight to five in the morning: its eyelids hang while it sniffs, and nothing new gets a yawn.

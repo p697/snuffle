@@ -115,8 +115,8 @@ struct ShareCardView: View {
         }
     }
 
-    private var pose: CatHead.Pose {
-        var pose = CatHead.Pose()
+    private var pose: CatPose {
+        var pose = CatPose()
         switch content.mood {
         case .up:
             pose.happy = true
@@ -190,14 +190,14 @@ struct ShareCardView: View {
 
 /// The cat's head as it peeks over an edge, still: the card's cat, which neither moves nor takes touches.
 private struct CatStill: View {
-    var pose: CatHead.Pose
+    var pose: CatPose
     var wear: CatWear
     var width: CGFloat
     @Environment(\.accent) private var accent
 
     var body: some View {
         let unit = width / CatGeometry.size.width
-        CatFace(pose: pose, unit: unit, bob: 0, squash: 0, accent: accent, wear: wear)
+        CatFace(pose: pose, unit: unit, colors: CatColors(cat: Palette.cat, eye: accent, pupil: Palette.onAccent), wear: wear)
             .frame(width: width, height: CatGeometry.size.height * unit)
             .overlay {
                 // Asleep, its shut eyes show as two lines.
