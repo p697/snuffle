@@ -610,7 +610,7 @@ struct AskTimeline: View {
                     Spacer(minLength: 8)
                     Group {
                         if !step.done {
-                            ProgressView().controlSize(.mini)
+                            ScentLoader().controlSize(.mini)
                         } else if step.failure != nil {
                             StateGlyph(kind: .attention, size: 16)
                         } else {
@@ -877,6 +877,10 @@ private struct AskAnswerView: View {
                 }
             }
             .accessibilityIdentifier("askCopy")
+            button("square.and.arrow.up", label: String(localized: "分享")) {
+                sheets.openShare(.answer(question: turn.question, answer: AskText.plain(answer.answer)), from: .answer)
+            }
+            .accessibilityIdentifier("askShare")
             if turn.ownKey != true, turn.byRules != true {
                 rate(1, systemImage: "hand.thumbsup", label: String(localized: "有用"))
                 rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))

@@ -11,6 +11,8 @@ struct OrderSheet: View {
     @State private var state: LookupState = .looking
     @State private var attempt = 0
     @State private var step: Payer.Progress?
+    /// The share panel, over this sheet rather than from the root, which cannot present while this is up.
+    @State private var sharing: ShareRequest?
 
     private enum LookupState: Equatable {
         case looking
@@ -33,8 +35,15 @@ struct OrderSheet: View {
             }
             .background(Palette.paper)
             .toolbar {
+                if !order.isRefund {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("分享", systemImage: "square.and.arrow.up") { sharing = ShareRequest(moment: .order(order), entry: .order) }
+                            .accessibilityIdentifier("shareOrder")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) { Button("关闭", systemImage: "xmark") { dismiss() } }
             }
+            .sheet(item: $sharing) { request in ShareSheet(request: request) }
             .task(id: attempt) { await look() }
         }
         .presentationDetents([.medium, .large])
@@ -98,7 +107,7 @@ struct OrderSheet: View {
         switch state {
         case .looking:
             HStack(spacing: 10) {
-                ProgressView()
+                ScentLoader()
                 VStack(alignment: .leading, spacing: 2) {
                     Text("正在找付款人")
                     switch step {

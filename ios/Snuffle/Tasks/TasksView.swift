@@ -173,7 +173,7 @@ private struct TaskRow: View {
             }
             Spacer(minLength: 8)
             if running {
-                ProgressView()
+                ScentLoader()
             } else if let last = task.runs.first {
                 TaskRunDot(outcome: last.outcome)
             }
@@ -442,10 +442,7 @@ struct TaskEditView: View {
                 Button {
                     tasks.runNow(id)
                 } label: {
-                    HStack {
-                        if tasks.running.contains(id) { ProgressView().tint(Palette.paper) }
-                        Text("现在试一次")
-                    }
+                    Text("现在试一次").sniffing(tasks.running.contains(id))
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(tasks.running.contains(id) || (task.kind == .ask && (task.text == nil || !ask.consented)))

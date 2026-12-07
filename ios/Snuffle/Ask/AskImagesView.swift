@@ -63,7 +63,7 @@ struct AskPictureTile: View {
                 } else if preview.failed {
                     Image(systemName: "photo.badge.exclamationmark").foregroundStyle(Palette.mute)
                 } else {
-                    ProgressView()
+                    ScentLoader()
                 }
             }
             .clipShape(shape)

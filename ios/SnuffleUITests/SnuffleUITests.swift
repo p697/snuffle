@@ -210,6 +210,82 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(status.label.contains("第 2 次"))
     }
 
+    /// After a refresh the cat brings the day's news with 晒一晒 and a ×. 晒一晒 opens the panel, which swipes between
+    /// styles, hides the numbers and copies the card.
+    func testShareCardFromTheCatsGift() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
+        let close = app.buttons["catGiftClose"], giftShare = app.buttons["catGiftShare"]
+        refresh(app)
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        close.tap()
+        XCTAssertTrue(giftShare.waitForNonExistence(timeout: 3))
+        // A new sale is new news: the next refresh brings another.
+        refresh(app)
+        XCTAssertTrue(giftShare.waitForExistence(timeout: 6))
+        attach(app, name: "share-gift")
+        giftShare.tap()
+        let save = app.buttons["shareSave"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        attach(app, name: "share-panel")
+        app.descendants(matching: .any)["sharePreview"].firstMatch.swipeLeft()
+        app.descendants(matching: .any)["shareMasked"].firstMatch.tap()
+        app.buttons["shareCopy"].tap()
+        XCTAssertTrue(app.staticTexts["已复制"].waitForExistence(timeout: 5))
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+    }
+
+    /// With no news left to bring, the share button comes out beside the cat after a refresh, goes away with the tab,
+    /// and opens the panel for every project.
+    func testShareButtonAfterAQuietRefresh() {
+        let app = launch(["-scenario", "quiet"])
+        XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
+        let badge = app.buttons["shareBadge"], close = app.buttons["catGiftClose"]
+        for _ in 0..<8 {
+            refresh(app)
+            let deadline = Date.now.addingTimeInterval(10)
+            while !badge.exists, !close.exists, Date.now < deadline { usleep(200_000) }
+            if badge.exists { break }
+            XCTAssertTrue(close.exists, "a gift or the share button follows a refresh")
+            close.tap()
+        }
+        XCTAssertTrue(badge.exists)
+        attach(app, name: "share-badge")
+        app.buttons["tab-money"].tap()
+        XCTAssertTrue(badge.waitForNonExistence(timeout: 3))
+        app.buttons["tab-today"].tap()
+        refresh(app)
+        XCTAssertTrue(badge.waitForExistence(timeout: 10))
+        badge.tap()
+        let save = app.buttons["shareSave"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["shareProject-all"].isSelected)
+        attach(app, name: "share-panel-all")
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+    }
+
+    /// The panel from a project card's menu, in a long language and right to left.
+    func testShareCardLayout_de() { checkSharePanel("de") }
+    func testShareCardLayout_ar() { checkSharePanel("ar") }
+
+    private func checkSharePanel(_ language: String) {
+        let app = makeApp(["-resetState", "-demo"], language: language)
+        app.launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.press(forDuration: 1.2)
+        let share = app.buttons["shareCard"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.tap()
+        XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 5))
+        attach(app, name: "\(language)-share-panel")
+        app.descendants(matching: .any)["sharePreview"].firstMatch.swipeLeft()
+        attach(app, name: "\(language)-share-receipt")
+        app.buttons["shareClose"].tap()
+    }
+
     func testReplayRestoresFadedMarksAfterRelaunch() {
         let app = launch(["-scenario", "quiet"])
         refresh(app)
@@ -911,17 +987,33 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(numberName.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["slot-big-0"].label.hasPrefix("累计读者"), app.buttons["slot-big-0"].label)
 
+        // Web identity is an event property. A person can appear in both rows.
+        XCTAssertTrue(app.buttons["row-web"].label.contains("网页 · 已识别"))
         // Website visitors, watched alone, counted as users from their row.
         let visitors = app.buttons["row-visitors"]
         XCTAssertTrue(visitors.waitForExistence(timeout: 5))
+        XCTAssertTrue(visitors.label.contains("网页 · 匿名访问"))
         visitors.tap()
         let role = app.buttons["surfaceDone"]
         XCTAssertTrue(role.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["同一个人先匿名浏览，随后被网站识别（例如登录后），两行都会计入。"].exists)
         app.buttons["用户"].firstMatch.tap()
         XCTAssertTrue(app.buttons["用户"].firstMatch.isSelected)
         attach(app, name: "surface-sheet")
         role.tap()
         XCTAssertTrue(role.waitForNonExistence(timeout: 5))
+
+        // A project that identifies at sign-in can give the web row its own name.
+        let web = app.buttons["row-web"]
+        web.tap()
+        let webName = app.textFields["surfaceName"]
+        XCTAssertTrue(webName.waitForExistence(timeout: 5))
+        webName.tap()
+        let defaultName = webName.value as? String ?? ""
+        webName.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: defaultName.count) + "网页 · 已登录\n")
+        role.tap()
+        XCTAssertTrue(role.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(web.label.contains("网页 · 已登录"))
 
         // The counting page from the card.
         app.buttons["counting"].tap()

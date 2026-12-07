@@ -4,6 +4,7 @@ import SwiftUI
 /// 总览: one card per project, every number the way the project counts it. The refresh button lives in the tab bar.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(RootSheets.self) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSettings = false
     /// Where 设置 opens: its first page, or the projects for 调整顺序.
@@ -75,6 +76,10 @@ struct HomeView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            if ShareComposer(model: model).today(project.id) != nil {
+                Button("分享", systemImage: "square.and.arrow.up") { sheets.openShare(.today(project: project.id), from: .card) }
+                    .accessibilityIdentifier("shareCard")
+            }
             AskNumberMenu(project: project)
             // Demo projects are fixed; the person's own can be changed and put in another order.
             if !model.settings.demoMode {

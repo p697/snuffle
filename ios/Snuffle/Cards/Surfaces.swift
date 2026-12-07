@@ -151,7 +151,7 @@ struct SurfaceSheet: View {
                         Image(systemName: "arrow.right").font(.metaIcon).foregroundStyle(Palette.ink2)
                     }
                     if values[metric] == nil && reading {
-                        ProgressView().controlSize(.small)
+                        ScentLoader().controlSize(.small)
                     } else {
                         Text(verbatim: metric.text(values[metric])).font(Typeface.number(20)).foregroundStyle(Palette.ink)
                     }
@@ -186,6 +186,13 @@ struct SurfaceSheet: View {
                 .accessibilityIdentifier("surfaceBoard")
             } else {
                 method(nil, detail: surface.rule.summary, mono: true, days: nil, chosen: false, action: nil)
+            }
+            if case .web(let hosts, let visitors?) = surface.rule, surface.shown, surface.chart == nil,
+               surfaces.contains(where: { $0.shown && $0.chart == nil && $0.rule == .web(hosts: hosts, visitors: !visitors) }) {
+                Text("同一个人先匿名浏览，随后被网站识别（例如登录后），两行都会计入。")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if surface.chart == nil, surface.rule.spansSystems {
                 CardGroup {

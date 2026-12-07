@@ -68,7 +68,7 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 使用麦克风在本机听写问题。
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: 在本机将你的问题转为文字。
-        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 将你在问问中选择的图片存到照片。
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 将战报卡和你在问问中选择的图片存到照片。
         INFOPLIST_KEY_NSCameraUsageDescription: 拍摄照片用作项目图标，或随问问的问题一起发送。
         INFOPLIST_FILE: Snuffle/Info.plist
 
@@ -77,6 +77,9 @@ targets:
     platform: iOS
     sources:
       - path: SnuffleWidgets
+      # One cat: the widgets draw it from the app's own geometry and face.
+      - path: Snuffle/Design/CatGeometry.swift
+      - path: Snuffle/Design/CatFace.swift
     dependencies:
       - package: SnuffleKit
       - sdk: WidgetKit.framework
