@@ -638,7 +638,7 @@ final class AppModel {
             let numbers = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
             guard !Task.isCancelled else { return }
             cache.readings.land(numbers)
-            toDoReads.connections.subtract(numbers.outcomes.compactMap(\.request.connectionId))
+            toDoNumbersLanded(numbers.outcomes.compactMap(\.request.connectionId))
             if !isRefreshing || cardsLanded { saveCache() }
             personalRead = nil
         }
@@ -647,7 +647,7 @@ final class AppModel {
     private func read(_ projects: [Project]) -> RefreshBatch {
         personalRead?.cancel()
         // Account numbers a refresh was still reading are read again, and land without a show.
-        toDoReads.connections = []
+        if !toDoReads.connections.isEmpty { toDoReads.connections = [] }
         let widgets = SharedContainer.widgetMetrics()
         let reads = projects.map { project in
             ProjectRead(
@@ -666,7 +666,10 @@ final class AppModel {
     /// the connections the batch reads.
     private func beginToDoReads(_ projects: [Project], batch: RefreshBatch) {
         let reviews = projects.contains(where: \.answersReviews)
-        heldReviews = reviews ? Dictionary(allToDos.filter { if case .reviews = $0.kind { true } else { false } }.map { ($0.id, $0) }) { first, _ in first } : [:]
+        heldReviews = [:]
+        if reviews {
+            for todo in allToDos { if case .reviews = todo.kind { heldReviews[todo.id] = todo } }
+        }
         toDoReads = ToDoReads(
             reviews: reviews,
             connections: batch.accountConnections.union(batch.cardConnections.values.joined())
@@ -676,11 +679,17 @@ final class AppModel {
     /// The card at `index` landed: the numbers its read carried, and once the last project that answers reviews is in,
     /// the reviews.
     private func landToDoReads(after index: Int, of projects: [Project], batch: RefreshBatch, run: RefreshRun) {
-        if let carried = batch.cardConnections[index] { toDoReads.connections.subtract(carried) }
+        toDoNumbersLanded(batch.cardConnections[index] ?? [])
         if toDoReads.reviews, !projects.contains(where: { $0.answersReviews && !run.completed.contains($0.id) }) {
             toDoReads.reviews = false
             heldReviews = [:]
         }
+    }
+
+    /// Mutating an observed value invalidates its readers even when nothing goes, as on a silent reread.
+    private func toDoNumbersLanded(_ connections: some Sequence<UUID>) {
+        let left = toDoReads.connections.subtracting(connections)
+        if left != toDoReads.connections { toDoReads.connections = left }
     }
 
     private func endToDoReads() {
