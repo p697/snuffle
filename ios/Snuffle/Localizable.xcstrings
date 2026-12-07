@@ -40248,6 +40248,118 @@
         }
       }
     },
+    "同一个人先匿名浏览，随后被网站识别（例如登录后），两行都会计入。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إذا تصفّح شخص الموقع دون الكشف عن هويته ثم تعرّف عليه الموقع، مثلًا بعد تسجيل الدخول، فيُحتسب في كلا الصفّين."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wer zunächst anonym surft und später von der Website erkannt wird, etwa nach der Anmeldung, zählt in beiden Zeilen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Someone who browses anonymously and is later identified by the site (for example, after signing in) counts in both rows."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si alguien navega de forma anónima y el sitio lo identifica más tarde, por ejemplo al iniciar sesión, se cuenta en ambas filas."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si alguien navega de forma anónima y el sitio lo identifica más tarde, por ejemplo al iniciar sesión, se cuenta en ambas filas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une personne qui navigue anonymement puis est identifiée par le site, par exemple après sa connexion, est comptée dans les deux lignes."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अगर कोई व्यक्ति पहले गुमनाम रहकर साइट देखता है और बाद में साइट उसे पहचान लेती है, जैसे साइन इन करने के बाद, तो उसे दोनों पंक्तियों में गिना जाता है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chi naviga in forma anonima e in seguito viene identificato dal sito, ad esempio dopo l’accesso, viene conteggiato in entrambe le righe."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匿名で閲覧した人が、その後ログインなどでサイトに識別されると、両方の行に数えられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "익명으로 둘러본 사람을 나중에 사이트에서 식별하면(예: 로그인한 경우) 두 행에 모두 집계됩니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quem navega de forma anônima e depois é identificado pelo site, por exemplo ao fazer login, entra na contagem das duas linhas."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quem navega de forma anónima e é depois identificado pelo site, por exemplo ao iniciar sessão, é contabilizado em ambas as linhas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если человек сначала посещает сайт анонимно, а позже сайт его распознаёт, например после входа в аккаунт, он учитывается в обеих строках."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หากผู้ใช้เข้าชมโดยไม่ระบุตัวตน แล้วเว็บไซต์ระบุตัวผู้ใช้ได้ในภายหลัง เช่น หลังเข้าสู่ระบบ ระบบจะนับผู้ใช้คนนั้นในทั้งสองแถว"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önce anonim olarak gezinen, daha sonra site tarafından tanınan (örneğin oturum açan) bir kişi her iki satırda da sayılır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Якщо людина спочатку переглядає сайт анонімно, а згодом сайт її розпізнає, наприклад після входу в обліковий запис, її враховано в обох рядках."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nếu một người duyệt web ẩn danh rồi được trang web nhận diện, chẳng hạn sau khi đăng nhập, người đó được tính ở cả hai dòng."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一個人先匿名瀏覽，之後被網站識別（例如登入後），兩列都會計入。"
+          }
+        }
+      }
+    },
     "同一天还有哪些单？" : {
       "localizations" : {
         "ar" : {
