@@ -109,7 +109,7 @@ struct AwardCard: View {
 }
 
 /// An award on its certificate, the whole screen in the accent: the cat lies on top of it purring, a heart rising
-/// over its head. Paper and ink in either appearance: it is a thing, not a page.
+/// over its head. Paper and ink in either appearance: it is a thing, not a page. 晒一晒 opens the share panel over it.
 struct AwardCertificate: View {
     var award: Award
     var project: Project?
@@ -121,6 +121,7 @@ struct AwardCertificate: View {
     @Environment(AppModel.self) private var model
     @Environment(CatDirector.self) private var director: CatDirector?
     @State private var shown = false
+    @State private var share: ShareRequest?
 
     private static let ink = Color(hex: 0x121210)
     private static let catWidth: CGFloat = 112
@@ -137,9 +138,16 @@ struct AwardCertificate: View {
                     .scaleEffect(shown || reduceMotion ? 1 : 0.86)
                     .opacity(shown || reduceMotion ? 1 : 0)
                 Spacer(minLength: 24)
-                Button(brought ? String(localized: "收下") : String(localized: "完成")) { dismiss() }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityIdentifier("awardTake")
+                HStack(spacing: 10) {
+                    Button { share = ShareRequest(moment: .award(award), entry: .milestone) } label: {
+                        Label("晒一晒", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(PrimaryButtonStyle(filled: false))
+                    .accessibilityIdentifier("awardShare")
+                    Button(brought ? String(localized: "收下") : String(localized: "完成")) { dismiss() }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .accessibilityIdentifier("awardTake")
+                }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 12)
@@ -147,6 +155,8 @@ struct AwardCertificate: View {
         .environment(\.colorScheme, .light)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("awardCertificate")
+        // Outside the certificate's light paper: the panel follows the phone's appearance.
+        .sheet(item: $share) { request in ShareSheet(request: request) }
         .onAppear {
             director?.panelOpened()
             withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { shown = true }

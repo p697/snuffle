@@ -52,6 +52,11 @@
 			</dict>
 		</dict>
 	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<!-- Only to offer 打开微信 after a share card is saved. -->
+		<string>weixin</string>
+	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
 	<key>SnuffleGoogleClientID</key>

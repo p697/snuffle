@@ -246,115 +246,115 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "احفظ الصور التي تختارها في المحادثة في تطبيق الصور."
+            "value" : "احفظ في تطبيق الصور بطاقات المشاركة والصور التي تختارها في المحادثة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speichere Bilder, die du im Chat auswählst, in Fotos."
+            "value" : "Speichere Share-Karten und Bilder, die du im Chat auswählst, in Fotos."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save images you choose in Ask to Photos."
+            "value" : "Save share cards and images you choose in Ask to Photos."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guarda en Fotos las imágenes que elijas en el chat."
+            "value" : "Guarda en Fotos las tarjetas para compartir y las imágenes que elijas en el chat."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guarda en Fotos las imágenes que elijas en el chat."
+            "value" : "Guarda en Fotos las tarjetas para compartir y las imágenes que elijas en el chat."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enregistrez dans Photos les images que vous choisissez dans la conversation."
+            "value" : "Enregistrez dans Photos les cartes à partager et les images que vous choisissez dans la conversation."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "चैट में चुनी गई तस्वीरें फ़ोटो में सहेजें।"
+            "value" : "शेयर कार्ड और चैट में चुनी गई तस्वीरें फ़ोटो में सहेजें।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Salva in Foto le immagini che scegli nella chat."
+            "value" : "Salva in Foto le schede da condividere e le immagini che scegli nella chat."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "チャットで選んだ画像を写真に保存します。"
+            "value" : "シェアカードと、チャットで選んだ画像を写真に保存します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "채팅에서 선택한 이미지를 사진에 저장합니다."
+            "value" : "공유 카드와 채팅에서 선택한 이미지를 사진에 저장합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Salve no app Fotos as imagens que você escolher na conversa."
+            "value" : "Salve no app Fotos os cards para compartilhar e as imagens que você escolher na conversa."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guarde na app Fotografias as imagens que escolher na conversa."
+            "value" : "Guarde na app Fotografias os cartões para partilhar e as imagens que escolher na conversa."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сохранение выбранных в чате изображений в приложении «Фото»."
+            "value" : "Сохранение карточек для публикации и выбранных в чате изображений в приложении «Фото»."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "บันทึกภาพที่คุณเลือกในแชทลงในแอปรูปภาพ"
+            "value" : "บันทึกการ์ดสำหรับแชร์และรูปภาพที่คุณเลือกในแชทไปยังแอปรูปภาพ"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sohbette seçtiğiniz görselleri Fotoğraflar’a kaydedin."
+            "value" : "Paylaşım kartlarını ve sohbette seçtiğin görselleri Fotoğraflar’a kaydet."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Зберігайте вибрані в чаті зображення у програмі «Фотографії»."
+            "value" : "Зберігайте картки для поширення та вибрані в чаті зображення у програмі «Фотографії»."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lưu hình ảnh bạn chọn trong cuộc trò chuyện vào Ảnh."
+            "value" : "Lưu thẻ chia sẻ và hình ảnh bạn chọn trong cuộc trò chuyện vào Ảnh."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将你在问问中选择的图片存到照片。"
+            "value" : "将战报卡和你在问问中选择的图片存到照片。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將你在問問中選擇的圖片儲存到照片。"
+            "value" : "將戰報卡和你在問問中選擇的圖片存到照片。"
           }
         }
       }

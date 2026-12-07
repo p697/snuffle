@@ -211,7 +211,8 @@ final class SnuffleUITests: XCTestCase {
     }
 
     /// A refresh that reaches a milestone ends with the cat diving into the button for the award's card; the card opens
-    /// the certificate and 收下 puts it away. The certificate keeps its layout in German and Arabic.
+    /// the certificate, whose 晒一晒 opens the share panel over it, and 收下 puts it away. The certificate keeps its
+    /// layout in German and Arabic.
     func testMilestoneRefreshBringsAnAward() {
         for language in ["zh-Hans", "de", "ar"] {
             let app = makeApp(["-resetState", "-demo", "-catAward"], language: language)
@@ -229,6 +230,24 @@ final class SnuffleUITests: XCTestCase {
             // Past the certificate's entrance.
             sleep(1)
             attach(app, name: "award-certificate-\(language)")
+            if language == "zh-Hans" {
+                // The award stands in for the share button after that refresh; 晒一晒 is on its certificate.
+                XCTAssertFalse(app.buttons["shareBadge"].exists)
+                app.buttons["awardShare"].tap()
+                let save = app.buttons["shareSave"]
+                XCTAssertTrue(save.waitForExistence(timeout: 5))
+                attach(app, name: "award-share")
+                // 更多 finds the top of the stack over the full-screen certificate. The system's sheet is another
+                // process's: it shows as the panel no longer taking taps. A tap above it puts it away.
+                app.buttons["shareMore"].tap()
+                XCTAssertTrue(waitUntil(15) { !save.isHittable }, "the system's share sheet over the panel")
+                sleep(3)
+                attach(app, name: "award-share-more")
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+                XCTAssertTrue(waitUntil(5) { save.isHittable }, "the panel is still there after it")
+                app.buttons["shareClose"].tap()
+                XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+            }
             take.tap()
             XCTAssertTrue(take.waitForNonExistence(timeout: 3))
             XCTAssertFalse(card.exists, "the card was opened, not left behind")
@@ -266,6 +285,82 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(done.label, "完成")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 3))
+    }
+
+    /// After a refresh the cat brings the day's news with 晒一晒 and a ×. 晒一晒 opens the panel, which swipes between
+    /// styles, hides the numbers and copies the card.
+    func testShareCardFromTheCatsGift() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
+        let close = app.buttons["catGiftClose"], giftShare = app.buttons["catGiftShare"]
+        refresh(app)
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        close.tap()
+        XCTAssertTrue(giftShare.waitForNonExistence(timeout: 3))
+        // A new sale is new news: the next refresh brings another.
+        refresh(app)
+        XCTAssertTrue(giftShare.waitForExistence(timeout: 6))
+        attach(app, name: "share-gift")
+        giftShare.tap()
+        let save = app.buttons["shareSave"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        attach(app, name: "share-panel")
+        app.descendants(matching: .any)["sharePreview"].firstMatch.swipeLeft()
+        app.descendants(matching: .any)["shareMasked"].firstMatch.tap()
+        app.buttons["shareCopy"].tap()
+        XCTAssertTrue(app.staticTexts["已复制"].waitForExistence(timeout: 5))
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+    }
+
+    /// With no news left to bring, the share button comes out beside the cat after a refresh, goes away with the tab,
+    /// and opens the panel for every project.
+    func testShareButtonAfterAQuietRefresh() {
+        let app = launch(["-scenario", "quiet"])
+        XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
+        let badge = app.buttons["shareBadge"], close = app.buttons["catGiftClose"]
+        for _ in 0..<8 {
+            refresh(app)
+            let deadline = Date.now.addingTimeInterval(10)
+            while !badge.exists, !close.exists, Date.now < deadline { usleep(200_000) }
+            if badge.exists { break }
+            XCTAssertTrue(close.exists, "a gift or the share button follows a refresh")
+            close.tap()
+        }
+        XCTAssertTrue(badge.exists)
+        attach(app, name: "share-badge")
+        app.buttons["tab-money"].tap()
+        XCTAssertTrue(badge.waitForNonExistence(timeout: 3))
+        app.buttons["tab-today"].tap()
+        refresh(app)
+        XCTAssertTrue(badge.waitForExistence(timeout: 10))
+        badge.tap()
+        let save = app.buttons["shareSave"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["shareProject-all"].isSelected)
+        attach(app, name: "share-panel-all")
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+    }
+
+    /// The panel from a project card's menu, in a long language and right to left.
+    func testShareCardLayout_de() { checkSharePanel("de") }
+    func testShareCardLayout_ar() { checkSharePanel("ar") }
+
+    private func checkSharePanel(_ language: String) {
+        let app = makeApp(["-resetState", "-demo"], language: language)
+        app.launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.press(forDuration: 1.2)
+        let share = app.buttons["shareCard"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.tap()
+        XCTAssertTrue(app.buttons["shareSave"].waitForExistence(timeout: 5))
+        attach(app, name: "\(language)-share-panel")
+        app.descendants(matching: .any)["sharePreview"].firstMatch.swipeLeft()
+        attach(app, name: "\(language)-share-receipt")
+        app.buttons["shareClose"].tap()
     }
 
     func testReplayRestoresFadedMarksAfterRelaunch() {
@@ -2409,6 +2504,16 @@ final class SnuffleUITests: XCTestCase {
         award.tap()
         XCTAssertTrue(app.buttons["awardTake"].waitForExistence(timeout: 3))
         one("on the certificate")
+    }
+
+    /// Whether `condition` came true within `seconds`, for what no element's existence shows.
+    private func waitUntil(_ seconds: Double, _ condition: () -> Bool) -> Bool {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while !condition() {
+            guard Date.now < deadline else { return false }
+            usleep(250_000)
+        }
+        return true
     }
 
     private func attach(_ app: XCUIApplication, name: String) {

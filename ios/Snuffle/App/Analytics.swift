@@ -317,6 +317,28 @@ enum Analytics {
         capture("award_brought", ["kind": kind.name])
     }
 
+    enum ShareWay: String {
+        case photos, copy, system
+    }
+
+    /// The share panel opened: where from and what the card is about. Never a number on it.
+    static func shareOpened(entry: ShareEntry, moment: ShareMoment) {
+        capture("share_opened", ["entry": entry.rawValue, "moment": moment.name])
+    }
+
+    /// A share card left the app: saved, copied, or sent through the system's share sheet (counted once it was).
+    static func shareSent(moment: ShareMoment, style: ShareStyle?, way: ShareWay, masked: Bool, background: ShareBackground) {
+        var properties: [String: Any] = ["moment": moment.name, "way": way.rawValue, "masked": masked, "background": background.rawValue]
+        if let style { properties["style"] = style.rawValue }
+        capture("share_sent", properties)
+    }
+
+    /// Something offered a share card by itself: the button beside the refresh button, or the strip after a
+    /// screenshot. `shareOpened` counts the ones taken; a × closing it is `dismissed`.
+    static func shareOffered(_ entry: ShareEntry, dismissed: Bool = false) {
+        capture(dismissed ? "share_offer_dismissed" : "share_offered", ["entry": entry.rawValue])
+    }
+
     static func refreshStopped(trigger: RefreshTrigger, completed: Int) {
         capture("refresh_stopped", ["trigger": trigger.rawValue, "completed_projects": completed])
     }
