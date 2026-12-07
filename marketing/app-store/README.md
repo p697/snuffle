@@ -19,9 +19,6 @@ the first three, so those three tell the whole story on their own: what it shows
 What we draw never names Google Play or Android: App Review guideline 2.3.10 keeps other mobile platforms and app
 stores out of the metadata. The app's own screens may still show them, since connecting to them is what it does.
 
-Only zh-Hans and en have this lineup's text so far; the other languages still need `ask`, `reviews`, `connect` and
-`stores` translated in `copy.js` before they render.
-
 The phones show real simulator screenshots of demo mode's made-up projects. Users' products are "projects" in the
 copy, never "apps", since Snuffle follows websites and services too.
 
