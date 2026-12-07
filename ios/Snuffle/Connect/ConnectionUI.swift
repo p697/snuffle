@@ -190,8 +190,7 @@ struct ConnectionEntry<Actions: View>: View {
                         if choosing, let first = accounts.first {
                             if accounts.count == 1 {
                                 Button { reuse?(first) } label: {
-                                    if busy { ProgressView().tint(Palette.paper) }
-                                    else { Text("用 \(first.title) 继续").padding(.horizontal, 18) }
+                                    Text("用 \(first.title) 继续").padding(.horizontal, 18).sniffing(busy)
                                 }
                                 .buttonStyle(PrimaryButtonStyle())
                             } else {

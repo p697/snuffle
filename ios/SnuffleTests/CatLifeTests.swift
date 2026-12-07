@@ -29,6 +29,42 @@ final class CatLifeTests: XCTestCase {
         XCTAssertNil(CatLife.reaction(.glee, at: 0), "glee and cheer hop instead")
     }
 
+    /// A yawn lifts the head far enough to show its whole mouth over the edge it rests on, and ends at rest.
+    func testAYawnShowsOverTheEdgeAndEndsAtRest() {
+        let widest = CatLife.yawn(0.7)
+        XCTAssertEqual(widest.mouth, 1, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(CatGeometry.mouth(open: 1).maxY - widest.lift, CatGeometry.Rim.out, "the open mouth clears the rim")
+        let end = CatLife.yawn(CatLife.yawnLength)
+        XCTAssertEqual(end.mouth, 0, accuracy: 0.001)
+        XCTAssertEqual(end.lift, 0, accuracy: 0.001)
+        XCTAssertEqual(end.lid, 0, accuracy: 0.001)
+        XCTAssertEqual(end.leftEar, 0, accuracy: 0.001)
+    }
+
+    /// Meeting a product: it looks up at the card, then blinks slowly, and never hops.
+    func testMeetingLooksUpAndBlinksSlowly() {
+        XCTAssertLessThan(CatLife.reaction(.meet, at: 0.4)?.look?.y ?? 0, 0, "up at the cards")
+        XCTAssertEqual(CatLife.reaction(.meet, at: 0.4)?.lid ?? 1, 0, accuracy: 0.001, "eyes open as it looks")
+        XCTAssertEqual(CatLife.reaction(.meet, at: 0.95)?.lid ?? 0, 1, accuracy: 0.001, "then the slow blink")
+        XCTAssertEqual(CatLife.reaction(.meet, at: 1.6)?.lid ?? 1, 0, accuracy: 0.001)
+        XCTAssertLessThan(CatLife.reaction(.flat, at: 1)?.look?.y ?? 0, 0, "a failure: it looks up at the card")
+    }
+
+    /// A refresh ends on its biggest news: a sale over meeting a product, meeting over numbers going up.
+    func testTheRefreshEndsOnItsBiggestNews() {
+        func finale(sale: Bool = false, met: Bool = false, up: Bool = false, failed: Bool = false, quiet: Bool = false, night: Bool = false) -> CatState.Reaction {
+            AppModel.finale(sale: sale, met: met, wentUp: up, failed: failed, nothingNew: quiet, night: night)
+        }
+        XCTAssertEqual(finale(sale: true, met: true, up: true), .cheer)
+        XCTAssertEqual(finale(met: true, up: true), .meet, "a first read is never celebrated")
+        XCTAssertEqual(finale(up: true, failed: true), .glee)
+        XCTAssertEqual(finale(failed: true, quiet: true), .flat)
+        XCTAssertEqual(finale(quiet: true), .look)
+        XCTAssertEqual(finale(quiet: true, night: true), .yawn)
+        XCTAssertEqual(finale(sale: true, night: true), .cheer, "a sale still gets its hops at night")
+        XCTAssertEqual(finale(), .blink)
+    }
+
     /// Its eyes follow the caret from the field's start toward itself as the line fills.
     func testTheCaretIsFollowed() {
         let empty = CatLife.caret(after: "")

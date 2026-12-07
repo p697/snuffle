@@ -369,6 +369,7 @@ public enum SharedContainer {
     public static var liveCache: FileStore<RefreshCache> { FileStore(directory: directory, name: "cache-live.json") }
     public static var demoCache: FileStore<RefreshCache> { FileStore(directory: directory, name: "cache-demo.json") }
     public static var demoWorld: FileStore<DemoWorld> { FileStore(directory: directory, name: "demo-world.json") }
+    public static var catMemory: FileStore<CatMemory> { FileStore(directory: directory, name: "cat-memory.json") }
 
     /// Set by debug builds launched with `-storeShots`: the app and the widgets drop demo mode's "示例" marks, so
     /// App Store screenshots can use the made-up demo products. Release builds never set it.

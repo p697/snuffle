@@ -1,3 +1,4 @@
+import SnuffleKit
 import SwiftUI
 
 /// The cat peeking over an edge: the frame's top is the edge, the head sits behind whatever draws over it there.
@@ -13,6 +14,7 @@ struct PeekingCat: View {
     var motion = CatMotion()
     /// A tap pokes it, a hold makes it purr; otherwise touches go through to what is behind.
     var touchable = false
+    @Environment(AppModel.self) private var model: AppModel?
 
     var body: some View {
         CatHead(state: state, ready: ready, width: width, hopLimit: hopLimit, motion: motion, touchable: touchable)
@@ -35,7 +37,8 @@ struct PeekingCat: View {
 
     /// Where the edge crosses the head, on its grid.
     private var rimLine: CGFloat {
-        if state.ducking { return CatGeometry.Rim.ducked }
+        // A hat rises above its ears: ducking takes it down with them.
+        if state.ducking { return CatGeometry.Rim.ducked - (model?.catWear.hat == true ? CatGeometry.hatRise : 0) }
         if state.out { return CatGeometry.Rim.out }
         return state.peeking ? CatGeometry.Rim.peek : CatGeometry.Rim.rest
     }
@@ -206,7 +209,7 @@ struct CatHead: View {
         TimelineView(.animation(paused: !moving || reduceMotion)) { context in
             let sniff = sniffPhase(at: context.date)
             let pose = pose(at: context.date, sniff: sniff, dozing: dozing)
-            CatFace(pose: pose, unit: unit, bob: sniff.bob, squash: motion.squash, accent: accent)
+            CatFace(pose: pose, unit: unit, bob: sniff.bob, squash: motion.squash, accent: accent, wear: wear)
                 .equatable()
         }
         .frame(width: width, height: CatGeometry.size.height * unit)
@@ -221,11 +224,16 @@ struct CatHead: View {
                 SpringKeyframe(0, duration: 0.3, spring: .bouncy)
             }
         }
-        .onChange(of: state.sniffing) { _, sniffing in if sniffing { sniffStart = .now } }
+        .onChange(of: state.sniffing) { _, sniffing in
+            guard sniffing else { return }
+            sniffStart = .now
+            // Scent lines waiting elsewhere sniff on its beat.
+            SniffClock.origin = sniffStart
+        }
         .onChange(of: Cue(reaction: state.reaction, token: state.reactionToken)) {
             reactionStart = .now
-            // Eases into the face, or blinks slowly: the clock runs meanwhile.
-            if [.calm, .concerned, .puzzled].contains(state.reaction) { play(.react) }
+            // A reaction that plays out over time (`CatLife.reaction`): the clock runs meanwhile.
+            if [.calm, .concerned, .puzzled, .flat, .meet, .yawn].contains(state.reaction) { play(.react) }
             // An answer worth cheering (the director's, not a refresh's) gets a light tap with its hops.
             if state.reaction == .cheer, director?.reaction == .cheer { model?.feedback.cheer() }
         }
@@ -309,6 +317,9 @@ struct CatHead: View {
         if !Task.isCancelled, act == played { act = nil }
     }
 
+    /// What it wears today (`CatWear`): a bow with Pro, a hat on a day worth one.
+    private var wear: CatWear { model?.catWear ?? CatWear() }
+
     /// Nothing touched for a while, nothing to watch: it dozes where it sits (`CatDirector.dozing`).
     private var dozes: Bool {
         director?.dozing == true && state.reaction == nil && !state.sniffing && !state.reading && !state.listening
@@ -357,13 +368,12 @@ struct CatHead: View {
         var puff: Double = 0
     }
 
-    /// Two quick sniffs every 1.2 s, as in the prototype's keyframes (8% and 24% peaks).
+    /// Two quick sniffs every 1.2 s (`SniffClock`).
     private func sniffPhase(at date: Date) -> Sniff {
         guard state.sniffing, !reduceMotion else { return Sniff() }
-        let t = date.timeIntervalSince(sniffStart).truncatingRemainder(dividingBy: 1.2) / 1.2
-        func pulse(_ center: Double) -> Double { max(0, 1 - abs(t - center) / 0.08) }
-        let p = max(pulse(0.08), pulse(0.24))
-        return Sniff(bob: -3 * p, nose: 1 + 0.45 * p, puff: max(pulse(0.09), pulse(0.25)) * 1.2)
+        let t = date.timeIntervalSince(sniffStart)
+        let p = SniffClock.sniff(t)
+        return Sniff(bob: -3 * p, nose: 1 + 0.45 * p, puff: SniffClock.puff(t) * 1.2)
     }
 
     /// How the face looks this frame.
@@ -380,8 +390,14 @@ struct CatHead: View {
         var tilt: Double = 0
         var nose: CGFloat = 1
         var puff: Double = 0
-        /// Squash about the chin on top of a jump's: a purr's shiver.
+        /// Squash about the chin on top of a jump's: a purr's shiver, a yawn's stretch.
         var shiver: CGFloat = 0
+        /// A yawn's mouth, 0 shut to 1 wide.
+        var mouth: CGFloat = 0
+        /// How far the head rises above where it rests, on its grid.
+        var lift: CGFloat = 0
+        /// Fast asleep: two z's float over its right ear, above any edge it sleeps behind.
+        var asleep = false
     }
 
     private func pose(at date: Date, sniff: Sniff, dozing: Bool) -> Pose {
@@ -397,13 +413,9 @@ struct CatHead: View {
             pose.leftEar = -7
             pose.rightEar = -7
         case .blink: pose.lid = 0.9
-        case .flat:
-            // Ears flattened, eyes down.
-            pose.leftEar = 40
-            pose.rightEar = 40
-            pose.look.y = 0.35
-        case .look, .calm, .concerned, .puzzled, nil: break
+        case .flat, .look, .meet, .yawn, .calm, .concerned, .puzzled, nil: break
         }
+        if state.sleepy, state.sniffing { pose.lid = CatLife.sleepyLid }
         if state.listening {
             pose.leftEar -= 8
             pose.rightEar -= 8
@@ -429,7 +441,11 @@ struct CatHead: View {
 
         var moves: [CatLife.Move] = []
         // Dozing, once its eyes have shut; they shut and open again as acts.
-        if dozing, act?.act != .doze { moves.append(CatLife.dozing) }
+        if dozing, act?.act != .doze {
+            moves.append(CatLife.dozing)
+            // Ducked out of sight, its z's go with it.
+            pose.asleep = !state.ducking
+        }
         if let reaction = CatLife.reaction(state.reaction, at: reduceMotion ? 10 : date.timeIntervalSince(reactionStart)) {
             moves.append(reaction)
         }
@@ -442,6 +458,8 @@ struct CatHead: View {
             pose.tilt += move.tilt
             pose.happy = pose.happy || move.happy
             pose.shiver += move.shiver
+            pose.mouth = max(pose.mouth, move.mouth)
+            pose.lift += move.lift
         }
 
         pose.leftEar += motion.ears
@@ -459,14 +477,15 @@ struct CatFace: View, nonisolated Equatable {
     let bob: CGFloat
     let squash: CGFloat
     let accent: Color
+    let wear: CatWear
 
-    /// Room around the grid for scent lines, turned ears and a jump's stretch.
-    private static let margin: CGFloat = 14
+    /// Room around the grid for scent lines, turned ears, a jump's stretch, a hat and a yawn's lift.
+    private static let margin: CGFloat = 26
 
     var body: some View {
         Canvas { canvas, _ in
             canvas.scaleBy(x: unit, y: unit)
-            canvas.translateBy(x: Self.margin, y: Self.margin + bob)
+            canvas.translateBy(x: Self.margin, y: Self.margin + bob - pose.lift)
             draw(&canvas)
         }
         .frame(width: (CatGeometry.size.width + 2 * Self.margin) * unit, height: (CatGeometry.size.height + 2 * Self.margin) * unit)
@@ -510,6 +529,34 @@ struct CatFace: View, nonisolated Equatable {
         canvas.fill(face, with: cat)
         canvas.stroke(face, with: cat, style: StrokeStyle(lineWidth: CatGeometry.faceStroke, lineJoin: .round))
 
+        // What it wears sits on its crown, outlined in its own colour so it reads on paper too.
+        let outline = StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
+        if wear.hat {
+            let hat = Path(CatGeometry.hat)
+            canvas.fill(hat, with: eye)
+            canvas.stroke(hat, with: cat, style: outline)
+            canvas.stroke(Path(CatGeometry.hatStripes), with: cat, style: outline)
+            let pompom = Path(ellipseIn: CGRect(x: CatGeometry.pompom.x - 4.5, y: CatGeometry.pompom.y - 4.5, width: 9, height: 9))
+            canvas.fill(pompom, with: eye)
+            canvas.stroke(pompom, with: cat, style: outline)
+        }
+        if wear.bow {
+            // On the left ear, so it turns with it.
+            canvas.drawLayer { layer in
+                layer.translateBy(x: pivot.x, y: pivot.y)
+                layer.rotate(by: .degrees(-pose.leftEar))
+                layer.translateBy(x: -pivot.x, y: -pivot.y)
+                let thin = StrokeStyle(lineWidth: CatGeometry.bowStroke, lineJoin: .round)
+                let bow = Path(CatGeometry.bow)
+                layer.fill(bow, with: eye)
+                layer.stroke(bow, with: cat, style: thin)
+                let knot = CatGeometry.bowKnot, size = CatGeometry.bowKnotSize
+                let knotPath = Path(ellipseIn: CGRect(x: knot.x - size.width / 2, y: knot.y - size.height / 2, width: size.width, height: size.height))
+                layer.fill(knotPath, with: eye)
+                layer.stroke(knotPath, with: cat, style: thin)
+            }
+        }
+
         for center in CatGeometry.eyes {
             if pose.happy {
                 canvas.stroke(Path(CatGeometry.happyEye(center)), with: eye, style: StrokeStyle(lineWidth: CatGeometry.happyEyeStroke, lineCap: .round))
@@ -534,6 +581,15 @@ struct CatFace: View, nonisolated Equatable {
             let nose = Path(CatGeometry.nose)
             layer.fill(nose, with: eye)
             layer.stroke(nose, with: eye, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+        }
+
+        if pose.asleep {
+            canvas.stroke(Path(CatGeometry.sleep), with: cat, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
+        }
+
+        if pose.mouth > 0.02 {
+            let mouth = CatGeometry.mouth(open: pose.mouth)
+            canvas.fill(Path(roundedRect: mouth, cornerRadius: mouth.width / 2), with: eye)
         }
     }
 }

@@ -87,6 +87,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            model.updateCatDay()
             Task { await model.refreshOnOpenIfNeeded() }
             Task { await model.pro.refreshOnOpen() }
             ask.resumeInterrupted()

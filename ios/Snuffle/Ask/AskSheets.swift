@@ -132,7 +132,7 @@ struct AskReportSheet: View {
                     } label: {
                         Group {
                             if sending {
-                                ProgressView().tint(Palette.paper)
+                                ScentLoader().controlSize(.small).foregroundStyle(Palette.paper)
                             } else {
                                 Image(systemName: "arrow.up")
                                     .font(.primaryIcon)
