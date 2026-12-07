@@ -199,8 +199,8 @@ final class AppModel {
 
     // MARK: The cat's days
 
-    /// What the cat wears today: a bow with Pro, a hat on the person's anniversary or New Year.
-    var catWear: CatWear { CatWear(bow: pro.isPro, hat: catHat) }
+    /// What the cat wears today: a hat on the person's anniversary or New Year.
+    var catWear: CatWear { CatWear(hat: catHat) }
 
     /// The person has been away long enough for the cat to have fallen asleep behind the button (`CatMemory.away`;
     /// not in demo mode, whose numbers are not theirs): the next refresh wakes it with a stretch, a yawn and a slow
@@ -222,7 +222,7 @@ final class AppModel {
 
     /// Works out today's hat; call when the day may have changed.
     func updateCatDay() {
-        var hat = CatWear.today(pro: false, memory: catMemory).hat
+        var hat = CatWear.today(memory: catMemory).hat
         #if DEBUG
         if Self.catOverrides.contains("-catHat") { hat = true }
         #endif

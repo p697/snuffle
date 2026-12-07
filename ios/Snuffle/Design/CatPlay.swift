@@ -32,8 +32,8 @@ final class CatPlay {
         var project: Project?
     }
 
-    /// How long a gift's card stays up: one brought after a refresh, with 晒一晒 on it, a little longer.
-    static let cardShown = 6.5, offerShown = 10.0
+    /// How long a gift's card stays up.
+    static let cardShown = 6.5
     /// How long the share button beside the refresh button waits.
     static let badgeShown = 30.0
 
@@ -309,13 +309,13 @@ final class CatPlay {
         return Card(gift: gift, project: projects.first { $0.id == gift.projectId })
     }
 
-    private func show(_ card: Card, for seconds: Double = CatPlay.cardShown) {
+    private func show(_ card: Card) {
         dismissBadge()
         self.card = card
         AccessibilityNotification.Announcement(CatGiftCard.spoken(card)).post()
         cardTimer?.cancel()
         cardTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+            try? await Task.sleep(for: .seconds(Self.cardShown))
             guard !Task.isCancelled, self?.card?.id == card.id else { return }
             self?.card = nil
         }
@@ -370,20 +370,11 @@ final class CatPlay {
         award = nil
     }
 
-    /// After a manual refresh that went through: the cat brings the day's next good news on a card with 晒一晒, or,
-    /// with none left to bring, the share button comes out beside it. Each gift comes once a launch, so a second
-    /// refresh with nothing new offers the button. Not while the cat is at play or a card is up.
+    /// After a manual refresh that went through, the share button comes out beside the refresh button, clear of the
+    /// numbers: nothing is put over them. The day's news on a card is for holding the button. Not while the cat is at
+    /// play or a card is up.
     func offerAfterRefresh() {
         guard phase == .idle, chaser == nil, card == nil, award == nil, certificate == nil else { return }
-        if let card = nextCard() {
-            show(card, for: Self.offerShown)
-            Analytics.shareOffered(.gift)
-        } else {
-            showBadge()
-        }
-    }
-
-    private func showBadge() {
         badge = true
         Analytics.shareOffered(.refresh)
         badgeTimer?.cancel()

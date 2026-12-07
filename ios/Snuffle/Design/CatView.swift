@@ -317,7 +317,7 @@ struct CatHead: View {
         if !Task.isCancelled, act == played { act = nil }
     }
 
-    /// What it wears today (`CatWear`): a bow with Pro, a hat on a day worth one.
+    /// What it wears today (`CatWear`): a hat on a day worth one.
     private var wear: CatWear { model?.catWear ?? CatWear() }
 
     /// Nothing touched for a while, nothing to watch: it dozes where it sits (`CatDirector.dozing`).

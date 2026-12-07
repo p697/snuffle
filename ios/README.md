@@ -77,7 +77,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   the listings' reads keep theirs for the next refresh the person starts. Between midnight and five its eyelids
   hang and nothing new gets a yawn. After three
   days without a refresh it is found asleep (two z's) and wakes with a stretch, a yawn and a slow blink before it
-  sniffs. It wears a bow on its left ear with Pro, and a hat on the anniversary of the first refresh and on New
+  sniffs. It wears a hat on the anniversary of the first refresh and on New
   Year's Day (Lunar New Year too with a Chinese first language), from what it remembers (`CatMemory`: only a date
   and a count). The widgets draw the same head (`CatFace`) in their top corner, still, as the last refresh left it
   (`WidgetCatMood`), and a task's notification carries a picture of it peeking up;

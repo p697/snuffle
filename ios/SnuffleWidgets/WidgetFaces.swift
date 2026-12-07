@@ -65,7 +65,7 @@ nonisolated struct TodayEntry: TimelineEntry {
             demo: settings.demoMode && !SharedContainer.hidesDemoMarks, accent: settings.accent,
             primary: primary, secondary: secondary, projectName: chosen?.name,
             cat: .after(rows.map { (cache.overviewMarks[$0.id], $0.failed) }, lastRefresh: settings.demoMode ? nil : cache.lastRefresh, now: now),
-            wear: .today(pro: pro, memory: memory, now: now)
+            wear: .today(memory: memory, now: now)
         )
     }
 

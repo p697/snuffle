@@ -57,7 +57,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `award_brought` | A refresh the person started ends on a milestone and the cat brings its award (at most one a day) | `kind` (users, first_revenue, mrr, subscriptions, best_day, first_five_star, ratings). Never the number, the product or the store |
 | `share_opened` | The share panel (战报卡) opens | `entry` (refresh: the button beside the refresh button, gift: 晒一晒 on the cat's gift, card: a project card's menu, order, review, answer, screenshot: the strip after a screenshot, milestone: 晒一晒 on an award's certificate), `moment` (today, week, milestone: a users milestone or an award, sales, order, review, answer). Never a number on the card |
 | `share_sent` | A share card left the app: saved to Photos, copied, or sent from the system share sheet (only once the sheet reports it was sent) | `moment`, `way` (photos, copy, system), `masked` (只露涨幅), `background` (accent, ink, paper); for the day's or week's numbers `style` (big, receipt, products, refreshes: today's refresh count) |
-| `share_offered` | Snuffle offered a share card by itself | `entry` (refresh, gift, screenshot) |
+| `share_offered` | Snuffle offered a share card by itself | `entry` (refresh: the button beside the refresh button, screenshot) |
 | `share_offer_dismissed` | The person closed that offer with its × | `entry` |
 | `refresh_stopped` | The person stops a refresh before every card has landed | `trigger`, `completed_projects` (cards committed before the stop) |
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |

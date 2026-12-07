@@ -97,24 +97,6 @@ nonisolated enum CatGeometry {
         return CGRect(x: 60 - width / 2, y: 81, width: width, height: height)
     }
 
-    /// Pro's bow, tied on the left ear and turning with it (`earPivot`): two puffed wings and a knot, wide enough to
-    /// read at the button's size whenever the cat is out.
-    static let bowKnot = CGPoint(x: 30, y: 29)
-    static let bowKnotSize = CGSize(width: 8, height: 10)
-    /// Thin, so the outline that keeps it clear of the paper leaves the wings their shape on the ear.
-    static let bowStroke: CGFloat = 1.6
-    nonisolated(unsafe) static let bow: CGPath = {
-        let p = CGMutablePath()
-        for side: CGFloat in [-1, 1] {
-            p.move(to: .zero)
-            p.addLine(to: CGPoint(x: 15 * side, y: -9.5))
-            p.addQuadCurve(to: CGPoint(x: 15 * side, y: 9.5), control: CGPoint(x: 19.5 * side, y: 0))
-            p.closeSubpath()
-        }
-        var place = CGAffineTransform(translationX: bowKnot.x, y: bowKnot.y).rotated(by: -24 * .pi / 180)
-        return p.copy(using: &place)!
-    }()
-
     /// A party hat between the ears, for the few days worth one (`CatWear`): a cone, two stripes and a pompom.
     nonisolated(unsafe) static let hat: CGPath = {
         let p = CGMutablePath()
