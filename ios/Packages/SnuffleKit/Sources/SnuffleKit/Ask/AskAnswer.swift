@@ -143,7 +143,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     /// The answer when Claude wrote its `answer` call out as text instead of making it (`<parameter name="answer">…`,
     /// or the answer in `<answer>…</answer>` and the rest as parameters): each value, as JSON where it is JSON.
     static func called(in text: String) -> JSONValue? {
-        guard text.contains(#"<parameter name=""#) else { return nil }
+        guard text.contains("<parameter name=\"") else { return nil }
         var fields: [String: JSONValue] = [:]
         if let answer = text.firstMatch(of: /<answer>((?s).*?)<\/answer>/) { fields["answer"] = .string(String(answer.output.1)) }
         for match in text.matches(of: /<parameter name="(\w+)">((?s).*?)<\/parameter>/) {
