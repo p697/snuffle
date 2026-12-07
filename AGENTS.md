@@ -62,7 +62,10 @@ folder's README. Product and architecture follow the code; fix docs you find sta
   - site: `cd site && pnpm install --frozen-lockfile && pnpm run check`
   - SnuffleKit: `cd ios/Packages/SnuffleKit && swift test`
   - app: run the app unit tests and the UI cases for the changed screens on iOS 27. Add German and Arabic for
-    layout changes. Check all localized strings after building.
+    layout changes. Check all localized strings after building. Every `xcodebuild test` passes
+    `-test-timeouts-enabled YES -maximum-test-execution-time-allowance 180` (as `scripts/ios-verify.sh` does) and
+    runs under `timeout`, so a hang fails instead of waiting: the first run on a new simulator can hang on
+    StoreKit's cold start and never return.
   - internal TestFlight: verify the latest merged commit with `scripts/ios-verify.sh quick` plus the affected UI
     cases. Its default smoke cases cover launch, refresh and Ask consent. Select affected cases from the changes
     since the last uploaded build. Reuse successful build and SnuffleKit CI results when they cover the same inputs.
