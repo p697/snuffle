@@ -25,40 +25,39 @@ struct GitHubConnectPage: View {
     @State private var busyAccount: UUID?
     @State private var error: String?
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                BackButton()
-                SourceHeader(platform: .github, title: String(localized: "连接 GitHub"), subtitle: String(localized: "未合 PR、未关 issue，和等你 review 的"))
-                if let account, let repositories {
-                    AccountRow(title: account.title) {
-                        self.account = nil
-                        self.repositories = nil
-                    }
-                    if repositories.isEmpty { install } else { pick(repositories) }
-                } else {
-                    SavedAccounts(platform: .github, busyId: busyAccount) { saved in Task { await reuse(saved) } }
-                    Button(busy ? "等待授权…" : "用 GitHub 账号登录") { Task { await signIn() } }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(busy)
-                        .accessibilityIdentifier("githubSignIn")
-                    FinePrint(text: "只读：Snuffle 看得到你选的仓库里的 PR、issue 和提交，改不了任何东西。登录只存在这台 iPhone 上。")
-                }
+    @ViewBuilder var body: some View {
+        if let account, let repositories {
+            ConnectionDetail(platform: .github, title: String(localized: "选这个产品的仓库"),
+                             subtitle: account.title, back: change, change: change) {
+                if repositories.isEmpty { install } else { pick(repositories) }
                 ErrorText(text: error)
             }
-            .padding(16)
-        }
-        // However long the list, the way on stays in reach.
-        .safeAreaInset(edge: .bottom) {
-            if let account, let repositories, !repositories.isEmpty {
-                Button(picked.isEmpty ? "选好仓库再继续" : "用这 \(picked.count) 个仓库") { link(repositories, account: account) }
+            .safeAreaInset(edge: .bottom) {
+                if !repositories.isEmpty {
+                    Button(picked.isEmpty ? "选好仓库再继续" : "用这 \(picked.count) 个仓库") { link(repositories, account: account) }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(picked.isEmpty || busy || adding)
+                        .accessibilityIdentifier("githubUseRepositories")
+                        .pinnedToBottom()
+                }
+            }
+            .disabled(busy || adding)
+        } else {
+            ConnectionEntry(platform: .github, subtitle: String(localized: "读产品代码，跟进 PR、issue"),
+                            busy: busy || busyAccount != nil, error: error, reuse: { saved in Task { await reuse(saved) } }) {
+                Button(busy ? "等待授权…" : "用 GitHub 账号登录") { Task { await signIn() } }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(picked.isEmpty)
-                    .accessibilityIdentifier("githubUseRepositories")
-                    .pinnedToBottom()
+                    .accessibilityIdentifier("githubSignIn")
             }
         }
-        .sheetPage()
+    }
+
+    private func change() {
+        account = nil
+        repositories = nil
+        error = nil
+        query = ""
+        owner = nil
     }
 
     // MARK: Signing in
@@ -116,7 +115,9 @@ struct GitHubConnectPage: View {
             if fresh {
                 let linked = Set(session.project.links(.github).filter { $0.connectionId == saved.id }.map(\.resourceId))
                 picked = linked.isEmpty ? Set(session.likelyRepositories(found).map(\.id)) : linked
+                picked.formIntersection(found.map(\.id))
                 pinned = picked
+                if session.signsInAgain, !linked.isEmpty, linked == picked { self.linked() }
             } else {
                 // Installed on more repositories meanwhile: keep what was ticked, of those still there.
                 picked.formIntersection(found.map(\.id))
@@ -183,9 +184,8 @@ struct GitHubConnectPage: View {
         let many = repositories.count > Self.searchFrom
         let shown = GitHubClient.Repository.narrow(repositories, query: query, owner: owner, first: pinned)
         return VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(session.project.name.isEmpty ? String(localized: "选这个产品的仓库") : String(localized: "选 \(session.project.name) 的仓库"))
+            if repositories.count > 1 { search }
             if many {
-                search
                 owners(repositories)
             }
             if shown.isEmpty {
@@ -280,9 +280,7 @@ struct GitHubConnectPage: View {
             if on { picked.remove(repository.id) } else { picked.insert(repository.id) }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.controlIcon)
-                    .foregroundStyle(on ? Palette.ink : Palette.faint)
+                Image(systemName: "book.closed").foregroundStyle(Palette.ink2)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: repository.fullName).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
                     if let also {
@@ -294,8 +292,11 @@ struct GitHubConnectPage: View {
                     Image(systemName: "lock.fill").font(.metaIcon).foregroundStyle(Palette.faint)
                         .accessibilityLabel(Text("私有"))
                 }
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.controlIcon)
+                    .foregroundStyle(on ? Palette.ink : Palette.faint)
             }
-            .frame(minHeight: 52)
+            .frame(minHeight: 58)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

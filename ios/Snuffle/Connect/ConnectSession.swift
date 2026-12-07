@@ -10,6 +10,8 @@ final class ConnectSession {
     /// The saved project as it was before this flow, for one more source; nil when adding a project.
     let original: Project?
     var isNewProject: Bool { original == nil }
+    var expandedSource: ConnectorID?
+    var upgradingStore = false
     var postHogConnection: Connection?
     var postHogProjects: [PostHogProject] = []
     var revenueCatProjects: [RevenueCatProject] = []
@@ -31,8 +33,9 @@ final class ConnectSession {
     /// The one account signed in on `platform` that still works, to use without asking; only the first time a flow
     /// asks, so coming back to a page shows the accounts and the way to sign in with another.
     func onlySavedAccount(_ platform: ConnectorID, in model: AppModel) -> Connection? {
+        guard !signsInAgain, usedOnlyAccount.insert(platform).inserted else { return nil }
         let accounts = model.workspace.connections.filter { $0.connector == platform }
-        guard !signsInAgain, accounts.count == 1, let only = accounts.first, !model.needsSignIn(only), usedOnlyAccount.insert(platform).inserted else { return nil }
+        guard accounts.count == 1, let only = accounts.first, !model.needsSignIn(only) else { return nil }
         return only
     }
 
@@ -86,9 +89,12 @@ final class ConnectSession {
         items.filter { addedAs(platform, id: id($0), in: workspace) == nil }
     }
 
-    /// The one PostHog project the account sees, to link without asking, unless another project reads it.
-    func onlyFreePostHogProject(in workspace: Workspace) -> PostHogProject? {
-        postHogProjects.count == 1 ? free(postHogProjects, .posthog, id: { String($0.id) }, in: workspace).first : nil
+    /// Renew the original project even when its account now contains other projects.
+    func automaticPostHogProject(in workspace: Workspace) -> PostHogProject? {
+        if signsInAgain, let current = original?.posthog {
+            return postHogProjects.first { $0.id == current.projectId }
+        }
+        return postHogProjects.count == 1 ? free(postHogProjects, .posthog, id: { String($0.id) }, in: workspace).first : nil
     }
 
     /// Names a new project after a store listing, without its tagline.

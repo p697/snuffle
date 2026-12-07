@@ -17,40 +17,37 @@ struct LinearConnectPage: View {
     @State private var busyAccount: UUID?
     @State private var error: String?
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                BackButton()
-                SourceHeader(platform: .linear, title: String(localized: "连接 Linear"), subtitle: String(localized: "还没做完的、近 7 天做完的，和指派给你的"))
-                if let account, let teams {
-                    AccountRow(title: account.title) {
-                        self.account = nil
-                        self.teams = nil
-                    }
-                    pick(teams, workspace: account.title)
-                } else {
-                    SavedAccounts(platform: .linear, busyId: busyAccount) { saved in Task { await reuse(saved) } }
-                    Button(busy ? "等待授权…" : "用 Linear 账号登录") { Task { await signIn() } }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(busy)
-                        .accessibilityIdentifier("linearSignIn")
-                    FinePrint(text: "只读：Snuffle 只数你选的团队里的 issue，不看标题和内容，也改不了任何东西。登录只存在这台 iPhone 上。")
-                }
+    @ViewBuilder var body: some View {
+        if let account, let teams {
+            ConnectionDetail(platform: .linear, title: String(localized: "选这个产品的团队"),
+                             subtitle: account.title, back: change, change: change) {
+                pick(teams, workspace: account.title)
                 ErrorText(text: error)
             }
-            .padding(16)
-        }
-        // However long the list, the way on stays in reach.
-        .safeAreaInset(edge: .bottom) {
-            if let account, let teams, !teams.isEmpty {
-                Button(picked.isEmpty ? "选好团队再继续" : "用这 \(picked.count) 个团队") { link(teams, account: account) }
+            .safeAreaInset(edge: .bottom) {
+                if !teams.isEmpty {
+                    Button(picked.isEmpty ? "选好团队再继续" : "用这 \(picked.count) 个团队") { link(teams, account: account) }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(picked.isEmpty || busy)
+                        .accessibilityIdentifier("linearUseTeams")
+                        .pinnedToBottom()
+                }
+            }
+            .disabled(busy)
+        } else {
+            ConnectionEntry(platform: .linear, subtitle: String(localized: "跟进所选团队的进度和指派给你的任务"),
+                            busy: busy || busyAccount != nil, error: error, reuse: { saved in Task { await reuse(saved) } }) {
+                Button(busy ? "等待授权…" : "用 Linear 账号登录") { Task { await signIn() } }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(picked.isEmpty)
-                    .accessibilityIdentifier("linearUseTeams")
-                    .pinnedToBottom()
+                    .accessibilityIdentifier("linearSignIn")
             }
         }
-        .sheetPage()
+    }
+
+    private func change() {
+        account = nil
+        teams = nil
+        error = nil
     }
 
     // MARK: Signing in
@@ -99,7 +96,9 @@ struct LinearConnectPage: View {
             let linked = Set(session.project.links(.linear).filter { $0.connectionId == saved.id }.map(\.resourceId))
             picked = linked.isEmpty ? Set(session.likelyTeams(found, workspace: saved.title).map(\.id)) : linked
             account = saved
+            picked.formIntersection(found.map(\.id))
             teams = found
+            if session.signsInAgain, !linked.isEmpty, linked == picked { self.linked() }
         } catch is CancellationError {
             // The page went away: nothing to say.
         } catch {
@@ -115,12 +114,8 @@ struct LinearConnectPage: View {
                     .font(.system(size: 15))
                     .foregroundStyle(Palette.ink2)
             } else {
-                SectionLabel(session.project.name.isEmpty ? String(localized: "选这个产品的团队") : String(localized: "选 \(session.project.name) 的团队"))
-                CardGroup {
-                    ForEach(Array(teams.enumerated()), id: \.element.id) { index, team in
-                        if index > 0 { RowDivider() }
-                        teamRow(team)
-                    }
+                SourceChoices(items: teams, name: { $0.name + " " + $0.key }) { team in
+                    teamRow(team)
                 }
             }
             // A token reads one workspace: another is another sign-in, picked on Linear's consent page.
@@ -144,9 +139,7 @@ struct LinearConnectPage: View {
             if on { picked.remove(team.id) } else { picked.insert(team.id) }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.controlIcon)
-                    .foregroundStyle(on ? Palette.ink : Palette.faint)
+                Image(systemName: "person.2").foregroundStyle(Palette.ink2)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: team.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
                     if let also {
@@ -155,8 +148,11 @@ struct LinearConnectPage: View {
                 }
                 Spacer(minLength: 8)
                 Text(verbatim: team.key).font(.system(size: 12, weight: .semibold).monospaced()).foregroundStyle(Palette.faint)
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.controlIcon)
+                    .foregroundStyle(on ? Palette.ink : Palette.faint)
             }
-            .frame(minHeight: 52)
+            .frame(minHeight: 58)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
