@@ -189,6 +189,24 @@ struct AskAnswerTests {
         #expect(AskSuggestions.why(among: [.totalUsers, .revenueWeek], in: snapshot) { $0.title }.isEmpty)
     }
 
+    @Test func aSuggestionCarriesAShortTagAndWhetherItIsNotable() {
+        let project = Project(name: "Acme", tint: .ink)
+        let fall = AskSuggestions.why("7 日新增", value: 58, previous: 94)
+        #expect(fall.label.hasPrefix("7 日新增"))
+        #expect(fall.label.contains(fall.highlight ?? "-"))
+        #expect(fall.label.count < fall.text.count)
+        #expect(fall.notable)
+        // Moved, but not far enough to say something happened.
+        #expect(!AskSuggestions.why("活跃", value: 108, previous: 100).notable)
+        var cache = RefreshCache()
+        cache.snapshots[project.id] = ProjectSnapshot(projectId: project.id, fetchedAt: .now, dayStart: .now,
+                                                      values: [.newWeek: 58], previous: [.newWeek: 94])
+        for suggestion in AskSuggestions.make(projects: [project], cache: cache, now: .now) {
+            #expect(!suggestion.label.isEmpty)
+            if let highlight = suggestion.highlight { #expect(suggestion.label.contains(highlight)) }
+        }
+    }
+
     @Test func aCardAsksAboutItsFurthestFallAndItsFurthestRise() {
         let project = Project(name: "Acme", tint: .ink)
         let metrics: [Metric] = [.totalUsers, .activeToday, .activeWeek, .newWeek]

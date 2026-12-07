@@ -7,7 +7,8 @@ nonisolated enum CatSeat: Hashable {
     case home
     /// Beside the status line of 问问's newest answer.
     case answer(UUID)
-    /// On the top edge of 问问's input while the person types.
+    /// On the top edge of 问问's input: in the middle of its home, or at the foot of a conversation while the person
+    /// types.
     case composer
     /// On 「回答好了」 above the tab bar, for an answer that came back while 问问 was not in front.
     case landed
@@ -24,6 +25,8 @@ nonisolated enum CatSeat: Hashable {
 /// What the cat follows: the app's state, read by `CatCues`, and two things the director keeps itself.
 nonisolated struct CatInputs: Equatable {
     var askInFront = false
+    /// 问问's home is in front, its input in the middle of the screen: the cat waits on it to be asked.
+    var askHome = false
     /// The keyboard is up over 问问.
     var typingInAsk = false
     /// Owns the composer from microphone preparation through finalization, even in silence.
@@ -78,6 +81,9 @@ final class CatDirector {
     @ObservationIgnored var onStage: Set<CatSeat> = []
     // The tab bar returns at keyboardWillHide, while the composer is still moving.
     @ObservationIgnored var keyboardPresented = false
+    /// When the input, rising from a conversation's foot to the middle of 问问's home, comes to rest: the cat comes
+    /// up on it then, not over the empty slot it is heading for.
+    @ObservationIgnored private var composerArrival: ContinuousClock.Instant?
     @ObservationIgnored private var pinnedTurn: UUID?
     @ObservationIgnored var reduceMotion = false
     @ObservationIgnored private var move: Task<Void, Never>?
@@ -111,6 +117,7 @@ final class CatDirector {
         if inputs.dictatingInAsk { return .composer }
         if inputs.typingInAsk, inputs.answering == nil { return .composer }
         if inputs.refreshing { return .home }
+        if inputs.askHome { return .composer }
         if let turn = inputs.answering {
             return inputs.askInFront && inputs.answerInView ? .answer(turn) : .home
         }
@@ -134,6 +141,8 @@ final class CatDirector {
             lineShown = true
         }
         if new.answering != old.answering { asked = new.askInFront ? new.answering : nil }
+        // Back on 问问's home from a conversation, the input springs up from the foot (`AskView`, 0.45 s).
+        if new.askHome, !old.askHome, old.askInFront { composerArrival = .now + .milliseconds(420) }
         // Done while it sat beside it: it stays,
         if let done = old.answering, new.answering == nil, new.newest == done, target == .answer(done) {
             next.stayingWith = done
@@ -308,6 +317,10 @@ final class CatDirector {
     }
 
     private func swap(from: CatSeat, to destination: CatSeat) async {
+        if destination == .composer, let arrival = composerArrival, arrival > .now {
+            try? await Task.sleep(until: arrival, clock: .continuous)
+            guard !Task.isCancelled else { return }
+        }
         reaction = nil
         poppedOut = false
         if from == .composer {
@@ -878,6 +891,7 @@ struct CatCues: View {
         let newest = ask.openId.flatMap { ask.conversation($0) }?.turns.last
         let inputs = CatInputs(
             askInFront: tab == .ask,
+            askHome: tab == .ask && ask.openId == nil,
             typingInAsk: tab == .ask && typing,
             dictatingInAsk: tab == .ask && ask.dictation.phase != .idle,
             refreshing: model.isRefreshing || model.cat.out,

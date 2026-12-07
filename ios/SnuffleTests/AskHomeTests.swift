@@ -1,0 +1,61 @@
+import XCTest
+@testable import Snuffle
+
+/// What 问问's home says over its input, and what a conversation's icon shows.
+@MainActor
+final class AskHomeTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testTheLineTakesTheFirstThatHolds() {
+        XCTAssertEqual(AskHomeLine.pick(firstVisit: true, stale: true, moving: true), .firstVisit)
+        XCTAssertEqual(AskHomeLine.pick(firstVisit: false, stale: true, moving: true), .stale)
+        XCTAssertEqual(AskHomeLine.pick(firstVisit: false, stale: false, moving: true), .moving)
+        XCTAssertEqual(AskHomeLine.pick(firstVisit: false, stale: false, moving: false), .calm)
+    }
+
+    func testNumbersAreStaleAfterHalfADayUnlessBeingRead() {
+        let hour: TimeInterval = 3600
+        XCTAssertFalse(AskHomeLine.stale(last: now - 11 * hour, refreshing: false, projects: true, now: now))
+        XCTAssertTrue(AskHomeLine.stale(last: now - 13 * hour, refreshing: false, projects: true, now: now))
+        XCTAssertTrue(AskHomeLine.stale(last: nil, refreshing: false, projects: true, now: now), "never read")
+        XCTAssertFalse(AskHomeLine.stale(last: nil, refreshing: true, projects: true, now: now), "being read now")
+        XCTAssertFalse(AskHomeLine.stale(last: nil, refreshing: false, projects: false, now: now), "nothing to read")
+    }
+
+    private let a = UUID(), b = UUID(), c = UUID()
+
+    private func step(_ project: UUID?, own: Bool? = nil) -> AskStep {
+        AskStep(id: UUID().uuidString, title: "", projectId: project, own: own)
+    }
+
+    private func conversation(_ turns: [AskTurn], project: UUID? = nil, task: UUID? = nil) -> AskConversation {
+        AskConversation(projectId: project, demo: false, taskId: task, turns: turns)
+    }
+
+    func testTheSubjectIsTheProjectsItsAnswersRead() {
+        let turns = [
+            AskTurn(question: "", steps: [step(a), step(b)]),
+            AskTurn(question: "", steps: [step(b), step(c), step(c)]),
+        ]
+        let all: Set = [a, b, c]
+        XCTAssertEqual(conversation(turns).subject(existing: all), .projects([b, c]), "the two read most")
+        XCTAssertEqual(conversation(turns).subject(existing: [a, c]), .projects([c, a]), "a project since deleted")
+        XCTAssertEqual(conversation([AskTurn(question: "", steps: [step(a), step(b)])]).subject(existing: all),
+                       .projects([a, b]), "a tie goes to the one read first")
+    }
+
+    func testTaskThenPhotoComeBeforeWhatWasRead() {
+        let task = UUID()
+        let read = AskTurn(question: "", steps: [step(a)])
+        let photo = AskTurn(question: "", photoCount: 1)
+        XCTAssertEqual(conversation([read, photo], task: task).subject(existing: [a]), .task(task))
+        XCTAssertEqual(conversation([read, photo]).subject(existing: [a]), .photo(photo.id))
+    }
+
+    func testNothingReadFallsBackToItsProjectThenAChat() {
+        let kept = AskTurn(question: "", steps: [step(a, own: true), step(nil)])
+        XCTAssertEqual(conversation([kept], project: b).subject(existing: [a, b]), .projects([b]), "a task or note kept reads nothing")
+        XCTAssertEqual(conversation([kept], project: c).subject(existing: [a, b]), .chat, "its project was deleted")
+        XCTAssertEqual(conversation([AskTurn(question: "")]).subject(existing: [a]), .chat)
+    }
+}

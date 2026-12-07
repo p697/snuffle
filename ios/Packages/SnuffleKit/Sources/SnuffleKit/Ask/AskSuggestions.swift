@@ -8,9 +8,22 @@ public enum AskSuggestions {
         public var projectId: UUID?
         /// As shown next to the project's badge: "7 日新增为什么跌了 38%？".
         public var text: String
-        /// The part of `text` to mark: "38%".
+        /// The part of `text` to mark: "38%". `label` marks the same part.
         public var highlight: String?
         public var kind: Kind
+        /// As a short tag under 问问's input: "7 日新增跌了 38%".
+        public var label: String
+        /// Moved far enough to ask why (`isAnomaly`), rather than only the most of what moved.
+        public var notable = false
+
+        public init(projectId: UUID?, text: String, highlight: String? = nil, kind: Kind, label: String, notable: Bool = false) {
+            self.projectId = projectId
+            self.text = text
+            self.highlight = highlight
+            self.kind = kind
+            self.label = label
+            self.notable = notable
+        }
 
         public var id: String { (projectId?.uuidString ?? "all") + text }
 
@@ -38,10 +51,15 @@ public enum AskSuggestions {
     /// The question "为什么？" asks about a number on a project's card, which calls it `title`.
     public static func why(_ title: String, value: Double, previous: Double) -> Suggestion {
         let share = Format.percent(abs(value - previous) / previous)
-        let text = value < previous
+        let falls = value < previous
+        let text = falls
             ? String(localized: "\(title)为什么跌了 \(share)？", bundle: .module)
             : String(localized: "\(title)涨了 \(share)，从哪来的？", bundle: .module)
-        return Suggestion(projectId: nil, text: text, highlight: share, kind: value < previous ? .drop : .rise)
+        let label = falls
+            ? String(localized: "\(title)跌了 \(share)", bundle: .module, comment: "A short tag for a suggested question: a number that fell by this share.")
+            : String(localized: "\(title)涨了 \(share)", bundle: .module, comment: "A short tag for a suggested question: a number that rose by this share.")
+        return Suggestion(projectId: nil, text: text, highlight: share, kind: falls ? .drop : .rise, label: label,
+                          notable: isAnomaly(value, previous: previous))
     }
 
     /// The "为什么？" a card shows among `metrics`, which it calls by `title`: beside the number that fell furthest
@@ -84,7 +102,9 @@ public enum AskSuggestions {
             let low = (cache.reviews[project.id] ?? []).filter { $0.rating <= 2 && now.timeIntervalSince($0.createdAt) < 7 * 86_400 }
             if !low.isEmpty {
                 let count = Format.number(low.count)
-                reviews.append((low.count, Suggestion(projectId: project.id, text: String(localized: "这周 \(count) 条差评在说什么？", bundle: .module), highlight: count, kind: .reviews)))
+                let text = String(localized: "这周 \(count) 条差评在说什么？", bundle: .module)
+                let label = String(localized: "\(count) 条差评", bundle: .module, comment: "A short tag for a suggested question about this week's low reviews.")
+                reviews.append((low.count, Suggestion(projectId: project.id, text: text, highlight: count, kind: .reviews, label: label)))
             }
         }
         // The biggest drop and the biggest rise first, then low reviews, then the rest of the moves.
@@ -98,11 +118,13 @@ public enum AskSuggestions {
         var seen = Set<String>()
         picked = picked.filter { seen.insert(($0.projectId?.uuidString ?? "") + $0.kind.rawValue + ($0.highlight ?? "")).inserted }
         if projects.count > 1 {
-            picked.insert(Suggestion(projectId: nil, text: String(localized: "这周哪个项目最值得看？", bundle: .module), kind: .compare), at: min(picked.count, limit - 1))
+            let compare = Suggestion(projectId: nil, text: String(localized: "这周哪个项目最值得看？", bundle: .module), kind: .compare,
+                                     label: String(localized: "哪个项目最值得看", bundle: .module, comment: "A short tag for the suggested question which project to look at this week."))
+            picked.insert(compare, at: min(picked.count, limit - 1))
         }
         if picked.count < limit, let project = projects.first {
-            for text in general(project) where picked.count < limit {
-                picked.append(Suggestion(projectId: projects.count == 1 ? project.id : nil, text: text, kind: .general))
+            for (text, label) in general(project) where picked.count < limit {
+                picked.append(Suggestion(projectId: projects.count == 1 ? project.id : nil, text: text, kind: .general, label: label))
             }
         }
         return Array(picked.prefix(limit))
@@ -110,19 +132,23 @@ public enum AskSuggestions {
 
     private static let compared: Set<Metric.Reference?> = [.previousPeriod, .sameTimeYesterday]
 
-    /// Questions any project with these sources can ask.
-    static func general(_ project: Project) -> [String] {
-        var texts: [String] = []
+    /// Questions any project with these sources can ask, each with its short tag.
+    static func general(_ project: Project) -> [(text: String, label: String)] {
+        var questions: [(text: String, label: String)] = []
         if project.posthog != nil {
-            texts.append(String(localized: "最近 7 天和上周比怎么样？", bundle: .module))
-            texts.append(String(localized: "新用户的留存怎么样？", bundle: .module))
+            questions.append((String(localized: "最近 7 天和上周比怎么样？", bundle: .module),
+                              String(localized: "和上周比怎么样", bundle: .module, comment: "A short tag for a suggested question.")))
+            questions.append((String(localized: "新用户的留存怎么样？", bundle: .module),
+                              String(localized: "新用户留存", bundle: .module, comment: "A short tag for a suggested question.")))
         }
         if project.revenueCat != nil || project.metrics.revenue != .none {
-            texts.append(String(localized: "收入最近怎么样？", bundle: .module))
+            questions.append((String(localized: "收入最近怎么样？", bundle: .module),
+                              String(localized: "收入最近怎么样", bundle: .module, comment: "A short tag for a suggested question.")))
         }
         if project.hasStore {
-            texts.append(String(localized: "最近的评论在说什么？", bundle: .module))
+            questions.append((String(localized: "最近的评论在说什么？", bundle: .module),
+                              String(localized: "最近的评论", bundle: .module, comment: "A short tag for a suggested question.")))
         }
-        return texts
+        return questions
     }
 }

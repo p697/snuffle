@@ -78,6 +78,10 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertEqual(seat { $0.landedShown = true; $0.refreshing = true }, .home)
         XCTAssertEqual(seat { $0.askInFront = true; $0.stayingWith = turn }, .answer(turn))
         XCTAssertEqual(seat { $0.stayingWith = turn }, .home)
+        XCTAssertEqual(seat { $0.askInFront = true; $0.askHome = true }, .composer, "问问's home: it sits on the input")
+        XCTAssertEqual(seat { $0.askInFront = true; $0.askHome = true; $0.answering = turn }, .composer,
+                       "an answer running elsewhere is not on the home")
+        XCTAssertEqual(seat { $0.askInFront = true; $0.askHome = true; $0.refreshing = true }, .home, "a refresh calls it home")
     }
 
     /// Done while it sat beside the answer, it stays there until the person does something else.
