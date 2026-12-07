@@ -485,10 +485,16 @@ final class CatDirector {
         dozing = true
     }
 
-    /// The app went to the background, or came back: nothing counts toward a doze meanwhile.
-    func sceneActive(_ active: Bool) {
+    /// The app went to the background, or came back: nothing counts toward a doze meanwhile. Back after days away
+    /// (`AppModel.catAway`), it is found asleep until the next touch.
+    func sceneActive(_ active: Bool, away: Bool = false) {
         if active {
             touched()
+            if away {
+                dozer?.cancel()
+                dozer = nil
+                dozing = true
+            }
         } else {
             dozer?.cancel()
             dozer = nil
@@ -906,7 +912,9 @@ struct CatCues: View {
             .onChange(of: reduceMotion, initial: true) { _, value in director.reduceMotion = value }
             .onChange(of: inputs, initial: true) { _, value in director.update(value) }
             .onChange(of: ask.finished) { _, finished in if let finished { director.answered(finished.mood) } }
-            .onChange(of: scenePhase, initial: true) { _, phase in director.sceneActive(phase == .active) }
+            .onChange(of: scenePhase, initial: true) { _, phase in director.sceneActive(phase == .active, away: model.catAway) }
+            // A refresh started without a touch (on coming back) wakes it too.
+            .onChange(of: model.isRefreshing) { _, refreshing in if refreshing { director.touched() } }
     }
 }
 

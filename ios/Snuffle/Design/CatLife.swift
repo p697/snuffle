@@ -29,7 +29,7 @@ nonisolated enum CatLife {
         case purr
         /// Its eyes shutting as it dozes off, or opening as it wakes with its ears up.
         case doze, wake
-        /// Nothing of its own: keeps the clock running while a reaction eases in or a slow blink plays.
+        /// Nothing of its own: keeps the clock running while a reaction (`reaction(_:at:)`) plays.
         case react
 
         var duration: Double {
@@ -44,7 +44,7 @@ nonisolated enum CatLife {
             case .purr: 2.2
             case .doze: 0.6
             case .wake: 0.25
-            case .react: 1.2
+            case .react: 1.8
             }
         }
 
@@ -67,8 +67,12 @@ nonisolated enum CatLife {
         var rightEar: Double = 0
         var tilt: Double = 0
         var happy = false
-        /// Squash, quickly back and forth.
+        /// Squash, quickly back and forth; negative stretches.
         var shiver: CGFloat = 0
+        /// A yawn's mouth, 0 shut to 1 wide.
+        var mouth: CGFloat = 0
+        /// How far the head rises above where it rests, on its grid: up far enough to show a yawn over the edge.
+        var lift: CGFloat = 0
     }
 
     static func move(_ act: Act, at t: Double) -> Move {
@@ -117,12 +121,22 @@ nonisolated enum CatLife {
         return move
     }
 
-    /// A reaction to an answer, `t` seconds in: `calm` blinks slowly, `concerned` and `puzzled` ease into their pose.
+    /// A reaction that plays out over time, `t` seconds in: `calm` blinks slowly, `meet` looks up and blinks slowly,
+    /// `yawn` stretches up and yawns, the others ease into their pose.
     static func reaction(_ reaction: CatState.Reaction?, at t: Double) -> Move? {
         switch reaction {
         case .calm:
-            // A cat's slow blink: shut over a third of a second, held, opened again.
-            return Move(lid: hold(t, rise: 0.35, stay: 0.3, fall: 0.45))
+            return Move(lid: slowBlink(t))
+        case .meet:
+            // Up at the card it just read, head tipped, then the slow blink a cat gives someone it trusts.
+            let k = ease(t / 0.35)
+            return Move(lid: slowBlink(t - 0.45), look: CGPoint(x: 0.2 * k, y: -0.6 * k), leftEar: -5 * k, rightEar: -5 * k, tilt: 7 * k)
+        case .yawn:
+            return yawn(t)
+        case .flat:
+            // Ears back, it looks up at the card that failed, to point it out.
+            let k = ease(t / 0.3)
+            return Move(look: CGPoint(x: 0.25 * k, y: -0.55 * k), leftEar: 40 * k, rightEar: 40 * k, tilt: 6 * k)
         case .concerned:
             let k = ease(t / 0.3)
             return Move(lid: 0.4 * k, look: CGPoint(x: 0, y: 0.55 * k), leftEar: 16 * k, rightEar: 16 * k)
@@ -136,6 +150,26 @@ nonisolated enum CatLife {
 
     /// Dozing: eyes shut, ears slack.
     static let dozing = Move(lid: 1, look: CGPoint(x: 0, y: 0.3), leftEar: 8, rightEar: 8)
+
+    /// How long a yawn takes, stretch and all.
+    static let yawnLength = 1.4
+
+    /// A stretch and a yawn, `t` seconds in: the head rises and stretches up, eyes squeeze shut, ears go back, the mouth
+    /// opens wide and closes, and it settles again.
+    static func yawn(_ t: Double) -> Move {
+        let up = hold(t, rise: 0.35, stay: 0.7, fall: 0.35)
+        let open = hold(t - 0.2, rise: 0.3, stay: 0.45, fall: 0.25)
+        return Move(
+            lid: 0.95 * up, leftEar: 18 * up, rightEar: 18 * up, tilt: -3 * open,
+            shiver: -0.06 * up, mouth: open, lift: 13 * up
+        )
+    }
+
+    /// A cat's slow blink, `t` seconds in: shut over a third of a second, held, opened again.
+    static func slowBlink(_ t: Double) -> CGFloat { hold(t, rise: 0.35, stay: 0.3, fall: 0.45) }
+
+    /// Late at night its eyelids hang this far while it sniffs.
+    static let sleepyLid: CGFloat = 0.45
 
     /// Reading words written below it, `t` seconds in: along a line, then back to the start of the next.
     static func reading(at t: Double) -> CGPoint {

@@ -321,6 +321,7 @@ struct PaywallView: View {
             let outcome = try await model.pro.purchase(product)
             Analytics.purchaseResolved(productId: product.id, reason: reason, trial: trial, outcome: outcome)
             guard outcome == .purchased else { return }
+            await celebrate()
             if product.id == ProStore.lifetime, model.pro.subscriptionRenews {
                 closeAfterManage = true
                 manage = true
@@ -331,6 +332,17 @@ struct PaywallView: View {
             Analytics.purchaseResolved(productId: product.id, reason: reason, trial: trial, outcome: .failed)
             message = String(localized: "没能完成购买：\(error.localizedDescription)")
         }
+    }
+
+    /// Paid: the cat hops twice and purrs, and its bow (`CatWear`) is on before the paywall goes.
+    private func celebrate() async {
+        model.feedback.sale()
+        cat = CatState(out: true, reaction: .cheer, reactionToken: cat.reactionToken + 1)
+        for _ in 0..<12 {
+            try? await Task.sleep(for: .milliseconds(110))
+            model.feedback.purr()
+        }
+        try? await Task.sleep(for: .milliseconds(250))
     }
 
     private func restore() async {

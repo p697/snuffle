@@ -130,17 +130,22 @@ struct WelcomeView: View {
         .catPanel(cat)
     }
 
-    /// The cat comes up for a sniff, then the numbers roll up one by one, then it grins and stays.
+    /// Only its ears show at first; the right one flicks, it comes up for a sniff, and each row rolls up to its number
+    /// on a sniff (`CatHead.sniffPhase`: two every 1.2 s, at 8% and 24%), then it grins and stays.
     private func play() async {
-        try? await Task.sleep(for: .milliseconds(400))
-        cat = CatState(out: true, sniffing: true)
-        try? await Task.sleep(for: .milliseconds(900))
-        for index in arrived.indices {
+        try? await Task.sleep(for: .milliseconds(450))
+        cat.notice += 1
+        try? await Task.sleep(for: .milliseconds(450))
+        cat = CatState(out: true, sniffing: true, notice: cat.notice)
+        // The second round's two sniffs and the third's first.
+        var elapsed = 0
+        for (index, at) in [1296, 1488, 2496].enumerated() {
+            try? await Task.sleep(for: .milliseconds(at - elapsed))
+            elapsed = at
             arrived[index] = true
             model.feedback.tick(column: index)
-            try? await Task.sleep(for: .milliseconds(320))
         }
-        try? await Task.sleep(for: .milliseconds(300))
+        try? await Task.sleep(for: .milliseconds(400))
         cat = CatState(out: true, reaction: .glee, reactionToken: 1)
         try? await Task.sleep(for: .milliseconds(900))
         cat = CatState(out: true)

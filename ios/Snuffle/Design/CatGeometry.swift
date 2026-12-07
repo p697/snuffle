@@ -89,6 +89,64 @@ enum CatGeometry {
         return CGRect(x: x - pupil.width / 2, y: y - pupil.height / 2, width: pupil.width, height: pupil.height)
     }
 
+    /// A yawn's open mouth under the nose, `open` 0…1. The head lifts as it yawns (`CatLife`), so the mouth clears
+    /// whatever edge the chin rests on.
+    static func mouth(open: CGFloat) -> CGRect {
+        let width = 9 * (0.6 + 0.4 * open), height = 11 * open
+        return CGRect(x: 60 - width / 2, y: 81, width: width, height: height)
+    }
+
+    /// Pro's bow, tied on the left ear and turning with it (`earPivot`): two puffed wings and a knot, wide enough to
+    /// read at the button's size whenever the cat is out.
+    static let bowKnot = CGPoint(x: 30, y: 29)
+    static let bowKnotSize = CGSize(width: 8, height: 10)
+    /// Thin, so the outline that keeps it clear of the paper leaves the wings their shape on the ear.
+    static let bowStroke: CGFloat = 1.6
+    static let bow: CGPath = {
+        let p = CGMutablePath()
+        for side: CGFloat in [-1, 1] {
+            p.move(to: .zero)
+            p.addLine(to: CGPoint(x: 15 * side, y: -9.5))
+            p.addQuadCurve(to: CGPoint(x: 15 * side, y: 9.5), control: CGPoint(x: 19.5 * side, y: 0))
+            p.closeSubpath()
+        }
+        var place = CGAffineTransform(translationX: bowKnot.x, y: bowKnot.y).rotated(by: -24 * .pi / 180)
+        return p.copy(using: &place)!
+    }()
+
+    /// A party hat between the ears, for the few days worth one (`CatWear`): a cone, two stripes and a pompom.
+    static let hat: CGPath = {
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: 47, y: 33))
+        p.addLine(to: CGPoint(x: 60, y: -1))
+        p.addLine(to: CGPoint(x: 73, y: 33))
+        p.closeSubpath()
+        return p
+    }()
+    static let hatStripes: CGPath = {
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: 51.5, y: 21))
+        p.addLine(to: CGPoint(x: 67.5, y: 27))
+        p.move(to: CGPoint(x: 55, y: 11.5))
+        p.addLine(to: CGPoint(x: 64.5, y: 15))
+        return p
+    }()
+    static let pompom = CGPoint(x: 60, y: -2)
+    /// How far the hat's pompom rises above the ear tips.
+    static let hatRise: CGFloat = 11
+
+    /// Two z's over the right ear, the second smaller and higher: asleep.
+    static let sleep: CGPath = {
+        let p = CGMutablePath()
+        for (x, y, size) in [(CGFloat(103), CGFloat(-2), CGFloat(10)), (117, -15, 7)] {
+            p.move(to: CGPoint(x: x, y: y))
+            p.addLine(to: CGPoint(x: x + size, y: y))
+            p.addLine(to: CGPoint(x: x, y: y + size))
+            p.addLine(to: CGPoint(x: x + size, y: y + size))
+        }
+        return p
+    }()
+
     /// A happy eye: an arch, stroked.
     static func happyEye(_ center: CGPoint) -> CGPath {
         let p = CGMutablePath()

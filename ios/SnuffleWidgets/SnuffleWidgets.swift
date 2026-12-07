@@ -87,6 +87,7 @@ struct RefreshAllIntent: AppIntent {
         cache.readings.prune(projects: projects, connections: connections)
         cache.recordRefresh(at: Date(), overviewMarks: marks)
         store.save(cache)
+        if !settings.demoMode { SharedContainer.catMemory.recordRefresh(at: Date()) }
         // Surfaces found here are kept, as the app keeps them, so they are not looked for on every tap.
         if !settings.demoMode, !found.isEmpty, var workspace = SharedContainer.workspace.load() {
             let adopted = found.map { workspace.adopt($0.value, for: $0.key) }
