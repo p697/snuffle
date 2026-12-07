@@ -1901,7 +1901,7 @@ final class SnuffleUITests: XCTestCase {
             XCTAssertTrue(revoke.isHittable)
             revoke.tap()
             let confirm = app.alerts.buttons["askConfirmRevoke"].firstMatch
-            XCTAssertTrue(confirm.isHittable)
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
             attach(app, name: "ask-withdrawal-" + language)
             confirm.tap()
             XCTAssertTrue(revoke.waitForNonExistence(timeout: 5))
