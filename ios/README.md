@@ -79,10 +79,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   when the project is added, `DashboardReading`, but only a dashboard that counts people on every surface:
   `SurfaceDetection.reaches`), or Snuffle's own — any event, people, and the surfaces it counts
   (`ProjectSurface`). The first refresh finds a project's surfaces in its last 30 days of events
-  (`SurfaceDetection`: website by `$host` and the PostHog project's app URLs, signed in or not by `$is_identified`,
-  browser extensions, apps by `$lib` and `$os`, test hosts, servers); test hosts and other sites start left out,
-  signed-out visitors where people sign in on the website, and servers beside a website or an app. Each event belongs to the first surface, by
-  rank, that takes it (`PostHogQueries.surface`). Each surface has a role (`ProjectSurface.role`): its people are users,
+  (`SurfaceDetection`: website by `$host` and the PostHog project's app URLs, browser extensions, apps by `$lib`
+  and `$os`, test hosts, servers). Web events marked `$is_identified = false` go into Web · Anonymous. Other web
+  events, including those without the flag, go into Web · Identified. Someone who browses anonymously before the
+  site identifies them can appear in both rows. Projects that identify people at sign-in can rename the identified
+  row to Web · Signed in. Test hosts and other sites start hidden, as do servers beside a website or app.
+  Each event belongs to the first matching surface by rank (`PostHogQueries.surface`). Each surface has a role (`ProjectSurface.role`): its people are users,
   it is watched alone (a website's visitors beside an app's users, kept out of the people numbers) or it is hidden. The
   counting page, 口径 (`Cards/Definition.swift`), sorts and reorders them by role and adds one by a HogQL condition; a
   surface's own sheet (`Cards/Surfaces.swift`) renames it, changes its role showing what that does to the numbers, and
