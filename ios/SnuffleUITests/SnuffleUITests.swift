@@ -223,7 +223,7 @@ final class SnuffleUITests: XCTestCase {
     func testLocalizedDemoReviewAndOverview() {
         let app = makeApp(["-resetState", "-demo"], language: "es")
         app.launch()
-        let inbox = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'todo-linear.inbox|'")).firstMatch
+        let inbox = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'todo-linear.unread_inbox|'")).firstMatch
         XCTAssertTrue(inbox.waitForExistence(timeout: 10))
         XCTAssertTrue(inbox.label.contains("Notificaciones sin leer"), inbox.label)
         attach(app, name: "es-overview-inbox")
