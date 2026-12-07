@@ -31,6 +31,11 @@ final class CatPlay {
         var project: Project?
     }
 
+    /// How long a gift's card stays up: one brought after a refresh, with 晒一晒 on it, a little longer.
+    static let cardShown = 6.5, offerShown = 10.0
+    /// How long the share button beside the refresh button waits.
+    static let badgeShown = 30.0
+
     /// The cat away from home after the dot, drawn by `CatPlayLayer`.
     struct Chaser: Equatable {
         enum Move: Equatable {
@@ -70,6 +75,8 @@ final class CatPlay {
     /// The envelope between its paws, just brought up.
     private(set) var envelope = false
     private(set) var card: Card?
+    /// The share button beside the refresh button, after a manual refresh with no gift to bring.
+    private(set) var badge = false
     /// The laser dot, in `space`.
     private(set) var dot: CGPoint?
     private(set) var chaser: Chaser?
@@ -94,6 +101,7 @@ final class CatPlay {
     @ObservationIgnored private var hunt: Task<Void, Never>?
     @ObservationIgnored private var still: Task<Void, Never>?
     @ObservationIgnored private var cardTimer: Task<Void, Never>?
+    @ObservationIgnored private var badgeTimer: Task<Void, Never>?
     @ObservationIgnored private var stillAt: CGPoint?
     @ObservationIgnored private var reactions = 0
     @ObservationIgnored private var chased = false
@@ -260,7 +268,9 @@ final class CatPlay {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             envelope = false
-            show(nextCard())
+            let card = nextCard() ?? Card()
+            show(card)
+            Analytics.catPlayed(.gift, gift: card.gift?.kind.name ?? "sock")
             cat = CatState(out: true, gaze: CGPoint(x: 0, y: -0.9))
             try? await Task.sleep(for: .milliseconds(550))
             guard !Task.isCancelled else { return }
@@ -274,22 +284,23 @@ final class CatPlay {
         }
     }
 
-    private func nextCard() -> Card {
-        guard let model else { return Card() }
+    /// The day's best news not brought yet, if any.
+    private func nextCard() -> Card? {
+        guard let model else { return nil }
         let projects = model.projects
         let gifts = CatGift.today(projects: projects, snapshots: model.cache.snapshots, reviews: model.cache.reviews)
-        guard let gift = gifts.first(where: { !given.contains($0.id) }) else { return Card() }
+        guard let gift = gifts.first(where: { !given.contains($0.id) }) else { return nil }
         given.insert(gift.id)
         return Card(gift: gift, project: projects.first { $0.id == gift.projectId })
     }
 
-    private func show(_ card: Card) {
+    private func show(_ card: Card, for seconds: Double = CatPlay.cardShown) {
+        dismissBadge()
         self.card = card
-        Analytics.catPlayed(.gift, gift: card.gift?.kind.name ?? "sock")
         AccessibilityNotification.Announcement(CatGiftCard.spoken(card)).post()
         cardTimer?.cancel()
         cardTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(6.5))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, self?.card?.id == card.id else { return }
             self?.card = nil
         }
@@ -298,6 +309,35 @@ final class CatPlay {
     func dismissCard() {
         cardTimer?.cancel()
         card = nil
+    }
+
+    /// After a manual refresh that went through: the cat brings the day's next good news on a card with 晒一晒, or,
+    /// with none left to bring, the share button comes out beside it. Each gift comes once a launch, so a second
+    /// refresh with nothing new offers the button. Not while the cat is at play or a card is up.
+    func offerAfterRefresh() {
+        guard phase == .idle, chaser == nil, card == nil else { return }
+        if let card = nextCard() {
+            show(card, for: Self.offerShown)
+            Analytics.shareOffered(.gift)
+        } else {
+            showBadge()
+        }
+    }
+
+    private func showBadge() {
+        badge = true
+        Analytics.shareOffered(.refresh)
+        badgeTimer?.cancel()
+        badgeTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.badgeShown))
+            guard !Task.isCancelled else { return }
+            self?.badge = false
+        }
+    }
+
+    func dismissBadge() {
+        badgeTimer?.cancel()
+        badge = false
     }
 
     /// VoiceOver's 「摸摸 Snuffle」: a moment's petting, then the gift.
@@ -472,6 +512,7 @@ struct CatPlayLayer: View {
     @Environment(CatPlay.self) private var play
     @Environment(AppModel.self) private var model
     @Environment(CatDirector.self) private var director
+    @Environment(RootSheets.self) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -491,19 +532,32 @@ struct CatPlayLayer: View {
                         .allowsHitTesting(false)
                 }
                 if let card = play.card {
-                    CatGiftCard(card: card) {
+                    CatGiftCard(card: card, share: card.gift.map { gift in {
+                        sheets.openShare(moment(for: gift), from: .gift)
+                        play.dismissCard()
+                    } }, close: play.dismissCard) {
                         if let gift = card.gift { tab = Self.tab(for: gift.kind) }
                         play.dismissCard()
                     }
-                    .frame(maxWidth: 250)
+                    .frame(maxWidth: 260)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.4, anchor: .bottom).combined(with: .opacity))
                     // Its foot clear of the cat's ears over the button.
                     .frame(width: 280, height: 240, alignment: .bottom)
                     .position(x: play.button.midX - origin.x, y: CatPlace.button.perch(in: play.button).head.minY - 14 - 120 - origin.y)
                 }
+                if play.badge {
+                    ShareBadge {
+                        sheets.openShare(.today(project: nil), from: .refresh)
+                        play.dismissBadge()
+                    }
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity))
+                    // Beside the cat's head on the button, clear of the tabs either side of it.
+                    .position(x: play.button.midX + 57 - origin.x, y: play.button.minY - 16 - origin.y)
+                }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.7), value: play.card?.id)
+            .animation(.spring(response: 0.4, dampingFraction: 0.6), value: play.badge)
             .animation(.easeOut(duration: 0.15), value: play.dot == nil)
         }
         .onAppear {
@@ -511,10 +565,29 @@ struct CatPlayLayer: View {
             play.reduceMotion = reduceMotion
         }
         .onChange(of: reduceMotion) { _, value in play.reduceMotion = value }
-        .onChange(of: model.isRefreshing) { _, refreshing in if refreshing { play.abort() } }
+        .onChange(of: model.isRefreshing) { _, refreshing in
+            if refreshing {
+                play.abort()
+                play.dismissBadge()
+            }
+        }
+        .onChange(of: model.shareOffers) { play.offerAfterRefresh() }
+        // A scroll anywhere puts the share button away.
+        .background { if play.badge { ScrollWatch { play.dismissBadge() } } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { play.abort() } }
         .onChange(of: director.flight != nil || director.seat != .home) { _, away in if away { play.abort() } }
-        .onChange(of: tab) { play.dismissCard() }
+        .onChange(of: tab) {
+            play.dismissCard()
+            play.dismissBadge()
+        }
+    }
+
+    /// What 晒一晒 shares for a gift: a five-star review is shown whole.
+    private func moment(for gift: CatGift) -> ShareMoment {
+        if case .review = gift.kind, let review = model.cache.reviews[gift.projectId]?.first(where: { "review:\($0.id)" == gift.id }) {
+            return .review(review)
+        }
+        return ShareMoment(gift)
     }
 
     static func tab(for kind: CatGift.Kind) -> Tab {
@@ -588,9 +661,35 @@ private struct LaserDot: View {
 /// What the cat brought, on a small card above the button. A tap opens where the news is.
 struct CatGiftCard: View {
     var card: CatPlay.Card
+    /// 晒一晒, for good news.
+    var share: (() -> Void)?
+    var close: () -> Void
     var open: () -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            news
+            if let share {
+                Button(action: share) { Label("晒一晒", systemImage: "square.and.arrow.up") }
+                    .buttonStyle(SmallButtonStyle())
+                    .accessibilityIdentifier("catGiftShare")
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 36)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Palette.card)
+                .shadow(color: Palette.shadow.opacity(0.16), radius: 14, y: 6)
+        }
+        .overlay(alignment: .topTrailing) {
+            CloseButton(action: close).accessibilityIdentifier("catGiftClose")
+        }
+    }
+
+    private var news: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
                 if let project = card.project {
@@ -608,14 +707,7 @@ struct CatGiftCard: View {
                 value
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Palette.card)
-                    .shadow(color: Palette.shadow.opacity(0.16), radius: 14, y: 6)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(Self.spoken(card)))
