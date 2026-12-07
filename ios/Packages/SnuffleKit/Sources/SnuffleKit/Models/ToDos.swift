@@ -32,10 +32,14 @@ public struct ToDo: Identifiable, Hashable, Sendable {
     /// On the card unless the person takes it off: false for what only splits one of the others (one project's
     /// reviews), offered under 可以加.
     public var standard: Bool
+    /// Why a number's last read failed, so `count` is the one before; nil once it reads again, and for reviews.
+    public var failure: SourceFailure?
+    /// When a number was last read.
+    public var readAt: Date?
 
     public init(
         kind: Kind, title: String, source: String? = nil, connectors: [ConnectorID], count: Int, text: String? = nil,
-        new: Int = 0, link: URL? = nil, standard: Bool = true
+        new: Int = 0, link: URL? = nil, standard: Bool = true, failure: SourceFailure? = nil, readAt: Date? = nil
     ) {
         self.kind = kind
         self.title = title
@@ -46,6 +50,8 @@ public struct ToDo: Identifiable, Hashable, Sendable {
         self.new = min(new, count)
         self.link = link
         self.standard = standard
+        self.failure = failure
+        self.readAt = readAt
     }
 
     /// Kept in `ToDoLayout`, so it stays the same across launches.
@@ -100,6 +106,7 @@ public enum ToDos {
         for connection in connections {
             guard let reader = Connectors[connection.connector] as? any ReadsNumbers else { continue }
             let readings = cache.readings.personal(connection.id)
+            let failure = cache.readings.failure(of: connection)
             // Two accounts on one service tell their cells apart by account.
             let twin = connections.contains { $0.id != connection.id && $0.connector == connection.connector }
             for spec in reader.numbers where spec.owner == .person {
@@ -111,7 +118,8 @@ public enum ToDos {
                     title: spec.title, source: twin ? connection.title : nil,
                     connectors: [connection.connector], count: count, text: spec.format(Double(count)),
                     new: reading.previous.map { max(0, count - Int($0.rounded())) } ?? 0,
-                    link: spec.link(for: connection)
+                    link: spec.link(for: connection), failure: failure,
+                    readAt: cache.readings.personal[connection.id]?[spec.id]?.readAt
                 )))
             }
         }

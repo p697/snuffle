@@ -12,6 +12,20 @@ enum CardStage: Equatable {
     case loading
 }
 
+/// What 待你处理 still waits for in a refresh the person started: its reviews until the last project that answers them
+/// lands, and the connections whose own numbers are being read. Each cell shows it is being read until its source lands.
+struct ToDoReads: Equatable {
+    var reviews = false
+    var connections: Set<UUID> = []
+
+    func contains(_ todo: ToDo) -> Bool {
+        switch todo.kind {
+        case .reviews: reviews
+        case .number(_, let connection): connections.contains(connection)
+        }
+    }
+}
+
 /// How the cat looks: the refresh's choreography behind the button, and what each seat shows (`CatDirector`).
 struct CatState: Equatable {
     /// `look`: nothing changed anywhere; the cat looks left and right and has nothing to say. 问问's answers: `calm`
@@ -92,6 +106,11 @@ final class AppModel {
     private(set) var refreshDone = false
     /// Every card of the running refresh has landed: only its end (the cat's reaction) is left, which a tap cuts short.
     private(set) var cardsLanded = false
+    /// What 待你处理 is still reading; account numbers can outlast the refresh's cards.
+    private(set) var toDoReads = ToDoReads()
+    /// The review cells as they were when this refresh began: they land once, with the last project that answers
+    /// reviews, instead of changing with each project.
+    @ObservationIgnored private var heldReviews: [String: ToDo] = [:]
 
     private var noticeTask: Task<Void, Never>?
     /// Counts refreshes' marks, so store ratings read for an earlier refresh get none.
@@ -247,8 +266,17 @@ final class AppModel {
         ToDos.list(projects: projects.filter { !isLocked($0) }, connections: personalConnections, cache: cache, now: Date())
     }
 
-    /// 待你处理 as the card holds it (`card`) and what could go on it (`more`). Demo mode has the standard card.
-    var toDos: (card: [ToDo], more: [ToDo]) { toDoLayout.arrange(allToDos) }
+    /// 待你处理 as the card holds it (`card`) and what could go on it (`more`), reviews held while they are read. Demo
+    /// mode has the standard card.
+    var toDos: (card: [ToDo], more: [ToDo]) {
+        var cells = allToDos
+        if toDoReads.reviews {
+            cells = cells.map { todo in
+                if case .reviews = todo.kind, let held = heldReviews[todo.id] { held } else { todo }
+            }
+        }
+        return toDoLayout.arrange(cells)
+    }
 
     var toDoLayout: ToDoLayout { settings.demoMode ? demoToDos ?? ToDoLayout() : workspace.toDos }
 
@@ -437,6 +465,7 @@ final class AppModel {
 
     private func cancel(_ run: RefreshRun) {
         personalRead?.cancel()
+        endToDoReads()
         run.task?.cancel()
         endWait?.cancel()
         endWait = nil
@@ -465,6 +494,7 @@ final class AppModel {
         if let demo { await demo.advance() }
         guard !Task.isCancelled else { return }
         let batch = read(projects)
+        beginToDoReads(projects, batch: batch)
         await withTaskCancellationHandler {
             await revealCards(projects, batch: batch, run: run, started: refreshStarted)
         } onCancel: {
@@ -509,6 +539,7 @@ final class AppModel {
                 playTicks(columns: headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count)
             }
             run.landed(project.id)
+            landToDoReads(after: index, of: projects, batch: batch, run: run)
             if run.completed.count == 1 { observePersonal(batch.personal) }
             cardsLanded = run.completed.count == projects.count
             if change.isNews {
@@ -607,6 +638,7 @@ final class AppModel {
             let numbers = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
             guard !Task.isCancelled else { return }
             cache.readings.land(numbers)
+            toDoReads.connections.subtract(numbers.outcomes.compactMap(\.request.connectionId))
             if !isRefreshing || cardsLanded { saveCache() }
             personalRead = nil
         }
@@ -614,6 +646,8 @@ final class AppModel {
 
     private func read(_ projects: [Project]) -> RefreshBatch {
         personalRead?.cancel()
+        // Account numbers a refresh was still reading are read again, and land without a show.
+        toDoReads.connections = []
         let widgets = SharedContainer.widgetMetrics()
         let reads = projects.map { project in
             ProjectRead(
@@ -626,6 +660,32 @@ final class AppModel {
         var readings = cache.readings
         if readings.prune(projects: self.projects, connections: personal) { cache.readings = readings }
         return provider.refreshBatch(reads, personal: personal, readings: readings, now: Date())
+    }
+
+    /// Every cell of 待你处理 this refresh reads starts showing it: reviews when a project here answers them, numbers of
+    /// the connections the batch reads.
+    private func beginToDoReads(_ projects: [Project], batch: RefreshBatch) {
+        let reviews = projects.contains(where: \.answersReviews)
+        heldReviews = reviews ? Dictionary(allToDos.filter { if case .reviews = $0.kind { true } else { false } }.map { ($0.id, $0) }) { first, _ in first } : [:]
+        toDoReads = ToDoReads(
+            reviews: reviews,
+            connections: batch.accountConnections.union(batch.cardConnections.values.joined())
+        )
+    }
+
+    /// The card at `index` landed: the numbers its read carried, and once the last project that answers reviews is in,
+    /// the reviews.
+    private func landToDoReads(after index: Int, of projects: [Project], batch: RefreshBatch, run: RefreshRun) {
+        if let carried = batch.cardConnections[index] { toDoReads.connections.subtract(carried) }
+        if toDoReads.reviews, !projects.contains(where: { $0.answersReviews && !run.completed.contains($0.id) }) {
+            toDoReads.reviews = false
+            heldReviews = [:]
+        }
+    }
+
+    private func endToDoReads() {
+        toDoReads = ToDoReads()
+        heldReviews = [:]
     }
 
     /// The connections whose own numbers a refresh reads and 待你处理 shows: demo mode's made-up account there.

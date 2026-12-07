@@ -164,6 +164,28 @@ struct NumberTests {
         #expect(ContinuousClock.now - started < .seconds(5))
     }
 
+    /// 待你处理 shows a cell being read until its own numbers land: alone, or with the card whose request carries them.
+    @Test func aBatchSaysWhereTheAccountsOwnNumbersAreRead() throws {
+        let provider = DemoProvider(world: nil, latency: .seconds(10)) { _ in }
+        let lumen = try #require(DemoWorld.projects.first { $0.id == DemoWorld.lumenId })
+        let alone = provider.refreshBatch([ProjectRead(project: lumen, metrics: [.crashRate])], personal: DemoWorld.connections, readings: ReadingStore(), now: now)
+        alone.cancel()
+        #expect(alone.accountConnections == [DemoWorld.demoAccount] && alone.cardConnections.isEmpty)
+
+        let issues = Metric.reading(LinearConnector.openIssues)
+        let carried = provider.refreshBatch(
+            [ProjectRead(project: lumen, metrics: [.crashRate]), ProjectRead(project: lumen, metrics: [issues])],
+            personal: DemoWorld.connections, readings: ReadingStore(), now: now
+        )
+        carried.cancel()
+        #expect(carried.accountConnections.isEmpty, "the same API call reads them")
+        #expect(carried.cardConnections == [1: [DemoWorld.demoAccount]])
+
+        let none = provider.refreshBatch([ProjectRead(project: lumen, metrics: [.crashRate])], readings: ReadingStore(), now: now)
+        none.cancel()
+        #expect(none.accountConnections.isEmpty && none.cardConnections.isEmpty)
+    }
+
     /// The demo's store numbers, as its cards showed them before they moved to their connectors.
     @Test func demoStoreNumbersAreWhatTheyWere() async throws {
         let provider = DemoProvider(world: nil, latency: .zero) { _ in }

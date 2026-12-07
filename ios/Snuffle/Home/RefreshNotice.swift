@@ -253,6 +253,13 @@ struct RefreshNoticeBar: View {
 /// project's sources. A tap rather than a button, so VoiceOver reads it with the card it sits on, where opening the
 /// sources is an action of the card.
 struct StaleMark: View {
+    /// "要重新登录" when the service turned the key away, else when the number shown was read, if it ever was.
+    static func note(_ failure: SourceFailure, readAt: Date?) -> String {
+        if failure.kind?.needsSignIn == true { return String(localized: "要重新登录") }
+        guard let readAt else { return String(localized: "没读到") }
+        return String(localized: "停在 \(Format.moment(readAt))")
+    }
+
     var text: String
     var size: CGFloat = 12
     var action: (() -> Void)?
@@ -273,8 +280,11 @@ extension ProjectSnapshot {
     /// What a number's mark says while a source it is read from fails; nil when it was read this time.
     func staleNote(for metric: Metric, in project: Project) -> String? {
         guard let failure = failure(of: metric, in: project) else { return nil }
-        if failure.kind?.needsSignIn == true { return String(localized: "要重新登录") }
-        guard self[metric] != nil, let read = readAt[failure.connector] else { return String(localized: "没读到") }
-        return String(localized: "停在 \(Format.moment(read))")
+        return StaleMark.note(failure, readAt: self[metric] != nil ? readAt[failure.connector] : nil)
     }
+}
+
+extension ToDo {
+    /// What a cell's mark says while its connection fails; nil when it was read this time.
+    var staleNote: String? { failure.map { StaleMark.note($0, readAt: readAt) } }
 }

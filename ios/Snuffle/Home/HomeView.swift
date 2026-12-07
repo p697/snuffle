@@ -27,7 +27,7 @@ struct HomeView: View {
                     ForEach(cards, id: \.self) { card in
                         switch card {
                         case .toDos:
-                            ToDoCard(todos: todos)
+                            ToDoCard(todos: todos, reads: model.toDoReads)
                                 .contextMenu { if !model.settings.demoMode { toDoMenu(cards) } }
                                 .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
                         case .project(let id):

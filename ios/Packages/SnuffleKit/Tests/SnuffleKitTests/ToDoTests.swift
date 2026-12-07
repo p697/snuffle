@@ -162,6 +162,23 @@ struct ToDoTests {
         #expect(todos[0].isDone && todos[0].text == Format.number(0))
     }
 
+    /// A number whose connection failed keeps the one before and says so, with when that was read.
+    @Test func aFailingConnectionMarksItsCells() async throws {
+        let provider = DemoProvider(world: nil, latency: .zero, persist: { _ in })
+        var cache = RefreshCache()
+        let read = await provider.read(NumberPlan(projects: [], personal: DemoWorld.connections, store: ReadingStore(), now: now))
+        cache.readings.land(read)
+        let fresh = ToDos.list(projects: [], connections: DemoWorld.connections, cache: cache, now: now)
+        #expect(!fresh.isEmpty && fresh.allSatisfy { $0.failure == nil && $0.readAt == read.at })
+
+        let failure = SourceFailure(connector: .linear, message: "401", kind: .unauthorized)
+        let request = try #require(read.outcomes.first?.request)
+        cache.readings.land(NumberResults(at: now.addingTimeInterval(60), outcomes: [.init(request: request, failure: failure)]))
+        let failed = ToDos.list(projects: [], connections: DemoWorld.connections, cache: cache, now: now)
+        #expect(failed.map(\.count) == fresh.map(\.count), "the numbers before stay")
+        #expect(failed.allSatisfy { $0.failure == failure && $0.readAt == read.at })
+    }
+
     /// Demo mode's card is a typical person's: the stores' reviews beside their own Linear issues and inbox.
     @Test func theDemoCardHoldsReviewsAndTheAccountsOwnNumbers() async {
         let provider = DemoProvider(world: nil, latency: .zero, persist: { _ in })
