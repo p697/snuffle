@@ -237,6 +237,16 @@
     if (then) then();
     later(80, function () { decide(); });
   }
+  // Its first moments on the hero, as on the app's welcome screen (WelcomeView.play): the right ear flicks, it sniffs
+  // twice on the app's beat, then grins with a hop. Leaving the hero meanwhile ends it.
+  function debut(p) {
+    var on = function (expected, fn) { return function () { if (!flight && mood === expected && place && place.seat && place.seat.kind === "hero") fn(); }; };
+    setMood("sniff");
+    play("flick", 260);
+    later(2400, on("sniff", function () { setMood("happy"); play("hop", 700); }));
+    later(3400, on("happy", function () { setMood(p.mood); }));
+  }
+
   // Redraw where it sits (after layout changes); seats are drawn in page coordinates, the edge in window coordinates.
   function refresh() {
     if (flight || !place) return;
@@ -535,6 +545,7 @@
     dress(p);
     draw(p, !!p.fixed);
     setMood(p.mood);
+    if (first.seat && first.seat.kind === "hero" && !still) debut(p);
     if (first.seat && first.seat.kind !== "hero" && !still) layers.forEach(function (layer) { layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); });
     if (first.seat && first.seat.kind === "demo") demoLanded();
     wake();
