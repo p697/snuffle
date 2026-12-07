@@ -10,6 +10,10 @@ public struct RefreshBatch: Sendable {
     public static let projectLimit = 3
     public let events: AsyncStream<Event>
     public let personal: Task<NumberResults, Never>?
+    /// The connections whose own numbers (`NumberSpec.Owner.person`) `personal` reads.
+    public let accountConnections: Set<UUID>
+    /// The connections whose own numbers ride with a card's read, by card index: the same API call reads them.
+    public let cardConnections: [Int: Set<UUID>]
     public let network: RefreshNetwork
     fileprivate let cards: Task<Void, Never>
 
@@ -23,6 +27,8 @@ public struct RefreshBatch: Sendable {
 /// independent requests per app, so a slow storefront cannot delay another app's rating.
 private actor ConnectionReads {
     let personal: [NumberRequest]
+    /// Card index → connections whose own numbers travel with that card's request.
+    let cardPersonal: [Int: Set<UUID>]
     private let requests: [NumberRequest]
     private let dependencies: [[(Int, NumberRequest)]]
     private var tasks: [Int: Task<NumberResults, Never>] = [:]
@@ -35,6 +41,7 @@ private actor ConnectionReads {
         var personal: [NumberRequest] = []
         var requests: [NumberRequest] = []
         var dependencies = Array(repeating: [(Int, NumberRequest)](), count: reads.count)
+        var cardPersonal: [Int: Set<UUID>] = [:]
         for source in plan.requests {
             if source.links.isEmpty {
                 personal.append(source)
@@ -58,11 +65,15 @@ private actor ConnectionReads {
             }
             if separate { continue }
             // Account numbers returned by the same API call travel with a card using that connection.
-            if let first = parts.keys.min() { parts[first]?.personal = source.personal }
+            if let first = parts.keys.min() {
+                parts[first]?.personal = source.personal
+                if !source.personal.isEmpty, let id = source.connectionId { cardPersonal[first, default: []].insert(id) }
+            }
             for (index, part) in parts { dependencies[index].append((requests.count, part)) }
             requests.append(source)
         }
         self.personal = personal
+        self.cardPersonal = cardPersonal
         self.requests = requests
         self.dependencies = dependencies
     }
@@ -135,6 +146,10 @@ extension DataProvider {
                 account?.cancel()
             }
         }
-        return RefreshBatch(events: events, personal: account, network: network, cards: cards)
+        return RefreshBatch(
+            events: events, personal: account,
+            accountConnections: account == nil ? [] : Set(connections.personal.compactMap(\.connectionId)),
+            cardConnections: connections.cardPersonal, network: network, cards: cards
+        )
     }
 }
