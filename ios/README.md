@@ -97,7 +97,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   once. Service entrances use a compact sheet with paired icons, permissions and one primary action.
   Credential help is on demand. App and project pickers expand, as do multi-select repository and team lists.
   The new-project hub keeps inline PostHog login. Public App Store listings can enable replies with
-  a personal or team key for the same app, preserving storefronts. Eligible saved accounts can be reused.
+  a personal or team key for the same app, preserving storefronts. A saved account is reused only after the person chooses it, including when there is just one.
   In the hub, a connected one opens its page (`Projects/SourcePage.swift`: account, what
   it reads, signing in again, the reminder, disconnecting). A project's sources, its settings and a number that stopped
   open the same flow locked to that project. A new project connects one source (PostHog follows the counting of its own
