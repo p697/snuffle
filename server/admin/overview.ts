@@ -116,13 +116,25 @@ export async function overview(db: D1Database, url: URL, now: Date) {
     : "上期无成本";
   function chart(metric: "cost" | "runs", title: string) {
     const peak = Math.max(...trend.map(item => item[metric]));
-    const format = metric === "cost" ? (n: number) => money(n) : count;
-    return html`<figure><figcaption>${title} <span>峰值 ${format(peak)}</span></figcaption>
-      <div class="plot">${trend.map(item => {
-        const label = `${item.day} · ${title} ${format(item[metric])}`;
-        return html`<a href="/runs?env=${env}&amp;day=${item.day}" aria-label="${label}" title="${label}">
-          <i style="height:${peak ? item[metric] / peak * 100 : 0}%"></i></a>`;
-      })}</div><div class="axis"><span>${start.slice(5)}</span><span>UTC</span><span>${today.slice(5)}</span></div></figure>`;
+    const scale = peak || 1;
+    const x = (i: number) => (i + 0.5) / trend.length * 100;
+    const height = (value: number) => value / scale * 100;
+    const peakLabel = metric === "cost" ? money(scale, scale < 0.1 ? 4 : 2) : count(scale);
+    const tickCount = period === 7 ? 4 : 5;
+    const ticks = Array.from({ length: tickCount }, (_, i) => Math.round(i * (period - 1) / (tickCount - 1)));
+    return html`<figure class="trend trend-${metric}"><figcaption>${title}<small>UTC</small></figcaption>
+      <div class="trend-grid"><div class="scale" aria-hidden="true"><span>${peakLabel}</span><span>0</span></div>
+      <div class="plot">
+        ${metric === "runs" ? html`<svg class="run-line" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <polyline points="${trend.map((item, i) => `${x(i)},${100 - height(item.runs)}`).join(" ")}"/></svg>` : ""}
+        ${trend.map((item, i) => {
+          const label = `${item.day} · ${title} · 成本 ${money(item.cost)} · ${count(item.runs)} 次运行`;
+          return html`<a href="/runs?env=${env}&amp;day=${item.day}" aria-label="${label}"
+            style="--value:${height(item[metric])}%;--x:${x(i)}%">
+            <i aria-hidden="true"></i><span class="readout" aria-hidden="true"><time>${item.day} UTC</time>
+              <span>运行成本 <b>${money(item.cost)}</b></span><span>运行次数 <b>${count(item.runs)}</b></span></span></a>`;
+        })}
+      </div><div class="axis" aria-hidden="true">${ticks.map(i => html`<span style="--x:${x(i)}%">${trend[i].day.slice(5)}</span>`)}</div></div></figure>`;
   }
   const cards = html`<section class="cards metrics" aria-label="周期成本">
       <div class="card">AI 运行成本<b>${money(cost, 2)}</b><small class="muted">${change} · 上期 ${money(previousCost, 2)}</small></div>
