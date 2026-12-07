@@ -442,8 +442,13 @@ struct AskView: View {
     private func resumeAcceptedQuestion() {
         guard let pending = accepted else { return }
         accepted = nil
-        guard ask.ask(pending.question, about: pending.projectId, in: pending.conversationId,
-                      attachments: pending.attachments, photos: pending.photos, from: pending.entry) != nil else { return }
+        switch pending.request {
+        case .retry(let turn):
+            ask.retry(turn)
+            return
+        case let .question(question, project, conversation, attachments, images, entry):
+            guard ask.ask(question, about: project, in: conversation, attachments: attachments, photos: images, from: entry) != nil else { return }
+        }
         text = ""
         photos.removeAll()
         ask.clearAttached()

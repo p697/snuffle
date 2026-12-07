@@ -160,7 +160,7 @@ final class AskStore {
     private(set) var testBuild = false
     /// A free test pack stands in for buying one: the server offers them and this build is not from the App Store.
     var offersTestPacks: Bool { testBuild && account?.testPacks != nil }
-    var consented: Bool {
+    private(set) var consented: Bool {
         didSet { UserDefaults.standard.set(consented, forKey: Self.consentKey) }
     }
     /// The conversation on screen, or nil for 问问's home.
@@ -206,12 +206,11 @@ final class AskStore {
 
     struct Waiting: Identifiable {
         let id = UUID()
-        var conversationId: UUID?
-        var photos: [AskPhoto]
-        var question: String
-        var attachments: [AskAttachment]
-        var projectId: UUID?
-        var entry: Analytics.AskEntry
+        enum Request {
+            case question(String, project: UUID?, conversation: UUID?, attachments: [AskAttachment], photos: [AskPhoto], entry: Analytics.AskEntry)
+            case retry(UUID)
+        }
+        let request: Request
     }
 
     /// The own-key setup (Pro).
@@ -420,7 +419,7 @@ final class AskStore {
         guard !text.isEmpty || !photos.isEmpty else { return nil }
         guard consented, photos.isEmpty || UserDefaults.standard.bool(forKey: Self.photoConsentKey) else {
             guard waiting == nil else { return nil }
-            waiting = Waiting(conversationId: conversationId, photos: photos, question: text, attachments: attachments, projectId: projectId, entry: entry)
+            waiting = Waiting(request: .question(text, project: projectId, conversation: conversationId, attachments: attachments, photos: photos, entry: entry))
             showToken += 1
             return nil
         }
@@ -483,6 +482,15 @@ final class AskStore {
         let data = (try? encoder.encode(counting)) ?? Data()
         let digest = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
         return ["explain", item.projectId?.uuidString ?? "", item.number?.metric ?? item.id, digest].joined(separator: "|")
+    }
+
+    func revokeConsent() {
+        guard consented else { return }
+        consented = false
+        UserDefaults.standard.removeObject(forKey: Self.photoConsentKey)
+        waiting = nil
+        for id in Array(runs.keys) { stop(id) }
+        Analytics.askConsentRevoked()
     }
 
     func cancelWaiting() { waiting = nil }
@@ -585,6 +593,10 @@ final class AskStore {
     /// model; otherwise from the start under a new id (the server took the old one).
     func retry(_ turnId: UUID) {
         guard let (c, _) = locate(turnId) else { return }
+        guard consented else {
+            if waiting == nil { waiting = Waiting(request: .retry(turnId)) }
+            return
+        }
         var abandoned: UUID?
         let kept = thread(turnId).load()
         let model = ownModel?.model.transcriptName ?? "official"
@@ -609,6 +621,7 @@ final class AskStore {
 
     /// Questions cut off while the app was in the background go on when it comes back.
     func resumeInterrupted() {
+        guard consented else { return }
         for conversation in all where conversation.demo == model.settings.demoMode {
             for turn in conversation.turns where turn.status == .failed && turn.failure == .interrupted && turn.askedAt.timeIntervalSinceNow > -600 {
                 retry(turn.id)
@@ -714,6 +727,7 @@ final class AskStore {
                 update(turnId) { $0.steps = [] }
                 answer = try await engine.answer(&thread, photos: photos) { progress($0) }
             }
+            try Task.checkCancellation()
             file.save(thread)
             let seconds = Date.now.timeIntervalSince(started)
             // Only the person's words become notes: a task's own question changes none.
@@ -768,7 +782,7 @@ final class AskStore {
         let ownKey = own != nil
         return AskEngine(
             send: { [weak self] api, request in
-                guard let self else { throw CancellationError() }
+                guard let self, self.consented, !Task.isCancelled else { throw CancellationError() }
                 if let own { return self.own.send(own.model, key: own.key, request: request) }
                 let entitlement = await pro.askEntitlement()
                 try Task.checkCancellation()
@@ -793,7 +807,9 @@ final class AskStore {
             },
             search: { query in
                 do {
-                    return try await client.search(runId: runId, entitlement: pro.askEntitlement(), query: query, ownKey: ownKey)
+                    let entitlement = await pro.askEntitlement()
+                    try Task.checkCancellation()
+                    return try await client.search(runId: runId, entitlement: entitlement, query: query, ownKey: ownKey)
                 } catch let failure as AskFailure where failure.code == "busy" {
                     throw AskSearchLimit(ownKey ? "No more web searches today." : "No more web searches for this question.")
                 }
@@ -1171,7 +1187,7 @@ final class AskStore {
         }
         save()
         Analytics.askOffer(offer.kind, outcome: .done)
-        guard let question = Self.done(offer), let conversation = all.first(where: { $0.turns.contains { $0.id == turnId } }),
+        guard consented, let question = Self.done(offer), let conversation = all.first(where: { $0.turns.contains { $0.id == turnId } }),
               !conversation.isRunning else { return }
         ask(question, about: conversation.projectId, in: conversation.id, from: .offer)
     }
@@ -1274,6 +1290,7 @@ final class AskStore {
     /// Reads what is left to ask with, redeeming any pack bought and not yet credited. At most every 30 seconds
     /// unless `force`.
     func refreshAccount(force: Bool = false) async {
+        guard consented else { return }
         if !force, let accountRead, Date.now.timeIntervalSince(accountRead) < 30 { return }
         let started = Date.now
         accountRead = started
@@ -1285,6 +1302,7 @@ final class AskStore {
         do {
             let entitlement = await model.pro.askEntitlement(refresh: true)
             try Task.checkCancellation()
+            guard consented else { return }
             let account = try await client.account(entitlement: entitlement, packs: packs.map(\.jws))
             if accountRead == started { remember(account, entitlement: entitlement) }
             if account.testPacks != nil, !testBuild { testBuild = await ProStore.isTestBuild() }
