@@ -1,11 +1,12 @@
-// snuffle.ai's home page. One cat lives on it, as in the app. It is always on screen: sitting on an edge near what you
-// are reading (a screen, a highlighted word, a card), or, where nothing is near, peeking up from the bottom of the
-// window. It hops between them as you scroll or point, plays each seat's mood, naps when left alone, comes out for the
-// refresh demo, pounces on the laser dot, and at the end tosses you the download badges. Never more than one cat.
+// snuffle.ai's home page. One cat lives on it, as in the app. It sits on the page near what you are reading (a screen,
+// a headline's word, a card) and rides it while it scrolls; once the page stops it is on screen, hopping over at most
+// once. It plays each seat's mood, naps when left alone, comes out for the refresh demo, pounces on the laser dot, and
+// at the end tosses you the download badges. Never more than one cat.
 // Without script the hero keeps its drawn cat; with reduced motion the cat moves without hopping.
 //
 // State, in one place:
-//   place   where it is or is going: {seat}, {edge: true} (the window's bottom edge) or {point} (a spot in the page)
+//   place   where it is or is going: {seat}, {point} (a spot in the page) or {edge: true} (peeking up from the window's
+//           bottom, only where no seat shows at all)
 //   flight  the hop in progress: from a fixed point on screen to a place, re-aimed every frame so scrolling during a
 //           hop still lands on the seat
 //   pin     a seat picked by pointing, tapping or the moods tour; it holds until the page scrolls on or it leaves
@@ -32,7 +33,7 @@
     tab.addEventListener("click", function () {
       answers.dataset.on = i;
       tabs.forEach(function (other, j) { other.setAttribute("aria-selected", i === j); });
-      decide(true);
+      decide();
     });
   });
 
@@ -46,12 +47,38 @@
 
   var S = 120; // the cat's drawn width; each place scales it
   var side = function (r, f) { return rtl ? r.right - r.width * f : r.left + r.width * f; };
-  // A headline's highlighted word: the cat sits on the headline's top line above it (a lower line has text over it).
+  // A headline's highlighted word: the cat sits on the headline's top line (a lower line has text over it), on the
+  // tall character there nearest the word, its paws on the character's ink rather than a comma, a gap or the empty
+  // top of the line box. Where that ink is, relative to the line, is measured once per layout.
+  var tall = /[\p{Lu}\p{Lo}\p{N}bdfhklt]/u, spots = new Map(), pen = document.createElement("canvas").getContext("2d");
+  function spot(line, box, want) {
+    var key = Math.round(want - box.left), cached = spots.get(line);
+    if (cached && cached.key === key) return cached;
+    var range = document.createRange(), walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT), node, found = null, glyph = "", far = Infinity, firstTop = null;
+    while ((node = walker.nextNode())) for (var i = 0; i < node.data.length; i++) {
+      if (!tall.test(node.data[i])) continue;
+      range.setStart(node, i); range.setEnd(node, i + 1);
+      var b = range.getBoundingClientRect();
+      if (!b.width) continue;
+      if (firstTop === null) firstTop = b.top;
+      if (b.top > firstTop + b.height * 0.5) break; // past the first line the span wraps onto
+      var d = Math.abs(b.left + b.width / 2 - want);
+      if (d < far) { far = d; found = b; glyph = node.data[i]; }
+    }
+    if (found === null) return { key: key, dx: box.width / 2, dy: 0 };
+    // the text box's top is the font's ascent above the baseline; the ink starts this far below it
+    var style = getComputedStyle(line);
+    pen.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+    var m = pen.measureText(glyph);
+    cached = { key: key, dx: found.left + found.width / 2 - box.left, dy: found.top - box.top + Math.max(0, m.fontBoundingBoxAscent - m.actualBoundingBoxAscent) };
+    spots.set(line, cached);
+    return cached;
+  }
   function markSeat(el, r) {
-    var size = parseFloat(getComputedStyle(el).fontSize), native = document.documentElement.dataset.script === "native";
-    var first = el.closest(".display").querySelector("span"), top = first.getBoundingClientRect(), s = clamp(size * 0.85, 56, 104);
-    var onMark = el.closest("span") === first;
-    return { x: clamp(r.left + r.width / 2, top.left + s * 0.4, top.right - s * 0.4), y: top.top + size * (native ? 0.23 : 0.16), s: s,
+    var size = parseFloat(getComputedStyle(el).fontSize);
+    var first = el.closest(".display").querySelector("span"), box = first.getBoundingClientRect(), s = clamp(size * 0.85, 56, 104);
+    var at = spot(first, box, r.left + r.width / 2), onMark = el.closest("span") === first;
+    return { x: clamp(box.left + at.dx, box.left + s * 0.4, box.right - s * 0.4), y: box.top + at.dy - s * 0.04, s: s,
       outline: onMark ? (el.closest(".yellow") ? "var(--card)" : "var(--yellow)") : el.closest(".ink") ? "var(--yellow)" : "var(--ink)", mood: "jump", then: "look" };
   }
   var kinds = [
@@ -61,6 +88,7 @@
     [".group-shot .phone", "shot", function (el, r) { return { x: side(r, 0.7), y: r.top, s: clamp(r.width * 0.34, 60, 88), outline: "var(--bezel)", mood: "look" }; }],
     [".ask .display mark", "mark", markSeat],
     [".bubble", "bubble", function (el, r) { return { x: side(r, 0.8), y: r.top + 4, s: 66, outline: "var(--yellow)", mood: "read" }; }],
+    [".answer .phone", "answer", function (el, r) { return { x: side(r, 0.3), y: r.top, s: clamp(r.width * 0.3, 56, 80), outline: "var(--bezel)", mood: "look" }; }],
     [".skills li", "skill", function (el, r) { return { x: side(r, 0.75), y: r.top, s: clamp(r.width * 0.36, 56, 72), outline: "var(--yellow)", mood: "look" }; }],
     [".cat .display mark", "mark", markSeat],
     [".demo .phone", "demo", function (el, r) {
@@ -72,6 +100,7 @@
       // in the gap between the big word and the note (one column on narrow screens: past the word)
       return { x: side(r, r.width < 700 ? 0.8 : 0.45), y: r.top, s: clamp(innerWidth * 0.09, 70, 110), outline: "var(--paper)", mood: el === el.parentNode.firstElementChild ? "nap" : "look" };
     }],
+    [".privacy .display, .faq .display", "title", markSeat],
     [".qa details", "faq", function (el, r) { return { x: rtl ? r.left + 70 : r.right - 70, y: r.top, s: 64, outline: "var(--ink)", mood: "read" }; }],
     [".final .display mark", "final", markSeat],
     [".foot", "foot", function (el, r) {
@@ -117,7 +146,7 @@
 
   var parts = template.content.cloneNode(true).children;
   var head = parts[0], front = parts[1], layers = [head, front], face = $(".cat-head", head);
-  var place = null, flight = null, pin = null, landedAt = 0;
+  var place = null, flight = null, pin = null;
   var mood = "look", act = null, actTimer;
 
   function draw(p, fixed, sy) {
@@ -160,7 +189,6 @@
     var from = seen();
     if (from) from.y = clamp(from.y, from.s * 0.62 + 4, innerHeight - 4); // take off from inside the window
     place = next;
-    landedAt = Infinity;
     dress(to);
     if (from) setMood("look");
     flight = { from: from, start: now(), then: then };
@@ -175,7 +203,7 @@
   function frame() {
     if (!flight) return;
     var to = where(place);
-    if (!to) { flight = null; return decide(true); }
+    if (!to) { flight = null; return decide(); }
     dress(to);
     var t = clamp((now() - flight.start) / flight.duration, 0, 1), from = flight.from;
     if (!from) { // come up from behind the edge
@@ -196,10 +224,9 @@
     var then = flight && flight.then;
     flight = null;
     head.classList.remove("flying"); front.classList.remove("flying");
-    landedAt = now();
     refresh();
     var p = where(place);
-    if (!p) return decide(true);
+    if (!p) return decide();
     if (place.seat && place.seat.kind === "demo") demoLanded();
     else if (!place.point) {
       setMood(p.mood);
@@ -220,32 +247,38 @@
   }
 
   // ---------------------------------------------------------------------------------------------------------------
-  // Choosing the place. Among the seats the whole cat would show on, the one nearest the reading line (45% down the
-  // window) wins. The cat stays put while its seat shows, unless another is a fifth of a window nearer the line and it
-  // has sat for 0.6 s. With no seat on screen it waits at the bottom edge. A pinned seat wins while it shows and the page
-  // has not scrolled half a window. At the bottom of the page: the closing headline (to toss the badges), then the
-  // footer.
+  // Choosing the place. The cat sits on the page and rides it while it scrolls. It moves at most once per stop:
+  //  - scrolling: it stays on its seat; if the seat is about to leave and the page moves slowly, it hops straight to
+  //    the seat that will be nearest the reading line (45% down the window) when it lands; moving fast, it rides off
+  //    and waits for the stop
+  //  - stopped: it stays while its seat sits clear of the window's top and bottom tenths; otherwise it hops to the
+  //    seat nearest the reading line, coming up there if it had ridden off screen
+  // Only where no seat shows at all does it peek up from the window's bottom edge. A pinned seat wins while it shows
+  // and the page has not scrolled half a window. At the bottom of the page: the closing headline (to toss the badges),
+  // then the footer.
 
-  var lastScroll = 0, speed = 0, lastY = scrollY, settleTimer;
-  function best() {
-    var line = innerHeight * 0.45, top = null, score = Infinity, prev = null;
+  var lastScroll = 0, velocity = 0, lastY = scrollY, settleTimer, SETTLE = 200, SLOW = 1200;
+  var scrolling = function () { return now() - lastScroll < SETTLE; };
+  function best(margin) {
+    // a page scrolling down carries seats up: aim for one that will be on the line half a second from now
+    var line = innerHeight * clamp(0.45 + (scrolling() ? velocity * 0.5 / innerHeight : 0), 0.2, 0.8), top = null, score = Infinity, prev = null;
     seats.forEach(function (seat) {
       if (seat.kind === "foot") return;
       var p = where({ seat: seat });
       if (!p) return;
       var rest = prev && prev.kind === seat.kind && Math.abs(prev.y - p.y) < 40; // the rest of a line
       prev = { kind: seat.kind, y: p.y };
-      if (rest || !shows(p, NEAR)) return;
+      if (rest || !shows(p, margin)) return;
       var d = Math.abs(p.y - line);
       if (d < score) { score = d; top = seat; }
     });
-    return top && { seat: top, score: score };
+    return top && { seat: top };
   }
-  function decide(force) {
+  function decide() {
     if (!drawn || chasing || touring) return;
-    var cur = place && !place.edge && !place.point && where(place);
-    var curShows = place && (place.edge || place.point ? true : shows(cur, KEEP));
-    if (flight) { if (curShows || place.edge) return; force = true; }
+    var cur = place && place.seat && where(place);
+    var curShows = place && (place.seat ? shows(cur, KEEP) : true);
+    if (flight && (curShows || place.edge)) return;
     if (pin) {
       if (shows(where({ seat: pin.seat }), KEEP) && Math.abs(scrollY - pin.y) < innerHeight * 0.5) return same(place, pin) || go(pin);
       pin = null;
@@ -256,17 +289,18 @@
       if (!same(place, { seat: target })) go({ seat: target });
       return;
     }
-    var top = best();
     if (place && place.point) return;
-    if (curShows && place && !place.edge) {
-      if (!top || top.seat === place.seat) return;
-      var mine = Math.abs(cur.y - innerHeight * 0.45);
-      if (!force && (now() - landedAt < 600 || top.score + innerHeight * 0.2 > mine)) return;
-      return go({ seat: top.seat });
+    if (scrolling()) {
+      if ((place && place.edge) || curShows || Math.abs(velocity) > SLOW) return;
+      var next = best(NEAR) || best(0);
+      return next && next.seat !== place.seat && go({ seat: next.seat });
     }
-    // Scrolling fast: wait at the edge rather than chase seats flying past, and look again once it slows.
-    if (top && speed < 1800) return go({ seat: top.seat });
-    if (!place || !place.edge) go({ edge: true });
+    // Stopped: a seat clear of the window's edges is fine; one squeezed against them gives way to a seat clear of
+    // them, or, with none, to any seat the whole cat shows on.
+    if (place && place.seat && curShows) return;
+    var top = best(NEAR) || (place && place.seat && shows(cur, 0) ? null : best(0));
+    if (top) return go({ seat: top.seat });
+    if (!place || !(place.edge || (place.seat && shows(cur, 0)))) go({ edge: true });
   }
   var queued = false;
   function soon() {
@@ -276,14 +310,16 @@
   }
   addEventListener("scroll", function () {
     var t = now(), dt = Math.max(1, t - lastScroll);
-    speed = dt > 200 ? 0 : speed * 0.6 + Math.abs(scrollY - lastY) / dt * 1000 * 0.4;
+    velocity = dt > 200 ? 0 : velocity * 0.6 + (scrollY - lastY) / dt * 1000 * 0.4;
     lastY = scrollY; lastScroll = t;
+    if (touring) { touring = false; pin = null; } // scrolling ends the moods tour at once
     soon();
     clearTimeout(settleTimer);
-    settleTimer = later(160, function () { speed = 0; decide(); });
+    settleTimer = later(SETTLE, function () { velocity = 0; decide(); });
   }, { passive: true });
-  addEventListener("resize", function () { refresh(); decide(true); });
-  new ResizeObserver(function () { refresh(); soon(); }).observe(document.body);
+  addEventListener("resize", function () { spots.clear(); refresh(); decide(); });
+  new ResizeObserver(function () { spots.clear(); refresh(); soon(); }).observe(document.body);
+  if (document.fonts) document.fonts.ready.then(function () { spots.clear(); refresh(); });
 
   function choose(seat, then) {
     pin = { seat: seat, y: scrollY };
@@ -494,11 +530,10 @@
   later(Math.max(0, 1500 - now()), function () {
     if (drawnCat) drawnCat.remove();
     document.body.append(head, front);
-    var top = best(), first = top ? { seat: top.seat } : { edge: true }, p = where(first);
+    var top = best(NEAR) || best(0), first = top ? { seat: top.seat } : { edge: true }, p = where(first);
     place = first;
     dress(p);
     draw(p, !!p.fixed);
-    landedAt = now();
     setMood(p.mood);
     if (first.seat && first.seat.kind !== "hero" && !still) layers.forEach(function (layer) { layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 }); });
     if (first.seat && first.seat.kind === "demo") demoLanded();
