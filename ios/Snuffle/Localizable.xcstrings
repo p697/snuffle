@@ -14865,6 +14865,119 @@
         }
       }
     },
+    "上次更新后，我的 iPad 上有两个笔记本不见了，手机上还能看到。我付了费，请把同步问题修好。" : {
+      "comment" : "Fictional Lumen Notes review. Notebooks are digital collections of notes, not computers. The reviewer already pays for the app.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بعد التحديث الأخير اختفى دفتران من دفاتر ملاحظاتي على iPad، لكنني لا أزال أراهما على هاتفي. أنا أدفع مقابل استخدام التطبيق. أرجو إصلاح مشكلة المزامنة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seit dem letzten Update fehlen zwei Notizbücher auf meinem iPad. Auf dem Handy sind sie noch da. Ich bezahle für die App. Bitte behebt den Fehler bei der Synchronisierung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After the last update two notebooks disappeared on my iPad. They are still on my phone. Please fix sync, I pay for this."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tras la última actualización, desaparecieron dos cuadernos de mi iPad. En el móvil todavía los veo. Pago por la app. Por favor, arreglad la sincronización."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Después de la última actualización, desaparecieron dos libretas de mi iPad. Todavía las puedo ver en el celular. Pago por la app. Por favor, arreglen la sincronización."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Depuis la dernière mise à jour, deux carnets de notes ont disparu de mon iPad. Ils sont toujours sur mon téléphone. Je paie pour cette appli, alors corrigez le problème de synchronisation, s’il vous plaît."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पिछले अपडेट के बाद मेरे iPad से नोट्स के दो फ़ोल्डर गायब हो गए। फ़ोन पर वे अब भी दिखते हैं। मैंने इस ऐप के लिए पैसे दिए हैं। कृपया सिंक की समस्या ठीक करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dopo l’ultimo aggiornamento sono spariti due taccuini dal mio iPad. Sul telefono li vedo ancora. Pago per usare l’app. Per favore, sistemate la sincronizzazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回のアップデートのあと、iPad からノートが2冊消えました。スマホにはまだ残っています。有料で使っているので、同期の不具合を直してほしいです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지난 업데이트 후 iPad에서 노트 두 권이 사라졌어요. 휴대폰에서는 아직 볼 수 있어요. 돈 내고 쓰는 앱인데, 동기화 오류 좀 고쳐 주세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Depois da última atualização, dois cadernos de anotações sumiram do meu iPad. Ainda consigo ver os dois no celular. Eu pago pelo app. Por favor, corrijam a sincronização."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Depois da última atualização, desapareceram dois cadernos de notas do meu iPad. Ainda os consigo ver no telemóvel. Pago pela aplicação. Por favor, corrijam a sincronização."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После последнего обновления на моём iPad пропали два блокнота. На телефоне они по-прежнему видны. Я плачу за приложение. Пожалуйста, исправьте синхронизацию."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หลังอัปเดตครั้งล่าสุด สมุดโน้ตสองเล่มหายไปจาก iPad แต่ในมือถือยังเห็นอยู่ ฉันจ่ายเงินใช้แอปนี้นะ ช่วยแก้ปัญหาการซิงก์ให้หน่อย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son güncellemeden sonra iPad’imden iki not defteri kayboldu. Telefonumda hâlâ duruyorlar. Bu uygulamaya para ödüyorum. Lütfen eşitleme sorununu düzeltin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Після останнього оновлення з мого iPad зникли два блокноти. На телефоні їх усе ще видно. Я плачу за застосунок. Будь ласка, виправте синхронізацію."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sau bản cập nhật gần đây nhất, hai sổ ghi chú biến mất khỏi iPad của tôi. Trên điện thoại tôi vẫn thấy cả hai. Tôi đang trả tiền dùng ứng dụng, mong các bạn sửa lỗi đồng bộ giúp."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次更新後，我的 iPad 上有兩本筆記本不見了，手機上還看得到。我有付費，請修好同步問題。"
+          }
+        }
+      }
+    },
     "上次读到" : {
       "localizations" : {
         "ar" : {
@@ -40886,6 +40999,119 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同一天還有哪些單？"
+          }
+        }
+      }
+    },
+    "同步后，我的笔记不见了" : {
+      "comment" : "Title of the fictional Lumen Notes App Store review, shown as a translation. The original stays in English.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختفت ملاحظاتي بعد المزامنة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach der Synchronisierung fehlen meine Notizen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync lost my notes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sincronización hizo desaparecer mis notas"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perdí mis notas al sincronizar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mes notes ont disparu après la synchronisation"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सिंक करने पर मेरे नोट्स गायब हो गए"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dopo la sincronizzazione non trovo più i miei appunti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期したらノートが消えた"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동기화하다가 노트가 사라졌어요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perdi minhas anotações na sincronização"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perdi as minhas notas na sincronização"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "После синхронизации пропали заметки"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ซิงก์แล้วโน้ตหาย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşitlemeden sonra notlarım kayboldu"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Після синхронізації зникли нотатки"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mất ghi chú sau khi đồng bộ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步後，我的筆記不見了"
           }
         }
       }

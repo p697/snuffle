@@ -107,4 +107,14 @@ final class ReviewTranslatorTests: XCTestCase {
         XCTAssertFalse(translated)
         XCTAssertEqual(translator.status(review("a")), .unavailable)
     }
+
+    func testDraftInReadersLanguageDoesNotAskForTranslation() async throws {
+        let google = Google()
+        let translator = translator(google)
+        let draft = "谢谢您告诉我们这件事。我们正在检查同步问题，建议您先保留手机上的笔记。"
+        let visible = try await translator.previewDraft(draft, reviewer: Locale.Language(identifier: "en"))
+        XCTAssertEqual(visible, draft)
+        let requests = await google.requests
+        XCTAssertEqual(requests, 0)
+    }
 }

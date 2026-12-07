@@ -18,10 +18,15 @@ struct ReviewCard: View {
     @Environment(RootSheets.self) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The draft in the reader's language, while the review is shown translated; it is published as written.
-    @State private var draftShown: String?
+    @State private var draftShown: (original: String, translation: String)?
 
     /// Its mark as new is leaving, or gone (`MarkFade`).
     private var fading: Bool { model.markFade.isFaded(.review(review.id)) }
+
+    private var draftToTranslate: String? {
+        guard case .translated = translator.status(review), !translator.showsOriginal.contains(review.id) else { return nil }
+        return draft
+    }
 
     var body: some View {
         let shown = translator.shown(review)
@@ -85,7 +90,8 @@ struct ReviewCard: View {
                 .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
                 if let draft {
-                    drafted(draftShown ?? draft)
+                    let translation = draftToTranslate == draft && draftShown?.original == draft ? draftShown?.translation : nil
+                    drafted(translation ?? draft)
                 } else if drafting {
                     pendingDraft
                 }
@@ -119,12 +125,10 @@ struct ReviewCard: View {
         }
         .marksSeen(.review(review.id), marked: model.newReviews.contains(review.id))
         .task(id: review) { translator.appeared(review) }
-        .task(id: draft == nil ? nil : shown.body) {
-            guard let draft, shown.body != review.body, let source = translator.language(of: review) else {
-                draftShown = nil
-                return
-            }
-            draftShown = try? await translator.translate(draft, from: source, to: translator.reader)
+        .task(id: draftToTranslate) {
+            guard let draft = draftToTranslate, draftShown?.original != draft, let source = translator.language(of: review),
+                  let translation = try? await translator.previewDraft(draft, reviewer: source), !Task.isCancelled else { return }
+            draftShown = (draft, translation)
         }
     }
 
