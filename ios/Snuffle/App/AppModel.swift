@@ -194,7 +194,9 @@ final class AppModel {
     // MARK: The cat's days
 
     /// What the cat wears today: a bow with Pro, a hat on the person's anniversary or New Year.
-    var catWear: CatWear { CatWear(bow: pro.isPro, hat: catHat) }
+    var catWear: CatWear {
+        Self.storeShots ? CatWear() : CatWear(bow: pro.isPro, hat: catHat)
+    }
 
     /// Days without a refresh after which the cat has fallen asleep behind the button: the next refresh wakes it with
     /// a stretch, a yawn and a slow blink before it sniffs.
@@ -212,6 +214,7 @@ final class AppModel {
 
     /// Midnight to five in the morning: its eyelids hang while it sniffs, and nothing new gets a yawn.
     var catNight: Bool {
+        guard !Self.storeShots else { return false }
         #if DEBUG
         if Self.catOverrides.contains("-catNight") { return true }
         #endif
@@ -272,15 +275,15 @@ final class AppModel {
 
     var needsOnboarding: Bool { !settings.demoMode && workspace.projects.isEmpty }
 
-    /// Debug builds launched with `-storeShots` take App Store screenshots: no "示例" marks, and a demo day that has
-    /// reached the evening whatever the time.
-    private static var storeShots: Bool {
+    /// App Store captures hide sample marks and the cat's accessories, and keep the demo and refresh appearance
+    /// independent of the time of day.
+    private static let storeShots: Bool = {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-storeShots")
         #else
         false
         #endif
-    }
+    }()
 
     /// Whether screens say the numbers are samples (`SharedContainer.hidesDemoMarks`).
     var marksDemo: Bool { settings.demoMode && !SharedContainer.hidesDemoMarks }

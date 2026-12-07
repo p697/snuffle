@@ -98,6 +98,7 @@
     background: var(--ink); color: var(--paper); font-size: 64px; font-weight: 700; line-height: 1.28; text-wrap: balance;
     transform: rotate(-2deg); transform-origin: right bottom; box-shadow: 0 30px 70px rgba(18, 18, 16, 0.3); }
   [data-script="native"] .bubble { font-family: var(--native); }
+  .bubble bdi { white-space: nowrap; }
   /* Chinese breaks the question only at its spaces, after the project's name. */
   .strip:lang(zh-Hans) .bubble, .strip:lang(zh-Hant) .bubble { word-break: keep-all; }
 
@@ -121,6 +122,7 @@
   .facts .row { display: block; padding-bottom: 46px; }
   [data-tall] .facts .row { padding-bottom: 26px; }
   [data-tall] .facts .word { padding-top: 14px; }
+  .strip:lang(th) .facts .word { padding-top: 32px; }
   .facts .note { font-size: 56px; font-weight: 600; opacity: 0.72; margin-top: 10px; }
 </style>
 </head>
@@ -184,7 +186,13 @@ const trustIcons = [
 ].map((paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
 
 // 问问's answer in the phone, with the question large over the small one at its top.
-const answer = (c, lang, screen) => below(800, phone(lang, screen, 1000) + `<div class="bubble" style="bottom:${-370}px">${esc(c.question)}</div>`);
+function answer(copy, lang, screen) {
+  const rtl = COPY[lang].rtl;
+  const question = esc(copy.question);
+  const text = rtl ? question.replace("Lumen Notes", "<bdi>Lumen Notes</bdi>") : question;
+  return below(800, phone(lang, screen, 1000)
+    + `<div class="bubble"${rtl ? ' dir="rtl"' : ""} style="bottom:-370px">${text}</div>`);
+}
 
 const shots = [
   // 1 · What it is: every project's users, revenue and reviews on one home screen, fed by the services stuck around it;
