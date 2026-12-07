@@ -178,7 +178,7 @@ window.COPY = {
       question: "Porque é que as receitas do Lumen Notes baixaram nos últimos dois dias?" },
     refresh: { title: ["Um toque.", "Veja [o que subiu]."], sub: "Novos utilizadores, novas vendas. Cada subida acende-se." },
     reviews: { title: ["Avaliações negativas?", "A sua [resposta] em rascunho."], sub: "Lê cada avaliação e procura a correção no GitHub e no Linear.",
-      question: "O que dizem as avaliações negativas do Lumen Notes desta semana? Em poucas linhas." },
+      question: "O que aconteceu aos cadernos do Lumen Notes? Resuma a avaliação e sugira uma resposta breve." },
     connect: { title: ["[Inicie sessão.]", "Os dados estão lá."], sub: "Ligue um serviço para começar.",
       ways: ["Inicie sessão", "Pesquise pelo nome", "Cole uma chave só de leitura", "Cole uma chave só de leitura", "Inicie sessão", "Inicie sessão"] },
     revenue: { title: ["As receitas de hoje,", "num relance."], sub: "Todos os seus projetos somados, encomenda a encomenda.", sticker: "+192 $" },
