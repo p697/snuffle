@@ -258,7 +258,7 @@ struct TranslationButton: View {
         case .asWritten:
             EmptyView()
         case .translating:
-            ProgressView()
+            ScentLoader()
                 .controlSize(.small)
                 .frame(width: 44, height: 44)
                 .accessibilityLabel(Text("正在翻译"))

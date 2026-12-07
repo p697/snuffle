@@ -345,7 +345,7 @@ struct ProjectDetailView: View {
                 )
             }
         } else if loading {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 160)
+            ScentLoader().controlSize(.large).frame(maxWidth: .infinity, minHeight: 160)
         }
         if let boardError {
             ErrorText(text: boardError)

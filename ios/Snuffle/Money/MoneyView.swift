@@ -295,7 +295,7 @@ struct MoneyView: View {
             if let failure = page.failure {
                 Text(verbatim: failure).foregroundStyle(Palette.bad)
             } else if !page.complete {
-                ProgressView().frame(maxWidth: .infinity)
+                ScentLoader().frame(maxWidth: .infinity)
             } else if day != nil {
                 Text("这一天没有订单").foregroundStyle(Palette.ink2)
             } else {

@@ -97,7 +97,7 @@ struct AskPictureFeedback: ViewModifier {
                     Group {
                         if let message = actions.message {
                             Text(message).font(.subheadline.weight(.medium))
-                        } else { ProgressView() }
+                        } else { ScentLoader() }
                     }
                     .padding(.horizontal, 18).padding(.vertical, 12)
                     .background(.regularMaterial, in: Capsule())

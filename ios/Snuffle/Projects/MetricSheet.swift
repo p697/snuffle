@@ -247,7 +247,7 @@ struct MetricSheet: View {
             let match = DashboardNumber.match(snapshot?[metric], in: numbers ?? [])
             HStack(alignment: .top, spacing: 12) {
                 if numbers == nil {
-                    ProgressView().controlSize(.small)
+                    ScentLoader().controlSize(.small)
                     Text("正在和看板「\(dashboard.name)」对数…").font(.system(size: 14)).foregroundStyle(Palette.ink2)
                 } else if let match {
                     Image(systemName: match.exact ? "checkmark.circle.fill" : "equal.circle.fill").font(.system(size: 22)).foregroundStyle(Palette.up)
