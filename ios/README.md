@@ -65,7 +65,14 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   and uncovers, it ducks behind one and comes up behind the other. On send it rides the composer down until the
   keyboard closes and the newest question reaches its place. A scroll that never settles gets a fade. Where it sits it lives on its own
   (`CatLife`: blinks, looks about, dozes untouched, purrs when held) and shows how an answer lands, from the
-  answer's `mood`;
+  answer's `mood`. A refresh always tells one story, a sniff, then the biggest news it found (`AppModel.finale`):
+  two hops for a sale; for the first read of a product of the person's own, a longer sniff and a slow blink and
+  never a celebration; a grin when numbers went up; ears back and a look at the cards when a source failed; a look
+  around when nothing changed. Between midnight and five its eyelids hang and nothing new gets a yawn. After three
+  days without a refresh it is found asleep (two z's) and wakes with a stretch, a yawn and a slow blink before it
+  sniffs. It wears a bow on its left ear with Pro, and a hat on the anniversary of the first refresh and on New
+  Year's Day (Lunar New Year too with a Chinese first language), from what it remembers (`CatMemory`: only a date
+  and a count);
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
   numbers follow its counting (`MetricSettings`): read from its own PostHog dashboard when it has one (automatically
   when the project is added, `DashboardReading`, but only a dashboard that counts people on every surface:
