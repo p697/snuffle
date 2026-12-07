@@ -264,13 +264,19 @@ Chat Completions for Gemini, DeepSeek, OpenRouter and custom endpoints.
 - At most 10 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
   output without running anything. A read (a source or the web) the question already made with the same arguments
   and that did not fail is not made again: it gets a note pointing at the earlier result.
-- History: a follow-up goes on from the conversation the previous question began with, as it was sent (each earlier
-  question's message with its context, notes, attachments and photos), then that question's answer as text cut to
-  2,000 characters, so the provider reads all of it from its prompt cache. At most 12 earlier turns and 100,000
-  characters: past either, the older ones go together, leaving the newest 6 (fewer if those pass the characters).
-  Without the previous question's conversation to go on from (another API, a turn answered in between, an answer the
-  phone wrote by rules), it begins afresh with the newest 6 as plain words; an earlier question then names what it
-  had attached (`Attached: dashboard_chart "…" (project 5f2c9a1e) chart 4242 on dashboard 77`), without the snapshot.
+- History: a follow-up goes on from the previous question's whole conversation as it was sent (each earlier
+  question's message with its context, notes, attachments and photos, the reads it made and their results, and its
+  answer), so the model sees what was read and the provider reads all of it from its prompt cache. Calls left open
+  (the `answer` call, and any made beside it) get a result at the start of the next question's message. Earlier
+  results stay citable and keep their names; the new question's go on from there. The model's thinking goes on only
+  while the instructions, tools, model and each turn's photos are as they were when it was written; otherwise all of
+  it is left out, as Anthropic binds it to that. On an OpenAI-compatible endpoint, and after an answer the phone wrote
+  by rules, the answer goes on as text cut to 2,000 characters instead. At most 12 earlier turns and 100,000
+  characters: past either, whole turns go together, leaving the newest 6 and at most 50,000 characters, and the
+  thinking goes. Without the previous question's conversation to go on from (another API, a turn answered in
+  between, a last turn longer than 100,000 characters), it begins afresh with the newest 6 as plain words; an earlier
+  question then names what it had attached (`Attached: dashboard_chart "…" (project 5f2c9a1e) chart 4242 on
+  dashboard 77`), without the snapshot.
   Question ≤ 800 characters, context ≤ 40,000, attached ≤ 24,000, a tool output ≤ 24,000.
 
 ## Context
