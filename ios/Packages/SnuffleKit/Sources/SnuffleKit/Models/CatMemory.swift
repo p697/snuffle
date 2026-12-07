@@ -36,6 +36,16 @@ public struct CatMemory: Codable, Sendable, Equatable {
         let years = calendar.dateComponents([.year], from: calendar.startOfDay(for: metOn), to: calendar.startOfDay(for: date)).year ?? 0
         return years > 0 ? years : nil
     }
+
+    /// Nothing refreshed for this many days, the cat has fallen asleep: it sleeps on the widgets, and yawns awake at the
+    /// next refresh.
+    public static let awayDays: Double = 3
+
+    /// Whether the person has been away long enough, the last refresh at `lastRefresh`.
+    public static func away(lastRefresh: Date?, now: Date) -> Bool {
+        guard let lastRefresh else { return false }
+        return now.timeIntervalSince(lastRefresh) > awayDays * 86_400
+    }
 }
 
 extension FileStore where Value == CatMemory {

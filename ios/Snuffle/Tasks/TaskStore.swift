@@ -118,7 +118,8 @@ final class TaskStore {
 
     private func reschedule() {
         let tasks = tasks
-        Task { await TaskNotifications.schedule(tasks) }
+        let accent = model.settings.accent.color
+        Task { await TaskNotifications.schedule(tasks, accent: accent) }
     }
 
     // MARK: Running
@@ -223,7 +224,7 @@ enum TaskNotifications {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
-    static func schedule(_ tasks: [ScheduledTask], now: Date = .now) async {
+    static func schedule(_ tasks: [ScheduledTask], accent: Color, now: Date = .now) async {
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
         center.removePendingNotificationRequests(withIdentifiers: pending)
@@ -238,6 +239,7 @@ enum TaskNotifications {
             }
         }
         upcoming.sort { $0.date < $1.date }
+        let picture = upcoming.isEmpty ? nil : self.picture(accent: accent)
         for (task, date) in upcoming.prefix(maxPending) {
             let content = UNMutableNotificationContent()
             content.title = TaskText.name(task)
@@ -245,6 +247,7 @@ enum TaskNotifications {
             content.sound = .default
             content.threadIdentifier = task.id.uuidString
             content.userInfo = ["taskId": task.id.uuidString, "scheduled": date.timeIntervalSince1970]
+            if let picture { content.attachments = attachment(picture).map { [$0] } ?? [] }
             // Without a time zone the components are the phone's local time when they fire.
             let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
             let request = UNNotificationRequest(
@@ -256,12 +259,47 @@ enum TaskNotifications {
         }
     }
 
+    /// The picture beside a task's notification, as PNG: the cat peeking up over the bottom of an accent square, as it
+    /// does when it has brought something. It is set before anything is read, so it is always this one.
+    private static func picture(accent: Color) -> Data? {
+        let renderer = ImageRenderer(content: NotificationCat(accent: accent))
+        renderer.scale = 2
+        return renderer.uiImage?.pngData()
+    }
+
+    /// Each notification takes its own copy: the system moves the file into its store when the request is added.
+    private static func attachment(_ picture: Data) -> UNNotificationAttachment? {
+        let url = FileManager.default.temporaryDirectory.appending(path: "cat-\(UUID().uuidString).png")
+        guard (try? picture.write(to: url)) != nil else { return nil }
+        return try? UNNotificationAttachment(identifier: "cat", url: url)
+    }
+
     private static func body(_ task: ScheduledTask) -> String {
         switch task.kind {
         case .reminder: String(localized: "到时间了")
         case .brief: String(localized: "昨天的新增、收入和评论，点开看")
         case .ask: String(localized: "点开看这次的回答")
         }
+    }
+}
+
+/// The cat for a notification's picture, on a square 120 pt wide: its head nearly as wide, up to its nose over the
+/// bottom edge, looking up.
+private struct NotificationCat: View {
+    var accent: Color
+    private static let side: CGFloat = 120
+    private static let width: CGFloat = 112
+
+    var body: some View {
+        let unit = Self.width / CatGeometry.size.width
+        accent
+            .frame(width: Self.side, height: Self.side)
+            .overlay(alignment: .bottom) {
+                CatFace(pose: CatPose(look: CGPoint(x: 0, y: -0.9)), unit: unit, colors: CatColors(cat: Palette.onAccent, eye: accent, pupil: Palette.onAccent))
+                    .frame(width: Self.width, height: CatGeometry.size.height * unit)
+                    .offset(y: (CatGeometry.size.height - CatGeometry.Rim.out) * unit)
+            }
+            .clipped()
     }
 }
 
