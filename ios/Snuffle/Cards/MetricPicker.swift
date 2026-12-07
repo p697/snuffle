@@ -177,7 +177,7 @@ struct CardMetricPicker: View {
 
     /// Which sources the project has: connecting one from here reads its numbers.
     private var sources: [Bool] {
-        [project.posthog != nil, project.revenueCat != nil, project.appStore != nil, project.googlePlay != nil]
+        [project.posthog != nil, project.revenueCat != nil, project.stripe != nil, project.appStore != nil, project.googlePlay != nil]
     }
 
     // MARK: Tabs
@@ -208,10 +208,10 @@ struct CardMetricPicker: View {
                     ForEach(peopleMetrics, id: \.self) { row($0) }
                     NavigationLink(value: Route.events) {
                         HStack(spacing: 12) {
-                            Image(systemName: "plus").font(.system(size: 11, weight: .heavy)).foregroundStyle(Palette.ink2).frame(width: 10)
+                            Image(systemName: "plus").font(.metaIcon).foregroundStyle(Palette.ink2).frame(width: 10)
                             Text("某个事件今天几次").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+                            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)
                         }
                         .frame(minHeight: 54)
                         .contentShape(Rectangle())
@@ -237,7 +237,7 @@ struct CardMetricPicker: View {
 
     private var revenueTab: some View {
         CardGroup {
-            if project.posthog == nil && project.revenueCat == nil {
+            if project.posthog == nil && project.revenueCat == nil && project.stripe == nil {
                 MissingSourceRow(titles: String(localized: "收入 · MRR · 订阅"), platform: .revenueCat) { connecting = .revenueCat }
             } else {
                 ForEach([Metric.revenue, .revenueWeek, .revenueMonth] + (Metric.orders.isAvailable(in: project) ? [.orders] : []), id: \.self) { row($0) }
@@ -336,7 +336,7 @@ struct CardMetricPicker: View {
         let movable = !onCard || layout.placing(metric, at: slot) != layout
         return LibraryRow(
             title: layout.names[metric.id] ?? metric.standardTitle(in: project),
-            value: available ? metric.text(value(metric)) : nil,
+            value: available ? metric.text(value(metric), currency: project.revenueCurrency) : nil,
             loading: loading.contains(metric),
             onCard: onCard,
             selected: chosen == .metric(metric),

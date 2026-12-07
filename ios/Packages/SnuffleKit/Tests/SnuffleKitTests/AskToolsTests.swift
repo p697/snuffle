@@ -57,7 +57,7 @@ struct AskToolsTests {
     // MARK: Arguments
 
     @Test func refusesWhatTheProtocolDoesNotAllow() {
-        #expect(Self.refusal("sql")?.contains("metric_daily") == true, "lists the tools")
+        #expect(Self.refusal("no_such_tool")?.contains("metric_daily") == true, "lists the tools")
         #expect(Self.refusal("metric_daily")?.contains("\"metric\" is required") == true)
         #expect(Self.refusal("metric_daily", #"{"metric":"sessions"}"#)?.contains("must be one of") == true)
         #expect(Self.refusal("metric_window", #"{"metric":"event"}"#)?.contains("needs \"event\"") == true)
@@ -424,7 +424,10 @@ struct AskToolsTests {
         ("retention", #"{"weeks":6}"#),
         ("funnel", #"{"steps":["Application Opened","note_created","purchase"]}"#),
         ("traffic_sources", #"{"breakdown":"referring_domain"}"#),
-        ("reviews", #"{"stars":[1,2]}"#)
+        ("reviews", #"{"stars":[1,2]}"#),
+        ("event_properties", #"{"event":"review_quit"}"#),
+        ("property_stats", #"{"event":"review_quit","property":"answered","where":[{"property":"deck","value":"Kanji N4"}]}"#),
+        ("metric_daily", #"{"metric":"event","event":"review_finished","property":"passed"}"#)
     ])
     func demoAnswersEveryToolTheSameEveryTime(_ name: String, _ json: String) async throws {
         let lumen = DemoWorld.projects[0]

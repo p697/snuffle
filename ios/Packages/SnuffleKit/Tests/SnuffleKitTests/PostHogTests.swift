@@ -455,7 +455,8 @@ struct PostHogTests {
         let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
         #expect(url.host() == "eu.posthog.com")
         #expect(items.first { $0.name == "redirect_uri" }?.value == "https://snuffle.ai/oauth/posthog")
-        #expect(items.first { $0.name == "scope" }?.value == "user:read organization:read project:read query:read dashboard:read insight:read")
+        #expect(items.first { $0.name == "scope" }?.value == PostHogOAuth.scopes.joined(separator: " "))
+        #expect(PostHogOAuth.scopes.contains("insight:write") && PostHogOAuth.scopes.contains("dashboard:write"))
         #expect(items.first { $0.name == "code_challenge_method" }?.value == "S256")
     }
 

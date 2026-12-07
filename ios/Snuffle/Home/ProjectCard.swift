@@ -7,11 +7,6 @@ import SwiftUI
 /// is marked. A number whose source did not answer stays where it was, greyed, with when it stopped under it.
 struct ProjectCard: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accent) private var accent
-    @Environment(\.colorScheme) private var colorScheme
-    /// Optional: the card also shows in sheets and previews that RootView does not present.
-    @Environment(RootSheets.self) private var sheets: RootSheets?
-    @Environment(AskStore.self) private var ask: AskStore?
     var project: Project
     /// Numbers for a project that is not saved yet (the connect flow's "连上了" page); nil on the home screen.
     var preview: ProjectSnapshot?
@@ -20,17 +15,43 @@ struct ProjectCard: View {
     /// dragged onto another.
     var editing: CardEditing?
 
-    private var isPreview: Bool { preview != nil || previewLoading || editing != nil }
-    private var snapshot: ProjectSnapshot? { preview ?? model.snapshot(project.id) }
-    private var stage: CardStage { previewLoading ? .loading : editing != nil ? .rest : model.stage(project.id) }
-    /// The editor's layout is already the project's visible one; its slots must stay as they are while dragging.
+    var body: some View {
+        let isPreview = preview != nil || previewLoading || editing != nil
+        let change = isPreview ? nil : model.overviewMarks[project.id]
+        let fade = model.replayingOverview ? model.replayFade : model.markFade
+        CardContent(
+            project: project, editing: editing, isPreview: isPreview,
+            snapshot: preview ?? model.snapshot(project.id),
+            loading: previewLoading || (editing == nil && model.stage(project.id) == .loading),
+            change: change,
+            fading: fade.isFaded(.project(project.id)),
+            unchanged: change == SnapshotChange.none,
+            locked: !isPreview && model.isLocked(project)
+        )
+        .marksSeen(.project(project.id), marked: change != nil, clock: fade)
+    }
+}
+
+/// Observe shared dictionaries above this boundary. Only a change to this card's visible values should rebuild
+/// its numbers, charts and suggestions. Waiting for a turn looks exactly like resting.
+private struct CardContent: View {
+    @Environment(\.accent) private var accent
+    @Environment(\.colorScheme) private var colorScheme
+    /// Optional: the card also shows in sheets and previews that RootView does not present.
+    @Environment(RootSheets.self) private var sheets: RootSheets?
+    @Environment(AskStore.self) private var ask: AskStore?
+    let project: Project
+    let editing: CardEditing?
+    let isPreview: Bool
+    let snapshot: ProjectSnapshot?
+    let loading: Bool
+    let change: SnapshotChange?
+    let fading: Bool
+    let unchanged: Bool
+    let locked: Bool
+
     private var layout: CardLayout { editing?.shown ?? project.card.visible(in: project) }
-    private var mark: SnapshotChange? { editing == nil && !fading ? model.marks[project.id] : nil }
-    /// The card's marks are leaving, or gone (`MarkFade`).
-    private var fading: Bool { model.markFade.isFaded(.project(project.id)) }
-    /// The latest refresh read nothing new here (`AppModel.unchanged`); held through the marks' fade so they keep their
-    /// grey while leaving.
-    private var unchanged: Bool { editing == nil && !isPreview && model.unchanged.contains(project.id) }
+    private var mark: SnapshotChange? { fading ? nil : change }
 
     /// The surfaces given a row each. The editor also shows the rows changed in it, before their numbers are read.
     private var surfaceRows: [ProjectSurface] {
@@ -69,14 +90,13 @@ struct ProjectCard: View {
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 16)
-        .refreshLift(stage, cornerRadius: 24)
+        .refreshLift(loading ? .loading : .rest, cornerRadius: 24)
         .overlay {
-            if !isPreview, model.isLocked(project) { LockedOverlay() }
+            if locked { LockedOverlay() }
         }
         .modifier(CardDropArea(editing: editing))
         .accessibilityElement(children: editing == nil ? .combine : .contain)
         .accessibilityIdentifier("card-\(project.name)")
-        .marksSeen(.project(project.id), marked: !isPreview && (model.marks[project.id] != nil || unchanged))
         .modifier(SourcesAction(available: !isPreview && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id, opening: failedSource(of: nil)) })
         .accessibilityActions {
             ForEach(whys.map { $0.suggestion }) { suggestion in
@@ -90,7 +110,7 @@ struct ProjectCard: View {
     /// The card's "为什么？", on 总览 only: beside the number read this time that fell furthest against what it is set
     /// against and the one that rose furthest (`AskSuggestions.why(among:in:title:)`).
     private var whys: [(metric: Metric, suggestion: AskSuggestions.Suggestion)] {
-        guard !isPreview, ask != nil, !model.isLocked(project), stage != .loading else { return [] }
+        guard !isPreview, ask != nil, !locked, !loading else { return [] }
         let read = layout.metrics.filter { snapshot?.staleNote(for: $0, in: project) == nil }
         return AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }
     }
@@ -144,7 +164,7 @@ struct ProjectCard: View {
 
     @ViewBuilder
     private var stateLabel: some View {
-        if stage == .loading {
+        if loading {
             Text("正在刷新…")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Palette.ink)
@@ -194,14 +214,14 @@ struct ProjectCard: View {
 
     /// The big number's "+48", or "+0" when the refresh read nothing new on the card.
     private func heroRise(_ metric: Metric) -> String? {
-        if let rise = mark?[metric] { return metric.delta(rise) }
-        return unchanged && !fading ? metric.delta(0) : nil
+        if let rise = mark?[metric] { return metric.delta(rise, currency: project.revenueCurrency) }
+        return unchanged && !fading ? metric.delta(0, currency: project.revenueCurrency) : nil
     }
 
     /// One big number. Beside the 14 days its rise follows it; two side by side have no room for that, so each rise
     /// sits after its name, as on the small numbers.
     private func hero(_ metric: Metric, base: CGFloat, paired: Bool) -> some View {
-        let text = metric.text(snapshot?[metric])
+        let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
         let rise = mark?[metric]
         // Nothing new on the card: the same marks as a rise where the eye already is, in grey and ink, "+0".
         let zero = unchanged && !fading
@@ -273,7 +293,8 @@ struct ProjectCard: View {
         if let orders = snapshot?[Metric.ordersByWindow[window]] {
             return .init(text: String(localized: "\(Int(orders)) 笔", comment: "Number of sales, after the revenue amount."), tone: .muted)
         }
-        return project.metrics.revenue == .revenueCat ? .init(text: "RevenueCat", tone: .muted) : nil
+        guard let source = project.revenueConnector, source != .posthog else { return nil }
+        return .init(text: source.displayName, tone: .muted)
     }
 
     // MARK: Surfaces
@@ -374,7 +395,7 @@ struct ProjectCard: View {
     }
 
     private func stat(_ metric: Metric) -> some View {
-        let text = metric.text(snapshot?[metric])
+        let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
         let rise = mark?[metric]
         let reference = referenceText(metric, compact: true)
         let stale = staleMark(metric)
@@ -386,7 +407,7 @@ struct ProjectCard: View {
                     .foregroundStyle(Palette.ink2)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 10)
+                DeltaChip(text: rise.map { metric.delta($0, currency: project.revenueCurrency) }, visible: rise != nil, size: 10)
                     .layoutPriority(1)
             }
             .frame(height: 16, alignment: .leading)
@@ -436,7 +457,7 @@ struct ProjectCard: View {
                         editing.lift(slot)
                         return NSItemProvider(object: metric.id as NSString)
                     } preview: {
-                        DragTile(title: metric.title(in: project), value: metric.text(snapshot?[metric]), big: slot.isBig)
+                        DragTile(title: metric.title(in: project), value: metric.text(snapshot?[metric], currency: project.revenueCurrency), big: slot.isBig)
                     }
                     .onDrop(of: cardDragTypes, delegate: SlotDrop(slot: slot, editing: editing))
                     .accessibilityElement(children: .combine)
@@ -449,9 +470,9 @@ struct ProjectCard: View {
                 if !slot.isBig {
                     Button { editing.remove(slot) } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .heavy))
+                            .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Palette.paper)
-                            .frame(width: 20, height: 20)
+                            .frame(width: 22, height: 22)
                             .background(Palette.ink2, in: Circle())
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())

@@ -10,6 +10,9 @@ struct AskChartView: View {
     /// The step's title: what was read, in the person's language.
     var title: String
     var source: ConnectorID?
+    /// The chart as its answer drew it, which the @ beside the title attaches to the next follow-up.
+    var attachment: AskAttachment?
+    @Environment(AskStore.self) private var ask
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The bars grow in once the chart is on screen.
@@ -20,19 +23,26 @@ struct AskChartView: View {
             // Ratings name their stores themselves, and are the stores' own, not the reviews the step read.
             if visual.kind != .ratings {
                 HStack(spacing: 6) {
-                    Text(verbatim: title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.ink2)
-                        .lineLimit(2)
+                    SourceLine(title: title, caption: source?.displayName, platform: source, bold: true)
                     Spacer(minLength: 8)
-                    if let source { PlatformLogo(platform: source, size: 16) }
+                    if let attachment {
+                        AskAttachButton(attached: ask.attached.contains { $0.id == attachment.id }) {
+                            ask.attachHere(attachment, from: .answer)
+                        }
+                        .padding(.vertical, -9)
+                        .padding(.trailing, -8)
+                    }
                 }
+                .frame(minHeight: 26)
             }
             switch visual.kind {
-            case .trend: trend
+            case .trend: AskTrend(visual: visual, title: title, grown: grown)
             case .bars: bars
             case .funnel: if let funnel = visual.funnel { FunnelView(funnel: funnel) }
             case .retention: if let retention = visual.retention { RetentionView(retention: retention) }
+            case .insight:
+                // Drawn by `AskInsightView`, as the project's dashboards draw it.
+                EmptyView()
             case .ratings:
                 HStack(alignment: .top, spacing: 16) {
                     ForEach(visual.ratings ?? []) { rating in
@@ -41,68 +51,13 @@ struct AskChartView: View {
                 }
             }
         }
-        .padding(14)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .cardSurface()
         .onAppear {
             withAnimation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.86)) { grown = true }
         }
-    }
-
-    // MARK: Trend
-
-    /// The highest whole day, marked and labelled: today, not over, never counts as the highest.
-    private var peak: Int? {
-        let whole = visual.points.indices.filter { !(visual.partialLast && $0 == visual.points.count - 1) }
-        return whole.max { visual.points[$0].value < visual.points[$1].value }
-    }
-
-    private var trend: some View {
-        let points = Array(visual.points.enumerated())
-        let last = visual.points.count - 1
-        let peak = peak
-        // The last day is labelled too, unless it sits so close to the peak that the two labels would run together.
-        let lastLabelled = peak.map { $0 == last || Double(last - $0) >= Double(visual.points.count) * 0.12 } ?? true
-        // Days as categories, so each bar takes its share of the width.
-        return Chart(points, id: \.offset) { index, point in
-            BarMark(x: .value("日", point.label), y: .value("数", grown ? point.value : 0), width: .ratio(0.72))
-                .cornerRadius(3)
-                .foregroundStyle(index == peak ? accent : Palette.ink.opacity(visual.partialLast && index == last ? 0.1 : 0.2))
-                .annotation(position: .top, spacing: 4) {
-                    if index == peak || (index == last && lastLabelled) {
-                        Text(verbatim: visual.text(point.value))
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(index == peak ? Palette.ink : Palette.ink2)
-                            .fixedSize()
-                            .opacity(grown ? 1 : 0)
-                    }
-                }
-        }
-        .chartXAxis {
-            AxisMarks(values: Array(Set([0, last / 2, last])).sorted().map { visual.points[$0].label }) { value in
-                let index = value.as(String.self).flatMap { label in visual.points.firstIndex { $0.label == label } } ?? 0
-                AxisValueLabel(anchor: anchor(index, last: last)) {
-                    Text(verbatim: day(visual.points[index].label, today: visual.partialLast && index == last))
-                        .font(.system(size: 11))
-                        .foregroundStyle(Palette.ink2)
-                }
-            }
-        }
-        .chartYAxis(.hidden)
-        .chartYScale(domain: 0...((visual.points.map(\.value).max() ?? 1) * 1.18))
-        .frame(height: 128)
-        .accessibilityLabel(Text(verbatim: title))
-        .accessibilityValue(Text(verbatim: visual.points.map { "\(day($0.label, today: false)) \(visual.text($0.value))" }.joined(separator: ", ")))
-    }
-
-    private func anchor(_ index: Int, last: Int) -> UnitPoint {
-        index == 0 ? .topLeading : index == last ? .topTrailing : .top
-    }
-
-    /// "12/1" for a day written "2026-12-01"; 今天 for today, not over.
-    private func day(_ label: String, today: Bool) -> String {
-        if today { return String(localized: "今天") }
-        return InsightResult.day(label).map { Format.day($0, in: .gmt) } ?? label
     }
 
     // MARK: Bars
@@ -112,24 +67,24 @@ struct AskChartView: View {
         return VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(visual.points.enumerated()), id: \.offset) { index, point in
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(verbatim: name(point.label))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if let change = change(point) {
                             Text(verbatim: (change > 0 ? "▲ " : "▼ ") + Format.percent(abs(change)))
-                                .font(.system(size: 11, weight: .heavy))
+                                .font(.system(size: 12, weight: .heavy))
                                 .foregroundStyle(change < 0 ? Palette.bad : Palette.up)
                                 .fixedSize()
                         }
                         Text(verbatim: visual.text(point.value))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(Typeface.number(18))
                             .foregroundStyle(Palette.ink)
                             .fixedSize()
                     }
-                    ShareBar(share: grown && top > 0 ? point.value / top : 0, height: 8, color: index == 0 ? accent : Palette.ink.opacity(0.7))
+                    ShareBar(share: grown && top > 0 ? point.value / top : 0, height: 6, color: index == 0 ? accent : Palette.ink.opacity(0.7))
                         .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.86).delay(Double(index) * 0.05), value: grown)
                 }
                 .accessibilityElement(children: .combine)
@@ -152,4 +107,82 @@ struct AskChartView: View {
         case nil: label == "$direct" ? String(localized: "直接访问") : PlatformStyle.name(label)
         }
     }
+}
+
+/// Keep the peak and latest values above the plot so adjacent bars and long amounts never collide.
+private struct AskTrend: View {
+    let visual: AskVisual
+    let title: String
+    let grown: Bool
+    @Environment(\.accent) private var accent
+    @State private var selected: String?
+
+    // Format once for both the marks' VoiceOver values and the readout, outside the drag updates.
+    private let readings: [String: (day: String, value: String)]
+    private let peak: AskVisual.Point?
+    private let range: ClosedRange<Double>
+
+    init(visual: AskVisual, title: String, grown: Bool) {
+        self.visual = visual
+        self.title = title
+        self.grown = grown
+        let points = visual.points
+        readings = points.reduce(into: [:]) { result, point in
+            let day = visual.partialLast && point == points.last
+                ? String(localized: "今天") : AxisText.short(point.label, .dates(interval: "day"))
+            result[point.label] = (day, visual.text(point.value))
+        }
+        peak = points.dropLast(visual.partialLast ? 1 : 0).max { $0.value < $1.value }
+        let values = points.map(\.value)
+        let low = min(0, values.min() ?? 0)
+        let high = max(0, values.max() ?? 0)
+        range = low...(high > low ? high : 1)
+    }
+
+    var body: some View {
+        let points = visual.points
+        if let last = points.last {
+            let peak = peak ?? last
+            let focus = selected.flatMap { key in points.first { $0.label == key } }
+            let shown = focus ?? peak
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                reading(shown, primary: true)
+                Spacer(minLength: 0)
+                if focus == nil && peak != last { reading(last, primary: false) }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("askTrendReading")
+
+            CategoryChart(labels: points.map(\.label), selected: $selected, caption: day) {
+                ForEach(points, id: \.label) { point in
+                    BarMark(x: .value("日", point.label), y: .value("数", grown ? point.value : 0), width: .ratio(0.72))
+                        .cornerRadius(3)
+                        .foregroundStyle(point == shown ? accent : Palette.ink.opacity(visual.partialLast && point == last ? 0.12 : 0.24))
+                        .accessibilityLabel(Text(verbatim: day(point.label)))
+                        .accessibilityValue(Text(verbatim: readings[point.label]?.value ?? ""))
+                }
+            }
+            .chartYAxis(.hidden)
+            .chartYScale(domain: range)
+            .frame(height: 104)
+            .accessibilityLabel(Text(verbatim: title))
+            .accessibilityIdentifier("askTrendPlot")
+        }
+    }
+
+    private func reading(_ point: AskVisual.Point, primary: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if primary {
+                Circle().fill(accent).frame(width: 7, height: 7).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            }
+            Text(verbatim: day(point.label)).font(.system(size: 12)).foregroundStyle(Palette.ink2)
+            Text(verbatim: readings[point.label]?.value ?? "")
+                .font(primary ? Typeface.number(30) : .system(size: 13, weight: .bold))
+                .foregroundStyle(Palette.ink)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    private func day(_ label: String) -> String { readings[label]?.day ?? label }
 }

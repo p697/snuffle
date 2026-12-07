@@ -29,11 +29,19 @@ PARALLEL_API_KEY=$(security find-generic-password -s snuffle-parallel-key -w) \
 | `--now=2026-12-02T15:30:00+08:00` | Sets the demo's time. |
 | `--context` | Prints each question's context and exits, which helps when writing a truth note. |
 | `--tool='changes:{"from":"2026-11-25"}'` | Runs one tool on each question's projects, prints what it returns and exits. |
-| `--live=<file>` | Asks about real projects through the app's live provider instead of the demo; see `Live.swift` for the file and keys. Keep the file, its questions and the results outside the repository: they name real products and hold their numbers. |
+| `--live=<file>` | Asks about real projects (GitHub, RevenueCat, PostHog) through the app's live provider instead of the demo; see `Live.swift` for the file and keys. Keep the file, its questions and the results outside the repository: they name real products and hold their numbers. |
 | `chat/…` configurations | Take their key from `CHAT_API_KEY` and their base URL from `CHAT_BASE_URL` (OpenAI's by default). |
 
-Each question names its demo project (all three when it names none), and may carry `history` and a `locale`. Its
-`truth` says what a good answer contains.
+Each question names its demo project (all three when it names none), and may carry `history`, `then` (follow-ups
+asked after it in the same conversation as the app asks them, each going on from the one before; their results are
+`<id>.2`, `<id>.3`, and the summary shows how much of their first call the provider read from its cache), a `locale`, `photos`
+(JPEG paths from the questions file's folder, sent as the app sends photos) and `attach`: what the person attached, as the app builds it (`"chart:101/1012"` is chart 1012 on dashboard 101 with the
+result the dashboard holds, `"number:new_week"` a number on the card). Its `truth` says what a good answer contains.
+
+`app_read`, `app_change` and `app_offer` run against the question's projects with default settings, as the app runs
+them; `results.json` lists under `app` every field left changed and what became of each button. `unlinked` starts the
+projects without some services (`["linear"]`), and `offer` says what the person does with a button 问问 waits on:
+`"done"` adds the GitHub or Linear connection it asked for, anything else closes it.
 
 `<dir>/results.json` holds, for every question and configuration:
 
@@ -44,6 +52,185 @@ Each question names its demo project (all three when it names none), and may car
 Grade the answers blind against the truth notes and the tool outputs. Check four things: every number matches where
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
+
+## The answer streams, 2026-12-06
+
+In the app, Sonnet's answers showed nothing for seconds and then appeared all at once. Claude Sonnet 5.5 (and Opus
+5.5) hold back a reply that follows a tool result until it is complete, response headers included, whatever the
+thinking setting (`adaptive`, `between_tools`, `display`), the output format or `tool_choice`; Sonnet 5 and Haiku 5.5
+stream it. Production calls showed it: answering calls after a tool had their first byte within 10 ms of their end. A
+tool's input does stream (`eager_input_streaming`), so on Anthropic the answer is now the input of an `answer` tool,
+strict to the answer schema, and `output_config.format` is left for the last call, which cannot call tools.
+`firstWords` in `results.json` is when the answer's first words came.
+
+| Run | Configuration | Answered | Mean cost | Median time | First words |
+| --- | --- | --- | --- | --- | --- |
+| Text answer | anthropic/claude-sonnet-5-5:low | 20/20 | $0.0145 | 7.8 s | 7.8 s |
+| `answer` tool | anthropic/claude-sonnet-5-5:low | 20/20 | $0.0134 | 8.1 s | 3.9 s |
+
+After the last tool result the answer's words now start in about a second and come over the next 3–7 s.
+
+- **First try: it read less and its cat looked calm.** Given a tool for the answer, Sonnet stopped sooner (G1 read
+  the team's changes in 1 of 3 runs, against 3 of 3), and its mood went flat (7 of 18 not calm, against 14). Saying
+  in the tool's description that a why looks at the changes first, and describing `mood` and `cards` in the schema,
+  brought it back: changes read in 6 of 6 and then 12 of 12, 11 of 18 not calm, cards 37 against 40.
+- **"See above".** Text before a tool call comes back as a hidden progress update, and twice in about a dozen runs
+  Sonnet wrote its answer there and gave the tool "见上文". One line in the Anthropic instructions (the whole answer in
+  the tool, never pointing outside it) ended it: 0 of 24.
+- **terra is unchanged** but for the schema's descriptions: 19/20 with a real answer, as before.
+
+## Figures in the text, 2026-12-06
+
+Charts, reviews and pictures used to be listed by id and drawn after the whole text, so an answer about users,
+revenue and reviews read as three paragraphs and then a pile of figures. Now the text places each one with a marker
+(`[[r2]]`) on its own line after the paragraph that speaks of it, and `charts` and `images` left the schema. W1–W5 ask
+about several things at once; the 30 questions below are those with a figure in any run.
+
+| Run | Configuration | Answered | Figures | In the text | Mean cost | Median time |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before | openai/gpt-6.1-terra:low | 22/22 | 27 | 0 | $0.0102 | 8.9 s |
+| Before | anthropic/claude-sonnet-5-5:low | 22/22 | 23 | 0 | $0.0340 | 10.2 s |
+| After | openai/gpt-6.1-terra:low | 30/30 | 41 | 41 | $0.0089 | 9.2 s |
+| After | anthropic/claude-sonnet-5-5:low | 30/30 | 38 | 34 | $0.0297 | 9.8 s |
+
+On the 19 questions both runs answered, figures went from 27 to 32 (terra) and 23 to 31 (Sonnet), with cost, time
+and length of text unchanged.
+
+- **terra writes like an article.** One short paragraph per subject, its chart after it; a list of complaints puts
+  each review after its item (W1, W5, R1: three charts for three breakdowns).
+- **Sonnet needs the rule spelled out.** The first prompt said figures go "by the paragraph"; Sonnet dropped charts it
+  had drawn (G1, G4) and gathered markers at the end (W5). Saying "never gathered at the end", "always show that
+  result's chart" and, in the schema's `answer` description, where a marker goes fixed charts. Reviews it still
+  listed in `reviews` without a marker (G4, W2, L6) until the review rule showed the marker itself (`[[r3.2]]`); on
+  the 10 questions with reviews since, every figure is in the text (terra 16 of 16, Sonnet 21 of 21). Sonnet still
+  sometimes puts a list's reviews after the whole list rather than after each item (L6).
+- **Up to 4 charts.** Two was too few for "users, revenue and ratings" or "by plan, type and store"; neither model went
+  past 4, and none drew a chart the text did not speak of.
+- **A figure the text does not place still shows**, after the text, so older answers and a missed marker lose nothing.
+
+## Changing the app, 2026-12-06
+
+U1–U14 ask 问问 to change the app itself: theme and colour, the card's bars and big number, 总览's order, hiding
+待你处理, a project's colour, an English request; to connect Linear and read its issues (the person connects, or
+closes the sheet), to get Pro, to delete a project, and to count installs instead of people.
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| First | openai/gpt-6.1-terra:low | 14/14 | $0.0081 | 5.9 s | 2.9 | 1.9 |
+| First | anthropic/claude-sonnet-5-5:low | 14/14 | $0.0313 | 5.2 s | 2.5 | 1.5 |
+| Final, two runs | openai/gpt-6.1-terra:low | 28/28 | $0.0050 | 4.3 s | 2.4 | 1.4 |
+| Final, two runs | anthropic/claude-sonnet-5-5:low | 28/28 | $0.0229 | 4.7 s | 2.5 | 1.5 |
+
+- **Changes land in one call and one line.** Both set every field asked for at once (U1, U12), right part and project,
+  `ocean` for "blue" (U13), English for English (U14). terra read the part first every time, one model call more,
+  because `app_read` said to; it now says to read only before a change that builds on what is there (a card's rows,
+  总览's order), and terra goes straight to the change for a switch, theme or colour.
+- **Saying it without doing it.** Once the read rule loosened, Sonnet twice answered as if it had acted: "added" after
+  only `app_read` (U11), and "here is the button" with no `app_offer` (U9). `app_read` now ends with "only read: nothing
+  has changed", and the prompt says a change or a button is spoken of only once its tool has returned. In the two
+  final runs every answer made the change or showed the button it spoke of.
+- **Connecting goes on by itself.** Once Linear is connected (U6), both read `issues` with the tools that came with it
+  and report ATL-93 without being asked again; when the sheet is closed (U7) they say so in a line and invent
+  nothing. Sonnet's U6 cost $0.11: the tools changed mid-question, so the cached prefix was written again.
+- **What cannot be undone only gets a button.** Asked to delete a project (U9), both open its settings and say where
+  the delete is.
+- **A number pushed off the card was lost once.** Making today's active the big number, terra dropped the total from
+  the card without saying so (Sonnet moved it into a row). `app_change` now names numbers that left the card
+  (`offCard`) and asks to put them back unless that was asked for: terra 2 of 2 and Sonnet 2 of 2 keep the total since.
+- **Counting stays with its own tool.** For installs instead of people (U8) both reach for `counting_update`, not
+  `app_change`. AskEval does not run change tools, so both then offered the counting page instead.
+- **A button that fills a gap must not hold the answer.** With the app tools in, terra answered "how much did Quiet
+  Atlas make this week?" (A1), "what do Google Play users say?" (F2) and "which PRs were merged?" (G14) by putting up
+  a connect button, and the question waited on it: in the app that is up to 8 minutes of nothing, and what it could
+  read (paywall views, App Store reviews, Linear's work) was gone from the answer. `app_offer` now takes `wait`: true
+  only when doing it is what they asked (U6, U7, U10, every run), false for a gap, where the answer goes on and the
+  button stays; done later from that button, the app asks again by itself ("connected X"). Sonnet still sets `wait`
+  for a gap now and then (F2, 2 of 8), so a waiting button not opened within a minute lets the answer go on.
+- **Sonnet mentions a button it never made.** Asked to delete a project, Sonnet wrote "tap the button below" without
+  calling `app_offer` in 2 of 3 runs until the prompt said to call it before answering and that there is no button
+  without the call; since, 4 of 4.
+
+All 62 questions after these changes, to check the app tools against the rest:
+
+| Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- |
+| openai/gpt-6.1-terra:low | 62/62 | $0.0064 | 5.2 s | 2.3 | 2.3 |
+| anthropic/claude-sonnet-5-5:low | 62/62 | $0.0220 | 6.8 s | 2.4 | 1.7 |
+
+Outside the U questions the app tools came up only as a connect button for a missing source (A1, F2, G14), without
+waiting but once.
+
+## Event properties on real data, 2026-12-04
+
+`--live` reads PostHog now (a personal key with `query:read` on one project). Four questions on one of the owner's
+apps, about its quiz events: the quiz with the lowest pass rate, the average score, how far people answer before
+leaving, and how many share after submitting. Graded against HogQL run by hand.
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before | openai/gpt-6.1-terra:low | 4/4 | $0.0079 | 19.0 s | 4.0 | 3.2 |
+| Before | anthropic/claude-sonnet-5-5:low | 4/4 | $0.0345 | 22.3 s | 5.0 | 4.5 |
+| Repeats held back | openai/gpt-6.1-terra:low | 4/4 | $0.0049 | 15.9 s | 3.8 | 3.2 |
+| Repeats held back | anthropic/claude-sonnet-5-5:low | 4/4 | $0.0195 | 14.1 s | 4.2 | 3.5 |
+
+- **All 16 answers hold the right numbers:** both models list the event's properties, then make one
+  `property_stats` (or a funnel) and count per submission, saying so. Sonnet adds the split by quiz length unasked;
+  terra filters the share step to `outcome = succeeded` once (2 of 189 people against 4 of 189 for any outcome).
+- **Sonnet made the same read twice** (same tool, same arguments) in 2 of 4 answers, the second right after a
+  `think`. Such a repeat is no longer run: the engine answers it with a note pointing at the result above, so it
+  costs no PostHog quota, and the person does not see it as a step. A read that failed may still be tried again.
+
+## Event properties, 2026-12-04
+
+`event_properties` and `property_stats`, `where` and a split by a property. Four demo questions (Q1–Q4) about
+Lumen Notes' flashcard reviews, which now carry deck, score, passed, cards and answered: the deck with the lowest
+pass rate, the average score, how far people get before quitting, and how many share after finishing. Four runs of
+each with both models; the last two, with the "why" questions G8, G9 and G12, after the prompt named an event's own
+properties among the ways to break a "why" down (the full run below is from before).
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| All 43 questions | openai/gpt-6.1-terra:low | 43/43 | $0.0054 | 8.4 s | 2.2 | 2.9 |
+| All 43 questions | anthropic/claude-sonnet-5-5:low | 43/43 | $0.0197 | 7.2 s | 2.6 | 2.0 |
+
+- **The four new questions come out right:** terra 16 of 16 (lists the properties, then one `property_stats`; a
+  funnel for sharing), Sonnet 15 of 16. Once Sonnet divided two events' people from its context instead of running
+  the funnel (5.5% against 4%), and said it was an approximation.
+- **Sonnet reads further:** it adds each deck's average score, the pass rate by cards per review, or each deck's
+  quits, and once quoted the catalog's sample counts as if they were totals (it said they were a sample).
+- **Older "why" questions look at properties now:** on G8 and G12 terra checks whether the signup or purchase event
+  carries a property to split by, finds none, and says so ("the signup event records no source"). Sonnet asked once
+  for `$app_version`, which is now pointed to the app_version breakdown.
+- **Real data:** the queries ran on a real project's quiz events (pass rate by quiz, score mean/median/p90, questions
+  answered before quitting, a funnel step with a condition) and matched hand-written HogQL. `--live` does not read
+  PostHog yet, so no model has answered on real properties.
+
+## Memory in the answer, 2026-12-04
+
+On real projects with sources missing, Sonnet low saved scratch notes ("only GitHub is connected") in 6–8 of 18
+answers, and a "placeholder" now and then, whatever the tool's summary said or the tool's name. Memory now changes
+through the answer (`remember`, `forget`), which the app applies when it is done; the memory tools are gone.
+
+Without a tool to keep notes, Sonnet took the same step with the task tools (an empty `task_list`, once a reminder
+nobody asked for). Given `think`, a tool that runs nothing and shows nothing, it writes what that step was: "done",
+"write answer", "Compose answer in Chinese". It wants a step between reading and answering, and borrowed whatever tool
+it had. terra never calls `think`.
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| Real, memory tools | anthropic/claude-sonnet-5-5:low | 18/18 | $0.0435 | 25.2 s | 3.1 | 2.4 |
+| Real, memory in the answer | anthropic/claude-sonnet-5-5:low | 18/18 | $0.0599 | 29.2 s | 3.6 | 3.0 |
+| Real, and `think` | anthropic/claude-sonnet-5-5:low | 18/18 | $0.0470 | 22.7 s | 2.9 | 2.2 |
+| Real, and `think` | openai/gpt-6.1-terra:low | 18/18 | $0.0155 | 31.3 s | 2.8 | 3.1 |
+| Demo, memory tools | openai/gpt-6.1-terra:low | 39/39 | $0.0055 | 11.0 s | 2.1 | 2.6 |
+| Demo, memory tools | anthropic/claude-sonnet-5-5:low | 37/39 | $0.0292 | 9.6 s | 2.7 | 2.3 |
+| Demo, final | openai/gpt-6.1-terra:low | 39/39 | $0.0039 | 14.7 s | 2.2 | 2.7 |
+| Demo, final | anthropic/claude-sonnet-5-5:low | 39/39 | $0.0196 | 11.5 s | 2.3 | 1.7 |
+
+- **Scratch notes: none,** from both models, against 6 of 18 before; no task calls with `think` (5 without it).
+- **What the person asks to keep is kept** (M1, M4 on both models), in one model call instead of two.
+- **Sonnet thinks in 8 of 18 real answers and about a third of the demo's** (12 and 17–21 calls): each a short round
+  trip, cheaper than the error loops the borrowed tools caused.
 
 ## Real projects, 2026-12-04
 
@@ -69,7 +256,7 @@ Then the 39 demo questions again: terra 39/39 at $0.0055, Sonnet 37/39 at $0.029
   "pricing". The parameter now says so.
 - **Sonnet keeps scratch notes in memory** when sources are missing ("only GitHub is connected"): 6 of 18 answers,
   most kept, against none in the demo, where every source is connected. Saying "not a scratchpad" in the summary did
-  not change it. terra never did.
+  not change it. terra never did. Fixed by "Memory in the answer" above.
 - **Sonnet now and then runs out of output** (16,000 tokens) on a plain question: 2 of 39 demo questions, neither
   again in 3 reruns.
 - **Revenue answers hold up on real data:** both split a week's jump into two lifetime purchases against a flat MRR,
@@ -175,3 +362,20 @@ What came out of them:
   - too short a lookback ("are refunds high?")
   - stopping before the related metric that explains a change
   - refusing to pick a winner across projects
+
+## Attached charts, 2026-12-05
+
+C1–C5 attach a dashboard chart or a card number and ask how it is counted, to change it, to build a new chart from
+it, why it rose, and whether two attachments agree.
+
+| Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- |
+| openai/gpt-6.1-terra:low | 5/5 | $0.0088 | 9.4 s | 2.2 | 2.6 |
+| anthropic/claude-sonnet-5-5:low | 5/5 | $0.0441 | 13.0 s | 2.4 | 2.0 |
+
+- Both models answered "this chart" from the snapshot and took its ids: a counting question needed no tool (C1).
+  Asked to change the chart, Sonnet called `insight_save` on chart 1012 with an edited query (C2). Asked for a new
+  chart, GPT edited the attached query for `chart` (C3).
+- The demo has no PostHog to save to or chart with. Neither model claimed a change it could not make.
+- The demo dashboards count `app_opened` and filter `environment`. The demo's events have neither, so "why did it rise"
+  leans on the card's tools (C4).

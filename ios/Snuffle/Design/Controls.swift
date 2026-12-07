@@ -33,20 +33,26 @@ struct PlatformLogo: View {
     }
 }
 
-/// A 44 pt round button on a white disc: close, back.
+/// A 44 pt round header button: glass like the navigation bar's own (close, back, history), or ink for the screen's
+/// one primary action.
 struct RoundIconButton: View {
     var systemName: String
     var label: String
+    var primary = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Palette.ink)
+            let icon = Image(systemName: systemName)
+                .font(.navIcon)
+                .foregroundStyle(primary ? Palette.paper : Palette.ink)
                 .frame(width: 44, height: 44)
-                .background(Palette.card, in: Circle())
-                .overlay(Circle().strokeBorder(Palette.line))
+                .contentShape(Circle())
+            if primary {
+                icon.background(Palette.ink, in: Circle())
+            } else {
+                icon.glassBackground(in: Circle())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -86,6 +92,9 @@ struct PageTitle: View {
 }
 
 extension View {
+    /// The left-edge swipe back on a pushed page whose navigation bar is hidden, which UIKit turns off with the bar.
+    func swipesBack() -> some View { background(SwipeBack()) }
+
     /// The paper page every sheet in the connect flow sits on, without the system navigation bar.
     func sheetPage() -> some View {
         background(Palette.paper.ignoresSafeArea())
@@ -227,9 +236,10 @@ struct SuccessBadge: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "checkmark").font(.system(size: 12, weight: .heavy))
-            Text(text).font(.system(size: 13, weight: .bold))
+            Image(systemName: "checkmark")
+            Text(text)
         }
+        .font(.system(size: 13, weight: .bold))
         .foregroundStyle(Palette.up)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -247,7 +257,7 @@ struct OutLink: View {
             HStack(spacing: 6) {
                 // A page's title can run long: one line in the pill.
                 Text(title).lineLimit(1)
-                Image(systemName: "arrow.up.forward").font(.system(size: 12, weight: .heavy))
+                Image(systemName: "arrow.up.forward").font(.metaIcon)
             }
             .font(.system(size: 14, weight: .bold))
             .foregroundStyle(Palette.ink)
@@ -309,7 +319,7 @@ struct FlowLayout: Layout {
         for line in lines(subviews, width: bounds.width) {
             var x = bounds.minX
             for index in line.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+                let size = Self.size(of: subviews[index], width: bounds.width)
                 subviews[index].place(at: CGPoint(x: x, y: y + (line.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
@@ -320,7 +330,7 @@ struct FlowLayout: Layout {
     private func lines(_ subviews: Subviews, width: CGFloat) -> [(indices: [Int], width: CGFloat, height: CGFloat)] {
         var lines: [(indices: [Int], width: CGFloat, height: CGFloat)] = []
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            let size = Self.size(of: subviews[index], width: width)
             if let last = lines.last, last.width + spacing + size.width <= width {
                 lines[lines.count - 1].indices.append(index)
                 lines[lines.count - 1].width += spacing + size.width
@@ -331,6 +341,12 @@ struct FlowLayout: Layout {
         }
         return lines
     }
+
+    /// Its own size, or wrapped to the line's width when it is wider than that.
+    private static func size(of subview: LayoutSubview, width: CGFloat) -> CGSize {
+        let ideal = subview.sizeThatFits(.unspecified)
+        return ideal.width > width ? subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
+    }
 }
 
 /// A chip in a sideways row that narrows what shows: a project's dashboards, a GitHub account's repositories. The
@@ -340,12 +356,18 @@ struct FilterChip: View {
     var selected: Bool
     var icon: String?
     var dashed = false
+    /// Waiting on what the chip started: a spinner in place of the icon, and no second tap.
+    var busy = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let icon { Image(systemName: icon).font(.system(size: 12, weight: .bold)) }
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else if let icon {
+                    Image(systemName: icon).font(.system(size: 12, weight: .bold))
+                }
                 Text(verbatim: title).lineLimit(1)
             }
             .font(.system(size: 15, weight: selected ? .bold : .semibold))
@@ -360,6 +382,27 @@ struct FilterChip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(busy)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Turns the navigation controller's edge swipe back on while the page holding it shows, for as long as there is a
+/// page to go back to.
+private struct SwipeBack: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let pop = navigationController?.interactivePopGestureRecognizer else { return }
+            pop.isEnabled = true
+            pop.delegate = self
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            (navigationController?.viewControllers.count ?? 0) > 1
+        }
     }
 }

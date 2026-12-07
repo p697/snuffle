@@ -2,6 +2,8 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { pointsFor } from "../src/policy.ts";
+import { LIMITS, readBody } from "../src/request.ts";
+import { estimatedInputChars } from "../src/relay/providers.ts";
 import { refusalReason } from "../src/relay/handler.ts";
 import { route } from "../src/routes.ts";
 import {
@@ -9,6 +11,7 @@ import {
   appTransaction,
   chunked,
   type Harness,
+  BASE_VERSION,
   harness,
   messagesEvents,
   pack,
@@ -24,6 +27,9 @@ import {
   toolCallEvents,
 } from "./fixtures.ts";
 
+/** The model calls a run may make under the starting rules: the last is made to answer. */
+const CALLS_MAX = 16;
+
 const INSTALL = "0f1e2d3c-4b5a-4968-8776-655443322110";
 let counter = 0;
 const nextId = () => `20000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
@@ -32,7 +38,10 @@ function post(h: Harness, path: string, body: Record<string, unknown>, install =
   return route(
     new Request(`https://snuffle.ai${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-snuffle-install": install, "x-snuffle-build": "300" },
+      headers: {
+        "content-type": "application/json", "x-snuffle-install": install, "x-snuffle-build": "300",
+        "cf-ipcountry": "XX", "x-forwarded-for": "192.0.2.1", "cf-connecting-ip": "192.0.2.1",
+      },
       body: JSON.stringify(body),
     }),
     h.deps,
@@ -101,7 +110,7 @@ describe("Responses", () => {
 
     const [sent] = h.sent;
     expect(sent.url).toBe("https://api.openai.com/v1/responses");
-    expect(sent.headers.authorization).toBe("Bearer test-openai");
+    expect(sent.headers).toEqual({ "content-type": "application/json", authorization: "Bearer test-openai" });
     expect(sent.body).toEqual({
       ...responsesRequest(),
       model: "gpt-6.1-terra",
@@ -116,7 +125,7 @@ describe("Responses", () => {
       account_id: `install:${INSTALL}`, feature: "ask", route: "*/ask", arm: "default", plan: "free", pool: "free",
       status: "answered", calls: 1, input_tokens: 1000, cached_tokens: 1000, output_tokens: 300, reasoning_tokens: 200,
       build: 300, model: "gpt-6.1-terra", effort: "low", conversation_id: conversationId, points: ANSWER_POINTS,
-      allowance: ANSWER_POINTS, bonus: 0, policy_version: 2,
+      allowance: ANSWER_POINTS, bonus: 0, policy_version: BASE_VERSION,
     });
     expect((await run(runId)).cost_usd).toBeCloseTo(0.00255, 8);
     expect(await calls(runId)).toMatchObject([{ n: 1, outcome: "answered", estimated: 0, error: null, points: ANSWER_POINTS }]);
@@ -126,25 +135,53 @@ describe("Responses", () => {
     expect(JSON.stringify(h.logs)).not.toContain("58 人");
   });
 
+  it("relays an attached JPEG without logging it or counting base64 characters as text", async () => {
+    const data = "aW1n".repeat(64 * 1024);
+    const url = "data:image/jpeg;base64," + data;
+    const input = [{ role: "user", content: Array.from({ length: 10 }, () => ({ type: "input_image", image_url: url })) }];
+    const request = responsesRequest({ input });
+    const h = harness(() => sse(answerEvents('{"answer":"blue"}')));
+    const id = nextId();
+    await asked(h, id, request);
+    expect(h.sent[0].body.input).toEqual(input);
+    expect(JSON.stringify(h.logs)).not.toContain(data.slice(0, 32));
+    expect(await run(id)).toMatchObject({ input_tokens: 1000, points: ANSWER_POINTS });
+    expect(estimatedInputChars(request, 10 * url.length + 500)).toBe(500 + 10 * 4096 * 3);
+    const messages = [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data } }] }];
+    expect(estimatedInputChars({ messages }, data.length + 500)).toBe(500 + 4096 * 3);
+  });
+
+  it("rejects a chunked model upload at the byte limit", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(LIMITS.modelBody));
+        controller.enqueue(new Uint8Array(1));
+        controller.close();
+      },
+    });
+    const request = new Request("https://snuffle.ai/api/v1/ask/model", { method: "POST", body: stream });
+    await expect(readBody(request, LIMITS.modelBody)).rejects.toThrow("body too large");
+  });
+
   it("charges every call of a run, and forces the last call to answer", async () => {
     const h = harness((sent) =>
       sse(sent.body.tool_choice === "none" ? answerEvents('{"answer":"done"}') : toolCallEvents([{ id: "c1", name: "metric_window", arguments: {} }]))
     );
     const runId = nextId();
-    for (let call = 1; call <= 5; call++) {
+    for (let call = 1; call < CALLS_MAX; call++) {
       expect(await asked(h, runId, responsesRequest())).toEqual(["snuffle.done", expect.objectContaining({ outcome: "tools" })]);
     }
     const last = await asked(h, runId, responsesRequest());
-    expect(h.sent.map((sent) => sent.body.tool_choice)).toEqual(["auto", "auto", "auto", "auto", "auto", "none"]);
+    expect(h.sent.map((sent) => sent.body.tool_choice)).toEqual([...Array(CALLS_MAX - 1).fill("auto"), "none"]);
     expect(last[1].outcome).toBe("answered");
     expect(await run(runId)).toMatchObject({
-      status: "answered", calls: 6, tool_calls: 5, tools: "metric_window,metric_window,metric_window,metric_window,metric_window",
-      points: expect.closeTo(ANSWER_POINTS * 6, 8),
+      status: "answered", calls: CALLS_MAX, tool_calls: CALLS_MAX - 1, tools: Array(CALLS_MAX - 1).fill("metric_window").join(","),
+      points: expect.closeTo(ANSWER_POINTS * CALLS_MAX, 8),
     });
 
-    const seventh = await ask(h, runId, responsesRequest());
-    expect(seventh.status).toBe(409);
-    expect(await seventh.json()).toMatchObject({ code: "state" });
+    const past = await ask(h, runId, responsesRequest());
+    expect(past.status).toBe(409);
+    expect(await past.json()).toMatchObject({ code: "state" });
   });
 
   it("forces an answer once a run reaches the rules' most credits", async () => {
@@ -198,6 +235,24 @@ describe("Responses", () => {
     expect((await response.json<{ message: string }>()).message).toContain("input[1].call_id");
     expect(h.sent).toHaveLength(1);
     expect((await run(runId)).status).toBe("failed");
+  });
+
+  it("stops a provider redirect before sending the conversation to another endpoint", async () => {
+    const h = harness(() => Response.redirect("https://other.example/path", 307));
+    const runId = nextId();
+    const response = await ask(h, runId, responsesRequest());
+    expect(h.sent).toMatchObject([{ url: "https://api.openai.com/v1/responses", redirect: "manual" }]);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "unavailable" });
+    expect(await calls(runId)).toMatchObject([{ error: "openai_307", points: 0 }]);
+  });
+
+  it("keeps a 403 with a different provider code distinct from a region refusal", async () => {
+    const body = { error: { code: "permission_denied", message: "See unsupported_country checks" } };
+    const h = harness(() => Response.json(body, { status: 403 }));
+    const response = await ask(h, nextId(), responsesRequest());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "unavailable" });
   });
 
   it("tells the app when the provider does not serve the asker's region, without charging", async () => {
@@ -287,7 +342,7 @@ describe("Messages", () => {
 
     const [sent] = h.sent;
     expect(sent.url).toBe("https://api.anthropic.com/v1/messages");
-    expect(sent.headers).toMatchObject({ "x-api-key": "test-anthropic", "anthropic-version": "2026-10-21" });
+    expect(sent.headers).toEqual({ "content-type": "application/json", "x-api-key": "test-anthropic", "anthropic-version": "2026-10-21" });
     const { output_config, cache_control, ...rest } = messagesRequest();
     expect(sent.body).toEqual({
       ...rest,
@@ -303,6 +358,15 @@ describe("Messages", () => {
     expect((await run(runId)).points).toBeCloseTo(8.78, 8);
   });
 
+  it("ends the run when the model answers through the answer tool", async () => {
+    const h = harness(() => sse(messagesEvents({ tools: [{ id: "t1", name: "answer", input: { answer: "ok" } }] })));
+    const runId = nextId();
+    const done = await asked(h, runId, messagesRequest(), { protocol: "messages" });
+    expect(done).toEqual(["snuffle.done", expect.objectContaining({ outcome: "answered" })]);
+    expect(await run(runId)).toMatchObject({ status: "answered", calls: 1, tool_calls: 0 });
+    expect(await calls(runId)).toMatchObject([{ n: 1, outcome: "answered", tools: null }]);
+  });
+
   it("goes on after tool use, forces the last call to answer, and fails what was cut short", async () => {
     const h = harness((sent) =>
       sse(sent.body.tool_choice.type === "none"
@@ -311,11 +375,11 @@ describe("Messages", () => {
     );
     const runId = nextId();
     const messages = { protocol: "messages" };
-    for (let call = 1; call <= 5; call++) expect((await asked(h, runId, messagesRequest(), messages))[1].outcome).toBe("tools");
+    for (let call = 1; call < CALLS_MAX; call++) expect((await asked(h, runId, messagesRequest(), messages))[1].outcome).toBe("tools");
     const last = await asked(h, runId, messagesRequest(), messages);
     expect(h.sent.at(-1)!.body.tool_choice).toEqual({ type: "none" });
     expect(last[0]).toBe("snuffle.error");
-    expect(await run(runId)).toMatchObject({ status: "failed", error: "max_tokens", tool_calls: 10, points: 0 });
+    expect(await run(runId)).toMatchObject({ status: "failed", error: "max_tokens", tool_calls: 2 * (CALLS_MAX - 1), points: 0 });
   });
 
   it("refuses server tools", async () => {

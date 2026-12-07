@@ -14,9 +14,10 @@ public enum AskTools {
 
     public static subscript(name: String) -> ToolSpec? { byName[name] }
 
-    /// The tools for a question about `projects`: what their connected services can read, and Snuffle's own.
-    public static func offered(for projects: [Project]) -> [ToolSpec] {
-        all.filter { $0.isOffered(to: projects) }
+    /// The tools for a question about `projects`: what their connected services can read and change, and Snuffle's
+    /// own. A scheduled task's own question (`fromTask`) changes nothing outside the conversation.
+    public static func offered(for projects: [Project], fromTask: Bool = false) -> [ToolSpec] {
+        all.filter { $0.isOffered(to: projects) && !(fromTask && $0.isChange) }
     }
 
     /// `names` as the registry lists them; nil keeps every tool.
@@ -37,6 +38,11 @@ public enum AskTools {
         return try source.check(call)
     }
 
+    /// The source a change tool changes: PostHog, or nil for Snuffle's own counting.
+    static func changeSource(_ name: String) -> ConnectorID? {
+        name == CountingUpdateTool.toolName ? nil : .posthog
+    }
+
     /// The sources an answer's card may name: every connector's, the web and the context.
     static var cardSources: [String] {
         Connectors.all.map(\.wireName) + ["web", "context"]
@@ -48,6 +54,13 @@ extension AskToolCall {
     /// project's name comes first.
     public func title(in projects: [Project]) -> String {
         if case .phone(let title)? = AskTools[name]?.runner { return title(name) }
+        if case .change(let runner)? = AskTools[name]?.runner {
+            guard let checked = try? runner.check(self) else { return name }
+            let project = AskRun.project(checked.project, in: projects)
+            let title = checked.title(project)
+            guard projects.count > 1, let project else { return title }
+            return "\(project.name) · \(title)"
+        }
         guard let checked = try? AskTools.check(self) else { return name }
         let project = AskRun.project(checked.project, in: projects)
         let title = checked.title(project)
@@ -57,6 +70,7 @@ extension AskToolCall {
 
     /// The source the step reads, for its line under the title.
     public func source(in projects: [Project]) -> ConnectorID? {
+        if AskTools[name]?.isChange == true { return AskTools.changeSource(name) }
         guard let checked = try? AskTools.check(self) else { return nil }
         return checked.source(AskRun.project(checked.project, in: projects))
     }

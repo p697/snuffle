@@ -137,10 +137,11 @@ struct Usage: Codable, Sendable {
 
 /// A question's model calls, added up as their streams end.
 final class Meter: Sendable {
-    private let state = Mutex(Usage())
+    private let calls = Mutex([Usage]())
 
-    func add(_ usage: Usage) { state.withLock { $0 = $0 + usage } }
-    var total: Usage { state.withLock { $0 } }
+    func add(_ usage: Usage) { calls.withLock { $0.append(usage) } }
+    var total: Usage { calls.withLock { $0.reduce(Usage(), +) } }
+    var first: Usage? { calls.withLock { $0.first } }
 }
 
 /// The provider's stream as events, counted into `meter`.

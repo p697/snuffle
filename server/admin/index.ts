@@ -6,6 +6,7 @@ import { configPage, deleteModel, saveModel, saveMultiplier, saveValve } from ".
 import { maintain, sendMail } from "./cron.ts";
 import { deleteFeedback, feedbackDetail, feedbackList } from "./feedback.ts";
 import { html, page, redirect } from "./html.ts";
+import { modelPage, switchModel } from "./models.ts";
 import { overview } from "./overview.ts";
 import { discardDraft, publish, rulesPage, saveDraft } from "./rules.ts";
 import { runPage, runsPage } from "./runs.ts";
@@ -58,7 +59,7 @@ async function signedInRoute(request: Request, env: AdminEnv, url: URL, now: Dat
   const [, section, id, action] = path.split("/");
   const key = id ? decodeURIComponent(id) : "";
   if (request.method === "GET") {
-    if (path === "/") return overview(db, now);
+    if (path === "/") return overview(db, url, now);
     if (path === "/rules") return rulesPage(db, url, now);
     if (path === "/runs") return runsPage(db, url, now);
     if (section === "runs" && id && !action) return runPage(db, key);
@@ -66,7 +67,8 @@ async function signedInRoute(request: Request, env: AdminEnv, url: URL, now: Dat
     if (section === "accounts" && id && !action) return accountPage(db, key, url, now);
     if (path === "/feedback") return feedbackList(db);
     if (section === "feedback" && /^\d+$/.test(id ?? "") && !action) return feedbackDetail(db, Number(id));
-    if (path === "/config") return configPage(db, url, now);
+    if (path === "/models") return modelPage(db, url, now);
+    if (path === "/config") return configPage(db, url);
     return null;
   }
   if (section === "feedback" && /^\d+$/.test(id ?? "") && action === "delete") {
@@ -77,9 +79,10 @@ async function signedInRoute(request: Request, env: AdminEnv, url: URL, now: Dat
   const back = (to: string, error: string | null, saved = "") =>
     redirect(error ? `${to}?${new URLSearchParams({ error })}` : saved ? `${to}?${new URLSearchParams({ saved })}` : to);
   if (path === "/config") return back("/config", await saveValve(db, form, now), String(form.get("key") ?? ""));
-  if (path === "/models") return back("/config", await saveModel(db, form, now), String(form.get("id") ?? ""));
-  if (path === "/models/delete") return back("/config", await deleteModel(db, form));
-  if (path === "/models/multiplier") return back("/config", await saveMultiplier(db, form), `${String(form.get("id") ?? "")} 倍率`);
+  if (path === "/models") return back("/models", await saveModel(db, form, now), String(form.get("id") ?? ""));
+  if (path === "/models/switch") return back("/models", await switchModel(db, form, now), "模型变更已发布");
+  if (path === "/models/delete") return back("/models", await deleteModel(db, form));
+  if (path === "/models/multiplier") return back("/models", await saveMultiplier(db, form), `${String(form.get("id") ?? "")} 倍率`);
   if (path === "/alerts/test") {
     const sent = await sendMail(env, { subject: "问问：测试邮件", text: `后台的告警邮件能收到。\n\n${env.ADMIN_ORIGIN}/config` });
     return back("/config", sent ? null : "邮件没发出去，看 Worker 日志", "测试邮件");
@@ -100,7 +103,7 @@ function loginPage(url: URL, status = 200) {
   const sent = url.searchParams.get("sent") === "1";
   return page("登录", sent
     ? html`<p>登录链接已发到负责人的邮箱，15 分钟内有效，只能用一次。</p>`
-    : html`<form method="post" action="/login"><button>把登录链接发到邮箱</button></form>`, null, status);
+    : html`<p class="muted">使用负责人邮箱的登录链接进入后台。</p><form method="post" action="/login"><button>把登录链接发到邮箱</button></form>`, null, status);
 }
 
 async function sendLink(env: AdminEnv, url: URL, now: Date) {

@@ -2,121 +2,478 @@
   "sourceLanguage" : "zh-Hans",
   "strings" : {
     "NSCameraUsageDescription" : {
-      "comment" : "Asked before the camera opens to take a project icon.",
+      "comment" : "Asked before taking a project icon or a photo to attach to a question.",
       "extractionState" : "extracted_with_value",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التقط صورة لأيقونة المشروع. تبقى الصورة على هذا الـ iPhone."
+            "value" : "التقط صورة لأيقونة مشروع أو لإرفاقها بسؤال."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nimm ein Foto für ein Projektsymbol auf. Das Foto bleibt auf diesem iPhone."
+            "value" : "Nimm ein Foto für ein Projektsymbol oder als Anhang zu einer Frage auf."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Take a photo for a project icon. The photo stays on this iPhone."
+            "value" : "Take a photo for a project icon or attach it to a question in Ask."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Haz una foto para el icono del proyecto. La foto se queda en este iPhone."
+            "value" : "Haz una foto para el icono de un proyecto o para adjuntarla a una pregunta."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toma una foto para el ícono del proyecto. La foto se queda en este iPhone."
+            "value" : "Toma una foto para el ícono de un proyecto o para adjuntarla a una pregunta."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prenez une photo pour l'icône d'un projet. La photo reste sur cet iPhone."
+            "value" : "Prenez une photo pour l’icône d’un projet ou pour la joindre à une question."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "प्रोजेक्ट आइकन के लिए फ़ोटो लें। फ़ोटो सिर्फ़ इसी iPhone पर रहती है।"
+            "value" : "प्रोजेक्ट के आइकन के लिए या सवाल के साथ जोड़ने के लिए फ़ोटो लें।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scatta una foto per l'icona di un progetto. La foto resta su questo iPhone."
+            "value" : "Scatta una foto per l’icona di un progetto o per allegarla a una domanda."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "プロジェクトアイコン用に写真を撮影します。写真はこのiPhoneにのみ保存されます。"
+            "value" : "プロジェクトアイコンに使う写真や、質問に添付する写真を撮影します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로젝트 아이콘으로 사용할 사진을 찍어요. 사진은 이 iPhone에만 저장돼요."
+            "value" : "프로젝트 아이콘으로 사용하거나 질문에 첨부할 사진을 촬영합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tire uma foto para o ícone do projeto. A foto fica neste iPhone."
+            "value" : "Tire uma foto para o ícone de um projeto ou para anexar a uma pergunta."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tira uma fotografia para o ícone do projeto. A fotografia fica neste iPhone."
+            "value" : "Tire uma fotografia para o ícone de um projeto ou para anexar a uma pergunta."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Снимите фото для значка проекта. Фото останется на этом iPhone."
+            "value" : "Снимите фото для значка проекта или прикрепите его к вопросу."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ถ่ายรูปเพื่อใช้เป็นไอคอนโปรเจกต์ รูปจะอยู่บน iPhone เครื่องนี้เท่านั้น"
+            "value" : "ถ่ายภาพเพื่อใช้เป็นไอคอนโปรเจ็กต์หรือแนบไปกับคำถาม"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Proje simgesi için fotoğraf çekin. Fotoğraf bu iPhone’da kalır."
+            "value" : "Proje simgesi olarak kullanmak veya bir soruya eklemek için fotoğraf çekin."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Зробіть фото для іконки проєкту. Фото залишиться на цьому iPhone."
+            "value" : "Зробіть фото для іконки проєкту або додайте його до запитання."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chụp ảnh làm biểu tượng dự án. Ảnh chỉ lưu trên iPhone này."
+            "value" : "Chụp ảnh để làm biểu tượng dự án hoặc đính kèm vào câu hỏi."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拍一张照片作为项目图标。照片只存在这台 iPhone 上。"
+            "value" : "拍摄照片用作项目图标，或随问问的问题一起发送。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拍一張照片作為專案圖示。照片只會儲存在這部 iPhone 上。"
+            "value" : "拍攝照片作為專案圖示，或附在「問問」的問題中。"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استخدم الميكروفون لإملاء سؤالك على هذا الجهاز."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwende das Mikrofon, um Fragen auf diesem Gerät zu diktieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the microphone to dictate a question on this device."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa el micrófono para dictar tu pregunta en este dispositivo."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa el micrófono para dictar tu pregunta en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez le micro pour dicter votre question sur cet appareil."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस डिवाइस पर अपना सवाल बोलकर लिखने के लिए माइक्रोफ़ोन का इस्तेमाल करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa il microfono per dettare la domanda su questo dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マイクを使ってこのデバイス上で質問を音声入力します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마이크를 사용해 이 기기에서 질문을 받아씁니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use o microfone para ditar uma pergunta neste dispositivo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use o microfone para ditar uma pergunta neste dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Используйте микрофон, чтобы диктовать вопросы на этом устройстве."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้ไมโครโฟนเพื่อป้อนคำถามตามคำบอกบนอุปกรณ์นี้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorunuzu bu aygıtta dikte etmek için mikrofonu kullanın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Використовуйте мікрофон, щоб диктувати запитання на цьому пристрої."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng micrô để đọc câu hỏi ngay trên thiết bị này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用麦克风在本机听写问题。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用麥克風在裝置上聽寫問題。"
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "احفظ الصور التي تختارها في المحادثة في تطبيق الصور."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speichere Bilder, die du im Chat auswählst, in Fotos."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save images you choose in Ask to Photos."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda en Fotos las imágenes que elijas en el chat."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda en Fotos las imágenes que elijas en el chat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrez dans Photos les images que vous choisissez dans la conversation."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "चैट में चुनी गई तस्वीरें फ़ोटो में सहेजें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salva in Foto le immagini che scegli nella chat."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットで選んだ画像を写真に保存します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅에서 선택한 이미지를 사진에 저장합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salve no app Fotos as imagens que você escolher na conversa."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarde na app Fotografias as imagens que escolher na conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранение выбранных в чате изображений в приложении «Фото»."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "บันทึกภาพที่คุณเลือกในแชทลงในแอปรูปภาพ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbette seçtiğiniz görselleri Fotoğraflar’a kaydedin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зберігайте вибрані в чаті зображення у програмі «Фотографії»."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lưu hình ảnh bạn chọn trong cuộc trò chuyện vào Ảnh."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将你在问问中选择的图片存到照片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將你在問問中選擇的圖片儲存到照片。"
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حوّل سؤالك إلى نص على هذا الجهاز."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Frage wird auf diesem Gerät in Text umgewandelt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcribe your question on this device."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcribe tu pregunta en este dispositivo."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcribe tu pregunta en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcrivez votre question sur cet appareil."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अपने सवाल को इसी डिवाइस पर टेक्स्ट में बदलें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trascrivi la domanda su questo dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "質問の音声をこのデバイス上で文字に変換します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에서 질문을 텍스트로 변환합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcreva sua pergunta neste dispositivo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcreva a sua pergunta neste dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Преобразуйте свой вопрос в текст на этом устройстве."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "แปลงคำถามเป็นข้อความบนอุปกรณ์นี้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorunuzu bu aygıtta yazıya dökün."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перетворюйте запитання на текст на цьому пристрої."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chuyển câu hỏi của bạn thành văn bản trên thiết bị này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在本机将你的问题转为文字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在裝置上將你的問題轉為文字。"
           }
         }
       }

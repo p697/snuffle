@@ -16,13 +16,21 @@ struct ListingPair: View {
         HStack(alignment: .top, spacing: 10) {
             ForEach(slots) { platform in
                 if connects(platform) {
+                    let listing = model.listings(project.id)?[platform]
                     ListingCard(
                         platform: platform,
-                        listing: model.listings(project.id)?[platform],
+                        listing: listing,
                         region: region,
                         added: model.markFade.isFaded(.rating(project.id, platform)) || region != nil ? nil : model.ratingMarks[project.id]?[platform],
                         stars: $stars
                     )
+                    .overlay(alignment: .topTrailing) {
+                        AskMenu(title: "问问这个评分", identifier: "ratingMenu-\(platform.rawValue)", item: { .rating(of: project, platform, listing: listing, region: region) }, suggestions: {
+                            [String(localized: "评分为什么变了？"), String(localized: "差评都在说什么？"), String(localized: "哪些国家评分最低？")]
+                        })
+                        .padding(.top, 14)
+                        .padding(.trailing, 14)
+                    }
                     .marksSeen(.rating(project.id, platform), marked: region == nil && model.ratingMarks[project.id]?[platform] != nil)
                 } else {
                     ConnectSlot(project: project, platform: platform)
@@ -37,7 +45,28 @@ struct ListingPair: View {
     }
 }
 
-/// One store's rating card on the 商店 tab: the rating (a star bar picks reviews with that many stars) and the
+extension AskAttachment {
+    /// One store's rating as the Store tab's card shows it, for every region or the one picked (lowercase alpha-2).
+    static func rating(of project: Project, _ platform: ConnectorID, listing: StoreListing?, region: String?) -> AskAttachment? {
+        let shown = ShownRating(listing, platform: platform, region: region)
+        guard shown.rating != nil || shown.count != nil else { return nil }
+        var values: [String: JSONValue] = ["store": .string(platform.rawValue), "region": .string(region ?? "all")]
+        if let rating = shown.rating { values["rating"] = .number((rating * 100).rounded() / 100) }
+        if let count = shown.count { values["ratings"] = .number(Double(count)) }
+        if let stars = shown.stars { values["starsOneToFive"] = .array(stars.map { .number(Double($0)) }) }
+        if let country = shown.country { values["ratingCountry"] = .string(country) }
+        if let version = listing?.version { values["version"] = .string(version) }
+        if let installs = listing?.installs { values["installs"] = .string(installs) }
+        let visual = AskVisual(kind: .ratings, points: [], ratings: [AskVisual.Rating(platform: platform, shown: shown)])
+        return .screenChart(
+            id: "rating-\(platform.rawValue)-\(AskContext.id(project))-\(region ?? "all")", title: platform.displayName,
+            about: "The store's rating on the Store tab\(region.map { " in the region \($0)" } ?? ", every region together"), with how many rated and how the stars split.",
+            values: .object(values), visual: visual, project: project.id, readAt: listing?.readAt ?? .now
+        )
+    }
+}
+
+/// One store's rating card on the Store tab: the rating (a star bar picks reviews with that many stars) and the
 /// release it is for.
 struct ListingCard: View {
     var platform: ConnectorID
@@ -213,7 +242,7 @@ struct ConnectSlot: View {
         Button(action: connect) {
             VStack(spacing: 10) {
                 Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.navIcon)
                     .foregroundStyle(Palette.ink2)
                     .frame(width: 40, height: 40)
                     .background(Palette.pill, in: Circle())
@@ -406,7 +435,7 @@ struct RegionsSheet: View {
                 RoundIconButton(systemName: "xmark", label: String(localized: "关闭")) { dismiss() }
             }
             ScrollView {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     HStack(spacing: 8) {
                         Spacer(minLength: 0)
                         if appStore != nil { PlatformLogo(platform: .appStore, size: 16).frame(width: Self.column, alignment: .leading) }
@@ -416,8 +445,10 @@ struct RegionsSheet: View {
                     .accessibilityHidden(true)
                     row(nil, appStore: appStore, googlePlay: googlePlay)
                     ForEach(codes, id: \.self) { code in
-                        RowDivider()
-                        row(code, appStore: appStore, googlePlay: googlePlay)
+                        VStack(spacing: 0) {
+                            RowDivider()
+                            row(code, appStore: appStore, googlePlay: googlePlay)
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -434,7 +465,8 @@ struct RegionsSheet: View {
     /// The App Store's storefronts, most ratings first, then the Google Play countries it has no ratings in.
     static func regions(_ appStore: StoreListing?, _ googlePlay: StoreListing?) -> [String] {
         let first = appStore?.regions.map(\.country) ?? []
-        return first + (googlePlay?.regions.map(\.country) ?? []).filter { !first.contains($0) }
+        let appStoreCodes = Set(first)
+        return first + (googlePlay?.regions.map(\.country) ?? []).filter { !appStoreCodes.contains($0) }
     }
 
     private func row(_ code: String?, appStore: StoreListing?, googlePlay: StoreListing?) -> some View {
@@ -445,7 +477,7 @@ struct RegionsSheet: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .heavy))
+                    .font(.metaIcon)
                     .opacity(chosen ? 1 : 0)
                 Text(verbatim: code.map { Format.place($0) ?? $0.uppercased() } ?? String(localized: "全部地区"))
                     .font(.system(size: 15, weight: .bold))

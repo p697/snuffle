@@ -35,6 +35,8 @@ public enum AskQueries {
         var filter: String?
         /// First-seen people: the activity that counts, the unit, and how far back someone must be unseen.
         var firstSeen: PeopleScope?
+        /// The event property breakdown `property` splits by.
+        var property: String?
     }
 
     /// The counting a question kept to `platform` reads: the project's, with that surface counted when it is watched
@@ -62,8 +64,8 @@ public enum AskQueries {
         case .pageviews:
             return Scan(value: Aggregate(function: "count", argument: nil), filter: ([scope.filter].compactMap { $0 } + ["event IN ('$pageview', '$screen')"]).joined(separator: " AND "))
         case .event:
-            let condition = "event = \(PostHogQueries.literal(measure.event ?? ""))"
-            return Scan(value: Aggregate(function: measure.people ? "uniqExact" : "count", argument: measure.people ? "person_id" : nil), filter: condition)
+            let value = Aggregate(function: measure.people ? "uniqExact" : "count", argument: measure.people ? "person_id" : nil)
+            return Scan(value: value, filter: sends(of: measure.event ?? "", measure.filters), property: measure.property)
         case .revenue, .orders:
             guard case .posthogEvent(let event, let property) = settings.revenue else { return nil }
             let value = measure.metric == .revenue
@@ -86,9 +88,10 @@ public enum AskQueries {
 
     /// What `breakdown` splits by, read from one event. Platforms are named as the card names them: by surface, or by
     /// the project's own platform property.
-    static func dimension(_ breakdown: AskBreakdown, scope: PeopleScope) -> String? {
+    static func dimension(_ breakdown: AskBreakdown, scope: PeopleScope, property: String?) -> String? {
         switch breakdown {
         case .none: nil
+        case .property: property.map { named(PostHogQueries.property($0)) }
         case .platform: named(scope.platform)
         case .appVersion: named("properties.$app_version")
         case .country: named("properties.$geoip_country_code")
@@ -119,7 +122,7 @@ public enum AskQueries {
     /// The table, time column, condition and breakdown expression a count reads between `start` and `end`.
     private static func source(_ scan: Scan, scope: PeopleScope, breakdown: AskBreakdown, platform: String?, start: Date, end: Date)
         -> (table: String, time: String, filter: String?, dimension: String?) {
-        let dimension = dimension(breakdown, scope: scope)
+        let dimension = dimension(breakdown, scope: scope, property: scan.property)
         if let people = scan.firstSeen {
             let table = firstUse(people, from: start, until: end, dimension: dimension, platform: platform != nil)
             return (table, "first", platform.map { "p = \(PostHogQueries.literal($0))" }, dimension == nil ? nil : "dim")
@@ -129,7 +132,7 @@ public enum AskQueries {
         return ("events", "timestamp", filter.isEmpty ? nil : filter.joined(separator: " AND "), dimension)
     }
 
-    private static func between(_ column: String, _ start: Date, _ end: Date) -> String {
+    static func between(_ column: String, _ start: Date, _ end: Date) -> String {
         "\(column) >= \(PostHogQueries.at(start)) AND \(column) < \(PostHogQueries.at(end))"
     }
 
@@ -224,14 +227,14 @@ public enum AskQueries {
     /// `funnel`: people (person_id) by the week they first did the first step within `span`, and how many of them went
     /// on through each later step in order within `windowDays` (`windowFunnel`, which needs whole-second times).
     /// Later steps may come after the span, up to `windowDays` later or now. Event steps are what they name, wherever
-    /// sent from, like the card's event numbers.
-    static func funnel(steps: [String], span: AskSpan, windowDays: Int, mode: Int, clock: ProjectClock) -> String {
+    /// sent from, like the card's event numbers; a step with conditions counts only the sends that meet them.
+    static func funnel(steps: [AskStep], span: AskSpan, windowDays: Int, mode: Int, clock: ProjectClock) -> String {
         let zone = PostHogQueries.literal(clock.timeZone.identifier)
-        let entry = "event = \(PostHogQueries.literal(steps[0])) AND timestamp < \(PostHogQueries.at(span.end))"
-        let conditions = [entry] + steps.dropFirst().map { "event = \(PostHogQueries.literal($0))" }
+        let entry = "\(sends(of: steps[0].event, steps[0].filters)) AND timestamp < \(PostHogQueries.at(span.end))"
+        let conditions = [entry] + steps.dropFirst().map { sends(of: $0.event, $0.filters) }
         let until = min(span.end.addingTimeInterval(Double(windowDays) * 86_400), max(clock.now, span.end))
         let reached = (1...steps.count).map { "countIf(level >= \($0)) AS step\($0)" }
-        let names = Array(Set(steps)).sorted().map(PostHogQueries.literal).joined(separator: ", ")
+        let names = Array(Set(steps.map(\.event))).sorted().map(PostHogQueries.literal).joined(separator: ", ")
         return "SELECT toString(week) AS week, \(reached.joined(separator: ", ")) FROM "
             + "(SELECT person_id AS u, windowFunnel(\(windowDays * 86_400))(toDateTime(timestamp), \(conditions.joined(separator: ", "))) AS level, "
             + "toStartOfWeek(toTimeZone(minIf(timestamp, \(entry)), \(zone)), \(mode)) AS week FROM events "

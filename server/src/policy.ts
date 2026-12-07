@@ -122,7 +122,7 @@ export function parsePolicy(input: unknown, options: { models?: Map<string, Mode
     routes,
     pack: count(body.pack, "pack", problem, 10_000_000),
     runMax: count(body.runMax, "runMax", problem, 1_000_000, 1),
-    callsMax: count(body.callsMax, "callsMax", problem, 10, 1),
+    callsMax: count(body.callsMax, "callsMax", problem, 30, 1),
   };
   if (problems.length > 0) throw new PolicyError(problems);
   return policy;

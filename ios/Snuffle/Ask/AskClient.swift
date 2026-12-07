@@ -4,7 +4,7 @@ import Foundation
 import SnuffleKit
 import StoreKit
 
-/// What the person may still use this week (`server/PROTOCOL.md`, "Account"): shares of a week, never points.
+/// The balance and terms of the current allowance cycle (`server/PROTOCOL.md`, "Account").
 nonisolated struct AskAccount: Codable, Hashable, Sendable {
     enum Plan: String, Codable { case free, trial, pro, lifetime }
     enum State: String, Codable { case ok, low, out }

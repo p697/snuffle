@@ -1,7 +1,7 @@
 import Foundation
 
 /// One tool call the model made while answering a question (`server/PROTOCOL.md`, "Tools"). The phone runs it
-/// against the project's own sources; only the aggregate result goes back.
+/// against the project's own sources and sends back what it found.
 public struct AskToolCall: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
@@ -31,14 +31,18 @@ public struct AskToolResult: Codable, Hashable, Sendable {
     public var query: String?
     /// The source failed; `failure.kind?.needsSignIn` offers signing in again.
     public var failure: SourceFailure?
-    /// What the app may draw of the result under the answer, when the model points at it.
+    /// What the app may draw of the result in the answer, where the model places it.
     public var visual: AskVisual?
     /// The items the result lists, in the order it numbers them: the answer may show them.
     public var items: AskItems?
+    /// Tools the question is given from now on, by name: a service the person just connected (`app_offer`).
+    public var addsTools: [String]?
+    /// How the answer names the result ("r2", its place in the run), set by `AskEngine` as it comes back.
+    public var name: String?
 
     public static let maxOutput = 24_000
 
-    public init(callId: String, output: String, title: String, detail: String? = nil, source: ConnectorID? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, items: AskItems? = nil) {
+    public init(callId: String, output: String, title: String, detail: String? = nil, source: ConnectorID? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, items: AskItems? = nil, addsTools: [String]? = nil) {
         self.callId = callId
         self.output = output
         self.title = title
@@ -49,6 +53,7 @@ public struct AskToolResult: Codable, Hashable, Sendable {
         self.failure = failure
         self.visual = visual
         self.items = items
+        self.addsTools = addsTools
     }
 }
 
@@ -73,5 +78,7 @@ public struct AskItems: Codable, Hashable, Sendable {
         }
 
         public static let review = Kind(rawValue: "review")
+        /// Pictures in a pull request or issue, by `AskImage.id`.
+        public static let image = Kind(rawValue: "image")
     }
 }

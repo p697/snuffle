@@ -2,12 +2,12 @@
   "name": "Français",
   "meta": {
     "title": "Snuffle — Utilisateurs, revenus et avis de tous vos projets",
-    "description": "Nouveaux utilisateurs PostHog, revenus RevenueCat, notes et avis de l’App Store et de Google Play. Tous vos projets dans une app. Open source ; comptes et clés restent sur votre téléphone."
+    "description": "Nouveaux utilisateurs PostHog, revenus RevenueCat / Stripe, notes et avis de l’App Store et de Google Play. Tous vos projets dans une app. Open source ; comptes et clés restent sur votre téléphone."
   },
   "nav": { "language": "Langue" },
   "hero": {
     "title": ["Utilisateurs,", "revenus, avis.", "Tout dans une app."],
-    "sub": "PostHog, RevenueCat, App Store et Google Play. Tous vos projets, actualisés d’un toucher."
+    "sub": "PostHog, RevenueCat, Stripe, App Store et Google Play. Tous vos projets, actualisés d’un toucher."
   },
   "download": { "soon": "Bientôt disponible" },
   "trust": ["Open source", "Accès direct", "Clés sur l’appareil"],
@@ -19,7 +19,7 @@
   "connect": {
     "title": ["[Connectez-vous.]", "C’est tout."],
     "sub": "Une seule plateforme suffit pour commencer.",
-    "ways": ["Connexion", "Connexion Google", "Cherchez le nom", "Collez une clé en lecture seule"]
+    "ways": ["Connexion", "Connexion Google", "Cherchez le nom", "Collez une clé en lecture seule", "Collez une clé en lecture seule"]
   },
   "features": {
     "revenue": { "title": ["Les revenus du jour,", "en un coup d’œil."], "sub": "Tous vos projets additionnés, commande par commande." },
@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Vos clés restent", "sur votre téléphone."],
-    "sub": "Vos comptes et vos clés ne passent jamais par nos serveurs.",
+    "sub": "Snuffle ne stocke aucun identifiant sur ses serveurs.",
     "rows": [
       ["Direct", "Les données viennent directement de chaque plateforme"],
       ["Sur l’appareil", "Comptes et clés restent sur votre téléphone"],
@@ -41,15 +41,15 @@
     "items": [
       {
         "q": "Qu’est-ce que Snuffle ?",
-        "a": "Snuffle est une app mobile qui réunit au même endroit les nouveaux utilisateurs, les revenus et les avis des stores de tous vos projets. Elle les récupère depuis PostHog, RevenueCat, App Store Connect et Google Play, et un seul toucher actualise tout. Elle s’adresse aux développeurs indépendants, chefs de produit et fondateurs qui gèrent plus d’une app, d’un site web ou d’un service."
+        "a": "Snuffle est une app mobile qui réunit au même endroit les nouveaux utilisateurs, les revenus et les avis des stores de tous vos projets. Elle les récupère depuis PostHog, RevenueCat, Stripe, App Store Connect et Google Play, et un seul toucher actualise tout. Elle s’adresse aux développeurs indépendants, chefs de produit et fondateurs qui gèrent plus d’une app, d’un site web ou d’un service."
       },
       {
         "q": "Avec quelles plateformes fonctionne-t-il ?",
-        "a": "PostHog pour les nouveaux utilisateurs, les utilisateurs actifs, qui est en ligne et vos tableaux de bord ; RevenueCat, ou les événements d’achat que vous suivez dans PostHog, pour les revenus, les abonnements et les commandes ; App Store Connect et Google Play pour les notes et les avis. Snuffle arrive d’abord sur iPhone, Android suivra."
+        "a": "PostHog pour les nouveaux utilisateurs, les utilisateurs actifs, qui est en ligne et vos tableaux de bord ; RevenueCat / Stripe, ou les événements d’achat que vous suivez dans PostHog, pour les revenus, les abonnements et les commandes ; App Store Connect et Google Play pour les notes et les avis. Snuffle arrive d’abord sur iPhone, Android suivra."
       },
       {
         "q": "Mes données sont-elles en sécurité ?",
-        "a": "Les comptes et clés que vous connectez restent sur votre téléphone, et l’app demande vos données directement à chaque plateforme. Quand vous posez une question à l’IA, la question et les totaux nécessaires passent par notre serveur vers OpenAI ou Anthropic ; sauf si vous signalez une réponse, nous ne les conservons pas. Nos statistiques d’utilisation anonymes n’incluent jamais vos comptes, clés, chiffres ou avis. Le code est open source sur GitHub."
+        "a": "Les comptes et clés que vous connectez restent sur votre téléphone, et l’app demande vos données directement à chaque plateforme. Quand vous posez une question à l’IA, la question et les données nécessaires passent par notre serveur vers OpenAI ou Anthropic ; sauf si vous signalez une réponse, nous ne les conservons pas. Nos statistiques d’utilisation anonymes n’incluent jamais vos comptes, clés, chiffres ou avis. Le code est open source sur GitHub. Pour la connexion avec Stripe, le serveur de Snuffle transmet les jetons uniquement lors de l’autorisation et du renouvellement, sans les stocker ni les journaliser. Votre téléphone consulte directement les revenus et les abonnements de tout le compte."
       },
       {
         "q": "Est-ce gratuit ?",
@@ -57,7 +57,7 @@
       },
       {
         "q": "Faut-il dénicher des clés d’API ?",
-        "a": "Le plus souvent, non. Connectez-vous à PostHog, utilisez la connexion Google pour Google Play et, pour l’App Store, cherchez simplement le nom. Seul RevenueCat vous demande de coller une clé en lecture seule."
+        "a": "Le plus souvent, non. Connectez-vous à PostHog, utilisez la connexion Google pour Google Play et, pour l’App Store, cherchez simplement le nom. Pour RevenueCat et Stripe, utilisez une clé en lecture seule."
       },
       {
         "q": "Puis-je répondre aux avis ?",

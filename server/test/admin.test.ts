@@ -6,7 +6,7 @@ import { alert, purge } from "../admin/cron.ts";
 import { type AdminEnv, handle } from "../admin/index.ts";
 import type { PlanName } from "../src/policy.ts";
 import { type Finish, type SearchRecord, Store } from "../src/store.ts";
-import { publishRules, resetDb } from "./fixtures.ts";
+import { BASE_VERSION, publishRules, resetDb } from "./fixtures.ts";
 
 const ORIGIN = "https://admin.snuffle.ai";
 const NOW = new Date("2026-12-03T12:00:00.000Z");
@@ -77,14 +77,15 @@ const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000);
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
 const midnight = (at: Date) => new Date(`${at.toISOString().slice(0, 10)}T00:00:00.000Z`);
 
-function wallet(account: string, plan: PlanName = "free", at = NOW) {
-  return store.open({ accountId: account, plan, now: at, dayStart: midnight(at), cycleMs: 30 * 86_400_000, limit: plan === "free" ? 200 : 2000 });
+function wallet(account: string, plan: PlanName = "free", at = NOW, environment = "Production") {
+  return store.open({ environment, accountId: account, plan, now: at, dayStart: midnight(at), cycleMs: 30 * 86_400_000, limit: plan === "free" ? 200 : 2000 });
 }
 
 let counter = 0;
 
 /** A run of one model call (and its searches) that ends `status`; returns its id. */
 async function run(account: string, options: {
+  environment?: string;
   plan?: PlanName;
   at?: Date;
   points?: number;
@@ -96,14 +97,14 @@ async function run(account: string, options: {
 } = {}) {
   const at = options.at ?? NOW;
   const plan = options.plan ?? "free";
-  const state = await wallet(account, plan, at);
+  const state = await wallet(account, plan, at, options.environment);
   const claimed = await store.claimCall({
     runId: `20000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`,
     accountId: account,
     installId: INSTALL,
     wallet: state,
     limit: null,
-    version: 2,
+    version: BASE_VERSION,
     plan,
     feature: "ask",
     route: { key: "*/ask", arm: "default", model: "gpt-6.1-terra", effort: "low", searches: options.searches?.length ?? 2 },
@@ -217,6 +218,33 @@ describe("signing in", () => {
 });
 
 describe("pages", () => {
+  it("defaults to production and keeps sandbox purchases, usage and local accounts separate", async () => {
+    const o = await owner();
+    const testRun = await run(ALICE, { plan: "lifetime", environment: "Sandbox" });
+    await run(BOB);
+    await wallet("install:local", "free", NOW, "Xcode");
+    await wallet("legacy", "free", NOW, "Unknown");
+    await env.DB.prepare(`INSERT INTO purchases (original_transaction_id, product_id, environment, purchase_date, account_id)
+      VALUES ('1', 'ai.snuffle.pro.lifetime', 'Sandbox', ?1, ?2)`).bind(NOW.toISOString(), ALICE).run();
+    const production = (await o.get("/")).body;
+    expect(production).not.toContain("lifetime");
+    expect(production).toContain("今日付费池 · 全部环境");
+    const sandbox = (await o.get("/?env=Sandbox")).body;
+    expect(sandbox).toContain("ai.snuffle.pro.lifetime");
+    expect(sandbox).toContain("/runs?env=Sandbox&amp;plan=lifetime");
+    expect(sandbox).toContain("/accounts?env=Sandbox");
+    expect((await o.get("/accounts?env=invalid")).body).not.toContain(ALICE);
+    expect((await o.get("/accounts")).body).toContain(BOB);
+    expect((await o.get("/accounts?env=Sandbox&plan=lifetime")).body).toContain(ALICE);
+    expect((await o.get("/accounts?env=Xcode")).body).toContain("install:local");
+    expect((await o.get("/accounts?env=Unknown")).body).toContain("legacy");
+    expect((await o.get("/accounts?env=all")).body).toContain(ALICE);
+    await wallet(ALICE, "lifetime");
+    expect((await o.get("/accounts")).body).toContain(ALICE);
+    expect((await o.get("/runs")).body).not.toContain(testRun);
+    expect((await o.get("/runs?env=Sandbox")).body).toContain(testRun);
+  });
+
   it("renders every page and escapes what people sent", async () => {
     const o = await owner();
     const answered = await run(ALICE, { searches: [search({ provider: "brave", fallback: true, error: "parallel_402" })], conversationId: "c0000000-0000-4000-8000-000000000001" });
@@ -226,6 +254,7 @@ describe("pages", () => {
     await addFeedback("<script>alert(1)</script>", NOW, {
       question: "<img src=x onerror=alert(2)>",
       context: "{\"projects\":[]}",
+      attached: "<attached>\n[{\"what\":\"dashboard_chart\",\"title\":\"</pre><script>alert(3)</script>\"}]\n</attached>",
       model: "official",
       steps: [{ name: "events", arguments: { "</pre><b>": 1 }, output: "<iframe>" }],
       answer: { answer: "</pre><script>", cards: [], followUps: ["<a href=javascript:1>"], links: [] },
@@ -233,7 +262,7 @@ describe("pages", () => {
     const { id } = (await first<{ id: number }>("SELECT id FROM feedback"))!;
 
     const paths = ["/", "/rules", "/runs", "/runs?status=failed&day=2026-12-03&feature=ask", `/runs/${answered}`, "/accounts",
-      "/accounts?filter=spent&plan=pro&q=7050", `/accounts/${ALICE}`, "/feedback", `/feedback/${id}`, "/config"];
+      "/accounts?filter=spent&plan=pro&q=7050", `/accounts/${ALICE}`, "/feedback", `/feedback/${id}`, "/config", "/models", "/models?route=*/ask&arm=default"];
     for (const path of paths) {
       const response = await o.get(path);
       expect(response.status, path).toBe(200);
@@ -242,6 +271,8 @@ describe("pages", () => {
       expect(response.body, path).not.toMatch(/<script|<img|<iframe|<a href=javascript/i);
     }
     expect((await o.get(`/feedback/${id}`)).body).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect((await o.get(`/feedback/${id}`)).body).toContain("用户附上的图表和数字");
+    expect((await o.get(`/feedback/${id}`)).body).toContain("&lt;script&gt;alert(3)&lt;/script&gt;");
     const detail = (await o.get(`/runs/${answered}`)).body;
     expect(detail).toContain("parallel_402");
     expect(detail).toContain("同一段对话");
@@ -285,22 +316,22 @@ describe("settings", () => {
     const model = { id: "test-model-x", provider: "anthropic", input_usd: "3", cached_usd: "0.3", written_usd: "3.75", output_usd: "15", efforts: "low, high" };
     expect(await o.post("/models", { ...model, provider: "google" })).toContain("error=");
     expect(await o.post("/models", { ...model, input_usd: "abc" })).toContain("error=");
-    expect(await o.post("/models", { ...model, eval_score: "82.5", eval_usd: "0.004", eval_ms: "9000" })).toBe("/config?saved=test-model-x");
+    expect(await o.post("/models", { ...model, eval_score: "82.5", eval_usd: "0.004", eval_ms: "9000" })).toBe("/models?saved=test-model-x");
     expect(await first("SELECT efforts, eval_score, eval_usd, eval_ms, eval_at FROM models WHERE id = 'test-model-x'"))
       .toEqual({ efforts: "low,high", eval_score: 82.5, eval_usd: 0.004, eval_ms: 9000, eval_at: "2026-12-03" });
     // Updating prices keeps the evaluation.
-    expect(await o.post("/models", { ...model, output_usd: "16" })).toBe("/config?saved=test-model-x");
+    expect(await o.post("/models", { ...model, output_usd: "16" })).toBe("/models?saved=test-model-x");
     expect((await first<{ eval_score: number }>("SELECT eval_score FROM models WHERE id = 'test-model-x'"))!.eval_score).toBe(82.5);
 
     // A new model starts at 1.5; its multiplier changes on its own and applies to the next call.
     expect((await store.config()).models.get("test-model-x")?.multiplier).toBe(1.5);
     expect(await o.post("/models/multiplier", { id: "test-model-x", multiplier: "0" })).toContain("error=");
     expect(await o.post("/models/multiplier", { id: "nope", multiplier: "1.2" })).toContain("没有这个模型");
-    expect(await o.post("/models/multiplier", { id: "test-model-x", multiplier: "0.5" })).toBe("/config?saved=test-model-x 倍率");
+    expect(await o.post("/models/multiplier", { id: "test-model-x", multiplier: "0.5" })).toBe("/models?saved=test-model-x 倍率");
     expect((await store.config()).models.get("test-model-x")?.multiplier).toBe(0.5);
-    expect((await o.get("/config")).body).toContain("补贴");
+    expect((await o.get("/models")).body).toContain("补贴");
     // Updating prices keeps the multiplier.
-    expect(await o.post("/models", { ...model, output_usd: "17" })).toBe("/config?saved=test-model-x");
+    expect(await o.post("/models", { ...model, output_usd: "17" })).toBe("/models?saved=test-model-x");
     expect((await first<{ multiplier: number }>("SELECT multiplier FROM models WHERE id = 'test-model-x'"))!.multiplier).toBe(0.5);
 
     await publishRules((rules) => {
@@ -308,14 +339,60 @@ describe("settings", () => {
     });
     expect(await o.post("/models", { ...model, efforts: "low" })).toContain("high");
     expect(await o.post("/models/delete", { id: "test-model-x" })).toContain("error=");
-    expect((await o.get("/config")).body).toContain("在用");
+    expect((await o.get("/models")).body).toContain("已配置");
 
     await publishRules(() => {});
-    expect(await o.post("/models/delete", { id: "test-model-x" })).toBe("/config");
+    expect(await o.post("/models/delete", { id: "test-model-x" })).toBe("/models");
     expect((await first<{ n: number }>("SELECT count(*) AS n FROM models WHERE id = 'test-model-x'"))!.n).toBe(0);
     expect((await all("SELECT key, old_value, new_value FROM admin_changes WHERE kind = 'model' AND key LIKE '%倍率'")))
       .toEqual([{ key: "test-model-x 倍率", old_value: 1.5, new_value: 0.5 }]);
     expect((await all("SELECT key FROM admin_changes WHERE kind = 'model' ORDER BY id")).length).toBe(5);
+  });
+});
+
+describe("model assignments", () => {
+  const target = { version: String(BASE_VERSION), route: "*/brief", arm: "luna", target: "claude-sonnet-5-5/high" };
+
+  it("publishes exactly the selected model and effort once, preserving the other arms and all quotas", async () => {
+    const o = await owner();
+    const current = async () => JSON.parse((await first<{ body: string }>("SELECT body FROM policies ORDER BY version DESC LIMIT 1"))!.body);
+    const expected = await current();
+    Object.assign(expected.routes["*/brief"][1], { model: "claude-sonnet-5-5", effort: "high" });
+    const results = await Promise.all([o.post("/models/switch", target), o.post("/models/switch", target)]);
+    expect(results.filter(r => r.includes("saved="))).toHaveLength(1);
+    expect(await current()).toEqual(expected);
+    expect(await all("SELECT key FROM admin_changes WHERE kind = 'policy'")).toEqual([{ key: `v${BASE_VERSION + 1}` }]);
+  });
+
+  it("keeps drafts and rejects stale, invalid and unchanged selections", async () => {
+    const o = await owner();
+    for (const patch of [{ version: "0" }, { route: "unknown" }, { arm: "rules" }, { target: "absent/low" },
+      { target: "gpt-6-luna/low" }, { target: "gpt-6-luna/low,medium" }, { target: "gpt-6-luna/max" }]) {
+      expect(await o.post("/models/switch", { ...target, ...patch })).toContain("error=");
+    }
+    await o.post("/rules/draft", { body: "unfinished" });
+    expect((await o.get("/models?route=*/brief&arm=luna")).body).not.toContain('action="/models/switch"');
+    expect(await o.post("/models/switch", target)).toContain("error=");
+    expect(await first("SELECT body FROM policy_draft")).toEqual({ body: "unfinished" });
+    expect(await all("SELECT key FROM admin_changes WHERE kind = 'policy'")).toHaveLength(0);
+  });
+
+  it("reports only model calls in the seven UTC days, across environments and historical models", async () => {
+    const o = await owner();
+    await run(ALICE, { at: daysAgo(7), costUsd: 1 });
+    await run(ALICE, { costUsd: 0.1234, searches: [search({ costUsd: 0.5 })] });
+    await run(BOB, { environment: "Sandbox", costUsd: 0.04, status: "failed" });
+    await publishRules(rules => {
+      for (const key of ["*/ask", "*/task_ask"]) rules.routes[key][0].model = "claude-sonnet-5-5";
+      rules.routes["pro/ask"] = { model: "gpt-6-luna", effort: "low", searches: 0 };
+    });
+    const body = (await o.get("/models")).body;
+    expect(body).toContain("$0.1634");
+    expect(body).toContain("$0.0817");
+    expect(body).toContain("历史用量");
+    expect(body).toContain("免费、试用、买断");
+    expect(body).toContain("50% 账户");
+    expect(body).toContain("仅用规则");
   });
 });
 
@@ -343,11 +420,11 @@ describe("rules", () => {
     page = (await o.get("/rules")).body;
     expect(page).toContain("不到免费版的 10 倍");
     expect(page).toContain("不在模型目录里");
-    expect(await o.post("/rules/publish", { based_on: "2" })).toContain("草稿有问题");
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION) })).toContain("草稿有问题");
 
     expect(await o.post("/rules/discard")).toBe("/rules");
     expect(await first("SELECT * FROM policy_draft")).toBeNull();
-    expect(await o.post("/rules/publish", { based_on: "2" })).toContain("没有草稿");
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION) })).toContain("没有草稿");
   });
 
   it("prices the last week of real runs at today's multipliers, and what a cycle buys under the draft", async () => {
@@ -383,23 +460,23 @@ describe("rules", () => {
       rules.plans.lifetime.allowance = 1000;
     });
     expect((await o.get("/rules")).body).toContain("pro 每期积分 2000 → 3000");
-    expect(await o.post("/rules/publish", { based_on: "1" })).toContain("规则刚变成 v2");
-    expect(await o.post("/rules/publish", { based_on: "2", note: "调额度" })).toBe("/rules?saved=已发布");
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION - 1) })).toContain(`规则刚变成 v${BASE_VERSION}`);
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION), note: "调额度" })).toBe("/rules?saved=已发布");
 
-    expect(await version()).toBe(3);
-    expect(await first("SELECT note FROM policies WHERE version = 3")).toEqual({ note: "调额度" });
+    expect(await version()).toBe(BASE_VERSION + 1);
+    expect(await first(`SELECT note FROM policies WHERE version = ${BASE_VERSION + 1}`)).toEqual({ note: "调额度" });
     expect(await all("SELECT wallet_id, limit_points FROM periods ORDER BY wallet_id")).toEqual([
       { wallet_id: ALICE, limit_points: 3000 },
       { wallet_id: BOB, limit_points: 100 },
     ]);
     expect(await first("SELECT * FROM policy_draft")).toBeNull();
     expect(await first("SELECT kind, key, old_value, new_value, note FROM admin_changes"))
-      .toEqual({ kind: "policy", key: "v3", old_value: 2, new_value: 3, note: "调额度" });
+      .toEqual({ kind: "policy", key: `v${BASE_VERSION + 1}`, old_value: BASE_VERSION, new_value: BASE_VERSION + 1, note: "调额度" });
     // The ask Worker reads the new version. (Read from the table: this isolate's Store may have cached another test's.)
-    expect(JSON.parse((await first<{ body: string }>("SELECT body FROM policies WHERE version = 3"))!.body).plans.pro.allowance).toBe(3000);
+    expect(JSON.parse((await first<{ body: string }>(`SELECT body FROM policies WHERE version = ${BASE_VERSION + 1}`))!.body).plans.pro.allowance).toBe(3000);
     // Publishing the same rules again is refused.
     await draft(o, () => {});
-    expect(await o.post("/rules/publish", { based_on: "3" })).toContain("一样");
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION + 1) })).toContain("一样");
   });
 
   it("moves open cycles to a new length at once, ending the ones already past it", async () => {
@@ -410,13 +487,13 @@ describe("rules", () => {
       rules.cycleDays = 7;
     });
     expect((await o.get("/rules")).body).toContain("每期天数 30 → 7");
-    expect(await o.post("/rules/publish", { based_on: "2" })).toBe("/rules?saved=已发布");
+    expect(await o.post("/rules/publish", { based_on: String(BASE_VERSION) })).toBe("/rules?saved=已发布");
     expect(await all("SELECT wallet_id, start_ms, end_ms FROM periods ORDER BY wallet_id")).toEqual([
       { wallet_id: ALICE, start_ms: daysAgo(10).getTime(), end_ms: NOW.getTime() },
       { wallet_id: BOB, start_ms: NOW.getTime(), end_ms: NOW.getTime() + 7 * 86_400_000 },
     ]);
     // Alice's next request opens a fresh 7-day cycle from now.
-    const next = await store.open({ accountId: ALICE, plan: "free", now: minutes(1), dayStart: midnight(NOW), cycleMs: 7 * 86_400_000, limit: 200 });
+    const next = await store.open({ environment: "Production", accountId: ALICE, plan: "free", now: minutes(1), dayStart: midnight(NOW), cycleMs: 7 * 86_400_000, limit: 200 });
     expect(next).toMatchObject({ used: 0, endMs: NOW.getTime() + 7 * 86_400_000 });
   });
 });
@@ -474,7 +551,7 @@ describe("cron", () => {
     const idle = await store.claimCall({
       runId: "30000000-0000-4000-8000-000000000001", accountId: ALICE, installId: INSTALL, wallet: state, limit: null, plan: "free",
       feature: "ask", route: { key: "*/ask", arm: "default", model: "gpt-6.1-terra", effort: "low", searches: 2 },
-      conversationId: null, build: 400, now: minutes(-11), callsMax: 6, dailyRuns: 60, poolUsd: 20, version: 2,
+      conversationId: null, build: 400, now: minutes(-11), callsMax: 6, dailyRuns: 60, poolUsd: 20, version: BASE_VERSION,
     });
     if (typeof idle === "string") throw new Error(idle);
 

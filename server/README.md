@@ -1,8 +1,8 @@
 # Server
 
 One Cloudflare Worker, `snuffle`, on snuffle.ai. It serves the static site built from `../site` and runs the ask
-(问问) API under `/api/*`; every other path goes straight to the static assets without running code. The question
-runs on the phone, which talks to PostHog, RevenueCat, App Store Connect and Google Play as before; the server
+(问问) API and the optional Stripe OAuth exchange under `/api/*`; every other path goes straight to the static assets without running code. The question
+runs on the phone, which talks to PostHog, RevenueCat, Stripe, App Store Connect and Google Play as before; the server
 relays official model calls with its own key, runs web searches, keeps the books and takes feedback. The wire format
 is in [PROTOCOL.md](PROTOCOL.md). A second Worker, `snuffle-admin` on admin.snuffle.ai, is the owner's view of the same
 D1 (Admin below).
@@ -61,7 +61,7 @@ adjustments and daily spend after 13 months.
 
 Official runs are charged in credits (PROTOCOL.md, "Quota"), as in YouMind: $1 of cost is 1,000 credits, times the
 model's multiplier for model calls and `search_multiplier` for web searches. A multiplier above 1 earns, below 1
-subsidizes; each model's is set in admin.snuffle.ai › 设置 and applies to the next call. Credits come from the cycle's
+subsidizes; each model's is set in admin.snuffle.ai › 模型 and applies to the next call. Credits come from the cycle's
 allowance, then from packs and grants; a run that fails on our side is given back whole. Cycles run `cycleDays` (30)
 from the account's first use.
 
@@ -140,19 +140,33 @@ curl "http://localhost:8793/__scheduled?cron=*/10+*+*+*+*"    # runs the cron on
 ## Admin
 
 `snuffle-admin` (`admin/`, `wrangler.admin.jsonc`) serves admin.snuffle.ai from the same D1. Pages are server-rendered
-HTML without script, every value escaped, posts accepted only from its own origin.
+HTML without script, every value escaped, posts accepted only from its own origin. The grouped navigation becomes a compact tab row on phones. Search by
+account ID prefix across environments from the page header or within the selected environment from the account list.
+
+Overview, accounts and runs default to Production. The environment tabs also show Sandbox (including TestFlight),
+local tests (Xcode or install accounts), unknown and all environments. The verified AppTransaction and active
+entitlement determine the account's latest environment and each run's initial environment. Test evidence takes
+precedence. Cycle usage follows the wallet owner's latest environment. Migration 0006 classifies old records once
+from consistent purchase or pack evidence, leaving ambiguous records unknown. This changes reporting only.
+
+Purchase counts represent original transactions verified by Ask, grouped by their own StoreKit environment.
+Validity reflects the last verified dates. Free test packs appear only under all environments. Shared pool spend,
+searches and feedback totals always cover all environments.
 
 - 概览: today against each pool's ceiling, how this cycle is being used per plan, the last 7 days per plan and feature,
-  the last 14 UTC days (runs by outcome, people, credits, spend, searches, feedback), latency, Pro purchases and packs.
+  a 14-day run chart linking to each UTC day and expandable daily totals (runs by outcome, people, credits, spend, searches, feedback), latency, Pro purchases and packs.
 - 规则: the draft editor, its problems, what it gives more or less, credits per run and runs per cycle before and after
   on real usage, the worst monthly cost per plan, publishing, and every version.
 - 运行: each route and arm over 7 days (answered, failed and stopped shares, latency, credits, cost, 👍 share, follow-up
-  share); runs with filters; a run with its calls, searches, credit adjustments and conversation.
+  share); the filterable list comes first; a run with its calls, searches, credit adjustments and conversation.
 - 账户: accounts by last use with filters; one account's cycles, credit adjustments, runs, purchases, packs and
   feedback, and the owner's actions on it, each with a reason: grant credits, give the cycle back, override its
   allowance, block.
 - 反馈: the transcripts people sent, readable step by step; delete one sooner than 30 days.
-- 设置: the valves and the model catalogue (prices and multipliers) with their change log, the alerts sent, a test email.
+- 模型: effective chat and scheduled assignments, package overrides and weighted groups, model-call spend across all environments
+  for seven UTC days, and the catalogue of prices and credit multipliers. Switch a model and effort for one group to
+  publish a policy version for new runs. An outstanding rules draft must be resolved first.
+- 设置: safety valves grouped by purpose, model and valve change history, sent alerts and a test email.
 
 Signing in: the page emails a single-use link to `ADMIN_EMAIL`, valid 15 minutes (at most 3 per 15 minutes and 20 a
 day, since anyone can ask); opening it shows a button, so mail scanners cannot spend it. The session is an HMAC-signed
@@ -183,3 +197,31 @@ There is one environment. A change is tried locally (Local above, with the app's
 The account is on the Workers Paid plan: relaying and metering a model call's stream takes more CPU than the free
 plan's 10 ms, and stays far under Paid's 30 s. The `enable_request_signal` compatibility flag lets a model call stop,
 uncharged, when the app hangs up.
+
+## Stripe OAuth
+
+The optional Stripe App in `stripe-app/` reads the selected account, charges/refunds, their balance transactions and subscriptions.
+The iPhone's system authentication session intercepts `https://snuffle.ai/oauth/stripe` and checks
+its random state before exchanging the code. The static fallback requires restarting sign-in on the phone.
+
+`GET /api/v1/stripe/oauth` returns the enabled live client ID (otherwise null) and sandbox availability.
+`POST` accepts JSON up to 4 KiB containing `livemode` and either `code` or `refresh_token`.
+The Worker only calls Stripe's token endpoint with the matching developer key. It checks the returned
+scope and mode, then passes the grant to the phone without caching, logging or writing to D1.
+Keep invocation logs and traces off. The phone checks the account, stores the tokens in the shared
+Keychain and reads Stripe directly. A revoked grant or a lost single-use refresh response requires sign-in again.
+
+1. Use the Stripe Apps CLI in `stripe-app/` to upload the manifest to the developer account.
+   Set the external test version in the Dashboard. Use its sandbox OAuth install link and the
+   corresponding managed sandbox's restricted API key with only **Connect OAuth — Write**.
+   This permission belongs to the developer key. The user's access is read-only as defined by the manifest.
+2. Set the GitHub Actions secret `STRIPE_SANDBOX_KEY` and deploy with the main Deploy workflow.
+   Set `SNUFFLE_STRIPE_SANDBOX_LINK` in the local Debug launch environment to the external test link.
+   Keep the test link private. Verify sign-in, charges/refunds with expanded balance transactions,
+   subscription counts, renewal and reconnection after revocation on a signed iPhone.
+3. For public use activate the developer account, obtain Stripe review and publish the Stripe App.
+   Set GitHub Actions secrets `STRIPE_LIVE_CLIENT_ID` (from the published OAuth URL)
+   and `STRIPE_LIVE_KEY` (live restricted key with only Connect OAuth write) and deploy from main.
+   Removing the client ID and deploying hides new sign-ins while allowing existing grants to renew.
+
+[Stripe OAuth](https://docs.stripe.com/stripe-apps/api-authentication/oauth) · [External testing](https://docs.stripe.com/stripe-apps/test-app)

@@ -37,10 +37,10 @@ final class ProStore {
     /// or any subscription in the group, pays from day one.
     private(set) var trialEligible = false
 
+    @ObservationIgnored private var entitlementRead: Task<Transaction?, Never>?
+    private var hasReadEntitlements = false
+    private var entitlementExpiresAt: Date?
     private var updates: Task<Void, Never>?
-    /// The latest entitlement read. Each read waits for the one before, so reads write in the order they were asked
-    /// for and a slow one never writes back an older plan over a newer one.
-    @ObservationIgnored private var entitlementRead: Task<Void, Never>?
 
     init() {
         #if DEBUG
@@ -170,6 +170,15 @@ final class ProStore {
         onPurchasesChanged?()
     }
 
+    /// A relay request must wait for the local StoreKit proof, including on a cold start. Prices and renewal
+    /// preferences can need the network and are independent of that proof.
+    func askEntitlement(refresh: Bool = false) async -> String? {
+        if refresh || !hasReadEntitlements || entitlementRead != nil || entitlementExpiresAt.map({ $0 <= .now }) == true {
+            _ = await readEntitlements()
+        }
+        return entitlement
+    }
+
     /// Back on screen. A plan that lapsed while the app was away sends no `Transaction.updates`, so StoreKit is read
     /// again; 问问 hears about it only when the plan changed.
     func refreshOnOpen() async {
@@ -179,17 +188,26 @@ final class ProStore {
     }
 
     func refreshEntitlements() async {
-        let previous = entitlementRead
-        let read = Task {
-            await previous?.value
-            await readEntitlements()
-        }
-        entitlementRead = read
-        await read.value
+        // A purchase or refund may arrive during an older read. Scan again after that read completes.
+        if let entitlementRead { _ = await entitlementRead.value }
+        let subscription = await readEntitlements()
+        let proof = entitlement
+        let renews = if let subscription { await Self.renews(subscription) } else { false }
+        if entitlement == proof { subscriptionRenews = renews }
+        await refreshTrialEligibility()
     }
 
-    private func readEntitlements() async {
-        let wasPro = isPro
+    private func readEntitlements() async -> Transaction? {
+        if let entitlementRead { return await entitlementRead.value }
+        let read = Task {
+            defer { entitlementRead = nil }
+            return await loadEntitlements()
+        }
+        entitlementRead = read
+        return await read.value
+    }
+
+    private func loadEntitlements() async -> Transaction? {
         var lifetime: String?
         var subscription: (transaction: Transaction, jws: String)?
         for await result in Transaction.currentEntitlements {
@@ -203,6 +221,7 @@ final class ProStore {
             }
         }
         // Lifetime outranks a subscription, however recently that renewed, so 问问's server counts the lifetime plan.
+        entitlementExpiresAt = lifetime == nil ? subscription?.transaction.expirationDate : nil
         entitlement = lifetime ?? subscription?.jws
         var active = lifetime != nil ? Self.lifetime : subscription?.transaction.productID
         subscriptionId = subscription?.transaction.productID
@@ -210,15 +229,16 @@ final class ProStore {
         if ProcessInfo.processInfo.arguments.contains("-forcePro") { active = active ?? Self.lifetime }
         #endif
         activeProductId = active
-        isPro = active != nil
-        Analytics.setPro(isPro)
-        UserDefaults(suiteName: SharedContainer.appGroup)?.set(isPro, forKey: Self.sharedFlag)
-        // Widgets draw numbers or the upgrade note from `sharedFlag`.
-        if isPro != wasPro { WidgetCenter.shared.reloadAllTimelines() }
-        var renews = false
-        if let subscription { renews = await Self.renews(subscription.transaction) }
-        subscriptionRenews = renews
-        await refreshTrialEligibility()
+        let flipped = isPro != (active != nil)
+        if !hasReadEntitlements || flipped {
+            isPro = active != nil
+            Analytics.setPro(isPro)
+            UserDefaults(suiteName: SharedContainer.appGroup)?.set(isPro, forKey: Self.sharedFlag)
+            // Widgets draw numbers or the upgrade note from `sharedFlag`.
+            if flipped { WidgetCenter.shared.reloadAllTimelines() }
+        }
+        hasReadEntitlements = true
+        return subscription?.transaction
     }
 
     private static func renews(_ transaction: Transaction) async -> Bool {

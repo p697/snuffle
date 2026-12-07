@@ -10,8 +10,6 @@ enum CardStage: Equatable {
     case waiting
     /// Its turn: lifted, a short stroke running round its outline.
     case loading
-    /// Changed digits are rolling up to the new value.
-    case landed
 }
 
 /// How the cat looks: the refresh's choreography behind the button, and what each seat shows (`CatDirector`).
@@ -30,6 +28,7 @@ struct CatState: Equatable {
     var watching = false
     /// Ears up for what it hears (a web search).
     var listening = false
+    var voiceLevel: Double?
     /// Its eyes run over words as they are written below it.
     var reading = false
     /// Where it watches instead of ahead (the caret as the person types), each -1…1.
@@ -38,6 +37,10 @@ struct CatState: Equatable {
     var nudge = 0
     /// Changes to make it glance at what changed beside it and flick an ear (a new step).
     var notice = 0
+    /// Up to its eyes over the edge, looking up: the refresh button held past a tap (`CatPlay`).
+    var peeking = false
+    /// Being petted: eyes shut happily, ears relaxed, a purr's shiver for as long as it lasts.
+    var petted = false
 }
 
 /// App-wide state and the refresh choreography. Views read it; only its methods change it.
@@ -65,9 +68,12 @@ final class AppModel {
     private(set) var stages: [UUID: CardStage] = [:]
     /// What went up on each card in the latest refresh; shown as the highlighter and "+N" until it fades (`markFade`).
     private(set) var marks: [UUID: SnapshotChange] = [:]
-    /// Cards whose latest refresh read nothing new (`SnapshotChange.nothing`); they show "+0" while the marks stay.
-    private(set) var unchanged: Set<UUID> = []
-    /// Where the latest refresh's marks have faded: each place once it has been seen for `markStay`.
+    /// Signed marks currently presented on the overview, including its quiet cards.
+    private(set) var overviewMarks: [UUID: SnapshotChange] = [:]
+    private(set) var replayingOverview = false
+    let replayFade = MarkFade(stay: AppModel.markStay)
+    @ObservationIgnored private var replayTask: Task<Void, Never>?
+    /// Where the latest refresh's marks have faded: each place `markStay` after it was seen.
     let markFade = MarkFade(stay: AppModel.markStay)
     /// Sum of this refresh's changes across projects, for the 收入 tab.
     private(set) var refreshMark: SnapshotChange?
@@ -90,6 +96,7 @@ final class AppModel {
     private var noticeTask: Task<Void, Never>?
     /// Counts refreshes' marks, so store ratings read for an earlier refresh get none.
     @ObservationIgnored private var markRound = 0
+    @ObservationIgnored private var personalRead: Task<Void, Never>?
     @ObservationIgnored private var listingsRead: Task<Void, Never>?
     /// The 收入 tab's detail being read (`readRevenueDetails`).
     @ObservationIgnored private var revenueDetailTask: Task<Void, Never>?
@@ -99,22 +106,27 @@ final class AppModel {
     @ObservationIgnored private var revenueDetailTried: [UUID: RevenueDetailKey] = [:]
     /// Counts mode switches, so a detail read for the other mode is dropped.
     @ObservationIgnored private var revenueDetailRound = 0
-    /// The full refresh `refreshAll` started or queued; calls while it waits or reads its cards join it.
-    @ObservationIgnored private var refreshTask: Task<Void, Never>?
-    /// Tells `refreshTask`s apart, so one that ends after the next was queued leaves that one alone.
-    @ObservationIgnored private var refreshRound = 0
-    /// `refreshTask` is waiting for the refresh running to end.
-    @ObservationIgnored private var refreshQueued = false
-    /// Callers waiting for the refresh running to end (`untilIdle`).
-    @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
-    /// The pause at the end of a refresh, cancelled when a tap queues the next one.
+    @ObservationIgnored private var stripeRevenueChangedAt: [UUID: Date] = [:]
+    @ObservationIgnored private var activeRefresh: RefreshRun?
+    @ObservationIgnored private var queuedRefresh: RefreshRun?
+    /// The final pause, shortened when another refresh is queued.
     @ObservationIgnored private var endWait: Task<Void, Never>?
-    /// Pulls waiting for one project to land (`refreshAll(until:)`).
-    @ObservationIgnored private var landingWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
     /// The project page open on each tab (总览 and 项目 both push them): a refresh started there reads it first.
     @ObservationIgnored var openProjects: [Tab: UUID] = [:]
     /// The project whose page was opened last, which 添加 connects to first.
     @ObservationIgnored var recentProjectId: UUID?
+
+    // MARK: Arranging
+
+    /// 改动记录 (`ChangeLog`); demo mode keeps its own until it is left.
+    private var changeLog: ChangeLog
+    private var demoChangeLog = ChangeLog()
+    /// Demo mode's projects and 待你处理 as the person or 问问 arranged them since it was turned on.
+    private var demoProjects: [Project]?
+    private var demoToDos: ToDoLayout?
+    /// A change is being made: what it changes is kept once, by the outermost call (`recorded`).
+    @ObservationIgnored private var recording = false
+    private static let changeStore = FileStore<ChangeLog>(directory: .applicationSupportDirectory, name: "changes.json")
 
     // MARK: Connecting
 
@@ -123,9 +135,9 @@ final class AppModel {
     /// How many connect flows are on screen, so an opened key file joins one instead of starting another.
     var openConnectFlows = 0
 
-    /// Mark stay time chosen with the user: twelve seconds on screen, counted for each place they show once the last
-    /// card has landed (`MarkFade`).
-    static let markStay: Duration = .seconds(12)
+    /// How long a place's marks stay once it has been seen (`MarkFade`): a refresh's changes are read at a glance, and
+    /// twelve seconds on screen felt slow.
+    static let markStay: Duration = .seconds(5)
     /// Ten minutes after a refresh the cat starts flicking an ear: time to refresh again.
     static let chargeDuration: TimeInterval = 600
     static let freeProjectLimit = 2
@@ -136,6 +148,7 @@ final class AppModel {
         let settings = SharedContainer.settings.load() ?? AppSettings()
         self.settings = settings
         workspace = SharedContainer.workspace.load() ?? Workspace()
+        changeLog = Self.changeStore.load() ?? ChangeLog()
         cache = (settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache).load() ?? RefreshCache()
         live = LiveProvider(tokens: TokenBroker(store: credentials))
         feedback.hapticsOn = settings.haptics
@@ -155,7 +168,23 @@ final class AppModel {
     /// Fresh tokens for the person's connections, renewed as they lapse.
     var tokens: TokenBroker { live.tokens }
 
-    var projects: [Project] { settings.demoMode ? DemoWorld.projects : workspace.projects }
+    /// A picture an answer shows, fetched with the person's own sign-in (`AskImage`).
+    func askImage(_ image: AskImage) async throws -> Data { try await live.image(image) }
+
+    var projects: [Project] { settings.demoMode ? demoProjects ?? DemoWorld.projects : workspace.projects }
+
+    /// The projects a change is made to: the person's, or demo mode's own, in memory for as long as it lasts.
+    private var editableProjects: [Project] {
+        get { projects }
+        set {
+            if settings.demoMode { demoProjects = newValue } else { workspace.projects = newValue }
+        }
+    }
+
+    /// Keeps the workspace; demo mode's arrangement lives in memory only.
+    private func saveWorkspace() {
+        if !settings.demoMode { SharedContainer.workspace.save(workspace) }
+    }
 
     /// Projects a refresh reads: the person's choice, and at most two without Pro.
     var refreshable: [Project] {
@@ -221,16 +250,21 @@ final class AppModel {
     /// 待你处理 as the card holds it (`card`) and what could go on it (`more`). Demo mode has the standard card.
     var toDos: (card: [ToDo], more: [ToDo]) { toDoLayout.arrange(allToDos) }
 
-    var toDoLayout: ToDoLayout { settings.demoMode ? ToDoLayout() : workspace.toDos }
+    var toDoLayout: ToDoLayout { settings.demoMode ? demoToDos ?? ToDoLayout() : workspace.toDos }
 
     /// The person changes how 待你处理 sits on 总览 or what it holds.
     func updateToDos(_ change: (inout ToDoLayout) -> Void) {
-        guard !settings.demoMode else { return }
-        var next = workspace.toDos
-        change(&next)
-        guard next != workspace.toDos else { return }
-        workspace.toDos = next
-        SharedContainer.workspace.save(workspace)
+        recorded {
+            var next = toDoLayout
+            change(&next)
+            guard next != toDoLayout else { return }
+            setToDos(next)
+            saveWorkspace()
+        }
+    }
+
+    private func setToDos(_ layout: ToDoLayout) {
+        if settings.demoMode { demoToDos = layout } else { workspace.toDos = layout }
     }
 
     /// 总览's cards top to bottom: the projects, with 待你处理 in its place when `toDos` (it is on 总览).
@@ -263,14 +297,25 @@ final class AppModel {
 
     /// Saves 总览's cards in `cards` order: the projects', and where 待你处理 sits among them.
     private func arrangeHome(_ cards: [HomeCard]) {
-        guard !settings.demoMode else { return }
-        let ids = cards.compactMap { card -> UUID? in if case .project(let id) = card { id } else { nil } }
-        let byId = Dictionary(uniqueKeysWithValues: workspace.projects.map { ($0.id, $0) })
+        recorded {
+            let ids = cards.compactMap { card -> UUID? in if case .project(let id) = card { id } else { nil } }
+            guard reorder(ids) else { return }
+            if let slot = cards.firstIndex(of: .toDos) {
+                var toDos = toDoLayout
+                toDos.place(at: slot, among: ids.count)
+                setToDos(toDos)
+            }
+            saveWorkspace()
+        }
+    }
+
+    /// Puts the projects in `ids` order; false, changing nothing, unless it names each once.
+    private func reorder(_ ids: [UUID]) -> Bool {
+        let byId = Dictionary(uniqueKeysWithValues: editableProjects.map { ($0.id, $0) })
         let ordered = ids.compactMap { byId[$0] }
-        guard ordered.count == workspace.projects.count else { return }
-        workspace.projects = ordered
-        if let slot = cards.firstIndex(of: .toDos) { workspace.toDos.place(at: slot, among: ordered.count) }
-        SharedContainer.workspace.save(workspace)
+        guard ordered.count == editableProjects.count, Set(ids).count == ids.count else { return false }
+        editableProjects = ordered
+        return true
     }
 
     /// Whether a review waiting for a reply came in since the 商店 tab was last open: the tab's dot.
@@ -292,11 +337,6 @@ final class AppModel {
     /// What a project's card shows, leaving out numbers from sources it does not have.
     func layout(_ project: Project) -> CardLayout { project.card.visible(in: project) }
 
-    /// The numbers a refresh reads for `project`: its card, its board's four and the placed widgets.
-    func metricsInUse(_ project: Project) -> Set<Metric> {
-        MetricsInUse.forProject(project, widgets: SharedContainer.widgetMetrics())
-    }
-
     var lastRefresh: Date? { cache.lastRefresh }
 
     var refreshCountToday: Int {
@@ -306,141 +346,209 @@ final class AppModel {
 
     // MARK: Refresh
 
-    /// Whether a tap on the refresh button starts a refresh, now or right after the one running. Not while a full
-    /// refresh waits its turn or is still reading its cards: the tap would only join it.
-    var takesRefreshTap: Bool { refreshTask == nil || (!refreshQueued && cardsLanded) }
+    var canStopRefresh: Bool { isRefreshing && !cardsLanded }
 
-    /// Finger down on the button: the cat ducks. False when the tap would only join the refresh running.
-    func pressBegan() -> Bool {
-        guard takesRefreshTap else { return false }
+    func pressBegan() {
         cat.ducking = true
         feedback.press()
         feedback.prepare()
-        return true
     }
 
     func pressEnded() {
         cat.ducking = false
     }
 
-    /// Refreshes every included project, revealing them one after another with `first` first, on whichever page is
-    /// open. A full refresh waiting its turn or still reading its cards is joined; otherwise this one starts now, or
-    /// right after the refresh running, whose end is cut short. Returns once `until` has landed, so pulling on a
-    /// project's page lets go when that page is done, or else when every project has.
-    func refreshAll(first: UUID? = nil, until: UUID? = nil, trigger: Analytics.RefreshTrigger = .manual) async {
-        if takesRefreshTap {
-            refreshRound += 1
-            let round = refreshRound
-            refreshQueued = true
-            endWait?.cancel()
-            refreshTask = Task {
-                await untilIdle()
-                refreshQueued = false
-                // Which projects are read follows what StoreKit said last time (`ProStore.isPro`), never waiting for it.
-                let list = refreshable
-                await refresh(list.filter { $0.id == first } + list.filter { $0.id != first }, trigger: trigger)
-                guard round == refreshRound else { return }
-                refreshTask = nil
-                // Projects this refresh did not read (left out, or locked) have nothing more to wait for.
-                landingWaiters.values.joined().forEach { $0.resume() }
-                landingWaiters = [:]
-            }
-        }
-        if let until, refreshTask != nil {
-            await withCheckedContinuation { landingWaiters[until, default: []].append($0) }
+    /// Only an explicit button press stops a run. Pulls and automatic requests can still join it.
+    func tapRefresh(first: UUID? = nil) {
+        if canStopRefresh, let run = activeRefresh {
+            stop(run)
         } else {
-            await refreshTask?.value
+            _ = requestFullRefresh(first: first, trigger: .manual)
         }
     }
 
+    func refreshAll(first: UUID? = nil, until: UUID? = nil, trigger: Analytics.RefreshTrigger = .manual) async {
+        await requestFullRefresh(first: first, trigger: trigger).wait(until: until)
+    }
+
+    private func requestFullRefresh(first: UUID?, trigger: Analytics.RefreshTrigger) -> RefreshRun {
+        if let queuedRefresh { return queuedRefresh }
+        if let activeRefresh, case .all = activeRefresh.selection, !cardsLanded { return activeRefresh }
+        let run = RefreshRun(.all(first: first), trigger: trigger)
+        if activeRefresh == nil {
+            start(run)
+        } else {
+            queuedRefresh = run
+            endWait?.cancel()
+        }
+        return run
+    }
+
     func refresh(_ projects: [Project], trigger: Analytics.RefreshTrigger) async {
-        guard !isRefreshing, !projects.isEmpty else { return }
+        guard activeRefresh == nil else { return }
+        let run = RefreshRun(.projects(projects), trigger: trigger)
+        start(run)
+        await run.wait()
+    }
+
+    private func start(_ run: RefreshRun) {
+        let projects: [Project]
+        switch run.selection {
+        case .all(let first):
+            let list = refreshable
+            projects = list.filter { $0.id == first } + list.filter { $0.id != first }
+        case .projects(let selected): projects = selected
+        }
+        guard !projects.isEmpty else { run.finish(); return }
+        activeRefresh = run
         isRefreshing = true
         refreshBefore = cache.lastRefresh
-        defer { endRefresh() }
-        let refreshStarted = ContinuousClock.now
-
         feedback.release()
         clearMarks()
-        if trigger != .retry { show(nil) }
+        if run.trigger != .retry { show(nil) }
         refreshProgress = 0
         cat = CatState(out: true, sniffing: true)
         for project in projects { stages[project.id] = .waiting }
+        run.task = Task {
+            guard !Task.isCancelled else { return }
+            await reveal(projects, run: run)
+            if activeRefresh === run { finish(run) }
+        }
+    }
+
+    private func stop(_ run: RefreshRun) {
+        let completed = run.completed.count
+        cancel(run)
+        if completed > 0 {
+            saveCache()
+            WidgetCenter.shared.reloadAllTimelines()
+            markFade.run()
+        }
+        feedback.release()
+        cat = CatState(out: true, reaction: .puzzled)
+        let round = markRound
+        Task {
+            try? await Task.sleep(for: .milliseconds(550))
+            if markRound == round { cat = CatState() }
+        }
+        show(.stopped(completed))
+        Analytics.refreshStopped(trigger: run.trigger, completed: completed)
+    }
+
+    private func cancel(_ run: RefreshRun) {
+        personalRead?.cancel()
+        run.task?.cancel()
+        endWait?.cancel()
+        endWait = nil
+        queuedRefresh?.finish()
+        queuedRefresh = nil
+        stages = [:]
+        refreshProgress = 0
+        refreshDone = false
+        finish(run)
+    }
+
+    private func finish(_ run: RefreshRun) {
+        run.finish()
+        activeRefresh = nil
+        isRefreshing = false
+        cardsLanded = false
+        if let next = queuedRefresh {
+            queuedRefresh = nil
+            start(next)
+        }
+    }
+
+    private func reveal(_ projects: [Project], run: RefreshRun) async {
+        let refreshStarted = ContinuousClock.now
 
         if let demo { await demo.advance() }
-        // Every project is fetched at once; only the reveal is sequential.
-        let fetches = read(projects)
-        try? await Task.sleep(for: .milliseconds(380))
+        guard !Task.isCancelled else { return }
+        let batch = read(projects)
+        await withTaskCancellationHandler {
+            await revealCards(projects, batch: batch, run: run, started: refreshStarted)
+        } onCancel: {
+            batch.cancel()
+        }
+    }
 
+    private func revealCards(_ projects: [Project], batch: RefreshBatch, run: RefreshRun, started refreshStarted: ContinuousClock.Instant) async {
         var total = SnapshotChange.none
         var anySale = false
         var failedProjects = 0
         var quietProjects = 0
-        for (index, (project, fetch)) in fetches.enumerated() {
-            stages[project.id] = .loading
-            let started = ContinuousClock.now
-            let result = await fetch.value
-            let lifted = ContinuousClock.now - started
-            if lifted < Self.liftFloor { try? await Task.sleep(for: Self.liftFloor - lifted) }
-
+        var nextFeedback = ContinuousClock.now
+        for await event in batch.events {
+            guard !Task.isCancelled else { return }
+            let project: Project
+            let result: RefreshResult
+            switch event {
+            case .started(let index):
+                stages[projects[index].id] = .loading
+                continue
+            case .ready(let index, let ready):
+                project = projects[index]
+                result = ready
+            }
             let previous = cache.snapshots[project.id]
             let known = Set((cache.reviews[project.id] ?? []).map(\.id))
             let snapshot = land(result, for: project)
             // A project read for the first time has nothing new: all of it is.
             if previous != nil { newReviews.formUnion((cache.reviews[project.id] ?? []).map(\.id).filter { !known.contains($0) }) }
-            let layout = self.layout(project)
-            // A sale is always celebrated and shown on the 收入 tab, wherever revenue is placed (or not).
-            let read = layout.metrics + MetricsInUse.board + Metric.sales
-            let perSurface = project.surfaceRows.isEmpty ? nil : project.card.perSurface
-            let change = SnapshotChange(from: previous, to: snapshot, metrics: read, perSurface: perSurface)
-            stages[project.id] = .landed
+            let overview = SnapshotChange.overview(for: project, from: previous, to: snapshot)
+            overviewMarks[project.id] = overview
+            let change = overview?.increases ?? .none
+            stages[project.id] = nil
 
-            if SnapshotChange.nothing(from: previous, to: snapshot, metrics: read, perSurface: perSurface) {
-                // No digit rolls: one soft tap instead of a tick per column.
-                unchanged.insert(project.id)
-                quietProjects += 1
-                feedback.settle()
-            } else {
-                let headline = layout.big[0]
-                playTicks(columns: headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count)
+            let quiet = overview == SnapshotChange.none
+            if quiet { quietProjects += 1 }
+            // Cards that finish together share one haptic sequence.
+            if ContinuousClock.now >= nextFeedback {
+                if quiet {
+                    feedback.settle()
+                } else {
+                    let headline = layout(project).big[0]
+                    playTicks(columns: headline.format(snapshot[headline] ?? 0).filter(\.isNumber).count)
+                }
+                nextFeedback = .now + .milliseconds(450)
             }
-            // Changed or not, every card keeps the same beat.
-            try? await Task.sleep(for: Self.handOver)
-
+            run.landed(project.id)
+            if run.completed.count == 1 { observePersonal(batch.personal) }
+            cardsLanded = run.completed.count == projects.count
             if change.isNews {
                 marks[project.id] = change
                 total.add(change)
                 refreshMark = total
-                // New reviews get a mark but no celebration: they are not always good news.
-                if change.isUp { react(.glee) }
-                if change.hasSale {
-                    anySale = true
-                    feedback.sale()
-                }
             }
             if !snapshot.failures.isEmpty {
                 failedProjects += 1
                 result.snapshot.failures.forEach(Analytics.refreshSourceFailed)
             }
-            refreshProgress = Double(index + 1) / Double(fetches.count)
-            stages[project.id] = .rest
-            landingWaiters.removeValue(forKey: project.id)?.forEach { $0.resume() }
+            if change.isUp { react(.glee) }
+            if change.hasSale, !anySale {
+                anySale = true
+                feedback.sale()
+            }
+            refreshProgress = Double(run.completed.count) / Double(projects.count)
         }
-        cardsLanded = true
+        guard !Task.isCancelled else { return }
         // The last card's rise is seen before the cat's own reaction takes over.
         await endPause(.milliseconds(300))
+        guard !Task.isCancelled else { return }
 
-        cache.recordRefresh(at: Date())
+        cache.recordRefresh(at: Date(), overviewMarks: overviewMarks)
         saveCache()
-        followDashboards(projects)
-        rereadFollowedDashboards()
+        batch.network.scheduleBackground {
+            followDashboards(projects)
+            rereadFollowedDashboards()
+            readListings(projects, marked: true)
+        }
         Analytics.refreshCompleted(
-            trigger: trigger, projects: projects.count, failedProjects: failedProjects,
+            trigger: run.trigger, projects: projects.count, failedProjects: failedProjects,
             wentUp: total.isUp, sale: anySale, duration: ContinuousClock.now - refreshStarted
         )
         WidgetCenter.shared.reloadAllTimelines()
         markFade.run()
-        readListings(projects, marked: true)
         let problem = SourceProblem(projects: projects, snapshot: snapshot(_:), muted: settings.mutedSources)
 
         cat.sniffing = false
@@ -449,11 +557,12 @@ final class AppModel {
         let finale: CatState.Reaction = anySale ? .cheer : total.isUp ? .glee : problem != nil ? .flat : nothingNew ? .look : .blink
         react(finale)
         await endPause(finale == .cheer ? .milliseconds(1250) : finale == .look ? .milliseconds(1600) : .milliseconds(900))
+        guard !Task.isCancelled else { return }
         cat = CatState()
         refreshProgress = 0
         refreshDone = false
         // The refresh queued next says how it went instead.
-        guard !refreshQueued else { return }
+        guard queuedRefresh == nil else { return }
         // Once the cat is back in, so it never covers the note.
         if case .retrying(let tried) = notice, problem == nil {
             show(.fixed(tried))
@@ -470,15 +579,22 @@ final class AppModel {
     func reread(_ projects: [Project]) async {
         guard !projects.isEmpty else { return }
         await untilIdle()
-        let lastRefresh = cache.lastRefresh
+        let round = markRound
         var results: [(Project, RefreshResult)] = []
-        for (project, read) in read(projects) { results.append((project, await read.value)) }
+        let batch = read(projects)
+        for await event in batch.events {
+            if case .ready(let index, let result) = event { results.append((projects[index], result)) }
+        }
         await untilIdle()
-        guard cache.lastRefresh == lastRefresh else { return }
-        for (project, result) in results { land(result, for: project) }
+        guard !Task.isCancelled, markRound == round else { batch.cancel(); return }
+        observePersonal(batch.personal)
+        for (project, result) in results {
+            land(result, for: project)
+            overviewMarks[project.id] = nil
+        }
         saveCache()
         WidgetCenter.shared.reloadAllTimelines()
-        readListings(projects, marked: false)
+        batch.network.scheduleBackground { readListings(projects, marked: false) }
         // A note about these projects' sources says what is wrong now: a source signed in to again takes it away.
         if case .problem(let shown) = notice, projects.contains(where: { shown.projects.contains($0.id) }) {
             let noted = refreshable.filter { shown.projects.contains($0.id) }
@@ -486,71 +602,92 @@ final class AppModel {
         }
     }
 
-    /// Starts reading every one of `projects` at once, each connection's numbers once for all of them.
-    private func read(_ projects: [Project]) -> [(Project, Task<RefreshResult, Never>)] {
-        let reads = projects.map { project in
-            ProjectRead(project: project, metrics: metricsInUse(project), previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
+    /// Account-only results can arrive after the last card. A new round or a stop invalidates the old read.
+    private func observePersonal(_ task: Task<NumberResults, Never>?) {
+        guard let task else { return }
+        personalRead = Task {
+            let numbers = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+            guard !Task.isCancelled else { return }
+            cache.readings.land(numbers)
+            if !isRefreshing || cardsLanded { saveCache() }
+            personalRead = nil
         }
-        cache.readings.prune(projects: self.projects, connections: personalConnections)
-        return Array(zip(projects, provider.refresh(reads, personal: personalConnections, readings: cache.readings, now: Date())))
     }
 
-    /// The connections whose own numbers a refresh reads and 待你处理 shows: none in demo mode, which has made-up
-    /// projects only.
-    private var personalConnections: [Connection] { settings.demoMode ? [] : workspace.connections }
+    private func read(_ projects: [Project]) -> RefreshBatch {
+        personalRead?.cancel()
+        let widgets = SharedContainer.widgetMetrics()
+        let reads = projects.map { project in
+            ProjectRead(
+                project: project, metrics: MetricsInUse.forProject(project, widgets: widgets),
+                previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? []
+            )
+        }
+        // Mutating a nested value invalidates every cache observer, even when pruning removes nothing.
+        let personal = personalConnections
+        var readings = cache.readings
+        if readings.prune(projects: self.projects, connections: personal) { cache.readings = readings }
+        return provider.refreshBatch(reads, personal: personal, readings: readings, now: Date())
+    }
+
+    /// The connections whose own numbers a refresh reads and 待你处理 shows: demo mode's made-up account there.
+    private var personalConnections: [Connection] { settings.demoMode ? DemoWorld.connections : workspace.connections }
 
     /// Keeps what a read of `project` found, and the settings it learned on the way.
     @discardableResult
     private func land(_ result: RefreshResult, for project: Project) -> ProjectSnapshot {
         adoptPostHogSettings(zone: result.posthogTimeZone, currency: result.posthogCurrency, for: project.id)
         adoptSurfaces(result.surfaces, for: project.id)
+        var result = result
+        if let changed = stripeRevenueChangedAt[project.id], result.snapshot.fetchedAt < changed {
+            // A read started before the source changed must not land the other account's money.
+            result.snapshot.discardSales()
+        }
         return cache.land(result, for: project)
     }
 
     /// A pause at the end of a refresh, skipped once a tap has queued the next refresh.
     private func endPause(_ duration: Duration) async {
-        guard !refreshQueued else { return }
+        guard queuedRefresh == nil else { return }
         let pause = Task<Void, Never> { try? await Task.sleep(for: duration) }
         endWait = pause
         await pause.value
-        endWait = nil
+        if !Task.isCancelled { endWait = nil }
     }
 
-    private func endRefresh() {
-        isRefreshing = false
-        cardsLanded = false
-        let waiters = idleWaiters
-        idleWaiters = []
-        waiters.forEach { $0.resume() }
-    }
-
-    /// Returns once no refresh is running.
     private func untilIdle() async {
-        while isRefreshing { await withCheckedContinuation { idleWaiters.append($0) } }
+        while let activeRefresh { await activeRefresh.wait() }
     }
 
-    /// Reads the store listings of `projects` that are due (`StoreListing.readInterval`), all at once, after the cards:
+    /// Reads the store listings of `projects` that are due after the cards:
     /// they are not on 总览, so they neither compete with the cards' reads nor hold up the refresh. Each lands as it
     /// comes; with `marked`, new ratings are marked on the 商店 tab unless another refresh has started since.
     private func readListings(_ projects: [Project], marked: Bool) {
         guard listingsRead == nil else { return }
         let provider = self.provider
         let now = Date()
-        let reads = projects.compactMap { project -> (Project, Task<StoreListings, Never>)? in
-            let previous = cache.listings[project.id]
-            guard project.hasStore, previous?.needsRead(for: project, at: now) ?? true else { return nil }
-            return (project, Task { await provider.listings(for: project, previous: previous) })
-        }
-        guard !reads.isEmpty else { return }
+        let due = projects.filter { $0.hasStore && (cache.listings[$0.id]?.needsRead(for: $0, at: now) ?? true) }
+        guard !due.isEmpty else { return }
         let round = markRound
         listingsRead = Task {
-            for (project, read) in reads {
-                let listings = await read.value
-                guard !Task.isCancelled else { return }
-                let added = cache.land(listings, for: project)
-                if marked, round == markRound, !added.isEmpty { ratingMarks[project.id] = added }
-                adoptStorefronts(of: project.id)
+            await withTaskGroup(of: (Project, StoreListings).self) { group in
+                var next = due.makeIterator()
+                @MainActor func submit(_ project: Project) {
+                    let previous = cache.listings[project.id]
+                    group.addTask { (project, await provider.listings(for: project, previous: previous)) }
+                }
+                for _ in 0..<RefreshBatch.projectLimit {
+                    if let project = next.next() { submit(project) }
+                }
+                for await (project, listings) in group {
+                    guard !Task.isCancelled else { return }
+                    let added = cache.land(listings, for: project)
+                    if marked, round == markRound, !added.isEmpty { ratingMarks[project.id] = added }
+                    adoptStorefronts(of: project.id)
+                    if let project = next.next() { submit(project) }
+                }
             }
+            guard !Task.isCancelled else { return }
             saveCache()
             listingsRead = nil
         }
@@ -559,7 +696,9 @@ final class AppModel {
     /// Reads the listings of store projects that have none yet, such as right after an update, without a refresh.
     func loadMissingListings() {
         guard !isRefreshing else { return }
-        readListings(projects.filter { $0.hasStore && cache.listings[$0.id] == nil }, marked: false)
+        RefreshNetwork().scheduleBackground {
+            readListings(projects.filter { $0.hasStore && cache.listings[$0.id] == nil }, marked: false)
+        }
     }
 
     /// Waits for the store listings being read, so pulling to refresh on 商店 ends once they are in.
@@ -567,16 +706,12 @@ final class AppModel {
         await listingsRead?.value
     }
 
-    /// The shortest a card stays lifted, so its trace is seen going round even when its numbers were already in.
-    static let liftFloor: Duration = .milliseconds(650)
-    /// From a card landing to its rise being marked and the next card lifting. `Odometer` eases out, so the digits
-    /// have about settled by then and the cards follow each other without a pause.
-    static let handOver: Duration = .milliseconds(450)
-
     private func playTicks(columns: Int) {
+        let round = markRound
         for column in 0..<columns {
-            Task { [feedback] in
+            Task {
                 try? await Task.sleep(for: .milliseconds(column * 110))
+                guard isRefreshing, markRound == round else { return }
                 feedback.tick(column: column)
             }
         }
@@ -586,9 +721,10 @@ final class AppModel {
         cat.reaction = reaction
         cat.reactionToken += 1
         let token = cat.reactionToken
+        let round = markRound
         Task {
             try? await Task.sleep(for: Self.reactionStay(reaction))
-            if cat.reactionToken == token { cat.reaction = nil }
+            if markRound == round, cat.reactionToken == token { cat.reaction = nil }
         }
     }
 
@@ -601,11 +737,32 @@ final class AppModel {
         }
     }
 
+    var canReplayOverview: Bool { !isRefreshing && !cache.overviewMarks.isEmpty }
+
+    func replayOverview() {
+        guard canReplayOverview else { return }
+        replayTask?.cancel()
+        replayingOverview = true
+        overviewMarks = [:]
+        replayFade.reset()
+        // Give even a still-visible chip a new entrance on successive taps.
+        replayTask = Task {
+            guard (try? await Task.sleep(for: .milliseconds(160))) != nil else { return }
+            overviewMarks = cache.overviewMarks
+            replayFade.run()
+            Analytics.overviewRefreshReplayed()
+        }
+    }
+
     private func clearMarks() {
         markFade.reset()
         markRound += 1
         marks = [:]
-        unchanged = []
+        replayTask?.cancel()
+        replayTask = nil
+        replayingOverview = false
+        replayFade.reset()
+        overviewMarks = [:]
         refreshMark = nil
         ratingMarks = [:]
         newReviews = []
@@ -620,7 +777,7 @@ final class AppModel {
     private(set) var revenueDetailFailures: [UUID: String] = [:]
 
     /// The projects the 收入 tab shows: those that take revenue, and those linked to RevenueCat for its subscriptions.
-    var moneyProjects: [Project] { refreshable.filter { $0.metrics.revenue != .none || $0.revenueCat != nil } }
+    var moneyProjects: [Project] { refreshable.filter { $0.metrics.revenue != .none || $0.revenueCat != nil || $0.stripe != nil } }
 
     /// Reads the detail of each project whose sales changed since its last read, one project at a time (RevenueCat
     /// allows 25 chart reads a minute), and a RevenueCat project's again once an hour has passed for its
@@ -629,11 +786,13 @@ final class AppModel {
         revenueDetailTried = [:]
         if revenueDetailTask == nil {
             let round = revenueDetailRound
-            revenueDetailTask = Task {
-                while round == revenueDetailRound, let (project, key) = nextRevenueDetail(now: Date()) {
-                    await readRevenueDetail(project, key: key, round: round)
+            RefreshNetwork().scheduleBackground {
+                revenueDetailTask = Task {
+                    while round == revenueDetailRound, let (project, key) = nextRevenueDetail(now: Date()) {
+                        await readRevenueDetail(project, key: key, round: round)
+                    }
+                    if round == revenueDetailRound { revenueDetailTask = nil }
                 }
-                if round == revenueDetailRound { revenueDetailTask = nil }
             }
         }
         await revenueDetailTask?.value
@@ -644,7 +803,7 @@ final class AppModel {
             let key = RevenueDetailKey(project: project, snapshot: snapshot(project.id), now: now)
             guard revenueDetailTried[project.id] != key else { continue }
             guard let read = revenueDetailRead[project.id] else { return (project, key) }
-            if read.key != key || (project.revenueCat != nil && now.timeIntervalSince(read.at) >= RevenueDetail.subscriptionsStay) {
+            if read.key != key || ((project.revenueCat != nil || project.stripe != nil) && now.timeIntervalSince(read.at) >= RevenueDetail.subscriptionsStay) {
                 return (project, key)
             }
         }
@@ -749,7 +908,7 @@ final class AppModel {
 
     /// The person says the product is not on `platform`: the 商店 tab stops offering to connect it.
     func leaveOut(_ platform: ConnectorID, of project: Project) {
-        guard var current = workspace.projects.first(where: { $0.id == project.id }) else { return }
+        guard var current = projects.first(where: { $0.id == project.id }) else { return }
         current.storesLeftOut.insert(platform)
         save(project: current)
     }
@@ -800,11 +959,31 @@ final class AppModel {
     }
 
     func save(project: Project) {
+        recorded { keep(project) }
+    }
+
+    private func invalidateStripe(from before: Project, to project: Project) {
+        guard before.stripe != project.stripe || before.stripeRevenueLink != project.stripeRevenueLink else { return }
+        forgetRevenueDetails()
+        boards[project.id] = nil
+        guard before.stripeRevenueLink != project.stripeRevenueLink else { return }
+        stripeRevenueChangedAt[project.id] = .now
+        cache.snapshots[project.id]?.discardSales()
+        saveCache()
+    }
+
+    private func keep(_ project: Project) {
         var project = project
         project.keepCardChartsInUse()
+        // A sample project changes in memory, for as long as demo mode lasts.
+        if settings.demoMode, let index = editableProjects.firstIndex(where: { $0.id == project.id }) {
+            editableProjects[index] = project
+            return
+        }
         let index = workspace.projects.firstIndex { $0.id == project.id }
         if let index {
             let before = workspace.projects[index]
+            invalidateStripe(from: before, to: project)
             // Google Play reviews are kept across refreshes; another app's are not this one's, nor its listing.
             if let package = before.googlePlay?.packageName, package != project.googlePlay?.packageName {
                 cache.forgetStore(.googlePlay, of: project.id)
@@ -830,9 +1009,14 @@ final class AppModel {
     /// on its own card), then reads any number that is now shown but was never read, and `project` again when its
     /// sources or counting changed (`countingChanged`).
     func saveCard(_ layout: CardLayout, for project: Project, everywhere: Bool, dragged: Bool = false, countingChanged: Bool = false, measured: [Metric: Double] = [:]) {
+        recorded { keepCard(layout, for: project, everywhere: everywhere, dragged: dragged, countingChanged: countingChanged, measured: measured) }
+    }
+
+    private func keepCard(_ layout: CardLayout, for project: Project, everywhere: Bool, dragged: Bool, countingChanged: Bool, measured: [Metric: Double]) {
         var changed: [Project] = []
-        for index in workspace.projects.indices {
-            var target = workspace.projects[index]
+        var all = editableProjects
+        for index in all.indices {
+            var target = all[index]
             if target.id == project.id {
                 target = project
                 target.card = layout
@@ -848,10 +1032,11 @@ final class AppModel {
                 continue
             }
             target.keepCardChartsInUse()
-            workspace.projects[index] = target
+            all[index] = target
             changed.append(target)
         }
-        SharedContainer.workspace.save(workspace)
+        editableProjects = all
+        saveWorkspace()
         // What the library just read is today's number too: keep it rather than reading it again.
         if !countingChanged, !measured.isEmpty, var snapshot = cache.snapshots[project.id] {
             // Unless the cache was read under other counting, whose numbers the next refresh replaces anyway.
@@ -874,7 +1059,7 @@ final class AppModel {
     /// refresh reads it again. What the chart shows now is the number until then. False when the card has no room.
     @discardableResult
     func pinNumber(_ number: ChartNumber, chart tile: InsightTile, reading: ChartReading, on project: Project) -> Bool {
-        guard var current = workspace.projects.first(where: { $0.id == project.id }), let card = layout(current).pinning(number) else { return false }
+        guard var current = projects.first(where: { $0.id == project.id }), let card = layout(current).pinning(number) else { return false }
         current.cardCharts.removeAll { $0.id == tile.id }
         current.cardCharts.append(tile)
         saveCard(card, for: current, everywhere: false, measured: [.chart(number): reading.value])
@@ -888,7 +1073,7 @@ final class AppModel {
     /// Has a surface's card row show a dashboard chart's days (`ProjectSurface.chart`), from what the chart shows now
     /// until the next refresh reads it again. A chart has no split by system, so the row's goes.
     func followChart(_ tile: InsightTile, days: [Int], surface id: String, on project: Project) {
-        guard var current = workspace.projects.first(where: { $0.id == project.id }), let index = current.metrics.surfaces?.firstIndex(where: { $0.id == id }) else { return }
+        guard var current = projects.first(where: { $0.id == project.id }), let index = current.metrics.surfaces?.firstIndex(where: { $0.id == id }) else { return }
         current.metrics.surfaces?[index].chart = tile.id
         current.metrics.surfaces?[index].splitBySystem = false
         current.cardCharts.removeAll { $0.id == tile.id }
@@ -1035,8 +1220,6 @@ final class AppModel {
     private(set) var dashboardLists: [UUID: [DashboardSummary]] = [:]
     /// The dashboard each project's page shows; none is its overview. Going back to the project shows it again.
     var openBoards: [UUID: DashboardRef] = [:]
-    /// Stars given in the demo, which saves nothing.
-    private var demoShelves: [UUID: [DashboardRef]] = [:]
     /// Dashboards read on project pages while the app is open, so going back to one shows it at once.
     @ObservationIgnored private var dashboardRuns: [String: DashboardRun] = [:]
 
@@ -1046,6 +1229,18 @@ final class AppModel {
         let run = DashboardRun(ref: ref)
         dashboardRuns[key] = run
         return run
+    }
+
+    /// After 问问 changed the project's PostHog: its dashboards listed again and each one open read again. A dashboard
+    /// it made joins the page's chips.
+    func posthogChanged(_ project: Project, dashboard made: DashboardRef? = nil) async {
+        _ = try? await listDashboards(project, again: true)
+        if let made, let current = projects.first(where: { $0.id == project.id }), !(shelf(for: current) ?? []).contains(where: { $0.id == made.id }) {
+            star(made, true, in: current)
+        }
+        for (key, run) in dashboardRuns where key.hasPrefix("\(project.id)-") {
+            await run.reload(project, provider: provider)
+        }
     }
 
     @discardableResult
@@ -1061,7 +1256,9 @@ final class AppModel {
     /// the list is read; nil while there is nothing to show yet.
     func shelf(for project: Project) -> [DashboardRef]? {
         let list = dashboardLists[project.id]
-        guard let saved = settings.demoMode ? demoShelves[project.id] : project.boards else {
+        // As kept now: the page may hold the project from before a change.
+        let project = projects.first { $0.id == project.id } ?? project
+        guard let saved = project.boards else {
             let following = [project.metrics.dashboard].compactMap { $0 } + project.cardCharts.map(\.dashboard)
             return list.map { DashboardShelf.starters($0, following: following) }
         }
@@ -1072,16 +1269,15 @@ final class AppModel {
 
     /// Adds a dashboard to the chips, at the end, or takes it off.
     func star(_ ref: DashboardRef, _ on: Bool, in project: Project) {
-        var refs = shelf(for: project) ?? []
-        refs.removeAll { $0.id == ref.id }
-        if on { refs.append(ref) }
-        if settings.demoMode {
-            demoShelves[project.id] = refs
-        } else if let index = workspace.projects.firstIndex(where: { $0.id == project.id }) {
-            workspace.projects[index].boards = refs
-            SharedContainer.workspace.save(workspace)
+        recorded {
+            var refs = shelf(for: project) ?? []
+            refs.removeAll { $0.id == ref.id }
+            if on { refs.append(ref) }
+            guard let index = editableProjects.firstIndex(where: { $0.id == project.id }) else { return }
+            editableProjects[index].boards = refs
+            saveWorkspace()
+            Analytics.dashboardStarred(on, count: refs.count)
         }
-        Analytics.dashboardStarred(on, count: refs.count)
     }
 
     /// Keeps what the card editor, the counting page or project settings changed in a project: its card (on every
@@ -1089,6 +1285,10 @@ final class AppModel {
     /// counting, the surfaces its card reads one by one or its sources (`sourcesChanged`) changed; names, pictures and
     /// rows only moved keep their numbers.
     func saveEdits(_ edited: Project, from original: Project, source: Analytics.CountingSource, everywhere: Bool = false, dragged: Bool = false, measured: [Metric: Double] = [:], sourcesChanged: Bool = false) {
+        recorded { keepEdits(edited, from: original, source: source, everywhere: everywhere, dragged: dragged, measured: measured, sourcesChanged: sourcesChanged) }
+    }
+
+    private func keepEdits(_ edited: Project, from original: Project, source: Analytics.CountingSource, everywhere: Bool, dragged: Bool, measured: [Metric: Double], sourcesChanged: Bool) {
         var project = edited
         project.metrics.surfaces = project.metrics.surfaces?.map(\.tidied)
         let counting = project.metrics.inEffect != original.metrics.inEffect
@@ -1118,7 +1318,12 @@ final class AppModel {
 
     func delete(project: Project) {
         workspace.projects.removeAll { $0.id == project.id }
+        changeLog.forget(project: project.id)
+        Self.changeStore.save(changeLog)
         SharedContainer.removeProjectIcons(project.id)
+        overviewMarks[project.id] = nil
+        cache.overviewMarks[project.id] = nil
+        stripeRevenueChangedAt[project.id] = nil
         cache.snapshots[project.id] = nil
         cache.reviews[project.id] = nil
         cache.listings[project.id] = nil
@@ -1129,17 +1334,21 @@ final class AppModel {
         Analytics.projectDeleted(project, projectCount: workspace.projects.count)
     }
 
+    /// Connections saved since launch, new or signed in to again: 问问's sign-in button waits for the next.
+    private(set) var signIns = 0
+
     /// Saves a new connection, reusing an existing one with the same title on the same service.
     @discardableResult
     func add(connection: Connection, credential: Credential) throws -> Connection {
         var connection = connection
-        if let existing = workspace.connections.first(where: { $0.connector == connection.connector && $0.title == connection.title && $0.subtitle == connection.subtitle }) {
+        if let existing = workspace.connections.first(where: { $0.matches(connection) }) {
             connection.id = existing.id
         }
         try credentials.save(credential, for: connection.id)
         workspace.connections.removeAll { $0.id == connection.id }
         workspace.connections.append(connection)
         SharedContainer.workspace.save(workspace)
+        signIns += 1
         return connection
     }
 
@@ -1164,7 +1373,11 @@ final class AppModel {
     func remove(connection: Connection) {
         try? credentials.delete(connectionId: connection.id)
         workspace.connections.removeAll { $0.id == connection.id }
-        for index in workspace.projects.indices { workspace.projects[index].unlink(connection: connection.id) }
+        for index in workspace.projects.indices {
+            let before = workspace.projects[index]
+            workspace.projects[index].unlink(connection: connection.id)
+            if connection.connector == .stripe { invalidateStripe(from: before, to: workspace.projects[index]) }
+        }
         SharedContainer.workspace.save(workspace)
         Analytics.accountRemoved(connection.connector)
     }
@@ -1172,10 +1385,18 @@ final class AppModel {
     // MARK: Settings
 
     func update(_ change: (inout AppSettings) -> Void) {
+        recorded { keep(change) }
+    }
+
+    private func keep(_ change: (inout AppSettings) -> Void) {
         var next = settings
         change(&next)
         guard next != settings else { return }
         let modeChanged = next.demoMode != settings.demoMode
+        if modeChanged, let run = activeRefresh {
+            cancel(run)
+            if !run.completed.isEmpty { saveCache() }
+        }
         settings = next
         feedback.hapticsOn = next.haptics
         feedback.soundOn = next.sound
@@ -1189,12 +1410,20 @@ final class AppModel {
     }
 
     private func switchMode() {
+        stripeRevenueChangedAt = [:]
+        cat = CatState()
+        show(nil)
         clearMarks()
         forgetRevenueDetails()
         // Listings still being read belong to the other mode's cache.
+        personalRead?.cancel()
         listingsRead?.cancel()
         listingsRead = nil
         stages = [:]
+        // Demo mode starts from the sample arrangement each time.
+        demoProjects = nil
+        demoToDos = nil
+        demoChangeLog = ChangeLog()
         if settings.demoMode {
             startDemo()
         } else {
@@ -1204,19 +1433,34 @@ final class AppModel {
     }
 
     private func startDemo() {
-        let provider = DemoProvider(world: SharedContainer.demoWorld.load(), lateInDay: Self.storeShots, persist: { SharedContainer.demoWorld.save($0) })
+        #if DEBUG
+        // Exercise stopping an in-flight refresh even when accessibility snapshots take several seconds.
+        let latency: Duration = ProcessInfo.processInfo.arguments.contains("-slowDemoRefresh") ? .seconds(2) : .milliseconds(350)
+        #else
+        let latency: Duration = .milliseconds(350)
+        #endif
+        let provider = DemoProvider(world: SharedContainer.demoWorld.load(), latency: latency, lateInDay: Self.storeShots, persist: { SharedContainer.demoWorld.save($0) })
         demo = provider
         Task { await seedDemoIfEmpty(provider) }
     }
 
-    /// Fills an empty demo cache (or one saved before metrics had ids) with today's sample numbers, so the first
-    /// screen is never a row of dashes.
+    /// Fills an empty demo cache (or one saved before metrics had ids, or before the demo had an account of its own)
+    /// with today's sample numbers, so the first screen is never a row of dashes and 待你处理 is whole.
     private func seedDemoIfEmpty(_ provider: DemoProvider) async {
-        guard settings.demoMode, cache.snapshots.isEmpty || cache.snapshots.values.contains(where: \.values.isEmpty) else { return }
-        for result in await provider.seed() {
-            guard let project = DemoWorld.projects.first(where: { $0.id == result.snapshot.projectId }) else { continue }
-            cache.land(result, for: project)
-            cache.land(await provider.listings(for: project, previous: nil), for: project)
+        guard settings.demoMode else { return }
+        let personal = personalConnections
+        let unread = personal.contains { cache.readings.personal[$0.id] == nil }
+        let empty = cache.snapshots.isEmpty || cache.snapshots.values.contains(where: \.values.isEmpty)
+        guard empty || unread else { return }
+        if empty {
+            for result in await provider.seed() {
+                guard let project = DemoWorld.projects.first(where: { $0.id == result.snapshot.projectId }) else { continue }
+                cache.land(result, for: project)
+                cache.land(await provider.listings(for: project, previous: nil), for: project)
+            }
+        }
+        if unread {
+            cache.readings.land(await provider.read(NumberPlan(projects: [], personal: personal, store: ReadingStore(), now: Date())))
         }
         saveCache()
     }
@@ -1244,6 +1488,8 @@ final class AppModel {
             workspace = Workspace()
             cache = RefreshCache()
             demo = nil
+            Self.changeStore.remove()
+            changeLog = ChangeLog()
         }
         if arguments.contains("-demo") {
             settings.demoMode = true
@@ -1288,16 +1534,131 @@ final class AppModel {
     }
 }
 
+// MARK: Arranging
+
+/// Who makes a change, for 改动记录: the person in a screen, or 问问 in a conversation with its line for it.
+struct ChangeAuthor {
+    var source: ChangeLog.Entry.Source
+    /// The change's id in its conversation, so its card and its entry are one.
+    var id: String?
+    var summary: String?
+    var conversationId: UUID?
+
+    static let person = ChangeAuthor(source: .person)
+}
+
+extension AppModel {
+    /// 改动记录, newest first: demo mode's own while it lasts.
+    var changes: [ChangeLog.Entry] { (settings.demoMode ? demoChangeLog : changeLog).entries }
+
+    func change(_ id: String) -> ChangeLog.Entry? { (settings.demoMode ? demoChangeLog : changeLog).entry(id) }
+
+    /// The app as the table reads it (`AppActions`). `titled` names each number as the cards do, for 问问.
+    func arrangement(titled: Bool = false) -> AppState {
+        let projects = projects
+        var shelves: [UUID: [DashboardRef]] = [:]
+        var titles: [String: String] = [:]
+        if titled {
+            for project in projects {
+                shelves[project.id] = shelf(for: project)
+                for metric in Metric.library + project.card.metrics + CardLayout.perSurfaceChoices {
+                    titles[project.id.uuidString + metric.id] = metric.title(in: project)
+                }
+            }
+        }
+        let named = titles
+        return AppState(settings: settings, projects: projects, toDos: toDoLayout, cells: allToDos, shelves: shelves) { metric, project in
+            named[project.id.uuidString + metric.id] ?? metric.title
+        }
+    }
+
+    /// Runs a change and keeps in 改动记录 what it did to the table's fields, by `author`; nil keeps nothing (taking a
+    /// change back). A change made inside another is kept with it.
+    @discardableResult
+    func recorded<T>(by author: ChangeAuthor? = .person, _ body: () -> T) -> T {
+        guard !recording else { return body() }
+        recording = true
+        defer { recording = false }
+        let demo = settings.demoMode
+        let before = author == nil ? nil : arrangement()
+        let result = body()
+        // Switching demo mode swaps every project: nothing to compare.
+        if let author, let before, demo == settings.demoMode {
+            record(AppActions.diff(from: before, to: arrangement()), by: author)
+        }
+        return result
+    }
+
+    private func record(_ edits: [AppEdit], by author: ChangeAuthor) {
+        guard !edits.isEmpty else { return }
+        for (index, edit) in edits.enumerated() {
+            let id = author.id.map { index == 0 ? $0 : "\($0)-\(index)" } ?? UUID().uuidString
+            if settings.demoMode {
+                demoChangeLog.add(edit, source: author.source, id: id, summary: author.summary, conversationId: author.conversationId)
+            } else {
+                changeLog.add(edit, source: author.source, id: id, summary: author.summary, conversationId: author.conversationId)
+            }
+        }
+        if !settings.demoMode { Self.changeStore.save(changeLog) }
+    }
+
+    /// Makes `state`, as 问问's change left it (`AppActions.change`), the app's, and keeps `edit` in 改动记录.
+    func apply(_ state: AppState, edit: AppEdit, by author: ChangeAuthor) {
+        recorded(by: nil) { arrange(state, part: edit.part, projectId: edit.projectId, source: .ask) }
+        record([edit], by: author)
+    }
+
+    /// Saves one part of `state` as the screens save it.
+    private func arrange(_ state: AppState, part: AppPart, projectId: UUID?, source: Analytics.CountingSource) {
+        switch part {
+        case .appearance:
+            let next = state.settings
+            update { $0 = next }
+        case .home:
+            guard reorder(state.projects.map(\.id)) else { return }
+            setToDos(state.toDos)
+            saveWorkspace()
+        case .card, .project, .counting:
+            guard let edited = state.project(projectId), let original = projects.first(where: { $0.id == projectId }) else { return }
+            saveEdits(edited, from: original, source: source)
+        }
+    }
+
+    /// Takes back `keys` of a change (every field when nil) that are still as it left them, and marks them in
+    /// 改动记录 under `entry`. Returns the keys taken back.
+    @discardableResult
+    func undo(_ edit: AppEdit, keys: Set<String>? = nil, entry id: String?) -> [String] {
+        var state = arrangement()
+        let undone = AppActions.undo(edit, keys: keys, in: &state)
+        guard !undone.isEmpty else { return [] }
+        recorded(by: nil) { arrange(state, part: edit.part, projectId: edit.projectId, source: .undo) }
+        if let id { undid(undone, of: id) }
+        return undone
+    }
+
+    /// Marks fields of an entry taken back.
+    func undid(_ keys: [String], of id: String) {
+        if settings.demoMode {
+            demoChangeLog.undid(keys, of: id)
+        } else {
+            changeLog.undid(keys, of: id)
+            Self.changeStore.save(changeLog)
+        }
+    }
+}
+
 /// What a project's 收入 detail was read for: its sales as the latest refresh counted them, the day (RevenueCat's
 /// UTC one and the project's own), and how it takes revenue. The detail is read again when any of them changes.
 private struct RevenueDetailKey: Equatable {
     var sales: [Double?]
     var days: [String]
     var revenue: MetricSettings.Revenue
+    var stripe: SourceLink?
 
     init(project: Project, snapshot: ProjectSnapshot?, now: Date) {
         sales = Metric.sales.map { snapshot?[$0] }
         days = [RevenueCatClient.utcDate(now), ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone ?? "UTC").dayKey(now)]
+        stripe = project.stripe
         revenue = project.metrics.revenue
     }
 }

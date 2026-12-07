@@ -95,12 +95,20 @@ struct StoreDonePage: View {
                 SuccessBadge(text: badge)
                 SourceHeader(platform: platform, title: String(localized: "\(platform.displayName) 连上了"), subtitle: String(localized: "已选 \(appName)"))
                 reviewsCard
+                if keyless {
+                    ConnectionLink(title: "开启评论回复", symbol: "bubble.left") { session.upgradingStore = true }
+                }
                 if !keyless, apps.count > 1 { switcher }
             }
             .padding(16)
         }
         .safeAreaInset(edge: .bottom) { ContinueBar(action: next) }
         .sheetPage()
+        .sheet(isPresented: Bindable(session).upgradingStore) {
+            AppStoreConnectPage(upgrade: true) { session.upgradingStore = false }
+                .environment(session)
+                .modifier(ConnectionDetents(route: .connect(.appStore), session: session))
+        }
         .task(id: readKey) { await load() }
     }
 
@@ -110,7 +118,7 @@ struct StoreDonePage: View {
     private var countries: [String] { session.project.appStore?.countries ?? [] }
 
     /// Reads again when the app or its storefronts change.
-    private var readKey: String { appKey + "|" + countries.joined(separator: ",") }
+    private var readKey: String { appKey + (keyless ? "|public|" : "|private|") + countries.joined(separator: ",") }
 
     private var badge: String {
         if keyless { return String(localized: "不用密钥 · 读公开的评分和评论") }

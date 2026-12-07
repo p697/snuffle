@@ -12,12 +12,13 @@ import type { CallRecord, Claim, ClaimRefusal, Config, Finish, WalletState } fro
 import {
   bookedTokens,
   costUsd,
+  estimatedInputChars,
   meterFor,
   type Metered,
   type Official,
   PROTOCOL_OF,
   type Upstream,
-  upstreamRequest,
+  prepareUpstream,
 } from "./providers.ts";
 import { SseParser, sseEvent } from "./sse.ts";
 
@@ -56,7 +57,7 @@ export async function handleModel(caller: Caller, body: Uint8Array, config: Conf
   if (request.protocol !== protocol) throw new ApiError("model_changed", `this run now uses ${protocol}`);
   const official: Official = { model, effort, apiKey };
   // Checked before anything is claimed; the last call's tool choice is set once the claim says which call it is.
-  upstreamRequest(protocol, request.request, official, false);
+  const upstream = prepareUpstream(protocol, request.request, official);
 
   const claim = await deps.store.claimCall({
     runId: request.runId,
@@ -85,7 +86,7 @@ export async function handleModel(caller: Caller, body: Uint8Array, config: Conf
     asker,
     claim,
     official,
-    upstream: upstreamRequest(protocol, request.request, official, final),
+    upstream: upstream(final),
     startedAt: deps.now(),
     started: Date.now(),
   };
@@ -152,7 +153,9 @@ async function openUpstream(call: Call, disconnect: AbortSignal): Promise<Opened
     let failure: Refused;
     let retryAfterMs = RETRY_MS;
     try {
-      const response = await deps.fetch(upstream.url, { method: "POST", headers: upstream.headers, body: upstream.body, signal: abort.signal });
+      const response = await deps.fetch(upstream.url, {
+        method: "POST", headers: upstream.headers, body: upstream.body, signal: abort.signal, redirect: "manual",
+      });
       if (response.ok && response.body) {
         disconnect.removeEventListener("abort", hangUp);
         return { response: response as Opened["response"], abort, firstByteMs: Date.now() - call.started };
@@ -191,11 +194,20 @@ export function refusalReason(detail: string): string {
 async function refusedBy(provider: string, response: Response): Promise<Refused> {
   const status = response.status;
   const error = `${provider}_${status}`;
+  if (status >= 300 && status < 400) {
+    // Only the configured endpoint may receive the provider key and conversation.
+    await response.body?.cancel();
+    return { code: "unavailable", message: "questions are not available now", error };
+  }
   const detail = await response.text().catch(() => "");
   if (status === 429 || status >= 500) return { code: "model", message: "the model provider is busy; try again", error };
-  if (status === 403 && /unsupported_country/.test(detail)) {
-    // The provider does not serve the asker's country (its edge sees where the request to us came from). Nothing to
-    // fix on our side, and not to be worked around.
+  let providerError;
+  try {
+    providerError = JSON.parse(detail)?.error;
+  } catch {
+    // The provider's edge can return an HTML block page.
+  }
+  if (status === 403 && providerError?.code === "unsupported_country_region_territory") {
     return { code: "region", message: "questions are not available in your region", error: `${provider}_region` };
   }
   if (status === 401 || status === 403) {
@@ -205,12 +217,7 @@ async function refusedBy(provider: string, response: Response): Promise<Refused>
     return { code: "unavailable", message: "questions are not available now", error };
   }
   // The request the app built (its conversation): the provider's reason helps fix it and holds nothing of ours.
-  let message = "";
-  try {
-    message = String(JSON.parse(detail)?.error?.message ?? "");
-  } catch {
-    // not JSON
-  }
+  const message = String(providerError?.message ?? "");
   return { code: "invalid", message: `the provider refused the request (${status}): ${message.slice(0, 300)}`, error };
 }
 
@@ -293,7 +300,9 @@ function relay(call: Call, opened: Opened, disconnect: AbortSignal): Response {
     } else if (metered.outcome !== "tools") {
       status = metered.outcome === "answered" ? "answered" : "failed";
     }
-    const { tokens, estimated } = bookedTokens(metered, call.upstream.body.length, meter.streamed);
+    const bodyChars = call.upstream.body.length;
+    const inputChars = metered.tokens?.input === undefined ? estimatedInputChars(call.request.request, bodyChars) : bodyChars;
+    const { tokens, estimated } = bookedTokens(metered, inputChars, meter.streamed);
     try {
       await book(call, metered, { status, firstByteMs: opened.firstByteMs, tokens, estimated });
       if (!parser.atBoundary) send(new TextEncoder().encode("\n\n"));

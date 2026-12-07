@@ -62,6 +62,18 @@ final class Feedback {
         soft.impactOccurred(intensity: 0.35)
     }
 
+    /// One paw pressing the button while the cat kneads.
+    func knead() {
+        guard hapticsOn else { return }
+        soft.impactOccurred(intensity: 0.55)
+    }
+
+    /// The cat rummaging inside the button for a gift.
+    func rummage() {
+        guard hapticsOn else { return }
+        rigid.impactOccurred(intensity: 0.5)
+    }
+
     /// Wakes what a refresh plays right after the press: the release, a quiet card's beat and the digit ticks.
     func prepare() {
         light.prepare()

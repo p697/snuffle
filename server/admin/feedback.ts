@@ -1,5 +1,5 @@
-// Answers people chose to report, with everything the phone had: question, context, each step and the answer. They are
-// kept 30 days (cron.ts) and can be deleted sooner here.
+// Answers people chose to report, with everything the phone had: question, context, what was attached, each step and
+// the answer. They are kept 30 days (cron.ts) and can be deleted sooner here.
 import { html, page, pretty, short, table, time } from "./html.ts";
 
 export async function feedbackList(db: D1Database) {
@@ -23,6 +23,8 @@ export async function feedbackList(db: D1Database) {
 interface Transcript {
   question?: string;
   context?: string;
+  /** The `<attached>` block: what the person attached to the question in the app. */
+  attached?: string | null;
   model?: string;
   steps?: { name?: string; arguments?: unknown; output?: string }[];
   answer?: { answer?: string; cards?: unknown[]; followUps?: string[]; links?: unknown[] } | null;
@@ -44,10 +46,11 @@ export async function feedbackDetail(db: D1Database, id: number) {
     <details><summary>结果（${(step.output ?? "").length} 字符）</summary><pre>${pretty(step.output)}</pre></details></div>`);
   const answer = transcript.answer;
   return page(`反馈 #${row.id}`, html`
-    ${row.note ? html`<div class="note">${row.note}</div>` : ""}
+    ${row.note ? html`<blockquote class="feedback-note">${row.note}</blockquote>` : ""}
     <p class="muted">${time(row.created_at)} UTC · <a href="/accounts/${encodeURIComponent(row.account_id)}">${short(row.account_id)}</a>
       · ${transcript.model ?? "?"}${official ? html` · <a href="/runs/${row.run_id}">这次运行</a>` : ""}</p>
     <h2>问题</h2><pre>${transcript.question ?? ""}</pre>
+    ${transcript.attached ? html`<details open><summary>用户附上的图表和数字</summary><pre>${transcript.attached}</pre></details>` : ""}
     <details><summary>上下文（App 给模型的项目和口径）</summary><pre>${pretty(transcript.context)}</pre></details>
     <h2>步骤</h2>${steps.length ? steps : html`<p class="muted">没有调用工具</p>`}
     <h2>回答</h2><pre>${answer?.answer ?? ""}</pre>
@@ -55,8 +58,8 @@ export async function feedbackDetail(db: D1Database, id: number) {
     ${answer?.followUps?.length ? html`<p class="muted">追问：${answer.followUps.join(" / ")}</p>` : ""}
     ${answer?.links?.length ? html`<details><summary>链接</summary><pre>${JSON.stringify(answer.links, null, 2)}</pre></details>` : ""}
     ${transcript.question === undefined ? html`<h2>原始记录</h2><pre>${pretty(row.transcript)}</pre>` : ""}
-    <h2></h2>
-    <form method="post" action="/feedback/${row.id}/delete"><button class="danger">删除这条反馈</button></form>`, "/feedback");
+    <details><summary>管理反馈</summary>
+    <form method="post" action="/feedback/${row.id}/delete"><button class="danger">删除这条反馈</button></form></details>`, "/feedback");
 }
 
 export async function deleteFeedback(db: D1Database, id: number) {

@@ -6,8 +6,7 @@ enum Tab: String, Hashable {
     case today, money, store = "reviews", ask
 }
 
-/// Four tabs and the big refresh button between them. Tabs stay alive when hidden so their scroll position and
-/// navigation are kept.
+/// Mount each tab on its first visit, then keep its scroll position and navigation while it is hidden.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
@@ -15,6 +14,7 @@ struct RootView: View {
     @Environment(ReviewTranslator.self) private var translator
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = Self.launchTab
+    @State private var visitedTabs: Set<Tab> = [Self.launchTab]
     @State private var sheets = RootSheets(paywall: Self.launchPaywall)
     @State private var barHeight: CGFloat = 0
     /// The keyboard is up (`tabs`).
@@ -27,6 +27,8 @@ struct RootView: View {
     @State private var landedLeaving = false
     /// The one cat: where it is and where it jumps to.
     @State private var director = CatDirector()
+    /// Play with the cat by holding the refresh button.
+    @State private var play = CatPlay()
 
     /// Debug builds launched with `-paywall history` open on the paywall for that reason, so UI tests reach
     /// the entries demo mode leaves unlocked.
@@ -57,7 +59,7 @@ struct RootView: View {
             }
         }
         .onOpenURL { url in
-            guard url.isFileURL, let file = KeyFile(url: url) else { return }
+            guard let file = KeyFile(opened: url) else { return }
             model.openedKeyFile = file
             // An open connect flow takes the file itself; otherwise start one on the App Store page.
             if model.openConnectFlows == 0 {
@@ -65,10 +67,10 @@ struct RootView: View {
                 Analytics.addProjectOpened(.keyFile)
             }
         }
-        .sheet(isPresented: $keyFlow) { AddProjectFlow(startsAt: .appStore) }
+        .sheet(isPresented: $keyFlow) { AddProjectFlow(model: model, opening: .connect(.appStore)) }
         .sheet(item: $sheets.paywall) { reason in PaywallView(reason: reason) }
         .sheet(item: $sheets.sources) { request in
-            AddProjectFlow(target: .project(request.projectId), locked: true, opening: request.opening)
+            AddProjectFlow(model: model, target: .project(request.projectId), locked: true, opening: request.opening)
         }
         .sheet(item: $sheets.signIn) { request in ReconnectSheet(project: request.project, platform: request.platform) }
         .sheet(isPresented: Binding(get: { tasks.listShown }, set: { shown in
@@ -100,8 +102,13 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { Analytics.appOpened() }
         }
-        .onChange(of: tab) { _, value in Analytics.tabViewed(value) }
-        .onChange(of: sheets.reviewsToAnswer) { tab = .store }
+        .onChange(of: tab) { _, value in
+            visitedTabs.insert(value)
+            Analytics.tabViewed(value)
+        }
+        .onChange(of: sheets.reviewsToAnswer) { _, request in
+            if request != nil { tab = .store }
+        }
         // Reviews that come in while 商店 is open are seen at once, so its dot only lights for ones not looked at.
         .onChange(of: tab == .store && model.hasUnseenReviews, initial: true) { _, unseen in
             if unseen { model.markReviewsSeen() }
@@ -119,6 +126,7 @@ struct RootView: View {
         // Outermost, so the sheets presented here can read them too.
         .environment(sheets)
         .environment(director)
+        .environment(play)
     }
 
     /// The bar floats over the pages. A bottom safe-area inset does not reach the scroll views inside each tab's
@@ -133,15 +141,20 @@ struct RootView: View {
             }
             .environment(\.tabBarClearance, barHeight)
             .environment(\.keyboardShown, typing)
-            // The bar stays down while the keyboard is up, so the field being typed in sits right above the keys.
-            if !typing {
+            // The bar stays down while the keyboard is up, so the field being typed in sits right above the keys. Pinned
+            // to the screen's foot, it leaves downward from where it was rather than from above the keys, and so does
+            // the cat on its button.
+            Group { if !typing {
                 TabBar(tab: $tab)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                     .transition(.move(edge: .bottom))
                 // Clear of the cat's ears at rest; it only comes out further while a refresh runs.
-                RefreshNoticeBar()
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, barHeight + 16)
+                // During dictation AskView places this above the live draft and its stop button.
+                if tab != .ask || ask.dictation.phase == .idle {
+                    RefreshNoticeBar()
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, barHeight + 16)
+                }
                 if let landed {
                     AnswerLandedBar(landed: landed) {
                         tab = .ask
@@ -155,7 +168,8 @@ struct RootView: View {
                     .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-            }
+            } }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .animation(.snappy(duration: 0.3), value: landed)
         .background { CatCues(tab: tab, typing: typing, landedShown: landed != nil && !landedLeaving) }
@@ -163,7 +177,16 @@ struct RootView: View {
         .background { TouchWatch { director.touched() } }
         // Over everything, for the cat in the air between two seats.
         .overlayPreferenceValue(CatSpots.self) { CatStage(spots: $0) }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
+        // Over that, the cat at play: the dot it chases and what it brought.
+        .overlay { CatPlayLayer(tab: $tab) }
+        .coordinateSpace(.named(CatPlay.space))
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            typing = true
+            director.keyboardPresented = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            director.keyboardPresented = false
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
         // Kept for six seconds; going to 问问 by hand makes it moot.
         .onChange(of: ask.landed) { _, value in
@@ -185,13 +208,16 @@ struct RootView: View {
         }
     }
 
+    @ViewBuilder
     private func page(_ value: Tab, @ViewBuilder content: () -> some View) -> some View {
-        content()
-            .environment(\.pageTab, value)
-            .environment(\.pageShown, tab == value)
-            .opacity(tab == value ? 1 : 0)
-            .allowsHitTesting(tab == value)
-            .accessibilityHidden(tab != value)
+        if tab == value || visitedTabs.contains(value) {
+            content()
+                .environment(\.pageTab, value)
+                .environment(\.pageShown, tab == value)
+                .opacity(tab == value ? 1 : 0)
+                .allowsHitTesting(tab == value)
+                .accessibilityHidden(tab != value)
+        }
     }
 }
 
@@ -202,14 +228,14 @@ private struct TabBar: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            item(.today, String(localized: "总览"), "house")
-            item(.money, String(localized: "收入"), "dollarsign.circle")
+            item(.today, String(localized: "总览"))
+            item(.money, String(localized: "收入"))
             Color.clear.frame(width: 104, height: 50)
             // New reviews waiting for a reply, not every unanswered one: one left on purpose stops counting once seen.
-            item(.store, String(localized: "商店"), "star", dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
+            item(.store, String(localized: "商店"), dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
             // Still answering while another tab is in front; or an answer that landed while its conversation was not
             // on screen.
-            item(.ask, String(localized: "问问"), "bubble.left.and.text.bubble.right", dot: ask.hasUnread ? Palette.ink : nil, sniffing: tab != .ask && ask.isAnswering)
+            item(.ask, String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, sniffing: tab != .ask && ask.isAnswering)
                 .accessibilityValue(tab != .ask && ask.isAnswering ? Text("正在回答…") : ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
         }
         .padding(.horizontal, 12)
@@ -231,16 +257,28 @@ private struct TabBar: View {
         }
     }
 
+    @ViewBuilder
+    private func icon(for tab: Tab, selected: Bool) -> some View {
+        switch tab {
+        case .today: Image(systemName: selected ? "house.fill" : "house")
+        case .money: TabBarGlyph.coin.image(selected: selected)
+        case .store: Image(systemName: selected ? "star.fill" : "star")
+        case .ask: TabBarGlyph.trendBubble.image(selected: selected)
+        }
+    }
+
     /// Outlined and grey at rest; the selected tab fills its symbol and sits in an ink capsule, the same ink as the
     /// primary buttons. A filled symbol's cut-out (the $ of the coin) lets the capsule show through.
-    private func item(_ value: Tab, _ title: String, _ symbol: String, dot: Color? = nil, sniffing: Bool = false) -> some View {
+    private func item(_ value: Tab, _ title: String, dot: Color? = nil, sniffing: Bool = false) -> some View {
         let selected = tab == value
         return Button {
+            // Tapped again, 问问 goes back to its home, as a tab's stack goes back to its root.
+            if selected, value == .ask { ask.goHome() }
             tab = value
         } label: {
             VStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .symbolVariant(selected ? .fill : .none)
+                icon(for: value, selected: selected)
+                    .accessibilityHidden(true)
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(selected ? Palette.card : Palette.mute)
                     .frame(width: 56, height: 32)
@@ -309,7 +347,7 @@ private struct AnswerLandedBar: View {
                 Text("回答好了").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.ink).fixedSize()
                 Text(landed.question).font(.system(size: 14)).foregroundStyle(Palette.ink2).lineLimit(1)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.mute)
+                Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.mute)
             }
             .padding(.horizontal, 14)
             .frame(height: 52)
@@ -336,7 +374,7 @@ final class RootSheets {
     /// Signing in to a source again, from the note about failed sources.
     var signIn: SignInRequest?
     /// Each time 待你处理 sends the person to the reviews waiting for a reply on the 商店 tab: every project's, or one's.
-    private(set) var reviewsToAnswer: ReviewsRequest?
+    var reviewsToAnswer: ReviewsRequest?
 
     init(paywall: PaywallReason? = nil) {
         self.paywall = paywall

@@ -4,10 +4,15 @@ import Foundation
 public struct AskHistoryTurn: Codable, Hashable, Sendable {
     public var question: String
     public var answer: String
+    /// The turn it was: where its photos are, and what a kept conversation is checked against (`AskThread.continuing`).
+    public var turnId: UUID?
+    public var photoCount: Int?
 
-    public init(question: String, answer: String) {
+    public init(question: String, answer: String, turnId: UUID? = nil, photoCount: Int? = nil) {
         self.question = question
         self.answer = answer
+        self.turnId = turnId
+        self.photoCount = photoCount
     }
 }
 
@@ -44,8 +49,12 @@ public struct AskThread: Codable, Sendable {
     public var model: String
     public var question: String
     public var context: String
-    /// The person's notes (`MemoryTools.context`), sent after the context.
+    /// The person's notes (`MemoryBook.context`), sent after the context.
     public var memory: String?
+    /// What they attached to the question (`AskAttachment.context`), sent just before it.
+    public var attached: String?
+    /// The reviews they attached, by the name an answer may show them with ("a1"; `AskAttachment.reviewRefs`).
+    public var attachedReviews: [String: String]?
     public var history: [AskHistoryTurn]
     public var locale: String?
     public var timeZone: String?
@@ -58,29 +67,77 @@ public struct AskThread: Codable, Sendable {
     /// Pages web searches returned, by URL without tracking parameters: the only links an answer may give.
     public var pages: [String: String] = [:]
 
+    /// `history` is the conversation's answered turns before this one, oldest first (at most `maxHistory` are
+    /// read), and `previous` the thread of the last of them: a follow-up goes on from the conversation it sent, so
+    /// the provider reads all of it from its cache (`continuing`).
     public init(
-        api: AskAPI, model: String, question: String, context: String, memory: String? = nil, history: [AskHistoryTurn],
-        tools: [ToolSpec], locale: String?, timeZone: String?
+        api: AskAPI, model: String, question: String, context: String, memory: String? = nil, attached: String? = nil,
+        attachedReviews: [String: String]? = nil, history: [AskHistoryTurn], previous: AskThread? = nil, tools: [ToolSpec],
+        locale: String?, timeZone: String?
     ) {
         self.api = api
         self.model = model
         self.question = question
         self.context = context
         self.memory = memory
-        self.history = history
+        self.attached = attached
+        self.attachedReviews = attachedReviews?.isEmpty == false ? attachedReviews : nil
         self.tools = tools.map(\.name)
         self.locale = locale
         self.timeZone = timeZone
-        items = AskDialect.start(api, history: history, opening: AskPrompt.opening(context: context, memory: memory, question: question, locale: locale, timeZone: timeZone))
+        let kept = previous.flatMap { Self.continuing($0, history: history, api: api) }
+        self.history = kept?.history ?? Array(history.suffix(Self.keptHistory))
+        // What the kept conversation already says is not said again; after a cut it may no longer be there.
+        let opening = AskPrompt.opening(
+            context: context, memory: memory, attached: attached, question: question, locale: locale, timeZone: timeZone,
+            since: kept?.cut == false ? previous : nil
+        )
+        items = kept.map { $0.items + [AskDialect.asking(api, opening)] } ?? AskDialect.start(api, history: self.history, opening: opening)
+    }
+
+    /// A follow-up keeps at most this many earlier turns, and at most `historyCharacters` of them.
+    public static let maxHistory = 12
+    static let historyCharacters = 100_000
+    /// The newest turns a conversation keeps when it passes either bound, or begins without the previous question's:
+    /// the older ones go together rather than one a question, so the conversation stays the start of the requests
+    /// after it, which the provider reads from its cache.
+    static let keptHistory = 6
+
+    /// The conversation `previous` began with (its history and opening, as sent), then its answer: the start of a
+    /// follow-up, kept as it was so the provider reads it from its cache. `history` is the conversation's answered
+    /// turns, ending with `previous`'s own. Past `maxHistory` or `historyCharacters` the oldest turns go (`cut`).
+    /// Nil when it cannot go on from there: another API, a turn answered in between, or a thread from before turns
+    /// were named.
+    static func continuing(_ previous: AskThread, history: [AskHistoryTurn], api: AskAPI) -> (items: [JSONValue], history: [AskHistoryTurn], cut: Bool)? {
+        let opening = previous.history.count * 2
+        guard previous.api == api, let answered = history.last, previous.items.indices.contains(opening),
+              previous.items[opening]["role"]?.text == "user" else { return nil }
+        var turns = previous.history + [answered]
+        var items = Array(previous.items[...opening]) + [AskDialect.answered(answered.answer)]
+        let sizes = items.map(\.wireData.count)
+        var cut = false
+        if turns.count > maxHistory || sizes.reduce(0, +) > historyCharacters {
+            var drop = max(turns.count - keptHistory, 0)
+            while drop < turns.count - 1, sizes[(drop * 2)...].reduce(0, +) > historyCharacters { drop += 1 }
+            turns.removeFirst(drop)
+            items.removeFirst(drop * 2)
+            cut = true
+        }
+        let ids = turns.map(\.turnId)
+        guard !ids.contains(nil), ids == history.suffix(turns.count).map(\.turnId), history.count >= turns.count else { return nil }
+        return (items, turns, cut)
     }
 
     /// The same question begun again in another API (the official model changed while it ran). Earlier steps are
     /// dropped with the conversation they were part of; the calls made still count.
     public func restarted(in api: AskAPI) -> AskThread {
-        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, history: history, tools: offered, locale: locale, timeZone: timeZone)
+        var thread = AskThread(api: api, model: model, question: question, context: context, memory: memory, attached: attached, attachedReviews: attachedReviews, history: history, tools: offered, locale: locale, timeZone: timeZone)
         thread.calls = calls
         return thread
     }
+
+    /// What a `context` card's number may come from: the context and what the person attached.
+    var readable: String { [context, attached].compactMap { $0 }.joined(separator: "\n") }
 
     /// The tools the model is given, in registry order.
     public var offered: [ToolSpec] { AskTools.named(tools) }
@@ -104,7 +161,7 @@ public struct AskThread: Codable, Sendable {
     /// The items of `kind` results list, by the names an answer may show them with: "r3.2" (the result's name and
     /// the item's `n`) and the same with the call id.
     public func listed(_ kind: AskItems.Kind) -> [String: String] {
-        var names: [String: String] = [:]
+        var names: [String: String] = kind == .review ? attachedReviews ?? [:] : [:]
         for (index, step) in steps.enumerated() where step.listed?.kind == kind {
             for (n, id) in (step.listed?.ids ?? []).enumerated() {
                 names["\(Self.resultName(index)).\(n + 1)"] = id
@@ -124,10 +181,12 @@ public struct AskThread: Codable, Sendable {
 /// (`server/PROTOCOL.md`, "The question on the phone"). Calls go out through `send`, which is the relay for the
 /// official model and the provider itself for an own key.
 public struct AskEngine {
-    public static let maxCalls = 6
-    public static let maxToolCalls = 8
+    /// As the relay's `callsMax`: room for work that builds on what it read. Simple questions still take one or two
+    /// calls; the instructions keep them there.
+    public static let maxCalls = 16
+    public static let maxToolCalls = 10
     /// Past this the conversation is long enough: the next call answers.
-    public static let finalCharacters = 200_000
+    public static let finalCharacters = 300_000
 
     public enum Progress {
         /// A model call starts; whatever text the last one streamed was not the answer.
@@ -158,21 +217,42 @@ public struct AskEngine {
     }
 
     /// Goes on with `thread` until the model answers. The thread holds every finished step, so after an error or a
-    /// cancellation it can be run again from there.
+    /// cancellation it can be run again from there. Photos are keyed by turn position: history first, then this question.
     public func answer(
         _ thread: inout AskThread,
+        photos: [Int: [Data]] = [:],
         isolation: isolated (any Actor)? = #isolation,
         progress: (Progress) -> Void
     ) async throws -> AskAnswer {
-        let offered = thread.offered
+        var offered = thread.offered
+        // Encode only once per run. Checkpoints and the text/tool budget contain no image bytes.
+        let api = thread.api
+        let photoParts = photos.mapValues { images in images.map { AskDialect.photo($0, api: api) } }
         while true {
             let final = thread.calls + 1 >= Self.maxCalls || thread.characters > Self.finalCharacters
             progress(.calling)
-            let stream = try await send(thread.api, AskDialect.request(thread.api, items: thread.items, tools: offered, final: final))
+            var items = thread.items
+            for (turn, images) in photoParts {
+                guard (0...thread.history.count).contains(turn) else { throw AskModelError("Missing photo turn") }
+                let index = turn * 2 // The opening alternates user and assistant messages.
+                guard items.indices.contains(index), items[index]["role"]?.text == "user",
+                      let content = items[index]["content"] else { throw AskModelError("Missing photo message") }
+                let textType: JSONValue = thread.api == .responses ? "input_text" : "text"
+                let parts = content.items ?? [["type": textType, "text": content]]
+                items[index].set("content", .array(parts + images))
+            }
+            let stream = try await send(thread.api, AskDialect.request(thread.api, items: items, tools: offered, final: final))
             var reader = AskDialect.reader(thread.api)
             var text = AskAnswerText()
+            var answering = false
             for try await event in stream {
                 let piece = try reader.read(event)
+                if reader.answering, !answering {
+                    // What streamed before the answer began was a remark on the way to it.
+                    answering = true
+                    text = AskAnswerText()
+                    progress(.calling)
+                }
                 guard !piece.isEmpty else { continue }
                 let shown = text.push(piece)
                 if !shown.isEmpty { progress(.text(shown)) }
@@ -183,11 +263,14 @@ public struct AskEngine {
             thread.items += reply.items
             guard !reply.calls.isEmpty, !final else {
                 guard let answer = AskAnswer.read(reply.message, pages: thread.pages) else { throw AskModelError("no answer") }
-                return answer.verified(outputs: thread.outputs, context: thread.context, charts: thread.charts, reviews: thread.listed(.review))
+                return answer.verified(outputs: thread.outputs, context: thread.readable, charts: thread.charts, reviews: thread.listed(.review), images: thread.listed(.image))
             }
-            progress(.tools(reply.calls))
-            let results = await tools(reply.calls, offered: offered, progress: progress)
-            try Task.checkCancellation()
+            let repeats = Self.repeats(reply.calls, after: thread.steps, offered: offered)
+            let shown = reply.calls.filter { call in !repeats.contains(call.id) && !offered.contains { $0.name == call.name && $0.isThink } }
+            if !shown.isEmpty { progress(.tools(shown)) }
+            // Every call gets its result into the thread before a stop is heeded: a thread kept with a call and no
+            // result is one no model takes up again (`resumeInterrupted`).
+            let results = await tools(reply.calls, first: thread.steps.count, offered: offered, repeats: repeats, progress: progress)
             var outputs: [(String, String)] = []
             for (call, result) in zip(reply.calls, results) {
                 // A result the app can draw, or whose items it can show, carries the name an answer points at it by.
@@ -200,17 +283,43 @@ public struct AskEngine {
                 for page in Self.pages(in: result.output) { thread.pages[page.url] = page.title }
             }
             thread.items += AskDialect.outputs(thread.api, outputs)
+            // A service connected while the question waited brings its tools to the calls after.
+            let added = results.flatMap { $0.addsTools ?? [] }
+            if !added.isEmpty, let tools = thread.tools {
+                thread.tools = AskTools.named(tools + added).map(\.name)
+                offered = thread.offered
+            }
+            try Task.checkCancellation()
             progress(.stepped)
         }
     }
 
-    /// The calls of one step at the same time, their results in the order they were made. A tool the model was not
-    /// given, and calls past `maxToolCalls`, are answered with an error without running.
+    /// The reads (a source or the web) this question already made with the same arguments, earlier or in the same
+    /// step: they are not made again, so a model that repeats itself costs no source quota. One that failed may be
+    /// tried again, and so may any read made before a change, which may read differently since.
+    static func repeats(_ calls: [AskToolCall], after steps: [AskThread.Step], offered: [ToolSpec]) -> Set<String> {
+        let reads = Set(offered.filter { $0.readsSource || $0.isSearch }.map(\.name))
+        let changes = Set(offered.filter(\.isChange).map(\.name))
+        let since = steps.lastIndex { changes.contains($0.name) }.map { steps.index(after: $0) } ?? steps.startIndex
+        var made = Set(steps[since...].filter { !$0.output.hasPrefix(#"{"error""#) }.map { AskToolCall(id: "", name: $0.name, arguments: $0.arguments) })
+        return Set(calls.filter { call in
+            reads.contains(call.name) && !made.insert(AskToolCall(id: "", name: call.name, arguments: call.arguments)).inserted
+        }.map(\.id))
+    }
+
+    static let repeated = #"{"note":"This exact call was already made for this question; use its result above."}"#
+
+    /// The calls of one step at the same time, their results in the order they were made, each named for the answer
+    /// by its place in the run (`first` being the first call's). A tool the model was not given, and calls past
+    /// `maxToolCalls`, are answered with an error without running; `repeats` with a note.
     private func tools(
-        _ calls: [AskToolCall], offered: [ToolSpec], isolation: isolated (any Actor)? = #isolation, progress: (Progress) -> Void
+        _ calls: [AskToolCall], first: Int, offered: [ToolSpec], repeats: Set<String>, isolation: isolated (any Actor)? = #isolation, progress: (Progress) -> Void
     ) async -> [AskToolResult] {
+        let resultNames = Dictionary(calls.enumerated().map { ($1.id, AskThread.resultName(first + $0)) }, uniquingKeysWith: { first, _ in first })
         let given = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0) })
         let names = offered.map(\.name).joined(separator: ", ")
+        // A thought or a repeat is no step the person sees.
+        let unseen = repeats.union(calls.filter { given[$0.name]?.isThink == true }.map(\.id))
         let run = run
         let search = search
         var results: [String: AskToolResult] = [:]
@@ -226,14 +335,17 @@ public struct AskEngine {
                     guard let tool = given[call.name] else {
                         return AskToolResult(callId: call.id, output: AskRun.invalid("Unknown tool \"\(call.name)\". Tools: \(names).").text, title: call.name)
                     }
+                    guard !tool.isThink else { return AskToolResult(callId: call.id, output: "{}", title: call.name) }
+                    guard !repeats.contains(call.id) else { return AskToolResult(callId: call.id, output: Self.repeated, title: call.name) }
                     var result = tool.isSearch ? await Self.searched(call, search: search) : await run(call)
                     if result.output.count > tool.outputCap { result.output = String(result.output.prefix(tool.outputCap)) }
                     return result
                 }
             }
-            for await result in group {
+            for await var result in group {
+                result.name = resultNames[result.callId]
                 results[result.callId] = result
-                progress(.result(result))
+                if !unseen.contains(result.callId) { progress(.result(result)) }
             }
         }
         return calls.map { call in results[call.id] ?? AskToolResult(callId: call.id, output: AskRun.invalid("No result.").text, title: call.name) }

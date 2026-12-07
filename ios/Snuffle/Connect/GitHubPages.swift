@@ -20,43 +20,44 @@ struct GitHubConnectPage: View {
     /// The account or organization the list is narrowed to; nil for all.
     @State private var owner: String?
     @State private var busy = false
+    /// On GitHub's install page, or reading what it changed.
+    @State private var adding = false
     @State private var busyAccount: UUID?
     @State private var error: String?
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                BackButton()
-                SourceHeader(platform: .github, title: String(localized: "连接 GitHub"), subtitle: String(localized: "未合 PR、未关 issue，和等你 review 的"))
-                if let account, let repositories {
-                    AccountRow(title: account.title) {
-                        self.account = nil
-                        self.repositories = nil
-                    }
-                    if repositories.isEmpty { install } else { pick(repositories) }
-                } else {
-                    SavedAccounts(platform: .github, busyId: busyAccount) { saved in Task { await reuse(saved) } }
-                    Button(busy ? "等待授权…" : "用 GitHub 账号登录") { Task { await signIn() } }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(busy)
-                        .accessibilityIdentifier("githubSignIn")
-                    FinePrint(text: "只读：Snuffle 看得到你选的仓库里的 PR、issue 和提交，改不了任何东西。登录只存在这台 iPhone 上。")
-                }
+    @ViewBuilder var body: some View {
+        if let account, let repositories {
+            ConnectionDetail(platform: .github, title: String(localized: "选这个产品的仓库"),
+                             subtitle: account.title, back: change, change: change) {
+                if repositories.isEmpty { install } else { pick(repositories) }
                 ErrorText(text: error)
             }
-            .padding(16)
-        }
-        // However long the list, the way on stays in reach.
-        .safeAreaInset(edge: .bottom) {
-            if let account, let repositories, !repositories.isEmpty {
-                Button(picked.isEmpty ? "选好仓库再继续" : "用这 \(picked.count) 个仓库") { link(repositories, account: account) }
+            .safeAreaInset(edge: .bottom) {
+                if !repositories.isEmpty {
+                    Button(picked.isEmpty ? "选好仓库再继续" : "用这 \(picked.count) 个仓库") { link(repositories, account: account) }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(picked.isEmpty || busy || adding)
+                        .accessibilityIdentifier("githubUseRepositories")
+                        .pinnedToBottom()
+                }
+            }
+            .disabled(busy || adding)
+        } else {
+            ConnectionEntry(platform: .github, subtitle: String(localized: "读产品代码，跟进 PR、issue"),
+                            busy: busy || busyAccount != nil, error: error, reuse: { saved in Task { await reuse(saved) } }) {
+                Button(busy ? "等待授权…" : "用 GitHub 账号登录") { Task { await signIn() } }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(picked.isEmpty)
-                    .accessibilityIdentifier("githubUseRepositories")
-                    .pinnedToBottom()
+                    .accessibilityIdentifier("githubSignIn")
             }
         }
-        .sheetPage()
+    }
+
+    private func change() {
+        account = nil
+        repositories = nil
+        error = nil
+        query = ""
+        owner = nil
     }
 
     // MARK: Signing in
@@ -114,7 +115,9 @@ struct GitHubConnectPage: View {
             if fresh {
                 let linked = Set(session.project.links(.github).filter { $0.connectionId == saved.id }.map(\.resourceId))
                 picked = linked.isEmpty ? Set(session.likelyRepositories(found).map(\.id)) : linked
+                picked.formIntersection(found.map(\.id))
                 pinned = picked
+                if session.signsInAgain, !linked.isEmpty, linked == picked { self.linked() }
             } else {
                 // Installed on more repositories meanwhile: keep what was ticked, of those still there.
                 picked.formIntersection(found.map(\.id))
@@ -133,8 +136,9 @@ struct GitHubConnectPage: View {
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("在 GitHub 选择仓库") { Task { await install() } }
+            Button(adding ? "读取仓库…" : "在 GitHub 选择仓库") { Task { await install() } }
                 .buttonStyle(PrimaryButtonStyle())
+                .disabled(adding)
                 .accessibilityIdentifier("githubInstall")
         }
         .padding(18)
@@ -142,16 +146,37 @@ struct GitHubConnectPage: View {
     }
 
     /// GitHub's install page, which returns to the Setup URL once the app is installed or its repositories change.
-    /// Closed early, it may still have changed something, so the repositories are read again either way.
+    /// Closed early, it may still have changed something, so the repositories are read again either way. What came
+    /// in is put in view: a few repositories, picked on GitHub for this product, come ticked at the top; a whole
+    /// account's worth opens on that account.
     private func install() async {
+        guard !adding else { return }
+        adding = true
+        defer { adding = false }
+        let before = Set(repositories?.map(\.id) ?? [])
         _ = try? await webAuth.authenticate(
             using: GitHubAuth.installURL,
             callback: .https(host: GitHubAuth.callbackHost, path: GitHubAuth.callbackPath),
             preferredBrowserSession: .shared,
             additionalHeaderFields: [:]
         )
-        if let account { await load(account, quietly: true) }
+        guard let account else { return }
+        await load(account, quietly: false)
+        let added = (repositories ?? []).filter { !before.contains($0.id) }
+        guard !added.isEmpty else { return }
+        query = ""
+        if added.count <= Self.tickAdded {
+            picked.formUnion(added.map(\.id))
+            pinned = picked
+            owner = nil
+        } else {
+            let owners = Set(added.map(\.owner))
+            owner = owners.count == 1 ? owners.first : nil
+        }
     }
+
+    /// Repositories added on GitHub at once up to this many are ticked: picked there one by one for this product.
+    static let tickAdded = 5
 
     /// Past a handful of repositories (people often reach hundreds, across organizations), a search and a row of
     /// accounts narrow the list; the ticked ones lead it, then the most recently pushed.
@@ -159,9 +184,8 @@ struct GitHubConnectPage: View {
         let many = repositories.count > Self.searchFrom
         let shown = GitHubClient.Repository.narrow(repositories, query: query, owner: owner, first: pinned)
         return VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(session.project.name.isEmpty ? String(localized: "选这个产品的仓库") : String(localized: "选 \(session.project.name) 的仓库"))
+            if repositories.count > 1 { search }
             if many {
-                search
                 owners(repositories)
             }
             if shown.isEmpty {
@@ -186,7 +210,8 @@ struct GitHubConnectPage: View {
             }
             // Repositories in an account the app isn't installed on, or left out when it was, are added on GitHub.
             if !many || shown.isEmpty {
-                Button("在 GitHub 添加更多仓库") { Task { await install() } }
+                Button(adding ? "读取仓库…" : "在 GitHub 添加更多仓库") { Task { await install() } }
+                    .disabled(adding)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.ink2)
                     .frame(minHeight: 36)
@@ -197,7 +222,7 @@ struct GitHubConnectPage: View {
 
     private var search: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink2)
+            Image(systemName: "magnifyingglass").font(.rowIcon).foregroundStyle(Palette.ink2)
             TextField("搜索仓库", text: $query)
                 .font(.system(size: 16))
                 .textInputAutocapitalization(.never)
@@ -207,7 +232,7 @@ struct GitHubConnectPage: View {
                 .accessibilityIdentifier("githubSearch")
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(Palette.faint)
+                    Image(systemName: "xmark.circle.fill").font(.rowIcon).foregroundStyle(Palette.faint)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("清除"))
@@ -231,7 +256,7 @@ struct GitHubConnectPage: View {
                             .accessibilityIdentifier("githubOwner-\(name)")
                     }
                 }
-                FilterChip(title: String(localized: "添加仓库"), selected: false, icon: "plus", dashed: true) { Task { await install() } }
+                FilterChip(title: String(localized: "添加仓库"), selected: false, icon: "plus", dashed: true, busy: adding) { Task { await install() } }
                     .accessibilityIdentifier("githubAddRepositories")
             }
             .padding(.horizontal, 16)
@@ -255,9 +280,7 @@ struct GitHubConnectPage: View {
             if on { picked.remove(repository.id) } else { picked.insert(repository.id) }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 22))
-                    .foregroundStyle(on ? Palette.ink : Palette.faint)
+                Image(systemName: "book.closed").foregroundStyle(Palette.ink2)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: repository.fullName).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
                     if let also {
@@ -266,11 +289,14 @@ struct GitHubConnectPage: View {
                 }
                 Spacer(minLength: 8)
                 if repository.isPrivate {
-                    Image(systemName: "lock.fill").font(.system(size: 12)).foregroundStyle(Palette.faint)
+                    Image(systemName: "lock.fill").font(.metaIcon).foregroundStyle(Palette.faint)
                         .accessibilityLabel(Text("私有"))
                 }
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.controlIcon)
+                    .foregroundStyle(on ? Palette.ink : Palette.faint)
             }
-            .frame(minHeight: 52)
+            .frame(minHeight: 58)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

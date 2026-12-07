@@ -7,6 +7,7 @@ struct StoreView: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(RootSheets.self) private var sheets
+    @Environment(\.pageShown) private var shown
     @Environment(\.accent) private var accent
     /// The project picked above; nil is 全部.
     @State private var picked: UUID?
@@ -23,19 +24,14 @@ struct StoreView: View {
     /// Projects with a store, in the person's order.
     private var storeProjects: [Project] { model.projects.filter(\.hasStore) }
 
-    /// The one project shown on its own: the one picked, or the only one with a store.
-    private var focused: Project? {
-        let list = storeProjects
-        return list.first { $0.id == picked } ?? (list.count == 1 ? list[0] : nil)
-    }
-
     var body: some View {
         // Worked out once per update: the lists below are read several times.
         let storeProjects = storeProjects
-        let focused = focused
+        let focused = storeProjects.first { $0.id == picked } ?? (storeProjects.count == 1 ? storeProjects[0] : nil)
         let scope = focused.map { [$0] } ?? storeProjects
         // Whether a store in scope says which reviews wait for a reply; without one there is nothing to filter by.
         let answers = scope.contains(where: \.answersReviews)
+        let projectsByID = Dictionary(uniqueKeysWithValues: scope.map { ($0.id, $0) })
         let scoped = model.reviews(of: scope)
         let toAnswer = scope.reduce(0) { $0 + model.toAnswer($1.id) }
         let now = Date()
@@ -64,7 +60,7 @@ struct StoreView: View {
                             reviewControls(answers: answers, toAnswer: toAnswer)
                             if reviews.isEmpty { empty(answers: answers) }
                             ForEach(reviews) { review in
-                                let project = model.projects.first { $0.id == review.projectId }
+                                let project = projectsByID[review.projectId]
                                 ReviewCard(review: review, project: project, showsProject: focused == nil) {
                                     if review.canReply {
                                         replying = review
@@ -90,8 +86,10 @@ struct StoreView: View {
                     await model.listingsLanded()
                 }
                 // From 待你处理: the reviews waiting for a reply, every project's or one's, from the top.
-                .onChange(of: sheets.reviewsToAnswer) { _, request in
-                    pick(request?.project)
+                .onChange(of: shown ? sheets.reviewsToAnswer : nil, initial: true) { _, request in
+                    guard let request else { return }
+                    sheets.reviewsToAnswer = nil
+                    pick(request.project)
                     filter = .toAnswer
                     scroller.scrollTo(Self.top, anchor: .top)
                 }
@@ -135,7 +133,8 @@ struct StoreView: View {
 
     private func hasRegions(_ project: Project) -> Bool {
         let listings = model.listings(project.id)
-        return !RegionsSheet.regions(project.appStore == nil ? nil : listings?.appStore, project.googlePlay == nil ? nil : listings?.googlePlay).isEmpty
+        return (project.appStore != nil && listings?.appStore?.regions.isEmpty == false)
+            || (project.googlePlay != nil && listings?.googlePlay?.regions.isEmpty == false)
     }
 
     /// Sits on the right of the title line, so picking a region costs no height of its own.
@@ -145,7 +144,7 @@ struct StoreView: View {
                 Image(systemName: "globe").font(.system(size: 12, weight: .bold))
                 Text(verbatim: region.map { Format.place($0) ?? $0.uppercased() } ?? String(localized: "全部地区"))
                     .lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .heavy))
+                Image(systemName: "chevron.down").font(.metaIcon)
             }
             .font(.system(size: 13, weight: .bold))
             .foregroundStyle(region == nil ? Palette.ink : Palette.onAccent)
@@ -196,7 +195,7 @@ struct StoreView: View {
                     Button { self.stars = nil } label: {
                         HStack(spacing: 6) {
                             Text("\(stars) 星")
-                            Image(systemName: "xmark").font(.system(size: 11, weight: .heavy))
+                            Image(systemName: "xmark").font(.metaIcon)
                         }
                         .font(.system(size: 13, weight: .heavy))
                         .foregroundStyle(Palette.onAccent)
@@ -227,7 +226,7 @@ struct StoreView: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Palette.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink2)
+                Image(systemName: "chevron.right").font(.metaIcon).foregroundStyle(Palette.ink2)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 52)

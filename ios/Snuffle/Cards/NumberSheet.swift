@@ -74,7 +74,7 @@ struct NumberSheet: View {
                     .accessibilityIdentifier("numberDone")
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(verbatim: metric.text(snapshot[metric]))
+                Text(verbatim: metric.text(snapshot[metric], currency: project.revenueCurrency))
                     .font(Typeface.number(44))
                     .foregroundStyle(Palette.ink)
                     .contentTransition(.numericText())
@@ -161,7 +161,7 @@ struct NumberSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: symbol).font(.system(size: 14, weight: .bold)).foregroundStyle(tone == Palette.ink ? Palette.ink2 : tone)
+            Image(systemName: symbol).font(.metaIcon).foregroundStyle(tone == Palette.ink ? Palette.ink2 : tone)
         }
         .frame(minHeight: 56)
         .contentShape(Rectangle())

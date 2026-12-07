@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -41,13 +42,35 @@ public struct KeychainCredentialStore: CredentialStore {
         return credential
     }
 
+    // A rotation must not resurrect a deleted account or replace a newer sign-in.
+    // Keychain matches this opaque version and writes the replacement atomically.
+    private func version(_ credential: Credential) -> Data {
+        guard case .oauth(let token) = credential, token.accountRef != nil, let refresh = token.refreshToken else { return Data() }
+        return Data(SHA256.hash(data: Data(refresh.utf8)))
+    }
+
+    func replaceStripeGrant(_ previous: Credential, with next: Credential, for id: UUID) throws -> Credential {
+        var match = query(id)
+        match[kSecAttrGeneric as String] = version(previous)
+        let update = [kSecValueData as String: try JSONEncoder().encode(next), kSecAttrGeneric as String: version(next)]
+        let status = SecItemUpdate(match as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            guard let current = try credential(for: id) else { throw SourceError.missingCredential(.stripe) }
+            return current
+        }
+        guard status == errSecSuccess else { throw KeychainError(status: status) }
+        return next
+    }
+
     public func save(_ credential: Credential, for connectionId: UUID) throws {
         let data = try JSONEncoder().encode(credential)
-        let update: [String: Any] = [kSecValueData as String: data]
+        let tag = version(credential)
+        let update: [String: Any] = [kSecValueData as String: data, kSecAttrGeneric as String: tag]
         let status = SecItemUpdate(query(connectionId) as CFDictionary, update as CFDictionary)
         if status == errSecItemNotFound {
             var add = query(connectionId)
             add[kSecValueData as String] = data
+            if !tag.isEmpty { add[kSecAttrGeneric as String] = tag }
             // Readable after first unlock so the widget can refresh in the background.
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             let added = SecItemAdd(add as CFDictionary, nil)
@@ -117,6 +140,9 @@ public actor TokenBroker {
         let http = self.http
         let store = self.store
         let task = Task<Credential, Error> {
+            if connector == .stripe {
+                return try await StripeOAuth.rotate(connectionId, current: current, store: store, http: http)
+            }
             let renewed = Credential.oauth(try await renewer.renew(token, http: http))
             try store.save(renewed, for: connectionId)
             return renewed

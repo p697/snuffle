@@ -1,35 +1,20 @@
 import SnuffleKit
 import SwiftUI
 
-/// 问问记得的事: every note 问问 keeps in mind, newest first, to add to, delete or clear. A sheet from 问问, or a page
-/// pushed in 设置.
+/// 问问记得的事 as a sheet, from a memory row in 问问: the editor under a title.
 struct MemoryView: View {
-    var pushed = false
-    @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
-    @State private var draft = ""
-    @State private var clearing = false
-
-    private var memory: MemoryStore { ask.memory }
-    private var canAdd: Bool { !MemoryNote.clean(draft).isEmpty && !memory.isFull }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if pushed {
-                    BackButton()
-                    PageTitle(title: String(localized: "问问记得的事"), subtitle: nil)
-                } else {
-                    HStack {
-                        Text("问问记得的事").font(Typeface.title(32)).foregroundStyle(Palette.ink)
-                        Spacer()
-                        RoundIconButton(systemName: "xmark", label: String(localized: "完成")) { dismiss() }
-                    }
-                    .padding(.leading, 4)
+                HStack {
+                    Text("问问记得的事").font(Typeface.title(32)).foregroundStyle(Palette.ink)
+                    Spacer()
+                    RoundIconButton(systemName: "xmark", label: String(localized: "完成")) { dismiss() }
                 }
-                field
-                if memory.notes.isEmpty { empty } else { list }
-                footer
+                .padding(.leading, 4)
+                MemoryEditor()
             }
             .padding(16)
         }
@@ -37,6 +22,31 @@ struct MemoryView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// Every note 问问 keeps in mind, newest first, to add to, delete or clear: in the sheet above and in 问问's panel.
+struct MemoryEditor: View {
+    var reader: ScrollViewProxy?
+    @Environment(AskStore.self) private var ask
+    @FocusState private var editing: Bool
+    @State private var draft = ""
+    @State private var clearing = false
+
+    private var memory: MemoryStore { ask.memory }
+    private var canAdd: Bool { !MemoryNote.clean(draft).isEmpty && !memory.isFull }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            field
+                .id("memoryField")
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    guard editing, let reader else { return }
+                    withAnimation(.snappy) { reader.scrollTo("memoryField", anchor: .center) }
+                }
+            if memory.notes.isEmpty { empty } else { list }
+            footer
+        }
         .confirmationDialog(String(localized: "全部忘掉？"), isPresented: $clearing, titleVisibility: .visible) {
             Button("全部忘掉", role: .destructive) { withAnimation(.snappy) { memory.clear() } }
         } message: {
@@ -51,7 +61,9 @@ struct MemoryView: View {
                 .font(.system(size: 16))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1...4)
+                .focused($editing)
                 .padding(.vertical, 6)
+                .frame(minHeight: 44)
                 .disabled(memory.isFull)
                 .onSubmit(add)
                 .onChange(of: draft) { _, text in
@@ -65,10 +77,12 @@ struct MemoryView: View {
                 .accessibilityIdentifier("memoryField")
             Button(action: add) {
                 Image(systemName: "arrow.up")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.primaryIcon)
                     .foregroundStyle(Palette.card)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 36, height: 36)
                     .background(canAdd ? Palette.ink : Palette.faint, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(!canAdd)
             .accessibilityLabel(Text("记住"))
@@ -114,10 +128,11 @@ struct MemoryView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("只存在这台 iPhone 上，提问时和问题一起发给模型", systemImage: "iphone")
+            Label("只存在这台手机上", systemImage: "iphone")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.mute)
-                .padding(.horizontal, 6)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
             if !memory.notes.isEmpty {
                 Button("全部忘掉") { clearing = true }
                     .font(.system(size: 14, weight: .semibold))
@@ -156,7 +171,7 @@ struct MemoryView: View {
                 .accessibilityElement(children: .combine)
                 Button(action: delete) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.metaIcon)
                         .foregroundStyle(Palette.mute)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
@@ -177,27 +192,23 @@ struct MemoryChangeRow: View {
 
     var body: some View {
         let kept = ask.memory.note(change.note.id) != nil
+        let full = change.full == true
         // What 问问 did still stands: the note it kept is there, or the one it dropped is gone.
-        let standing = change.saved == kept
-        HStack(spacing: 12) {
+        let standing = change.saved == kept && !full
+        HStack(spacing: 10) {
             Button { ask.memory.listShown = true } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "brain")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(standing ? Palette.ink : Palette.mute)
-                        .frame(width: 28, height: 28)
-                        .background(Palette.pill, in: Circle())
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(status(standing: standing))
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Palette.ink2)
-                        Text(change.note.text)
-                            .font(.system(size: 14))
-                            .foregroundStyle(kept ? Palette.ink : Palette.mute)
-                            .strikethrough(!kept, color: Palette.mute)
-                            .lineLimit(2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    StateGlyph(kind: full ? .attention : standing ? .done : .undone)
+                    Text(status(standing: standing))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(full ? Palette.warn : Palette.ink2)
+                        .fixedSize()
+                    Text(change.note.text)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(kept ? Palette.ink : Palette.mute)
+                        .strikethrough(!kept && !full, color: Palette.mute)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(Rectangle())
             }
@@ -206,21 +217,17 @@ struct MemoryChangeRow: View {
             .accessibilityHint(Text("问问记得的事"))
             if standing, change.saved || !ask.memory.isFull {
                 Button("撤销") { withAnimation(.snappy) { ask.undo(change) } }
-                    .font(.system(size: 13, weight: .semibold))
-                    .buttonStyle(.bordered)
-                    .tint(Palette.ink)
+                    .buttonStyle(TextButtonStyle())
                     .accessibilityIdentifier("memoryUndo")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line))
+        .stripSurface()
         .accessibilityIdentifier("memoryChange")
     }
 
     private func status(standing: Bool) -> String {
-        switch (change.saved, standing) {
+        if change.full == true { return String(localized: "已经记满了，先删掉几件") }
+        return switch (change.saved, standing) {
         case (true, true): String(localized: "记住了")
         case (true, false): String(localized: "已忘掉")
         case (false, true): String(localized: "忘掉了")

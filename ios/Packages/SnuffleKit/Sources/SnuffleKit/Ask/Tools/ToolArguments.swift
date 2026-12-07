@@ -1,10 +1,10 @@
 import Foundation
 
 /// Arguments that are not what a tool allows: the model is told `detail` and calls again.
-struct ToolInvalid: Error, Equatable {
-    var detail: String
+public struct ToolInvalid: Error, Equatable {
+    public var detail: String
 
-    init(detail: String) {
+    public init(detail: String) {
         self.detail = detail
     }
 }

@@ -37,10 +37,7 @@ struct AskCardSheet: View {
                         if let platform = card.platform {
                             PlatformLogo(platform: platform, size: 32)
                         } else {
-                            Image(systemName: card.source == "web" ? "globe" : "clock.arrow.circlepath")
-                                .font(.system(size: 14, weight: .bold))
-                                .frame(width: 32, height: 32)
-                                .background(Palette.pill, in: Circle())
+                            RowIcon(symbol: card.source == "web" ? "globe" : "clock.arrow.circlepath")
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(source).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
@@ -88,50 +85,82 @@ struct AskCardSheet: View {
 /// Reporting one answer: a note of their own, and what goes with it.
 struct AskReportSheet: View {
     var turnId: UUID
+    var onSent: () -> Void
+    @Environment(\.keyboardShown) private var keyboardShown
     @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
     @State private var note = ""
     @State private var sending = false
     @State private var failed = false
+    @State private var contentHeight: CGFloat = 240
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("反馈这条回答").font(Typeface.title(28)).foregroundStyle(Palette.ink)
-                Spacer()
-                RoundIconButton(systemName: "xmark", label: String(localized: "取消")) { dismiss() }
-            }
-            TextField(String(localized: "哪里不对？"), text: $note, axis: .vertical)
-                .lineLimit(3...6)
-                .font(.system(size: 16))
-                .padding(14)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Label("会发送这次的问题、读到的数据和回答，保存 30 天", systemImage: "lock")
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.ink2)
-            if failed {
-                Text("没发出去，稍后再试").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.warn)
-            }
-            Button {
-                sending = true
-                Task {
-                    if await ask.report(turnId, note: note) {
-                        dismiss()
-                    } else {
-                        failed = true
-                    }
-                    sending = false
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("反馈这条回答").font(Typeface.title(28)).foregroundStyle(Palette.ink)
+                    Spacer()
+                    RoundIconButton(systemName: "xmark", label: String(localized: "取消")) { dismiss() }
+                        .disabled(sending)
                 }
-            } label: {
-                Text("发送反馈").frame(maxWidth: .infinity)
+                Text("我们想了解哪里没答好。反馈会附上这次问答和用到的数据，30 天后删除。")
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.ink2)
+                if failed {
+                    Text("没发出去，稍后再试").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.warn)
+                }
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField(String(localized: "哪里不对？"), text: $note, axis: .vertical)
+                        .lineLimit(keyboardShown ? 1...4 : 4...6)
+                        .font(.body)
+                        .padding(.vertical, 10)
+                        .disabled(sending)
+                        .accessibilityIdentifier("askReportNote")
+                    Button {
+                        guard !sending else { return }
+                        failed = false
+                        sending = true
+                        Task {
+                            if await ask.report(turnId, note: note) {
+                                onSent()
+                                dismiss()
+                            } else {
+                                failed = true
+                                sending = false
+                            }
+                        }
+                    } label: {
+                        Group {
+                            if sending {
+                                ProgressView().tint(Palette.paper)
+                            } else {
+                                Image(systemName: "arrow.up")
+                                    .font(.primaryIcon)
+                                    .foregroundStyle(Palette.paper)
+                            }
+                        }
+                        .frame(width: 36, height: 36)
+                        .background(Palette.ink, in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sending)
+                    .accessibilityLabel(sending ? Text("发送中…") : Text("发送反馈"))
+                    .accessibilityIdentifier("askReportSend")
+                }
+                .padding(6)
+                .padding(.leading, 8)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
-            .buttonStyle(PrimaryButtonStyle(filled: true))
-            .disabled(sending)
-            .accessibilityIdentifier("askReportSend")
-            Spacer(minLength: 0)
+            .padding([.horizontal, .top], 16)
+            .padding(.bottom, 4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .padding(16)
+        .defaultScrollAnchor(keyboardShown ? .bottom : .top, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
         .background(Palette.paper.ignoresSafeArea())
-        .presentationDetents([.medium])
+        .presentationDetents(keyboardShown ? [.height(contentHeight)] : [.medium])
+        .interactiveDismissDisabled(sending)
     }
 }

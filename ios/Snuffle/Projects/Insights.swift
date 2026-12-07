@@ -23,6 +23,16 @@ enum SeriesStyle {
     }
 }
 
+extension AppModel {
+    /// A saved chart's page in PostHog; nil for one 问问 drew without saving it.
+    func posthogURL(_ tile: InsightTile, in project: Project) -> URL? {
+        guard tile.id > 0, let link = project.posthog, let account = workspace.connection(link.connectionId) else { return nil }
+        // Accounts are labelled with their region when connected.
+        let host = account.subtitle == PostHogOAuth.Region.eu.label ? PostHogOAuth.Region.eu.host : PostHogOAuth.Region.us.host
+        return tile.url(host: host, projectId: link.projectId)
+    }
+}
+
 /// A tile from the project's PostHog dashboard: a chart drawn from its own query's result, or a text card.
 struct InsightCard: View {
     var project: Project
@@ -32,13 +42,22 @@ struct InsightCard: View {
     var failure: String?
     /// The name to show, when shorter than the chart's own.
     var name: String?
+    /// The result `shape` was drawn from, which a question about the chart carries.
+    var result: InsightResult?
+    /// Under an answer: the chart as that answer drew it, which the @ in its corner attaches to the next follow-up.
+    var fromAnswer: AskAttachment?
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+    @Environment(\.pageTab) private var pageTab
     @Environment(\.openURL) private var openURL
     @State private var pinning = false
 
+    /// A chart PostHog keeps; one 问问 drew without saving has no id, nothing to pin or open.
+    private var saved: Bool { tile.id > 0 }
+
     /// The numbers this chart can put on the project's card.
     private var choices: [ChartChoice] {
-        guard project.posthog != nil, let shape else { return [] }
+        guard saved, project.posthog != nil, let shape else { return [] }
         return shape.choices(zone: project.zone, people: tile.countsPeople)
     }
 
@@ -52,7 +71,7 @@ struct InsightCard: View {
 
     /// The chart as the days of a surface row on the card, when it is a count by day and the card has such rows.
     private var days: [Int]? {
-        guard !project.surfaceRows(in: model.snapshot(project.id)).isEmpty else { return nil }
+        guard saved, !project.surfaceRows(in: model.snapshot(project.id)).isEmpty else { return nil }
         return shape?.surfaceDays(zone: project.zone)
     }
 
@@ -71,26 +90,19 @@ struct InsightCard: View {
             HStack(alignment: .top, spacing: 8) {
                 Text(verbatim: name ?? tile.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                let pinnable = !choices.isEmpty || days != nil
-                if posthogURL != nil || pinnable {
+                if fromAnswer != nil {
+                    AskAttachButton(attached: isAttached) { askAbout() }
+                        .padding(.top, -10)
+                        .padding(.trailing, saved ? -14 : -10)
+                }
+                if saved {
                     Menu {
-                        if pinnable {
-                            Button("放到总览", systemImage: "rectangle.stack.badge.plus") { pinning = true }
-                        }
-                        if let url = posthogURL {
-                            Button("在 PostHog 打开", systemImage: "safari") { openURL(url) }
-                        }
+                        menuItems
                     } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(Palette.ink2)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                        MenuGlyph()
                     }
                     .accessibilityLabel("更多")
                     .accessibilityIdentifier("chartMenu-\(tile.id)")
-                    .padding(.top, -10)
-                    .padding(.trailing, -10)
                 }
             }
             content
@@ -103,12 +115,38 @@ struct InsightCard: View {
         }
     }
 
-    private var posthogURL: URL? {
-        guard let link = project.posthog, let account = model.workspace.connection(link.connectionId) else { return nil }
-        // Accounts are labelled with their region when connected.
-        let host = account.subtitle == PostHogOAuth.Region.eu.label ? PostHogOAuth.Region.eu.host : PostHogOAuth.Region.us.host
-        return tile.url(host: host, projectId: link.projectId)
+    @ViewBuilder
+    private var menuItems: some View {
+        Button("问问这张图", systemImage: "at") { askAbout() }
+        if saved, !choices.isEmpty || days != nil {
+            Button("放到总览", systemImage: "rectangle.stack.badge.plus") { pinning = true }
+        }
+        if let url = posthogURL {
+            Button("在 PostHog 打开", systemImage: "safari") { openURL(url) }
+        }
     }
+
+    private var isAttached: Bool { fromAnswer.map { item in ask.attached.contains { $0.id == item.id } } ?? false }
+
+    /// Takes the chart to 问问 as the person sees it: under an answer, to the next follow-up; from a dashboard, to a
+    /// new question, or to the one being typed when 问问 is where it is shown.
+    private func askAbout() {
+        if let fromAnswer { return ask.attachHere(fromAnswer, from: .answer) }
+        let item = AskAttachment.dashboardChart(tile, name: name ?? tile.name, result: result, project: project.id)
+        ask.take(item, suggestions: suggestions, from: .chartMenu, onAsk: pageTab == .ask)
+    }
+
+    /// Ways in to a chart: why its line moved, how it is counted, a filter, a split.
+    private var suggestions: [String] {
+        guard case .chart(let chart)? = shape, case .dates = chart.axis, let lead = chart.series.first?.values, lead.count >= 4 else {
+            return [String(localized: "这张图是怎么算的？"), String(localized: "去掉模拟器和测试账号"), String(localized: "按平台拆开看")]
+        }
+        var ways = AskWays.days(lead)
+        if ways.count < 3 { ways.insert(String(localized: "去掉模拟器和测试账号"), at: ways.count - 1) }
+        return ways
+    }
+
+    private var posthogURL: URL? { model.posthogURL(tile, in: project) }
 
     @ViewBuilder
     private var content: some View {

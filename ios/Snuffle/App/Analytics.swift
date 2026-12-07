@@ -102,6 +102,8 @@ enum Analytics {
         case project
         /// An App Store Connect key file opened in Snuffle.
         case keyFile = "key_file"
+        /// 问问's button under an answer (`AppOffer`).
+        case ask
     }
 
     static func addProjectOpened(_ source: AddProjectSource) {
@@ -114,6 +116,17 @@ enum Analytics {
         case search
         /// An account already on this phone.
         case saved
+        /// An App Store key an agent on the person's computer handed over as a QR code (`AgentKeyPrompt`).
+        case agent
+    }
+
+    enum AgentPromptVia: String {
+        case copy, share
+    }
+
+    /// The prompt for an agent on the person's computer was copied or shared, from a platform's connect page.
+    static func agentPromptShared(_ platform: ConnectorID, via: AgentPromptVia) {
+        capture("agent_prompt_shared", ["platform": platform.analyticsName, "via": via.rawValue])
     }
 
     enum ConnectOutcome {
@@ -143,6 +156,7 @@ enum Analytics {
             "is_new": isNew,
             "source_count": project.sourceCount,
             "has_posthog": project.posthog != nil,
+            "has_stripe": project.stripe != nil,
             "has_revenuecat": project.revenueCat != nil,
             "has_app_store": project.appStore != nil,
             "has_google_play": project.googlePlay != nil,
@@ -174,7 +188,8 @@ enum Analytics {
 
     /// Where a project's counting came from: its PostHog dashboard, the person's own edits, or Snuffle's standard.
     enum CountingSource: String {
-        case dashboard, manual, standard
+        /// `undo`: taken back from 改动记录 or a change's card.
+        case dashboard, manual, standard, ask, undo
     }
 
     /// The shape of the counting only: whether it has an event, how many conditions, the unit. Never the event, the
@@ -277,6 +292,30 @@ enum Analytics {
         ])
     }
 
+    static func overviewRefreshReplayed() {
+        capture("overview_refresh_replayed")
+    }
+
+    enum CatPlayKind: String {
+        /// Held until it came out to be petted.
+        case pet
+        /// Held until it brought a gift.
+        case gift
+        /// Dragged off the button: the laser dot.
+        case chase
+    }
+
+    /// Play with the cat behind the refresh button. `gift` is the gift's kind, never what it says.
+    static func catPlayed(_ play: CatPlayKind, gift: String? = nil) {
+        var properties: [String: Any] = ["play": play.rawValue]
+        if let gift { properties["gift"] = gift }
+        capture("cat_played", properties)
+    }
+
+    static func refreshStopped(trigger: RefreshTrigger, completed: Int) {
+        capture("refresh_stopped", ["trigger": trigger.rawValue, "completed_projects": completed])
+    }
+
     /// One source that could not be read in a refresh; one event per failing source per refresh.
     static func refreshSourceFailed(_ failure: SourceFailure) {
         capture("refresh_source_failed", ["platform": failure.connector.analyticsName, "error_kind": (failure.kind ?? .other).rawValue])
@@ -304,6 +343,27 @@ enum Analytics {
         capture("restore_resolved", ["source": source.rawValue, "outcome": restored ? "restored" : "not_found"])
     }
 
+    static func askDictationStarted() {
+        capture("ask_dictation_started")
+    }
+
+    enum AskSettingsEntry: String {
+        case home, settings
+        /// The pack button on the low or out notice over the input.
+        case notice
+    }
+
+    static func askSettingsOpened(_ entry: AskSettingsEntry) {
+        capture("ask_settings_opened", ["entry": entry.rawValue])
+    }
+
+    /// Where a past conversation was opened from: 最近 on 问问's home, or the list of them all.
+    enum AskListEntry: String { case home, list }
+
+    static func askConversationOpened(from entry: AskListEntry) {
+        capture("ask_conversation_opened", ["from": entry.rawValue])
+    }
+
     /// The person agreed, once, to send questions to the model.
     static func askConsented() {
         capture("ask_consented")
@@ -322,14 +382,44 @@ enum Analytics {
         case store
         /// A follow-up in a conversation, typed or tapped.
         case followUp = "follow_up"
-        /// A question about a number held down on another tab (「问问这个数」 on 总览).
-        case quote
+        /// A question about what was attached on another tab (「问问这个数」, 「问问这张图」), typed or one of its
+        /// suggested questions.
+        case attached
         /// A shortcut's question: Siri, Spotlight, the Shortcuts app or the Action button (`AskIntent`).
         case shortcut
+        /// Asked by itself once the person did what a button under an answer offered without waiting (connected a
+        /// service, signed in, started a project, got Pro), so the answer catches up.
+        case offer
     }
 
-    static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool) {
-        capture("ask_started", ["entry": entry.rawValue, "scoped": scoped, "own_key": ownKey])
+    static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool, hasPhoto: Bool, attachments: [AskAttachment]) {
+        capture("ask_started", [
+            "entry": entry.rawValue, "scoped": scoped, "own_key": ownKey, "has_photo": hasPhoto,
+            "attachments": attachments.count, "attachment_kinds": Array(Set(attachments.map(\.kind.rawValue))).sorted()
+        ])
+    }
+
+    /// Where something was attached to a question from.
+    enum AttachEntry: String {
+        /// 「问问这张图」 in a dashboard chart's menu.
+        case chartMenu = "chart_menu"
+        /// 「问问这个数」 in a project card's menu.
+        case cardMenu = "card_menu"
+        /// The input's @ list.
+        case picker
+        /// Held down on a chart under an answer.
+        case answer
+        /// The ⋯ of a chart or number on a project's page, 收入 or 商店, or the same held down.
+        case pageMenu = "page_menu"
+        /// An order or review held down.
+        case record
+        /// 问问讲讲 or 让问问改 on a number's 口径 page.
+        case metricSheet = "metric_sheet"
+    }
+
+    /// The person attached a chart or a number to their next question. Never what it is or shows.
+    static func askAttached(_ kind: AskAttachment.Kind, from entry: AttachEntry) {
+        capture("ask_attached", ["kind": kind.rawValue, "entry": entry.rawValue])
     }
 
     enum AskOutcome {
@@ -339,8 +429,8 @@ enum Analytics {
 
     /// How a question ended: answered, stopped by the person, or failed with a protocol error code
     /// (`server/PROTOCOL.md`; never the message).
-    static func askResolved(_ outcome: AskOutcome, steps: Int, searches: Int, cards: Int = 0, seconds: Double? = nil, ownKey: Bool, fromTask: Bool) {
-        var properties: [String: Any] = ["steps": steps, "searches": searches, "cards": cards, "own_key": ownKey, "from_task": fromTask]
+    static func askResolved(_ outcome: AskOutcome, steps: Int, searches: Int, cards: Int = 0, images: Int = 0, seconds: Double? = nil, ownKey: Bool, fromTask: Bool) {
+        var properties: [String: Any] = ["steps": steps, "searches": searches, "cards": cards, "images": images, "own_key": ownKey, "from_task": fromTask]
         switch outcome {
         case .answered: properties["outcome"] = "answered"
         case .stopped: properties["outcome"] = "stopped"
@@ -350,6 +440,27 @@ enum Analytics {
         }
         if let seconds { properties["duration_s"] = Int(seconds.rounded()) }
         capture("ask_resolved", properties)
+    }
+
+    enum ChangeOutcome: String {
+        case applied, declined, timedOut = "timed_out", failed, undone
+    }
+
+    /// What became of a change 问问 made or asked to make: what kind of thing, made, changed or deleted, and whether
+    /// the person was asked. Never its name, query or values.
+    static func askChange(_ change: AskChange, outcome: ChangeOutcome) {
+        capture("ask_change", ["object": change.object.rawValue, "verb": change.verb.rawValue, "asked": change.confirm, "outcome": outcome.rawValue])
+    }
+
+    /// What became of a button 问问 put under an answer for what only the person can do (`AppOffer`): its kind, and
+    /// whether they did it, closed it, let it wait, or it only opened a screen. Never the service or project.
+    static func askOffer(_ kind: AppOffer.Kind, outcome: AppOffer.Status) {
+        capture("ask_offer", ["kind": kind.rawValue, "outcome": outcome.rawValue])
+    }
+
+    /// The person took back a change from 改动记录: which part of the app, and whether they or 问问 made it.
+    static func changeUndone(_ part: AppPart, by source: ChangeLog.Entry.Source) {
+        capture("change_undone", ["part": part.rawValue, "by": source.rawValue])
     }
 
     /// The person picked the model 问问 asks: the official one or a provider for their own key. Never the key or

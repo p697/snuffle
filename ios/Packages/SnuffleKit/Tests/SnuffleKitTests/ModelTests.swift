@@ -28,7 +28,7 @@ struct ModelTests {
         #expect(clock.timeZone == .current)
     }
 
-    @Test func changeCountsOnlyWhatWentUpOnTheSameDay() {
+    @Test func changeMarksBothDirectionsOnTheSameDay() {
         let id = UUID()
         let day = Date(timeIntervalSince1970: 1_000_000)
         let shown: [Metric] = [.newUsers, .revenue, .orders, .reviewsToAnswer, .online, .activeToday]
@@ -40,9 +40,9 @@ struct ModelTests {
         new[.online] = 9
         new[.activeToday] = 70
         let change = SnapshotChange(from: old, to: new, metrics: shown)
-        #expect(change.rises == [.newUsers: 3, .revenue: 40, .orders: 1, .activeToday: 20], "people online come and go: never marked")
+        #expect(change.deltas == [.newUsers: 3, .revenue: 40, .orders: 1, .activeToday: 20], "people online come and go: never marked")
         #expect(change.isUp && change.hasSale)
-        #expect(SnapshotChange(from: old, to: new, metrics: [.activeToday]).rises == [.activeToday: 20], "only what is shown")
+        #expect(SnapshotChange(from: old, to: new, metrics: [.activeToday]).deltas == [.activeToday: 20], "only what is shown")
 
         var withPrevious = old
         withPrevious[.reviewsToAnswer] = 1
@@ -53,7 +53,11 @@ struct ModelTests {
 
         var shrunk = old
         shrunk[.newUsers] = 8
-        #expect(SnapshotChange(from: old, to: shrunk, metrics: shown) == .none)
+        let fall = SnapshotChange(from: old, to: shrunk, metrics: shown)
+        #expect(fall[.newUsers] == -2)
+        #expect(fall.increases == .none && !fall.isUp)
+        #expect(Format.delta(users: -2) == Format.number(-2))
+        #expect(Format.delta(money: -2.50) == Format.money(-2.50))
 
         var tomorrow = new
         tomorrow.dayStart = day.addingTimeInterval(86_400)
@@ -75,7 +79,7 @@ struct ModelTests {
 
         var total = SnapshotChange.none
         total.add(change)
-        total.add(SnapshotChange(rises: [.newUsers: 2]))
+        total.add(SnapshotChange(deltas: [.newUsers: 2]))
         #expect(total[.newUsers] == 5)
     }
 
@@ -88,11 +92,12 @@ struct ModelTests {
             SurfaceNumbers(id: "app", system: "iOS", daily: [10, 15], week: 30),
         ]
         var new = old
+        new.surfaces[0].daily = [40, 56]
         new.surfaces[1].daily = [30, 43]
         new.surfaces[2].daily = [10, 18]
         let change = SnapshotChange(from: old, to: new, metrics: [.activeToday], perSurface: .activeToday)
-        #expect(change.surfaces == ["app": 3], "a system's people are part of their surface's row")
-        #expect(change.isNews && change.rises.isEmpty)
+        #expect(change.surfaces == ["app": 3, "web": -4], "a system's people are part of their surface's row")
+        #expect(change.isNews && change.deltas.isEmpty)
         #expect(SnapshotChange(from: old, to: new, metrics: [.activeToday]).surfaces.isEmpty, "no rows on the card")
         #expect(SnapshotChange(from: old, to: new, metrics: [.activeToday], perSurface: .activeWeek) == .none)
         #expect(!SnapshotChange.nothing(from: old, to: new, metrics: [.activeToday], perSurface: .activeToday))

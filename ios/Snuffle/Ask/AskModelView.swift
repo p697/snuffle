@@ -48,6 +48,7 @@ struct AskModelView: View {
             Analytics.askModelSet(item?.rawValue ?? "official")
         } label: {
             HStack(spacing: 12) {
+                AskProviderMark(provider: item)
                 Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                 Spacer(minLength: 8)
                 if item != nil, !model.pro.isPro {
@@ -58,13 +59,14 @@ struct AskModelView: View {
                         .padding(.vertical, 2)
                         .background(Palette.ink, in: Capsule())
                 } else if item == provider {
-                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
+                    Image(systemName: "checkmark").font(.rowIcon).foregroundStyle(Palette.ink)
                 }
             }
             .frame(minHeight: 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("askProvider-\(item?.rawValue ?? "official")")
         .accessibilityAddTraits(item == provider ? .isSelected : [])
     }
 
@@ -99,7 +101,7 @@ struct AskModelView: View {
                         }
                     } label: {
                         Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.metaIcon)
                             .foregroundStyle(Palette.ink)
                             .frame(width: 44, height: 44)
                     }

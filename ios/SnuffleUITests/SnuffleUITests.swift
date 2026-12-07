@@ -1,4 +1,7 @@
+import CryptoKit
+import Network
 import StoreKitTest
+import Vision
 import XCTest
 
 /// End-to-end checks in demo mode, where every number is made up and every scenario is reproducible.
@@ -21,14 +24,58 @@ final class SnuffleUITests: XCTestCase {
         return app
     }
 
-    private func refresh(_ app: XCUIApplication) {
+    /// Taps an item of a menu that is still opening.
+    private func tapMenuItem(_ app: XCUIApplication, _ label: String) {
+        let item = app.buttons[label]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "\(label) in the menu")
+        item.tap()
+    }
+
+    /// Goes to another tab from 问问. Something attached opens the input ready to type, and the tab bar waits under the
+    /// keyboard, so the keys go first: the page above the input dragged down into them, as a person would (it
+    /// dismisses interactively, so a drag that stops above the keys leaves them up).
+    private func leaveAsk(_ app: XCUIApplication, to tab: String) {
+        if app.keyboards.firstMatch.exists {
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+            top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "a drag down into the keys puts them away")
+        }
+        let button = app.buttons[tab]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "the tab bar is back")
+        button.tap()
+    }
+
+    private func refreshStatus(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["refreshStatus"].firstMatch
+    }
+
+    private func refresh(_ app: XCUIApplication, during: () -> Void = {}) {
         let button = app.otherElements["refreshButton"].firstMatch.exists ? app.otherElements["refreshButton"] : app.buttons["refreshButton"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
         button.tap()
-        // Three cards reveal one after another; wait for the status line to report the finished refresh.
-        let status = app.staticTexts["refreshStatus"]
+        during()
+        // Cards land independently. The status line reports the completed round.
+        let status = refreshStatus(app)
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚'"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 25), .completed, "refresh did not finish: \(status.label)")
+    }
+
+    func testAddSheetReopensAfterInteractiveDismissal() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let add = app.buttons["homeAddProject"]
+        let first = app.buttons["target-Lumen Notes"]
+        add.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.isSelected)
+        app.buttons["target-Pocket Ferry"].tap()
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        top.press(forDuration: 0.05, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.isSelected)
     }
 
     func testWelcomeOffersDemoAndConnect() {
@@ -41,6 +88,48 @@ final class SnuffleUITests: XCTestCase {
         // The way out sits beside the title, not at the end of the list.
         app.buttons["leaveDemo"].tap()
         XCTAssertTrue(app.buttons["startConnecting"].waitForExistence(timeout: 5))
+    }
+
+    /// 问问 rearranged a card: the card shows as it now is with an undo, its button opens 设置, and 改动记录 keeps its
+    /// change and the person's own, each taken back from there.
+    func testAskArrangesTheAppAndTheLogTakesItBack() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1", "-askAppFixture", "-tab", "ask"])
+        let change = app.otherElements["askChange"]
+        XCTAssertTrue(change.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["改好了"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["askChangeCard"].exists, "the card as it now is")
+        attach(app, name: "ask-app-change")
+        app.buttons["askChangeUndo"].tap()
+        XCTAssertTrue(app.staticTexts["已撤销"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["askChangeCard"].exists)
+
+        // The button under the answer opens 设置, where 改动记录 has 问问's change, taken back.
+        XCTAssertTrue(app.otherElements["askOffer"].exists)
+        app.buttons["askOfferAction"].tap()
+        let changes = app.buttons["settingsChanges"]
+        XCTAssertTrue(changes.waitForExistence(timeout: 5))
+        changes.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["changeLog"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["已撤销"].exists)
+        XCTAssertTrue(app.staticTexts["Card without the bars"].exists, "问问's line for it")
+
+        // The person's own change is kept too, and goes back from here.
+        let log = app.descendants(matching: .any)["changeLog"]
+        log.buttons["返回"].tap()
+        let haptics = app.switches["触感反馈"]
+        XCTAssertTrue(haptics.waitForExistence(timeout: 5))
+        let was = haptics.value as? String
+        haptics.tap()
+        XCTAssertNotEqual(haptics.value as? String, was)
+        changes.tap()
+        let undo = app.buttons["changeLogUndo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        attach(app, name: "change-log")
+        undo.tap()
+        XCTAssertFalse(app.buttons["changeLogUndo"].exists, "both changes taken back")
+        log.buttons["返回"].tap()
+        XCTAssertTrue(haptics.waitForExistence(timeout: 5))
+        XCTAssertEqual(haptics.value as? String, was, "taken back")
     }
 
     func testSettingsLeadsWithLeavingDemo() {
@@ -91,55 +180,95 @@ final class SnuffleUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
         refresh(app)
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 1 次"))
+        XCTAssertTrue(refreshStatus(app).label.contains("第 1 次"))
         refresh(app)
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 2 次"))
+        XCTAssertTrue(refreshStatus(app).label.contains("第 2 次"))
         attach(app, name: "home-after-refresh")
+    }
+
+    /// Holding the refresh button plays with the cat and brings a gift instead of refreshing; dragged off the button,
+    /// the finger is a dot it chases, and a tap afterwards refreshes as before.
+    func testHoldingRefreshPlaysWithTheCat() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
+        refresh(app)
+        let status = refreshStatus(app)
+        XCTAssertTrue(status.label.contains("第 1 次"))
+        let button = app.buttons["refreshButton"]
+        // Lift while the cat is still fetching. It finishes the delivery on its own.
+        button.press(forDuration: 1.6)
+        let gift = app.buttons["catGift"]
+        XCTAssertTrue(gift.waitForExistence(timeout: 3))
+        attach(app, name: "cat-gift")
+        XCTAssertTrue(status.label.contains("第 1 次"), "a hold does not refresh")
+        gift.tap()
+        XCTAssertTrue(gift.waitForNonExistence(timeout: 3))
+        app.buttons["tab-today"].tap()
+        let far = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.9, thenDragTo: far, withVelocity: .slow, thenHoldForDuration: 2.5)
+        // Home again after a look round.
+        sleep(3)
+        XCTAssertTrue(status.label.contains("第 1 次"), "a chase does not refresh")
+        refresh(app)
+        XCTAssertTrue(status.label.contains("第 2 次"))
+    }
+
+    func testReplayRestoresFadedMarksAfterRelaunch() {
+        let app = launch(["-scenario", "quiet"])
+        refresh(app)
+        refresh(app)
+        app.terminate()
+        let reopened = makeApp(["-demo", "-scenario", "quiet"])
+        reopened.launch()
+        let status = reopened.buttons["refreshStatus"]
+        let quiet = reopened.buttons.matching(NSPredicate(format: "identifier == 'card-Lumen Notes' AND label CONTAINS '没变化'")).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 8))
+        XCTAssertFalse(quiet.exists)
+        for _ in 0..<2 {
+            status.tap()
+            XCTAssertTrue(quiet.waitForExistence(timeout: 4))
+            XCTAssertTrue(quiet.waitForNonExistence(timeout: 12))
+            XCTAssertTrue(status.label.contains("第 2 次"))
+            XCTAssertEqual(reopened.buttons["refreshButton"].label, "刷新全部项目")
+        }
     }
 
     func testFailedSourceLeavesANoteThatCloses() {
         let app = launch(["-scenario", "failure"])
-        refresh(app)
-        // One note for the refresh, and the status line keeps naming the source after it is closed.
-        XCTAssertTrue(app.staticTexts["RevenueCat 没连上"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.hasSuffix("RevenueCat 没连上"))
-        XCTAssertTrue(app.buttons["card-Pocket Ferry"].label.contains("停在"))
-        attach(app, name: "home-failure")
+        app.buttons["refreshButton"].tap()
+        // Observe the six-second notice directly, then verify the persistent status and card.
+        let message = app.staticTexts["RevenueCat 没连上"]
+        XCTAssertTrue(message.waitForExistence(timeout: 15))
         app.buttons["noticeClose"].tap()
-        XCTAssertTrue(app.buttons["noticeClose"].waitForNonExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.hasSuffix("RevenueCat 没连上"))
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["card-Pocket Ferry"].label.contains("停在"))
+        XCTAssertTrue(refreshStatus(app).label.hasSuffix("RevenueCat 没连上"))
     }
 
     func testQuietRefreshSaysNothingChanged() {
         let app = launch(["-scenario", "quiet"])
         refresh(app)
-        refresh(app)
-        XCTAssertTrue(app.staticTexts["refreshStatus"].label.contains("第 2 次"))
-        // The first refresh has nothing to compare with; the second read the same numbers.
-        XCTAssertTrue(app.buttons["card-Lumen Notes"].label.contains("没变化"))
+        refresh(app) {
+            // Watch the first card as it lands. Its mark can fade before a slow status query finishes.
+            let marked = app.buttons.matching(NSPredicate(format: "identifier == 'card-Lumen Notes' AND label CONTAINS '没变化'"))
+            XCTAssertTrue(marked.firstMatch.waitForExistence(timeout: 10))
+        }
+        XCTAssertTrue(refreshStatus(app).label.contains("第 2 次"))
     }
 
-    /// A tap while the cards are read joins that refresh; one once they have landed, under the cat's reaction,
-    /// starts the next instead of being lost.
-    func testTapsDuringARefreshAreNeverLost() {
-        let app = launch(["-scenario", "quiet"])
-        // The first refresh has nothing to compare with; from the second every card says it read nothing new.
-        refresh(app)
+    func testStopRefreshShowsNoticeAndRestarts() {
+        let app = launch(["-scenario", "quiet", "-slowDemoRefresh"])
         let button = app.buttons["refreshButton"]
         button.tap()
-        let reading = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '正在刷新'"), object: button)
-        XCTAssertEqual(XCTWaiter.wait(for: [reading], timeout: 5), .completed)
+        XCTAssertEqual(button.label, "停止刷新")
         button.tap()
-        let cards = ["Lumen Notes", "Pocket Ferry", "Quiet Atlas"].map { app.buttons["card-\($0)"] }
-        let deadline = Date.now.addingTimeInterval(25)
-        while !cards.allSatisfy({ $0.label.contains("没变化") }), Date.now < deadline {}
-        button.tap()
-        let status = app.staticTexts["refreshStatus"]
-        let third = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚' AND label CONTAINS '第 3 次'"), object: status)
-        XCTAssertEqual(XCTWaiter.wait(for: [third], timeout: 25), .completed, "status: \(status.label)")
-        // The tap made while the cards were read started nothing of its own.
-        let fourth = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '第 4 次'"), object: status)
-        XCTAssertEqual(XCTWaiter.wait(for: [fourth], timeout: 4), .timedOut, "status: \(status.label)")
+        let notice = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '刷新已停止，已完成'")).firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 3))
+        XCTAssertEqual(button.label, "刷新全部项目")
+        attach(app, name: "refresh-stopped")
+        refresh(app)
+        XCTAssertFalse(notice.exists)
+        XCTAssertTrue(refreshStatus(app).label.contains("第 1 次"))
     }
 
     func testTabsAndReply() {
@@ -157,7 +286,7 @@ final class SnuffleUITests: XCTestCase {
         order.tap()
         XCTAssertTrue(app.staticTexts["累计付款"].waitForExistence(timeout: 10))
         attach(app, name: "order")
-        app.buttons["完成"].tap()
+        app.buttons["关闭"].tap()
         app.buttons["今天"].tap()
         XCTAssertTrue(app.buttons["今天"].isSelected)
         app.buttons["tab-store"].tap()
@@ -176,20 +305,34 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["全部"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '你的回复'")).firstMatch.waitForExistence(timeout: 5))
         attach(app, name: "reviews-replied")
+        app.buttons["tab-money"].tap()
+        XCTAssertTrue(app.buttons["moneyScope-Pocket Ferry"].isSelected, "returning keeps the project picked on this tab")
         app.buttons["tab-today"].tap()
         let card = app.buttons["card-Pocket Ferry"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
+        // A partly visible card's center can sit under the floating tab bar.
+        if card.frame.midY >= app.buttons["refreshButton"].frame.minY { app.swipeUp() }
         card.tap()
         XCTAssertTrue(app.staticTexts["数据来源"].waitForExistence(timeout: 5))
         // The 收入 tab has a 7 天 button too.
-        app.segmentedControls.buttons["7 天"].tap()
+        let week = app.segmentedControls.buttons["7 天"]
+        for _ in 0..<4 where week.frame.maxY >= app.buttons["refreshButton"].frame.minY { app.swipeUp() }
+        week.tap()
+        XCTAssertTrue(week.isSelected)
         XCTAssertTrue(app.staticTexts["每日新增 · 按平台"].waitForExistence(timeout: 5))
         attach(app, name: "project-detail-week")
         // Each number says how it is counted.
-        app.buttons["tile-active_week"].tap()
+        let tile = app.buttons["tile-active_week"]
+        for _ in 0..<4 where !tile.isHittable { app.swipeDown() }
+        tile.tap()
         XCTAssertTrue(app.staticTexts["一句话"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["怎么算"].exists)
+        XCTAssertTrue(app.buttons["metricSheetExplain"].exists, "问问 explains it")
         attach(app, name: "metric-sheet")
+        // The parts, the HogQL and the editor wait folded.
+        XCTAssertFalse(app.staticTexts["怎么算"].exists)
+        app.buttons["metricSheetDetail"].tap()
+        XCTAssertTrue(app.staticTexts["怎么算"].waitForExistence(timeout: 5))
+        attach(app, name: "metric-sheet-detail")
     }
 
     /// Opens the paywall from settings and for a locked feature, with the local StoreKit configuration so
@@ -279,6 +422,34 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "paywall-lifetime")
     }
 
+    /// The App Store key page leads with the prompt for an agent on the computer; the QR code link it ends with
+    /// hands the key straight to the page. The key is made up, so Apple refuses it: the page shows it took the key.
+    func testAgentKeyLinkReachesTheKeyPage() throws {
+        let app = makeApp(["-resetState"])
+        app.launch()
+        app.buttons["startConnecting"].tap()
+        app.buttons["connect-appStore"].tap()
+        app.buttons["ascUseKey"].tap()
+        attach(app, name: "asc-import")
+        app.buttons["sourceKeyHelp"].tap()
+        app.buttons["ascAgent"].tap()
+        let copy = app.buttons["ascCopyPrompt"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["ascSharePrompt"].exists)
+        copy.tap()
+        let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '已复制'"), object: copy)
+        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 8), .completed, copy.label)
+        attach(app, name: "asc-agent-prompt")
+
+        let body = P256.Signing.PrivateKey().pemRepresentation.split(separator: "\n").filter { !$0.hasPrefix("-----") }.joined()
+        app.open(URL(string: "snuffle://asc-key?id=ABC123DEFG&p8=\(body.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")!)
+        let file = app.buttons["ascChooseFile"]
+        let took = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'ABC123DEFG'"), object: file)
+        XCTAssertEqual(XCTWaiter.wait(for: [took], timeout: 20), .completed, file.label)
+        XCTAssertFalse(copy.exists, "the prompt steps aside once a key is in")
+        attach(app, name: "asc-agent-key-taken")
+    }
+
     /// Imports a real App Store Connect key through the UI, picks an app and refreshes. Runs only when
     /// `TEST_RUNNER_SNUFFLE_LIVE_ASC_*` variables are passed to xcodebuild; values are typed, never logged.
     func testLiveAppStoreKeyImport() throws {
@@ -293,7 +464,8 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["connect-appStore"].tap()
         // The page starts by searching the public App Store; this key is a team key: switch to the team-key form.
         app.buttons["ascUseKey"].tap()
-        app.buttons["ascTeamKey"].tap()
+        app.segmentedControls.buttons["团队密钥"].tap()
+        app.buttons["ascPasteFile"].tap()
 
         let keyField = app.textFields["ascKeyId"]
         XCTAssertTrue(keyField.waitForExistence(timeout: 5))
@@ -302,7 +474,7 @@ final class SnuffleUITests: XCTestCase {
         let issuerField = app.textFields["ascIssuerId"]
         issuerField.tap()
         issuerField.typeText(issuer)
-        let pemField = app.textViews["ascPem"].exists ? app.textViews["ascPem"] : app.textFields["ascPem"]
+        let pemField = app.secureTextFields["ascPem"]
         pemField.tap()
         UIPasteboard.general.string = pem
         pemField.press(forDuration: 1.2)
@@ -329,7 +501,7 @@ final class SnuffleUITests: XCTestCase {
         // A store-only project shows reviews to answer as its big number, described underneath.
         let caption = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '条评论待回复'")).firstMatch
         XCTAssertTrue(caption.waitForExistence(timeout: 30), "refresh did not show reviews")
-        let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚'"), object: app.staticTexts["refreshStatus"])
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '刚刚'"), object: refreshStatus(app))
         XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 30), .completed)
         attach(app, name: "live-asc-home")
         app.buttons["tab-store"].tap()
@@ -338,6 +510,57 @@ final class SnuffleUITests: XCTestCase {
     }
 
     /// The connect flow and the project and settings pages, without signing in anywhere.
+    /// Optional real Stripe sandbox fixture, placed locally in the UI runner's tmp directory.
+    func testStripeSandboxOnboarding() throws {
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("snuffle-stripe-sandbox")
+        guard let key = try? String(contentsOf: fixture, encoding: .utf8), key.hasPrefix("rkcs_test_") || key.hasPrefix("rk_test_") else {
+            throw XCTSkip("Requires the Stripe smoke-test sandbox.")
+        }
+        try FileManager.default.removeItem(at: fixture)
+        let app = makeApp(["-resetState"])
+        app.launch()
+        app.buttons["startConnecting"].tap()
+        app.buttons["connect-stripe"].tap()
+        let field = app.secureTextFields["stripeKey"]
+        if !field.waitForExistence(timeout: 12) { app.buttons["stripeUseKey"].tap() }
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(key + "\n")
+        let finish = app.buttons["finishProject"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 30))
+        finish.tap()
+        XCTAssertTrue(finish.waitForNonExistence(timeout: 10))
+        let money = app.buttons["tab-money"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: money)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        money.tap()
+        let order = app.buttons.matching(identifier: "order").firstMatch
+        XCTAssertTrue(order.waitForExistence(timeout: 30))
+        XCTAssertEqual(app.buttons.matching(identifier: "order").count, 2)
+        attach(app, name: "stripe-sandbox-revenue")
+        order.tap()
+        XCTAssertTrue(app.buttons["关闭"].waitForExistence(timeout: 5))
+    }
+
+    func testStripeOffersAuthorizationAndKey() {
+        let app = makeApp(["-resetState"])
+        app.launchEnvironment["SNUFFLE_STRIPE_SANDBOX_LINK"] = "https://marketplace.stripe.com/oauth/v2/authorize?client_id=fixture"
+        app.launch()
+        app.buttons["startConnecting"].tap()
+        app.buttons["connect-stripe"].tap()
+        XCTAssertTrue(app.buttons["stripeSignIn"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.secureTextFields["stripeKey"].exists)
+        attach(app, name: "stripe-connection")
+        app.buttons["sourcePermissions"].tap()
+        XCTAssertTrue(app.staticTexts["权限与隐私"].waitForExistence(timeout: 5))
+        app.buttons["返回"].firstMatch.tap()
+        app.buttons["stripeUseKey"].tap()
+        XCTAssertTrue(app.secureTextFields["stripeKey"].waitForExistence(timeout: 5))
+        attach(app, name: "stripe-key")
+        app.buttons["返回"].tap()
+        XCTAssertTrue(app.buttons["stripeSignIn"].waitForExistence(timeout: 5))
+    }
+
     func testConnectFlowAndManagementPages() {
         var app = makeApp(["-resetState"])
         app.launch()
@@ -347,14 +570,39 @@ final class SnuffleUITests: XCTestCase {
         // With no projects yet, 添加 starts a new one.
         XCTAssertTrue(app.staticTexts["添加"].exists)
         attach(app, name: "connect-start")
+        app.buttons["connect-stripe"].tap()
+        XCTAssertTrue(app.staticTexts["连接 Stripe"].waitForExistence(timeout: 5))
+        if !app.secureTextFields["stripeKey"].waitForExistence(timeout: 12) {
+            app.buttons["stripeUseKey"].tap()
+            XCTAssertTrue(app.secureTextFields["stripeKey"].waitForExistence(timeout: 5))
+            app.buttons["返回"].tap()
+        }
+        XCTAssertFalse(app.buttons["连接"].exists)
+        app.buttons["返回"].tap()
+        app.buttons["connect-github"].tap()
+        XCTAssertTrue(app.staticTexts["读产品代码，跟进 PR、issue"].waitForExistence(timeout: 5))
+        attach(app, name: "connect-github")
+        app.buttons["返回"].tap()
+        app.buttons["connect-googlePlay"].tap()
+        XCTAssertTrue(app.staticTexts["连接 Google Play"].waitForExistence(timeout: 5))
+        attach(app, name: "connect-google")
+        app.buttons["返回"].tap()
         app.buttons["connect-revenueCat"].tap()
         XCTAssertTrue(app.staticTexts["连接 RevenueCat"].waitForExistence(timeout: 5))
         attach(app, name: "connect-revenuecat")
         app.buttons["返回"].tap()
         app.buttons["connect-appStore"].tap()
         XCTAssertTrue(app.staticTexts["连接 App Store"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textFields["ascSearch"].exists, "the App Store starts without a key")
         attach(app, name: "connect-appstore")
+        app.buttons["ascFindApp"].tap()
+        XCTAssertTrue(app.textFields["ascSearch"].waitForExistence(timeout: 5))
+        app.buttons["返回"].tap()
+        app.buttons["ascUseKey"].tap()
+        app.segmentedControls.buttons["团队密钥"].tap()
+        app.buttons["ascPasteFile"].tap()
+        XCTAssertTrue(app.textFields["ascIssuerId"].waitForExistence(timeout: 5))
+        app.buttons["返回"].tap()
+        app.buttons["返回"].tap()
         app.buttons["返回"].tap()
         app.buttons["startDemo"].tap()
         XCTAssertTrue(app.staticTexts["总览"].waitForExistence(timeout: 5))
@@ -373,6 +621,18 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["返回"].tap()
         app.buttons["addSource-linear"].tap()
         XCTAssertTrue(app.staticTexts["连接 Linear"].waitForExistence(timeout: 5))
+        attach(app, name: "connect-linear")
+        app.buttons["返回"].tap()
+        app.buttons["source-posthog"].tap()
+        let change = app.buttons.matching(identifier: "sourceChange").matching(NSPredicate(format: "label == %@", "换一个")).firstMatch
+        XCTAssertTrue(change.waitForExistence(timeout: 5))
+        change.tap()
+        XCTAssertTrue(app.buttons["posthogSignIn"].waitForExistence(timeout: 5))
+        attach(app, name: "connect-posthog")
+        app.buttons["使用密钥连接"].tap()
+        XCTAssertTrue(app.secureTextFields["posthogKey"].waitForExistence(timeout: 5))
+        app.buttons["返回"].tap()
+        app.buttons["返回"].tap()
         app.buttons["返回"].tap()
         attach(app, name: "add-hub")
         app.buttons["关闭"].tap()
@@ -684,7 +944,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(card.label.contains("访客 7 日"), card.label)
         XCTAssertTrue(card.label.contains("累计读者"), card.label)
         // The project is read again quietly: only the person starts a refresh, so no second one is counted.
-        let status = app.staticTexts["refreshStatus"]
+        let status = refreshStatus(app)
         let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '第 2 次'"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [counted], timeout: 5), .timedOut, "saving the card started a refresh: \(status.label)")
         attach(app, name: "home-customized")
@@ -718,8 +978,9 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["placeNumber"].tap()
         app.buttons["saveCard"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        XCTAssertTrue(card.label.contains("崩溃率"), card.label)
-        XCTAssertTrue(card.label.contains("1.27%"), card.label)
+        // Saving the layout starts an asynchronous reread. The label can show the slot before its value.
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "崩溃率", "1.27%"), object: card)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed, card.label)
         attach(app, name: "card-with-crash-rate")
     }
 
@@ -764,6 +1025,8 @@ final class SnuffleUITests: XCTestCase {
         refresh(app)
         let todo = app.buttons["todo-reviews"]
         XCTAssertTrue(todo.waitForExistence(timeout: 5), "the demo's stores have reviews to answer")
+        let linear = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'todo-linear.'"))
+        XCTAssertEqual(linear.count, 2, "the demo account's own issues and inbox sit beside the reviews")
         attach(app, name: "todo")
         // "待回复评论 7" or "待回复评论 7，新来 2 个".
         func waiting() -> Int? { todo.label.components(separatedBy: "，")[0].split(separator: " ").last.flatMap { Int($0) } }
@@ -817,6 +1080,20 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertFalse(app.buttons["connection-posthog"].exists)
     }
 
+    private func waitForFeedbackKeyboard(in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        let send = app.buttons["askReportSend"]
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline {
+            if keyboard.exists, keyboard.frame.minY < app.frame.maxY - 100 {
+                let gap = keyboard.frame.minY - send.frame.maxY
+                if gap >= 0, gap < 80, send.isHittable { return }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTFail("The feedback send button did not settle above the onscreen keyboard")
+    }
+
     func testDownvoteOffersOptionalFeedback() {
         let app = launch(["-feedbackFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
@@ -828,6 +1105,24 @@ final class SnuffleUITests: XCTestCase {
         down.tap()
         XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let title = app.staticTexts["反馈这条回答"]
+        XCTAssertLessThan(title.frame.minY, app.frame.height * 0.6, "the sheet opens at least halfway up the screen")
+        attach(app, name: "feedback-open")
+        let note = app.descendants(matching: .any)["askReportNote"].firstMatch
+        note.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        note.typeText("Missing chart")
+        waitForFeedbackKeyboard(in: app)
+        attach(app, name: "feedback-keyboard")
+        let screenBottom = app.frame.maxY
+        let keyboardTop = min(keyboard.frame.minY, screenBottom)
+        let send = app.buttons["askReportSend"]
+        // The keyboard accessibility frame can start below its prediction bar, or offscreen with a hardware keyboard.
+        let gap = keyboardTop - send.frame.maxY
+        XCTAssertGreaterThanOrEqual(gap, 0)
+        XCTAssertLessThan(gap, 80)
+        XCTAssertTrue(send.isHittable)
         app.buttons["取消"].tap()
         XCTAssertTrue(down.isSelected)
         XCTAssertFalse(up.isSelected)
@@ -847,23 +1142,727 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
     }
 
-    /// 问问 before the first question: what leaves the phone is said once, and a suggestion tapped before agreeing waits
-    /// on that card instead of being sent. Nothing is sent: the server is not part of UI tests.
-    func testAskWaitsForConsent() {
-        let app = launch()
+    /// Hold each loopback response until the sending state has been checked, then fail once and retry.
+    func testFeedbackRetryAndReceipt() async throws {
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: params)
+        let ready = expectation(description: "feedback listener ready")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        let replies = AsyncStream<String>.makeStream()
+        let queue = DispatchQueue(label: "feedback-test")
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+                Task {
+                    var iterator = replies.stream.makeAsyncIterator()
+                    guard let status = await iterator.next() else { connection.cancel(); return }
+                    let response = "HTTP/1.1 \(status)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+                }
+            }
+        }
+        listener.start(queue: queue)
+        defer { listener.cancel(); replies.continuation.finish() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = try XCTUnwrap(listener.port)
+        let app = launch(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:\(port.rawValue)"])
         app.buttons["tab-ask"].tap()
-        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
-        let suggestion = app.buttons["askSuggestion-0"]
+        app.descendants(matching: .any)["askAnswer"].firstMatch.press(forDuration: 1)
+        app.buttons["反馈这条回答"].tap()
+        let note = app.descendants(matching: .any)["askReportNote"].firstMatch
+        note.tap()
+        note.typeText("Missing chart")
+        waitForFeedbackKeyboard(in: app)
+        let send = app.buttons["askReportSend"]
+        send.tap()
+        XCTAssertEqual(send.label, "发送中…")
+        XCTAssertFalse(send.isEnabled)
+        attach(app, name: "feedback-sending")
+        replies.continuation.yield("503 Service Unavailable")
+        XCTAssertTrue(app.staticTexts["没发出去，稍后再试"].waitForExistence(timeout: 8))
+        XCTAssertEqual(note.value as? String, "Missing chart")
+        XCTAssertFalse(app.staticTexts["感谢反馈"].exists)
+        send.tap()
+        replies.continuation.yield("204 No Content")
+        let thanks = app.descendants(matching: .any)["askFeedbackThanks"].firstMatch
+        XCTAssertTrue(thanks.waitForExistence(timeout: 8))
+        XCTAssertFalse(send.exists)
+        attach(app, name: "feedback-thanks")
+        XCTAssertTrue(thanks.waitForNonExistence(timeout: 6))
+    }
+
+    /// The questions to go on with sit at the foot of the newest answer, above the input and clear of its top edge
+    /// with the keyboard up; one tapped is asked, and they go with the answer they belonged to.
+    func testFollowUpsSitUnderTheAnswer() {
+        let app = launch(["-askConsented", "-askFollowUpFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let followUps = app.descendants(matching: .any)["askFollowUps"].firstMatch
+        XCTAssertTrue(followUps.waitForExistence(timeout: 5))
+        let input = askField(in: app)
+        XCTAssertLessThanOrEqual(followUps.frame.maxY, input.frame.minY)
+        attach(app, name: "ask-followups")
+        input.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let end = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: followUps.buttons.firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [end], timeout: 5), .completed)
+        XCTAssertLessThanOrEqual(followUps.frame.maxY, input.frame.minY)
+        attach(app, name: "ask-followups-keyboard")
+        followUps.buttons.firstMatch.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: followUps)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
+    }
+
+    private func startFreeStoreKitSession() throws -> SKTestSession {
+        let session = try SKTestSession(configurationFileNamed: "Products")
+        session.resetToDefaultState()
+        session.disableDialogs = true
+        session.clearTransactions()
+        return session
+    }
+
+    /// A chart brought from another tab offers its questions inside the input, under it, until something is typed;
+    /// the allowance running low shows along the input's top.
+    func testAttachedChartAndAllowanceSitInsideTheInput() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
+        let app = launch(["-askConsented", "-askAttachFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let suggestion = app.buttons["askAttachedSuggestion-0"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
-        attach(app, name: "ask-home")
-        suggestion.tap()
-        XCTAssertTrue(app.buttons["好，问吧"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textFields["askInput"].exists || app.textViews["askInput"].exists)
-        attach(app, name: "ask-waiting")
-        // Projects and accounts moved into 设置; 总览's long press reaches the order there.
+        let low = app.descendants(matching: .any)["askLow"].firstMatch
+        XCTAssertTrue(low.waitForExistence(timeout: 10))
+        let input = askField(in: app)
+        XCTAssertLessThan(low.frame.maxY, suggestion.frame.minY)
+        XCTAssertLessThan(suggestion.frame.maxY, input.frame.minY + 1)
+        attach(app, name: "ask-quote-low")
+        input.tap()
+        input.typeText("为什么")
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: suggestion)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
+        let chip = app.descendants(matching: .any)["askAttachment-chart-4242"].firstMatch
+        XCTAssertTrue(chip.exists)
+        attach(app, name: "ask-quote-typing")
+    }
+
+    func testSubscriberCanTypeWithStaleFreeQuotaAndOfflineRelay() async throws {
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        try XCTSkipIf(os.majorVersion == 26 && os.minorVersion == 5, "StoreKitTest is unavailable on iOS 26.5")
+        let session = try SKTestSession(configurationFileNamed: "Products")
+        session.resetToDefaultState()
+        session.disableDialogs = true
+        session.clearTransactions()
+        defer { session.clearTransactions() }
+        _ = try await session.buyProduct(identifier: "ai.snuffle.pro.monthly", options: [])
+
+        let app = launch(["-askConsented", "-askQuotaFixture", "out", "-askServer", "http://127.0.0.1:1", "-paywall", "ask"])
+        let monthly = app.buttons["plan-ai.snuffle.pro.monthly"]
+        XCTAssertTrue(monthly.waitForExistence(timeout: 10))
+        let current = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: monthly)
+        XCTAssertEqual(XCTWaiter.wait(for: [current], timeout: 10), .completed)
+        app.buttons["closePaywall"].tap()
+        app.buttons["tab-ask"].tap()
+        let field = askField(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.isEnabled)
+        field.tap()
+        field.typeText("draft")
+        XCTAssertEqual(field.value as? String, "draft")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+        XCTAssertFalse(app.buttons["askOutPro"].exists)
+    }
+
+    func testMicrophoneDenialLeavesTypedDraftAvailable() {
+        let app = makeApp(["-resetState", "-demo"])
+        app.resetAuthorizationStatus(for: .microphone)
+        app.launch()
+        app.buttons["tab-ask"].tap()
+        let field = askField(in: app)
+        field.tap()
+        field.typeText("draft")
+        tapMicAboveKeyboard(in: app)
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        prompt.buttons.element(boundBy: 0).tap()
+        let denied = app.alerts.firstMatch
+        XCTAssertTrue(denied.waitForExistence(timeout: 5))
+        XCTAssertTrue(denied.buttons["设置"].exists)
+        denied.buttons["取消"].tap()
+        XCTAssertEqual(field.value as? String, "draft")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+    }
+
+    /// No text or level updates to incidentally redraw the seat. Start with the tab bar
+    /// visible, refresh during recording, then repeat from the keyboard.
+    func testSilentDictationOwnsTheCatWithoutKeyboard() {
+        let app = launch(["-dictationFixture", "-silentDictation", "-catProbe"])
+        app.buttons["tab-ask"].tap()
+        let mic = app.buttons["askMic"]
+        let discard = app.buttons["askDiscardVoice"]
+        let field = askField(in: app)
+        let cats = app.descendants(matching: .any).matching(identifier: "snuffle")
+
+        func checkPerch() {
+            XCTAssertTrue(discard.waitForExistence(timeout: 3))
+            XCTAssertFalse(app.keyboards.firstMatch.exists)
+            XCTAssertEqual(cats.count, 1)
+            let head = cats.firstMatch.frame
+            XCTAssertLessThan(abs(head.maxY - field.frame.minY), 40)
+            XCTAssertLessThan(head.midX, field.frame.midX)
+        }
+
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        mic.tap()
+        checkPerch()
+        attach(app, name: "ask-voice-before-words")
+        app.buttons["refreshButton"].tap()
+        checkPerch()
+        attach(app, name: "ask-voice-refresh")
+        discard.tap()
+        XCTAssertFalse(discard.exists)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        mic.tap()
+        checkPerch()
+        discard.tap()
+        XCTAssertFalse(discard.exists)
+    }
+
+    func testRefreshFailureDoesNotCoverLiveDictation() {
+        let app = launch(["-dictationFixture", "-catProbe", "-scenario", "failure"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askMic"].tap()
+        app.buttons["refreshButton"].tap()
+        let close = app.buttons["noticeClose"]
+        XCTAssertTrue(close.waitForExistence(timeout: 25))
+        let cat = app.descendants(matching: .any).matching(identifier: "snuffle").firstMatch
+        XCTAssertLessThan(close.frame.maxY, cat.frame.minY)
+        attach(app, name: "ask-voice-refresh-notice")
+        XCTAssertTrue(app.buttons["askMic"].isHittable)
+        XCTAssertTrue(app.buttons["askDiscardVoice"].isHittable)
+    }
+
+    func testDictationShowsWordsThenStopsForEditing() {
+        let app = launch(["-dictationFixture"])
+        app.buttons["tab-ask"].tap()
+        let mic = app.buttons["askMic"]
+        let send = app.buttons["askSend"]
+        XCTAssertTrue(mic.waitForExistence(timeout: 5))
+        // Empty, the microphone is the ink button; with words it steps left of send.
+        XCTAssertFalse(send.exists)
+        let field = askField(in: app)
+        field.tap()
+        field.typeText("Q:")
+        XCTAssertLessThan(mic.frame.midX, send.frame.midX)
+        tapMicAboveKeyboard(in: app)
+        XCTAssertTrue(send.isEnabled)
+        attach(app, name: "ask-live-dictation")
+        XCTAssertTrue((field.value as? String)?.contains("weekly revenue") == true)
+        mic.tap()
+        XCTAssertTrue((field.value as? String)?.contains("weekly revenue trend") == true)
+        XCTAssertTrue((field.value as? String)?.hasPrefix("Q:") == true)
+        let beforeEditing = field.value as? String
+        field.typeText("9")
+        let edited = field.value as? String
+        XCTAssertTrue(edited?.contains("9") == true, "Expected an editable draft: \(edited ?? "")")
+        XCTAssertEqual(edited?.replacingOccurrences(of: "9", with: ""), beforeEditing)
+    }
+
+    /// The accessibility value includes offscreen words. Inspect the actual pixels, including
+    /// after a shorter replacement, and after the keyboard takes over from live recognition.
+    func testLongDictationFollowsRevisionsAndStopsAtEnd() throws {
+        let app = launch(["-dictationFixture", "-longDictation", "-catProbe"])
+        app.buttons["tab-ask"].tap()
+        let mic = app.buttons["askMic"]
+        mic.tap()
+        let field = askField(in: app)
+
+        try checkTail("REVENUE", in: app, field: field)
+        try checkTail("PostHog", in: app, field: field)
+        let cats = app.descendants(matching: .any).matching(identifier: "snuffle")
+        XCTAssertEqual(cats.count, 1)
+        XCTAssertLessThan(abs(cats.firstMatch.frame.maxY - field.frame.minY), 40)
+        mic.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        try checkTail("RevenueCat", in: app, field: field)
+        field.typeText("9")
+        XCTAssertTrue((field.value as? String)?.hasSuffix("RevenueCat9") == true)
+    }
+
+    func testArabicDictationFollowsTail() throws {
+        let app = makeApp(["-resetState", "-demo", "-dictationFixture", "-arabicDictation"], language: "ar")
+        app.launch()
+        app.buttons["tab-ask"].tap()
+        app.buttons["askMic"].tap()
+        let field = askField(in: app)
+        try checkTail("PostHog", in: app, field: field)
+        app.buttons["askDiscardVoice"].tap()
+        XCTAssertFalse(app.buttons["askSend"].exists)
+    }
+
+    func testFullDictationStaysAtEnd() throws {
+        let app = launch(["-dictationFixture", "-fullDictation"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askMic"].tap()
+        let field = askField(in: app)
+        try checkTail("REVENUE", in: app, field: field)
+        XCTAssertFalse(app.buttons["askMic"].isEnabled)
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+    }
+
+    /// XCTest can briefly replace the software keyboard while injecting typeText. A tap
+    /// using that temporary layout lands on the keys when they return. Wait for the
+    /// actual button above the keyboard, then send exactly one tap.
+    private func tapMicAboveKeyboard(in app: XCUIApplication) {
+        _ = composerGapAboveKeyboard(in: app)
+        app.buttons["askMic"].tap()
+    }
+
+    private func composerGapAboveKeyboard(in app: XCUIApplication) -> CGFloat {
+        let keyboard = app.keyboards.firstMatch
+        let field = askField(in: app)
+        let mic = app.buttons["askMic"]
+        let screenBottom = app.frame.maxY
+        let deadline = Date.now.addingTimeInterval(10)
+        while Date.now < deadline {
+            // XCTest exposes the keyboard below the screen before its entrance animation.
+            if keyboard.exists, field.isHittable, mic.isHittable {
+                let keys = keyboard.frame
+                let gap = keys.minY - mic.frame.maxY
+                if keys.height > 0, keys.maxY <= screenBottom + 1, gap > 0, field.frame.maxY <= keys.minY {
+                    return gap
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTFail("The input and microphone did not appear above the software keyboard")
+        return .nan
+    }
+
+    private func askField(in app: XCUIApplication) -> XCUIElement {
+        app.textViews["askInput"].exists ? app.textViews["askInput"] : app.textFields["askInput"]
+    }
+
+    private func checkTail(_ word: String, in app: XCUIApplication, field: XCUIElement) throws {
+        let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value ENDSWITH %@", word), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [value], timeout: 15), .completed)
+        attach(app, name: "ask-tail-" + word)
+        let image = try XCTUnwrap(field.screenshot().image.cgImage)
+        let request = VNRecognizeTextRequest()
+        // Mixed Han and Latin on a dark background can lose letters with English-only OCR.
+        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let bottom = (request.results ?? []).filter { $0.boundingBox.midY < 0.35 }
+            .compactMap { $0.topCandidates(1).first?.string }.joined()
+        XCTAssertTrue(bottom.localizedCaseInsensitiveContains(word), "Visible bottom: \(bottom)")
+    }
+
+    func testDiscardDictationRestoresTypedDraft() {
+        let app = launch(["-dictationFixture"])
+        app.buttons["tab-ask"].tap()
+        let field = askField(in: app)
+        field.tap()
+        field.typeText("42")
+        tapMicAboveKeyboard(in: app)
+        app.buttons["askDiscardVoice"].tap()
+        XCTAssertEqual(field.value as? String, "42")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+    }
+
+    func testDictatedSendIncludesFinalWordsAndRespectsConsent() {
+        let app = launch(["-dictationFixture"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askMic"].tap()
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
+        app.buttons["askConsentDecline"].tap()
+        let field = askField(in: app)
+        XCTAssertEqual(field.value as? String, "weekly revenue trend")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+    }
+
+    /// 问问's one sheet: the allowance and a pack at once, the model pushed inside it, the notes opened in place; the
+    /// same sheet from the chat and from 设置.
+    func testAskSettingsFromHomeChatAndSettings() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
+        let app = launch(["-askConsented", "-askImageFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askQuota"].tap()
+        XCTAssertTrue(app.buttons["settingsAskModel"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["askBuyPack"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["memoryAdd"].exists)
+        attach(app, name: "ask-panel")
+        app.buttons["settingsAskModel"].tap()
+        XCTAssertTrue(app.buttons["askProvider-official"].waitForExistence(timeout: 5))
+        for provider in ["openai", "anthropic", "gemini", "deepseek", "openrouter", "custom"] {
+            XCTAssertTrue(app.buttons["askProvider-" + provider].exists)
+        }
+        attach(app, name: "ask-providers")
+        app.buttons["返回"].tap()
+        app.buttons["settingsAskMemory"].tap()
+        XCTAssertTrue(app.buttons["memoryAdd"].waitForExistence(timeout: 5))
+        attach(app, name: "ask-panel-memory")
+        app.buttons["settingsAskMemory"].tap()
+        XCTAssertTrue(app.buttons["memoryAdd"].waitForNonExistence(timeout: 5))
+        app.buttons["askSettingsClose"].tap()
+        app.buttons["askRecent-0"].tap()
+        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askQuota"].exists, "settings are on the home, the allowance in the input")
+        app.buttons["askBack"].tap()
+        XCTAssertTrue(app.buttons["askQuota"].waitForExistence(timeout: 5))
         app.buttons["tab-today"].tap()
         app.buttons["settings"].tap()
-        XCTAssertTrue(app.buttons["settingsProjects"].waitForExistence(timeout: 5))
+        app.buttons["settingsAsk"].tap()
+        XCTAssertTrue(app.buttons["settingsAskModel"].waitForExistence(timeout: 5))
+        app.buttons["askSettingsClose"].tap()
+        XCTAssertTrue(app.buttons["settingsAsk"].waitForExistence(timeout: 5))
+    }
+
+    /// The home lists the latest conversations; each opens over it, and back, the left edge or 问问's tab again
+    /// return to the home. Past three, the rest are in a list that searches answers too and deletes by swiping.
+    func testAskConversationsFromHome() {
+        let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let recent = app.buttons["askRecent-0"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askRecent-3"].exists, "the home keeps three")
+        attach(app, name: "ask-home")
+        recent.tap()
+        let back = app.buttons["askBack"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        attach(app, name: "ask-conversation")
+        back.tap()
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        // The left edge, as on any pushed page.
+        recent.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        // UIKit enables the interactive pop after the pushed page has finished appearing.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 1, dy: 0))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        // 问问's tab again goes home.
+        recent.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        app.buttons["tab-ask"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        // Every conversation, found by its answer.
+        app.buttons["askAll"].tap()
+        XCTAssertTrue(app.buttons["askRecent-4"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askNew"].exists)
+        attach(app, name: "ask-all")
+        let search = app.textFields["askSearch"]
+        search.tap()
+        search.typeText("日本")
+        XCTAssertTrue(app.buttons["askRecent-0"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askRecent-1"].exists)
+        attach(app, name: "ask-search")
+        app.buttons["askRecent-0"].tap()
+        XCTAssertTrue(app.staticTexts["收入是从哪些国家来的？"].waitForExistence(timeout: 5))
+        back.tap()
+        // Back on the list, its search kept, once the conversation has slid away.
+        XCTAssertTrue(app.buttons["askNew"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "日本")
+        back.tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        // Swiped away in the list.
+        app.buttons["askAll"].tap()
+        let last = app.buttons["askRecent-4"]
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        last.swipeLeft()
+        app.buttons["删除"].tap()
+        XCTAssertTrue(last.waitForNonExistence(timeout: 5))
+    }
+
+    func testNewChatLiftsComposerAboveKeyboard() {
+        let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askRecent-0"].tap()
+        app.buttons["askNew"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        let automaticGap = composerGapAboveKeyboard(in: app)
+        app.typeText("42")
+        let field = askField(in: app)
+        XCTAssertEqual(field.value as? String, "42")
+
+        // Dismiss the keyboard, then measure the same home after a direct tap.
+        app.buttons["askQuota"].tap()
+        app.buttons["askSettingsClose"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        field.tap()
+        XCTAssertEqual(composerGapAboveKeyboard(in: app), automaticGap, accuracy: 2)
+    }
+
+    func testNewChatFromListWithKeyboardAlreadyOpen() {
+        let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askAll"].tap()
+        app.buttons["askRecent-0"].tap()
+        askField(in: app).tap()
+        _ = composerGapAboveKeyboard(in: app)
+
+        app.buttons["askNew"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        _ = composerGapAboveKeyboard(in: app)
+        app.typeText("42")
+        XCTAssertEqual(askField(in: app).value as? String, "42")
+    }
+
+    /// A long question shows its first lines in its bubble and opens to the rest in place; a short one has nothing to
+    /// open.
+    func testAskLongQuestionFolds() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let input = app.textFields["askInput"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.tap()
+        input.typeText("新增最近怎么样？")
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.buttons["askRetry"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["askQuestionFold"].exists)
+        input.tap()
+        input.typeText(String(repeating: "新增用户为什么下降了？是商店排名掉了，还是投放停了？", count: 8))
+        app.buttons["askSend"].tap()
+        let fold = app.buttons["askQuestionFold"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 10))
+        XCTAssertEqual(fold.label, "展开")
+        let folded = fold.frame.minY
+        attach(app, name: "ask-question-folded")
+        fold.tap()
+        XCTAssertTrue(app.buttons["askQuestionFold"].wait(for: \.label, toEqual: "收起", timeout: 3))
+        XCTAssertGreaterThan(fold.frame.minY, folded + 40, "the whole question shows")
+        attach(app, name: "ask-question-open")
+        fold.tap()
+        XCTAssertTrue(app.buttons["askQuestionFold"].wait(for: \.label, toEqual: "展开", timeout: 3))
+    }
+
+    /// The first send opens consent; dismissing stays put, accepting resumes once and persists.
+    /// A project's 问一问 leads each question with which way it points, and 问点别的 with 问问's bubble.
+    func testProjectAskSection() {
+        let app = launch()
+        let card = app.buttons["card-Pocket Ferry"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        if card.frame.midY >= app.buttons["refreshButton"].frame.minY { app.swipeUp() }
+        card.tap()
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '问点别的'")).firstMatch
+        for _ in 0..<6 where !(other.exists && other.frame.maxY < app.buttons["refreshButton"].frame.minY) { app.swipeUp() }
+        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        attach(app, name: "project-ask-section")
+        other.tap()
+        XCTAssertTrue(app.buttons["tab-ask"].isSelected)
+    }
+
+    func testAskWaitsForConsent() {
+        let app = launch(["-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let allow = app.buttons["askConsent"]
+        let suggestion = app.buttons["askSuggestion-0"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        XCTAssertFalse(allow.exists)
+        suggestion.tap()
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        attach(app, name: "ask-ai-consent")
+        app.buttons["askConsentDecline"].tap()
+        XCTAssertTrue(allow.waitForNonExistence(timeout: 5))
+        suggestion.tap()
+        allow.tap()
+        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 8))
+        app.buttons["askBack"].tap()
+        suggestion.tap()
+        XCTAssertTrue(app.buttons["askNew"].waitForExistence(timeout: 8))
+        XCTAssertFalse(allow.exists)
+    }
+
+    func testAskPhotoMenuCameraAndPickerCancellation() {
+        let app = makeApp(["-resetState", "-demo"])
+        app.launch()
+        app.buttons["tab-ask"].tap()
+        let add = app.buttons["askAddAttachment"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        attach(app, name: "ask-attachment-composer")
+        add.tap()
+        XCTAssertTrue(app.buttons["从相册选"].exists)
+        attach(app, name: "ask-attachment-menu")
+        app.buttons["拍照"].tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let permission = springboard.alerts.firstMatch
+        if permission.waitForExistence(timeout: 3) {
+            let deny = permission.buttons.element(boundBy: 0)
+            deny.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        // With camera access denied the app offers Settings; on an authorized device
+        // the system camera offers Close or Cancel.
+        let closeCamera = app.buttons.matching(NSPredicate(format: "label IN %@", ["好", "取消", "关闭", "OK", "Cancel", "Close"])).firstMatch
+        XCTAssertTrue(closeCamera.waitForExistence(timeout: 12))
+        closeCamera.tap()
+        add.tap()
+        app.buttons["从相册选"].tap()
+        let picker = app.otherElements["PHPickerViewController"]
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel", "关闭", "Close"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), picker.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askSend"].exists)
+    }
+
+    /// Runs with a seeded simulator library. The photo is held at the consent gate, so no account is needed.
+    func testAskSelectRemoveAndSendPhotoWithoutText() throws {
+        let app = launch(["-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let add = app.buttons["askAddAttachment"]
+        func selectPhotos(_ count: Int) throws {
+            add.tap()
+            app.buttons["从相册选"].tap()
+            let assets = app.images.matching(identifier: "PXGGridLayout-Info")
+            let first = assets.firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 45), app.debugDescription)
+            try XCTSkipUnless(assets.count >= count, "This check needs ten photos in the simulator library")
+            // The out-of-process picker reports its tile frames even on runtimes where XCTest
+            // cannot derive a hittable point for the image accessibility element.
+            for i in 0..<count {
+                let frame = assets.element(boundBy: i).frame
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+            }
+            let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["添加", "Add", "完成", "Done", "确定", "好"])).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
+            done.tap()
+        }
+        try selectPhotos(1)
+        let remove = app.buttons.matching(identifier: "askRemovePhoto").firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["askSend"].isEnabled)
+        attach(app, name: "ask-photo-draft")
+        app.buttons["askImage-1"].tap()
+        XCTAssertTrue(app.buttons["askImageClose"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["askPictureCopy"].exists)
+        attach(app, name: "ask-single-preview")
+        app.pinch(withScale: 2, velocity: 1)
+        attach(app, name: "ask-single-pinch")
+        app.buttons["askImageClose"].tap()
+        remove.tap()
+        XCTAssertFalse(app.buttons["askSend"].exists)
+        try selectPhotos(5)
+        let send = app.buttons["askSend"]
+        func waitForCount(_ count: Int) {
+            let loaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", count),
+                                                   object: app.buttons.matching(identifier: "askRemovePhoto"))
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: send)
+            XCTAssertEqual(XCTWaiter.wait(for: [loaded, ready], timeout: 30), .completed)
+        }
+        waitForCount(5)
+        try selectPhotos(5)
+        waitForCount(10)
+        add.tap()
+        XCTAssertFalse(app.buttons["拍照"].isEnabled)
+        XCTAssertFalse(app.buttons["从相册选"].isEnabled)
+        app.buttons["附上图表或数字"].tap()
+        let closePicker = app.buttons["askAttachClose"]
+        XCTAssertTrue(closePicker.waitForExistence(timeout: 5))
+        closePicker.tap()
+        XCTAssertTrue(closePicker.waitForNonExistence(timeout: 5))
+        attach(app, name: "ask-multiple-photos")
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5))
+        app.buttons["askConsentDecline"].tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        app.buttons["askSend"].tap()
+        app.buttons["askConsent"].tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "askSentPhoto").firstMatch.waitForExistence(timeout: 12))
+        XCTAssertFalse(remove.exists)
+        attach(app, name: "ask-sent-deck")
+        app.buttons["askSentPhoto"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["askImageClose"].waitForExistence(timeout: 5))
+        app.swipeLeft()
+        XCTAssertEqual(app.staticTexts["askImagePosition"].label, "2 / 10")
+        attach(app, name: "ask-sent-gallery")
+    }
+
+    func testAskDenseTrendSelectionAndScrolling() {
+        let app = launch(["-askConsented", "-askTrendFixture"])
+        app.buttons["tab-ask"].tap()
+        let recent = app.buttons["askRecent-0"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        recent.tap()
+        let plot = app.descendants(matching: .any)["askTrendPlot"].firstMatch
+        let reading = app.descendants(matching: .any)["askTrendReading"].firstMatch
+        XCTAssertTrue(plot.waitForExistence(timeout: 6))
+        XCTAssertTrue(reading.label.contains("1,540"), reading.label)
+        XCTAssertTrue(reading.label.contains("今天"), reading.label)
+        attach(app, name: "dense-trend")
+        func point(_ index: Int) -> XCUICoordinate {
+            plot.coordinate(withNormalizedOffset: CGVector(dx: (Double(index) + 0.5) / 15, dy: 0.4))
+        }
+        point(3).tap()
+        XCTAssertTrue(reading.label.contains("11/24"), reading.label)
+        point(3).tap()
+        XCTAssertTrue(reading.label.contains("1,540"), reading.label)
+        point(3).press(forDuration: 0.1, thenDragTo: point(8))
+        XCTAssertTrue(reading.label.contains("408"), reading.label)
+        attach(app, name: "dense-trend-selected")
+        let y = plot.frame.midY
+        let start = point(7)
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 140)))
+        XCTAssertTrue(!plot.exists || plot.frame.midY > y + 50)
+        app.swipeUp()
+        let followUp = app.buttons["askAttachChart"]
+        XCTAssertTrue(followUp.isEnabled)
+        followUp.tap()
+        XCTAssertFalse(followUp.isEnabled)
+    }
+
+    /// The deck and viewer keep the same order, including unavailable pictures.
+    func testAskAnswerShowsPictures() {
+        let app = launch(["-askConsented", "-askImageFixture"])
+        app.buttons["tab-ask"].tap()
+        let recent = app.buttons["askRecent-0"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 5))
+        recent.tap()
+        let first = app.buttons["askImage-1"]
+        let second = app.buttons["askImage-2"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let wide = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { first.frame.width > first.frame.height }
+        }, object: first)
+        XCTAssertEqual(XCTWaiter.wait(for: [wide], timeout: 20), .completed)
+        first.swipeRight()
+        let third = app.buttons["askImage-3"]
+        XCTAssertTrue(third.waitForExistence(timeout: 4), app.debugDescription)
+        let failed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '读不出这张图片'"), object: third)
+        XCTAssertEqual(XCTWaiter.wait(for: [failed], timeout: 30), .completed)
+        third.swipeLeft()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        attach(app, name: "ask-pictures")
+        first.tap()
+        let close = app.buttons["askImageClose"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        attach(app, name: "ask-picture-open")
+        app.swipeLeft()
+        XCTAssertEqual(app.staticTexts["askImagePosition"].label, "2 / 3")
+        attach(app, name: "ask-picture-next")
+        app.buttons["askThumbnail-3"].tap()
+        XCTAssertTrue(app.buttons["重试"].waitForExistence(timeout: 15))
+        app.buttons["askThumbnail-2"].tap()
+        app.buttons["askImageMore"].tap()
+        attach(app, name: "ask-picture-actions")
+        app.buttons["askPictureCopy"].tap()
+        let copied = app.staticTexts["已复制"]
+        XCTAssertTrue(copied.exists || copied.waitForExistence(timeout: 4))
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.doubleTap()
+        attach(app, name: "ask-picture-zoom")
+        app.swipeDown()
+        XCTAssertTrue(close.exists)
+        center.doubleTap()
+        app.swipeDown()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        attach(app, name: "ask-pictures-return")
+        second.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["askImagePosition"].label, "2 / 3")
+        close.tap()
     }
 
     /// The morning brief from 问问's home: it opens on its page, a test run writes the brief on the phone (no server,
@@ -887,12 +1886,13 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["askRateUp"].exists, "a brief written by rules has nothing to rate")
         attach(app, name: "brief")
-        app.buttons["askHistory"].tap()
+        app.buttons["askBack"].tap()
         let recent = app.buttons["askRecent-0"]
         XCTAssertTrue(recent.waitForExistence(timeout: 5))
-        attach(app, name: "history")
+        attach(app, name: "recent")
         recent.tap()
-        app.buttons["askNew"].tap()
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        app.buttons["askBack"].tap()
         XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
         XCTAssertFalse(offer.exists, "offered only until there is a task")
         app.buttons["askTasks"].tap()
@@ -921,10 +1921,201 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(number.waitForExistence(timeout: 5))
         attach(app, name: "numbers")
         number.tap()
-        let chip = app.descendants(matching: .any)["askInputChip"].firstMatch
+        let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-metric-'")).firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
-        XCTAssertTrue(chip.label.contains("累计用户") || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '累计用户'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '累计用户'")).firstMatch.exists)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the quoted number opens the input ready to type")
         attach(app, name: "ask-number")
+    }
+
+    /// The ⋯ on a project's numbers and charts and on 收入 takes each to 问问, in the input; 问问讲讲 on a number's sheet
+    /// asks at once.
+    func testAskFromEveryChart() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
+        refresh(app)
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        func chip(_ prefix: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "askAttachment-\(prefix)")).firstMatch
+        }
+
+        // A number's ⋯.
+        let tileMenu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tileMenu-'")).firstMatch
+        XCTAssertTrue(tileMenu.waitForExistence(timeout: 10))
+        attach(app, name: "project-menus")
+        tileMenu.tap()
+        tapMenuItem(app, "问问这个数")
+        XCTAssertTrue(chip("metric-").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["askAttachedSuggestion-0"].exists, "ways in to the number wait in the input")
+        attach(app, name: "number-attached")
+
+        // A chart's ⋯ on the same page.
+        leaveAsk(app, to: "tab-today")
+        let chartMenu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chartMenu-new-'")).firstMatch
+        XCTAssertTrue(chartMenu.waitForExistence(timeout: 10))
+        // Slow drags in the page margin, until the ⋯ is in the upper half, clear of the floating tab bar: a swipe can
+        // stop with it just under the bar, where it counts as hittable but a tap lands on the bar.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.76))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.44))
+        for _ in 0..<12 where !(chartMenu.isHittable && chartMenu.frame.midY < app.frame.midY) {
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        chartMenu.tap()
+        tapMenuItem(app, "问问这张图")
+        XCTAssertTrue(chip("screen-new-").waitForExistence(timeout: 5))
+        attach(app, name: "chart-attached")
+
+        // 收入's chart.
+        leaveAsk(app, to: "tab-money")
+        let revenue = app.buttons["revenueMenu"]
+        XCTAssertTrue(revenue.waitForExistence(timeout: 10))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: revenue)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        revenue.tap()
+        tapMenuItem(app, "问问这张图")
+        XCTAssertTrue(chip("screen-revenue-").waitForExistence(timeout: 5))
+        attach(app, name: "revenue-attached")
+
+        // 问问讲讲 asks right away.
+        leaveAsk(app, to: "tab-today")
+        let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tile-'")).firstMatch
+        for _ in 0..<6 where !tile.isHittable { app.swipeDown() }
+        tile.tap()
+        let explain = app.buttons["metricSheetExplain"]
+        XCTAssertTrue(explain.waitForExistence(timeout: 5))
+        explain.tap()
+        XCTAssertTrue(app.staticTexts["讲讲这个数是怎么算的"].waitForExistence(timeout: 5))
+        attach(app, name: "explain-asked")
+    }
+
+    /// A dashboard chart's menu takes it to 问问, in the input, ready to type. Sent, it sits above the question and
+    /// opens to what it showed then.
+    func testAskAboutADashboardChart() {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-askConsented", "-askServer", "http://127.0.0.1:1"])
+        app.launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let board = app.buttons["boardChip-101"]
+        XCTAssertTrue(board.waitForExistence(timeout: 10))
+        board.tap()
+        let menu = app.buttons["chartMenu-1011"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        app.buttons["问问这张图"].tap()
+
+        let chip = app.descendants(matching: .any)["askAttachment-chart-1011"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the chart opens the input ready to type")
+        XCTAssertTrue(app.buttons["askAttachedSuggestion-0"].exists, "ways in to the chart wait in the input")
+        attach(app, name: "chart-attached")
+        askField(in: app).typeText("这张图是怎么算的？")
+        app.buttons["askSend"].tap()
+
+        let sent = app.buttons["askAttached-chart-1011"]
+        XCTAssertTrue(sent.waitForExistence(timeout: 5))
+        XCTAssertFalse(chip.exists, "the input starts empty again")
+        attach(app, name: "chart-sent")
+        sent.tap()
+        let done = app.buttons["完成"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        attach(app, name: "chart-as-it-was")
+        done.tap()
+    }
+
+    /// The plus menu opens what can go with the question: a card's number and a dashboard's chart picked together go
+    /// in as chips, and "@" typed at the end opens the list in its place.
+    func testAtAttachesFromTheList() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        let at = app.buttons["附上图表或数字"]
+        XCTAssertFalse(at.exists)
+        app.buttons["askAddAttachment"].tap()
+        XCTAssertTrue(at.waitForExistence(timeout: 5))
+        at.tap()
+        let project = app.buttons["askAttachProject-Lumen Notes"]
+        XCTAssertTrue(project.waitForExistence(timeout: 5))
+        attach(app, name: "at-projects")
+        project.tap()
+        let number = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-'")).firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        number.tap()
+        XCTAssertTrue(number.isSelected, "picking keeps the list open")
+        let chart = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-chart-'")).firstMatch
+        if !chart.waitForExistence(timeout: 10) || !chart.isHittable { app.swipeUp() }
+        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        attach(app, name: "at-board")
+        chart.tap()
+        let done = app.buttons["askAttachDone"]
+        XCTAssertTrue(done.isEnabled)
+        attach(app, name: "at-picked")
+        done.tap()
+        let chip = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-metric-'")).firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachment-chart-'")).firstMatch.exists,
+                      "both go, in the order picked")
+        XCTAssertTrue(app.buttons["askSend"].isEnabled, "what is attached can be asked about alone")
+        attach(app, name: "at-chip")
+
+        let field = askField(in: app)
+        field.tap()
+        field.typeText("对比 @")
+        XCTAssertTrue(app.staticTexts["askAttachTitle"].waitForExistence(timeout: 5))
+        app.buttons["关闭"].tap()
+        XCTAssertEqual(field.value as? String, "对比 ", "the @ that opened the list is not kept")
+        field.typeText("1")
+        XCTAssertEqual(field.value as? String, "对比 1")
+    }
+
+    /// A dashboard off the project's shelf opens as a tab from "全部" and from a search by its name.
+    func testAttachFromAnyDashboard() {
+        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        app.buttons["askAddAttachment"].tap()
+        let at = app.buttons["附上图表或数字"]
+        XCTAssertTrue(at.waitForExistence(timeout: 5))
+        at.tap()
+        app.buttons["askAttachProject-Lumen Notes"].tap()
+        let all = app.buttons["askAttachAllBoards"]
+        if !all.waitForExistence(timeout: 10) || !all.isHittable { app.swipeUp() }
+        XCTAssertTrue(all.isHittable, "every dashboard stays in reach beside the tabs")
+        all.tap()
+        let growth = app.buttons["board-102"]
+        XCTAssertTrue(growth.waitForExistence(timeout: 5))
+        attach(app, name: "all-boards")
+        growth.tap()
+        let tab = app.buttons.matching(NSPredicate(format: "identifier == 'askAttachTab' AND label == 'Growth'")).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 5))
+        XCTAssertTrue(tab.isSelected, "the dashboard opened shows its charts")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-chart-'")).firstMatch.waitForExistence(timeout: 10))
+        attach(app, name: "all-boards-opened")
+
+        app.buttons["搜索"].tap()
+        app.textFields["askAttachSearchField"].typeText("Onboard")
+        let found = app.buttons["askAttachBoard-104"]
+        XCTAssertTrue(found.waitForExistence(timeout: 5), "dashboards are found by name, read or not")
+        attach(app, name: "all-boards-search")
+        found.tap()
+        let onboarding = app.buttons.matching(NSPredicate(format: "identifier == 'askAttachTab' AND label == 'Onboarding'")).firstMatch
+        XCTAssertTrue(onboarding.waitForExistence(timeout: 5))
+        XCTAssertTrue(onboarding.isSelected)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'askAttachTab' AND label == 'Growth'")).firstMatch.exists,
+                      "dashboards opened stay as tabs while the list is open")
+    }
+
+    /// A question with a chart attached shows the chart above it, and the chart opens as it was.
+    func testAnAttachedChartOpensAsItWas() {
+        let app = launch(["-askConsented", "-askAttachedFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let attached = app.buttons["askAttached-chart-4242"]
+        XCTAssertTrue(attached.waitForExistence(timeout: 5))
+        attach(app, name: "attached-question")
+        attached.tap()
+        XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 5))
+        attach(app, name: "attached-opened")
     }
 
     /// Every tab scrolls its last row clear of the tab bar and the refresh button.
@@ -981,19 +2172,23 @@ final class SnuffleUITests: XCTestCase {
             screens.append(app.debugDescription)
             attach(app, name: "\(language)-\(tab)")
         }
+        if language == "ar" {
+            // Right to left: the first tab sits on the right.
+            XCTAssertGreaterThan(app.buttons["tab-today"].frame.minX, app.buttons["tab-ask"].frame.minX)
+        }
         app.buttons["tab-today"].tap()
         app.buttons["settings"].tap()
         XCTAssertTrue(app.buttons["settingsLeaveDemo"].waitForExistence(timeout: 5))
         screens.append(app.debugDescription)
         attach(app, name: "\(language)-settings")
+        app.buttons["settingsAsk"].tap()
+        XCTAssertTrue(app.buttons["settingsAskMemory"].waitForExistence(timeout: 5))
+        screens.append(app.debugDescription)
+        attach(app, name: "\(language)-ask-settings")
         if !["zh-Hant", "ja"].contains(language) {
             let leftovers = screens.flatMap { $0.split(separator: "\n") }.map(String.init)
                 .filter { han.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil }
             XCTAssertEqual(leftovers, [], "Chinese left in \(language)")
-        }
-        if language == "ar" {
-            // Right to left: the first tab sits on the right.
-            XCTAssertGreaterThan(app.buttons["tab-today"].frame.minX, app.buttons["tab-ask"].frame.minX)
         }
     }
 
@@ -1027,13 +2222,6 @@ final class SnuffleUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.4)
         }
 
-        app.buttons["tab-ask"].tap()
-        let consent = app.buttons["askConsent"]
-        XCTAssertTrue(consent.waitForExistence(timeout: 5))
-        one("on the consent card")
-        XCTAssertLessThan(settled().maxY, consent.frame.minY, "it came up to the card")
-        attach(app, name: "cat-consent")
-
         app = launch(["-catProbe", "-askConsented"])
         app.buttons["tab-ask"].tap()
         let input = app.textFields["askInput"].exists ? app.textFields["askInput"] : app.textViews["askInput"]
@@ -1053,6 +2241,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     private func attach(_ app: XCUIApplication, name: String) {
+        guard ProcessInfo.processInfo.environment["SNUFFLE_SKIP_UI_ATTACHMENTS"] != "1" else { return }
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways

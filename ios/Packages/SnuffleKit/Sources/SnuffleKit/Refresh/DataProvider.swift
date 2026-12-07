@@ -15,8 +15,7 @@ public struct RefreshResult: Sendable {
     /// The project's surfaces, found from its events when it had none yet; the app saves them, so this is read once
     /// per project.
     public var surfaces: [ProjectSurface]?
-    /// The connector numbers this refresh read for every project at once (`NumberPlan`), which the project's own
-    /// come from when it lands (`RefreshCache.land`).
+    /// This project's portion of the batched connector reads, committed with its snapshot (`RefreshCache.land`).
     public var numbers: NumberResults?
 
     public init(
@@ -37,7 +36,13 @@ extension DataProvider {
     /// A refresh of `project` on its own with no reviews kept yet, as when it is being connected: its snapshot
     /// already holds its connector numbers.
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async -> RefreshResult {
-        var result = await refresh([ProjectRead(project: project, metrics: metrics, previous: previous)], readings: ReadingStore(), now: Date())[0].value
+        let plan = NumberPlan(projects: [(project, metrics)], store: ReadingStore(), now: Date())
+        let network = RefreshNetwork()
+        async let numbers = RefreshNetwork.$current.withValue(network) { await read(plan) }
+        var result = await RefreshNetwork.$current.withValue(network) {
+            await refresh(project, metrics: metrics, previous: previous, kept: [])
+        }
+        result.numbers = await numbers
         var store = ReadingStore()
         if let numbers = result.numbers { store.land(numbers) }
         result.snapshot.take(store, result.numbers, for: project)
@@ -62,7 +67,7 @@ public protocol DataProvider: Sendable {
     /// Google Play ones still waiting for a reply are looked up again (`Review.toLookUp`). Connector numbers
     /// (`Metric.reading`) are left to `read(_:)`.
     func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult
-    /// Reads `plan`: each connection once, all at once, each failing on its own.
+    /// Reads `plan`: each connection once, each failing on its own.
     func read(_ plan: NumberPlan) async -> NumberResults
     /// Reads `metrics` now, hourly ones included, to show what a choice would show before it is made. `previous`, the
     /// project's last snapshot, saves reading every first sighting again when it was counted the same way.
@@ -102,4 +107,26 @@ public protocol DataProvider: Sendable {
     /// question's scope, `cache` holds the reviews and store listings the phone kept. Never throws: a failure is in
     /// the result.
     func ask(_ call: AskToolCall, projects: [Project], cache: RefreshCache) async -> AskToolResult
+    /// Checks a change tool's call and reads what it would change (`ChangeTool`), for the app to show and, when it must,
+    /// ask about before `perform`. The demo changes nothing.
+    func prepare(_ call: AskToolCall, projects: [Project]) async -> ChangeStep
+    /// Makes a prepared change: the model's result and the change as it now stands.
+    func perform(_ prepared: PreparedChange) async -> (result: AskToolResult, change: AskChange)
+    /// Takes a change back (`AskChange.undo`).
+    func undo(_ undo: AskUndo) async throws
+}
+
+extension DataProvider {
+    public func prepare(_ call: AskToolCall, projects: [Project]) async -> ChangeStep {
+        let detail = "This is the demo: nothing can be changed. Say what would change instead."
+        return .refused(AskToolResult(callId: call.id, output: AskJSON.obj(["error": "not_available", "detail": .string(detail)]).text, title: call.title(in: projects)))
+    }
+
+    public func perform(_ prepared: PreparedChange) async -> (result: AskToolResult, change: AskChange) {
+        var change = prepared.change
+        change.status = .failed
+        return (AskToolResult(callId: change.id, output: AskJSON.obj(["error": "not_available"]).text, title: prepared.title), change)
+    }
+
+    public func undo(_ undo: AskUndo) async throws {}
 }

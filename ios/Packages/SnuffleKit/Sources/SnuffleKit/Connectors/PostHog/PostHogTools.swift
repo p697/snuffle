@@ -4,9 +4,10 @@ import Foundation
 extension PostHogConnector: ProvidesTools {
     public var tools: [ToolSpec] {
         [
-            ToolSpec(EventsTool()), ToolSpec(MetricDailyTool()), ToolSpec(MetricWindowTool()), ToolSpec(RetentionTool()),
-            ToolSpec(FunnelTool()), ToolSpec(TrafficSourcesTool())
-        ]
+            ToolSpec(EventsTool()), ToolSpec(EventPropertiesTool()), ToolSpec(MetricDailyTool()), ToolSpec(MetricWindowTool()),
+            ToolSpec(PropertyStatsTool()), ToolSpec(RetentionTool()), ToolSpec(FunnelTool()), ToolSpec(TrafficSourcesTool()),
+            ToolSpec(DashboardsTool()), ToolSpec(InsightTool()), ToolSpec(ChartTool()), ToolSpec(SQLTool()), ToolSpec(PostHogReadTool())
+        ] + changeTools
     }
 }
 
@@ -46,6 +47,96 @@ struct EventsTool: PostHogTool {
     }
 }
 
+struct EventPropertiesTool: PostHogTool {
+    struct Arguments: Equatable, Sendable {
+        var event: String
+    }
+
+    let name = "event_properties"
+    let summary = "The properties one event carries, from its newest sends of the last 30 days: name, type (number, boolean, text), the share of sends that carry it, distinct values, whether it can split counts, and its most sent values. Call it before where, breakdown \"property\" or property_stats on that event."
+    let parameters = [ToolParameter("event", ToolParameter.string("PostHog event name, from events."), optional: false)]
+    let shapes: [ToolResultShape] = []
+    let doc = ToolDoc(
+        arguments: "`project`, `event`",
+        result: "The event's own properties (PostHog's `$` ones left out) in its newest sends of the last 30 days (≤ 10,000; ≤ 40 properties): type (`number`, `boolean`, `text`), share of sends carrying it, distinct values, whether it splits counts (few values, most sent by more than one person), and its most sent values that at least two people sent."
+    )
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        guard let event = try read.text("event") else { throw ToolInvalid(detail: "\"event\" is required: the event's name.") }
+        return Arguments(event: event)
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        String(localized: "\(arguments.event) 的属性", bundle: .module)
+    }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        await provider.askProperties(arguments.event, project: project, now: provider.now())
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        world.properties(arguments.event, project: project)
+    }
+}
+
+struct PropertyStatsTool: PostHogTool {
+    struct Arguments: Equatable, Sendable {
+        var event: String
+        var property: String
+        var filters: [AskFilter]
+        var range: AskRange
+        var by: String?
+    }
+
+    let name = "property_stats"
+    let summary = "One property over an event's sends in a range (default the last 30 days), each send counted once: a number's mean, median, p90, min, max and its spread in buckets; how many of a true/false property are true; a text property's values. With by, the same per value of another property (no spread). Pass rates, average scores, where people stop."
+    let parameters = [
+        ToolParameter("event", ToolParameter.string("PostHog event name."), optional: false),
+        ToolParameter("property", ToolParameter.string("A property from event_properties: number, boolean, or text with split true."), optional: false),
+        ToolParameter("where", AskFilter.parameter("Only the sends that meet these.")),
+        MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
+        ToolParameter("by", ToolParameter.string("A property with split true in event_properties, for a number or boolean property."))
+    ]
+    let shapes: [ToolResultShape] = [.numbers, .split]
+    let doc = ToolDoc(
+        arguments: "`project`, `event`, `property`, `where`, `from`, `to` (default the last 30 days), `by`",
+        result: "Over the event's sends in the range that carry the property, each counted once: sends and people, then for a number its mean, median, p90, min and max and the sends per bucket of a round width; for a boolean how many are true; for text its values (top 15). With `by` (a number or boolean), the same per value of that property (top 15), without buckets."
+    )
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        guard let event = try read.text("event") else { throw ToolInvalid(detail: "\"event\" is required: the event's name.") }
+        guard let property = try read.text("property") else { throw ToolInvalid(detail: "\"property\" is required: one of the event's properties.") }
+        let by = try read.text("by")
+        if by == property { throw ToolInvalid(detail: "\"by\" must be another property.") }
+        return Arguments(event: event, property: property, filters: try read.filters(), range: try read.range(), by: by)
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        arguments.by.map { String(localized: "\(arguments.property)，按 \($0) 拆", bundle: .module) }
+            ?? String(localized: "\(arguments.event) 的 \(arguments.property)", bundle: .module)
+    }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        try await provider.askPropertyStats(arguments, project: project, now: provider.now())
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        try world.propertyStats(arguments, project: project)
+    }
+
+    /// The property and the split, checked against the event's catalog: `by` only for a number or boolean, and a text
+    /// property only when it has few enough values to list.
+    static func check(_ arguments: Arguments, in catalog: EventCatalog) throws(ToolInvalid) -> (property: EventProperty, filters: [AskFilter]) {
+        let property = try catalog.property(arguments.property)
+        if property.kind == .text {
+            guard arguments.by == nil else { throw ToolInvalid(detail: "\"by\" splits a number or boolean; for a text property use metric_window with breakdown \"property\".") }
+            _ = try catalog.split(arguments.property)
+        }
+        if let by = arguments.by { _ = try catalog.split(by) }
+        return (property, try catalog.check(arguments.filters))
+    }
+}
+
 struct MetricDailyTool: PostHogTool {
     struct Arguments: Equatable, Sendable {
         var measure: AskMeasure
@@ -59,10 +150,10 @@ struct MetricDailyTool: PostHogTool {
     let parameters = MetricArguments.measure + [
         MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
         ToolParameter("breakdown", ToolParameter.string(MetricArguments.breakdownNote, values: MetricArguments.breakdowns)), MetricArguments.platform
-    ]
+    ] + MetricArguments.properties
     let shapes: [ToolResultShape] = [.trend]
     let doc = ToolDoc(
-        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform`",
+        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform`, `where`, `property`",
         result: "One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`)."
     )
 
@@ -73,7 +164,7 @@ struct MetricDailyTool: PostHogTool {
 
     func title(_ arguments: Arguments, project: Project?) -> String {
         let label = MetricTitle.on(arguments.platform, project: project, String(localized: "每天\(MetricTitle.noun(arguments.measure))", bundle: .module))
-        return MetricTitle.split(arguments.breakdown, label) ?? label
+        return MetricTitle.split(arguments.breakdown, label, property: arguments.measure.property) ?? label
     }
 
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
@@ -101,10 +192,10 @@ struct MetricWindowTool: PostHogTool {
         MetricArguments.day("from", "For window \"custom\": first day"), MetricArguments.day("to", "For window \"custom\": last day"),
         ToolParameter("breakdown", ToolParameter.string("product: for revenue and orders only. \(MetricArguments.breakdownNote)", values: AskBreakdown.allCases.map(\.rawValue))),
         MetricArguments.platform
-    ]
+    ] + MetricArguments.properties
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
-        arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`",
+        arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property`",
         result: "Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `\"more\"` when there are others)."
     )
 
@@ -120,7 +211,7 @@ struct MetricWindowTool: PostHogTool {
 
     func title(_ arguments: Arguments, project: Project?) -> String {
         let label = MetricTitle.on(arguments.platform, project: project, MetricTitle.label(arguments.window, range: arguments.range, noun: MetricTitle.noun(arguments.measure)))
-        return MetricTitle.split(arguments.breakdown, label) ?? MetricTitle.against(arguments.window, range: arguments.range, label)
+        return MetricTitle.split(arguments.breakdown, label, property: arguments.measure.property) ?? MetricTitle.against(arguments.window, range: arguments.range, label)
     }
 
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
@@ -165,7 +256,7 @@ struct RetentionTool: PostHogTool {
 
 struct FunnelTool: PostHogTool {
     struct Arguments: Equatable, Sendable {
-        var steps: [String]
+        var steps: [AskStep]
         var range: AskRange
         var windowDays: Int
         var byWeek: Bool
@@ -176,19 +267,19 @@ struct FunnelTool: PostHogTool {
     let name = "funnel"
     let summary = "People who did the first step in the range and how many then did each later step in order, per week of the first step or overall, with conversion. Default: the last 28 days."
     let parameters = [
-        ToolParameter("steps", ["type": "array", "items": ["type": "string"], "description": "2–4 PostHog event names, in order."], optional: false),
+        ToolParameter("steps", ["type": "array", "items": AskStep.schema, "description": "2–4 steps in order: an event name, or the event with \"where\" to count only its sends that meet those conditions."], optional: false),
         MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
         ToolParameter("windowDays", ToolParameter.integer("Days allowed from the first step to the last: 1–30, default 7.")),
         ToolParameter("by", ToolParameter.string(values: By.allCases.map(\.rawValue)))
     ]
     let shapes: [ToolResultShape] = [.funnel]
     let doc = ToolDoc(
-        arguments: "`project`, `steps` (2–4 event names), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`)",
+        arguments: "`project`, `steps` (2–4 event names, or `{event, where}`), `from`, `to` (default the last 28 days), `windowDays` (1–30, default 7), `by` (`week` or `none`)",
         result: "People who did the first step in the range and how many then did each later step in order within `windowDays`, per week of the first step, with conversion."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
-        let steps = try read.texts("steps")
+        let steps = try read.steps("steps")
         guard (2...4).contains(steps.count) else { throw ToolInvalid(detail: "\"steps\" takes 2 to 4 event names, in order.") }
         let by = try read.choice("by", By.self, default: .week)
         let range = try read.range()
@@ -196,7 +287,7 @@ struct FunnelTool: PostHogTool {
     }
 
     func title(_ arguments: Arguments, project: Project?) -> String {
-        String(localized: "\(arguments.steps[0]) 到 \(arguments.steps[arguments.steps.count - 1]) 的转化", bundle: .module)
+        String(localized: "\(arguments.steps[0].event) 到 \(arguments.steps[arguments.steps.count - 1].event) 的转化", bundle: .module)
     }
 
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
@@ -264,10 +355,20 @@ struct MetricArguments {
             measure.event = event
             measure.people = try read.choice("count", Count.self, default: .people) == .people
         }
-        breakdown = try read.choice("breakdown", AskBreakdown.self, default: AskBreakdown.none)
+        let property = try read.text("property")
+        breakdown = try read.choice("breakdown", AskBreakdown.self, default: property == nil ? AskBreakdown.none : .property)
         if breakdown == .product, daily || !metric.isRevenue {
             throw ToolInvalid(detail: "breakdown \"product\" is for revenue and orders in metric_window.")
         }
+        let filters = try read.filters()
+        if metric != .event, !filters.isEmpty || breakdown == .property {
+            throw ToolInvalid(detail: "\"where\" and breakdown \"property\" are for metric \"event\".")
+        }
+        if (breakdown == .property) != (property != nil) {
+            throw ToolInvalid(detail: "breakdown \"property\" goes with \"property\", the event property to split by.")
+        }
+        measure.filters = filters
+        measure.property = property
         platform = try read.text("platform")
     }
 
@@ -285,7 +386,12 @@ struct MetricArguments {
     ]
 
     static let breakdowns = AskBreakdown.allCases.filter { $0 != .product }.map(\.rawValue)
-    static let breakdownNote = "A value an event does not carry is \"(none)\"."
+    static let breakdownNote = "property: by the event property named in \"property\". A value an event does not carry is \"(none)\"."
+    /// For metric `event`: which of its sends count, and the property breakdown `property` splits by.
+    static let properties = [
+        ToolParameter("where", AskFilter.parameter("For metric \"event\": count only its sends that meet these.")),
+        ToolParameter("property", ToolParameter.string("For breakdown \"property\" with metric \"event\": one of its properties with split true in event_properties."))
+    ]
     static let platform = ToolParameter(
         "platform",
         ToolParameter.string("Keep one platform as the card names it: ios, android, web, a surface id from counting.platforms or counting.watchedAlone, or a value of the project's platform property.")
@@ -346,9 +452,10 @@ enum MetricTitle {
 
     /// "7 日新增，按平台拆"; nil without a breakdown. The label leads, as in "7 日新增，对比上 7 天", so a label that
     /// starts with a number or a platform's name needs no space set before it.
-    static func split(_ breakdown: AskBreakdown, _ label: String) -> String? {
+    static func split(_ breakdown: AskBreakdown, _ label: String, property: String? = nil) -> String? {
         switch breakdown {
         case .none: nil
+        case .property: String(localized: "\(label)，按 \(property ?? "") 拆", bundle: .module)
         case .platform: String(localized: "\(label)，按平台拆", bundle: .module)
         case .appVersion: String(localized: "\(label)，按版本拆", bundle: .module)
         case .country: String(localized: "\(label)，按国家拆", bundle: .module)

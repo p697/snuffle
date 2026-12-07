@@ -52,7 +52,15 @@ export interface Account {
   redeemed: string[];
 }
 
+/** Test evidence wins if the app and its active entitlement disagree. */
+export function reportingEnvironment(app: string, purchase = app) {
+  if (app === "Xcode" || purchase === "Xcode") return "Xcode";
+  if (app === "Sandbox" || purchase === "Sandbox") return "Sandbox";
+  return app === "Production" && purchase === "Production" ? "Production" : "Unknown";
+}
+
 export interface Asker {
+  environment: ReturnType<typeof reportingEnvironment>;
   accountId: string;
   plan: PlanName;
   /** The verified Pro transaction behind the plan. */
@@ -61,19 +69,19 @@ export interface Asker {
 
 /** The account and plan of a request. Throws 403 `account` when it has no usable AppTransaction. */
 export async function identify(signed: Signed, caller: Caller, deps: Deps): Promise<Asker> {
-  const [accountId, pro] = await Promise.all([accountOfRequest(signed.appTransaction, caller, deps), resolvePlan(signed.entitlement, deps)]);
-  return { accountId, ...pro };
+  const [app, pro] = await Promise.all([accountOfRequest(signed.appTransaction, caller, deps), resolvePlan(signed.entitlement, deps)]);
+  return { accountId: app.appTransactionId, environment: reportingEnvironment(app.environment, pro.transaction?.environment), ...pro };
 }
 
-async function accountOfRequest(jws: string | null, caller: Caller, deps: Deps): Promise<string> {
+async function accountOfRequest(jws: string | null, caller: Caller, deps: Deps) {
   if (jws) {
     try {
-      return (await verifyAppTransaction(jws, deps.storeKit(deps.now()))).appTransactionId;
+      return await verifyAppTransaction(jws, deps.storeKit(deps.now()));
     } catch (error) {
       deps.log({ event: "app_transaction", result: "invalid", reason: reason(error) });
     }
   }
-  if (deps.installAccounts) return `install:${caller.installId}`;
+  if (deps.installAccounts) return { appTransactionId: `install:${caller.installId}`, environment: "Xcode" };
   throw new ApiError("account", "a valid appTransaction is required");
 }
 
@@ -128,6 +136,7 @@ export async function openWallet(asker: Asker, signed: Signed, config: Config, d
   const { policy } = config;
   const state = await deps.store.open({
     accountId: asker.accountId,
+    environment: asker.environment,
     plan: asker.plan,
     now,
     dayStart: dayStartOf(signed, now),

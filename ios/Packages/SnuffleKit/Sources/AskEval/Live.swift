@@ -4,15 +4,26 @@ import SnuffleKit
 /// `--live=<file>`: real projects read through the app's own provider instead of the demo, for questions about what
 /// actually happened. The file names each project's sources; keys come from the environment, never the file:
 ///
-///     {"projects": [{"name": "Clawket", "github": ["p697/clawket"], "revenueCat": "RC_CLAWKET"}]}
+///     {"projects": [{"name": "Clawket", "github": ["p697/clawket"], "revenueCat": "RC_CLAWKET",
+///       "posthog": {"host": "https://us.posthog.com", "project": 1234, "key": "POSTHOG_CLAWKET"}}]}
 ///
-/// GitHub reads with `GITHUB_TOKEN` (`gh auth token`); `revenueCat` names the variable holding that project's secret
-/// key. Keep the file and the results out of the repository: they name real products and hold their numbers.
+/// GitHub reads with `GITHUB_TOKEN` (`gh auth token`); `revenueCat` and `posthog.key` name the variables holding that
+/// project's secret key or personal API key (`query:read` is enough). PostHog's time zone is read from the project
+/// when the key may, else `posthog.timeZone`, else UTC. Keep the file and the results out of the repository: they name real products and hold their numbers.
 struct LiveSetup: Decodable {
     struct Source: Decodable {
         var name: String
         var github: [String]?
         var revenueCat: String?
+        var stripe: String?
+        var posthog: PostHog?
+    }
+
+    struct PostHog: Decodable {
+        var host: String
+        var project: Int
+        var key: String
+        var timeZone: String?
     }
 
     var projects: [Source]
@@ -40,9 +51,27 @@ struct LiveSetup: Decodable {
                 credentials[account] = .token(APIToken(value: key))
                 links.append(RevenueCatLink(connectionId: account, projectId: project.id, projectName: project.name).sourceLink)
             }
+            if let variable = source.stripe {
+                guard let key = environment[variable], StripeClient.accepts(key) else { throw EvalError("\(source.name): Stripe needs a restricted key in \(variable).") }
+                let account = try await StripeClient(key: key, http: http).verify()
+                let connection = UUID()
+                credentials[connection] = .token(APIToken(value: key))
+                links.append(account.link(connectionId: connection, sandbox: StripeClient.isSandboxKey(key)))
+            }
+            if let posthog = source.posthog {
+                guard let key = environment[posthog.key], let host = URL(string: posthog.host) else {
+                    throw EvalError("\(source.name): PostHog needs \(posthog.key) and a host.")
+                }
+                let account = UUID()
+                credentials[account] = .token(APIToken(host: posthog.host, value: key))
+                let client = PostHogClient(host: host, http: http) { key }
+                let zone = (try? await client.settings(projectId: posthog.project))?.timeZone ?? posthog.timeZone ?? "UTC"
+                links.append(PostHogLink(connectionId: account, projectId: posthog.project, projectName: source.name, timeZone: zone).sourceLink)
+            }
             // As connecting RevenueCat in the app does, its daily total counts as the revenue.
             var metrics = MetricSettings.standard
             if source.revenueCat != nil { metrics.revenue = .revenueCat }
+            else if source.stripe != nil { metrics.revenue = .stripe }
             projects.append(Project(name: source.name, tint: .ink, links: links, metrics: metrics))
         }
         let provider = LiveProvider(tokens: TokenBroker(store: MemoryCredentialStore(credentials), http: http), http: http)

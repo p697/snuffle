@@ -1,3 +1,4 @@
+import CryptoKit
 import SnuffleKit
 import StoreKit
 import SwiftUI
@@ -15,6 +16,10 @@ nonisolated struct AskStep: Codable, Hashable, Identifiable {
     var failure: SourceFailure?
     /// What the result can be drawn as, should the answer point at it (`AskVisual`).
     var visual: AskVisual?
+    /// How the answer names the result ("r2"), and the items it lists by their number: what a figure marker the
+    /// answer writes points at while it streams (`AskTurn.figure(named:)`).
+    var name: String?
+    var items: AskItems?
     /// A task or memory tool: it changed what 问问 keeps on the phone rather than looked anything up.
     var own: Bool?
     var searching = false
@@ -25,9 +30,11 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     enum Status: String, Codable { case running, done, failed, stopped }
 
     var id = UUID()
+    /// The person's words; empty when they only sent photos.
     var question: String
-    /// What the question is about, brought from another tab (a number held down): shown above it and sent before it.
-    var quote: String?
+    /// What the person attached to it (charts, numbers): shown above it and sent before it (`AskAttachment.context`).
+    var attachments: [AskAttachment]?
+    var photoCount: Int?
     var askedAt = Date.now
     /// The run id the server knows the question by; a new one when it is asked again from the start.
     var questionId = UUID()
@@ -50,26 +57,50 @@ nonisolated struct AskTurn: Codable, Hashable, Identifiable {
     var needsPro: TaskBook.Refusal?
     /// Notes 问问 kept or dropped while answering, shown under the answer with an undo.
     var memory: [MemoryChange]?
+    /// What 问问 changed, or asks to change, in the person's PostHog, counting or app while answering (`AskChange`),
+    /// in the order it came: waiting for their go-ahead while the question runs, then with an undo.
+    var changes: [AskChange]?
+    /// Buttons 问问 put under the answer for what only the person can do (`AppOffer`): connecting a service, signing
+    /// in, a new project, Pro, a screen. The question waits on one until it is done, closed or too long.
+    var offers: [AppOffer]?
     /// Asked by a scheduled task, not the person: it may not make tasks, and is charged as a task's question.
     var fromTask: Bool?
+    /// What a standing question is about, for answering it again from here rather than asking anew: 问问讲讲 on a
+    /// number, under the counting it was explained for (`AskStore.explain`).
+    var topic: String?
     /// A brief written on the phone by rules, not by a model: there is nothing to rate or report.
     var byRules: Bool?
 
     var isRunning: Bool { status == .running }
+    /// What names the turn in titles and banners: its words, or "图片" for photos sent without any.
+    var heading: String { question.isEmpty ? String(localized: "图片") : question }
     var searches: Int { steps.count(where: \.searching) }
-    /// The question as the model gets it: what it is about first.
-    var asked: String { quote.map { "\($0)\n\(question)" } ?? question }
+    /// The question as a later one's history has it: with what it had attached named, not shown again.
+    func asked(projects: [Project]) -> String {
+        AskAttachment.mention(attachments ?? [], projects: projects).map { "\(question)\n(\($0))" } ?? question
+    }
 
     func step(for card: AskCard) -> AskStep? {
         card.callId.flatMap { id in steps.first { $0.id == id } }
     }
-}
 
-/// A number held down on another tab, to ask about: how it reads, the project it is from, and questions to start with.
-struct AskQuote: Equatable {
-    var label: String
-    var projectId: UUID?
-    var suggestions: [String] = []
+    /// The figure a marker of the answer being written names ("r2", "r3.2", "a1" or a call id), as
+    /// `AskAnswer.verified` will once it is done, so a figure shown while the answer streams is the one it keeps.
+    func figure(named name: String) -> AskFigure? {
+        if let step = steps.first(where: { $0.visual != nil && ($0.name == name || $0.id == name) }) { return .chart(step.id) }
+        if let dot = name.lastIndex(of: "."), let number = Int(name[name.index(after: dot)...]) {
+            let result = String(name[..<dot])
+            guard let items = steps.first(where: { $0.name == result || $0.id == result })?.items,
+                  items.ids.indices.contains(number - 1) else { return nil }
+            let id = items.ids[number - 1]
+            return switch items.kind {
+            case .review: .review(id)
+            case .image: .image(id)
+            default: nil
+            }
+        }
+        return AskAttachment.reviewRefs(attachments ?? [])[name].map(AskFigure.review)
+    }
 }
 
 nonisolated struct AskConversation: Codable, Hashable, Identifiable {
@@ -83,7 +114,7 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
     var unread = false
     var updatedAt = Date.now
 
-    var title: String { turns.first?.question ?? "" }
+    var title: String { turns.first?.heading ?? "" }
     var isRunning: Bool { turns.contains(where: \.isRunning) }
 }
 
@@ -94,6 +125,7 @@ nonisolated struct AskConversation: Codable, Hashable, Identifiable {
 @Observable
 final class AskStore {
     private static let consentKey = "askConsent"
+    private static let photoConsentKey = "askPhotoConsent"
     private static let accountKey = "askAccount"
     /// The cycle whose low notice the person closed, and the last cycle and state reported to analytics.
     private static let lowClosedKey = "askLowClosed"
@@ -101,10 +133,28 @@ final class AskStore {
     /// Conversations kept on the phone; the oldest go first.
     static let keep = 60
     static let maxQuestion = 800
+    let dictation = AskDictation(makeSession: {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-dictationFixture") { return FixtureDictationSession() }
+        #endif
+        return PhoneDictationSession()
+    })
 
     let model: AppModel
     private(set) var all: [AskConversation]
-    private(set) var account: AskAccount?
+    private var lastAccount: AskAccount?
+    private var confirmedBalance = false
+    var account: AskAccount? {
+        guard let lastAccount, lastAccount.isFree != model.pro.isPro else { return nil }
+        return lastAccount
+    }
+
+    /// A previous cycle or an unconfirmed cached zero cannot lock the composer. The plan's other terms still apply.
+    var balance: AskAccount? {
+        guard let account, account.resetsAt > .now else { return nil }
+        if account.state == .out, !confirmedBalance { return nil }
+        return account
+    }
     private(set) var accountFailure: AskFailure?
     /// Whether this build may take free test packs (`ProStore.isTestBuild`); read once the server offers them.
     private(set) var testBuild = false
@@ -115,15 +165,23 @@ final class AskStore {
     }
     /// The conversation on screen, or nil for 问问's home.
     var openId: UUID?
+    /// The answer whose optional feedback sheet is open.
+    var feedbackTurn: AskTurn?
     /// The project a new question on 问问's home is about; nil for every project.
     var scope: UUID?
-    /// What the next new question is about, held down on another tab: shown in the input until sent or removed.
-    var quote: AskQuote?
+    /// What the next question carries, attached on another tab or in the input: shown in the input until sent or
+    /// removed. Attached from elsewhere, it starts a new conversation; in a conversation, it goes with the follow-up.
+    private(set) var attached: [AskAttachment] = []
+    /// Questions to start with, from where something was attached (a number's 「为什么？」).
+    private(set) var attachedSuggestions: [String] = []
     /// Bumped to bring 问问 to the front.
     private(set) var showToken = 0
+    /// Bumped to take 问问 back to its home from any page pushed over it, the list of conversations included.
+    private(set) var homeToken = 0
     /// The input takes the cursor once 问问 is on screen: a shortcut opened it to type.
     var wantsTyping = false
     /// A question asked before the person agreed to send questions out: asked once they do.
+    var photoWriteFailed = false
     private(set) var waiting: Waiting?
     /// Whether 问问 is the tab in front and the app is active, so an answer that lands is seen.
     var isVisible = false {
@@ -146,9 +204,12 @@ final class AskStore {
         var at = Date.now
     }
 
-    struct Waiting: Equatable {
+    struct Waiting: Identifiable {
+        let id = UUID()
+        var conversationId: UUID?
+        var photos: [AskPhoto]
         var question: String
-        var quote: String?
+        var attachments: [AskAttachment]
         var projectId: UUID?
         var entry: Analytics.AskEntry
     }
@@ -159,9 +220,16 @@ final class AskStore {
     let memory: MemoryStore
     @ObservationIgnored private let client = AskClient()
     @ObservationIgnored private let store = FileStore<[AskConversation]>(directory: AskStore.directory, name: "conversations.json")
+    @ObservationIgnored private let saving = DispatchQueue(label: "ai.snuffle.ask.save", qos: .utility)
     @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
+    /// Changes waiting for the person's go-ahead, by change id: true to make it, false or nil (too long) not to.
+    @ObservationIgnored private var approvals: [String: CheckedContinuation<Bool?, Never>] = [:]
+    /// Changes being taken back now.
+    private(set) var undoing: Set<String> = []
     @ObservationIgnored private var backgroundTasks: [UUID: UIBackgroundTaskIdentifier] = [:]
     @ObservationIgnored private var accountRead: Date?
+    /// Pictures being fetched, by their file, so a picture on screen and the fetch after its answer share one.
+    @ObservationIgnored private var imageLoads: [URL: Task<Data?, Never>] = [:]
     /// Runs the task tools; set by the app once both exist.
     @ObservationIgnored weak var tasks: TaskStore?
 
@@ -169,13 +237,30 @@ final class AskStore {
         self.model = model
         memory = MemoryStore(model: model)
         consented = UserDefaults.standard.bool(forKey: Self.consentKey)
-        account = UserDefaults.standard.data(forKey: Self.accountKey).flatMap { try? AskClient.decoder.decode(AskAccount.self, from: $0) }
+        lastAccount = UserDefaults.standard.data(forKey: Self.accountKey).flatMap { try? AskClient.decoder.decode(AskAccount.self, from: $0) }
         var loaded = store.load() ?? []
-        // A question that was running when the app was closed did not finish.
         for c in loaded.indices {
-            for t in loaded[c].turns.indices where loaded[c].turns[t].isRunning {
-                loaded[c].turns[t].status = .failed
-                loaded[c].turns[t].failure = .interrupted
+            for t in loaded[c].turns.indices {
+                // A question that was running when the app was closed did not finish.
+                if loaded[c].turns[t].isRunning {
+                    loaded[c].turns[t].status = .failed
+                    loaded[c].turns[t].failure = .interrupted
+                }
+                // A change still waiting was never made; one being made may or may not have been.
+                loaded[c].turns[t].changes = loaded[c].turns[t].changes?.map { change in
+                    var change = change
+                    if change.status == .pending { change.status = .declined }
+                    if change.status == .applying {
+                        change.status = .failed
+                        change.error = String(localized: "改到一半 App 关了，不确定改好没有。到 PostHog 看一眼。")
+                    }
+                    return change
+                }
+                loaded[c].turns[t].offers = loaded[c].turns[t].offers?.map { offer in
+                    var offer = offer
+                    if offer.status == .waiting { offer.status = .expired }
+                    return offer
+                }
             }
         }
         all = loaded
@@ -184,17 +269,87 @@ final class AskStore {
         if arguments.contains("-resetState") {
             all = []
             consented = false
-            account = nil
+            UserDefaults.standard.removeObject(forKey: Self.photoConsentKey)
+            lastAccount = nil
             store.remove()
+            try? FileManager.default.removeItem(at: Self.directory.appending(path: "images"))
         }
         if arguments.contains("-feedbackFixture") {
             let turn = AskTurn(question: "Test question", status: .done, answer: AskAnswer(answer: "Test answer"),
                                ownKey: arguments.contains("-ownKeyFixture"))
+            thread(turn.id).save(AskThread(api: .responses, model: "official", question: turn.question, context: "",
+                                           history: [], tools: [], locale: nil, timeZone: nil))
             let conversation = AskConversation(demo: true, turns: [turn])
             all = [conversation]
             openId = conversation.id
         }
-        if arguments.contains("-askConsented") { consented = true }
+        if arguments.contains("-askConsented") {
+            consented = true
+            UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
+        }
+        if arguments.contains("-askTrendFixture") {
+            var conversation = Self.followUpFixture(demo: model.settings.demoMode)
+            let counts = [12, 7, 3, 0, 9, 312, 83, 176, 408, 1540, 8, 0, 13, 35, 24]
+            let days = (21...30).map { "2026-11-\($0)" } + (1...5).map { "2026-12-0\($0)" }
+            let points = zip(days, counts).map { AskVisual.Point(label: $0, value: Double($1)) }
+            let visual = AskVisual(kind: .trend, points: points, partialLast: true)
+            conversation.turns[0].steps = [AskStep(id: "days", title: String(localized: "新增"), source: .posthog,
+                                                  projectId: model.projects.first?.id ?? UUID(), visual: visual, done: true)]
+            conversation.turns[0].answer?.charts = ["days"]
+            conversation.turns[0].answer?.followUps = []
+            all.append(conversation)
+        }
+        if arguments.contains("-askAttachedFixture") {
+            let conversation = Self.attachedFixture(demo: model.settings.demoMode, project: model.projects.first?.id ?? UUID())
+            all.append(conversation)
+            openId = conversation.id
+        }
+        if arguments.contains("-askImageFixture") { all.append(Self.imageFixture(demo: model.settings.demoMode)) }
+        // As a question that rearranged a card and put a button under its answer leaves it, made the same way.
+        if arguments.contains("-askAppFixture") {
+            var turn = AskTurn(question: "Make the card cleaner")
+            turn.status = .done
+            turn.answer = AskAnswer(answer: "Took the 14-day bars off.")
+            let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
+            all.append(conversation)
+            openId = conversation.id
+            if let project = model.projects.first(where: { $0.posthog != nil }) {
+                let set = #"{"trend":\#(!project.card.trend)}"#
+                let call = AskToolCall(id: "fixture-card", name: AppTools.change, arguments: .object([
+                    "part": "card", "project": .string(AskContext.id(project)), "set": .string(set), "change": "Card without the bars"
+                ]))
+                _ = arrange(call, turnId: turn.id, conversationId: conversation.id, fromTask: false)
+            }
+            update(turn.id) { $0.offers = [AppOffer(id: "fixture-open", kind: .open, screen: .settings, why: "Every change is in Settings", status: .shown)] }
+        }
+        // Every kind of block an answer can hold, in one conversation, to look over its design.
+        if arguments.contains("-askGalleryFixture"), let project = model.projects.first(where: { $0.posthog != nil }) ?? model.projects.first {
+            let conversation = Self.galleryFixture(demo: model.settings.demoMode, project: project, numbers: AskAttachment.cardNumbers(project, model: model))
+            all.append(conversation)
+            openId = conversation.id
+        }
+        // `-askReplay <file>`: answers AskEval recorded, each its own conversation; the first plays back as it streamed.
+        if let path = UserDefaults.standard.string(forKey: "askReplay") { replay(path) }
+        // Past conversations enough to fill 最近 and send the rest to the list: one a day, the newest first.
+        if arguments.contains("-askHistoryFixture") { all += Self.historyFixture(demo: model.settings.demoMode) }
+        if arguments.contains("-askFollowUpFixture") {
+            let conversation = Self.followUpFixture(demo: model.settings.demoMode)
+            all.append(conversation)
+            openId = conversation.id
+        }
+        // `-askQuotaFixture low` or `out`: the allowance as an account read would leave it.
+        if let state = UserDefaults.standard.string(forKey: "askQuotaFixture").flatMap(AskAccount.State.init) {
+            confirmedBalance = true
+            lastAccount = AskAccount(plan: .free, credits: .init(left: state == .out ? 0 : 16, allowance: 200, today: 0, bonus: 0, pack: 500),
+                                 resetsAt: .now.addingTimeInterval(6 * 86_400), state: state, proMultiple: 10, features: [:], tasks: 0,
+                                 byok: false)
+        }
+        // As `attach(_:)` from another tab leaves it: no conversation open, a chart waiting in the input.
+        if arguments.contains("-askAttachFixture") {
+            openId = nil
+            attached = [Self.chartFixture(project: model.projects.first?.id ?? UUID())]
+            attachedSuggestions = ["最近为什么在涨？", "这张图是怎么算的？", "去掉模拟器和测试账号"] // l10n-ignore
+        }
         #endif
         model.pro.onPurchasesChanged = { [weak self] in
             guard let self, consented else { return }
@@ -226,11 +381,11 @@ final class AskStore {
     func project(_ id: UUID?) -> Project? { id.flatMap { id in model.projects.first { $0.id == id } } }
 
     /// Nothing left to ask with, as of the last account read, and no own key to ask with instead.
-    var isOut: Bool { account?.state == .out && ownModel == nil }
+    var isOut: Bool { balance?.state == .out && ownModel == nil }
 
     /// Under a fifth of the allowance left, and the person has not closed the notice this cycle.
     var showsLow: Bool {
-        guard let account, account.state == .low, ownModel == nil else { return false }
+        guard let account = balance, account.state == .low, ownModel == nil else { return false }
         return lowClosed != account.resetsAt
     }
 
@@ -257,17 +412,34 @@ final class AskStore {
     /// Asks `question` about one project or all of them, in `conversationId` or a new conversation, and brings 问问
     /// to the front on it. Returns the new turn; nil when it waits for consent.
     @discardableResult
-    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, quote: String? = nil, from entry: Analytics.AskEntry) -> UUID? {
-        let text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
-        guard !text.isEmpty else { return nil }
-        guard consented else {
-            waiting = Waiting(question: text, quote: quote, projectId: projectId, entry: entry)
-            openId = nil
+    func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, attachments: [AskAttachment] = [], photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
+        var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
+        guard photos.count <= AskPhoto.limit, attachments.count <= AskAttachment.limit else { return nil }
+        if text.isEmpty, !attachments.isEmpty { text = String(localized: "说说这个") }
+        // Photos alone go as they are: the person is showing something, not asking for it to be read.
+        guard !text.isEmpty || !photos.isEmpty else { return nil }
+        guard consented, photos.isEmpty || UserDefaults.standard.bool(forKey: Self.photoConsentKey) else {
+            guard waiting == nil else { return nil }
+            waiting = Waiting(conversationId: conversationId, photos: photos, question: text, attachments: attachments, projectId: projectId, entry: entry)
             showToken += 1
             return nil
         }
         var turn = AskTurn(question: text)
-        turn.quote = quote
+        turn.attachments = attachments.isEmpty ? nil : attachments
+        if !photos.isEmpty {
+            let directory = imagesDirectory(turn.id)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                for (index, photo) in photos.enumerated() {
+                    try photo.jpeg.write(to: photoURL(turn.id, index), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                }
+                turn.photoCount = photos.count
+            } catch {
+                try? FileManager.default.removeItem(at: directory)
+                photoWriteFailed = true
+                return nil
+            }
+        }
         let id: UUID
         if let conversationId, let index = all.firstIndex(where: { $0.id == conversationId }) {
             all[index].turns.append(turn)
@@ -284,34 +456,96 @@ final class AskStore {
         openId = id
         showToken += 1
         save()
-        Analytics.askStarted(entry, scoped: projectId != nil, ownKey: ownModel != nil)
+        Analytics.askStarted(entry, scoped: projectId != nil, ownKey: ownModel != nil, hasPhoto: !photos.isEmpty, attachments: attachments)
         run(turn.id, in: id)
         return turn.id
     }
 
-    /// The person agreed to send questions out; a question that waited for it goes now.
-    func consent() {
-        consented = true
-        Analytics.askConsented()
-        Task { await refreshAccount(force: true) }
-        if let waiting {
-            self.waiting = nil
-            ask(waiting.question, about: waiting.projectId, quote: waiting.quote, from: waiting.entry)
+    /// 问问讲讲 on a number's 口径: the explanation 问问 already gave of it under this counting, else a new one. Asked
+    /// once per number and counting, so opening it again costs nothing.
+    func explain(_ item: AskAttachment, counting: MetricSettings) {
+        let topic = Self.topic(explaining: item, counting: counting)
+        let demo = model.settings.demoMode
+        if let found = all.last(where: { $0.demo == demo && $0.turns.contains { $0.topic == topic && $0.status == .done } }) {
+            show(found.id)
+            return
         }
+        Analytics.askAttached(item.kind, from: .metricSheet)
+        guard let turnId = ask(String(localized: "讲讲这个数是怎么算的"), about: item.projectId, attachments: [item], from: .attached) else { return }
+        update(turnId) { $0.topic = topic }
+        save()
     }
 
-    /// 问问 in front, a new question about `quote` ready to be typed.
-    func ask(about quote: AskQuote) {
-        self.quote = quote
-        openId = nil
+    /// "explain|<project>|<metric>|<counting>": the counting as a digest of its JSON, which stays the same across launches.
+    static func topic(explaining item: AskAttachment, counting: MetricSettings) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let data = (try? encoder.encode(counting)) ?? Data()
+        let digest = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+        return ["explain", item.projectId?.uuidString ?? "", item.number?.metric ?? item.id, digest].joined(separator: "|")
+    }
+
+    func cancelWaiting() { waiting = nil }
+
+    /// Close immediately. The sheet's onDismiss resumes this exact send once.
+    func acceptConsent() -> Waiting? {
+        guard let pending = waiting else { return nil }
+        waiting = nil
+        UserDefaults.standard.set(true, forKey: Self.photoConsentKey)
+        consented = true
+        Analytics.askConsented()
+        return pending
+    }
+
+    /// Brought from another tab: 问问's home in front, a new question about `item` ready to be typed, with
+    /// `suggestions` to start with.
+    func attach(_ item: AskAttachment, suggestions: [String] = [], from entry: Analytics.AttachEntry) {
+        goHome()
+        attached = [item]
+        attachedSuggestions = suggestions
         showToken += 1
+        Analytics.askAttached(item.kind, from: entry)
+    }
+
+    /// Picked in the input (@) or from an answer: goes with the next question where the person is. The same thing
+    /// twice is once, and past `AskAttachment.limit` nothing more is added.
+    func attachHere(_ item: AskAttachment, from entry: Analytics.AttachEntry) {
+        guard !attached.contains(where: { $0.id == item.id }), attached.count < AskAttachment.limit else { return }
+        attached.append(item)
+        attachedSuggestions = []
+        Analytics.askAttached(item.kind, from: entry)
+    }
+
+    /// What the picker settled on, in the order picked: it replaces what goes with the next question.
+    func setAttached(_ items: [AskAttachment], from entry: Analytics.AttachEntry) {
+        let known = Set(attached.map(\.id))
+        attached = Array(items.prefix(AskAttachment.limit))
+        attachedSuggestions = []
+        for item in attached where !known.contains(item.id) { Analytics.askAttached(item.kind, from: entry) }
+    }
+
+    func detach(_ id: String) {
+        attached.removeAll { $0.id == id }
+        attachedSuggestions = []
+    }
+
+    /// Sent, or left behind: the input starts empty.
+    func clearAttached() {
+        attached = []
+        attachedSuggestions = []
     }
 
     /// 问问's home, about `scope`, in front.
     func openHome(scope: UUID?) {
         self.scope = scope
-        openId = nil
+        goHome()
         showToken += 1
+    }
+
+    /// 问问's home, whatever page is open over it.
+    func goHome() {
+        openId = nil
+        homeToken += 1
     }
 
     /// From a shortcut (`AskIntent`): asks `question` about every project, or opens 问问's home with the keyboard up.
@@ -340,10 +574,10 @@ final class AskStore {
 
     /// Tells the server a question stopped or was given up, so it takes no more searches; it keeps what it used.
     private func release(_ questionId: UUID) {
-        let entitlement = model.pro.entitlement
         Task {
+            let entitlement = await model.pro.askEntitlement()
             guard let account = try? await client.stop(runId: questionId.uuidString.lowercased(), entitlement: entitlement) else { return }
-            remember(account)
+            remember(account, entitlement: entitlement)
         }
     }
 
@@ -390,7 +624,7 @@ final class AskStore {
                 runs[turn.id]?.cancel()
                 release(turn.questionId)
             }
-            thread(turn.id).remove()
+            forget(turn.id)
         }
         all.removeAll { $0.id == conversationId }
         if openId == conversationId { openId = nil }
@@ -401,8 +635,8 @@ final class AskStore {
         openId = conversationId
         if let conversationId {
             markRead(conversationId)
-            // A number brought from another tab was for a new question, not this conversation.
-            quote = nil
+            // What was attached elsewhere was for a question there, not in this conversation.
+            clearAttached()
         }
     }
 
@@ -424,17 +658,30 @@ final class AskStore {
         let projects = projects(for: conversation.projectId)
         let own = ownModel
         let file = thread(turnId)
-        var thread = file.load() ?? AskThread(
-            api: own?.model.provider.api ?? account?.officialAPI ?? .responses,
-            model: own?.model.transcriptName ?? "official",
-            question: turn.asked,
-            context: AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) },
-            memory: memory.context(for: projects),
-            history: history(before: turnId, in: conversation),
-            tools: AskTools.offered(for: projects),
-            locale: Bundle.main.preferredLocalizations.first,
-            timeZone: TimeZone.current.identifier
-        )
+        var thread: AskThread
+        if let kept = file.load() {
+            thread = kept
+        } else {
+            let history = history(before: turnId, in: conversation)
+            let previous = history.last?.turnId.map { self.thread($0) }
+            let api = own?.model.provider.api ?? account?.officialAPI ?? .responses
+            let name = own?.model.transcriptName ?? "official"
+            let question = turn.question
+            let context = AskContext.make(projects: projects, cache: model.cache, now: .now) { $0.title(in: $1) }
+            let notes = memory.context(for: projects)
+            let attached = AskAttachment.context(turn.attachments ?? [], projects: projects)
+            let reviews = AskAttachment.reviewRefs(turn.attachments ?? [])
+            let tools = AskTools.offered(for: projects, fromTask: turn.fromTask == true)
+            let (locale, zone) = (Bundle.main.preferredLocalizations.first, TimeZone.current.identifier)
+            // Going on from the previous question reads its thread, up to a few hundred KB: off the main actor, so
+            // the question leaves without a stutter.
+            thread = await Task.detached(priority: .userInitiated) {
+                AskThread(
+                    api: api, model: name, question: question, context: context, memory: notes, attached: attached, attachedReviews: reviews,
+                    history: history, previous: previous?.load(), tools: tools, locale: locale, timeZone: zone
+                )
+            }.value
+        }
         let started = Date.now
         update(turnId) { $0.ownKey = own != nil }
         beginBackground(turnId)
@@ -445,27 +692,43 @@ final class AskStore {
             self?.show(event, turnId: turnId, projects: projects)
         }
         do {
+            var photos: [Int: [Data]] = [:]
+            var remaining = AskPhoto.limit
+            func loadPhotos(_ id: UUID, count: Int, at index: Int) throws {
+                guard count > 0, count <= remaining else { return }
+                photos[index] = try (0..<count).map { try Data(contentsOf: photoURL(id, $0)) }
+                remaining -= count
+            }
+            try loadPhotos(turn.id, count: turn.photoCount ?? 0, at: thread.history.count)
+            for (index, earlier) in thread.history.enumerated().reversed() where turn.fromTask != true {
+                if let id = earlier.turnId { try loadPhotos(id, count: earlier.photoCount ?? 0, at: index) }
+            }
             let answer: AskAnswer
             do {
-                answer = try await engine.answer(&thread) { progress($0) }
+                answer = try await engine.answer(&thread, photos: photos) { progress($0) }
             } catch let failure as AskFailure where failure.code == "model_changed" && own == nil {
                 // The official model moved to the other API while this question ran: begin it again there.
                 await refreshAccount(force: true)
                 let api = account?.officialAPI.flatMap { $0 == thread.api ? nil : $0 } ?? (thread.api == .responses ? .messages : .responses)
                 thread = thread.restarted(in: api)
                 update(turnId) { $0.steps = [] }
-                answer = try await engine.answer(&thread) { progress($0) }
+                answer = try await engine.answer(&thread, photos: photos) { progress($0) }
             }
             file.save(thread)
             let seconds = Date.now.timeIntervalSince(started)
+            // Only the person's words become notes: a task's own question changes none.
+            let changes = turn.fromTask == true ? [] : memory.apply(answer, projects: projects, scope: conversation.projectId)
             finish(turnId, in: conversationId) { turn in
                 turn.answer = answer
                 for index in turn.steps.indices { turn.steps[index].done = true }
                 turn.status = .done
                 turn.seconds = seconds
+                if !changes.isEmpty { turn.memory = changes.map(MemoryChange.init) }
             }
+            // GitHub signs a private repository's pictures for minutes only: they are kept as soon as the answer lands.
+            for id in answer.images { Task { _ = await image(id, of: turnId) } }
             if let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }) {
-                Analytics.askResolved(.answered, steps: turn.steps.count, searches: turn.searches, cards: answer.cards.count, seconds: seconds, ownKey: own != nil, fromTask: turn.fromTask == true)
+                Analytics.askResolved(.answered, steps: turn.steps.count, searches: turn.searches, cards: answer.cards.count, images: answer.images.count, seconds: seconds, ownKey: own != nil, fromTask: turn.fromTask == true)
             }
         } catch {
             // What finished is kept, so asking again goes on from there.
@@ -495,10 +758,11 @@ final class AskStore {
         let conversationId = conversation.id.uuidString.lowercased()
         let feature = turn.fromTask == true ? "task_ask" : "ask"
         let turnId = turn.id
+        let asked = conversation.id
         let scope = conversation.projectId
         let fromTask = turn.fromTask == true
         let client = client
-        let entitlement = model.pro.entitlement
+        let pro = model.pro
         let provider = model.provider
         let cache = model.cache
         let ownKey = own != nil
@@ -506,18 +770,30 @@ final class AskStore {
             send: { [weak self] api, request in
                 guard let self else { throw CancellationError() }
                 if let own { return self.own.send(own.model, key: own.key, request: request) }
+                let entitlement = await pro.askEntitlement()
+                try Task.checkCancellation()
                 return client.model(runId: runId, feature: feature, conversationId: conversationId, entitlement: entitlement, api: api, request: request) { [weak self] account in
-                    self?.remember(account)
+                    self?.remember(account, entitlement: entitlement)
                 }
             },
             run: { [weak self] call in
+                // As they are now: a change earlier in this question may have changed one, or added one.
+                let projects = await self?.current(projects, scope: scope) ?? projects
+                if AskTools[call.name]?.isChange == true {
+                    return await self?.changeTool(call, turnId: turnId, conversationId: asked, projects: projects)
+                        ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
+                }
+                if AppTools.handles(call.name) {
+                    return await self?.appTool(call, turnId: turnId, conversationId: asked, scope: scope, fromTask: fromTask, projects: projects)
+                        ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
+                }
                 guard AskTools[call.name]?.isPhone == true else { return await provider.ask(call, projects: projects, cache: cache) }
-                return await self?.ownTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
+                return await self?.taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
                     ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
             },
             search: { query in
                 do {
-                    return try await client.search(runId: runId, entitlement: entitlement, query: query, ownKey: ownKey)
+                    return try await client.search(runId: runId, entitlement: pro.askEntitlement(), query: query, ownKey: ownKey)
                 } catch let failure as AskFailure where failure.code == "busy" {
                     throw AskSearchLimit(ownKey ? "No more web searches today." : "No more web searches for this question.")
                 }
@@ -554,6 +830,8 @@ final class AskStore {
                     turn.steps[index].query = result.query
                     turn.steps[index].failure = result.failure
                     turn.steps[index].visual = result.visual
+                    turn.steps[index].name = result.name
+                    turn.steps[index].items = result.items
                 }
                 turn.steps[index].done = true
             }
@@ -562,14 +840,15 @@ final class AskStore {
         }
     }
 
-    /// The last four answered turns before `turnId`, for a follow-up.
+    /// The answered turns before `turnId`, as many as a follow-up may keep (`AskThread.maxHistory`).
     private func history(before turnId: UUID, in conversation: AskConversation) -> [AskHistoryTurn] {
+        let projects = projects(for: conversation.projectId)
         let earlier = conversation.turns.prefix { $0.id != turnId }
-        return earlier.compactMap { turn in
+        return earlier.reversed().lazy.compactMap { turn -> AskHistoryTurn? in
             guard turn.status == .done, let answer = turn.answer else { return nil }
-            return AskHistoryTurn(question: turn.asked, answer: String(AskText.plain(answer.answer).prefix(2_000)))
+            return AskHistoryTurn(question: turn.asked(projects: projects), answer: String(AskText.plain(answer.answer).prefix(2_000)), turnId: turn.id, photoCount: turn.photoCount)
         }
-        .suffix(4)
+        .prefix(AskThread.maxHistory).reversed()
     }
 
     private func finish(_ turnId: UUID, in conversationId: UUID, _ change: (inout AskTurn) -> Void) {
@@ -586,7 +865,7 @@ final class AskStore {
             if !(isVisible && openId == conversationId) {
                 all[index].unread = true
                 if let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }), turn.status == .done {
-                    landed = Landed(conversationId: conversationId, question: turn.question)
+                    landed = Landed(conversationId: conversationId, question: turn.heading)
                 }
             }
         }
@@ -620,13 +899,6 @@ final class AskStore {
         endBackground(turnId)
     }
 
-    /// A tool that changes 问问's own things (tasks, memory) rather than reading a source.
-    private func ownTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) -> AskToolResult {
-        MemoryTools.handles(call.name)
-            ? memoryTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
-            : taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
-    }
-
     // MARK: Scheduled tasks
 
     /// A task tool the model called, run against the person's tasks; a task it created shows under the answer.
@@ -643,19 +915,291 @@ final class AskStore {
         return outcome.result
     }
 
-    // MARK: Memory
+    // MARK: Changes
 
-    /// A memory tool the model called; the note it kept or dropped shows under the answer.
-    private func memoryTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) -> AskToolResult {
-        let outcome = memory.run(call, projects: projects, scope: scope, fromTask: fromTask)
-        if let note = outcome.saved ?? outcome.forgotten {
-            update(turnId) { $0.memory = ($0.memory ?? []) + [MemoryChange(note: note, saved: outcome.saved != nil)] }
+    /// How long a change waits for the person: past it, it is not made. Under the relay's 10 minutes, after which a run
+    /// that made no call counts as stopped.
+    static let approvalWait: Duration = .seconds(8 * 60)
+
+    /// A change tool the model called: what it would change is read and shown, waits for the person's go-ahead when
+    /// it alters what exists, then is made, with what takes it back kept on the change.
+    private func changeTool(_ call: AskToolCall, turnId: UUID, conversationId: UUID, projects: [Project]) async -> AskToolResult {
+        let provider = model.provider
+        let prepared: PreparedChange
+        switch await provider.prepare(call, projects: projects) {
+        case .refused(let result): return result
+        case .ready(let ready): prepared = ready
         }
-        return outcome.result
+        update(turnId) { $0.changes = ($0.changes ?? []) + [prepared.change] }
+        save()
+        if prepared.change.confirm {
+            let approved = await approval(prepared.change.id)
+            guard approved == true, !Task.isCancelled else {
+                setChange(prepared.change.id, in: turnId) { $0.status = .declined }
+                save()
+                Analytics.askChange(prepared.change, outcome: approved == nil ? .timedOut : .declined)
+                return .declined(prepared.change, title: prepared.title, timedOut: approved == nil)
+            }
+            setChange(prepared.change.id, in: turnId) { $0.status = .applying }
+            save()
+        }
+        let author = ChangeAuthor(source: .ask, id: prepared.change.id, summary: prepared.change.summary, conversationId: conversationId)
+        if let counting = prepared.counting, !keepCounting(from: counting.before, to: counting.after, of: prepared.change.projectId, by: author) {
+            setChange(prepared.change.id, in: turnId) { $0.status = .failed }
+            return AskToolResult(callId: call.id, output: #"{"error":"failed","detail":"The project is gone."}"#, title: prepared.title)
+        }
+        let (result, change) = await provider.perform(prepared)
+        setChange(change.id, in: turnId) { $0 = change }
+        save()
+        Analytics.askChange(change, outcome: change.status == .applied ? .applied : .failed)
+        // The model's next call need not wait for the dashboards to read again.
+        if change.status == .applied { Task { await changed(change) } }
+        return result
     }
+
+    /// Waits for the person to say yes or no to a change; nil when they did not answer in time, or the question was
+    /// stopped or cut off before they did (it may go on later and ask again).
+    private func approval(_ id: String) async -> Bool? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                approvals[id] = continuation
+                Task { [weak self] in
+                    try? await Task.sleep(for: Self.approvalWait)
+                    self?.answer(id, nil)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.answer(id, nil) }
+        }
+    }
+
+    private func answer(_ id: String, _ approved: Bool?) {
+        approvals.removeValue(forKey: id)?.resume(returning: approved)
+    }
+
+    /// The person's go-ahead for a change waiting in `turnId`.
+    func approve(_ change: AskChange, in turnId: UUID) {
+        guard approvals[change.id] != nil else { return }
+        setChange(change.id, in: turnId) { $0.status = .applying }
+        save()
+        answer(change.id, true)
+    }
+
+    func decline(_ change: AskChange, in turnId: UUID) {
+        answer(change.id, false)
+    }
+
+    /// Takes a made change back: PostHog's things as they were, the counting the project had, or the app's fields
+    /// that are still as the change left them.
+    func undo(_ change: AskChange, in turnId: UUID) {
+        guard change.status == .applied, let undo = change.undo, !undoing.contains(change.id) else { return }
+        undoing.insert(change.id)
+        Task {
+            defer { undoing.remove(change.id) }
+            do {
+                switch undo {
+                case .counting(let before, let after):
+                    guard let projectId = change.projectId, keepCounting(from: after, to: before, of: projectId, by: nil) else { return }
+                    model.undid(AppActions.keys(of: .counting), of: change.id)
+                case .app(let edit):
+                    guard !model.undo(edit, entry: change.id).isEmpty else {
+                        setChange(change.id, in: turnId) { $0.error = String(localized: "之后又改过了，没法撤销。到设置的改动记录里看看。") }
+                        return
+                    }
+                case .posthog:
+                    try await model.provider.undo(undo)
+                }
+                setChange(change.id, in: turnId) {
+                    $0.status = .undone
+                    $0.error = nil
+                }
+                save()
+                Analytics.askChange(change, outcome: .undone)
+                await changed(change)
+            } catch {
+                setChange(change.id, in: turnId) { $0.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
+            }
+        }
+    }
+
+    /// Makes what changed from `before` to `after` on the project's counting as it is now, which reads it again, kept
+    /// in 改动记录 by `author` (nil: a change taken back). False when the project is gone.
+    private func keepCounting(from before: MetricSettings, to after: MetricSettings, of projectId: UUID?, by author: ChangeAuthor?) -> Bool {
+        guard let original = model.projects.first(where: { $0.id == projectId }) else { return false }
+        var edited = original
+        edited.metrics = original.metrics.carrying(from: before, to: after)
+        model.recorded(by: author) { model.saveEdits(edited, from: original, source: author == nil ? .undo : .ask) }
+        return true
+    }
+
+    /// What shows the project reads again after a change or its undo: its dashboards after a PostHog one (a dashboard
+    /// it made is starred), its numbers after its settings (a new time zone moves "today").
+    private func changed(_ change: AskChange) async {
+        guard let project = model.projects.first(where: { $0.id == change.projectId }) else { return }
+        let made = change.object == .dashboard && change.verb == .create && change.status == .applied ? change.dashboardRef : nil
+        switch change.object {
+        // Saving them reads what they need again (`AppModel.saveEdits`).
+        case .counting, .appearance, .home, .card, .project: break
+        case .projectSettings: await model.reread([project])
+        case .chart, .dashboard, .annotation: await model.posthogChanged(project, dashboard: made)
+        }
+    }
+
+    /// `projects` as the person's projects are now: for a question about every project, a project added while it
+    /// waited too.
+    private func current(_ projects: [Project], scope: UUID?) -> [Project] {
+        if scope == nil { return self.projects(for: nil) }
+        return projects.map { project in model.projects.first { $0.id == project.id } ?? project }
+    }
+
+    private func setChange(_ id: String, in turnId: UUID, _ edit: (inout AskChange) -> Void) {
+        update(turnId) { turn in
+            guard let index = turn.changes?.firstIndex(where: { $0.id == id }) else { return }
+            edit(&turn.changes![index])
+        }
+    }
+
+    // MARK: The app
+
+    /// 问问's app tools (`AppTools`): how the app is arranged, read or changed at once with an undo (and kept in
+    /// 改动记录), or a button for what only the person can do, waited on.
+    private func appTool(_ call: AskToolCall, turnId: UUID, conversationId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) async -> AskToolResult {
+        if call.name == AppTools.offer {
+            return await offerTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
+        }
+        return arrange(call, turnId: turnId, conversationId: conversationId, fromTask: fromTask)
+    }
+
+    /// `app_read` and `app_change` against the app as it is now; a change is made, shown under the answer with its
+    /// undo and kept in 改动记录.
+    private func arrange(_ call: AskToolCall, turnId: UUID, conversationId: UUID, fromTask: Bool) -> AskToolResult {
+        var state = model.arrangement(titled: true)
+        let run = AppActions.run(call, state: &state, fromTask: fromTask)
+        guard let edit = run.edit else { return run.result }
+        let summary = call.changeSummary
+        model.apply(state, edit: edit, by: ChangeAuthor(source: .ask, id: call.id, summary: summary, conversationId: conversationId))
+        var change = AskChange(
+            id: call.id, projectId: edit.projectId, verb: .update, object: AskChange.Object(rawValue: edit.part.rawValue) ?? .appearance,
+            name: AppEditText.title(edit, in: state), summary: summary, lines: AppEditText.lines(edit, in: state), confirm: false
+        )
+        change.status = .applied
+        change.undo = .app(edit)
+        update(turnId) { $0.changes = ($0.changes ?? []) + [change] }
+        save()
+        Analytics.askChange(change, outcome: .applied)
+        return run.result
+    }
+
+    /// Offers waiting for the person, by offer id: closed without finishing (`offerClosed`).
+    @ObservationIgnored private var closedOffers: Set<String> = []
+
+    /// `app_offer`: a button under the answer, and the question waits on it until the person has done it (a service
+    /// connected, signed in again, a new project, Pro), closed it, or let 8 minutes pass. Done, the model is told what
+    /// is new: the project's services and the tools that came with them.
+    private func offerTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) async -> AskToolResult {
+        let title = call.title(in: projects)
+        let offer: AppOffer
+        switch AppOffer.step(call, projects: model.projects.filter { !model.isLocked($0) }, fromTask: fromTask) {
+        case .refused(let result): return result
+        case .offer(let found): offer = found
+        }
+        // The sample projects have nothing to sign in to.
+        if model.settings.demoMode, [.connect, .signIn, .newProject].contains(offer.kind) {
+            let json = #"{"error":"demo","detail":"These are sample projects. To connect their own, they leave demo mode in Settings first; say so in a line."}"#
+            return AskToolResult(callId: call.id, output: json, title: title)
+        }
+        let toolsBefore = Set(AskTools.offered(for: projects).map(\.name))
+        let baseline = OfferBaseline(model)
+        update(turnId) { $0.offers = ($0.offers ?? []) + [offer] }
+        save()
+        var settled = offer
+        if offer.waits {
+            settled.status = await wait(for: offer, since: baseline)
+            if offer.kind == .newProject, settled.status == .done { settled.projectId = baseline.added(in: model) }
+            setOffer(offer.id, in: turnId) {
+                $0.status = settled.status
+                $0.projectId = settled.projectId
+            }
+            save()
+        }
+        Analytics.askOffer(offer.kind, outcome: settled.status)
+        guard settled.status == .done else { return .offered(settled, title: title, project: nil, tools: []) }
+        let now = current(projects, scope: scope)
+        let added = AskTools.offered(for: now).map(\.name).filter { !toolsBefore.contains($0) }
+        return .offered(settled, title: title, project: model.projects.first { $0.id == settled.projectId }, tools: added)
+    }
+
+    /// How long a waiting offer holds the answer before the person opens it. A button they leave alone (or that only
+    /// filled a gap) lets the answer go on; done later from it, the question is asked again (`offerClosed`).
+    static let offerUnopenedWait: Duration = .seconds(60)
+
+    /// Waits for the person to do what `offer` asks: done once it shows (looked at twice a second), closed when they
+    /// close its sheet without it, expired when they have not opened it within `offerUnopenedWait`, after
+    /// `approvalWait`, or when the question stops.
+    private func wait(for offer: AppOffer, since baseline: OfferBaseline) async -> AppOffer.Status {
+        let start = ContinuousClock.now
+        while ContinuousClock.now < start + Self.approvalWait, !Task.isCancelled {
+            if baseline.done(offer, in: model) { return .done }
+            if closedOffers.remove(offer.id) != nil { return .closed }
+            if openedOffers[offer.id] == nil, ContinuousClock.now > start + Self.offerUnopenedWait { return .expired }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return baseline.done(offer, in: model) ? .done : .expired
+    }
+
+    /// The app as each offer's sheet found it when it opened, to tell on closing whether the person did it.
+    @ObservationIgnored private var openedOffers: [String: OfferBaseline] = [:]
+
+    /// An offer's sheet opens.
+    func offerOpened(_ offer: AppOffer) {
+        openedOffers[offer.id] = OfferBaseline(model)
+    }
+
+    /// An offer's sheet closed. A question waiting on it goes on, done or not. Done from a button the answer did not
+    /// wait for (or no longer waits for), it is marked done and asked about again, so the answer catches up.
+    func offerClosed(_ offer: AppOffer, in turnId: UUID) {
+        let baseline = openedOffers.removeValue(forKey: offer.id)
+        if offer.status == .waiting {
+            closedOffers.insert(offer.id)
+            return
+        }
+        guard offer.kind != .open, offer.status != .done, let baseline, baseline.done(offer, in: model) else { return }
+        let projectId = offer.kind == .newProject ? baseline.added(in: model) : offer.projectId
+        setOffer(offer.id, in: turnId) {
+            $0.status = .done
+            $0.projectId = projectId
+        }
+        save()
+        Analytics.askOffer(offer.kind, outcome: .done)
+        guard let question = Self.done(offer), let conversation = all.first(where: { $0.turns.contains { $0.id == turnId } }),
+              !conversation.isRunning else { return }
+        ask(question, about: conversation.projectId, in: conversation.id, from: .offer)
+    }
+
+    /// What the person says by doing what an offer asked, as the next question.
+    private static func done(_ offer: AppOffer) -> String? {
+        let service = offer.connector?.displayName ?? ""
+        return switch offer.kind {
+        case .connect: String(localized: "连上 \(service) 了", comment: "Asked by itself after the person connected a service from Ask's button.")
+        case .signIn: String(localized: "重新登录 \(service) 了", comment: "Asked by itself after the person signed in again from Ask's button.")
+        case .newProject: String(localized: "新项目建好了")
+        case .pro: String(localized: "开通 Pro 了")
+        case .open: nil
+        }
+    }
+
+    private func setOffer(_ id: String, in turnId: UUID, _ edit: (inout AppOffer) -> Void) {
+        update(turnId) { turn in
+            guard let index = turn.offers?.firstIndex(where: { $0.id == id }) else { return }
+            edit(&turn.offers![index])
+        }
+    }
+
+    // MARK: Memory
 
     /// Takes back what 问问 did to a note while answering.
     func undo(_ change: MemoryChange) {
+        guard change.full != true else { return }
         if change.saved {
             memory.delete(change.note.id, undo: true)
         } else {
@@ -706,7 +1250,7 @@ final class AskStore {
         // A daily task would grow its conversation forever: the oldest runs go.
         let extra = all[index].turns.count - ScheduledTask.maxRuns
         if extra > 0 {
-            for old in all[index].turns.prefix(extra) where !old.isRunning { thread(old.id).remove() }
+            for old in all[index].turns.prefix(extra) where !old.isRunning { forget(old.id) }
             all[index].turns.removeFirst(extra)
         }
         all[index].updatedAt = .now
@@ -731,22 +1275,26 @@ final class AskStore {
     /// unless `force`.
     func refreshAccount(force: Bool = false) async {
         if !force, let accountRead, Date.now.timeIntervalSince(accountRead) < 30 { return }
-        accountRead = .now
+        let started = Date.now
+        accountRead = started
         var packs: [(transaction: StoreKit.Transaction, jws: String)] = []
         for await result in StoreKit.Transaction.unfinished {
             guard case .verified(let transaction) = result, transaction.productID == ProStore.askPack else { continue }
             packs.append((transaction, result.jwsRepresentation))
         }
         do {
-            let account = try await client.account(entitlement: model.pro.entitlement, packs: packs.map(\.jws))
-            accountFailure = nil
-            remember(account)
+            let entitlement = await model.pro.askEntitlement(refresh: true)
+            try Task.checkCancellation()
+            let account = try await client.account(entitlement: entitlement, packs: packs.map(\.jws))
+            if accountRead == started { remember(account, entitlement: entitlement) }
             if account.testPacks != nil, !testBuild { testBuild = await ProStore.isTestBuild() }
             let redeemed = Set(account.redeemed ?? [])
             for pack in packs where redeemed.contains(String(pack.transaction.id)) {
                 await pack.transaction.finish()
             }
         } catch {
+            guard accountRead == started else { return }
+            if Task.isCancelled { accountRead = nil; return }
             accountFailure = (error as? AskFailure) ?? .offline
         }
     }
@@ -763,7 +1311,8 @@ final class AskStore {
     /// read again so the sheet shows what is left.
     func takeTestPack() async -> Bool {
         do {
-            remember(try await client.testPack(entitlement: model.pro.entitlement))
+            let entitlement = await model.pro.askEntitlement()
+            remember(try await client.testPack(entitlement: entitlement), entitlement: entitlement)
             accountRead = .now
             return true
         } catch {
@@ -779,10 +1328,14 @@ final class AskStore {
     func report(_ turnId: UUID, note: String) async -> Bool {
         guard let (c, t) = locate(turnId), let thread = thread(turnId).load() else { return false }
         let turn = all[c].turns[t]
-        let answer: JSONValue = turn.answer.flatMap { try? JSONValue.parse(AskClient.encoder.encode($0)) } ?? .null
+        // Pictures go as where they were from, not their addresses: those stay on the phone.
+        var shown = turn.answer
+        shown?.images = turn.answer?.images.map { AskImage(id: $0)?.source.rawValue ?? "" } ?? []
+        let answer: JSONValue = shown.flatMap { try? JSONValue.parse(AskClient.encoder.encode($0)) } ?? .null
         let transcript: JSONValue = [
             "question": .string(thread.question),
             "context": .string(thread.context),
+            "attached": thread.attached.map(JSONValue.string) ?? .null,
             "model": .string(thread.model),
             "steps": .array(thread.steps.map { ["name": .string($0.name), "arguments": $0.arguments, "output": .string($0.output)] }),
             "answer": answer
@@ -808,13 +1361,22 @@ final class AskStore {
         update(turnId) { $0.rating = value == 0 ? nil : value }
         save()
         Analytics.askRated(value)
-        let entitlement = model.pro.entitlement
         let runId = turn.questionId.uuidString.lowercased()
-        Task { try? await client.rate(runId: runId, entitlement: entitlement, rating: value) }
+        Task { try? await client.rate(runId: runId, entitlement: model.pro.askEntitlement(), rating: value) }
     }
 
-    private func remember(_ account: AskAccount) {
-        self.account = account
+    func remember(_ account: AskAccount, entitlement: String?) {
+        // A slow account, stop or stream response can outlive its proof. A signed request can also come back
+        // as free if the relay couldn't verify it. Neither is a balance for the current subscription.
+        guard entitlement == model.pro.entitlement else { return }
+        guard account.isFree == (entitlement == nil) else {
+            confirmedBalance = false
+            accountFailure = AskFailure(code: "plan")
+            return
+        }
+        accountFailure = nil
+        confirmedBalance = true
+        lastAccount = account
         UserDefaults.standard.set(try? AskClient.encoder.encode(account), forKey: Self.accountKey)
         // The allowance running low or out, once per cycle and state.
         guard account.state != .ok, ownModel == nil else { return }
@@ -842,7 +1404,7 @@ final class AskStore {
         guard all.count > Self.keep else { return }
         let keep = Set(all.sorted { $0.updatedAt > $1.updatedAt }.prefix(Self.keep).map(\.id))
         for conversation in all where !keep.contains(conversation.id) && !conversation.isRunning {
-            for turn in conversation.turns { thread(turn.id).remove() }
+            for turn in conversation.turns { forget(turn.id) }
         }
         all.removeAll { !keep.contains($0.id) && !$0.isRunning }
     }
@@ -855,7 +1417,264 @@ final class AskStore {
         FileStore(directory: Self.directory.appending(path: "threads"), name: "\(turnId.uuidString).json")
     }
 
+    /// What the phone keeps of a turn that is gone: its thread and the pictures its answer showed.
+    private func forget(_ turnId: UUID) {
+        thread(turnId).remove()
+        let directory = imagesDirectory(turnId)
+        for (file, load) in imageLoads where file.deletingLastPathComponent().path == directory.path {
+            load.cancel()
+        }
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Off the main thread, in order: every save encodes the whole history (up to `keep` conversations, with what
+    /// their answers drew), which would hold up the frame a question is sent in.
     private func save() {
-        store.save(all)
+        let all = all, store = store
+        saving.async { store.save(all) }
+    }
+
+    // MARK: Pictures
+
+    #if DEBUG
+    /// An answer showing pictures, for UI tests: a wide one, a tall one and one that cannot be read.
+    /// An answer long enough to scroll, with questions to go on with at its foot.
+    private static func followUpFixture(demo: Bool) -> AskConversation {
+        var turn = AskTurn(question: "用户主要来自哪里？") // l10n-ignore
+        turn.status = .done
+        let answer = Array(repeating: "近 7 天的活跃用户主要来自印度、美国和哈萨克斯坦。网页访客和活跃用户的统计范围不同，不能直接比较。", count: 6).joined(separator: "\n\n") // l10n-ignore
+        turn.answer = AskAnswer(answer: answer, followUps: [
+            "这些地区的新增用户有多少？", "Google 带来的流量最近有变化吗？", "哈萨克斯坦逆势涨了 8.4%，新增用户都是从哪个渠道来的？", // l10n-ignore
+        ])
+        return AskConversation(demo: demo, turns: [turn])
+    }
+
+    private static func historyFixture(demo: Bool) -> [AskConversation] {
+        let questions = ["退款率最近怎么样？", "这周的评论在说什么？", "收入是从哪些国家来的？", "新用户的留存怎么样？", "哪个渠道带来的人最多？"] // l10n-ignore
+        return questions.enumerated().map { index, question in
+            var turn = AskTurn(question: question)
+            turn.status = .done
+            turn.answer = AskAnswer(answer: index == 2 ? "主要来自美国和日本。" : "和上周差不多。") // l10n-ignore
+            return AskConversation(demo: demo, turns: [turn], updatedAt: .now.addingTimeInterval(-Double(index + 1) * 86_400))
+        }
+    }
+
+    /// A dashboard chart as the input holds it once attached: weekly users per feature, five lines.
+    static func chartFixture(project: UUID) -> AskAttachment {
+        let days = (0..<9).map { Calendar.current.date(byAdding: .weekOfYear, value: $0 - 8, to: .now)! }
+        let labels = days.map { $0.formatted(.iso8601.year().month().day()) }
+        let series = [("entity_opened", 714.0), ("codex_search", 406), ("tools_action", 271), ("recognition", 203), ("assistant", 316)].enumerated().map { index, item in
+            InsightResult.Series(label: item.0, key: "\(index)", labels: labels, values: (0..<9).map { item.1 * pow(Double($0 + 1) / 9, 2) })
+        }
+        let nodes: [JSONValue] = series.map { ["kind": "EventsNode", "event": JSONValue.string($0.label), "math": "dau"] }
+        let query: JSONValue = ["kind": "TrendsQuery", "series": .array(nodes), "interval": "week"]
+        let tile = InsightTile(id: 4_242, name: "Weekly users per core feature", kind: .trends, display: "ActionsLineGraph", query: query, // l10n-ignore
+                               dashboard: DashboardRef(id: 77, name: "Overview")) // l10n-ignore
+        return .dashboardChart(tile, name: tile.name, result: InsightResult(series: series, fetchedAt: .now), project: project)
+    }
+
+    private static func attachedFixture(demo: Bool, project: UUID) -> AskConversation {
+        var turn = AskTurn(question: "这张图是怎么算的？") // l10n-ignore
+        turn.attachments = [chartFixture(project: project)]
+        turn.status = .done
+        turn.seconds = 4
+        turn.answer = AskAnswer(answer: "每条线是一个功能每周用过它的人数（按人去重），周一开始算一周。最近一周最高的是 entity_opened，714 人。") // l10n-ignore
+        return AskConversation(projectId: project, demo: demo, turns: [turn])
+    }
+
+    /// What it carried, cited numbers and charts; a counting change waiting; receipts, a turned-down change and one
+    /// that needs a sign-in, with buttons for what only the person can do; and an answer that failed.
+    private static func galleryFixture(demo: Bool, project: Project, numbers: [AskAttachment]) -> AskConversation {
+        let id = project.id
+        var asked = AskTurn(question: "这两个数为什么对不上？") // l10n-ignore
+        let review = Review(storeId: "gallery", platform: .appStore, projectId: id, rating: 2, // l10n-ignore
+                            body: "同步经常卡住，手机上改的笔记电脑上要等好久才出现。", createdAt: .now.addingTimeInterval(-86_400 * 2)) // l10n-ignore
+        // Before the first refresh the card has no numbers yet: one as it would read.
+        let snapshot = ProjectSnapshot(projectId: id, fetchedAt: .now, dayStart: .now, values: [.totalUsers: 1_650], previous: [.totalUsers: 1_420])
+        let number = numbers.first ?? AskAttachment.cardNumber(.totalUsers, label: Metric.totalUsers.title(in: project), text: "1,650", project: project, snapshot: snapshot)
+        asked.attachments = [number].compactMap { $0 } + [.review(review, title: "App Store 评论"), chartFixture(project: id)] // l10n-ignore
+        asked.status = .done
+        asked.seconds = 7
+        let days = (22...30).map { "2026-11-\($0)" } + (1...5).map { "2026-12-0\($0)" }
+        let counts = [180, 204, 196, 240, 228, 251, 312, 266, 230, 245, 270, 288, 301, 140]
+        asked.steps = [
+            AskStep(id: "days", title: "近 14 天活跃", source: .posthog, projectId: id, // l10n-ignore
+                    visual: AskVisual(kind: .trend, points: zip(days, counts).map { .init(label: $0, value: Double($1)) }, partialLast: true), done: true),
+            AskStep(id: "countries", title: "收入 · 按国家", source: .revenueCat, projectId: id, // l10n-ignore
+                    visual: AskVisual(kind: .bars, points: [.init(label: "US", value: 612, previous: 590), .init(label: "JP", value: 248, previous: 170),
+                                                            .init(label: "DE", value: 133, previous: 150), .init(label: "GB", value: 96, previous: 92)],
+                                      money: true, split: "country"), done: true),
+        ]
+        asked.answer = AskAnswer(
+            answer: "不错的一周：新增 412 人，比上周多 18%；收入 $1,284 基本持平。\n\n涨的主要是周二的精选带来的安装；付费率没跟上。", // l10n-ignore
+            cards: [
+                AskCard(label: "7 日新增", value: 412, previous: 349, previousLabel: "上周", source: "posthog"), // l10n-ignore
+                AskCard(label: "7 日收入", value: 1_284, format: "money", currency: "USD", previous: 1_301, previousLabel: "上周", source: "revenuecat"), // l10n-ignore
+            ],
+            charts: ["days", "countries"], followUps: ["第二步掉的人去了哪？", "和上个月比呢？"] // l10n-ignore
+        )
+
+        var waiting = AskTurn(question: "可以把网站的访问也一起算上吗？") // l10n-ignore
+        waiting.status = .done
+        waiting.seconds = 5
+        waiting.answer = AskAnswer(answer: "可以。改之前看一眼数字会怎么变：") // l10n-ignore
+        var counting = AskChange(id: "gallery-counting", projectId: id, verb: .update, object: .counting, name: "口径", // l10n-ignore
+                                 summary: "把网站访客算进用户", lines: [.init("网站访客", before: "单独看", after: "算用户")], confirm: true) // l10n-ignore
+        counting.numbers = [.init("累计用户", before: "1,650", after: "2,715"), .init("7 日活跃", before: "780", after: "964"), // l10n-ignore
+                            .init("7 日新增", before: "339", after: "511"), .init("今天活跃", before: "140", after: "140")] // l10n-ignore
+        waiting.changes = [counting]
+
+        var done = AskTurn(question: "高亮换薄荷绿，换成深色，再建个注册转化图") // l10n-ignore
+        done.status = .done
+        done.seconds = 6
+        done.answer = AskAnswer(answer: "外观改好了；图表还没建。") // l10n-ignore
+        var looks = AskChange(id: "gallery-looks", projectId: nil, verb: .update, object: .appearance, name: "外观", summary: "深色主题，薄荷绿高亮", confirm: false) // l10n-ignore
+        looks.status = .applied
+        looks.undo = .app(AppEdit(part: .appearance, fields: [.init(key: "theme", before: "light", after: "dark"), .init(key: "accent", before: "lemon", after: "mint")]))
+        var chart = AskChange(id: "gallery-chart", projectId: id, verb: .create, object: .chart, name: "注册转化", summary: "注册转化按渠道", confirm: true) // l10n-ignore
+        chart.status = .declined
+        var board = AskChange(id: "gallery-board", projectId: id, verb: .delete, object: .dashboard, name: "旧版增长看板", summary: "删掉旧版增长看板", confirm: true) // l10n-ignore
+        board.status = .failed
+        board.needsSignIn = true
+        done.changes = [looks, chart, board]
+        done.offers = [
+            AppOffer(id: "gallery-linear", kind: .connect, projectId: id, connector: .linear, why: "连上后我就能看到你的 issue 和进度", status: .waiting), // l10n-ignore
+            AppOffer(id: "gallery-play", kind: .connect, projectId: id, connector: .googlePlay, why: "评论一起看", status: .shown), // l10n-ignore
+            AppOffer(id: "gallery-open", kind: .open, projectId: id, screen: .projectSettings, why: "", status: .shown),
+            AppOffer(id: "gallery-pro", kind: .pro, why: "定时提问，早上自己送到", status: .shown), // l10n-ignore
+        ]
+
+        var failed = AskTurn(question: "这周收入为什么跌了？") // l10n-ignore
+        failed.status = .failed
+        failed.failure = .offline
+        failed.steps = [
+            AskStep(id: "revenue", title: "读收入", source: .revenueCat, projectId: id, // l10n-ignore
+                    failure: SourceFailure(connector: .revenueCat, message: "", kind: .unauthorized), done: true),
+            AskStep(id: "paywall", title: "读付费墙", detail: "近 14 天展示和点击", source: .posthog, projectId: id, done: true), // l10n-ignore
+        ]
+        return AskConversation(projectId: id, demo: demo, turns: [asked, waiting, done, failed])
+    }
+
+    /// An answer as AskEval recorded it: the steps it took, its text as the model wrote it, and the answer it became.
+    private struct Replay: Decodable {
+        var question: String
+        var steps: [AskStep]
+        var draft: String
+        var answer: AskAnswer
+    }
+
+    /// Plays the first answer back the way a question runs, to look over an answer while it is written: its steps
+    /// one by one, its text a few characters at a time, then the answer.
+    private func replay(_ path: String) {
+        guard let data = FileManager.default.contents(atPath: path), let replays = try? JSONDecoder().decode([Replay].self, from: data),
+              let first = replays.first else { return }
+        for replay in replays.dropFirst().reversed() {
+            var turn = AskTurn(question: replay.question)
+            turn.status = .done
+            turn.steps = replay.steps.map { var step = $0; step.done = true; return step }
+            turn.answer = replay.answer
+            all.append(AskConversation(demo: model.settings.demoMode, turns: [turn]))
+        }
+        let turn = AskTurn(question: first.question)
+        let conversation = AskConversation(demo: model.settings.demoMode, turns: [turn])
+        all.append(conversation)
+        openId = conversation.id
+        Task { @MainActor [weak self] in
+            // From when 问问 is on screen, so it can be watched from the start.
+            while self?.isVisible == false { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(1))
+            for step in first.steps {
+                self?.update(turn.id) { turn in
+                    for index in turn.steps.indices { turn.steps[index].done = true }
+                    var step = step
+                    step.done = false
+                    turn.steps.append(step)
+                }
+                try? await Task.sleep(for: .seconds(0.6))
+            }
+            self?.update(turn.id) { turn in for index in turn.steps.indices { turn.steps[index].done = true } }
+            var at = first.draft.startIndex
+            while at < first.draft.endIndex {
+                let next = first.draft.index(at, offsetBy: Int.random(in: 2...6), limitedBy: first.draft.endIndex) ?? first.draft.endIndex
+                let piece = String(first.draft[at..<next])
+                self?.update(turn.id) { $0.draft += piece }
+                at = next
+                try? await Task.sleep(for: .milliseconds(70))
+            }
+            // The rest of the answer's JSON: its cards and drafts.
+            try? await Task.sleep(for: .seconds(1.5))
+            self?.update(turn.id) { turn in
+                turn.answer = first.answer
+                turn.status = .done
+            }
+        }
+    }
+
+    private static func imageFixture(demo: Bool) -> AskConversation {
+        let urls = ["https://snuffle.ai/media/og/en.jpg", "https://snuffle.ai/media/en/overview.webp", "https://snuffle.ai/media/missing.png"]
+        let images = urls.map { AskImage(source: .github, connectionId: nil, url: URL(string: $0)!).id }
+        var turn = AskTurn(question: "圣诞装扮长什么样？") // l10n-ignore
+        turn.status = .done
+        turn.answer = AskAnswer(answer: "评论里有三张图，第一张是分享卡，第二张是总览。", images: images) // l10n-ignore
+        return AskConversation(demo: demo, turns: [turn])
+    }
+    #endif
+
+    func photoURL(_ turnId: UUID, _ index: Int) -> URL {
+        imagesDirectory(turnId).appending(path: "attachment-\(index).jpg")
+    }
+
+    private func imagesDirectory(_ turnId: UUID) -> URL {
+        Self.directory.appending(path: "images").appending(path: turnId.uuidString)
+    }
+
+    /// A picture an answer shows (`AskImage.id`): kept on the phone with its turn, fetched the first time with the
+    /// person's own sign-in. Nil when it cannot be read (gone, signed out, or a GitHub link that has run out).
+    func image(_ id: String, of turnId: UUID) async -> Data? {
+        let name = SHA256.hash(data: Data(id.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+        let file = imagesDirectory(turnId).appending(path: name)
+        if let running = imageLoads[file] { return await running.value }
+        let model = model
+        let load = Task { () -> Data? in
+            let kept = await Task.detached { try? Data(contentsOf: file) }.value
+            if let kept { return kept }
+            guard !Task.isCancelled, let image = AskImage(id: id),
+                  let data = try? await model.askImage(image), !Task.isCancelled else { return nil }
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return data
+        }
+        imageLoads[file] = load
+        let data = await load.value
+        imageLoads[file] = nil
+        return data
+    }
+}
+
+/// The app as an offer found it, to tell when the person has done what it asks.
+private struct OfferBaseline {
+    var projects: Set<UUID>
+    var signIns: Int
+
+    init(_ model: AppModel) {
+        projects = Set(model.workspace.projects.map(\.id))
+        signIns = model.signIns
+    }
+
+    func done(_ offer: AppOffer, in model: AppModel) -> Bool {
+        switch offer.kind {
+        case .connect:
+            guard let connector = offer.connector else { return false }
+            return model.projects.first { $0.id == offer.projectId }?.connectors.contains(connector) == true
+        case .signIn: return model.signIns > signIns
+        case .newProject: return added(in: model) != nil
+        case .pro: return model.pro.isPro
+        case .open: return true
+        }
+    }
+
+    /// A project made since.
+    func added(in model: AppModel) -> UUID? {
+        model.workspace.projects.first { !projects.contains($0.id) }?.id
     }
 }

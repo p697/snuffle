@@ -2,12 +2,12 @@
   "name": "Deutsch",
   "meta": {
     "title": "Snuffle — Nutzer, Umsatz & Bewertungen all deiner Projekte",
-    "description": "Neue Nutzer aus PostHog, Umsatz aus RevenueCat, Sterne und Bewertungen aus App Store und Google Play. Alle Projekte in einer App. Open Source; Konten und Schlüssel bleiben auf deinem Handy."
+    "description": "Neue Nutzer aus PostHog, Umsatz aus RevenueCat / Stripe, Sterne und Bewertungen aus App Store und Google Play. Alle Projekte in einer App. Open Source; Konten und Schlüssel bleiben auf deinem Handy."
   },
   "nav": { "language": "Sprache" },
   "hero": {
     "title": ["Nutzer, Umsatz,", "Bewertungen.", "Alles in einer App."],
-    "sub": "PostHog, RevenueCat, App Store und Google Play. Alle Projekte, mit einem Tipp aktualisiert."
+    "sub": "PostHog, RevenueCat, Stripe, App Store und Google Play. Alle Projekte, mit einem Tipp aktualisiert."
   },
   "download": { "soon": "Bald verfügbar" },
   "trust": ["Open Source", "Direkt verbunden", "Schlüssel lokal"],
@@ -19,7 +19,7 @@
   "connect": {
     "title": ["[Anmelden.]", "Das war’s schon."],
     "sub": "Eine Plattform genügt für den Start.",
-    "ways": ["Anmelden", "Mit Google anmelden", "Namen suchen", "Nur-Lese-Schlüssel einfügen"]
+    "ways": ["Anmelden", "Mit Google anmelden", "Namen suchen", "Nur-Lese-Schlüssel einfügen", "Nur-Lese-Schlüssel einfügen"]
   },
   "features": {
     "revenue": { "title": ["Der Umsatz von heute,", "auf einen Blick."], "sub": "Alle Projekte zusammengerechnet, bis zur einzelnen Bestellung." },
@@ -28,7 +28,7 @@
   },
   "privacy": {
     "title": ["Deine Schlüssel bleiben", "auf deinem Handy."],
-    "sub": "Deine Konten und Schlüssel laufen nie über unsere Server.",
+    "sub": "Snuffle speichert keine Zugangsdaten auf seinen Servern.",
     "rows": [
       ["Direkt", "Die Daten kommen direkt von jeder Plattform"],
       ["Lokal", "Konten und Schlüssel bleiben auf deinem Handy"],
@@ -41,15 +41,15 @@
     "items": [
       {
         "q": "Was ist Snuffle?",
-        "a": "Snuffle ist eine Handy-App, die neue Nutzer, Umsatz und Store-Bewertungen all deiner Projekte an einem Ort zeigt. Die Daten kommen aus PostHog, RevenueCat, App Store Connect und Google Play, und ein Tipp aktualisiert alles. Gemacht für Indie-Entwickler, Produktmanager und Gründer, die mehrere Apps, Websites oder Dienste betreiben."
+        "a": "Snuffle ist eine Handy-App, die neue Nutzer, Umsatz und Store-Bewertungen all deiner Projekte an einem Ort zeigt. Die Daten kommen aus PostHog, RevenueCat, Stripe, App Store Connect und Google Play, und ein Tipp aktualisiert alles. Gemacht für Indie-Entwickler, Produktmanager und Gründer, die mehrere Apps, Websites oder Dienste betreiben."
       },
       {
         "q": "Welche Plattformen werden unterstützt?",
-        "a": "PostHog für neue Nutzer, aktive Nutzer, wer gerade online ist, und deine Dashboards; RevenueCat oder die Kauf-Events, die du in PostHog erfasst, für Umsatz, Abos und Bestellungen; App Store Connect und Google Play für Sterne und Bewertungen. Snuffle erscheint zuerst fürs iPhone, Android folgt."
+        "a": "PostHog für neue Nutzer, aktive Nutzer, wer gerade online ist, und deine Dashboards; RevenueCat / Stripe oder die Kauf-Events, die du in PostHog erfasst, für Umsatz, Abos und Bestellungen; App Store Connect und Google Play für Sterne und Bewertungen. Snuffle erscheint zuerst fürs iPhone, Android folgt."
       },
       {
         "q": "Sind meine Daten sicher?",
-        "a": "Die Konten und Schlüssel, die du verbindest, bleiben auf deinem Handy, und die App fragt deine Daten direkt bei jeder Plattform ab. Wenn du der KI eine Frage stellst, gehen die Frage und die Summen, die sie dafür braucht, über unseren Server an OpenAI oder Anthropic; solange du keine Antwort meldest, speichern wir sie nicht. Unsere anonymen Nutzungsstatistiken enthalten nie deine Konten, Schlüssel, Zahlen oder Bewertungen. Der Code ist Open Source auf GitHub."
+        "a": "Die Konten und Schlüssel, die du verbindest, bleiben auf deinem Handy, und die App fragt deine Daten direkt bei jeder Plattform ab. Wenn du der KI eine Frage stellst, gehen die Frage und die Daten, die sie dafür braucht, über unseren Server an OpenAI oder Anthropic; solange du keine Antwort meldest, speichern wir sie nicht. Unsere anonymen Nutzungsstatistiken enthalten nie deine Konten, Schlüssel, Zahlen oder Bewertungen. Der Code ist Open Source auf GitHub. Bei der Anmeldung mit Stripe leitet der Snuffle-Server Tokens nur zur Autorisierung und Erneuerung weiter, ohne sie zu speichern oder zu protokollieren. Dein iPhone liest Umsätze und Abos des gesamten Kontos direkt aus."
       },
       {
         "q": "Ist Snuffle kostenlos?",
@@ -57,7 +57,7 @@
       },
       {
         "q": "Muss ich API-Schlüssel heraussuchen?",
-        "a": "Meistens nicht. Bei PostHog meldest du dich an, bei Google Play mit Google, und für den App Store suchst du einfach nach dem Namen. Nur bei RevenueCat fügst du einen Nur-Lese-Schlüssel ein."
+        "a": "Meistens nicht. Bei PostHog meldest du dich an, bei Google Play mit Google, und für den App Store suchst du einfach nach dem Namen. Für RevenueCat und Stripe verwendest du einen Nur-Lese-Schlüssel."
       },
       {
         "q": "Kann ich auf Bewertungen antworten?",

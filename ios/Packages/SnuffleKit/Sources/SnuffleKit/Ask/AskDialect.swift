@@ -30,6 +30,12 @@ public struct AskReply: Sendable {
 protocol AskReader {
     mutating func read(_ event: AskEvent) throws(AskModelError) -> String
     func reply() throws(AskModelError) -> AskReply
+    /// The final answer has begun in a part of its own (Anthropic's `answer` tool): any text before it was not it.
+    var answering: Bool { get }
+}
+
+extension AskReader {
+    var answering: Bool { false }
 }
 
 /// Builds requests and reads replies in each API's own format.
@@ -37,18 +43,59 @@ public enum AskDialect {
     /// Responses and Anthropic carry it on the request; it keys their prompt cache on the shared prefix.
     static let cacheKey = "snuffle-ask"
 
-    /// The conversation's opening: earlier turns as plain text, then the context and the question.
+    /// Anthropic's models that write progress updates (Claude Sonnet 5.5, Opus 5.5) hold back a reply that follows a
+    /// tool result until it is complete, so an answer written as text arrives all at once, seconds after it was
+    /// begun. A tool's input streams as it is written (`eager_input_streaming`), so the answer is given through this
+    /// tool instead, its input being the answer object. Offered on every call so the tools never change within a
+    /// conversation; a `final` call cannot call it and answers as text in the answer's JSON format.
+    static let answerTool = "answer"
+
+    /// Text before a tool call comes back hidden as a progress update, so an answer written there and pointed at
+    /// from the tool would be lost.
+    private static let answerRule = "\n- Give the whole answer in the answer tool and nowhere else: what you write outside it is never shown, so never point to it (\"see above\")."
+
+    private static var answerSpec: JSONValue {
+        [
+            "name": .string(answerTool),
+            "description": "Your answer, the only thing the person sees: text outside it is never shown. Call it alone, as your last step, once nothing in the instructions calls for another read (a why, or a move of 20% or more, looks at what the team changed). Fill it as the answer format says: the whole answer, cards, figures by their markers, reviews, followUps, and mood, how the news lands for them (concerned for a drop, glad or cheer for good news).",
+            "input_schema": AskPrompt.answerSchema,
+            // Held to the schema as the text answer was, and still streamed.
+            "strict": true,
+            "eager_input_streaming": true
+        ]
+    }
+
+    /// A conversation begun afresh: earlier turns as plain text, then the question's opening.
     static func start(_ api: AskAPI, history: [AskHistoryTurn], opening: [String]) -> [JSONValue] {
         let earlier: [JSONValue] = history.flatMap { turn -> [JSONValue] in
-            [["role": "user", "content": .string(turn.question)], ["role": "assistant", "content": .string(turn.answer)]]
+            [["role": "user", "content": .string(AskPrompt.said(turn.question))], answered(turn.answer)]
         }
-        let first: JSONValue = switch api {
+        return earlier + [asking(api, opening)]
+    }
+
+    /// A question's opening as its user message.
+    static func asking(_ api: AskAPI, _ opening: [String]) -> JSONValue {
+        switch api {
         case .responses: ["role": "user", "content": .array(opening.map { ["type": "input_text", "text": .string($0)] })]
         case .messages: ["role": "user", "content": .array(opening.map { ["type": "text", "text": .string($0)] })]
         // Plain text: not every compatible endpoint takes content parts.
         case .chat: ["role": "user", "content": .string(opening.joined(separator: "\n\n"))]
         }
-        return earlier + [first]
+    }
+
+    /// An earlier answer as the conversation keeps it.
+    static func answered(_ answer: String) -> JSONValue { ["role": "assistant", "content": .string(answer)] }
+
+    static func photo(_ jpeg: Data, api: AskAPI) -> JSONValue {
+        let encoded = jpeg.base64EncodedString()
+        switch api {
+        case .responses:
+            return ["type": "input_image", "image_url": .string("data:image/jpeg;base64," + encoded)]
+        case .messages:
+            return ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": .string(encoded)]]
+        case .chat:
+            return ["type": "image_url", "image_url": ["url": .string("data:image/jpeg;base64," + encoded)]]
+        }
     }
 
     /// The request body for the next call, without what the relay or the own-key transport sets (model, stream,
@@ -67,18 +114,20 @@ public enum AskDialect {
                 "prompt_cache_key": .string(cacheKey)
             ]
         case .messages:
-            return [
+            var body: JSONValue = [
                 // Tools and instructions are the same for every question about the same connections: cached on their
                 // own so those questions read them, while the top-level breakpoint caches the conversation as it grows.
-                "system": [["type": "text", "text": .string(AskPrompt.instructions), "cache_control": ["type": "ephemeral"]]],
+                "system": [["type": "text", "text": .string(AskPrompt.instructions + answerRule), "cache_control": ["type": "ephemeral"]]],
                 "messages": .array(items),
                 "tools": .array(tools.map { tool in
                     ["name": .string(tool.name), "description": .string(tool.summary), "input_schema": tool.schema(strict: false)]
-                }),
+                } + [answerSpec]),
                 "tool_choice": ["type": final ? "none" : "auto"],
-                "output_config": ["format": ["type": "json_schema", "schema": AskPrompt.answerSchema]],
                 "cache_control": ["type": "ephemeral"]
             ]
+            // Only a call that cannot use the `answer` tool is held to the answer's shape as text.
+            if final { body.set("output_config", ["format": ["type": "json_schema", "schema": AskPrompt.answerSchema]]) }
+            return body
         case .chat:
             let system: JSONValue = ["role": "system", "content": .string(AskPrompt.instructions + "\n\n" + AskPrompt.answerShape)]
             return [
@@ -186,12 +235,15 @@ struct ResponsesReader: AskReader {
 }
 
 /// Anthropic Messages: content blocks are rebuilt from their deltas (thinking with its signature, text, tool use) so
-/// the assistant turn goes back exactly as it came.
+/// the assistant turn goes back exactly as it came. The `answer` tool's input is the answer, read as it streams.
 struct MessagesReader: AskReader {
     private var blocks: [Int: JSONValue] = [:]
     private var json: [Int: String] = [:]
     private var stopReason: String?
     private var stopped = false
+    private var answer: Int?
+
+    var answering: Bool { answer != nil }
 
     mutating func read(_ event: AskEvent) throws(AskModelError) -> String {
         guard let data = JSONValue.parse(event.data) else { return "" }
@@ -199,20 +251,24 @@ struct MessagesReader: AskReader {
         case "content_block_start":
             guard let index = data["index"]?.int, let block = data["content_block"] else { return "" }
             blocks[index] = block
-            return block["type"]?.text == "text" ? block["text"]?.text ?? "" : ""
+            if block["type"]?.text == "tool_use", block["name"]?.text == AskDialect.answerTool, answer == nil { answer = index }
+            return block["type"]?.text == "text" && answer == nil ? block["text"]?.text ?? "" : ""
         case "content_block_delta":
             guard let index = data["index"]?.int, var block = blocks[index], let delta = data["delta"] else { return "" }
             var text = ""
             switch delta["type"]?.text {
             case "text_delta":
-                text = delta["text"]?.text ?? ""
-                block.set("text", .string((block["text"]?.text ?? "") + text))
+                let piece = delta["text"]?.text ?? ""
+                block.set("text", .string((block["text"]?.text ?? "") + piece))
+                if answer == nil { text = piece }
             case "thinking_delta":
                 block.set("thinking", .string((block["thinking"]?.text ?? "") + (delta["thinking"]?.text ?? "")))
             case "signature_delta":
                 block.set("signature", .string((block["signature"]?.text ?? "") + (delta["signature"]?.text ?? "")))
             case "input_json_delta":
-                json[index, default: ""] += delta["partial_json"]?.text ?? ""
+                let piece = delta["partial_json"]?.text ?? ""
+                json[index, default: ""] += piece
+                if index == answer { text = piece }
             default:
                 break
             }
@@ -244,6 +300,10 @@ struct MessagesReader: AskReader {
             break
         default:
             throw AskModelError("stopped: \(stopReason ?? "")")
+        }
+        // Answered through the tool: its input is the message, and any call beside it is not run.
+        if let answer {
+            return AskReply(items: [["role": "assistant", "content": .array(content)]], calls: [], message: json[answer] ?? "")
         }
         let calls = content.filter { $0["type"]?.text == "tool_use" }.map { block in
             AskToolCall(

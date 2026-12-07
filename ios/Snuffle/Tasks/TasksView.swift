@@ -116,7 +116,7 @@ struct TasksView: View {
                 TaskBadge(kind: kind)
                 Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
                 Spacer()
-                Image(systemName: locked ? "lock.fill" : "plus").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.mute)
+                Image(systemName: locked ? "lock.fill" : "plus").font(.metaIcon).foregroundStyle(Palette.mute)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 52)
@@ -177,7 +177,7 @@ private struct TaskRow: View {
             } else if let last = task.runs.first {
                 TaskRunDot(outcome: last.outcome)
             }
-            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
         }
         .frame(minHeight: 58)
         .opacity(task.paused ? 0.55 : 1)
@@ -502,15 +502,19 @@ struct TaskCard: View {
 
     var body: some View {
         if let task = tasks.task(id) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    StateGlyph(kind: .done)
+                    Text("建好了").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).fixedSize()
+                    Text(TaskText.name(task)).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(2)
+                }
+                .frame(minHeight: 44)
                 HStack(spacing: 10) {
                     TaskBadge(kind: task.kind, size: 26)
-                    Text(TaskText.name(task)).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(2)
-                    Spacer(minLength: 6)
-                    Label("已建好", systemImage: "checkmark").labelStyle(.titleAndIcon).font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.up)
-                }
-                Text(TaskText.schedule(task.schedule)).font(.system(size: 13)).foregroundStyle(Palette.ink2)
-                HStack(spacing: 8) {
+                    Text(TaskText.schedule(task.schedule))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.ink2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Button("改一下") {
                         tasks.editing = id
                         tasks.listShown = true
@@ -521,17 +525,21 @@ struct TaskCard: View {
                     }
                     .accessibilityIdentifier("taskCardUndo")
                 }
-                .font(.system(size: 13, weight: .semibold))
-                .buttonStyle(.bordered)
-                .tint(Palette.ink)
+                .buttonStyle(TextButtonStyle())
+                .padding(.leading, 30)
             }
-            .padding(14)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line))
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .padding(.vertical, 4)
+            .padding(.bottom, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardSurface()
         } else {
-            Label("已撤销", systemImage: "arrow.uturn.backward")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Palette.mute)
+            HStack(spacing: 10) {
+                StateGlyph(kind: .undone)
+                Text("已撤销").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.mute)
+            }
+            .stripSurface()
         }
     }
 }
@@ -542,23 +550,7 @@ struct ProOfferRow: View {
     var refusal: TaskBook.Refusal
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .frame(width: 28, height: 28)
-                .background(Palette.pill, in: Circle())
-            Text(refusal == .plan ? String(localized: "定时提问是 Pro 功能") : String(localized: "Pro 能建更多定时任务"))
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("看看 Pro") { sheets.openPaywall(.tasks) }
-                .buttonStyle(PillButtonStyle(filled: true))
-                .accessibilityIdentifier("askProOffer")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line))
+        ProCard(line: refusal == .plan ? String(localized: "定时提问是 Pro 功能") : String(localized: "Pro 能建更多定时任务"),
+                button: String(localized: "看看 Pro"), buttonId: "askProOffer") { sheets.openPaywall(.tasks) }
     }
 }

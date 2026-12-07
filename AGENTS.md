@@ -52,16 +52,22 @@ folder's README. Product and architecture follow the code; fix docs you find sta
   (`ios/Snuffle/App/Analytics.swift`). A feature change updates its events, `ios/ANALYTICS.md`,
   `PrivacyInfo.xcprivacy` and the privacy page together, and checks that the events really arrive.
   Never send names, ids, keys, numbers read from a source or review text.
-- Credentials never leave the phone: the app talks to each platform straight from it. snuffle.ai serves static files
-  and 问问's relay (`server/`), which sees a question, the aggregates the phone's tools return and the answer, and
-  stores only metadata, plus the transcripts people choose to report for 30 days (`server/PROTOCOL.md`). Sending credentials, single users' rows or anything else to a server of
+- The app reads platforms directly and keeps credentials on the phone. The sole sign-in exception is Stripe OAuth
+  code exchange and renewal through snuffle.ai, in memory without storage or logging. snuffle.ai serves static files
+  and 问问's relay (`server/`), which sees a question, photos the person attaches, the aggregates the phone's tools return and the answer, and
+  stores only metadata, plus the transcripts people choose to report for 30 days (without the attached photos) (`server/PROTOCOL.md`). Sending credentials, single users' rows or anything else to a server of
   ours, or keeping questions or answers there, is a product decision for the owner first; it changes the promise in
   the README, the App Store listing and the privacy page.
 - Test what the change touches:
   - site: `cd site && pnpm install --frozen-lockfile && pnpm run check`
   - SnuffleKit: `cd ios/Packages/SnuffleKit && swift test`
-  - app: `cd ios && xcodegen generate`, then `xcodebuild test -project Snuffle.xcodeproj -scheme Snuffle`
-    on an iPhone simulator (Xcode 27).
-  - user-facing text: after a build, `cd ios && python3 scripts/localization.py check --derived-data <its derived
-    data>`.
+  - app: run the app unit tests and the UI cases for the changed screens on iOS 27. Add German and Arabic for
+    layout changes. Check all localized strings after building.
+  - internal TestFlight: verify the latest merged commit with `scripts/ios-verify.sh quick` plus the affected UI
+    cases. Its default smoke cases cover launch, refresh and Ask consent. Select affected cases from the changes
+    since the last uploaded build. Reuse successful build and SnuffleKit CI results when they cover the same inputs.
+  - external TestFlight, App Store review, and high-risk changes (purchases, sign-in, permissions, or shared
+    navigation and other cross-cutting changes): require full iOS regression for the release commit. Reuse the
+    nightly or manual `iOS full regression` result for that exact SHA, or run it before upload. Include
+    `ProStoreTests` when purchases change. See "Release" in `ios/README.md` for the commands.
   - docs only: nothing to build.

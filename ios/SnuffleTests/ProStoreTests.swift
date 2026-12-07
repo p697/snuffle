@@ -83,6 +83,56 @@ final class ProStoreTests: XCTestCase {
         XCTAssertFalse(shared.bool(forKey: ProStore.sharedFlag))
     }
 
+    func testAskColdStartAndLateFreeBalances() async throws {
+        _ = try await session.buyProduct(identifier: ProStore.monthly, options: [])
+        let store = ProStore()
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: store)
+        let defaults = UserDefaults.standard
+        let saved = defaults.data(forKey: "askAccount")
+        defer { defaults.set(saved, forKey: "askAccount") }
+
+        var free = AskAccount(plan: .free, credits: .init(left: 0, allowance: 200, today: 0, bonus: 0, pack: 500),
+                              resetsAt: Date(timeIntervalSince1970: floor(Date.now.timeIntervalSince1970) + 3600), state: .out, proMultiple: 10, features: [:],
+                              tasks: 1, byok: false)
+        defaults.set(try AskClient.encoder.encode(free), forKey: "askAccount")
+        let ask = AskStore(model: model)
+        XCTAssertFalse(ask.isOut, "An old free balance must not lock the input on launch")
+        let entitlement = await store.askEntitlement()
+        let proof = try XCTUnwrap(entitlement, "The first relay request carries the existing monthly subscription")
+        XCTAssertEqual(store.activeProductId, ProStore.monthly)
+
+        var paid = free
+        paid.plan = .pro
+        paid.state = .ok
+        paid.credits.allowance = 2000
+        paid.credits.left = 1400
+        ask.remember(paid, entitlement: proof)
+        ask.remember(free, entitlement: nil)
+        XCTAssertEqual(ask.account, paid, "An earlier unsigned request cannot replace the subscriber's balance")
+        ask.remember(free, entitlement: proof)
+        XCTAssertEqual(ask.accountFailure?.code, "plan")
+        XCTAssertFalse(ask.isOut)
+        XCTAssertEqual(ask.account, paid)
+        XCTAssertEqual(try AskClient.decoder.decode(AskAccount.self, from: XCTUnwrap(defaults.data(forKey: "askAccount"))), paid)
+
+        paid.credits.left = 0
+        paid.state = .out
+        ask.remember(paid, entitlement: proof)
+        XCTAssertTrue(ask.isOut, "Confirmed exhaustion still applies to a subscriber")
+        XCTAssertNil(ask.accountFailure)
+
+        let transaction = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == ProStore.monthly })
+        try session.refundTransaction(identifier: transaction.identifier)
+        await Self.waitUntilNotPro(store)
+        ask.remember(paid, entitlement: proof)
+        XCTAssertNil(ask.account, "A refunded subscription's late answer cannot restore its balance")
+        ask.remember(free, entitlement: nil)
+        XCTAssertTrue(ask.isOut, "A verified free account is still limited")
+        free.resetsAt = .now.addingTimeInterval(-1)
+        ask.remember(free, entitlement: nil)
+        XCTAssertFalse(ask.isOut, "A finished cycle cannot lock the next one")
+    }
+
     func testLifetimePurchaseIsPro() async throws {
         let store = ProStore()
         await store.loadProducts()

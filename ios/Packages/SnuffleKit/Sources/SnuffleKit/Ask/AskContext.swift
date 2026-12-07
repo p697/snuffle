@@ -26,6 +26,15 @@ public enum AskContext {
         return encode(body)
     }
 
+    /// A follow-up's context while everything but `now` is as in the previous question's (`earlier`): that `now`
+    /// alone, marked unchanged. Nil when anything else differs.
+    static func unchanged(_ context: String, since earlier: String) -> String? {
+        guard case .object(var current)? = JSONValue.parse(context), case .object(var before)? = JSONValue.parse(earlier),
+              let now = current.removeValue(forKey: "now") else { return nil }
+        before.removeValue(forKey: "now")
+        return current == before ? encode(.object(["now": now, "unchanged": .bool(true)])) : nil
+    }
+
     static func describe(_ project: Project, cache: RefreshCache, now: Date, name: (Metric, Project) -> String) -> JSONValue {
         var fields: [String: JSONValue] = [
             "id": .string(id(project)),
@@ -35,7 +44,9 @@ public enum AskContext {
             "counting": counting(project)
         ]
         if let zone = project.posthog?.timeZone { fields["timeZone"] = .string(zone) }
-        if project.revenueCat != nil {
+        if project.metrics.revenue == .stripe {
+            fields["currency"] = .string(project.revenueCurrency)
+        } else if project.revenueCat != nil {
             fields["currency"] = .string("USD")
         } else if let currency = project.posthog?.baseCurrency {
             fields["currency"] = .string(currency)
@@ -71,6 +82,10 @@ public enum AskContext {
             case .event(let name): fields["newUsers"] = .string("people who sent \(name)")
             case .firstSeen: fields["newUsers"] = .string("first seen")
             }
+            if !settings.conditions.isEmpty { fields["conditions"] = .array(settings.conditions.map(JSONValue.string)) }
+            if let since = settings.since { fields["since"] = .string(stamp(since)) }
+            if let property = settings.platformProperty { fields["platformProperty"] = .string(property) }
+            if let dashboard = settings.dashboard { fields["followsDashboard"] = .string(dashboard.name) }
             if let surfaces = settings.surfaces {
                 fields["platforms"] = .array(surfaces.counted.map { .string($0.id) })
                 // Shown on the card with their own numbers but never counted as users (`SurfaceRole.alone`).
@@ -80,6 +95,7 @@ public enum AskContext {
         }
         switch settings.revenue {
         case .posthogEvent(let event, let property): fields["revenue"] = .string("PostHog event \(event), property \(property)")
+        case .stripe: fields["revenue"] = .string("Stripe captured payments less refunds, by UTC day")
         case .revenueCat: fields["revenue"] = .string("RevenueCat")
         case .none: fields["revenue"] = .string("none")
         }

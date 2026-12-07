@@ -8,6 +8,15 @@ extension Metric {
         isMoney ? Format.delta(money: rise) : Format.delta(users: Int(rise.rounded()))
     }
 
+    func delta(_ rise: Double, currency: String) -> String {
+        guard Metric.revenues.contains(self) else { return delta(rise) }
+        return Format.delta(money: rise, currency: currency)
+    }
+
+    func text(_ value: Double?, currency: String) -> String {
+        value.map { format($0, revenueCurrency: currency) } ?? "–"
+    }
+
     /// The value as shown on a card or a board; "–" when unknown.
     func text(_ value: Double?) -> String {
         value.map(format) ?? "–"
@@ -42,24 +51,30 @@ extension Metric {
 
     /// `compact` is for a narrow column: today's numbers read as a change on yesterday by now instead of its count.
     func reference(in snapshot: ProjectSnapshot?, compact: Bool = false) -> ReferenceText? {
-        guard let reference, let snapshot else { return nil }
+        guard let snapshot else { return nil }
+        return reference(now: snapshot[self], before: snapshot.previous[self], compact: compact)
+    }
+
+    /// The same from the number and what it is set against, as a number attached to a question keeps them.
+    func reference(now: Double?, before: Double?, compact: Bool = false) -> ReferenceText? {
+        guard let reference else { return nil }
         if reference == .threshold {
-            guard let threshold, let now = snapshot[self] else { return nil }
+            guard let threshold, let now else { return nil }
             let limit = Format.rate(threshold)
             return now > threshold
                 ? ReferenceText(text: String(localized: "超过阈值 \(limit)"), tone: .down)
                 : ReferenceText(text: String(localized: "阈值 \(limit)"), tone: .muted)
         }
-        guard let before = snapshot.previous[self] else { return nil }
+        guard let before else { return nil }
         switch reference {
         case .today:
-            guard let now = snapshot[self] else { return nil }
+            guard let now else { return nil }
             return ReferenceText(text: String(localized: "今天 \(Format.delta(users: max(0, Int((now - before).rounded()))))"), tone: .plain)
         case .sameTimeYesterday:
-            if compact, let now = snapshot[self], let change = Self.change(now, from: before) { return change }
+            if compact, let now, let change = Self.change(now, from: before) { return change }
             return ReferenceText(text: String(localized: "昨天此时 \(Format.number(Int(before.rounded())))"), tone: .muted)
         case .previousPeriod:
-            guard let now = snapshot[self] else { return nil }
+            guard let now else { return nil }
             return Self.change(now, from: before)
         case .threshold:
             return nil
@@ -109,6 +124,7 @@ extension Metric {
         case .revenue:
             switch settings.revenue {
             case .posthogEvent(let event, _): return String(localized: "今天 · PostHog 事件 \(event) 的金额合计")
+            case .stripe: return String(localized: "今天 · Stripe 当日总额（UTC）")
             case .revenueCat: return String(localized: "今天 · RevenueCat 当日总额（UTC）")
             case .none: return String(localized: "还没选怎么算收入")
             }
@@ -117,6 +133,8 @@ extension Metric {
             switch settings.revenue {
             case .posthogEvent(let event, _):
                 return week ? String(localized: "最近 7 天，含今天 · PostHog 事件 \(event) 的金额合计") : String(localized: "最近 30 天，含今天 · PostHog 事件 \(event) 的金额合计")
+            case .stripe:
+                return week ? String(localized: "最近 7 天，含今天 · Stripe 按 UTC 日期") : String(localized: "最近 30 天，含今天 · Stripe 按 UTC 日期")
             case .revenueCat:
                 return week ? String(localized: "最近 7 天，含今天 · RevenueCat 按 UTC 日期") : String(localized: "最近 30 天，含今天 · RevenueCat 按 UTC 日期")
             case .none: return String(localized: "还没选怎么算收入")

@@ -3,6 +3,7 @@ import Foundation
 /// Reads real accounts. Each platform is fetched concurrently and fails on its own: a broken RevenueCat key never
 /// stops the PostHog numbers from updating.
 public struct LiveProvider: DataProvider {
+    private let stripeHistory = StripeHistory()
     public var tokens: TokenBroker
     public var http: HTTPClient
     public var now: @Sendable () -> Date
@@ -64,7 +65,7 @@ public struct LiveProvider: DataProvider {
     }
 
     public func refresh(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?, kept: [Review]) async -> RefreshResult {
-        let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone)
+        let clock = ProjectClock(now: RefreshNetwork.current?.date ?? now(), timeZoneIdentifier: project.posthog?.timeZone)
         let wanted = metrics.filter { $0.isAvailable(in: project) && !$0.isReading }
         // Hourly numbers read under other counting or scope are read again, not kept for the rest of the hour.
         let current = previous.flatMap { $0.countedAs == project.metrics.inEffect ? $0 : nil }
@@ -106,7 +107,10 @@ public struct LiveProvider: DataProvider {
     public func read(_ plan: NumberPlan) async -> NumberResults {
         let context = NumberContext(http: http, tokens: tokens, now: now())
         let outcomes = await withTaskGroup(of: NumberResults.Outcome.self) { group in
-            for request in plan.requests {
+            var outcomes: [String: NumberResults.Outcome] = [:]
+            for (index, request) in plan.requests.enumerated() {
+                if index >= 3, let done = await group.next() { outcomes[done.request.key] = done }
+                guard !Task.isCancelled else { break }
                 group.addTask {
                     guard let reader = Connectors[request.connector] as? any ReadsNumbers else { return .init(request: request, values: NumberValues()) }
                     do {
@@ -116,11 +120,10 @@ public struct LiveProvider: DataProvider {
                     }
                 }
             }
-            var outcomes: [NumberResults.Outcome] = []
-            for await outcome in group { outcomes.append(outcome) }
+            for await outcome in group { outcomes[outcome.request.key] = outcome }
             return outcomes
         }
-        return NumberResults(at: context.now, outcomes: plan.requests.compactMap { request in outcomes.first { $0.request == request } })
+        return NumberResults(at: context.now, outcomes: plan.requests.compactMap { outcomes[$0.key] })
     }
 
     /// How long one connection may take to read its numbers before the refresh goes on without them.
@@ -195,6 +198,16 @@ public struct LiveProvider: DataProvider {
                 let bySurface = (!project.surfaceRows.isEmpty && project.card.perSurface == .activeMonth) || wanted.contains { $0.isSurface(.month) }
                 if readMonth, wanted.contains(.activeMonth) || bySurface {
                     group.addTask { await self.posthogMonth(link: link, clock: clock, scope: scope, bySurface: bySurface) }
+                }
+            }
+            if project.metrics.revenue == .stripe, !wanted.isDisjoint(with: Metric.sales) {
+                group.addTask {
+                    do {
+                        let windows = try await stripeHistory.windows(project: project, client: stripe(project), now: clock.now)
+                        return [.values(windows.values), .previous(windows.previous), .revenueSource(.stripe)]
+                    } catch {
+                        return [.failure(Self.failure(.stripe, error))]
+                    }
                 }
             }
             if let link = project.revenueCat {
@@ -492,11 +505,18 @@ public struct LiveProvider: DataProvider {
     // MARK: Detail screens
 
     public func revenueDetail(for project: Project, previous: RevenueDetail?) async throws -> RevenueDetail? {
-        guard project.metrics.revenue != .none || project.revenueCat != nil else { return nil }
+        guard project.metrics.revenue != .none || project.revenueCat != nil || project.stripe != nil else { return nil }
         let now = now()
         async let subscriptions = subscriptions(for: project, previous: previous?.subscriptions, now: now)
+        async let stripeCounts: StripeSubscriptions? = {
+            guard project.stripe != nil else { return nil }
+            if let saved = previous?.stripeSubscriptions, now.timeIntervalSince(saved.readAt) < RevenueDetail.subscriptionsStay { return saved }
+            return try? await stripe(project).subscriptions(at: now)
+        }()
         let days = try await salesDays(for: project, now: now)
-        return RevenueDetail(projectId: project.id, days: days, subscriptions: await subscriptions)
+        var detail = RevenueDetail(projectId: project.id, days: days, subscriptions: await subscriptions)
+        detail.stripeSubscriptions = await stripeCounts
+        return detail
     }
 
     public func payers(of order: Order, in project: Project, progress: @escaping @Sendable (Payer.Progress) -> Void) async throws -> Payer.Lookup? {
@@ -507,6 +527,8 @@ public struct LiveProvider: DataProvider {
     /// The days of `RevenueDetail` from the project's revenue source: five RevenueCat charts, or two PostHog queries.
     func salesDays(for project: Project, now: Date) async throws -> [RevenueDetail.Day] {
         switch project.metrics.revenue {
+        case .stripe:
+            return try await stripe(project).days(project: project, ending: now, count: RevenueDetail.span, orders: true)
         case .none:
             return []
         case .revenueCat:
@@ -539,15 +561,18 @@ public struct LiveProvider: DataProvider {
     }
 
     public func board(for project: Project, days: Int, total: [String: Int]?) async throws -> ProjectBoard {
-        let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone ?? "UTC")
-        async let revenueByDay = revenueCatHistory(for: project, days: days)
-        var board = try await posthogBoard(for: project, days: days, total: total, clock: clock)
-            ?? ProjectBoard(days: clock.dayStarts(days: days).map { ProjectBoard.Day(day: $0) }, weeks: [], platforms: [])
-        // RevenueCat reports by UTC date; days are matched by calendar date, as the 收入 tile says "(UTC)".
-        if let revenue = await revenueByDay {
-            for index in board.days.indices { board.days[index].revenue = revenue[clock.dayKey(board.days[index].day)] ?? 0 }
+        // The open project page reloads its board when its card lands, while other cards may still be reading.
+        try await RefreshNetwork.$current.withValue(RefreshNetwork()) {
+            let clock = ProjectClock(now: now(), timeZoneIdentifier: project.posthog?.timeZone ?? "UTC")
+            async let revenueByDay = revenueHistory(for: project, days: days)
+            var board = try await posthogBoard(for: project, days: days, total: total, clock: clock)
+                ?? ProjectBoard(days: clock.dayStarts(days: days).map { ProjectBoard.Day(day: $0) }, weeks: [], platforms: [])
+            // RevenueCat reports by UTC date; days are matched by calendar date, as the 收入 tile says "(UTC)".
+            if let revenue = await revenueByDay {
+                for index in board.days.indices { board.days[index].revenue = revenue[clock.dayKey(board.days[index].day)] ?? 0 }
+            }
+            return board
         }
-        return board
     }
 
     private func posthogBoard(for project: Project, days: Int, total: [String: Int]?, clock: ProjectClock) async throws -> ProjectBoard? {
@@ -605,9 +630,14 @@ public struct LiveProvider: DataProvider {
 
     /// Daily RevenueCat revenue for projects that take revenue from it; nil when not used or unavailable, so the
     /// chart simply leaves revenue out rather than failing the whole board.
-    private func revenueCatHistory(for project: Project, days: Int) async -> [String: Double]? {
-        guard let link = project.revenueCat, project.metrics.revenue == .revenueCat else { return nil }
+    private func revenueHistory(for project: Project, days: Int) async -> [String: Double]? {
         let today = now()
+        if project.metrics.revenue == .stripe {
+            guard let history = try? await stripe(project).days(project: project, ending: today, count: days, orders: false) else { return nil }
+            let last = AskDay(today, in: .gmt)
+            return Dictionary(uniqueKeysWithValues: history.enumerated().map { (last.adding(days: -$0.offset, in: .gmt).description, $0.element.revenue) })
+        }
+        guard let link = project.revenueCat, project.metrics.revenue == .revenueCat else { return nil }
         let from = RevenueCatClient.utcDate(today.addingTimeInterval(-Double(days + 1) * 86_400))
         return try? await revenueCat(link.connectionId).dailySales(projectId: link.projectId, from: from, to: RevenueCatClient.utcDate(today)).mapValues(\.revenue)
     }

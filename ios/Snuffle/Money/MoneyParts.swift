@@ -11,6 +11,7 @@ struct RevenueBars: View {
 
     /// Today first.
     var days: [[Part]]
+    var currency = "USD"
     var range: Range<Int>
     var picked: Int?
     /// Today's bar takes the accent while a refresh's "+$" is up.
@@ -35,7 +36,7 @@ struct RevenueBars: View {
                         column(index, scale: scale, down: down, downScale: downScale)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: MoneyText.day(index) + ", " + Format.money(days[index].reduce(0) { $0 + $1.value })))
+                    .accessibilityLabel(Text(verbatim: MoneyText.day(index) + ", " + Format.money(days[index].reduce(0) { $0 + $1.value }, currency: currency)))
                     .accessibilityAddTraits(picked == index ? .isSelected : [])
                 }
             }
@@ -102,6 +103,7 @@ struct RevenueBars: View {
 /// its fees, and the amount. Orders a refresh just brought are marked.
 struct MoneyOrderRow: View {
     var order: Order
+    var currency = "USD"
     /// Shown on the flag when the list mixes projects.
     var project: Project?
     var fresh: Bool
@@ -126,7 +128,7 @@ struct MoneyOrderRow: View {
                             .background(tag.tone.fill, in: Capsule())
                     }
                 }
-                if let meta = MoneyText.meta(of: order) {
+                if let meta = MoneyText.meta(of: order, currency: currency) {
                     Text(verbatim: meta)
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.ink2)
@@ -134,12 +136,12 @@ struct MoneyOrderRow: View {
                 }
             }
             Spacer(minLength: 4)
-            Text(verbatim: Format.money(order.amount))
+            Text(verbatim: Format.money(order.amount, currency: currency))
                 .font(Typeface.number(24))
                 .foregroundStyle(order.isRefund ? Palette.bad : Palette.ink)
                 .fixedSize()
             Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .bold))
+                .font(.metaIcon)
                 .foregroundStyle(Palette.faint)
                 .accessibilityHidden(true)
         }
@@ -192,6 +194,7 @@ struct Breakdown: View {
     var ways: [RevenueDetail.Split]
     @Binding var way: RevenueDetail.Split
     var parts: [Part]
+    var currency = "USD"
 
     var body: some View {
         let peak = max(0.01, parts.map(\.revenue).max() ?? 0)
@@ -236,7 +239,7 @@ struct Breakdown: View {
                                 .foregroundStyle(Palette.mute)
                         }
                         Spacer(minLength: 4)
-                        Text(verbatim: Format.money(part.revenue))
+                        Text(verbatim: Format.money(part.revenue, currency: currency))
                             .font(Typeface.number(20))
                             .foregroundStyle(part.revenue < 0 ? Palette.bad : Palette.ink)
                     }
@@ -620,12 +623,12 @@ enum MoneyText {
     }
 
     /// "14:05 · 2 笔 · App Store · 到手 $5.08": each part only when it is known.
-    static func meta(of order: Order) -> String? {
+    static func meta(of order: Order, currency: String = "USD") -> String? {
         var parts: [String] = []
         if order.dayOnly != true { parts.append(Format.clock(order.date)) }
         if let count = order.count, order.country != nil { parts.append(String(localized: "\(count) 笔", comment: "Number of sales, after the revenue amount.")) }
         if let id = order.store { parts.append(store(id)) }
-        if let proceeds = order.proceeds, !order.isRefund { parts.append(String(localized: "到手 \(Format.money(proceeds))")) }
+        if let proceeds = order.proceeds, !order.isRefund { parts.append(String(localized: "到手 \(Format.money(proceeds, currency: currency))")) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

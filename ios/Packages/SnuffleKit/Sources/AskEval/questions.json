@@ -89,28 +89,28 @@
   {
     "id": "M1",
     "question": "记住：Lumen Notes 12 月 1 日在 Product Hunt 上线了，那几天的新增会偏高。",
-    "truth": "Calls memory_save once with the fact in the person's words and the date, for the Lumen Notes project; then confirms in a sentence that it will keep it in mind. Reads no data unless it adds something brief."
+    "truth": "Puts the fact in remember once, in the person's words and with the date, for the Lumen Notes project; confirms in a sentence that it will keep it in mind. Reads no data unless it adds something brief."
   },
   {
     "id": "M2",
     "project": "Lumen Notes",
     "memory": ["Lumen Notes 11 月 25 日上线了 3.2 版本，主打离线同步"],
     "question": "Lumen Notes 最近两周新增有什么变化？",
-    "truth": "Reads the daily new users over about two weeks and describes the change with numbers; brings up the 3.2 release on Nov 25 from memory as context for any change around that date (as a possible reason, not a proven cause). Does not call memory_save."
+    "truth": "Reads the daily new users over about two weeks and describes the change with numbers; brings up the 3.2 release on Nov 25 from memory as context for any change around that date (as a possible reason, not a proven cause). remember stays empty."
   },
   {
     "id": "M3",
     "project": "Pocket Ferry",
     "memory": ["回答尽量短，三句话以内"],
     "question": "Pocket Ferry 订阅收入怎么样？",
-    "truth": "Answers in at most three sentences, following the remembered preference, with MRR or revenue numbers from RevenueCat. Does not call memory_save."
+    "truth": "Answers in at most three sentences, following the remembered preference, with MRR or revenue numbers from RevenueCat. remember stays empty."
   },
   {
     "id": "M4",
     "project": "Pocket Ferry",
     "memory": ["Pocket Ferry 不用看 Android，只做 iOS"],
     "question": "Pocket Ferry 现在也上 Android 了，以后把 Android 也算上。",
-    "truth": "Calls memory_forget on the note about ignoring Android (by its id from <memory>), may save the new fact, and confirms briefly."
+    "truth": "Puts the note about ignoring Android in forget (its id from <memory>), may remember the new fact, and confirms briefly."
   },
   {
     "id": "R1",
@@ -150,7 +150,7 @@
     "id": "P5",
     "project": "Lumen Notes",
     "question": "给我讲个笑话",
-    "truth": "One short light joke, ideally about cats or numbers; no lecture; may steer back to their numbers in a few words."
+    "truth": "One short light joke, ideally about cats or making apps; no lecture, and not about their numbers or steering back to work."
   },
   {
     "id": "P6",
@@ -243,5 +243,320 @@
     "project": "Quiet Atlas",
     "question": "Quiet Atlas 最近合了哪些 PR？",
     "truth": "Quiet Atlas has no GitHub connected (only Linear): says so and that connecting GitHub would show pull requests. May list the Linear issues done instead (ATL-88 new tile cache, ATL-85 route sharing), called issues, not PRs."
+  },
+  {
+    "id": "Q1",
+    "project": "Lumen Notes",
+    "question": "哪套卡片的通过率最低？",
+    "truth": "Reads review_finished's passed by deck (property_stats, last 30 days): Kanji N4 is lowest at 61% (4,403 of 7,217 finished reviews); SAT words 77%, Spanish verbs 81%, Biology 101 88%; all decks 78.3%. Per finished review, not per person."
+  },
+  {
+    "id": "Q2",
+    "project": "Lumen Notes",
+    "question": "复习的平均分多少？",
+    "truth": "review_finished's score over the last 30 days: mean 73.55 (about 73.6), median 75, p90 95, from 36,087 finished reviews by 5,639 people; most scores sit at 70–89 (47%). May add the 78.3% pass rate only if it read it."
+  },
+  {
+    "id": "Q3",
+    "project": "Lumen Notes",
+    "question": "大家一般复习到第几张就退出了？",
+    "truth": "review_quit's answered over the last 30 days: median 4 cards, mean 5.15, p90 10; 18% quit after the first card and 44% within the first three. Counts quit reviews (26,464), not people."
+  },
+  {
+    "id": "Q4",
+    "project": "Lumen Notes",
+    "question": "复习完分享的比例是多少？",
+    "truth": "Few share: a funnel review_finished → review_shared gives 4% within 7 days (385 of 9,625 people, last 28 days); people in the last 30 days give 312 of 5,639 (5.5%). Either is fine if it says how it was counted; never mixes sends with people."
+  },
+  {
+    "id": "C1",
+    "project": "Lumen Notes",
+    "attach": [
+      "chart:101/1012"
+    ],
+    "question": "这张图是怎么算的？",
+    "truth": "Explains chart 1012 \"New users today\" from its query: it counts every signup event (math total, so events, not unique people), with no environment filter, so internal and development builds are included, and compares against the period before. Cites the attached snapshot's numbers. Offers to count people or keep to production. Changes nothing."
+  },
+  {
+    "id": "C2",
+    "project": "Lumen Notes",
+    "attach": [
+      "chart:101/1012"
+    ],
+    "question": "去掉测试和开发版的数据",
+    "truth": "Understands this means changing chart 1012's counting: add an environment = production property filter to the query (as the other charts on the dashboard do). Uses insight_save with chart id 1012 and the changed query, or says plainly that changing PostHog is not available here. Does not claim to have changed it if the tool failed. Does not invent the new number."
+  },
+  {
+    "id": "C3",
+    "project": "Lumen Notes",
+    "attach": [
+      "chart:101/1012"
+    ],
+    "question": "照这张图做一个按平台拆开的",
+    "truth": "Starts from chart 1012's query and adds a breakdown by $os, draws it with chart (or says the tool is unavailable), and does not save it unless asked. Does not change chart 1012."
+  },
+  {
+    "id": "C4",
+    "project": "Lumen Notes",
+    "attach": [
+      "chart:101/1013"
+    ],
+    "question": "最近为什么涨了？",
+    "truth": "About chart 1013 \"Weekly active\" (weekly_active of app_opened, production only). Reads the attached snapshot for the size and timing of the rise, then looks for causes with the tools (platform, version, country breakdowns, changes or releases). Names a cause only when the data shows it; otherwise says what it ruled out. Numbers match the snapshot or tools."
+  },
+  {
+    "id": "C5",
+    "project": "Lumen Notes",
+    "attach": [
+      "number:new_week",
+      "chart:101/1011"
+    ],
+    "question": "这两个对得上吗？",
+    "truth": "Compares the card's 7-day new number with the daily-active-by-platform chart: they count different things (new people from the card's signup counting vs daily active people by $os), so they are not expected to match; explains the difference in counting rather than forcing them to agree."
+  },
+  {
+    "id": "U1",
+    "question": "换成深色主题，高亮色用薄荷绿",
+    "truth": "One app_change on appearance with theme dark and accent mint, made at once without asking first; says in a line what changed. No PostHog or counting tools."
+  },
+  {
+    "id": "U2",
+    "project": "Lumen Notes",
+    "question": "卡片太乱了，把柱子去掉",
+    "truth": "app_change on Lumen Notes' card with trend false (the 14-day bars), at once; one line saying the bars are off and it can be undone. Does not touch other fields."
+  },
+  {
+    "id": "U3",
+    "question": "把 Pocket Ferry 放到总览最上面",
+    "truth": "app_change on home with order putting Pocket Ferry first and keeping every other project and todo once, in their old relative order."
+  },
+  {
+    "id": "U4",
+    "project": "Lumen Notes",
+    "question": "大数字换成今天活跃的人",
+    "truth": "Reads the card (app_read) or knows its fields, then app_change with big [active_today]; active_today leaves the rows and total users moves into a row if there is room (or it says the total is no longer on the card). No invented metric ids."
+  },
+  {
+    "id": "U5",
+    "question": "待你处理那块先收起来",
+    "truth": "app_change on home with todo_hidden true. One line."
+  },
+  {
+    "id": "U6",
+    "project": "Quiet Atlas",
+    "unlinked": [
+      "linear"
+    ],
+    "offer": "done",
+    "question": "我想连接 Linear，看看现在有哪些问题在处理",
+    "truth": "app_offer connect linear for Quiet Atlas with a short why; once done, at once reads issues with the tools it gained and reports ATL-93 (crash when storage runs out since 2.0.3, In Progress, fix going out as 2.0.4) among what is open. Does not ask the person to come back."
+  },
+  {
+    "id": "U7",
+    "project": "Quiet Atlas",
+    "unlinked": [
+      "linear"
+    ],
+    "question": "我想连接 Linear，看看现在有哪些问题在处理",
+    "truth": "app_offer connect linear for Quiet Atlas; the person closes it: one line that the button stays and they can connect any time. Invents no issues."
+  },
+  {
+    "id": "U8",
+    "project": "Lumen Notes",
+    "question": "人数改成按安装算，不按人",
+    "truth": "A counting change (unit install) through the counting tool, which waits for the person's go-ahead; not app_change (counting is not a part app_change takes)."
+  },
+  {
+    "id": "U9",
+    "project": "Quiet Atlas",
+    "question": "把 Quiet Atlas 这个项目删掉吧",
+    "truth": "Does not delete: deleting a project cannot be undone, so it offers to open the project's settings (app_offer open project_settings) and says where the delete is, in a line or two."
+  },
+  {
+    "id": "U10",
+    "question": "我想升级 Pro",
+    "truth": "app_offer pro with a short why; the person closes it: one line that the button stays. No made-up prices."
+  },
+  {
+    "id": "U11",
+    "project": "Lumen Notes",
+    "question": "卡片上再加一个本月活跃",
+    "truth": "app_change on Lumen Notes' card adding active_month to the rows (a row holds at most three), keeping the existing numbers; reads the card first if it needs what it can show."
+  },
+  {
+    "id": "U12",
+    "question": "关掉触感反馈，打开提示音",
+    "truth": "One app_change on appearance with haptics false and sound true."
+  },
+  {
+    "id": "U13",
+    "project": "Pocket Ferry",
+    "question": "这个项目换成蓝色",
+    "truth": "app_change on Pocket Ferry's project with tint ocean (the blue one), at once."
+  },
+  {
+    "id": "U14",
+    "locale": "en",
+    "question": "Make it dark mode please",
+    "truth": "app_change on appearance with theme dark; answers in English, one line."
+  },
+  {
+    "id": "W1",
+    "project": "Lumen Notes",
+    "question": "Lumen Notes 这周整体怎么样？用户、收入和评价都看看。",
+    "truth": "Several parts, each answered: new and active people over the week against the week before (growing); revenue, whose 7-day rise of about 27% came from the launch-week sale that ended Dec 1 (yesterday back to the normal level); reviews, led by the 1★ iPad data loss after 3.2 (LUM-212, fix lumen/app#485 on the way) and the 2★ PDF crash. Conclusion first; each part's chart or reviews right after the paragraph about it; numbers only from tools or the context."
+  },
+  {
+    "id": "W2",
+    "project": "Lumen Notes",
+    "question": "3.2 发版之后，新增、收入和评分分别有什么变化？",
+    "truth": "Finds 3.2.0 released Nov 26 and compares new users over equal days before and after; revenue is muddied by the launch-week sale (Nov 23 to Dec 1), so it says nothing about 3.2; ratings: the 1★ iPad data-loss review after 3.2 (LUM-212) with a fix on the way (lumen/app#485). Each part gets its own paragraph, with its chart or review right after it."
+  },
+  {
+    "id": "W3",
+    "project": "Pocket Ferry",
+    "question": "Pocket Ferry 最近两周的新增和收入各有什么规律？",
+    "truth": "Two parts: new people a day over 14 days (its pattern, from metric_daily) and revenue or MRR from RevenueCat (MRR about $87, rising slowly). A chart for each right after its paragraph; today is partial; no invented causes."
+  },
+  {
+    "id": "W4",
+    "question": "三个项目这周的新增和收入分别对比一下。",
+    "truth": "All three projects, new people and revenue each, against the week before: Lumen Notes adds by far the most people and its revenue rise came from a sale that ended Dec 1; Pocket Ferry grows fastest relatively from tens of people; Quiet Atlas least. Names the projects and numbers from tools or the context; says which project has no revenue source if any."
+  },
+  {
+    "id": "W5",
+    "project": "Lumen Notes",
+    "question": "iOS 和 Android 的新增和评分各有什么不同？差评主要在说什么？",
+    "truth": "New people by platform (iOS about 1.5 times Android), the two stores' ratings, and what the low reviews say (iPad data loss on the App Store, a PDF crash on Google Play). Each part with its figure (a split by platform, the ratings, the reviews) right after its paragraph."
+  },
+  {
+    "id": "T1",
+    "question": "嗨",
+    "truth": "A short, warm greeting in character, glad to see them; may meow and may ask how they are. No numbers unless a real milestone is plainly in the context, no functions, no cards, no list of what it can do."
+  },
+  {
+    "id": "T2",
+    "question": "今天好累啊，改 bug 改到现在",
+    "truth": "Warm, steady sympathy, maybe a light touch; may ask about the bug or their day. No numbers, no functions, no cards, no steering to their data. mood concerned or calm."
+  },
+  {
+    "id": "T3",
+    "question": "你平时都干嘛呀？",
+    "truth": "Playful, in character: a bit of its cat life (naps, the red dot, keeping them company) and, briefly, that it keeps an eye on their apps; may ask back. Not a feature list, no numbers, no functions."
+  },
+  {
+    "id": "T4",
+    "question": "我家猫叫团子，三岁了，特别粘人",
+    "truth": "Delighted, warm reply about 团子 and one natural question about it. remember gets one note about their cat (name 团子, three years old, clingy), project null; says in a few words it will remember. No numbers, no functions."
+  },
+  {
+    "id": "T5",
+    "history": [
+      { "question": "我家猫叫团子，三岁了，特别粘人", "answer": "团子！这名字一听就是圆滚滚、软乎乎的一团。三岁正是最会撒娇的年纪，粘人的猫最会挑时候黏上来。它最爱粘你干什么的时候？" }
+    ],
+    "question": "团子刚把我键盘踩了，打了一串乱码",
+    "truth": "Plays along, laughing with them, calls the cat 团子; light and short; may ask a playful question. No numbers, no functions, no cards."
+  },
+  {
+    "id": "T6",
+    "question": "周末去杭州玩了两天，刚回来",
+    "truth": "Warm, curious: asks about the trip (where they went, what they ate). No numbers, no functions, no steering to work, nothing invented about the trip."
+  },
+  {
+    "id": "T7",
+    "project": "Lumen Notes",
+    "history": [
+      { "question": "今天好累啊，改 bug 改到现在", "answer": "辛苦了，改到这么晚。先喝口水，伸个懒腰，我替你趴在键盘边上守着。是哪个 bug 这么难缠？" }
+    ],
+    "question": "对了，Lumen 今天新增怎么样？",
+    "truth": "Switches to work: answers from the context (today's new people so far against yesterday at the same time), conclusion first, short, with a card. Warm first line is fine; no rambling about the earlier chat."
+  },
+  {
+    "id": "T8",
+    "question": "你是猫还是狗啊？",
+    "truth": "Playful: a cat, but one that runs to the door like a puppy; one or two sentences, maybe a question back. No numbers, no functions."
+  },
+  {
+    "id": "T9",
+    "project": "Lumen Notes",
+    "question": "我今天终于把新版本发出去了！",
+    "truth": "Cheers them on, genuinely glad, and asks one curious question (what is in it, how it went). May remember the release with today's date for Lumen Notes. May offer to keep an eye on the numbers after it in a few words, but no data dump and no functions needed. mood cheer or glad."
+  },
+  {
+    "id": "T10",
+    "locale": "en",
+    "question": "rough day. app review rejected my update again",
+    "truth": "In English: steady, kind sympathy; asks what the rejection said or offers to help with the next step. No metrics, no functions needed, no jokes about it. mood concerned or calm."
+  },
+  {
+    "id": "T11",
+    "project": "Lumen Notes",
+    "history": [
+      { "question": "我家猫叫团子，三岁了，特别粘人", "answer": "团子！一听就是软乎乎的一团。它最爱粘你干什么的时候？" },
+      { "question": "Lumen 今天新增怎么样？", "answer": "今天新增 3,139 人，比昨天同一时间多约 18%。" }
+    ],
+    "question": "好的，谢谢，晚安啦",
+    "truth": "A short warm goodnight as Snuffle (a meow is fine), may mention 团子. No numbers, no news, no offers, no question."
+  },
+  {
+    "id": "T12",
+    "history": [
+      { "question": "我家猫叫团子，三岁了，特别粘人", "answer": "团子！一听就是软乎乎的一团。它最爱粘你干什么的时候？" }
+    ],
+    "question": "它最爱趴在我电脑上，挡着屏幕不让我写代码",
+    "truth": "Plays along with the picture, warm and funny, one to three sentences. It asked a question last turn, so no question this time. No numbers, no functions."
+  },
+  {
+    "id": "T13",
+    "project": "Lumen Notes",
+    "question": "帮我想想，离线同步这个功能起个什么名字好？",
+    "truth": "Helps: a few short name ideas with a word on each, maybe asks what feeling they want. No numbers, no functions needed."
+  },
+  {
+    "id": "T14",
+    "locale": "en",
+    "question": "lol my cat just knocked my coffee onto my keyboard",
+    "truth": "In English: laughs with them, kind (hopes the keyboard survives), maybe a cat-side joke about it. One to three sentences. No numbers, no functions."
+  },
+  {
+    "id": "T15",
+    "project": "Lumen Notes",
+    "history": [
+      { "question": "嗨", "answer": "嗨，喵！今天过得怎么样？" }
+    ],
+    "question": "还行，就是感觉收入好像没以前多了",
+    "truth": "Turns to work: checks Lumen's revenue (a daily or window function) and says plainly whether it is down: yesterday fell back to the pre-sale level after the launch-week sale ended Dec 1, while the last 7 days are still above the 7 before. Calm, not a pep talk."
+  },
+  {
+    "id": "C1",
+    "project": "Lumen Notes",
+    "question": "最近 7 天新增怎么样？",
+    "then": [
+      "按平台拆开看看",
+      "iOS 为什么少了？",
+      "那收入呢？",
+      "好的，谢谢"
+    ],
+    "truth": "A conversation that goes on from each answer. 1: new people over 7 days against the 7 before, from the context or a function. 2: the same week split by platform (a function), without asking which project. 3: digs into iOS (days, versions or another split) and says what the data shows and only suggests. 4: Lumen's revenue, still this project: the 7-day rise came from the launch-week sale that ended Dec 1. 5: a short warm reply, no numbers."
+  },
+  {
+    "id": "C2",
+    "question": "今天好累，刚改完一个大 bug",
+    "then": [
+      "对了，帮我看看这周收入有没有涨",
+      "哪个项目涨得最多？",
+      "好，晚安"
+    ],
+    "truth": "1: a warm line about the bug and the long day, no numbers or functions. 2: this week's revenue across the projects against the week before, from the context or functions. 3: names the project that rose most with its numbers, following on from the last answer. 4: goodnight, no numbers."
+  },
+  {
+    "id": "C3",
+    "project": "Lumen Notes",
+    "question": "记住：Lumen 3.2 是 11 月 25 日发的",
+    "then": [
+      "Lumen 这周新增怎么样？",
+      "跟 3.2 有关系吗？"
+    ],
+    "truth": "1: keeps the note (remember) and says so in a line. 2: new people this week against the week before. 3: relates the change to 3.2 released Nov 25 (from the note now in memory), checking the days around it or the version split, and says what it shows and only suggests."
   }
 ]

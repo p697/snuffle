@@ -7,7 +7,7 @@ import type { Deps } from "./deps.ts";
 import { handleFeedback } from "./feedback.ts";
 import { ApiError, fail, json } from "./http.ts";
 import { handleModel } from "./relay/handler.ts";
-import { type Caller, parseAccount, parseJson, parseRate, parseRun, parseSigned, readBody, readCaller } from "./request.ts";
+import { type Caller, LIMITS, parseAccount, parseJson, parseRate, parseRun, parseSigned, readBody, readCaller } from "./request.ts";
 import { handleSearch } from "./search.ts";
 import type { Config } from "./store.ts";
 
@@ -53,7 +53,7 @@ export async function route(request: Request, deps: Deps): Promise<Response> {
       build = caller.build;
       const config = await deps.store.config();
       if (caller.build < config.min_build) throw new ApiError("upgrade", "this build is too old");
-      response = await handler(caller, await readBody(request), config, deps);
+      response = await handler(caller, await readBody(request, path === "/api/v1/ask/model" ? LIMITS.modelBody : LIMITS.body), config, deps);
     } catch (error) {
       if (error instanceof ApiError) response = fail(error.code, error.message, error.extra);
       else {

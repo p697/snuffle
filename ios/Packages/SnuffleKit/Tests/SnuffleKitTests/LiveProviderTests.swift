@@ -69,11 +69,13 @@ struct LiveProviderTests {
     let posthogAccount = UUID()
     let revenueCatAccount = UUID()
 
-    /// A refresh of `project` as the app runs one (`DataProvider.refresh(_:personal:readings:now:)`), landed in `cache`.
+    /// A refresh of `project` as the app runs one (`DataProvider.refreshBatch`), landed in `cache`.
     func refreshed(_ live: LiveProvider, _ project: Project, metrics: Set<Metric>, cache: inout RefreshCache, at now: Date) async -> (RefreshResult, ProjectSnapshot) {
         let read = ProjectRead(project: project, metrics: metrics, previous: cache.snapshots[project.id], kept: cache.reviews[project.id] ?? [])
-        let result = await live.refresh([read], readings: cache.readings, now: now)[0].value
-        return (result, cache.land(result, for: project))
+        for await event in live.refreshBatch([read], readings: cache.readings, now: now).events {
+            if case .ready(_, let result) = event { return (result, cache.land(result, for: project)) }
+        }
+        preconditionFailure("Missing project result")
     }
 
     func provider(store: MemoryCredentialStore) -> LiveProvider {

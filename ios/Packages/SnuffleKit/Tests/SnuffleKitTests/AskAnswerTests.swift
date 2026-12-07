@@ -43,7 +43,8 @@ struct AskAnswerTests {
         #expect(AskText.runs("than the previous seven days [1]. Next").map(\.text) == ["than the previous seven days", ". Next"])
         #expect(AskText.runs("28,001 [1] people").map(\.card) == [1, nil])
         #expect(AskText.plain("is 42% [2] —that") == "is 42% —that")
-        #expect(AskText.plain("line\n[1]") == "line\n")
+        #expect(AskText.plain("line\n[1]") == "line")
+        #expect(AskText.plain("涨了。\n[[chart1]]\n\n下一段 [[r2]]") == "涨了。\n\n下一段")
     }
 
     @Test func markersAreRenumberedAndDroppedOnesGo() {
@@ -94,9 +95,37 @@ struct AskAnswerTests {
     }
 
     @Test func chartsPointOnlyAtResultsTheAppCanDraw() throws {
-        let answer = try #require(AskAnswer.read(#"{"answer":"涨了。","cards":[],"charts":["call_a"," call_a","call_b","call_c"],"followUps":[],"links":[]}"#, pages: [:]))
-        #expect(answer.charts == ["call_a", "call_b"], "two at most, once each")
-        #expect(answer.verified(outputs: [:], context: "{}", charts: ["call_b": "call_b", "call_c": "call_c"]).charts == ["call_b"])
+        let answer = try #require(AskAnswer.read(#"{"answer":"涨了。","cards":[],"charts":["call_a"," call_a","call_b","call_c","call_d","call_e"],"followUps":[],"links":[]}"#, pages: [:]))
+        #expect(answer.charts == ["call_a", "call_b", "call_c", "call_d"], "four at most, once each")
+        #expect(answer.verified(outputs: [:], context: "{}", charts: ["call_b": "call_b", "call_c": "call_c"]).charts == ["call_b", "call_c"])
+    }
+
+    @Test func figuresStayWhereTheTextPlacesThem() throws {
+        let raw = #"{"answer":"新增涨了。\n[[r1]]\n收入也涨了 [[ r2 ]]\n[[r9]]\n差评两条。\n[[r3.1]]\n[[r1]]","cards":[],"reviews":[{"review":"r3.2","reply":null},{"review":"r3.1","reply":"Thanks"}],"followUps":[],"links":[]}"#
+        let answer = try #require(AskAnswer.read(raw, pages: [:]))
+        let figures: [String: AskFigure] = ["r1": .chart("call_a"), "r2": .chart("call_b"), "r3.1": .review("app_store:1"), "r3.2": .review("app_store:2")]
+        let verified = answer.verified(outputs: [:], context: "{}", charts: ["r1": "call_a", "r2": "call_b"], reviews: ["r3.1": "app_store:1", "r3.2": "app_store:2"])
+        #expect(verified.answer == "新增涨了。\n[[chart1]]\n收入也涨了 [[chart2]]\n\n差评两条。\n[[review1]]")
+        #expect(verified.charts == ["call_a", "call_b"])
+        #expect(verified.reviews == [AskReviewPick(review: "app_store:1", reply: "Thanks"), AskReviewPick(review: "app_store:2")], "placed first, its draft kept")
+        #expect(verified.unplaced == [.review("app_store:2")], "listed only: shown after the text")
+        #expect(verified.figure("chart2") == .chart("call_b"))
+        #expect(verified.figure("chart3") == nil)
+        #expect(verified.figure("review1") == .review("app_store:1"))
+        // While it streams the app names the same figures, in the same places, from the run's results.
+        let streamed = AskText.figures(in: answer.answer) { figures[$0] }
+        #expect(streamed == [.chart("call_a"), .chart("call_b"), nil, .review("app_store:1"), nil])
+        #expect(AskText.figures(in: verified.answer) { verified.figure($0) } == streamed.compactMap { $0 })
+    }
+
+    @Test func placedFiguresKeepTheirRoomOverListedOnes() {
+        let answer = AskAnswer(answer: "a\n[[r1]]\nb\n[[r2]]\nc\n[[r3]]\nd\n[[r4]]\ne\n[[r5]]", charts: ["r6"])
+        let names = Dictionary(uniqueKeysWithValues: (1...6).map { ("r\($0)", "call_\($0)") })
+        let verified = answer.verified(outputs: [:], context: "{}", charts: names)
+        #expect(verified.charts == ["call_1", "call_2", "call_3", "call_4"])
+        #expect(verified.answer == "a\n[[chart1]]\nb\n[[chart2]]\nc\n[[chart3]]\nd\n[[chart4]]\ne")
+        #expect(verified.unplaced.isEmpty)
+        #expect(AskText.figures(in: answer.answer) { names[$0].map(AskFigure.chart) }.last == .some(nil), "the fifth has no room while it streams either")
     }
 
     @Test func reviewsAreShownOnceWithAShortDraft() throws {
@@ -235,7 +264,7 @@ struct AskAnswerTests {
         #expect(AskContext.project(AskContext.id(project).uppercased(), in: [project])?.id == project.id)
         #expect(described["timeZone"]?.string == "Asia/Shanghai")
         #expect(described["currency"]?.string == "CNY")
-        #expect(described["notConnected"]?.items?.compactMap(\.string).sorted() == ["github", "googlePlay", "linear", "revenueCat"])
+        #expect(described["notConnected"]?.items?.compactMap(\.string).sorted() == ["github", "googlePlay", "linear", "revenueCat", "stripe"])
         let numbers = described["numbers"]?.items ?? []
         // People online are not a number to reason about.
         #expect(numbers.count == 1)

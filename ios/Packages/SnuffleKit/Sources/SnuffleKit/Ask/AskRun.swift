@@ -7,7 +7,7 @@ struct AskOutcome: Sendable {
     var source: ConnectorID?
     var query: String?
     var failure: SourceFailure?
-    /// What the app may draw of it under the answer.
+    /// What the app may draw of it in the answer.
     var visual: AskVisual?
     /// The items it lists, in the order it numbers them (`n`).
     var items: AskItems?
@@ -77,7 +77,7 @@ enum AskRun {
     }
 
     static func noRevenue() -> AskOutcome {
-        notAvailable(.revenueCat, "This project counts no revenue: connect RevenueCat, or pick the PostHog event that carries revenue in the project's counting settings.")
+        notAvailable(.revenueCat, "This project counts no revenue: connect Stripe or RevenueCat, or pick the PostHog event that carries revenue in the project's counting settings.")
     }
 
     static func noRevenueCat() -> AskOutcome {
@@ -120,10 +120,12 @@ enum AskRun {
         guard measure.metric.isRevenue else { return nil }
         switch project.metrics.revenue {
         case .posthogEvent: return nil
+        case .stripe:
+            return notAvailable(.posthog, "Use stripe_revenue for Stripe payments and refunds.")
         case .revenueCat:
             return notAvailable(.posthog, "This project counts revenue with RevenueCat, not a PostHog event: use the revenue tool.")
         case .none:
-            return notAvailable(.posthog, "This project counts no revenue: connect RevenueCat, or pick the PostHog event that carries revenue in the project's counting settings.")
+            return notAvailable(.posthog, "This project counts no revenue: connect Stripe or RevenueCat, or pick the PostHog event that carries revenue in the project's counting settings.")
         }
     }
 }

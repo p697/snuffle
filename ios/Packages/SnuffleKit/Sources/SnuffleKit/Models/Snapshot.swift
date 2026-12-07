@@ -93,6 +93,15 @@ public struct ProjectSnapshot: Hashable, Sendable {
         return failures.first { connectors.contains($0.connector) }
     }
 
+    /// Drop only the money and paid order counts when the selected account changes.
+    public mutating func discardSales() {
+        for metric in Metric.sales {
+            values[metric] = nil
+            previous[metric] = nil
+        }
+        revenueSource = nil
+    }
+
     /// Fills what this refresh did not read from the previous snapshot: hourly metrics between their hourly reads,
     /// and, on the same day, anything a failed source could not refresh, so one broken source never blanks the card.
     public func fillingGaps(from previous: ProjectSnapshot?) -> ProjectSnapshot {
@@ -173,7 +182,7 @@ extension ProjectSnapshot: Codable {
         publicReviewsReadAt = try container.decodeIfPresent(Date.self, forKey: .publicReviewsReadAt)
     }
 
-    private static func decodeMetrics(_ stored: [String: Double]?) -> [Metric: Double] {
+    fileprivate static func decodeMetrics(_ stored: [String: Double]?) -> [Metric: Double] {
         Dictionary((stored ?? [:]).compactMap { key, value in Metric(id: key).map { ($0, value) } }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -313,22 +322,21 @@ public struct SourceFailure: Codable, Hashable, Sendable, LocalizedError {
     }
 }
 
-/// What went up between two refreshes of the same day. Nothing goes up across midnight: a new day starts from its own
-/// numbers.
-public struct SnapshotChange: Hashable, Sendable {
-    /// How much each metric rose; metrics that stayed or fell are absent.
-    public var rises: [Metric: Double]
-    /// How much each surface row's number (`CardLayout.perSurface`) rose, by surface id.
+/// Signed changes between comparable readings on the same project day.
+public struct SnapshotChange: Codable, Hashable, Sendable {
+    /// Signed differences for metrics that moved.
+    public var deltas: [Metric: Double]
+    /// How much each surface row's number (`CardLayout.perSurface`) changed, by surface id.
     public var surfaces: [String: Double]
 
-    public static let none = SnapshotChange(rises: [:])
+    public static let none = SnapshotChange(deltas: [:])
 
-    public init(rises: [Metric: Double], surfaces: [String: Double] = [:]) {
-        self.rises = rises
+    public init(deltas: [Metric: Double], surfaces: [String: Double] = [:]) {
+        self.deltas = deltas
         self.surfaces = surfaces
     }
 
-    /// The rises among `metrics` (what a card or the strip shows), and of each surface row's `perSurface` number when
+    /// The differences among `metrics` (what a card or the strip shows), and of each surface row's `perSurface` number when
     /// the card shows rows, measured from `old` to `new`. Numbers counted another way than before are not compared.
     public init(from old: ProjectSnapshot?, to new: ProjectSnapshot, metrics: some Sequence<Metric>, perSurface: Metric? = nil) {
         guard let old, old.dayStart == new.dayStart else {
@@ -336,19 +344,48 @@ public struct SnapshotChange: Hashable, Sendable {
             return
         }
         let sameCounting = old.countedAs == new.countedAs
-        var rises: [Metric: Double] = [:]
+        var deltas: [Metric: Double] = [:]
         for metric in Set(metrics) where metric.rise != .ignore && (sameCounting || !metric.followsCounting) {
-            guard let before = old[metric], let after = new[metric], after - before > 0.004 else { continue }
-            rises[metric] = after - before
+            guard let before = old[metric], let after = new[metric], abs(after - before) > 0.004 else { continue }
+            deltas[metric] = after - before
         }
         var surfaces: [String: Double] = [:]
         if let perSurface, sameCounting {
+            let previous = Self.rows(old, perSurface)
             for (id, after) in Self.rows(new, perSurface) {
-                guard let before = Self.rows(old, perSurface)[id], after > before else { continue }
+                guard let before = previous[id], after != before else { continue }
                 surfaces[id] = Double(after - before)
             }
         }
-        self.init(rises: rises, surfaces: surfaces)
+        self.init(deltas: deltas, surfaces: surfaces)
+    }
+
+    /// A missing entry has no comparable mark. An empty change represents the quiet card's +0.
+    public static func overview(for project: Project, from old: ProjectSnapshot?, to new: ProjectSnapshot) -> Self? {
+        let metrics = project.card.visible(in: project).metrics + MetricsInUse.board + Metric.sales
+        let perSurface = project.surfaceRows.isEmpty ? nil : project.card.perSurface
+        let change = Self(from: old, to: new, metrics: metrics, perSurface: perSurface)
+        if change.isNews { return change }
+        return nothing(from: old, to: new, metrics: metrics, perSurface: perSurface) ? Self.none : nil
+    }
+
+    /// The positive marks used for celebrations and the other tabs.
+    public var increases: Self {
+        Self(deltas: deltas.filter { $0.value > 0 }, surfaces: surfaces.filter { $0.value > 0 })
+    }
+
+    private enum CodingKeys: CodingKey { case deltas, surfaces }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        deltas = ProjectSnapshot.decodeMetrics(try values.decode([String: Double].self, forKey: .deltas))
+        surfaces = try values.decode([String: Double].self, forKey: .surfaces)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(Dictionary(uniqueKeysWithValues: deltas.map { ($0.key.id, $0.value) }), forKey: .deltas)
+        try values.encode(surfaces, forKey: .surfaces)
     }
 
     /// Each surface's own number for `metric`, by id; a system's people are part of their surface's.
@@ -356,17 +393,17 @@ public struct SnapshotChange: Hashable, Sendable {
         Dictionary(snapshot.surfaces.filter(\.system.isEmpty).compactMap { row in row.value(metric).map { (row.id, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
-    public subscript(metric: Metric) -> Double? { rises[metric] }
+    public subscript(metric: Metric) -> Double? { deltas[metric] }
 
     /// Something good went up: worth the cat's glee.
-    public var isUp: Bool { rises.keys.contains { $0.rise == .celebrate } }
-    public var hasSale: Bool { rises.keys.contains(where: \.isSale) }
+    public var isUp: Bool { deltas.contains { $0.value > 0 && $0.key.rise == .celebrate } }
+    public var hasSale: Bool { deltas.contains { $0.value > 0 && $0.key.isSale } }
     /// Anything to mark, including a new review to answer.
-    public var isNews: Bool { !rises.isEmpty || !surfaces.isEmpty }
+    public var isNews: Bool { !deltas.isEmpty || !surfaces.isEmpty }
 
-    /// Adds another project's rises, for the strip; surface rows belong to their own card and are not added.
+    /// Adds another project's deltas, for the strip; surface rows belong to their own card and are not added.
     public mutating func add(_ other: SnapshotChange) {
-        rises.merge(other.rises, uniquingKeysWith: +)
+        deltas.merge(other.deltas, uniquingKeysWith: +)
     }
 
     /// Whether `new` read every one of `metrics` just as `old` held it, with no source failing: a refresh that found

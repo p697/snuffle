@@ -5,7 +5,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
 ## Layout
 
 - `Packages/SnuffleKit` — models, the connectors, the demo world and the refresh logic. Builds for macOS too, so its
-  tests run with `swift test`. `Connectors/` holds one folder per service (PostHog, RevenueCat, the App Store with
+  tests run with `swift test`. `Connectors/` holds one folder per service (PostHog, RevenueCat, Stripe, the App Store with
   its public reading without a key, Google Play, GitHub, Linear) and `Core/`, which every connector shares: the open `ConnectorID`
   and the registry (`Connectors.all`, the one list of services everything else reads), connections (an account or a
   key; its secret in the Keychain as one of three shapes, `Credential`), the links a project reads through
@@ -16,29 +16,53 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   card editor, unit, which way is good, hourly or not, a cap such as "2,500+", and for the person's, the page on the
   service that 待你处理 opens) and reads a batch through one connection; a card holds them as `Metric.reading(id)`,
   and a project that starts reading a connector gets its `cardRow` on its card while there is room. Before a refresh, `NumberPlan` (`Refresh/Readings.swift`)
-  groups what is in use by connection, so each connection is read once however many projects use it and an hourly
-  number only once its hour is up; `ReadingStore` keeps the readings by link and by connection, a failing connection
+  groups batchable reads by connection and store reads by app. Hourly numbers are read only once their hour is up.
+  `ReadingStore` keeps the readings by link and by connection, a failing connection
   keeps its last ones, and each project's snapshot takes its own from there. The App Store's rating and Google
   Play's vitals are read this way. A connector 问问 can read lists its tools (`ProvidesTools`, in `<Name>Tools.swift`
   beside it: a `ToolSpec` each, with its parameters, whether it changes anything, the shapes its results come in and
   how it runs live and in the demo); `AskTools` (`Ask/Tools/`) is the one list, which the request, the checks, the
   steps' titles and `server/PROTOCOL.md`'s tables read, and a question is given only the tools its projects'
   connections can read. What an answer may propose doing with an item a result listed is an `ActionSpec`
-  (`AskActions`: the review reply), done only by the person's tap.
+  (`AskActions`: the review reply), done only by the person's tap. A tool that changes something outside the
+  conversation is a `ChangeTool` (`Ask/AskChange.swift`; PostHog's in `PostHogChangeTools.swift`, counting's in
+  `CountingTools.swift`): it reads what it would change first and returns an `AskChange` (each field before and
+  after), which the app shows as a card, waits on for the person's go-ahead when it alters or deletes something that
+  exists, then makes, with the requests or counting that take it back. A scheduled task's own question is never given
+  one.
   `Sources/AskEval` is 问问's evaluation, a macOS command that runs questions through the real engine (its README).
 - `Snuffle/` — the app. `App/AppModel.swift` owns state and the refresh choreography (numbers stay on screen; the
   digits that change roll up and the rise is marked, a card that read nothing new says so, and the 总览 title turns
-  into the refresh's count while it runs). The button and every pull to refresh mean the same: read every project,
-  revealed one by one on whichever page is open (`refreshLift`), with a project page's own project first; a pull
-  there lets go once that project has landed. A tap is never lost: while the cards are read it joins that refresh;
-  once they have landed, or while another refresh runs, the next starts right after it, cutting the cat's reaction
-  short. Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit. Only
+  into the refresh's count while it runs). A button tap or pull admits up to three included projects in display
+  order, starting with the open project. Each completion frees a slot immediately. Cards lift while reading
+  and update in place as soon as their own sources finish. Standalone account reads can finish after the cards.
+  The app and widget use the same scheduler (`RefreshBatch`). Within each process, `RefreshQueue` allows eight
+  refresh HTTP transfers at once, with at most three queries per PostHog project and four background transfers.
+  Foreground transfers get the next eligible slot. Apple public lookups and product pages also retain their
+  service limits. Identical reads share an in-flight request and small successful responses can be reused during
+  the round and its store listing pass (256 entries, 64 KiB each, 2 MiB of payload total). Pulls join an ongoing full
+  refresh; pulling on a project page lets go once its project lands. Tapping the yellow button while reading
+  cancels the outstanding reads and saves the cards already revealed. The notice reports how many landed. The
+  next tap starts from the beginning. Once all cards land, a tap cuts the cat's finale short and starts again.
+  Holding the button plays with the cat instead (`CatPlay`): past 0.45 s it peeks and the lift no longer refreshes;
+  at 1.35 s the heart fills and the finger can lift. Around 2 s after touch-down the cat delivers the day's best news from the numbers
+  already on the phone (`CatGift`: a total-users milestone, today's orders, a new five-star review, new users ahead
+  of yesterday; a sock when there is none). Dragged off the button the finger is a laser dot it pounces on.
+  Which projects are read follows the last known Pro status, so a refresh never waits for StoreKit. Only
   what the person starts gets the show (button, pull, 重试, a new connection, or coming back with "打开 App 时自动刷新"
   on); a project read again because its counting, sources, card or followed dashboard changed lands quietly
   (`AppModel.reread`): no cat, no lifted cards, not counted.
-  `Design/` holds the odometer, the cat and the refresh button. There is one cat in the app: `CatDirector` decides
-  where it sits (behind the refresh button, beside 问问's newest answer, on 问问's input while typing, on 「回答好了」,
-  on the consent card) and `CatStage` draws it jumping between those seats. Where it sits it lives on its own
+  `Design/` holds the odometer, the cat, the refresh button and the icon rules (`Icons.swift`): every icon speaks like
+  the tab bar (SF Symbols at medium weight, outlined, filled only while a state is on) in three sizes (`.navIcon` 20 for
+  headers and the composer, `.rowIcon` 17 on a `RowIcon` tile, `.metaIcon` 13 for chevrons and small clears; `.primaryIcon` on an ink disc and `.controlIcon` for
+  selection circles; inside a label an icon takes the label's font; a row that leads to a tab shows that tab's glyph,
+  `RowIcon(glyph:)`, as 问点别的 and 问问设置 do), and a suggested question leads with which way it points
+  (`AskSuggestions.Kind.icon`) wherever it is offered. A button stands on glass (`RoundIconButton`, like the navigation bar's
+  own), ink (a screen's one primary action) or nothing (secondary actions inside a card). There is one cat in the app: `CatDirector` decides
+  where it sits (behind the refresh button, beside 问问's newest answer, on 问问's input while typing, or on 「回答好了」)
+  and `CatStage` draws it jumping between those seats; between the button and the input, which the keyboard covers
+  and uncovers, it ducks behind one and comes up behind the other. On send it rides the composer down until the
+  keyboard closes and the newest question reaches its place. A scroll that never settles gets a fade. Where it sits it lives on its own
   (`CatLife`: blinks, looks about, dozes untouched, purrs when held) and shows how an answer lands, from the
   answer's `mood`;
   `Cards/` the card editor, the metric library and how numbers are counted (`Definition.swift`). A project's people
@@ -59,7 +83,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
   The + on 总览 opens 添加 (`Connect/AddProjectFlow.swift`): the projects in a row (the one opened last picked, 新项目
   last) over the services as tiles (`SourceSlots`). A missing one is connected there and lands in the picked project at
-  once, reusing the only signed-in account; a connected one opens its page (`Projects/SourcePage.swift`: account, what
+  once. Service entrances use a compact sheet with paired icons, permissions and one primary action.
+  Credential help is on demand. App and project pickers expand, as do multi-select repository and team lists.
+  The new-project hub keeps inline PostHog login. Public App Store listings can enable replies with
+  a personal or team key for the same app, preserving storefronts. Eligible saved accounts can be reused.
+  In the hub, a connected one opens its page (`Projects/SourcePage.swift`: account, what
   it reads, signing in again, the reminder, disconnecting). A project's sources, its settings and a number that stopped
   open the same flow locked to that project. A new project connects one source (PostHog follows the counting of its own
   dashboards when they show one, `PostHogLinker`), then shows the card with the sources as tiles; a project that goes by
@@ -71,6 +99,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   starred the home dashboard, the ones Snuffle follows and recently opened pinned ones (`DashboardShelf.starters`), plus
   every dashboard (`AllBoards.swift`). Its charts are drawn natively by `InsightCharts.swift` from what
   `InsightShape.swift` reads of each result (trends and SQL charts, funnels, retention, lifecycle, stickiness, paths).
+  The board, dashboard series and lifecycle charts, and daily trends in 问问 share `Design/CategoryChart.swift`.
+  The x-axis shows as many evenly spaced labels as fit. Tap or drag horizontally to inspect any point,
+  including unlabeled days. Tap the same point again to return to the default reading. Daily trends in 问问
+  show the highest complete day and the latest day above the bars. The board and dashboards start on the latest point.
   A dashboard opens from PostHog's cached results; a chart without a fresh one is
   run only once it scrolls into view, three at a time (`DashboardRun`), since the query allowance is the whole team's,
   and a pull computes the charts in view afresh. Dashboards over 20 charts open in 速览, one row per chart with its
@@ -111,7 +143,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   order and under which names, where it sits among the project cards and whether it is hidden live in
   `Workspace.toDos` (`ToDoLayout`): its menu edits, moves or hides it (`Home/ToDoEditor.swift`), and 设置 › 项目 lists
   it among the projects to drag and to show again. By default it shows only while something waits, so someone who
-  reads only analytics never sees it; reviews open 商店 on 待回复.
+  reads only analytics never sees it; reviews open 商店 on 待回复. Its cells share the card's width evenly (a lone
+  one is a single line, four are two by two), and demo mode's made-up Linear account (`DemoWorld.connections`) puts
+  its issues and inbox beside the reviews.
   设置 › 连上的服务 (`Settings/ConnectionsView.swift`) lists every connection by service: whether it needs signing in
   again, the projects that read through it, the numbers it can put on a card, and what 问问 sends to the model from it
   and may change (`Connector.sendsToModel`, `writes`).
@@ -138,21 +172,37 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   问问 makes, changes and deletes tasks from what the person asks (`TaskTools`); a task's own question may not. A
   task the plan does not allow gets what the plan can do instead (a reminder at that time) and, under the answer, the
   way to Pro.
-  问问 (`Ask/`) shows one conversation at a time: 对话记录 lists the rest (kept on the phone only) and 新对话 goes
-  back to its home of questions worth asking. A sent question flies from the input to the top of the screen and the
+  问问 (`Ask/`) opens on a home of its latest three conversations (最近, scheduled tasks' among them) over the
+  questions worth asking; 全部 lists every conversation kept on the phone, searched by question or answer and deleted
+  by swiping. Each conversation opens over the page it came from, with a back button and the left-edge swipe; 问问's
+  tab again goes home, and 新对话 goes home with the keyboard up. A sent question flies from the input to the top of the screen and the
   answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in); the transcript
-  follows the answer until the person scrolls up. Under the text it draws up to two of the results the answer points
-  at (`AskChartView`: days as bars, a split ranked against the window before, a funnel or weekly cohorts drawn as the
-  dashboards draw them, each store's rating as the 商店 tab draws it), straight from what the phone read, so
-  no number in a chart passes through the model (`AskVisual`, `server/PROTOCOL.md` "Answer"). An answer about why revenue moved breaks it down by country, plan, kind of
+  follows the answer until the person scrolls up. Like an article's illustrations, each figure the answer places
+  (`[[r2]]` in its text) shows right after the paragraph that speaks of it, as soon as that paragraph is written, and
+  stays there when the answer is done: up to four charts (`AskChartView`: days as bars, a split ranked against the
+  window before, a funnel or weekly cohorts drawn as the dashboards draw them, each store's rating as the 商店 tab
+  draws it), drawn straight from what the phone read, so no number in a chart passes through the model (`AskVisual`,
+  `server/PROTOCOL.md` "Answer"); reviews; and pictures. Running and done are one view (`AskAnswerView`), so nothing
+  moves when the answer lands; figures an older answer only listed show after its text. An answer about why revenue moved breaks it down by country, plan, kind of
   sale and store against the days before, sums only, never a single order (`AskSales`, read from the 收入 tab's 30
   days). An answer about what
   reviewers say shows up to three of them as the store's cards, each unanswered one with a reply 问问 drafted in the
-  reviewer's language that opens the reply editor filled in; nothing is published until the person sends it. An answer that lands
+  reviewer's language (its place kept while the text is written) that opens the reply editor filled in; nothing is published until the person sends it. An answer that lands
   while another tab is in front says 回答好了 above the tab bar. Holding a card on 总览 offers 问问这个数: the number
-  rides along with the next question. 问问 keeps in mind what the person tells it to (`MemoryStore`, on the phone
-  only, demo mode apart): every question carries the notes (`<memory>`), 问问 saves and drops them with its memory
-  tools (`MemoryTools`, shown under the answer with an undo), and 问问记得的事 on its home and in 设置 lists them.
+  rides along with the next question; a dashboard chart's menu offers 问问这张图 the same way, with the chart's id so
+  问问 can explain, filter or rebuild it. Charts 问问 draws from PostHog (`chart`, `insight`, `sql`) render as the
+  dashboards do, and a change it makes (`AskChangeCard`) opens the dashboard it touched in a sheet. Every block in a
+  conversation is one of a few surfaces (`Design/AskSurfaces.swift`): a card, the same card raised while it waits on
+  the person, a one-line strip for what is done or offered in passing, an inset; one set of state marks
+  (`StateGlyph`) and three button sizes. A change it asks about shows what moves; once made it folds into a receipt
+  with 撤销, and a change to the app is drawn as it looks (`AppEditDiff.swift`: a theme's paper, a colour, a switch)
+  there and in 改动记录. 问问 keeps in mind what the person tells it to and lasting facts they mention (`MemoryStore`, on the phone
+  only, demo mode apart): every question carries the notes (`<memory>`), an answer keeps and drops them once it is
+  done (`remember`, `forget`; shown under it with an undo), and 问问记得的事 on its home and in 问问设置 lists them.
+  The + beside the input is a system menu: 拍照, or 从相册选 in the system's picker (no library permission), up to ten
+  pictures in one go. An inline library in a sheet was tried and dropped: once loaded, the embedded picker lays
+  itself out over the whole screen.
+  Ask settings opens from general settings and from the allowance or own-key button on the Ask home and conversation headers. It shows the official allowance, the active model provider and local memory. Model provider marks are adapted from LobeHub Icons (see `Snuffle/ProviderIcons-LICENSE.txt`).
   Outside the app, 问问 is an App Shortcut (`AskIntent`: Spotlight, Siri, the Shortcuts app, the Action button) that
   asks the question it carries about every project, or opens 问问 ready to type; its phrases are in
   `AppShortcuts.xcstrings`, checked like the rest by `scripts/localization.py`.
@@ -164,6 +214,40 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   the logo in the store screenshots. Its first lines say how to run it.
 - `scripts/localization.py` — syncs, checks and fills the string catalogs (see "Localization").
 
+## Composing a question
+
+The + menu offers the camera, the photo library and the chart or number picker. Typing @ also opens that picker.
+The three menu icons use the rounded outlines of the tab bar. Photos and data have separate attachment limits.
+
+The picker (`Ask/AskAttachPicker.swift`) shows one project at a time, switched by the chips at the top: this
+conversation's charts, the card's numbers, then a tab per dashboard on the project's shelf and one for Snuffle's own
+charts (days, platforms, revenue, subscriptions, ratings). "全部 N", kept at the end of the tabs, lists every dashboard
+of the project (`AllBoardsView`, as on the project page); one opened there joins the tabs until the picker closes,
+without changing the shelf. Up to four can be picked; the bar at the bottom attaches them in the order picked. Each is
+drawn as an `AskThumb` (its number and the chart's shape), the same in the picker, the input and the sent question.
+Dashboard charts run as they come into view, like on the project page. Hold one down to see it large. Search looks
+across every project: charts of the shelf's dashboards (read if not loaded yet) and of those opened, and every
+dashboard by name, which opens as a tab.
+
+### Dictation
+
+With nothing typed or attached, the composer's ink button is the microphone; once there is a draft it becomes Send
+and the microphone steps beside it. Tap the microphone to dictate into the current draft. Tap it again to edit, or
+tap Send while speaking to include the final words. If finalization stalls for 1.2 seconds, the visible draft stays available
+for review. A session ends at the existing 800-character question limit or after two minutes.
+
+From preparation through finalization, the composer takes the cat immediately,
+with or without the keyboard. Refreshes and answers cannot move it until dictation ends.
+While listening, the cat and five bars follow microphone volume. Each tap samples up to 128 frames,
+and only the recording controls read the envelope, at up to 15 Hz. Reduce Motion keeps the ears,
+halo and bar heights still. The live preview pins the newest lines to the bottom and underlines
+up to ten provisional characters. Stop resumes editing at the end. Cancel restores the original draft.
+
+SpeechAnalyzer transcribes on device as audio arrives, preferring SpeechTranscriber and using DictationTranscriber
+where it covers additional devices or languages. First use may download the language asset. On iOS 18 the
+app requests on-device recognition from SFSpeechRecognizer. Device and language support vary. Audio stays
+in memory and the normal Ask consent applies to sending the text.
+
 ## Build and test
 
 ```bash
@@ -174,9 +258,21 @@ cd ios && xcodegen generate
 cd ios/Packages/SnuffleKit && swift test
 ```
 
+Use the verification script from a worktree. It warms one iOS 27 iPhone simulator, runs the app unit tests,
+checks localization from the build, and leaves the `.xcresult` under `ios/build/verification`. Pass a simulator UUID
+as `SNUFFLE_SIMULATOR` to select it explicitly. A simulator booted by the script is shut down when it exits.
+
 ```bash
-cd ios && xcodebuild test -project Snuffle.xcodeproj -scheme Snuffle -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+scripts/ios-verify.sh quick testNewChatLiftsComposerAboveKeyboard
+scripts/ios-verify.sh full
+scripts/ios-verify.sh full --purchases
 ```
+
+Quick verification always covers launch, refresh and Ask consent. Pass the UI test names for the changed
+screens. For layout changes, include `testLanguage_de` and `testLanguage_ar`. Full regression includes all UI
+cases and takes about 30 minutes on a healthy simulator. Each test has a three-minute timeout. Use
+`--purchases` for changes to purchasing to include the StoreKit unit tests. The photo selection test needs at
+least ten photos in the simulator library. The regression workflow seeds it with the site's public demo screenshots.
 
 The run scheme uses `Snuffle/Products.storekit`, so purchases work in the simulator without App Store Connect.
 
@@ -218,6 +314,32 @@ Google Play Console and iOS terms of each language, keep placeholders and `**bol
 (de, ru) and Arabic (right to left) in the simulator; the `testLanguage_*` UI tests attach a
 screenshot of each tab in every language.
 
+## Stripe
+
+Connect a single Stripe account per project in Add or Project Settings. When [Stripe OAuth](../server/README.md#stripe-oauth) is enabled, the same screen also offers read-only
+sign-in with Stripe. The app checks the one-time state and account, saves tokens in the shared Keychain and
+renews via snuffle.ai before expiry. The app and widgets serialize renewal through a shared file lock.
+For a key connection, in the Stripe Dashboard create a restricted
+key. Grant read access to the resources for GET /v1/account, /v1/charges and /v1/refunds. Enable Balance read for the expanded settlements used to calculate proceeds. Grant Subscriptions read
+access for active and trialing counts. Snuffle verifies the account and both payment endpoints from the phone before
+saving the key to Keychain. The account identity includes the environment, so rotating a key preserves its link.
+
+Revenue is captured payments less successful refunds by their own UTC creation dates. Proceeds use the expanded
+balance transactions after Stripe fees. The reporting currency is the account default. If neither settlement nor
+presentment matches that currency, the read fails instead of combining currencies. The revenue tab switches between
+projects when currencies differ. A project with several revenue sources counts only the selected one. Subscription
+counts use Stripe Search, which can lag, and display 10,000+ at its count limit. MRR and historical subscription
+movements on the revenue tab come from RevenueCat. The Stripe subscription section links to Billing for the account’s own MRR definition. Each Stripe order links to its payment in the matching Dashboard environment.
+
+The phone queries bounded created-time ranges with 100 objects per page, up to 20 pages per endpoint. Between full reads the refresh reuses the prior 59 UTC days for up to 15 minutes and always rereads today. Only aggregates for the last 16 accounts are held in memory. An incomplete
+page sequence or a failed endpoint fails the entire revenue read. Ask tools return daily totals, country totals or
+subscription counts. Stripe order details stay on the phone.
+
+For an isolated test without an existing account, use the Stripe CLI's claimable sandbox. Create a USD 12.34 test
+payment and a USD 2.34 partial refund. The revenue tab should show USD 10 and one paid order, with two entries in
+the list. The optional stripeSandbox smoke test reads this fixture through the app's provider and Ask tools using
+the test key in SNUFFLE_STRIPE_FIXTURE_KEY.
+
 ## Configuration
 
 `Config/Shared.xcconfig` holds runtime values: the iOS OAuth client of the "Snuffle" Google Cloud project, which has
@@ -246,23 +368,39 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
 - `-forcePro` unlocks Pro in debug builds only.
 - `-sampleWorkspace` (debug) makes the demo projects the person's own and reads them from the demo world, dashboards
   included, so the project pages, editors and dashboard import can be tried without signing in.
-- `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|projects` opens on that tab (`reviews` is 商店); `-refreshAfterLaunch`
+- `-storeShots` hides demo mode's "示例" marks and starts a new demo day at 21:30; `-tab money|reviews|ask` opens on that tab (`reviews` is 商店); `-refreshAfterLaunch`
   presses the refresh button two seconds in. `marketing/app-store/capture.sh` uses them for the App Store screenshots.
-- `-askConsented` skips 问问's first-use notice; `-askSuggestion rise` (or `drop`, `reviews`, `compare`) asks the first
-  question worth asking of that kind once 问问 shows, for the App Store screenshots.
+- `-askConsented` skips 问问's first-use notice; `-askQuestion "…"` asks that question once 问问 shows, as if typed,
+  for the App Store screenshots; `-askServer <url>` (debug) points 问问 at a local server.
+- `-askHistoryFixture` (debug) adds five past conversations, one a day, so 问问's home has 最近 and the list of
+  every conversation has something to search.
+- `-askAttachFixture` (debug) opens 问问's home with a dashboard chart attached to the next question, its ways in
+  under it; `-askAttachedFixture` (debug) opens a conversation whose question carried one.
 - `-fakeTranslation` (debug) stands in for Google and iOS in UI tests: reviews read as "[译] …", and the Spanish and
   Ukrainian demo reviews act as if Google were out of reach.
 - `-noAnalytics` keeps the PostHog SDK off (UI tests pass it; unit tests never start it).
 
 ## Release
 
-The App Store record is "Snuffle" (`ai.snuffle.app`, team C8TM82D73W); the Pro products are already configured in
-App Store Connect with the same ids as `Products.storekit`. Build from the latest `main` with the script at the repository root (it syncs and builds the primary checkout):
+The App Store record is "Snuffle" (`ai.snuffle.app`, team C8TM82D73W). Pro uses the product IDs in
+`Products.storekit`. Build from the latest merged `main`. TestFlight upload requires the owner's go-ahead.
 
-```
-scripts/ios-build.sh device       # Release build on the iPhone connected by cable
-SNUFFLE_DEVICE=<udid or name> scripts/ios-build.sh device   # on that iPhone, over the local network too
-scripts/ios-build.sh testflight   # archive and upload
+1. Select the commit from `origin/main`. For an internal TestFlight build, review the changes since the last
+   upload, then run quick verification with the affected UI cases. Reuse successful build and SnuffleKit CI
+   results when they cover the same inputs, and run the missing checks.
+2. For external testing, App Store review, or high-risk changes, use full regression for the release commit. The
+   `iOS full regression` workflow runs nightly on `main` and can be started early with
+   `gh workflow run ios-regression.yml --ref main`. Add `-f purchases=true` when purchasing changes. Check for a
+   successful run for the exact release SHA with the command below. A purchase change needs a run titled
+   `iOS full regression (with purchases)`. For local full verification, also run the SnuffleKit tests.
+3. Use the verified full SHA as `SNUFFLE_RELEASE_COMMIT`. The build script syncs the primary checkout and
+   stops before archiving if `main` advanced beyond that commit. Review the new changes before building.
+
+```bash
+commit=$(git rev-parse origin/main)
+gh run list --workflow ios-regression.yml --branch main --commit "$commit" --status success --json displayTitle,url
+SNUFFLE_RELEASE_COMMIT="$commit" scripts/ios-build.sh testflight
+scripts/ios-build.sh device
 ```
 
 Both stamp the build number with the commit count of main; 问问's server tells builds below its `min_build` to

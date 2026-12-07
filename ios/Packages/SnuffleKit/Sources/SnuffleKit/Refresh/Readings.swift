@@ -5,6 +5,8 @@ import Foundation
 public struct NumberPlan: Sendable, Equatable {
     public var requests: [NumberRequest]
 
+    init(requests: [NumberRequest]) { self.requests = requests }
+
     /// `projects`: each project with the numbers it shows. `personal`: the connections whose own numbers are shown
     /// (待你处理). `force` reads everything now, hourly numbers too, as when a choice is previewed.
     public init(projects: [(Project, Set<Metric>)], personal: [Connection] = [], store: ReadingStore, now: Date, force: Bool = false) {
@@ -148,14 +150,19 @@ public struct ReadingStore: Codable, Sendable, Equatable {
         (personal[connection] ?? [:]).compactMapValues(\.reading)
     }
 
-    /// Forgets what nothing reads any more: links no project has, connections that were removed.
-    public mutating func prune(projects: [Project], connections: [Connection]) {
-        let linked = Set(projects.flatMap(\.links).map(\.id))
+    /// Forget removed links and connections. Return whether the caller needs to publish a changed store.
+    @discardableResult
+    public mutating func prune(projects: [Project], connections: [Connection]) -> Bool {
+        guard !links.isEmpty || !personal.isEmpty || !failures.isEmpty else { return false }
+        let sources = projects.flatMap(\.links)
+        let linked = Set(sources.map(\.id))
         let ids = Set(connections.map(\.id))
+        let keys = Set(sources.map { NumberRequest.key($0.connector, $0.connectionId) } + connections.map { NumberRequest.key($0.connector, $0.id) })
+        guard !linked.isSuperset(of: links.keys) || !ids.isSuperset(of: personal.keys) || !keys.isSuperset(of: failures.keys) else { return false }
         links = links.filter { linked.contains($0.key) }
         personal = personal.filter { ids.contains($0.key) }
-        let keys = Set(projects.flatMap(\.links).map { NumberRequest.key($0.connector, $0.connectionId) } + connections.map { NumberRequest.key($0.connector, $0.id) })
         failures = failures.filter { keys.contains($0.key) }
+        return true
     }
 }
 
@@ -192,21 +199,6 @@ public struct ProjectRead: Sendable {
 }
 
 extension DataProvider {
-    /// Starts a refresh of `reads`, all at once: each project reads its own, while each connection's numbers are read
-    /// once for all of them (`NumberPlan`, from what `readings` holds and `personal` shows). Every project's result
-    /// carries those numbers, so whichever lands first keeps them (`RefreshCache.land`).
-    public func refresh(_ reads: [ProjectRead], personal: [Connection] = [], readings: ReadingStore, now: Date) -> [Task<RefreshResult, Never>] {
-        let plan = NumberPlan(projects: reads.map { ($0.project, $0.metrics) }, personal: personal, store: readings, now: now)
-        let numbers = Task { plan.isEmpty ? nil : await read(plan) }
-        return reads.map { read in
-            Task {
-                var result = await refresh(read.project, metrics: read.metrics, previous: read.previous, kept: read.kept)
-                result.numbers = await numbers.value
-                return result
-            }
-        }
-    }
-
     /// `metrics`' connector numbers in `project`, read now: what a choice would show before it is made.
     public func readings(_ metrics: Set<Metric>, of project: Project) async throws -> [Metric: Double] {
         let wanted = metrics.filter { $0.spec != nil }

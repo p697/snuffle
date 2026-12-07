@@ -128,7 +128,11 @@ struct NumberTests {
         #expect(store.reading(count, in: project) == nil, "not a number this build knows")
         #expect(store.reading(GooglePlayConnector.anrRateId, in: project) == nil)
 
-        store.prune(projects: [Project(name: "Lumen", tint: .ink, googlePlay: ios)], connections: [])
+        let kept = [Project(name: "Lumen", tint: .ink, googlePlay: ios)]
+        let removed = store.prune(projects: kept, connections: [])
+        let prunedAgain = store.prune(projects: kept, connections: [])
+        #expect(removed)
+        #expect(!prunedAgain)
         #expect(store.links.keys.sorted() == [ios.sourceLink.id])
     }
 
@@ -148,6 +152,18 @@ struct NumberTests {
 
     // MARK: Demo
 
+    @Test func stoppingABatchCancelsProjectsAndTheSharedRead() async {
+        let provider = DemoProvider(world: nil, latency: .seconds(10)) { _ in }
+        let reads = DemoWorld.projects.map { ProjectRead(project: $0, metrics: [.crashRate]) }
+        let batch = provider.refreshBatch(reads, readings: ReadingStore(), now: Date())
+        let started = ContinuousClock.now
+        batch.cancel()
+        for await event in batch.events {
+            if case .ready = event { Issue.record("A canceled read landed") }
+        }
+        #expect(ContinuousClock.now - started < .seconds(5))
+    }
+
     /// The demo's store numbers, as its cards showed them before they moved to their connectors.
     @Test func demoStoreNumbersAreWhatTheyWere() async throws {
         let provider = DemoProvider(world: nil, latency: .zero) { _ in }
@@ -156,9 +172,13 @@ struct NumberTests {
         atlas.card = CardLayout(big: [.crashRate], rows: [[.anrRate]])
         var cache = RefreshCache()
         let reads = [ProjectRead(project: atlas, metrics: [.crashRate, .anrRate]), ProjectRead(project: lumen, metrics: [.crashRate])]
-        let tasks = await provider.refresh(reads, readings: cache.readings, now: Date())
-        let atlasSnapshot = cache.land(await tasks[0].value, for: atlas)
-        let lumenSnapshot = cache.land(await tasks[1].value, for: lumen)
+        var results: [Int: RefreshResult] = [:]
+        for await event in provider.refreshBatch(reads, readings: cache.readings, now: Date()).events {
+            if case .ready(let index, let result) = event { results[index] = result }
+        }
+        let atlasSnapshot = cache.land(try #require(results[0]), for: atlas)
+        #expect(lumen.links(.googlePlay).allSatisfy { cache.readings.links[$0.id] == nil })
+        let lumenSnapshot = cache.land(try #require(results[1]), for: lumen)
         #expect(atlasSnapshot[.crashRate] == 0.0127 && atlasSnapshot[.anrRate] == 0.0021)
         #expect(lumenSnapshot[.crashRate] == 0.0031)
         var rated = lumen

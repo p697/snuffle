@@ -107,7 +107,7 @@ struct DashboardBoard: View {
             let state = run.state(of: tile)
             switch state {
             case .ready, .failed:
-                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: run.name(of: tile))
+                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: run.name(of: tile), result: run.results[tile.id])
             case .computing, .waiting:
                 PendingCard(name: run.name(of: tile), computing: state == .computing)
             }
@@ -390,12 +390,12 @@ private struct TileSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: name)
+                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: name, result: run.results[tile.id])
                     .padding(16)
             }
             .background(Palette.paper)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("关闭", systemImage: "xmark") { dismiss() } }
             }
             .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
         }
@@ -411,7 +411,7 @@ private struct PulseDot: View {
 }
 
 /// Fades in and out while something is being worked on; still with Reduce Motion.
-private struct Pulse: ViewModifier {
+struct Pulse: ViewModifier {
     var on = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

@@ -113,6 +113,8 @@ public struct Order: Codable, Identifiable, Hashable, Sendable {
     public var projectId: UUID
     /// When it was paid; for an order known only by its day (`dayOnly`), the start of that day.
     public var date: Date
+    /// The captured charge to open in Stripe, including for its refunds. Only used on the phone.
+    public var stripeChargeId: String?
     /// Negative for a refund.
     public var amount: Double
     public var product: String?

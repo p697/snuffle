@@ -23,13 +23,17 @@ struct OrderSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header
-                    payer
+                    if platform == .stripe, let charge = order.stripeChargeId, let dashboard = project.stripeDashboard {
+                        OutLink(title: String(localized: "打开 Stripe"), url: dashboard.appendingPathComponent("payments").appendingPathComponent(charge))
+                    } else {
+                        payer
+                    }
                 }
                 .padding(16)
             }
             .background(Palette.paper)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("关闭", systemImage: "xmark") { dismiss() } }
             }
             .task(id: attempt) { await look() }
         }
@@ -64,7 +68,7 @@ struct OrderSheet: View {
                 }
                 Spacer()
             }
-            Text(verbatim: Format.money(order.amount))
+            Text(verbatim: Format.money(order.amount, currency: project.revenueCurrency))
                 .font(Typeface.number(44))
                 .foregroundStyle(order.isRefund ? Palette.bad : Palette.ink)
                 .minimumScaleFactor(0.6)
@@ -82,7 +86,7 @@ struct OrderSheet: View {
     /// "12/02 · Google Play · 到手 $1.67 · Pocket Ferry": the time, or the day when only it is known.
     private var details: String {
         var parts = [order.dayOnly == true ? Format.day(order.date, in: TimeZone(identifier: "UTC")!) + " (UTC)" : Format.moment(order.date)]
-        if let meta = MoneyText.meta(of: order) { parts.append(meta) }
+        if let meta = MoneyText.meta(of: order, currency: project.revenueCurrency) { parts.append(meta) }
         if model.moneyProjects.count > 1 { parts.append(project.name) }
         return parts.joined(separator: " · ")
     }
@@ -196,7 +200,7 @@ struct OrderSheet: View {
         }
     }
 
-    private var platform: ConnectorID { project.metrics.revenue == .revenueCat ? .revenueCat : .posthog }
+    private var platform: ConnectorID { project.revenueConnector ?? .posthog }
 
     private static func outcome(_ lookup: Payer.Lookup?) -> Analytics.PayerOutcome {
         switch lookup {

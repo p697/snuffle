@@ -32,6 +32,29 @@ struct AskEngineTests {
         #expect(["  Users are ", "up.", "\n\n{\"answer\":\"Users"].map { plain.push($0) }.joined() == "Users are up.\n\n")
     }
 
+    @Test func dropsAnEmptyCodeBlockTheAnswerEndsWith() throws {
+        func message(_ answer: String) throws -> String {
+            String(decoding: try JSONEncoder().encode(["answer": answer]), as: UTF8.self)
+        }
+        func streamed(_ message: String, by size: Int) -> String {
+            var text = AskAnswerText()
+            return stride(from: 0, to: message.count, by: size).map { text.push(String(message.dropFirst($0).prefix(size))) }.joined()
+        }
+        let offer = "要不要我按天拆开看看？"
+        for ending in ["```cards\n```", "```json\n{}\n```", " \n```\n[ ]\n```\n"] {
+            let raw = try message(offer + "\n\n" + ending)
+            #expect(AskAnswer.read(raw, pages: [:])?.answer == offer)
+            // Never on screen, however the stream is cut.
+            for size in [1, 4, 64] { #expect(streamed(raw, by: size) == offer) }
+        }
+        // Any other block, an empty one with text after it, and inline code stay.
+        for kept in ["看这段：\n```swift\nlet a = 1\n```", "A\n```\n```\nB", "A\n\n`b`\n\nC"] {
+            let raw = try message(kept)
+            #expect(AskAnswer.read(raw, pages: [:])?.answer == kept)
+            for size in [1, 4, 64] { #expect(streamed(raw, by: size) == kept) }
+        }
+    }
+
     // MARK: Answers
 
     @Test func readsTheFinalMessage() throws {
@@ -77,7 +100,7 @@ struct AskEngineTests {
         #expect(window["strict"] == true)
         #expect(window["parameters"]?["properties"]?["project"]?["type"] == ["string", "null"])
         #expect(window["parameters"]?["properties"]?["metric"]?["type"] == "string")
-        #expect(window["parameters"]?["required"]?.items?.count == 9)
+        #expect(window["parameters"]?["required"]?.items?.count == 11)
         #expect(window["parameters"]?["properties"]?["breakdown"]?["enum"]?.items?.last == .null)
 
         let messages = AskDialect.request(.messages, items: [], tools: AskTools.all, final: true)
@@ -85,6 +108,12 @@ struct AskEngineTests {
         let search = try #require(messages["tools"]?.items?.first { $0["name"] == "web_search" })
         #expect(search["input_schema"]?["required"] == ["query"])
         #expect(messages["output_config"]?["format"]?["schema"]?["properties"]?["answer"] != nil)
+        // Every other call answers through the streamed `answer` tool, which every call offers.
+        let asking = AskDialect.request(.messages, items: [], tools: AskTools.all, final: false)
+        #expect(asking["output_config"] == nil && asking["tool_choice"] == ["type": "auto"])
+        let answerTool = try #require(asking["tools"]?.items?.last)
+        #expect(answerTool["name"] == "answer" && answerTool["eager_input_streaming"] == true && answerTool["strict"] == true)
+        #expect(asking["tools"] == messages["tools"])
 
         let chat = AskDialect.request(.chat, items: [["role": "user", "content": "Q"]], tools: AskTools.all, final: false)
         #expect(chat["messages"]?.items?.first?["role"] == "system")
@@ -96,6 +125,178 @@ struct AskEngineTests {
         #expect(AskDialect.direct(.messages, messages, model: "claude-x")["max_tokens"] == 16_000)
         // Sorted keys: the same conversation is the same bytes.
         #expect(responses.json == AskDialect.request(.responses, items: thread.items, tools: AskTools.all, final: false).json)
+    }
+
+    @Test(arguments: [AskAPI.responses, .messages, .chat])
+    func photosSurviveHistoryAndProtocolChangesWithoutEnteringCheckpoints(_ api: AskAPI) async throws {
+        let old = Data("previous photo".utf8)
+        let new = Data(repeating: 0xFA, count: 192 * 1024)
+        let turnId = UUID()
+        let start = AskThread(api: .responses, model: "official", question: "Compare these", context: "{}",
+                              history: [.init(question: "First", answer: "OK", turnId: turnId)],
+                              tools: AskTools.all, locale: nil, timeZone: nil)
+        var thread = try JSONDecoder().decode(AskThread.self, from: JSONEncoder().encode(start)).restarted(in: api)
+        #expect(thread.history.first?.turnId == turnId)
+        let reply: [AskEvent] = switch api {
+        case .responses: Responses.answer(["Blue"])
+        case .messages: Messages.answer("Blue")
+        case .chat: [AskEvent(data: #"{"choices":[{"delta":{"content":"Blue"},"finish_reason":"stop"}]}"#), AskEvent(data: "[DONE]")]
+        }
+        let model = ScriptedModel([reply])
+        let answer = try await engine(model).answer(&thread, photos: [0: [old], 1: Array(repeating: new, count: 9)]) { _ in }
+        #expect(answer.answer == "Blue")
+        let request = try #require(model.requests.first)
+        let items = try #require(request[api == .responses ? "input" : "messages"]?.items).filter { $0["role"] == "user" }
+        #expect(items.count == 2)
+        #expect(items.last?["content"]?.items?.suffix(9).allSatisfy { $0["text"] == nil } == true)
+        #expect(request.wireData.count < 4 * 1024 * 1024)
+        for (item, jpeg) in zip(items, [old, new]) {
+            let parts = try #require(item["content"]?.items)
+            #expect(parts.first?["text"] != nil)
+            let image = try #require(parts.last)
+            let dataURL: JSONValue = .string("data:image/jpeg;base64," + jpeg.base64EncodedString())
+            switch api {
+            case .responses: #expect(image == ["type": "input_image", "image_url": dataURL])
+            case .messages: #expect(image == ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": .string(jpeg.base64EncodedString())]])
+            case .chat: #expect(image == ["type": "image_url", "image_url": ["url": dataURL]])
+            }
+        }
+        #expect(request["tool_choice"] != "none")
+        #expect(thread.characters < AskEngine.finalCharacters)
+        #expect(try JSONEncoder().encode(thread).count < 10_000)
+    }
+
+    /// Photos sent without words reach the model as something shown, now and in a later turn's history: never an
+    /// empty message, nor a request to read them.
+    @Test(arguments: [AskAPI.responses, .messages, .chat])
+    func photosWithoutWordsAreShownNotAsked(_ api: AskAPI) {
+        let thread = AskThread(api: api, model: "official", question: "", context: "{}",
+                               history: [.init(question: "", answer: "好可爱", turnId: UUID(), photoCount: 1)],
+                               tools: AskTools.all, locale: "zh-Hans", timeZone: nil)
+        let asked = thread.items.filter { $0["role"] == "user" }.map { String(decoding: $0.wireData, as: UTF8.self) }
+        #expect(asked.count == 2)
+        #expect(asked.allSatisfy { $0.contains("(A photo, no words.)") })
+    }
+
+    // MARK: Follow-ups
+
+    /// A follow-up's request begins with the previous question's first request, its photo included, so the provider
+    /// reads all of it from its cache; what has not changed since is not said again.
+    @Test(arguments: [AskAPI.responses, .messages, .chat])
+    func followUpsGoOnFromThePreviousRequest(_ api: AskAPI) async throws {
+        let photo = Data("cat".utf8)
+        var turns: [AskHistoryTurn] = []
+        var previous: AskThread?
+        var sent: [[JSONValue]] = []
+        for (index, question) in ["看看这只猫", "它叫团子", "新增怎么样"].enumerated() {
+            // As the app finds it: from disk.
+            let kept = try previous.map { try JSONDecoder().decode(AskThread.self, from: JSONEncoder().encode($0)) }
+            var thread = AskThread(api: api, model: "official", question: question, context: Self.context(now: "10:0\(index)"), memory: "- 喜欢简短",
+                                   history: turns, previous: kept, tools: AskTools.all, locale: "zh-Hans", timeZone: "Asia/Shanghai")
+            let reply: [AskEvent] = switch api {
+            case .responses: Responses.answer(["答\(index)"])
+            case .messages: Messages.answer("答\(index)")
+            case .chat: [AskEvent(data: #"{"choices":[{"delta":{"content":"答\#(index)"},"finish_reason":"stop"}]}"#), AskEvent(data: "[DONE]")]
+            }
+            let model = ScriptedModel([reply])
+            // The photo stays with the first question, wherever it is in the conversation.
+            _ = try await engine(model).answer(&thread, photos: [0: [photo]]) { _ in }
+            let request = try #require(model.requests.first)
+            sent.append(try #require(request[api == .responses ? "input" : "messages"]?.items).filter { $0["role"] != "system" })
+            turns.append(AskHistoryTurn(question: question, answer: "答\(index)", turnId: UUID(), photoCount: index == 0 ? 1 : nil))
+            previous = thread
+        }
+        #expect(sent.map(\.count) == [1, 3, 5])
+        #expect(Array(sent[1].prefix(sent[0].count)) == sent[0])
+        #expect(Array(sent[2].prefix(sent[1].count)) == sent[1])
+        let followUp = Self.text(sent[2][4])
+        #expect(followUp.contains(#"{"now":"2026-12-06T10:02:00Z","unchanged":true}"#))
+        #expect(!followUp.contains("numbers") && !followUp.contains("<memory>") && !followUp.contains("Locale"))
+        #expect(followUp.hasSuffix("新增怎么样"))
+    }
+
+    /// What changed since the previous question is said in full: new numbers, notes gone, another time zone.
+    @Test func aFollowUpSaysWhatChanged() throws {
+        let first = AskThread(api: .messages, model: "official", question: "Q1", context: Self.context(now: "10:00"), memory: "- 喜欢简短",
+                              history: [], tools: AskTools.all, locale: "zh-Hans", timeZone: "Asia/Shanghai")
+        let history = [AskHistoryTurn(question: "Q1", answer: "A1", turnId: UUID())]
+        let changed = AskThread(api: .messages, model: "official", question: "Q2", context: Self.context(now: "10:05", users: 60), memory: nil,
+                                history: history, previous: first, tools: AskTools.all, locale: "zh-Hans", timeZone: "Asia/Tokyo")
+        #expect(changed.items.count == 3)
+        let opening = Self.text(changed.items[2])
+        #expect(opening.contains(#""numbers":[60]"#) && !opening.contains("unchanged"))
+        #expect(opening.contains("<memory>\n(none)\n</memory>"))
+        #expect(opening.contains("Locale zh-Hans. Time zone Asia/Tokyo."))
+    }
+
+    /// Past twelve earlier turns the older half goes at once, and the next question says everything again, since
+    /// what it would point back to may have gone.
+    @Test func longConversationsLoseTheirOlderHalfAtOnce() throws {
+        var turns: [AskHistoryTurn] = []
+        var threads: [AskThread] = []
+        for index in 0...13 {
+            let thread = AskThread(api: .responses, model: "official", question: "Q\(index)", context: Self.context(now: "10:\(10 + index)"),
+                                   history: Array(turns.suffix(AskThread.maxHistory)), previous: threads.last, tools: AskTools.all, locale: "en", timeZone: "UTC")
+            if let last = threads.last, thread.history.count == last.history.count + 1 {
+                #expect(Array(thread.items.prefix(last.history.count * 2 + 1)) == Array(last.items.prefix(last.history.count * 2 + 1)))
+            }
+            threads.append(thread)
+            turns.append(AskHistoryTurn(question: "Q\(index)", answer: "A\(index)", turnId: UUID()))
+        }
+        #expect(threads.map(\.history.count) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 6])
+        let cut = threads[13]
+        #expect(cut.history.map(\.question) == ["Q7", "Q8", "Q9", "Q10", "Q11", "Q12"])
+        #expect(cut.items[0] == threads[7].items[threads[7].history.count * 2], "the turns kept are as they were sent")
+        #expect(Self.text(cut.items[12]).contains("numbers"))
+        // Unchanged numbers just before the cut were not said again.
+        #expect(Self.text(threads[12].items[24]).contains("unchanged"))
+    }
+
+    /// A conversation too long in characters keeps only its newest turns that fit.
+    @Test func historyKeepsToItsCharacters() {
+        let big = String(repeating: "x", count: 45_000)
+        var turns: [AskHistoryTurn] = []
+        var previous: AskThread?
+        for index in 0...3 {
+            let thread = AskThread(api: .messages, model: "official", question: "Q\(index)", context: "{}", attached: big,
+                                   history: turns, previous: previous, tools: AskTools.all, locale: nil, timeZone: nil)
+            turns.append(AskHistoryTurn(question: "Q\(index)", answer: "A\(index)", turnId: UUID()))
+            previous = thread
+        }
+        #expect(previous?.history.map(\.question) == ["Q1", "Q2"])
+        #expect((previous?.characters ?? 0) < AskThread.historyCharacters + 50_000)
+    }
+
+    /// Without the previous question's conversation as it was (another API, a turn answered in between, a thread
+    /// from before turns were named), the conversation begins afresh: plain earlier turns and everything said.
+    @Test func aConversationThatDoesNotMatchBeginsAfresh() {
+        func asked(_ question: String, history: [AskHistoryTurn], previous: AskThread? = nil, api: AskAPI = .responses) -> AskThread {
+            AskThread(api: api, model: "official", question: question, context: Self.context(now: "10:00"),
+                      history: history, previous: previous, tools: AskTools.all, locale: "en", timeZone: "UTC")
+        }
+        let (zero, one, two) = (AskHistoryTurn(question: "Q0", answer: "A0", turnId: UUID()), AskHistoryTurn(question: "Q1", answer: "A1", turnId: UUID()),
+                                AskHistoryTurn(question: "Q2", answer: "A2", turnId: UUID()))
+        // Q1 was still running when Q2 was asked.
+        let cases = [
+            (asked("Q1", history: [zero]), [zero, one], AskAPI.messages),
+            (asked("Q2", history: [zero]), [zero, one, two], .responses),
+            (asked("Q1", history: []), [AskHistoryTurn(question: "Q1", answer: "A1")], .responses)
+        ]
+        for (previous, history, api) in cases {
+            let thread = asked("Q3", history: history, previous: previous, api: api)
+            #expect(thread.items.count == history.count * 2 + 1)
+            #expect(thread.items[0]["content"]?.text == history[0].question)
+            #expect(Self.text(thread.items.last!).contains("numbers"))
+        }
+    }
+
+    private static func context(now time: String, users: Int = 58) -> String {
+        #"{"now":"2026-12-06T\#(time):00Z","projects":[{"id":"a1b2c3d4","numbers":[\#(users)]}]}"#
+    }
+
+    /// A user message's words, whichever API it is in.
+    private static func text(_ item: JSONValue) -> String {
+        item["content"]?.text ?? item["content"]?.items?.compactMap { $0["text"]?.text }.joined(separator: "\n") ?? ""
     }
 
     // MARK: The loop
@@ -112,13 +313,13 @@ struct AskEngineTests {
             case .calling: progress.append("call")
             case .text(let text): progress.append("text:\(text)")
             case .tools(let calls): progress.append("tools:\(calls.map(\.name).joined())")
-            case .result(let result): progress.append("result:\(result.callId)")
+            case .result(let result): progress.append("result:\(result.callId)=\(result.name ?? "")")
             case .stepped: progress.append("stepped")
             }
         }
         #expect(answer.answer == "新增 58[1]，另 77。")
         #expect(answer.cards.map(\.value) == [58])
-        #expect(progress == ["call", "tools:metric_window", "result:call_1", "stepped", "call", "text:新增 58[1]，", "text:另 77[2]。"])
+        #expect(progress == ["call", "tools:metric_window", "result:call_1=r1", "stepped", "call", "text:新增 58[1]，", "text:另 77[2]。"])
         #expect(thread.calls == 2)
         #expect(thread.steps.map(\.arguments) == [["metric": "new_users", "window": "last_7_days"]])
         #expect(thread.items.compactMap { $0["type"]?.text } == ["reasoning", "function_call", "function_call_output", "message"])
@@ -217,6 +418,40 @@ struct AskEngineTests {
         #expect(result["content"]?.text?.contains("Median retention 40%.") == true)
     }
 
+    @Test func messagesAnswersThroughTheAnswerToolAsItIsWritten() async throws {
+        let json = #"{"answer":"新增 58[1]。","cards":[\#(card(58, callId: "toolu_1"))],"reviews":[],"followUps":["Why?"],"links":[],"mood":"glad","remember":[],"forget":[]}"#
+        let pieces = stride(from: 0, to: json.count, by: 7).map { start in
+            String(json.dropFirst(start).prefix(7))
+        }
+        let model = ScriptedModel([
+            Messages.toolUse(id: "toolu_1", name: "metric_window", json: ["{}"]),
+            [Messages.event(["type": "content_block_start", "index": 0, "content_block": ["type": "text", "text": ""]]),
+             Messages.event(["type": "content_block_delta", "index": 0, "delta": ["type": "text_delta", "text": "Writing it up."]]),
+             Messages.event(["type": "content_block_stop", "index": 0])]
+                + [Messages.event(["type": "content_block_start", "index": 1, "content_block": ["type": "tool_use", "id": "toolu_2", "name": "answer", "input": [:]]])]
+                + pieces.map { Messages.event(["type": "content_block_delta", "index": 1, "delta": ["type": "input_json_delta", "partial_json": .string($0)]]) }
+                + [Messages.event(["type": "content_block_stop", "index": 1]),
+                   Messages.event(["type": "message_delta", "delta": ["stop_reason": "tool_use"]]),
+                   Messages.event(["type": "message_stop"])]
+        ])
+        var thread = AskThread(api: .messages, model: "official", question: "new?", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
+        var shown = ""
+        var progress: [String] = []
+        let answer = try await engine(model).answer(&thread) { event in
+            switch event {
+            case .calling: shown = ""; progress.append("calling")
+            case .text(let text): shown += text; progress.append("text")
+            case .tools(let calls): progress.append(calls.map(\.name).joined())
+            default: break
+            }
+        }
+        #expect(answer.answer == "新增 58[1]。" && answer.cards.map(\.value) == [58] && answer.mood == .glad)
+        // The remark before it showed and went; the answer's text came piece by piece, and nothing ran for it.
+        #expect(shown == "新增 58[1]。")
+        #expect(progress.filter { $0 == "text" }.count > 2)
+        #expect(!progress.contains("answer") && thread.steps.map(\.name) == ["metric_window"])
+    }
+
     @Test func aSearchPastTheLimitTellsTheModel() async {
         let result = await AskEngine.searched(AskToolCall(id: "s", name: "web_search", arguments: ["query": "x benchmarks"]), search: { _ in
             throw AskSearchLimit("No more web searches for this question.")
@@ -252,14 +487,14 @@ struct AskEngineTests {
         #expect(thread.items[2] == ["role": "tool", "tool_call_id": "c1", "content": .string(Self.output)])
     }
 
-    @Test func atMostEightToolsRunAtOnce() async throws {
-        let calls = (1...9).map { Responses.call(id: "c\($0)", name: "events", arguments: "{}") }
+    @Test func atMostTenToolsRunAtOnce() async throws {
+        let calls = (1...11).map { Responses.call(id: "c\($0)", name: "events", arguments: #"{"days":\#($0)}"#) }
         let model = ScriptedModel([Responses.completed(calls), Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])])
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
         _ = try await engine(model).answer(&thread) { _ in }
-        #expect(thread.steps.count == 9)
-        #expect(thread.steps.prefix(8).allSatisfy { $0.output == Self.output })
-        #expect(thread.steps[8].output.contains("At most 8"))
+        #expect(thread.steps.count == 11)
+        #expect(thread.steps.prefix(10).allSatisfy { $0.output == Self.output })
+        #expect(thread.steps[10].output.contains("At most 10"))
     }
 
     /// The app updates its UI from `progress`, so it must come on the caller's actor, tool results included.
@@ -291,7 +526,7 @@ struct AskEngineTests {
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: tools, locale: nil, timeZone: nil)
         _ = try await engine(model).answer(&thread) { _ in }
         #expect(model.requests[0]["tools"]?.items?.compactMap { $0["name"]?.string } == tools.map(\.name))
-        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, web_search, task_create, task_list, task_update, task_delete, memory_save, memory_forget."}"#)
+        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, counting, web_search, think, task_create, task_list, task_update, task_delete, app_read, app_change, app_offer."}"#)
 
         // A thread kept before tools were chosen per question has every tool.
         var kept = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(thread)) as? [String: Any])
@@ -299,6 +534,27 @@ struct AskEngineTests {
         let read = try JSONDecoder().decode(AskThread.self, from: JSONSerialization.data(withJSONObject: kept))
         #expect(read.offered.map(\.name) == AskTools.all.map(\.name))
         #expect(thread.restarted(in: .messages).tools == thread.tools)
+    }
+
+    @Test func aThoughtRunsNothingAndShowsNoStep() async throws {
+        let model = ScriptedModel([
+            Responses.toolCall(id: "t1", name: "think", arguments: #"{"thought":"write answer"}"#),
+            Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])
+        ])
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
+        var shown: [String] = []
+        let engine = AskEngine(
+            send: { _, request in model.send(request) },
+            run: { call in Issue.record("ran \(call.name)"); return AskToolResult(callId: call.id, output: "{}", title: call.name) },
+            search: { _ in [] }
+        )
+        let answer = try await engine.answer(&thread) { event in
+            if case .tools(let calls) = event { shown += calls.map(\.name) }
+            if case .result(let result) = event { shown.append(result.callId) }
+        }
+        #expect(answer.answer == "ok")
+        #expect(shown.isEmpty)
+        #expect(thread.steps.map(\.output) == ["{}"], "the model still gets its result")
     }
 
     @Test func aStreamThatEndsEarlyOrFailsIsAnError() async throws {
@@ -318,6 +574,51 @@ struct AskEngineTests {
         #expect(throws: AskModelError("stopped: max_tokens")) { try reader.reply() }
     }
 
+    @Test func aReadMadeAgainWithTheSameArgumentsIsNotRunAgain() async throws {
+        let model = ScriptedModel([
+            Responses.completed([
+                Responses.call(id: "call_1", name: "metric_daily", arguments: #"{"metric":"new_users"}"#),
+                Responses.call(id: "call_2", name: "metric_daily", arguments: #"{"metric":"new_users"}"#)
+            ]),
+            Responses.completed([
+                Responses.call(id: "call_3", name: "metric_daily", arguments: #"{ "metric": "new_users" }"#),
+                Responses.call(id: "call_4", name: "metric_daily", arguments: #"{"metric":"active_users"}"#)
+            ]),
+            Responses.answer([#"{"answer":"在涨。","cards":[],"charts":[],"followUps":[],"links":[]}"#])
+        ])
+        let runs = SearchLog()
+        let engine = AskEngine(
+            send: { _, request in model.send(request) },
+            run: { call in
+                await runs.add(call.id)
+                return AskToolResult(callId: call.id, output: Self.output, title: call.name)
+            },
+            search: { _ in [] }
+        )
+        var thread = AskThread(api: .responses, model: "official", question: "新增怎么样", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
+        var shown: [String] = []
+        _ = try await engine.answer(&thread) { progress in
+            if case .tools(let calls) = progress { shown += calls.map(\.id) }
+        }
+        #expect(await runs.queries.sorted() == ["call_1", "call_4"])
+        #expect(shown == ["call_1", "call_4"], "a repeat is no step the person sees")
+        #expect(thread.steps.map(\.output) == [Self.output, AskEngine.repeated, AskEngine.repeated, Self.output])
+
+        // A read that failed may be tried again; the phone's own tools are never held back.
+        let failed = [AskThread.Step(callId: "c", name: "metric_daily", arguments: ["metric": "new_users"], output: #"{"error":"failed"}"#)]
+        let again = [AskToolCall(id: "a", name: "metric_daily", arguments: ["metric": "new_users"])]
+        #expect(AskEngine.repeats(again, after: failed, offered: AskTools.all).isEmpty)
+        let note = AskToolCall(id: "m", name: "memory_save", arguments: ["text": "x"])
+        #expect(AskEngine.repeats([note, note], after: [], offered: AskTools.all).isEmpty)
+
+        // A change makes every read before it worth making again: the model checks what it changed.
+        let read = AskThread.Step(callId: "r", name: "insight", arguments: ["chart": "7"], output: "{}")
+        let change = AskThread.Step(callId: "w", name: "insight_save", arguments: ["chart": "7"], output: "{}")
+        let reread = [AskToolCall(id: "b", name: "insight", arguments: ["chart": "7"])]
+        #expect(AskEngine.repeats(reread, after: [read], offered: AskTools.all) == ["b"])
+        #expect(AskEngine.repeats(reread, after: [read, change], offered: AskTools.all).isEmpty)
+    }
+
     @Test func restartingInAnotherAPIKeepsTheCallsMade() {
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: "en", timeZone: nil)
         thread.calls = 2
@@ -330,6 +631,30 @@ struct AskEngineTests {
     // MARK: Helpers
 
     static let output = #"{"current":{"total":58},"previous":{"total":94}}"#
+
+    @Test func aServiceConnectedWhileItWaitedBringsItsTools() async throws {
+        let model = ScriptedModel([
+            Responses.toolCall(id: "c1", name: "app_offer", arguments: #"{"do":"connect","service":"linear","why":"Issues"}"#),
+            Responses.toolCall(id: "c2", name: "issues", arguments: "{}"),
+            Responses.answer([#"{"answer":"ok","cards":[],"followUps":[],"links":[]}"#])
+        ])
+        let tools = AskTools.offered(for: [AskToolsTests.project(posthog: false, appStore: true)])
+        #expect(!tools.contains { $0.name == "issues" })
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: tools, locale: nil, timeZone: nil)
+        let engine = AskEngine(
+            send: { _, request in model.send(request) },
+            run: { call in
+                call.name == AppTools.offer
+                    ? AskToolResult(callId: call.id, output: #"{"done":true}"#, title: "", addsTools: ["changes", "issues"])
+                    : AskToolResult(callId: call.id, output: Self.output, title: call.name)
+            },
+            search: { _ in [] }
+        )
+        _ = try await engine.answer(&thread) { _ in }
+        #expect(model.requests[1]["tools"]?.items?.compactMap { $0["name"]?.string }.contains("issues") == true)
+        #expect(thread.steps[1].output == Self.output, "the new tool runs")
+        #expect(thread.tools?.contains("changes") == true, "and stays for a follow-up's restart")
+    }
 
     private func engine(_ model: ScriptedModel, search: @escaping AskEngine.Search = { _ in [] }) -> AskEngine {
         AskEngine(

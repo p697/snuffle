@@ -2,7 +2,7 @@ import SnuffleKit
 import StoreKit
 import SwiftUI
 
-/// Snuffle Pro. Refreshing stays free; Pro adds a week of 问问 several times the free one, more scheduled tasks
+/// Snuffle Pro. Refreshing stays free; Pro adds several times the free 问问 allowance, more scheduled tasks
 /// (questions among them), unlimited projects, 30-day history and widgets. A poster of these in giant figures, the one
 /// that brought the person here first and inverted, over a panel with the plans.
 /// A subscriber sees their plan marked as current, can switch to lifetime and manages the subscription from here.
@@ -52,7 +52,12 @@ struct PaywallView: View {
             Analytics.paywallViewed(reason)
             director?.panelOpened()
         }
-        .onDisappear { director?.panelClosed() }
+        .onDisappear {
+            director?.panelClosed()
+            if reason == .ask, ask.consented, ask.isOut || ask.balance == nil || ask.accountFailure != nil {
+                Task { await ask.refreshAccount(force: true) }
+            }
+        }
         .manageSubscriptionsSheet(isPresented: $manage)
         .onChange(of: manage) { _, open in
             if !open, closeAfterManage { dismiss() }
@@ -83,7 +88,7 @@ struct PaywallView: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.navIcon)
                     .frame(width: 44, height: 44)
             }
             .padding(.trailing, -14)

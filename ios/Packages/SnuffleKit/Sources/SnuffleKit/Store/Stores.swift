@@ -152,7 +152,7 @@ public enum MetricsInUse {
 
     public static func forProject(_ project: Project, widgets: Set<Metric>) -> Set<Metric> {
         let rows = project.surfaceRows.isEmpty ? [] : [project.card.perSurface]
-        return Set(project.card.metrics + rows + board + subscriptions + widgets).filter { $0.isAvailable(in: project) }
+        return Set(project.card.metrics + rows + board + subscriptions + (project.metrics.revenue == .stripe ? Metric.sales : []) + widgets).filter { $0.isAvailable(in: project) }
     }
 }
 
@@ -164,6 +164,8 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     public var listings: [UUID: StoreListings]
     public var refreshDay: Date?
     public var refreshCountToday: Int
+    /// Only the last completed round, keyed by project. An older cache has nothing to replay.
+    public var overviewMarks: [UUID: SnapshotChange] = [:]
     public var lastRefresh: Date?
     /// The reviews kept the last time the 商店 tab was open (`Review.id`), so its dot only tells about new ones.
     public var seenReviews: Set<String>
@@ -186,7 +188,7 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh, seenReviews, readings, setAside
+        case snapshots, reviews, listings, refreshDay, refreshCountToday, lastRefresh, seenReviews, readings, setAside, overviewMarks
     }
 
     /// Caches saved before listings or seen reviews were kept have none.
@@ -197,6 +199,7 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         listings = (try? container.decodeIfPresent([UUID: StoreListings].self, forKey: .listings)) ?? [:]
         refreshDay = try container.decodeIfPresent(Date.self, forKey: .refreshDay)
         refreshCountToday = try container.decode(Int.self, forKey: .refreshCountToday)
+        overviewMarks = (try? container.decode([UUID: SnapshotChange].self, forKey: .overviewMarks)) ?? [:]
         lastRefresh = try container.decodeIfPresent(Date.self, forKey: .lastRefresh)
         seenReviews = (try? container.decodeIfPresent(Set<String>.self, forKey: .seenReviews)) ?? []
         readings = (try? container.decodeIfPresent(ReadingStore.self, forKey: .readings)) ?? ReadingStore()
@@ -265,7 +268,6 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     /// failed keeps its last reviews; one no longer connected loses them.
     @discardableResult
     public mutating func land(_ result: RefreshResult, for project: Project) -> ProjectSnapshot {
-        // Every project of a refresh carries the same numbers: landing them again changes nothing.
         if let numbers = result.numbers { readings.land(numbers) }
         var read = result.snapshot
         read.take(readings, result.numbers, for: project)
@@ -286,6 +288,7 @@ public struct RefreshCache: Codable, Sendable, Equatable {
         if !setAside.isEmpty { setAside.formIntersection(reviews.values.joined().map(\.id)) }
         if !result.reviews.isEmpty { snapshot[.reviewsToAnswer] = Double(list.filter { waitsForReply($0, at: snapshot.fetchedAt) }.count) }
         snapshot.readAt = Self.readAt(snapshot, before: snapshots[project.id], connectors: project.connectors)
+        overviewMarks[project.id] = nil
         snapshots[project.id] = snapshot
         return snapshot
     }
@@ -312,13 +315,14 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     }
 
     /// Counts a finished refresh, starting the count over on a new local day.
-    public mutating func recordRefresh(at date: Date, calendar: Calendar = .current) {
+    public mutating func recordRefresh(at date: Date, overviewMarks: [UUID: SnapshotChange] = [:], calendar: Calendar = .current) {
         let day = calendar.startOfDay(for: date)
         if refreshDay != day {
             refreshDay = day
             refreshCountToday = 0
         }
         refreshCountToday += 1
+        self.overviewMarks = overviewMarks
         lastRefresh = date
     }
 }

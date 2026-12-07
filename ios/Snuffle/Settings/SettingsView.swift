@@ -2,18 +2,18 @@ import SnuffleKit
 import SwiftUI
 
 /// Pages pushed inside 设置.
-enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), askModel, askMemory }
+enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), changes }
 
 /// 设置: Pro, the projects, the connections, 问问's model and memory, how the app looks and refreshes, and demo mode.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
     @State private var paywall = false
     @State private var manage = false
     @State private var scenario = DemoWorld.Scenario.natural
     @State private var path: [SettingsRoute]
+    @State private var askShown = false
 
     /// `path` opens on a page inside, as 总览's 调整顺序 does with the projects.
     init(path: [SettingsRoute] = []) {
@@ -34,10 +34,8 @@ struct SettingsView: View {
                         ConnectionsView()
                     case .connection(let id):
                         if let connection = model.workspace.connections.first(where: { $0.id == id }) { ConnectionView(connection: connection) }
-                    case .askModel:
-                        AskModelView()
-                    case .askMemory:
-                        MemoryView(pushed: true)
+                    case .changes:
+                        ChangeLogView()
                     }
                 }
         }
@@ -77,6 +75,7 @@ struct SettingsView: View {
         }
         .background(Palette.paper.ignoresSafeArea())
         .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
+        .askPanel(isPresented: $askShown)
         .manageSubscriptionsSheet(isPresented: $manage)
     }
 
@@ -93,7 +92,7 @@ struct SettingsView: View {
                         .foregroundStyle(Palette.onAccent.opacity(0.7))
                 }
                 Spacer()
-                Image(systemName: "arrow.forward").font(.system(size: 15, weight: .heavy))
+                Image(systemName: "arrow.forward").font(.rowIcon)
             }
             .foregroundStyle(Palette.onAccent)
             .padding(18)
@@ -136,7 +135,7 @@ struct SettingsView: View {
                             .frame(minHeight: 36)
                             .background(accent, in: Capsule())
                     } else if opensPaywall {
-                        Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.stripMuted)
+                        Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.stripMuted)
                     }
                 }
                 .foregroundStyle(Palette.stripText)
@@ -169,26 +168,30 @@ struct SettingsView: View {
     private var places: some View {
         CardGroup {
             NavigationLink(value: SettingsRoute.projects) {
-                placeRow(String(localized: "项目"), symbol: "square.grid.2x2", value: String(localized: "\(model.projects.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
+                placeRow(String(localized: "项目"), icon: RowIcon(symbol: "square.grid.2x2"), value: String(localized: "\(model.projects.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
             }
             .accessibilityIdentifier("settingsProjects")
             if !model.settings.demoMode, !model.workspace.connections.isEmpty {
                 RowDivider()
                 NavigationLink(value: SettingsRoute.connections) {
-                    placeRow(String(localized: "连上的服务"), symbol: "link", value: String(localized: "\(model.workspace.connections.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."), warning: signInWarning)
+                    placeRow(String(localized: "连上的服务"), icon: RowIcon(symbol: "link"), value: String(localized: "\(model.workspace.connections.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."), warning: signInWarning)
                 }
                 .accessibilityIdentifier("connections")
             }
             RowDivider()
-            NavigationLink(value: SettingsRoute.askModel) {
-                placeRow(String(localized: "问问的模型"), symbol: "sparkles", value: ask.ownModel?.model.provider.name ?? String(localized: "官方"))
+            Button {
+                Analytics.askSettingsOpened(.settings)
+                askShown = true
+            } label: {
+                placeRow(String(localized: "问问设置"), icon: RowIcon(glyph: .trendBubble),
+                         subtitle: String(localized: "额度、模型与记忆"))
             }
-            .accessibilityIdentifier("settingsAskModel")
+            .accessibilityIdentifier("settingsAsk")
             RowDivider()
-            NavigationLink(value: SettingsRoute.askMemory) {
-                placeRow(String(localized: "问问记得的事"), symbol: "brain", value: String(localized: "\(ask.memory.notes.count) 个", comment: "How many projects, signed-in accounts or notes Ask keeps, on a Settings row."))
+            NavigationLink(value: SettingsRoute.changes) {
+                placeRow(String(localized: "改动记录"), icon: RowIcon(symbol: "clock.arrow.circlepath"), subtitle: String(localized: "你和问问改过的设置"))
             }
-            .accessibilityIdentifier("settingsAskMemory")
+            .accessibilityIdentifier("settingsChanges")
         }
         .buttonStyle(.plain)
     }
@@ -198,14 +201,12 @@ struct SettingsView: View {
         model.connections.first(where: model.needsSignIn).map { String(localized: "\($0.connector.displayName) 要重新登录") }
     }
 
-    private func placeRow(_ title: String, symbol: String, value: String, warning: String? = nil) -> some View {
+    private func placeRow(_ title: String, icon: RowIcon, value: String = "", subtitle: String? = nil, warning: String? = nil) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .frame(width: 30)
+            icon
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(Palette.ink2) }
                 if let warning {
                     HStack(spacing: 6) {
                         Circle().fill(Palette.warn).frame(width: 7, height: 7)
@@ -215,7 +216,7 @@ struct SettingsView: View {
             }
             Spacer(minLength: 8)
             Text(value).font(.system(size: 15)).foregroundStyle(Palette.ink2)
-            Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.faint)
+            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
         }
         .frame(minHeight: 52)
         .contentShape(Rectangle())

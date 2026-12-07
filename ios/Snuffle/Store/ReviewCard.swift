@@ -10,9 +10,12 @@ struct ReviewCard: View {
     /// Off when the list shows one project, whose badge and name would repeat on every card.
     var showsProject = true
     var draft: String?
+    /// 问问 is still writing its answer: an unanswered review keeps the place of the reply it drafts after the text.
+    var drafting = false
     var onReply: () -> Void
     @Environment(ReviewTranslator.self) private var translator
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The draft in the reader's language, while the review is shown translated; it is published as written.
     @State private var draftShown: String?
 
@@ -64,7 +67,11 @@ struct ReviewCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             } else {
-                if let draft { drafted(draftShown ?? draft) }
+                if let draft {
+                    drafted(draftShown ?? draft)
+                } else if drafting {
+                    pendingDraft
+                }
                 Button(action: onReply) {
                     Text(draft != nil && review.canReply ? AskActions.reviewReply.confirm() : String(localized: "回复"))
                         .font(.system(size: 15, weight: .bold))
@@ -81,7 +88,15 @@ struct ReviewCard: View {
         }
         .padding(16)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .contextMenu { setAside }
+        .contextMenu {
+            AskThisButton(title: "问问这条", entry: .record, item: { attachment }, suggestions: {
+                [String(localized: "这个问题团队在修吗？"), String(localized: "还有多少人在说这个？"), String(localized: "帮我起草一条回复")]
+            })
+            if review.reply == nil, review.canReply {
+                AskThisButton(title: "让问问起草回复", systemImage: "pencil.line", question: String(localized: "帮我起草一条回复"), entry: .record, item: { attachment })
+            }
+            setAside
+        }
         .marksSeen(.review(review.id), marked: model.newReviews.contains(review.id))
         .task(id: review) { translator.appeared(review) }
         .task(id: draft == nil ? nil : shown.body) {
@@ -91,6 +106,12 @@ struct ReviewCard: View {
             }
             draftShown = try? await translator.translate(draft, from: source, to: translator.reader)
         }
+    }
+
+    /// The review as 问问 reads it, named by its title or the start of what it says.
+    private var attachment: AskAttachment {
+        let title = review.title.flatMap { $0.isEmpty ? nil : $0 } ?? String(review.body.prefix(40))
+        return .review(review, title: title)
     }
 
     /// 不用回: a recent review the person will not answer stops waiting for a reply, on 商店 and in 待你处理; taken back the
@@ -108,6 +129,27 @@ struct ReviewCard: View {
                 }
             }
         }
+    }
+
+    /// The draft's box while 问问 writes it, lines standing in for its words.
+    private var pendingDraft: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("问问起草的回复", systemImage: "pencil.line")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Palette.ink2)
+            Text(verbatim: String(repeating: "Snuffle ", count: 40))
+                .font(.system(size: 14))
+                .lineLimit(4)
+                .redacted(reason: .placeholder)
+                .phaseAnimator(reduceMotion ? [1] : [1, 0.4]) { content, opacity in content.opacity(opacity) } animation: { _ in
+                    .easeInOut(duration: 0.9)
+                }
+                .accessibilityHidden(true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+        .accessibilityElement(children: .combine)
     }
 
     /// 问问's draft: dashed, since nothing is published until the person sends it.

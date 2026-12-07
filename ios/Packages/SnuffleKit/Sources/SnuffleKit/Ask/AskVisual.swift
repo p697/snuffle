@@ -16,6 +16,8 @@ public struct AskVisual: Codable, Hashable, Sendable {
         case retention
         /// Each store's rating (`ratings`), drawn as the 商店 tab draws it.
         case ratings
+        /// A PostHog chart (`chart`, `insight`, `sql`): its tile and result, drawn as the dashboards draw them.
+        case insight
     }
 
     /// A store's rating under an answer.
@@ -47,26 +49,34 @@ public struct AskVisual: Codable, Hashable, Sendable {
     public var kind: Kind
     public var points: [Point]
     /// Drawn as money rather than a count.
+    public var currency: String?
     public var money = false
     /// A trend's last day is today, not over.
     public var partialLast = false
     /// The `RevenueDetail.Split` bars of revenue are parts of, which names their labels; nil for other bars.
     public var split: String?
-    /// A funnel's, retention's or ratings' own shape; their points are empty.
+    /// A funnel's, retention's, ratings' or PostHog chart's own shape; their points are empty.
     public var funnel: InsightResult.Funnel?
     public var retention: InsightResult.Retention?
     public var ratings: [Rating]?
+    /// A PostHog chart's tile (its kind, display and query) and the result read for it.
+    public var insight: InsightTile?
+    public var result: InsightResult?
 
-    public init(kind: Kind, points: [Point], money: Bool = false, partialLast: Bool = false, split: String? = nil,
-                funnel: InsightResult.Funnel? = nil, retention: InsightResult.Retention? = nil, ratings: [Rating]? = nil) {
+    public init(kind: Kind, points: [Point], money: Bool = false, currency: String? = nil, partialLast: Bool = false, split: String? = nil,
+                funnel: InsightResult.Funnel? = nil, retention: InsightResult.Retention? = nil, ratings: [Rating]? = nil,
+                insight: InsightTile? = nil, result: InsightResult? = nil) {
         self.kind = kind
         self.points = points
         self.money = money
+        self.currency = currency
         self.partialLast = partialLast
         self.split = split
         self.funnel = funnel
         self.retention = retention
         self.ratings = ratings
+        self.insight = insight
+        self.result = result
     }
 
     /// The most a chart shows: bars past the eighth are too thin to read, and a trend is never longer than a function
@@ -82,21 +92,21 @@ public struct AskVisual: Codable, Hashable, Sendable {
 
     /// A number as the chart's labels show it.
     public func text(_ value: Double) -> String {
-        money ? Format.money(value) : Format.number(Int(value.rounded()))
+        money ? Format.money(value, currency: currency ?? "USD") : Format.number(Int(value.rounded()))
     }
 
     /// A trend that is worth drawing: at least three days, not all zero.
-    static func trend(_ points: [Point], money: Bool, partialLast: Bool) -> AskVisual? {
+    static func trend(_ points: [Point], money: Bool, currency: String? = nil, partialLast: Bool) -> AskVisual? {
         let points = rounded(points, money: money)
         guard points.count >= 3, points.contains(where: { $0.value != 0 }) else { return nil }
-        return AskVisual(kind: .trend, points: Array(points.suffix(maxDays)), money: money, partialLast: partialLast)
+        return AskVisual(kind: .trend, points: Array(points.suffix(maxDays)), money: money, currency: currency, partialLast: partialLast)
     }
 
     /// Bars worth drawing: at least two values, not all zero.
-    static func bars(_ points: [Point], money: Bool, split: String? = nil) -> AskVisual? {
+    static func bars(_ points: [Point], money: Bool, currency: String? = nil, split: String? = nil) -> AskVisual? {
         let shown = rounded(points, money: money).filter { $0.value > 0 || ($0.previous ?? 0) > 0 }.prefix(maxBars)
         guard shown.count >= 2 else { return nil }
-        return AskVisual(kind: .bars, points: Array(shown), money: money, split: split)
+        return AskVisual(kind: .bars, points: Array(shown), money: money, currency: currency, split: split)
     }
 
     /// A funnel worth drawing: someone did its first step.

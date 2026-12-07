@@ -11,13 +11,11 @@ nonisolated enum CatSeat: Hashable {
     case composer
     /// On 「回答好了」 above the tab bar, for an answer that came back while 问问 was not in front.
     case landed
-    /// On the card that asks before 问问's first question.
-    case consent
 
     /// A seat on 问问's page, gone from the screen when another tab is in front.
     var inAsk: Bool {
         switch self {
-        case .answer, .composer, .consent: true
+        case .answer, .composer: true
         case .home, .landed: false
         }
     }
@@ -28,6 +26,8 @@ nonisolated struct CatInputs: Equatable {
     var askInFront = false
     /// The keyboard is up over 问问.
     var typingInAsk = false
+    /// Owns the composer from microphone preparation through finalization, even in silence.
+    var dictatingInAsk = false
     /// A refresh runs, or the cat still reacts to the last one.
     var refreshing = false
     /// The question being answered in the conversation 问问 has open.
@@ -37,7 +37,6 @@ nonisolated struct CatInputs: Equatable {
     /// The newest turn of the conversation 问问 has open, while it has a line for the cat (`AskTurn.hasCatLine`).
     var newest: UUID?
     var landedShown = false
-    var consentShown = false
     /// The answer it stays beside once done, until the person does something else (the director's).
     var stayingWith: UUID?
     /// The newest answer's line is in view, settled a moment after a scroll (the director's).
@@ -62,8 +61,12 @@ final class CatDirector {
     private(set) var faded = false
     /// Up over the button to leave home, or just back.
     private(set) var poppedOut = false
+    /// The seat whose cat is ducked out of sight behind its edge, as it changes between the button and the input.
+    private(set) var ducked: CatSeat?
     /// The paywall is up and plays its own cat, so home shows none.
     private(set) var panels = 0
+    /// Off chasing the laser dot (`CatPlay`), drawn by the play layer, so home shows none.
+    private(set) var playing = false
     private(set) var inputs = CatInputs()
     /// How it took the latest answer, on whichever seat it sits once it gets there (`face(_:at:)`).
     private(set) var reaction: CatState.Reaction?
@@ -73,6 +76,9 @@ final class CatDirector {
 
     /// Seats on screen now, from the stage.
     @ObservationIgnored var onStage: Set<CatSeat> = []
+    // The tab bar returns at keyboardWillHide, while the composer is still moving.
+    @ObservationIgnored var keyboardPresented = false
+    @ObservationIgnored private var pinnedTurn: UUID?
     @ObservationIgnored var reduceMotion = false
     @ObservationIgnored private var move: Task<Void, Never>?
     @ObservationIgnored private var settle: Task<Void, Never>?
@@ -102,7 +108,7 @@ final class CatDirector {
 
     /// The seat for a moment of the app: what the person is doing now, then whatever is still going, else home.
     static func seat(for inputs: CatInputs) -> CatSeat {
-        if inputs.consentShown, inputs.askInFront { return .consent }
+        if inputs.dictatingInAsk { return .composer }
         if inputs.typingInAsk, inputs.answering == nil { return .composer }
         if inputs.refreshing { return .home }
         if let turn = inputs.answering {
@@ -133,7 +139,7 @@ final class CatDirector {
             next.stayingWith = done
         }
         // until the person leaves 问问, types, refreshes, asks again or opens another conversation.
-        if !new.askInFront || new.typingInAsk || (new.refreshing && !old.refreshing) || new.answering != nil || new.newest != next.stayingWith {
+        if !new.askInFront || new.typingInAsk || new.dictatingInAsk || (new.refreshing && !old.refreshing) || new.answering != nil || new.newest != next.stayingWith {
             next.stayingWith = nil
         }
         apply(next)
@@ -184,9 +190,40 @@ final class CatDirector {
     func panelOpened() { panels += 1 }
     func panelClosed() { panels = max(0, panels - 1) }
 
+    /// The play layer takes the cat from home to chase the dot.
+    func playTook() {
+        touched()
+        playing = true
+    }
+
+    /// Back home from the chase: the button catches it as it lands.
+    func playReturned(direction: Double) {
+        guard playing else { return }
+        playing = false
+        lastDirection = direction
+        landings += 1
+    }
+
     private func apply(_ next: CatInputs) {
+        let startingVoice = next.dictatingInAsk && !inputs.dictatingInAsk
         if next != inputs { inputs = next }
-        go(to: Self.seat(for: next))
+        let destination = Self.seat(for: next)
+        if startingVoice {
+            // A short utterance can finish before a jump, fade or keyboard swap lands.
+            // Take the seat now, even if a pending move already targets the composer.
+            move?.cancel()
+            settle?.cancel()
+            flight = nil
+            ducked = nil
+            faded = false
+            poppedOut = false
+            reaction = nil
+            pending = nil
+            target = destination
+            seat = destination
+        } else {
+            go(to: destination)
+        }
     }
 
     // MARK: Moving
@@ -196,6 +233,7 @@ final class CatDirector {
         guard destination != target else { return }
         target = destination
         move?.cancel()
+        ducked = nil
         if let flight {
             self.flight = CatFlight(from: flight.from, to: destination, fromHidden: flight.fromHidden, turning: flight.id)
             return
@@ -211,15 +249,37 @@ final class CatDirector {
         move = Task { [weak self] in await self?.travel(from: from, to: destination) }
     }
 
+    /// Only the newest turn reports whether the transcript has reached its landing position.
+    func answerPinned(_ turn: UUID, _ pinned: Bool) {
+        if pinned { pinnedTurn = turn }
+        else if pinnedTurn == turn { pinnedTurn = nil }
+    }
+
     private func travel(from: CatSeat, to destination: CatSeat) async {
-        // A seat that is just appearing (a new answer's line, 「回答好了」) gets a moment to be laid out.
-        for _ in 0..<6 where !onStage.contains(destination) {
-            try? await Task.sleep(for: .milliseconds(50))
+        // Keep the seated cat on the moving composer. The request and the question bubble are already under way.
+        // A long answer or interrupted scroll may never pin: after the deadline use the existing fade.
+        var fadeAcross = false
+        if from == .composer, case .answer(let turn) = destination, inputs.answering == turn, !reduceMotion {
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: .milliseconds(750))
+            while keyboardPresented || pinnedTurn != turn || !onStage.contains(destination) {
+                guard !Task.isCancelled else { return }
+                guard clock.now < deadline else {
+                    fadeAcross = true
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+        } else {
+            // A seat that is just appearing (a new answer's line, 「回答好了」) gets a moment to be laid out.
+            for _ in 0..<6 where !onStage.contains(destination) {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
         }
         guard !Task.isCancelled else { return }
         // An answer whose line never came on screen is out of view, too far up a long conversation to be laid out.
         if case .answer = destination, !onStage.contains(destination) { return answerInView(false) }
-        if reduceMotion || !onStage.contains(destination) {
+        if reduceMotion || fadeAcross || !onStage.contains(destination) {
             withAnimation(.easeOut(duration: 0.12)) { faded = true }
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
@@ -230,6 +290,9 @@ final class CatDirector {
             return
         }
         faded = false
+        // The keys come up or go down over the button, hiding a leap from it or to it: the cat ducks behind the one
+        // and comes up behind the other, as it does behind the button.
+        if Set([from, destination]) == [.home, .composer] { return await swap(from: from, to: destination) }
         // From its ear tips at home, it comes up over the button first.
         let homeShown = onStage.contains(.home)
         if from == .home, homeShown, !(inputs.refreshing || inputs.thinking || poppedOut) {
@@ -242,6 +305,23 @@ final class CatDirector {
         // A reaction stays where it was shown.
         reaction = nil
         flight = CatFlight(from: from, to: destination, fromHidden: fromHidden)
+    }
+
+    private func swap(from: CatSeat, to destination: CatSeat) async {
+        reaction = nil
+        poppedOut = false
+        if from == .composer {
+            ducked = .composer
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+        }
+        ducked = destination == .composer ? .composer : nil
+        seat = destination
+        // A frame down out of sight, then up.
+        try? await Task.sleep(for: .milliseconds(50))
+        guard !Task.isCancelled else { return }
+        ducked = nil
+        arrived()
     }
 
     /// From the stage, once the jump's time is up.
@@ -280,7 +360,7 @@ final class CatDirector {
     // MARK: What seats draw
 
     /// This seat draws the cat now.
-    func sitting(at seat: CatSeat) -> Bool { flight == nil && self.seat == seat && !(seat == .home && panels > 0) }
+    func sitting(at seat: CatSeat) -> Bool { flight == nil && self.seat == seat && !(seat == .home && (panels > 0 || playing)) }
 
     /// The seat keeps room for the cat: it is there, on its way, or just leaving.
     func expected(at seat: CatSeat) -> Bool { target == seat || self.seat == seat }
@@ -318,6 +398,7 @@ final class CatDirector {
     /// An answer came back (`mood` nil: it failed). The cat reacts where it ends up: it may be on its way to 「回答好了」
     /// or beside the answer, so it waits for the seat to settle, and for the landing if it jumps.
     func answered(_ mood: AskMood?) {
+        guard !inputs.dictatingInAsk else { return }
         let reaction: CatState.Reaction = switch mood {
         case .calm: .calm
         case .glad: .glee
@@ -502,13 +583,15 @@ private struct CatPerchSeat: ViewModifier {
 
     func body(content: Content) -> some View {
         let sitting = director.sitting(at: seat)
+        let ducked = director.ducked == seat
+        let shown = ducked ? CatState(ducking: true) : director.face(cat, at: seat)
         let alignment: Alignment = x >= 0 ? .topLeading : .topTrailing
         let shift = x >= 0 ? x - width / 2 : x + width / 2
         content
             .background(alignment: alignment) {
                 CatCatch(token: director.landingToken(at: seat), direction: director.lastDirection) { motion in
                     if sitting {
-                        PeekingCat(state: director.face(cat, at: seat), width: width, motion: motion, touchable: touchable)
+                        PeekingCat(state: shown, width: width, motion: motion, touchable: touchable)
                             .opacity(director.faded ? 0 : 1)
                     }
                 }
@@ -516,7 +599,7 @@ private struct CatPerchSeat: ViewModifier {
                 .offset(x: shift)
             }
             .overlay(alignment: alignment) {
-                CatPaws(out: sitting && !director.faded, width: width)
+                CatPaws(out: sitting && !director.faded && !ducked, width: width)
                     .offset(x: shift, y: -width * CatPaws.flatDrop)
             }
             .catSpot(seat, .edge(width: width, x: x))
@@ -684,7 +767,7 @@ struct CatStage: View {
             let perches = spots.mapValues { $0.place.perch(in: proxy[$0.bounds]) }
             ZStack(alignment: .topLeading) {
                 Color.clear
-                if let trip, let end = perches[trip.flight.to] ?? seen.perches[trip.flight.to] {
+                if let trip, trip.flight.id == director.flight?.id, let end = perches[trip.flight.to] ?? seen.perches[trip.flight.to] {
                     FlyingCat(trip: trip, end: end)
                 }
             }
@@ -750,7 +833,7 @@ private struct FlyingCat: View {
 }
 
 /// Where the cat shows: everywhere but behind the seat it leaves or lands on.
-nonisolated private struct CatCover: Shape {
+nonisolated struct CatCover: Shape {
     var cover: CatPerch.Cover?
 
     func path(in rect: CGRect) -> Path {
@@ -795,13 +878,13 @@ struct CatCues: View {
         let newest = ask.openId.flatMap { ask.conversation($0) }?.turns.last
         let inputs = CatInputs(
             askInFront: tab == .ask,
-            typingInAsk: typing && tab == .ask,
+            typingInAsk: tab == .ask && typing,
+            dictatingInAsk: tab == .ask && ask.dictation.phase != .idle,
             refreshing: model.isRefreshing || model.cat.out,
             answering: newest.flatMap { $0.isRunning ? $0.id : nil },
             thinking: ask.isAnswering,
             newest: newest.flatMap { $0.hasCatLine ? $0.id : nil },
-            landedShown: landedShown,
-            consentShown: ask.openId == nil && (!ask.consented || ask.waiting != nil)
+            landedShown: landedShown
         )
         Color.clear
             .allowsHitTesting(false)

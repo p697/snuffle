@@ -79,11 +79,30 @@ public enum FailureKind: String, Codable, Sendable {
 public struct HTTPClient: Sendable {
     public var session: URLSession
 
-    public init(session: URLSession = .shared) {
+    public init(session: URLSession = HTTPClient.uncached) {
         self.session = session
     }
 
+    /// Every read is a refresh, so nothing is answered from a cache: GitHub, for one, says its answers keep for 60
+    /// seconds, and a list read again right after a change on the site came back as it was. Nothing read from a
+    /// platform is written to the disk cache either.
+    public static let uncached: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }()
+
     public func send(_ request: URLRequest, connector: ConnectorID) async throws -> Data {
+        if let network = RefreshNetwork.current {
+            return try await network.read(request, connector: connector) {
+                try await perform(request, connector: connector)
+            }
+        }
+        return try await perform(request, connector: connector)
+    }
+
+    private func perform(_ request: URLRequest, connector: ConnectorID) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
@@ -102,11 +121,11 @@ public struct HTTPClient: Sendable {
         case 401:
             throw SourceError.unauthorized(connector)
         case 403:
-            throw SourceError.forbidden(connector, Self.detail(from: data))
+            throw SourceError.forbidden(connector, connector == .stripe ? HTTPURLResponse.localizedString(forStatusCode: 403) : Self.detail(from: data))
         case 429:
             throw SourceError.rateLimited(connector)
         default:
-            throw SourceError.http(connector, http.statusCode, Self.detail(from: data))
+            throw SourceError.http(connector, http.statusCode, connector == .stripe ? HTTPURLResponse.localizedString(forStatusCode: http.statusCode) : Self.detail(from: data))
         }
     }
 

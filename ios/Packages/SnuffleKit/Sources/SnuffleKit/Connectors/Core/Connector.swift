@@ -68,7 +68,7 @@ public struct ConnectorLogo: Sendable, Hashable {
 
 public enum Connectors {
     /// Every connector, in the order sources are listed and read.
-    public static let all: [any Connector] = [PostHogConnector(), RevenueCatConnector(), AppStoreConnector(), GooglePlayConnector(), GitHubConnector(), LinearConnector()]
+    public static let all: [any Connector] = [PostHogConnector(), RevenueCatConnector(), StripeConnector(), AppStoreConnector(), GooglePlayConnector(), GitHubConnector(), LinearConnector()]
 
     private static let byId: [ConnectorID: any Connector] = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
