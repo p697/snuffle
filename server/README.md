@@ -153,8 +153,9 @@ Purchase counts represent original transactions verified by Ask, grouped by thei
 Validity reflects the last verified dates. Free test packs appear only under all environments. Shared pool spend,
 searches and feedback totals always cover all environments.
 
-- 概览: today against each pool's ceiling, how this cycle is being used per plan, the last 7 days per plan and feature,
-  a 14-day run chart linking to each UTC day and expandable daily totals (runs by outcome, people, credits, spend, searches, feedback), latency, Pro purchases and packs.
+- 概览: environment-scoped run cost, change from the preceding period, daily cost and run charts, latency and feature usage
+  over 7, 30 (default) or 90 UTC days. Daily rows link to runs. Shared budgets are for today; quota and purchase validity
+  reflect current state. Search and feedback detail is available for the last 30 UTC days.
 - 规则: the draft editor, its problems, what it gives more or less, credits per run and runs per cycle before and after
   on real usage, the worst monthly cost per plan, publishing, and every version.
 - 运行: each route and arm over 7 days (answered, failed and stopped shares, latency, credits, cost, 👍 share, follow-up

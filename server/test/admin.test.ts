@@ -218,6 +218,27 @@ describe("signing in", () => {
 });
 
 describe("pages", () => {
+  it("compares adjacent UTC periods and keeps the environment when switching ranges", async () => {
+    const o = await owner();
+    await run(ALICE, { at: daysAgo(30), costUsd: 1 });
+    await run(ALICE, { at: daysAgo(7), costUsd: 2 });
+    await run(ALICE, { at: daysAgo(6), costUsd: 3 });
+    await run(BOB, { environment: "Sandbox", costUsd: 4 });
+    for (const [query, days, total, previous] of [
+      ["days=7", 7, "3.00", "2.00"], ["days=999", 30, "5.00", "1.00"], ["days=90", 90, "6.00", "0.00"],
+    ] as const) {
+      const { body } = await o.get(`/?${query}`);
+      expect(body).toContain(`AI 运行成本<b>$${total}</b>`);
+      expect(body).toContain(`上期 $${previous}`);
+      expect(body).toContain(`近 ${days} 天功能用量`);
+      expect(body.match(/aria-label="[^"]+ · 每日 AI 运行成本/g)).toHaveLength(days);
+    }
+    const { body } = await o.get("/?env=Sandbox&days=7");
+    expect(body).toContain("AI 运行成本<b>$4.00</b>");
+    expect(body).toContain('?env=Sandbox&amp;days=90');
+    expect(body).toContain('?env=Production&amp;days=7');
+  });
+
   it("defaults to production and keeps sandbox purchases, usage and local accounts separate", async () => {
     const o = await owner();
     const testRun = await run(ALICE, { plan: "lifetime", environment: "Sandbox" });
