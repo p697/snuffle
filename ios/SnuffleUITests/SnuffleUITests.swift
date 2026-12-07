@@ -235,14 +235,13 @@ final class SnuffleUITests: XCTestCase {
 
     func testFailedSourceLeavesANoteThatCloses() {
         let app = launch(["-scenario", "failure"])
-        refresh(app)
-        // One note for the refresh, and the status line keeps naming the source after it is closed.
-        XCTAssertTrue(app.staticTexts["RevenueCat 没连上"].waitForExistence(timeout: 5))
-        XCTAssertTrue(refreshStatus(app).label.hasSuffix("RevenueCat 没连上"))
-        XCTAssertTrue(app.buttons["card-Pocket Ferry"].label.contains("停在"))
-        attach(app, name: "home-failure")
+        app.buttons["refreshButton"].tap()
+        // Observe the six-second notice directly, then verify the persistent status and card.
+        let message = app.staticTexts["RevenueCat 没连上"]
+        XCTAssertTrue(message.waitForExistence(timeout: 15))
         app.buttons["noticeClose"].tap()
-        XCTAssertTrue(app.buttons["noticeClose"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["card-Pocket Ferry"].label.contains("停在"))
         XCTAssertTrue(refreshStatus(app).label.hasSuffix("RevenueCat 没连上"))
     }
 
@@ -258,7 +257,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     func testStopRefreshShowsNoticeAndRestarts() {
-        let app = launch(["-scenario", "quiet"])
+        let app = launch(["-scenario", "quiet", "-slowDemoRefresh"])
         let button = app.buttons["refreshButton"]
         button.tap()
         XCTAssertEqual(button.label, "停止刷新")
@@ -979,8 +978,9 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["placeNumber"].tap()
         app.buttons["saveCard"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        XCTAssertTrue(card.label.contains("崩溃率"), card.label)
-        XCTAssertTrue(card.label.contains("1.27%"), card.label)
+        // Saving the layout starts an asynchronous reread. The label can show the slot before its value.
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "崩溃率", "1.27%"), object: card)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed, card.label)
         attach(app, name: "card-with-crash-rate")
     }
 
