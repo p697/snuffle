@@ -51,7 +51,10 @@ struct AskAttachPicker: View {
             .scrollDismissesKeyboard(.immediately)
         }
         .background(Palette.paper)
-        .safeAreaInset(edge: .bottom, spacing: 0) { tray }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if showsTray { tray.transition(.move(edge: .bottom).combined(with: .opacity)) }
+        }
+        .animation(.spring(duration: 0.38, bounce: 0.18), value: showsTray)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Palette.paper)
@@ -61,6 +64,10 @@ struct AskAttachPicker: View {
             projectId = projectId ?? conversation?.projectId.flatMap { id in projects.first { $0.id == id }?.id } ?? projects.first?.id
         }
     }
+
+    /// The tray rises once something is picked, or while what was attached before can still be taken off; until
+    /// then the charts run to the bottom of the sheet.
+    private var showsTray: Bool { !picked.isEmpty || !ask.attached.isEmpty }
 
     private var project: Project? { projects.first { $0.id == projectId } ?? projects.first }
 
@@ -179,12 +186,14 @@ struct AskAttachPicker: View {
                     .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .transition(.scale(scale: 0.5).combined(with: .opacity))
                 .accessibilityLabel(Text("移除 \(item.title)"))
             }
             if !picked.isEmpty {
                 Text(verbatim: "\(Format.number(picked.count)) / \(Format.number(AskAttachment.limit))")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.mute)
+                    .contentTransition(.numericText(value: Double(picked.count)))
                     .padding(.leading, 4)
             }
             Spacer(minLength: 8)
@@ -195,6 +204,7 @@ struct AskAttachPicker: View {
                 Group {
                     if picked.isEmpty { Text("附上") } else { Text("附上 \(picked.count) 个") }
                 }
+                .contentTransition(.numericText(value: Double(picked.count)))
                 .padding(.horizontal, 12)
             }
             .buttonStyle(WideButtonStyle())

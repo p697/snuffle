@@ -2137,16 +2137,18 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(project.waitForExistence(timeout: 5))
         attach(app, name: "at-projects")
         project.tap()
+        let done = app.buttons["askAttachDone"]
+        XCTAssertFalse(done.exists, "nothing picked, nothing at the bottom")
         let number = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-metric-'")).firstMatch
         XCTAssertTrue(number.waitForExistence(timeout: 5))
         number.tap()
         XCTAssertTrue(number.isSelected, "picking keeps the list open")
+        XCTAssertTrue(done.waitForExistence(timeout: 2), "the first pick brings the tray up")
         let chart = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-chart-'")).firstMatch
         if !chart.waitForExistence(timeout: 10) || !chart.isHittable { app.swipeUp() }
         XCTAssertTrue(chart.waitForExistence(timeout: 10))
         attach(app, name: "at-board")
         chart.tap()
-        let done = app.buttons["askAttachDone"]
         XCTAssertTrue(done.isEnabled)
         attach(app, name: "at-picked")
         done.tap()
