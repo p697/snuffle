@@ -356,7 +356,7 @@ final class AppModel {
         return cards
     }
 
-    /// Trades places with the card `offset` places away on 总览 (向上移动 / 向下移动).
+    /// Trades places with the card `offset` places away (accessibility actions in 设置 › 项目).
     func moveOnHome(_ card: HomeCard, by offset: Int, toDos: Bool) {
         var cards = homeCards(toDos: toDos)
         guard let from = cards.firstIndex(of: card), cards.indices.contains(from + offset) else { return }

@@ -1000,32 +1000,48 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["surfaceAuto"].isSelected)
     }
 
-    /// A card's menu moves it up or down; the first has no 向上移动 and the last no 向下移动.
-    func testHomeCardsMoveUpAndDown() {
-        let app = makeApp(["-resetState", "-sampleWorkspace"])
-        app.launch()
-        let first = app.buttons["card-Lumen Notes"]
-        let second = app.buttons["card-Pocket Ferry"]
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
+    /// Reordering opens Projects from the card menu, where a drag changes the Overview order.
+    func testHomeCardReorderMenu() {
+        let app = checkHomeCardReorderMenu(language: "zh-Hans", reorder: "调整顺序", removed: ["向上移动", "向下移动"])
+        let first = app.buttons["projectRow-Lumen Notes"]
+        let second = app.buttons["projectRow-Pocket Ferry"]
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
         XCTAssertLessThan(first.frame.minY, second.frame.minY)
-
-        first.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["向下移动"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["向上移动"].exists, "the first card cannot go up")
-        attach(app, name: "home-card-menu")
-        app.buttons["向下移动"].tap()
-        XCTAssertTrue(app.buttons["向下移动"].waitForNonExistence(timeout: 5))
+        first.press(forDuration: 1, thenDragTo: second, withVelocity: .slow, thenHoldForDuration: 0.6)
         XCTAssertGreaterThan(first.frame.minY, second.frame.minY)
 
-        // The last card starts under the tab bar.
-        app.swipeUp()
-        let last = app.buttons["card-Quiet Atlas"]
-        last.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["向上移动"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["向下移动"].exists, "the last card cannot go down")
-        app.buttons["向上移动"].tap()
-        XCTAssertTrue(app.buttons["向上移动"].waitForNonExistence(timeout: 5))
-        XCTAssertLessThan(last.frame.minY, first.frame.minY)
+        app.buttons["返回"].tap()
+        app.buttons["完成"].tap()
+        let firstCard = app.buttons["card-Lumen Notes"]
+        let secondCard = app.buttons["card-Pocket Ferry"]
+        XCTAssertTrue(secondCard.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(firstCard.frame.minY, secondCard.frame.minY)
+    }
+
+    func testHomeCardReorderMenuGerman() {
+        checkHomeCardReorderMenu(language: "de", reorder: "Neu anordnen", removed: ["Nach oben", "Nach unten"])
+    }
+
+    func testHomeCardReorderMenuArabic() {
+        checkHomeCardReorderMenu(language: "ar", reorder: "إعادة الترتيب", removed: ["نقل لأعلى", "نقل لأسفل"])
+    }
+
+    @discardableResult
+    private func checkHomeCardReorderMenu(language: String, reorder: String, removed: [String]) -> XCUIApplication {
+        let app = makeApp(["-resetState", "-sampleWorkspace"], language: language)
+        app.launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.press(forDuration: 1.2)
+        let action = app.buttons[reorder]
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        for label in removed {
+            XCTAssertFalse(app.buttons[label].exists, label)
+        }
+        attach(app, name: "home-card-menu-\(language)")
+        action.tap()
+        XCTAssertTrue(app.buttons["projectRow-Lumen Notes"].waitForExistence(timeout: 5))
+        return app
     }
 
     /// Holding a number drags it: onto another number the two trade places, onto "再加一行数" it starts a second row,
