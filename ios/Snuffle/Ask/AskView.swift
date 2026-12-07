@@ -17,6 +17,7 @@ struct AskView: View {
     @Environment(AskDrawer.self) private var drawer
     @Environment(\.tabBarClearance) private var clearance
     @Environment(\.keyboardShown) private var keyboardShown
+    @Environment(\.displayScale) private var scale
     @Environment(\.pageShown) private var shown
     @State private var flight = AskFlight()
     @State private var path: [AskRoute] = []
@@ -89,7 +90,7 @@ struct AskView: View {
                     // Not at the foot for a frame before the home's slot is known.
                     .opacity(centered && slotTop == nil ? 0 : 1)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { spotTop = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.onPixels(scale) } action: { spotTop = $0 }
         }
         // Dictating at a conversation's foot, the refresh's note goes over the input; on the home it stays over the bar.
         .overlay(alignment: .bottom) {
@@ -397,8 +398,9 @@ struct AskView: View {
         }
         .modifier(ComposerPerch(voice: dictation, text: $text, resting: centered && !focused && text.isEmpty ? restingGaze : nil))
         .padding(.horizontal, 12)
-        // On screen: a conversation is pushed in a page of its own, outside any coordinate space named here.
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+        // On screen: a conversation is pushed in a page of its own, outside any coordinate space named here. On whole
+        // pixels, as the home's slot is: the two place each other, and rounding noise between them would never settle.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).onPixels(scale) } action: { frame in
             composerHeight = frame.height
             composerTop = frame.minY
         }

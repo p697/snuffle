@@ -78,6 +78,8 @@ struct AskDrawerHost<Content: View>: View {
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture { drawer.close() }
+                        // On its way back in, a tap already goes to the page it uncovers.
+                        .allowsHitTesting(drawer.visible)
                         .accessibilityHidden(true)
                 }
             }
@@ -88,6 +90,8 @@ struct AskDrawerHost<Content: View>: View {
                     AskHistoryDrawer()
                         .frame(width: width)
                         .offset(x: -width * (1 - progress))
+                        // VoiceOver reads only the drawer while it is out, and only the page once it is going.
+                        .accessibilityHidden(!drawer.shown)
                 }
             }
             .gesture(DrawerPan(opens: false, forward: drawer.forward, enabled: drawer.visible,
@@ -217,7 +221,6 @@ private struct AskHistoryDrawer: View {
         .onChange(of: ask.conversations.isEmpty) { _, empty in if empty { drawer.close() } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("全部对话"))
-        .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { drawer.close() }
         .accessibilityIdentifier("askHistory")
     }

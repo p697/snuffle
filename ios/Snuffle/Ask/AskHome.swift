@@ -23,6 +23,7 @@ struct AskHome: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
+    @Environment(\.displayScale) private var scale
     @AppStorage("briefOfferHidden") private var briefOfferHidden = false
 
     /// The home's whole page, header and all, whose top is the input layer's (`ComposerSpot`). Not the screen: UIKit
@@ -47,7 +48,7 @@ struct AskHome: View {
                 .accessibilityIdentifier("askLine")
             Color.clear
                 .frame(height: slotHeight)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.page)).minY } action: { slotMoved($0) }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.page)).minY.onPixels(scale) } action: { slotMoved($0) }
                 .accessibilityHidden(true)
             questions(suggestions, stale: line == .stale)
         }
@@ -243,6 +244,18 @@ private struct AskHomeLayout: Layout {
         subviews[0].place(at: CGPoint(x: bounds.midX, y: top - Self.above), anchor: .bottom, proposal: width)
         subviews[1].place(at: CGPoint(x: bounds.minX, y: top), proposal: ProposedViewSize(width: bounds.width, height: slot.height))
         subviews[2].place(at: CGPoint(x: bounds.midX, y: top + slot.height + Self.below), anchor: .top, proposal: width)
+    }
+}
+
+extension CGFloat {
+    /// On the screen's pixel grid. The home's slot and the input place each other from what they measure; measured
+    /// raw, they can differ by a rounding error each pass and never settle.
+    func onPixels(_ scale: CGFloat) -> CGFloat { (self * scale).rounded() / scale }
+}
+
+extension CGRect {
+    func onPixels(_ scale: CGFloat) -> CGRect {
+        CGRect(x: minX.onPixels(scale), y: minY.onPixels(scale), width: width.onPixels(scale), height: height.onPixels(scale))
     }
 }
 
