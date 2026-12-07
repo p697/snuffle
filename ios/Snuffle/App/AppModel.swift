@@ -28,12 +28,17 @@ struct ToDoReads: Equatable {
 
 /// How the cat looks: the refresh's choreography behind the button, and what each seat shows (`CatDirector`).
 struct CatState: Equatable {
-    /// `look`: nothing changed anywhere; the cat looks left and right and has nothing to say. 问问's answers: `calm`
-    /// a slow blink, `concerned` ears back and eyes down, `puzzled` a tilt with one ear down.
-    enum Reaction: Equatable { case glee, cheer, blink, flat, look, calm, concerned, puzzled }
+    /// `look`: nothing changed anywhere; the cat looks left and right and has nothing to say. `flat`: a source failed;
+    /// ears back, it looks up at the cards. `meet`: the first read of a product of the person's own; it looks up at
+    /// the cards and blinks slowly, and never hops for it. `yawn`: it stretches up and yawns, waking after days away or
+    /// with nothing new late at night. 问问's answers: `calm` a slow blink, `concerned` ears back and eyes down,
+    /// `puzzled` a tilt with one ear down.
+    enum Reaction: Equatable { case glee, cheer, blink, flat, look, meet, yawn, calm, concerned, puzzled }
 
     var out = false
     var sniffing = false
+    /// Late at night its eyelids hang half shut while it sniffs.
+    var sleepy = false
     var ducking = false
     var reaction: Reaction?
     /// Bumped to replay the same reaction twice in a row.
@@ -100,6 +105,10 @@ final class AppModel {
     /// The note above the tab bar when a source failed (`SourceProblem`), or a retry under way or done.
     private(set) var notice: RefreshNotice?
     private(set) var cat = CatState()
+    /// What the cat remembers of the person (`CatMemory`).
+    @ObservationIgnored private var catMemory = SharedContainer.catMemory.load() ?? CatMemory()
+    /// Today is a day for the cat's hat: worked out at launch, when the app comes to the front and after a refresh.
+    private var catHat = false
     /// Progress of the current refresh (0…1): the button's arrow grows back to full length as it rises.
     private(set) var refreshProgress: Double = 0
     /// From the cat's last reaction until it is back in, when no source failed: the button shows a tick.
@@ -175,11 +184,53 @@ final class AppModel {
         if settings.demoMode { startDemo() }
         applyLaunchArguments()
         syncAnalytics()
+        updateCatDay()
     }
 
     private func syncAnalytics() {
         Analytics.setWorkspace(demoMode: settings.demoMode, projectCount: workspace.projects.count)
     }
+
+    // MARK: The cat's days
+
+    /// What the cat wears today: a bow with Pro, a hat on the person's anniversary or New Year.
+    var catWear: CatWear { CatWear(bow: pro.isPro, hat: catHat) }
+
+    /// Days without a refresh after which the cat has fallen asleep behind the button: the next refresh wakes it with
+    /// a stretch, a yawn and a slow blink before it sniffs.
+    static let awayDays: Double = 3
+
+    /// The person has been away long enough for the cat to have fallen asleep (not in demo mode, whose numbers are
+    /// not theirs).
+    var catAway: Bool {
+        #if DEBUG
+        if Self.catOverrides.contains("-catAway") { return true }
+        #endif
+        guard !settings.demoMode, let last = cache.lastRefresh else { return false }
+        return Date().timeIntervalSince(last) > Self.awayDays * 86_400
+    }
+
+    /// Midnight to five in the morning: its eyelids hang while it sniffs, and nothing new gets a yawn.
+    var catNight: Bool {
+        #if DEBUG
+        if Self.catOverrides.contains("-catNight") { return true }
+        #endif
+        return Calendar.current.component(.hour, from: Date()) < 5
+    }
+
+    /// Works out today's hat; call when the day may have changed.
+    func updateCatDay() {
+        var hat = CatWear.today(pro: false, memory: catMemory).hat
+        #if DEBUG
+        if Self.catOverrides.contains("-catHat") { hat = true }
+        #endif
+        if hat != catHat { catHat = hat }
+    }
+
+    #if DEBUG
+    /// Debug builds launched with `-catAway`, `-catNight` or `-catHat` show those moments whatever the date.
+    private static let catOverrides = Set(ProcessInfo.processInfo.arguments.filter { $0.hasPrefix("-cat") })
+    #endif
 
     // MARK: Derived
 
@@ -435,10 +486,21 @@ final class AppModel {
         clearMarks()
         if run.trigger != .retry { show(nil) }
         refreshProgress = 0
-        cat = CatState(out: true, sniffing: true)
+        // Back after days away, it wakes first: a stretch and a yawn, then a slow blink, then the sniff.
+        let waking = catAway
+        cat = CatState(out: true, sniffing: !waking, sleepy: catNight)
+        if waking { react(.yawn) }
         for project in projects { stages[project.id] = .waiting }
         run.task = Task {
             guard !Task.isCancelled else { return }
+            if waking {
+                try? await Task.sleep(for: .seconds(CatLife.yawnLength))
+                guard !Task.isCancelled else { return }
+                react(.calm)
+                try? await Task.sleep(for: Self.reactionStay(.calm))
+                guard !Task.isCancelled else { return }
+                cat.sniffing = true
+            }
             await reveal(projects, run: run)
             if activeRefresh === run { finish(run) }
         }
@@ -507,12 +569,15 @@ final class AppModel {
         var anySale = false
         var failedProjects = 0
         var quietProjects = 0
+        var met = false
         var events = batch.events.makeAsyncIterator()
         var ready: [Int: RefreshResult] = [:]
         for (index, project) in projects.enumerated() {
             guard !Task.isCancelled else { return }
             stages[project.id] = .loading
-            let earliestLanding = ContinuousClock.now + .milliseconds(650)
+            // The first read of a product of the person's own: the cat sniffs two beats longer before it lands.
+            let meeting = cache.snapshots[project.id] == nil && !settings.demoMode
+            let earliestLanding = ContinuousClock.now + (meeting ? .milliseconds(2400) : .milliseconds(650))
             // The independent batch keeps admitting projects while the visible card has its turn.
             while ready[index] == nil {
                 guard let event = await events.next(), !Task.isCancelled else { return }
@@ -547,6 +612,7 @@ final class AppModel {
                 total.add(change)
                 refreshMark = total
             }
+            if meeting, !snapshot.values.isEmpty { met = true }
             if !snapshot.failures.isEmpty {
                 failedProjects += 1
                 result.snapshot.failures.forEach(Analytics.refreshSourceFailed)
@@ -567,6 +633,10 @@ final class AppModel {
 
         cache.recordRefresh(at: Date(), overviewMarks: overviewMarks)
         saveCache()
+        if !settings.demoMode {
+            catMemory = SharedContainer.catMemory.recordRefresh(at: Date())
+            updateCatDay()
+        }
         batch.network.scheduleBackground {
             followDashboards(projects)
             rereadFollowedDashboards()
@@ -583,9 +653,9 @@ final class AppModel {
         cat.sniffing = false
         refreshDone = problem == nil
         let nothingNew = quietProjects == projects.count
-        let finale: CatState.Reaction = anySale ? .cheer : total.isUp ? .glee : problem != nil ? .flat : nothingNew ? .look : .blink
+        let finale = Self.finale(sale: anySale, met: met, wentUp: total.isUp, failed: problem != nil, nothingNew: nothingNew, night: cat.sleepy)
         react(finale)
-        await endPause(finale == .cheer ? .milliseconds(1250) : finale == .look ? .milliseconds(1600) : .milliseconds(900))
+        await endPause(Self.finalePause(finale))
         guard !Task.isCancelled else { return }
         cat = CatState()
         refreshProgress = 0
@@ -795,12 +865,39 @@ final class AppModel {
         }
     }
 
-    /// How long a reaction shows: a sale's two hops, a look left and right (`CatHead`), or one quick beat.
+    /// How long a reaction shows: a sale's two hops, a look left and right (`CatHead`), a slow blink, a yawn, or one
+    /// quick beat.
     static func reactionStay(_ reaction: CatState.Reaction) -> Duration {
         switch reaction {
         case .cheer: .milliseconds(1200)
         case .look: .milliseconds(1500)
+        case .meet: .milliseconds(1700)
+        case .yawn: .seconds(CatLife.yawnLength)
+        case .calm, .flat: .milliseconds(1100)
         default: .milliseconds(560)
+        }
+    }
+
+    /// The cat's last reaction to a refresh: the biggest news wins. Meeting a product is never celebrated, however big
+    /// its numbers; late at night, nothing new gets a yawn instead of a look around.
+    static func finale(sale: Bool, met: Bool, wentUp: Bool, failed: Bool, nothingNew: Bool, night: Bool) -> CatState.Reaction {
+        if sale { return .cheer }
+        if met { return .meet }
+        if wentUp { return .glee }
+        if failed { return .flat }
+        if nothingNew { return night ? .yawn : .look }
+        return .blink
+    }
+
+    /// How long a refresh's last reaction holds the cat out before it goes back in.
+    static func finalePause(_ reaction: CatState.Reaction) -> Duration {
+        switch reaction {
+        case .cheer: .milliseconds(1250)
+        case .look: .milliseconds(1600)
+        case .meet: .milliseconds(1800)
+        case .yawn: .seconds(CatLife.yawnLength + 0.1)
+        case .flat: .milliseconds(1100)
+        default: .milliseconds(900)
         }
     }
 
@@ -1545,7 +1642,7 @@ final class AppModel {
         let arguments = ProcessInfo.processInfo.arguments
         SharedContainer.hidesDemoMarks = Self.storeShots
         if arguments.contains("-resetState") {
-            for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url] {
+            for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url, SharedContainer.catMemory.url] {
                 try? FileManager.default.removeItem(at: store)
             }
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)
@@ -1557,6 +1654,7 @@ final class AppModel {
             demo = nil
             Self.changeStore.remove()
             changeLog = ChangeLog()
+            catMemory = CatMemory()
         }
         if arguments.contains("-demo") {
             settings.demoMode = true
