@@ -43,8 +43,8 @@ Asset URLs carry a hash of the file (`?v=…`), so a changed file is fetched aga
 ## Headlines
 
 Headlines use Sofia Sans Extra Condensed Black for Latin and Cyrillic. Other scripts use a font set in
-`src/copy.mjs`, cut down to the characters their headlines use. Each headline is sized so its longest line fills the
-column; the build works out that line's width from the font's advance widths.
+`src/copy.mjs`, cut down to the characters their headlines use. Each headline is sized so its longest line fills a
+fixed share of the column; the build works out that line's width from the font's advance widths.
 
 After changing a Chinese headline, run `pnpm run fonts`.
 It downloads the cut-down fonts again. `node build.mjs` fails and names any character that a headline font lacks.
