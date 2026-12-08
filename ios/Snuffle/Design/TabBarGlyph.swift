@@ -115,9 +115,10 @@ private struct ThinkingBubbleView: View {
     let stroke: StrokeStyle
     let side: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion || scenePhase != .active)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             Canvas { canvas, size in
                 canvas.translateBy(x: size.width / 2, y: size.height / 2)

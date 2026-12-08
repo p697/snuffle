@@ -85,7 +85,7 @@ struct HomeView: View {
         NavigationLink(value: project.id) {
             ProjectCard(project: project)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .contextMenu {
             if ShareComposer(model: model).today(project.id) != nil {
                 Button("分享", systemImage: "square.and.arrow.up") { sheets.openShare(.today(project: project.id), from: .card) }
@@ -175,11 +175,15 @@ private struct HomeHeader: View {
                     TimelineView(.periodic(from: .now, by: 30)) { context in
                         let text = status(now: context.date)
                         if model.canReplayOverview {
-                            Button(action: model.replayOverview) {
+                            Button {
+                                model.feedback.tap()
+                                model.replayOverview()
+                            } label: {
                                 statusText(text, arrow: true)
-                                    .padding(.vertical, 6)
+                                    .frame(minHeight: 44)
                                     .contentShape(Rectangle())
                             }
+                            .padding(.vertical, -13)
                             .buttonStyle(ReplayButtonStyle())
                             .accessibilityLabel(Text(verbatim: text))
                             .accessibilityHint("重播上次刷新的变化")
@@ -415,7 +419,7 @@ private struct LeaveDemoButton: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.95, dim: 0.88))
         .fixedSize()
         .accessibilityLabel(model.workspace.projects.isEmpty ? "正在看示例数据，退出并连接真实项目" : "正在看示例数据，退出并回到我的项目")
         .accessibilityIdentifier("leaveDemo")

@@ -65,9 +65,12 @@ extension AppSettings.Accent {
 }
 
 extension ProjectTint {
+    private static let inkColor = Color(light: 0x121210, dark: 0xF4F4F1)
+    private static let inkTextColor = Color(light: 0xFFFFFF, dark: 0x121210)
+
     var color: Color {
         switch self {
-        case .ink: Color(light: 0x121210, dark: 0xF4F4F1)
+        case .ink: Self.inkColor
         case .coral: Color(hex: 0xE4572E)
         case .cocoa: Color(hex: 0x7A5644)
         case .ocean: Color(hex: 0x2F6FDB)
@@ -77,7 +80,7 @@ extension ProjectTint {
     }
 
     var textColor: Color {
-        self == .ink ? Color(light: 0xFFFFFF, dark: 0x121210) : .white
+        self == .ink ? Self.inkTextColor : .white
     }
 }
 

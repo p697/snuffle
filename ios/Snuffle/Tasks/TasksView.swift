@@ -39,7 +39,7 @@ struct TasksView: View {
             .background(Palette.paper.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { id in
-                TaskEditView(id: id).toolbar(.hidden, for: .navigationBar)
+                TaskEditView(id: id).toolbar(.hidden, for: .navigationBar).swipesBack()
             }
         }
         .sheet(isPresented: $paywall) { PaywallView(reason: .tasks) }

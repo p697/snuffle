@@ -170,6 +170,18 @@ nonisolated enum CatLife {
         }
     }
 
+    /// How long a timed reaction actually moves before settling into its resting pose.
+    static func reactionDuration(_ reaction: CatState.Reaction?) -> Double {
+        switch reaction {
+        case .stare: 0.24
+        case .flat, .concerned, .puzzled: 0.36
+        case .calm: 1.15
+        case .yawn: yawnLength + 0.05
+        case .meet: 1.65
+        default: Act.react.duration
+        }
+    }
+
     /// Dozing: eyes shut, ears slack.
     static let dozing = Move(lid: 1, look: CGPoint(x: 0, y: 0.3), leftEar: 8, rightEar: 8)
 
@@ -241,12 +253,15 @@ nonisolated enum CatLife {
         return k > 0 ? CGPoint(x: k, y: 0.25 * k) : nil
     }
 
+    @MainActor
+    private static let caretFont = UIFont.systemFont(ofSize: 16)
+
     /// Where the cat on 问问's input looks while the person types: down at the caret, followed along the line from the
     /// field's start toward the cat near its trailing end. The line wraps about every `line` points.
     @MainActor
     static func caret(after text: String, line: CGFloat = 290) -> CGPoint {
         let last = text.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
-        let width = (last as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 16)]).width
+        let width = (last as NSString).size(withAttributes: [.font: Self.caretFont]).width
         let caret = width.truncatingRemainder(dividingBy: line)
         // The cat's middle is about `line - 10` along from where the text starts.
         return CGPoint(x: min(1, max(-1, (caret - line + 10) / 140)), y: 0.75)

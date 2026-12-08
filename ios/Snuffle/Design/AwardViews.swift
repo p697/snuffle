@@ -86,7 +86,7 @@ struct AwardCard: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2.5))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .accessibilityLabel(Text(text.spoken))
         .accessibilityIdentifier("catAward")
         .overlay(alignment: .topTrailing) {
@@ -94,13 +94,13 @@ struct AwardCard: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(Palette.mute)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TactilePressStyle(scale: 0.88, dim: 0.7))
             .accessibilityLabel(Text("关闭"))
             .accessibilityIdentifier("catAwardClose")
-            .padding(2)
+            .offset(x: 4, y: -4)
         }
         .frame(maxWidth: 240)
         .fixedSize(horizontal: false, vertical: true)
@@ -168,6 +168,7 @@ struct AwardCertificate: View {
             feedback.cheer()
             for _ in 0..<12 {
                 try? await Task.sleep(for: .milliseconds(110))
+                guard !Task.isCancelled else { return }
                 feedback.purr()
             }
         }
@@ -222,9 +223,10 @@ struct AwardCertificate: View {
 /// A heart rising from the purring cat and fading, again and again; held still with Reduce Motion.
 private struct RisingHeart: View {
     var still: Bool
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TimelineView(.animation(paused: still)) { context in
+        TimelineView(.animation(paused: still || scenePhase != .active)) { context in
             let t = still ? 0.35 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
             Image(systemName: "heart.fill")
                 .font(.system(size: 22, weight: .bold))

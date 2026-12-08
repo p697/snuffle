@@ -52,12 +52,17 @@ struct ToDoEditor: View {
                         .padding(.vertical, 6)
                         .accessibilityIdentifier("toDosFold")
                 }
-                Button("恢复默认") {
+                Button {
+                    model.feedback.select()
                     withAnimation(.snappy) { draft = ToDoLayout(hidden: draft.hidden, slot: draft.slot) }
+                } label: {
+                    Text("恢复默认")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.ink2)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.ink2)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .buttonStyle(TactilePressStyle(scale: 0.98, dim: 0.7))
             }
             .padding(16)
         }
@@ -84,13 +89,17 @@ struct ToDoEditor: View {
             }
             .lineLimit(1)
             Spacer()
-            Button("完成", action: save)
-                .font(.system(size: 15, weight: .heavy))
-                .foregroundStyle(Palette.paper)
-                .padding(.horizontal, 18)
-                .frame(minHeight: 44)
-                .background(Palette.ink, in: Capsule())
-                .accessibilityIdentifier("saveToDos")
+            Button(action: save) {
+                Text("完成")
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(Palette.paper)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 44)
+                    .background(Palette.ink, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(TactilePressStyle(scale: 0.95, dim: 0.85))
+            .accessibilityIdentifier("saveToDos")
         }
     }
 
@@ -98,14 +107,17 @@ struct ToDoEditor: View {
     private func onCard(_ todo: ToDo, card: [ToDo], standard: ToDo?) -> some View {
         HStack(spacing: 10) {
             Button {
+                model.feedback.select()
                 withAnimation(.snappy) { draft.show(todo, false, after: card) }
             } label: {
                 Image(systemName: "minus.circle.fill")
                     .font(.controlIcon)
                     .foregroundStyle(Palette.bad)
-                    .frame(width: 30, height: 44)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, -7)
+            .buttonStyle(TactilePressStyle(scale: 0.88, dim: 0.75))
             .accessibilityLabel(Text("从卡片上拿掉 \(fullName(todo))", comment: "VoiceOver: takes a cell, named with whose it is, off the waiting-for-you card."))
             Logos(connectors: todo.connectors, size: 26)
             Button {
@@ -144,6 +156,7 @@ struct ToDoEditor: View {
     /// One that could go on the card: a tap puts it at the end.
     private func addable(_ todo: ToDo, card: [ToDo]) -> some View {
         Button {
+            model.feedback.select()
             withAnimation(.snappy) { draft.show(todo, true, after: card) }
         } label: {
             HStack(spacing: 10) {
@@ -158,7 +171,7 @@ struct ToDoEditor: View {
             .frame(minHeight: 52)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.985, dim: 0.75))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("加到卡片上 \(fullName(todo))", comment: "VoiceOver: puts a cell, named with whose it is, on the waiting-for-you card."))
         .accessibilityIdentifier("toDoAdd-\(todo.id)")

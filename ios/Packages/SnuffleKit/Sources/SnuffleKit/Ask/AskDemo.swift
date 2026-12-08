@@ -192,24 +192,70 @@ struct AskDemo: Sendable {
         return (current, previous)
     }
 
-    func retention(_ weeks: Int, project: Project) -> AskOutcome {
+    func retention(_ arguments: RetentionTool.Arguments, project: Project) throws(ToolInvalid) -> AskOutcome {
         guard project.posthog != nil, let pace = pace(project) else { return AskRun.noPostHog() }
+        try AskQueries.check(platform: arguments.platform, settings: project.metrics)
         let clock = clock(project)
+        let weeks = arguments.weeks
         let starts = LiveProvider.weekStarts(weeks, mondays: mondays, clock: clock)
         let firstWeek = [DemoWorld.lumenId: 0.42, DemoWorld.ferryId: 0.35, DemoWorld.atlasId: 0.28][project.id] ?? 0.3
+        // One platform holds about half the people; an event that starts a cohort, a third of the new ones.
+        let share = (arguments.platform == nil ? 1 : 0.5) * (arguments.start == nil ? 1 : 0.35)
+        let today = clock.todayStart
         var read = AskOutput.Retention()
         for (index, start) in starts.enumerated() {
             let days = min(7, now.timeIntervalSince(start) / 86_400)
-            let size = Int(pace.yesterdayTotal * days * (0.8 + 0.2 * Double(index) / Double(max(1, weeks - 1))))
-            var cells = [0: size]
-            for later in 1..<max(1, weeks - index) {
-                let partial = index + later == weeks - 1 ? 0.6 : 1
-                cells[later] = Int(Double(size) * firstWeek * pow(Double(later), -0.5) * partial)
+            let size = Int(pace.yesterdayTotal * days * share * (0.8 + 0.2 * Double(index) / Double(max(1, weeks - 1))))
+            let week = AskDay(start, in: clock.timeZone)
+            if arguments.byDay {
+                // Members joined evenly over the week's days so far; day N is over for those who joined N+ days ago.
+                let joined = max(1, min(7, Int(today.timeIntervalSince(start) / 86_400)))
+                var cells = [0: (eligible: size, back: 0)]
+                for day in AskQueries.retentionDays.dropFirst() {
+                    let over = (0..<joined).filter { start.addingTimeInterval(Double($0 + day) * 86_400) < today }.count
+                    let eligible = size * over / joined
+                    guard eligible > 0 else { continue }
+                    cells[day] = (eligible, Int(Double(eligible) * firstWeek * 0.8 * pow(Double(day), -0.55)))
+                }
+                read.days[week] = cells
+            } else {
+                var cells = [0: size]
+                for later in 1..<max(1, weeks - index) {
+                    let partial = index + later == weeks - 1 ? 0.6 : 1
+                    cells[later] = Int(Double(size) * firstWeek * pow(Double(later), -0.5) * partial)
+                }
+                read.cohorts[week] = cells
             }
-            read.cohorts[AskDay(start, in: clock.timeZone)] = cells
         }
-        let query = AskQueries.retention(settings: project.metrics, firstWeek: starts[0], mode: mondays ? 1 : 0, clock: clock)
-        return AskOutput.retention(read, project: project, weeks: starts.map { AskDay($0, in: clock.timeZone) }, mondays: mondays, query: query)
+        let query = AskQueries.retention(settings: project.metrics, firstWeek: starts[0], mode: mondays ? 1 : 0, clock: clock, byDay: arguments.byDay,
+                                         platform: arguments.platform, start: arguments.start, returning: arguments.returning)
+        return AskOutput.retention(read, arguments, project: project, weeks: starts.map { AskDay($0, in: clock.timeZone) }, mondays: mondays, query: query)
+    }
+
+    func engagement(_ arguments: EngagementTool.Arguments, project: Project) throws(ToolInvalid) -> AskOutcome {
+        guard project.posthog != nil, let pace = pace(project) else { return AskRun.noPostHog() }
+        try AskQueries.check(platform: arguments.platform, settings: project.metrics)
+        let clock = clock(project)
+        let span = try EngagementTool.span(arguments.range, now: now, zone: clock.timeZone)
+        let shares = DemoWorld.shares(project.id, counting: project.metrics.surfaces)
+        // Apps are opened more often and for longer than the web; a third of web days are a glance.
+        func row(_ platform: String, share: Double) -> AskOutput.Engagement {
+            let app = platform == "ios" || platform == "android"
+            let daily = pace.activePerDay * share
+            let personDays = Int(daily * Double(span.days))
+            let people = Int(daily * (app ? 2.6 : 3.4) * min(4, sqrt(Double(span.days) / 7)))
+            return AskOutput.Engagement(platform: platform, personDays: personDays, people: max(1, people), sessions: Int(Double(personDays) * (app ? 2.4 : 1.5)),
+                                        mean: app ? 11.8 : 6.4, median: app ? 4.2 : 1.6, p90: app ? 31 : 17, short: Int(Double(personDays) * (app ? 0.18 : 0.34)))
+        }
+        let parts = shares.filter { arguments.platform == nil || $0.key == arguments.platform }.sorted { $0.value > $1.value }.map { row($0.key, share: $0.value) }
+        var rows = parts
+        if arguments.platform == nil {
+            let days = parts.reduce(0) { $0 + $1.personDays }
+            rows.insert(AskOutput.Engagement(platform: "", total: true, personDays: Int(Double(days) * 0.93), people: Int(Double(parts.reduce(0) { $0 + $1.people }) * 0.9),
+                                             sessions: parts.reduce(0) { $0 + $1.sessions }, mean: 9.1, median: 2.8, p90: 26, short: Int(Double(days) * 0.24)), at: 0)
+        }
+        let query = AskQueries.engagement(settings: project.metrics, span: span, platform: arguments.platform, clock: clock)
+        return AskOutput.engagement(rows, project: project, span: span, platform: arguments.platform, query: query)
     }
 
     func funnel(_ steps: [AskStep], range: AskRange, windowDays: Int, byWeek: Bool, project: Project) throws(ToolInvalid) -> AskOutcome {

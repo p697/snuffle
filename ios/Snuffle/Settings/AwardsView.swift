@@ -25,6 +25,7 @@ struct AwardsView: View {
         }
         .background(Palette.paper)
         .toolbar(.hidden, for: .navigationBar)
+        .swipesBack()
         .accessibilityIdentifier("awards")
         .onAppear { awards = Self.load() }
         .fullScreenCover(item: $open) { award in

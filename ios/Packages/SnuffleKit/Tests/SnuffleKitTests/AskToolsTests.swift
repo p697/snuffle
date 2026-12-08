@@ -240,12 +240,48 @@ struct AskToolsTests {
         let firstWeek = LiveProvider.weekStarts(8, mondays: true, clock: Self.clock)[0]
         #expect(firstWeek == ISO8601.parse("2026-09-28T00:00:00Z"), "8 Mondays back, this week's last")
         let retention = AskQueries.retention(settings: Self.settings, firstWeek: firstWeek, mode: 1, clock: Self.clock)
-        #expect(retention.contains("toStartOfWeek(toTimeZone(timestamp, \(PostHogQueries.literal(Self.clock.timeZone.identifier))), 1)"))
-        #expect(retention.contains("minIf(week, joined) OVER (PARTITION BY u) AS fw"))
-        #expect(retention.contains("timestamp >= \(PostHogQueries.at(firstWeek))") && retention.contains("fw >= toDate('2026-09-28')"))
+        let zone = PostHogQueries.literal(Self.clock.timeZone.identifier)
+        #expect(retention.contains("minIf(toDate(toTimeZone(timestamp, \(zone))), event = 'user_signed_up') AS d0"), "cohorts by the new-user event")
+        #expect(retention.contains("toStartOfWeek(d0, 1) AS w0") && retention.contains("ARRAY JOIN laters AS later"))
+        #expect(retention.contains("timestamp >= \(PostHogQueries.at(firstWeek))") && retention.contains("HAVING d0 >= toDate('2026-09-28')"))
         #expect(retention.hasSuffix("LIMIT 200"))
         let firstSeen = AskQueries.retention(settings: MetricSettings(newUsers: .firstSeen, revenue: .none), firstWeek: firstWeek, mode: 0, clock: Self.clock)
-        #expect(firstSeen.contains("min(week) OVER (PARTITION BY u)") && firstSeen.contains(", 0)"))
+        #expect(firstSeen.contains("toStartOfWeek(d0, 0)") && firstSeen.contains("SELECT person_id AS u"))
+        let lookback = PeopleScope(MetricSettings(newUsers: .firstSeen, revenue: .none)).lookback(from: firstWeek)
+        #expect(firstSeen.contains("WHERE timestamp >= \(PostHogQueries.at(lookback))"), "unseen in the lookback before")
+        let onPlatform = AskQueries.retention(settings: Self.settings, firstWeek: firstWeek, mode: 1, clock: Self.clock, platform: "ios")
+        #expect(!onPlatform.contains("user_signed_up") && onPlatform.contains(" = 'ios'"), "new to the platform, not a signup sent from a server")
+        // By day, one platform, an install event and a returning event.
+        let byDay = AskQueries.retention(settings: Self.settings, firstWeek: firstWeek, mode: 1, clock: Self.clock, byDay: true,
+                                         platform: "ios", start: "Application Installed", returning: "Application Opened")
+        #expect(byDay.contains("minIf(toDate(toTimeZone(timestamp, \(zone))), event = 'Application Installed') AS d0"))
+        #expect(byDay.contains("groupUniqArrayIf(toDate(toTimeZone(timestamp, \(zone))), event = 'Application Opened' AND timestamp >= \(PostHogQueries.at(firstWeek))) AS days"))
+        #expect(byDay.contains(" = 'ios'") && byDay.contains("ARRAY JOIN [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 30] AS k"))
+        #expect(byDay.contains("addDays(d0, k) < toDate('\(Self.clock.dayKey(Self.clock.todayStart))')") && byDay.hasSuffix("LIMIT 208"))
+
+        // Engagement: whole days to yesterday, per platform with the total read again, kept to one platform alone.
+        let week = try EngagementTool.span(AskRange(), now: Self.now, zone: Self.clock.timeZone)
+        #expect(week.days == 7 && week.partialDay == nil && week.end == Self.clock.todayStart)
+        #expect(throws: ToolInvalid.self) { try EngagementTool.span(AskRange(from: AskDay("2026-09-01")), now: Self.now, zone: Self.clock.timeZone) }
+        let engagement = AskQueries.engagement(settings: Self.settings, span: week, platform: nil, clock: Self.clock)
+        #expect(engagement.contains("dateDiff('second', min(timestamp), max(timestamp)) AS seconds") && engagement.contains(" ARRAY JOIN [0, 1] AS total GROUP BY q, total, u, d"))
+        #expect(engagement.contains("quantile(0.5)(minutes) AS median") && engagement.hasSuffix("LIMIT 30"))
+        let oneEngagement = AskQueries.engagement(settings: Self.settings, span: week, platform: "ios", clock: Self.clock)
+        #expect(!oneEngagement.contains("ARRAY JOIN") && oneEngagement.contains(" = 'ios'") && oneEngagement.contains("p AS q, 0 AS total"))
+        // An activity event marks the days that count; the minutes still run over every event of the session.
+        var active = Self.settings
+        active.activityEvent = "message_sent"
+        let activeEngagement = AskQueries.engagement(settings: active, span: week, platform: nil, clock: Self.clock)
+        #expect(activeEngagement.contains("max(event = 'message_sent') AS counted") && activeEngagement.contains("HAVING max(counted) = 1"))
+        #expect(!activeEngagement.contains("AND event = 'message_sent'"))
+        let rows = [["", 1, 70, 20, 150, 9.5, 2.1, 30.0, 14], ["ios", 0, 40, 12, 90, 12.0, 3.0, 35.0, 6], ["", 0, 3, 2, 3, 1.0, 0.5, 2.0, 2]]
+            .map { $0.map { value -> JSONValue in
+                if let text = value as? String { return .string(text) }
+                if let whole = value as? Int { return .number(Double(whole)) }
+                return .number(value as! Double)
+            } }
+        let parsed = rows.compactMap(AskOutput.Engagement.init)
+        #expect(parsed.map(\.total) == [true, false, false] && parsed[1].platform == "ios" && parsed[1].short == 6)
 
         let span = try Self.span("2026-11-01", "2026-11-07")
         let funnel = AskQueries.funnel(steps: ["paywall_viewed", "purchase"], span: span, windowDays: 7, mode: 1, clock: Self.clock)

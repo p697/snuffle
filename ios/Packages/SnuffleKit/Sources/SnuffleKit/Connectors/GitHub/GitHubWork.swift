@@ -2,7 +2,7 @@ import Foundation
 
 /// 问问 reads what a product's repositories hold (`AskWork`).
 extension GitHubConnector: ProvidesTools {
-    public var tools: [ToolSpec] { AskWork.tools }
+    public var tools: [ToolSpec] { AskWork.tools + [ToolSpec(CodeTool())] }
 }
 
 /// What 问问 reads of a product's repositories, on demand: each costs GitHub a point or a few of its 5,000 an hour.
@@ -14,10 +14,31 @@ extension GitHubClient {
     func changes(repositories ids: [String], qualified: Bool, span: DateInterval, words: [String]) async throws -> WorkRead {
         guard !ids.isEmpty else { return WorkRead(source: .github, items: []) }
         let iso = ISO8601DateFormatter()
-        let repositories = try await graphql(Self.landedQuery, variables: [
-            "ids": ids, "since": iso.string(from: span.start), "until": iso.string(from: span.end)
-        ])["nodes"]?.items ?? []
-        let names = repositories.compactMap { $0["nameWithOwner"]?.string }
+        let (since, until) = (iso.string(from: span.start), iso.string(from: span.end))
+        // Each repository's pushes and releases on its own: a busy one's history alone can take GitHub's ten seconds,
+        // and then only its direct pushes go unread, not every repository's merged pull requests with it.
+        // Four at a time: GitHub asks for few concurrent requests.
+        let reads = await withTaskGroup(of: (Int, JSONValue?).self) { group in
+            func read(_ index: Int) {
+                group.addTask {
+                    (index, try? await self.graphql(Self.landedQuery, variables: ["ids": [ids[index]], "since": since, "until": until])["nodes"]?.items?.first)
+                }
+            }
+            for index in ids.indices.prefix(4) { read(index) }
+            var next = min(4, ids.count)
+            var reads = [JSONValue?](repeating: nil, count: ids.count)
+            for await (index, result) in group {
+                reads[index] = result
+                if next < ids.count { read(next); next += 1 }
+            }
+            return reads
+        }
+        let repositories = reads.compactMap { $0 }.filter { $0 != .null }
+        let unread = reads.contains { $0 == nil }
+        // A failed read names no repository; the light lookup does, and fails as the source does (signed out).
+        let names = unread ? try await self.names(of: ids) : repositories.compactMap { $0["nameWithOwner"]?.string }
+        let read = Set(repositories.compactMap { $0["nameWithOwner"]?.string })
+        let missed = unread ? names.filter { !read.contains($0) } : []
         guard !names.isEmpty else { return WorkRead(source: .github, items: []) }
         let landed = Self.landed(repositories)
         let items = landed.items.filter { $0.matches(words) }
@@ -37,7 +58,7 @@ extension GitHubClient {
             guard search?["pageInfo"]?["hasNextPage"] == .bool(true), let cursor = search?["pageInfo"]?["endCursor"]?.string else { break }
             after = cursor
         }
-        return WorkRead(source: .github, items: items + merged, more: landed.more || total > merged.count, counted: ["merged": total])
+        return WorkRead(source: .github, items: items + merged, more: landed.more || total > merged.count, counted: ["merged": total], missed: missed)
     }
 
     /// The commits pushed straight to each default branch and the releases, from `landedQuery`'s repositories; `more`
@@ -73,7 +94,7 @@ extension GitHubClient {
     }
 
     /// Issues and pull requests in `ids` with any of `words`, the latest first.
-    func issues(repositories ids: [String], qualified: Bool, words: [String], state: WorkState, limit: Int, scope: IssueScope = .project, allRepositories: Bool = false) async throws -> WorkRead {
+    func issues(repositories ids: [String], qualified: Bool, words: [String], state: WorkState, limit: Int, scope: IssueScope = .project, allRepositories: Bool = false, label: String? = nil) async throws -> WorkRead {
         let names = allRepositories ? [] : try await names(of: ids)
         guard allRepositories || !names.isEmpty else { return WorkRead(source: .github, items: []) }
         let filter = switch state {
@@ -86,7 +107,8 @@ extension GitHubClient {
         case .mine, .mineInProject: "is:issue assignee:@me " + filter
         case .reviewRequested: "is:pr is:open archived:false review-requested:@me"
         }
-        let search = try await graphql(Self.issuesQuery, variables: ["q": Self.search(qualifier, names: names, words: words), "first": limit])["search"]
+        let labeled = label.map { qualifier + " label:\"\($0)\"" } ?? qualifier
+        let search = try await graphql(Self.issuesQuery, variables: ["q": Self.search(labeled, names: names, words: words), "first": limit])["search"]
         guard let nodes = search?["nodes"]?.items, let total = search?["issueCount"]?.int else { throw SourceError.invalidResponse(.github, "Missing search results") }
         let items = nodes.compactMap { Self.item($0, qualified: qualified) }
         return WorkRead(source: .github, items: items, more: total > items.count, issueCount: total)

@@ -74,10 +74,16 @@ enum AskWork {
 
     static let moreNote = "More than could be read: narrow the days or add search words."
 
+    /// The repositories whose direct pushes and releases are missing, said as such: their merged pull requests are in.
+    static func missed(_ reads: [WorkRead]) -> String? {
+        let names = reads.flatMap(\.missed)
+        return names.isEmpty ? nil : "GitHub did not return the direct pushes and releases of \(names.joined(separator: ", ")) (it timed out); their merged pull requests are listed. Try again or a shorter range for those."
+    }
+
     // MARK: changes
 
     /// What landed in `span`, newest first, from what each source read.
-    static func changes(project: Project, span: AskSpan, words: [String], reads: [WorkRead], failures: [WorkFailure]) -> AskOutcome {
+    static func changes(project: Project, span: AskSpan, words: [String], reads: [WorkRead], failures: [WorkFailure], asked: AskDay? = nil) -> AskOutcome {
         if let failed = failed(failures, reads: reads) { return failed }
         let zone = AskOutput.zone(project)
         let events = reads.flatMap { read in read.items.compactMap { $0.event(in: span) } }
@@ -94,11 +100,13 @@ enum AskWork {
             AskJSON.Field(key: "definition", value: .string("times in \(zone.identifier). merged: a pull request merged (\"into\" names a branch other than the default); pushed: a commit on the default branch outside any pull request; released: a GitHub release; completed: a Linear issue done; filed: an urgent or high-priority Linear issue opened")),
             AskJSON.Field(key: "from", value: .string(span.first.description)),
             AskJSON.Field(key: "to", value: .string(span.last.description)),
+            asked.flatMap { $0 < span.first ? AskJSON.Field(key: "shortened", value: .string("Asked from \($0), read from \(span.first): at most \(AskSpan.maxDays) days at once; nothing earlier is in this list.")) : nil },
             words.isEmpty ? nil : AskJSON.Field(key: "search", value: .array(words.map { .string($0) })),
             AskJSON.Field(key: "read", value: read(project)),
             AskJSON.Field(key: "counts", value: .object(WorkEvent.names.compactMap { name in counts[name].map { AskJSON.Field(key: name, value: .int($0)) } })),
             reads.contains(where: \.more) || events.count > maxItems ? AskJSON.Field(key: "more", value: .string(moreNote)) : nil,
             unread(failures).map { AskJSON.Field(key: "unread", value: $0) },
+            missed(reads).map { AskJSON.Field(key: "pushesUnread", value: .string($0)) },
             AskJSON.Field(key: "changes", value: .array(shown.map { $0.json(zone: zone, brief: brief) }))
         ].compactMap { $0 }
         return AskOutcome(json: .object(fields), detail: String(localized: "\(events.count) 项改动", bundle: .module), source: AskWork.source(project))
@@ -130,6 +138,8 @@ enum AskWork {
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
             AskJSON.Field(key: "definition", value: .string("dates in \(zone.identifier); state: GitHub's (open, draft, merged, closed) or the Linear workflow state; priority: Linear's")),
             arguments.words.isEmpty ? nil : AskJSON.Field(key: "search", value: .array(arguments.words.map { .string($0) })),
+            arguments.label.map { AskJSON.Field(key: "label", value: .string($0)) },
+            arguments.linearProject.map { AskJSON.Field(key: "linearProject", value: .string($0)) },
             AskJSON.Field(key: "state", value: .string(arguments.state.rawValue)),
             AskJSON.Field(key: "scope", value: .string(arguments.scope.rawValue)),
             AskJSON.Field(key: "candidatesRead", value: .int(found.count)),
@@ -318,6 +328,8 @@ struct WorkRead: Sendable {
     var issueCount: Int?
     /// Totals the source counted past what it read, by event: GitHub's merged pull requests.
     var counted: [String: Int] = [:]
+    /// Repositories whose direct pushes and releases GitHub did not return (a timeout on a busy one).
+    var missed: [String] = []
 }
 
 struct WorkFailure: Sendable {
@@ -454,8 +466,18 @@ struct ChangesTool: SourceTool {
 
     func source(_ arguments: Arguments, project: Project?) -> ConnectorID? { AskWork.source(project) }
 
+    /// The days read: a `from` further back than one read reaches is held at the earliest it does, which the result's
+    /// `from` shows, rather than refused.
+    static func span(_ range: AskRange, now: Date, zone: TimeZone) throws(ToolInvalid) -> AskSpan {
+        var range = range
+        let today = AskDay(now, in: zone)
+        let earliest = min(range.to ?? today, today).adding(days: -(AskSpan.maxDays - 1), in: zone)
+        if let from = range.from, from < earliest { range.from = earliest }
+        return try AskSpan.resolve(range, defaultDays: defaultDays, now: now, zone: zone)
+    }
+
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
-        let span = try AskSpan.resolve(arguments.range, defaultDays: Self.defaultDays, now: provider.now(), zone: AskOutput.zone(project))
+        let span = try Self.span(arguments.range, now: provider.now(), zone: AskOutput.zone(project))
         let words = arguments.words, several = project.links(.github).count > 1
         let interval = DateInterval(start: span.start, end: span.end)
         let (reads, failures) = await provider.readWork(project) { client, links in
@@ -463,15 +485,15 @@ struct ChangesTool: SourceTool {
         } linear: { client, links in
             try await client.changes(teams: links.map(\.resourceId), span: interval, words: words)
         }
-        return AskWork.changes(project: project, span: span, words: words, reads: reads, failures: failures)
+        return AskWork.changes(project: project, span: span, words: words, reads: reads, failures: failures, asked: arguments.range.from)
     }
 
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
-        let span = try AskSpan.resolve(arguments.range, defaultDays: Self.defaultDays, now: world.now, zone: AskOutput.zone(project))
+        let span = try Self.span(arguments.range, now: world.now, zone: AskOutput.zone(project))
         let reads = world.work(project).map { read in
             WorkRead(source: read.source, items: read.items.filter { $0.event(in: span) != nil && $0.matches(arguments.words) })
         }
-        return AskWork.changes(project: project, span: span, words: arguments.words, reads: reads, failures: [])
+        return AskWork.changes(project: project, span: span, words: arguments.words, reads: reads, failures: [], asked: arguments.range.from)
     }
 }
 
@@ -484,6 +506,10 @@ struct IssuesTool: SourceTool {
         var repository: String?
         var source: ConnectorID?
         var limit: Int
+        /// Only items carrying this label, as the team names it ("Bug").
+        var label: String? = nil
+        /// Linear only: issues of the Linear project whose name contains this ("Product 2.0").
+        var linearProject: String? = nil
     }
 
     let name = "issues"
@@ -494,11 +520,13 @@ struct IssuesTool: SourceTool {
         ToolParameter("repository", ToolParameter.string("Optional linked owner/repo for a GitHub query.")),
         ToolParameter("scope", ToolParameter.string("Whose issues? mine for personal questions (what issues do I have?, assigned to me); mine_in_project if they also ask for a specific project; project for the team. review_requested: open GitHub PRs requesting my review. mine covers the connected Linear workspace and linked GitHub repositories.", values: IssueScope.allCases.map(\.rawValue)), optional: false),
         ToolParameter("state", ToolParameter.string("Default open.", values: WorkState.allCases.map(\.rawValue))),
+        ToolParameter("label", ToolParameter.string("Only items with this label, as the team names it (Bug, Feature, Improvement).")),
+        ToolParameter("linearProject", ToolParameter.string("Linear only: issues of the Linear project whose name contains this (a roadmap project such as \"Product 2.0\").")),
         ToolParameter("limit", ToolParameter.integer("1–30, default 15."))
     ]
     let shapes: [ToolResultShape] = [.list]
     let doc = ToolDoc(
-        arguments: "`project`, `source` (github or linear), optional `repository`, `scope` (project, mine, mine_in_project or review_requested), `search` (words, any of which an item has), `state` (`open`, `closed`, `all`; default `open`), `limit` (1–30, default 15)",
+        arguments: "`project`, `source` (github or linear), optional `repository`, `scope` (project, mine, mine_in_project or review_requested), `search` (words, any of which an item has), `state` (`open`, `closed`, `all`; default `open`), `label`, `linearProject` (Linear only), `limit` (1–30, default 15)",
         result: "Issues and pull requests (GitHub) and issues (Linear), the most urgent first without `search`, else the latest: kind, repository or team, ref, title, state, priority, labels, dates and the start of the description (≤ 280 characters). Never an author or assignee."
     )
 
@@ -515,11 +543,15 @@ struct IssuesTool: SourceTool {
         if scope == .reviewRequested && state != .open { throw ToolInvalid(detail: "Pending review requests require open PRs.") }
         let githubOnly = scope == .reviewRequested || repository != nil
         if githubOnly && source == "linear" { throw ToolInvalid(detail: "Review requests and repositories require GitHub.") }
+        let linearProject = try read.text("linearProject")
+        if linearProject != nil && (githubOnly || source == "github") { throw ToolInvalid(detail: "linearProject reads Linear only.") }
         return Arguments(
             words: AskWork.words(try read.text("search")),
             state: state, scope: scope, repository: repository,
-            source: githubOnly ? .github : source.map(ConnectorID.init(rawValue:)),
-            limit: try read.int("limit", in: 1...30, default: 15)
+            source: githubOnly ? .github : linearProject != nil ? .linear : source.map(ConnectorID.init(rawValue:)),
+            limit: try read.int("limit", in: 1...30, default: 15),
+            label: try read.text("label").map { $0.replacingOccurrences(of: "\"", with: "") },
+            linearProject: linearProject
         )
     }
 
@@ -539,6 +571,7 @@ struct IssuesTool: SourceTool {
         if !arguments.words.isEmpty {
             return String(localized: "找「\(arguments.words.joined(separator: " "))」相关的 issue 和 PR", bundle: .module)
         }
+        if let label = arguments.label { return String(localized: "标着「\(label)」的 issue", bundle: .module) }
         return switch arguments.state {
         case .open: String(localized: "还开着的 issue 和 PR", bundle: .module)
         case .closed: String(localized: "已关闭的 issue 和 PR", bundle: .module)
@@ -553,9 +586,9 @@ struct IssuesTool: SourceTool {
         let (words, state, limit) = (arguments.words, arguments.state, arguments.limit)
         let several = project.links(.github).count > 1
         let (reads, failures) = await provider.readWork(project, source: arguments.source) { client, links in
-            try await client.issues(repositories: links.map(\.resourceId), qualified: several || arguments.scope == .reviewRequested, words: words, state: state, limit: limit, scope: arguments.scope, allRepositories: arguments.scope == .reviewRequested && arguments.repository == nil)
+            try await client.issues(repositories: links.map(\.resourceId), qualified: several || arguments.scope == .reviewRequested, words: words, state: state, limit: limit, scope: arguments.scope, allRepositories: arguments.scope == .reviewRequested && arguments.repository == nil, label: arguments.label)
         } linear: { client, links in
-            try await client.issues(teams: links.map(\.resourceId), words: words, state: state, limit: limit, scope: arguments.scope)
+            try await client.issues(teams: links.map(\.resourceId), words: words, state: state, limit: limit, scope: arguments.scope, label: arguments.label, project: arguments.linearProject)
         }
         return AskWork.issues(project: project, arguments: arguments, reads: reads, failures: failures)
     }
@@ -565,6 +598,7 @@ struct IssuesTool: SourceTool {
         let reads = world.issueReads(project, scope: arguments.scope).filter { arguments.source == nil || $0.source == arguments.source }.map { read in
             WorkRead(source: read.source, items: read.items.filter { item in
                 guard item.kind == .issue || item.kind == .pullRequest, item.matches(arguments.words) else { return false }
+                if let label = arguments.label, !item.labels.contains(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) { return false }
                 if let name = arguments.repository, item.place.caseInsensitiveCompare(name) != .orderedSame { return false }
                 let open = item.closed == nil
                 return arguments.state == .all || (arguments.state == .open) == open

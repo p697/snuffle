@@ -4,10 +4,10 @@ import Testing
 
 @Suite("Tool registry")
 struct ToolRegistryTests {
-    static let own = ["counting", "web_search", "think", "task_create", "task_list", "task_update", "task_delete", "app_read", "app_change", "app_offer"]
+    static let own = ["counting", "web_search", "benchmarks", "think", "task_create", "task_list", "task_update", "task_delete", "app_read", "app_change", "app_offer"]
     static let posthogChanges = ["insight_save", "dashboard_save", "annotation_save", "posthog_delete", "project_settings_update"]
     static let posthogReads = [
-        "events", "event_properties", "metric_daily", "metric_window", "property_stats", "retention", "funnel", "traffic_sources",
+        "events", "event_properties", "metric_daily", "metric_window", "property_stats", "retention", "engagement", "funnel", "traffic_sources",
         "dashboards", "insight", "chart", "sql", "posthog_read"
     ]
     /// Snuffle's own with PostHog connected: its counting can be changed too.
@@ -17,7 +17,7 @@ struct ToolRegistryTests {
 
     @Test func listsEveryToolOnceInConnectorOrder() {
         #expect(AskTools.all.map(\.name) == Self.posthogReads + Self.posthogChanges + [
-            "revenue", "revenue_breakdown", "subscription_health", "stripe_revenue", "stripe_subscriptions", "reviews", "app_store_release", "changes", "issues", "change_detail"
+            "revenue", "revenue_breakdown", "subscription_health", "stripe_revenue", "stripe_subscriptions", "reviews", "app_store_release", "changes", "issues", "change_detail", "code"
         ] + Self.ownWithPostHog, "a tool's place keeps the cached prefix of every request with it")
         for connector in Connectors.all {
             for tool in (connector as? any ProvidesTools)?.tools ?? [] {
@@ -44,7 +44,7 @@ struct ToolRegistryTests {
         for connector in [ConnectorID.github, .linear] {
             var built = project(posthog: false)
             built.links.append(SourceLink(connector: connector, connectionId: UUID(), resourceId: "r", name: "n"))
-            #expect(Self.offered([built]) == work + Self.own, "\(connector.rawValue) reads the team's work")
+            #expect(Self.offered([built]) == work + (connector == .github ? ["code"] : []) + Self.own, "\(connector.rawValue) reads the team's work")
         }
         #expect(Self.offered(DemoWorld.projects) == AskTools.all.map(\.name))
     }

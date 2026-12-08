@@ -21,6 +21,7 @@ struct PaywallView: View {
     /// paywall closes after it.
     @State private var closeAfterManage = false
     @State private var buying = false
+    @State private var restoring = false
     @State private var message: String?
     @State private var cat = CatState()
     private let focus: ProPerk?
@@ -90,7 +91,9 @@ struct PaywallView: View {
                 Image(systemName: "xmark")
                     .font(.navIcon)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(TactilePressStyle(scale: 0.9, dim: 0.7))
             .padding(.trailing, -14)
             .accessibilityLabel("关闭")
             .accessibilityIdentifier("closePaywall")
@@ -193,8 +196,10 @@ struct PaywallView: View {
         let isCurrent = current == id
         let badge = isCurrent ? String(localized: "当前", comment: "Badge on the paywall's card of the plan the person is subscribed to.") : badge
         return Button {
+            guard selected != id else { return }
             picked = id
             message = nil
+            model.feedback.select()
         } label: {
             VStack(spacing: 4) {
                 Text(title).font(.system(size: 13, weight: .bold))
@@ -209,8 +214,9 @@ struct PaywallView: View {
             .frame(maxWidth: .infinity, minHeight: 92)
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(isSelected ? Palette.ink : Palette.line, lineWidth: isSelected ? 2 : 1))
+            .animation(.snappy(duration: 0.22), value: isSelected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .disabled(isCurrent)
         // Outside the button, so the badge stays sharp on the dimmed current plan.
         .overlay(alignment: .top) {
@@ -235,11 +241,15 @@ struct PaywallView: View {
     private var selectedProduct: Product? { model.pro.product(selected) }
 
     private var purchaseButton: some View {
-        Button(buying ? String(localized: "处理中…") : callToAction) { Task { await buy() } }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(buying || selectedProduct == nil || selected == current)
-            .opacity(selectedProduct == nil || selected == current ? 0.35 : 1)
-            .accessibilityIdentifier("purchase")
+        Button { Task { await buy() } } label: {
+            HStack(spacing: 8) {
+                if buying { ProgressView().tint(Palette.paper).controlSize(.small) }
+                Text(buying ? String(localized: "处理中…") : callToAction)
+            }
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .disabled(buying || restoring || selectedProduct == nil || selected == current)
+        .accessibilityIdentifier("purchase")
     }
 
     private var callToAction: String {
@@ -261,12 +271,20 @@ struct PaywallView: View {
             } else if model.pro.products.isEmpty, model.pro.loadError != nil {
                 HStack(spacing: 2) {
                     Text("没连上 App Store，价格还没加载出来")
-                    Button("重试") { Task { await model.pro.loadProducts() } }
-                        .font(.system(size: 12.5, weight: .heavy))
-                        .foregroundStyle(Palette.ink)
-                        .underline()
-                        .frame(minHeight: 34)
-                        .accessibilityIdentifier("retryPrices")
+                    Button {
+                        model.feedback.tap()
+                        Task { await model.pro.loadProducts() }
+                    } label: {
+                        Text("重试")
+                            .font(.system(size: 12.5, weight: .heavy))
+                            .foregroundStyle(Palette.ink)
+                            .underline()
+                            .padding(.horizontal, 6)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(TactilePressStyle(scale: 0.95, dim: 0.7))
+                    .accessibilityIdentifier("retryPrices")
                 }
             } else if let product = selectedProduct {
                 Text(terms(for: product))
@@ -297,18 +315,34 @@ struct PaywallView: View {
     private var links: some View {
         HStack(spacing: 18) {
             if model.pro.subscriptionId != nil {
-                Button("管理订阅") { manage = true }
-                    .accessibilityIdentifier("manageSubscription")
+                Button { manage = true } label: {
+                    Text("管理订阅").frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(TactilePressStyle(scale: 0.96, dim: 0.6))
+                .accessibilityIdentifier("manageSubscription")
             } else {
-                Button("恢复购买") { Task { await restore() } }
-                    .accessibilityIdentifier("restorePurchases")
+                Button { Task { await restore() } } label: {
+                    HStack(spacing: 5) {
+                        if restoring { ProgressView().controlSize(.mini) }
+                        Text("恢复购买")
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(TactilePressStyle(scale: 0.96, dim: 0.6))
+                .disabled(restoring || buying)
+                .accessibilityIdentifier("restorePurchases")
             }
-            Link("使用条款", destination: URL(string: "https://snuffle.ai/terms")!)
-            Link("隐私政策", destination: URL(string: "https://snuffle.ai/privacy")!)
+            Link(destination: URL(string: "https://snuffle.ai/terms")!) {
+                Text("使用条款").frame(minHeight: 44).contentShape(Rectangle())
+            }
+            Link(destination: URL(string: "https://snuffle.ai/privacy")!) {
+                Text("隐私政策").frame(minHeight: 44).contentShape(Rectangle())
+            }
         }
         .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(Palette.ink2)
-        .frame(maxWidth: .infinity, minHeight: 32)
+        .frame(maxWidth: .infinity)
     }
 
     private func buy() async {
@@ -341,16 +375,26 @@ struct PaywallView: View {
         cat = CatState(out: true, reaction: .cheer, reactionToken: cat.reactionToken + 1)
         for _ in 0..<12 {
             try? await Task.sleep(for: .milliseconds(110))
+            guard !Task.isCancelled else { return }
             model.feedback.purr()
         }
         try? await Task.sleep(for: .milliseconds(250))
     }
 
     private func restore() async {
+        guard !restoring else { return }
+        restoring = true
+        defer { restoring = false }
         message = nil
         await model.pro.restore()
         Analytics.restoreResolved(.paywall, restored: model.pro.isPro)
-        if model.pro.isPro { dismiss() } else { message = String(localized: "这个 Apple 账户下没有找到可以恢复的购买") }
+        if model.pro.isPro {
+            model.feedback.success()
+            dismiss()
+        } else {
+            model.feedback.warning()
+            message = String(localized: "这个 Apple 账户下没有找到可以恢复的购买")
+        }
     }
 }
 

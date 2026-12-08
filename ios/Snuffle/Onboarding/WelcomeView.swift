@@ -7,6 +7,7 @@ struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var adding = false
     @State private var cat = CatState()
     /// Which rows have rolled up to their number; until then they show a little less.
@@ -38,10 +39,19 @@ struct WelcomeView: View {
         }
         .background(colors.fill.ignoresSafeArea())
         .overlay {
-            if adding { Rectangle().fill(.thinMaterial).ignoresSafeArea().accessibilityHidden(true) }
+            if adding {
+                Rectangle()
+                    .fill(.thinMaterial)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: adding)
         .sheet(isPresented: $adding) { AddProjectFlow(model: model, offersDemo: true) }
-        .task { await play() }
+        .task(id: adding) {
+            if !adding { await play() }
+        }
     }
 
     private var header: some View {
@@ -114,12 +124,17 @@ struct WelcomeView: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("startConnecting")
                 .padding(.top, 28)
-            Button("先用示例数据看看") {
+            Button {
+                model.feedback.tap()
                 model.update { $0.demoMode = true }
+            } label: {
+                Text("先用示例数据看看")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(Palette.ink)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .buttonStyle(TactilePressStyle(scale: 0.98, dim: 0.7))
             .accessibilityIdentifier("tryDemo")
             .padding(.top, 4)
         }
@@ -133,21 +148,32 @@ struct WelcomeView: View {
     /// Only its ears show at first; the right one flicks, it comes up for a sniff, and each row rolls up to its number
     /// on a sniff (`CatHead.sniffPhase`: two every 1.2 s, at 8% and 24%), then it grins and stays.
     private func play() async {
+        guard !arrived.allSatisfy({ $0 }) else { return }
+        if reduceMotion {
+            arrived = [true, true, true]
+            cat = CatState(out: true)
+            return
+        }
         try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
         cat.notice += 1
         try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
         cat = CatState(out: true, sniffing: true, notice: cat.notice)
         // The second round's two sniffs and the third's first.
         var elapsed = 0
         for (index, at) in [1296, 1488, 2496].enumerated() {
             try? await Task.sleep(for: .milliseconds(at - elapsed))
+            guard !Task.isCancelled else { return }
             elapsed = at
             arrived[index] = true
             model.feedback.tick(column: index)
         }
         try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
         cat = CatState(out: true, reaction: .glee, reactionToken: 1)
         try? await Task.sleep(for: .milliseconds(900))
+        guard !Task.isCancelled else { return }
         cat = CatState(out: true)
     }
 }
