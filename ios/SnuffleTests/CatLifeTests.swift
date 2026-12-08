@@ -4,7 +4,7 @@ import XCTest
 /// The cat's own little acts: each ends where it began, so nothing is left askew when the clock stops.
 @MainActor
 final class CatLifeTests: XCTestCase {
-    private let acts: [CatLife.Act] = [.blink, .doubleBlink, .flick(-1), .flick(1), .glance(-1), .glance(1), .tilt, .perk, .notice, .poke, .purr, .wake, .react]
+    private let acts: [CatLife.Act] = [.blink, .doubleBlink, .flick(-1), .flick(1), .glance(-1), .glance(1), .tilt, .perk, .notice, .nod, .flinch, .poke, .purr, .wake, .react]
 
     func testEveryActEndsAtRest() {
         for act in acts {
@@ -85,5 +85,32 @@ final class CatLifeTests: XCTestCase {
             XCTAssertLessThanOrEqual(abs(reading.x), 1)
             if let glance = CatLife.watching(at: t) { XCTAssertGreaterThan(glance.x, 0, "toward 问问, right of the button") }
         }
+    }
+
+    func testRummagingScansDivesAndAlternatesDualBoxes() {
+        var dipped = false
+        for t in stride(from: 0.0, to: 4.5, by: 0.05) {
+            let single = CatLife.rummaging(at: t, dual: false)
+            XCTAssertLessThanOrEqual(abs(single.look?.x ?? 0), 1.001)
+            XCTAssertGreaterThan(single.look?.y ?? 0, 0, "looks down into the box")
+            if single.lift < -15 { dipped = true }
+        }
+        XCTAssertTrue(dipped, "periodically dips deeper behind the box rim")
+
+        var lookedLeft = false, lookedRight = false
+        for t in stride(from: 0.0, to: 3.0, by: 0.05) {
+            let dual = CatLife.rummaging(at: t, dual: true)
+            let x = dual.look?.x ?? 0
+            XCTAssertLessThanOrEqual(abs(x), 1.001)
+            if x < -0.6 {
+                lookedLeft = true
+                XCTAssertLessThan(dual.leftEar, 0, "left ear perks toward the left box")
+            }
+            if x > 0.6 {
+                lookedRight = true
+                XCTAssertLessThan(dual.rightEar, 0, "right ear perks toward the right box")
+            }
+        }
+        XCTAssertTrue(lookedLeft && lookedRight, "dual workbench scans both boxes")
     }
 }
