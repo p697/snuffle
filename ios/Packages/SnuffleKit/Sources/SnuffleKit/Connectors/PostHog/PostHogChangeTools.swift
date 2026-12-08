@@ -92,7 +92,7 @@ struct InsightSaveTool: PostHogChangeTool {
     }
 
     let name = "insight_save"
-    let summary = "Saves a PostHog chart (insight). Without chart, makes a new one from name and query (the same query node chart runs) and puts it on the dashboards in add_to; with chart, changes only what is given: name, description, query (the whole new node: read insight first and change what was asked), add_to, remove_from. A new chart is made at once; changing one asks the person first."
+    let summary = "Saves a PostHog chart (insight). Without chart, makes a new one from name and query (the same query node chart runs) and puts it on the dashboards in add_to; with chart, changes only what is given: name, description, query (the whole new node: read insight first and change what was asked), add_to, remove_from. A new chart is made at once; changing one asks the person first. An attached answer_chart without a chart id was never saved: keep it without chart."
     let parameters = [
         ToolParameter("chart", ToolParameter.string("The chart to change (id or short id); leave out to make a new one.")),
         ToolParameter("name", ToolParameter.string("The chart's name.")),
