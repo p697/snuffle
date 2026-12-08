@@ -71,6 +71,8 @@ struct CatPaws: View {
     var width: CGFloat
     /// Petted: the paws press the edge in turn, a cat kneading.
     var kneading = false
+    /// Distance each paw sits from the middle; nil follows the head's own `CatGeometry.pawSpread`.
+    var spread: CGFloat? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// One paw's press, every `kneadStep` seconds the other one.
@@ -78,10 +80,10 @@ struct CatPaws: View {
 
     var body: some View {
         let paw = width * 0.192
-        let spread = CatGeometry.pawSpread * width / CatGeometry.size.width
+        let spread = self.spread ?? (CatGeometry.pawSpread * width / CatGeometry.size.width)
         TimelineView(.animation(paused: !kneading || reduceMotion)) { context in
             let press = kneading && !reduceMotion ? Self.press(at: context.date.timeIntervalSinceReferenceDate) : (left: 0, right: 0)
-            HStack(spacing: 2 * spread - paw) {
+            HStack(spacing: max(0, 2 * spread - paw)) {
                 Paw(size: paw).rotationEffect(.degrees(-14), anchor: .bottom)
                     .scaleEffect(x: 1, y: 1 - 0.14 * press.left, anchor: .bottom)
                     .offset(y: paw * 0.19 * press.left)
@@ -120,7 +122,7 @@ struct CatPaws: View {
                     .padding(.top, 1)
                 }
                 .frame(width: size, height: size * 0.67)
-                .background(UnevenRoundedRectangle(topLeadingRadius: size / 2, bottomLeadingRadius: size * 0.42, bottomTrailingRadius: size * 0.42, topTrailingRadius: size / 2).stroke(Palette.paper, lineWidth: 4))
+                .background(UnevenRoundedRectangle(topLeadingRadius: size / 2, bottomLeadingRadius: size * 0.42, bottomTrailingRadius: size * 0.42, topTrailingRadius: size / 2).stroke(Palette.paper, lineWidth: min(4, max(2, size * 0.35))))
         }
     }
 }
@@ -191,6 +193,7 @@ struct CatHead: View {
     @State private var sniffStart = Date()
     @State private var reactionStart = Date()
     @State private var thinkStart = Date()
+    @State private var rummageStart = Date()
     /// What it is doing of its own (`CatLife`), while it lasts.
     @State private var act: Played?
 
@@ -206,7 +209,7 @@ struct CatHead: View {
         let unit = width / CatGeometry.size.width
         let dozing = dozes
         // The clock runs only while something moves: a cat at rest draws nothing per frame.
-        let moving = state.sniffing || state.thinking || state.reaction == .look || state.reading || state.watching || state.petted || act != nil
+        let moving = state.sniffing || state.thinking || state.rummaging > 0 || state.reaction == .look || state.reading || state.watching || state.petted || act != nil
         TimelineView(.animation(paused: !moving || reduceMotion)) { context in
             let sniff = sniffPhase(at: context.date)
             let pose = pose(at: context.date, sniff: sniff, dozing: dozing)
@@ -240,7 +243,12 @@ struct CatHead: View {
             play(.nod)
             model?.feedback.found()
         }
+        .onChange(of: state.failed) { old, new in
+            guard new > old else { return }
+            play(.flinch)
+        }
         .onChange(of: state.thinking) { _, thinking in if thinking { thinkStart = .now } }
+        .onChange(of: state.rummaging) { old, new in if old == 0, new > 0 { rummageStart = .now } }
         .onChange(of: dozing) { _, dozing in play(dozing ? .doze : .wake) }
         .task(id: act) { await playOut() }
         .task(id: life) { await live(life) }
@@ -271,7 +279,7 @@ struct CatHead: View {
             on: scenePhase == .active && !reduceMotion && !state.ducking,
             down: !state.out,
             restless: ready,
-            idle: state.reaction == nil && !state.sniffing && !state.thinking && !state.reading && !state.listening && state.gaze == nil && !state.petted
+            idle: state.reaction == nil && !state.sniffing && !state.thinking && state.rummaging == 0 && !state.reading && !state.listening && state.gaze == nil && !state.petted
         )
     }
 
@@ -324,7 +332,7 @@ struct CatHead: View {
 
     /// Nothing touched for a while, nothing to watch: it dozes where it sits (`CatDirector.dozing`).
     private var dozes: Bool {
-        director?.dozing == true && state.reaction == nil && !state.sniffing && !state.thinking && !state.reading && !state.listening
+        director?.dozing == true && state.reaction == nil && !state.sniffing && !state.thinking && state.rummaging == 0 && !state.reading && !state.listening
             && state.gaze == nil && !state.petted && !state.peeking && act?.act != .purr
     }
 
@@ -423,6 +431,13 @@ struct CatHead: View {
             let t = reduceMotion ? 10 : date.timeIntervalSince(thinkStart)
             moves.append(CatLife.thinking(t))
             if !reduceMotion { pose.thought = t }
+        }
+        if state.rummaging > 0 {
+            if reduceMotion {
+                moves.append(CatLife.Move(look: CGPoint(x: 0, y: 0.45), leftEar: -5, rightEar: -5))
+            } else {
+                moves.append(CatLife.rummaging(at: date.timeIntervalSince(rummageStart), dual: state.rummaging > 1, searching: state.listening))
+            }
         }
         // Dozing, once its eyes have shut; they shut and open again as acts.
         if dozing, act?.act != .doze {
