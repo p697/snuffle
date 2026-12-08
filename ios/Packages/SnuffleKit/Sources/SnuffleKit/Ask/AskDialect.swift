@@ -363,7 +363,10 @@ struct MessagesReader: AskReader {
         case "content_block_stop":
             guard let index = data["index"]?.int, var block = blocks[index], block["type"]?.text == "tool_use" else { return "" }
             if let partial = json[index] {
-                block.set("input", JSONValue.parse(partial.isEmpty ? "{}" : partial) ?? [:])
+                guard let fields = JSONValue.parse(partial.isEmpty ? "{}" : partial)?.fields else {
+                    throw AskModelError("Malformed tool arguments")
+                }
+                block.set("input", .object(fields))
             }
             blocks[index] = block
         case "message_delta":

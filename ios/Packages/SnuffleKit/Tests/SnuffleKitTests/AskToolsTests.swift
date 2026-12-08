@@ -361,6 +361,40 @@ struct AskToolsTests {
 
     // MARK: Reviews
 
+    @Test func reviewsFilterBeforeLimitingAndKeepUnknownsSeparate() throws {
+        let project = Self.project(appStore: true)
+        func row(_ id: String, country: String, offset: Int) -> Review {
+            Review(storeId: id, platform: .appStore, projectId: project.id, rating: 1, body: "This application crashes on every launch.",
+                   territory: country, createdAt: Self.now.addingTimeInterval(TimeInterval(offset)), appVersion: "2.0")
+        }
+        let target = row("target", country: "POL", offset: -100)
+        var unknown = target
+        unknown.storeId = "unknown"
+        unknown.keyless = true
+        let newer = (0..<45).map { row("other-\($0)", country: "USA", offset: -$0) }
+        let cache = RefreshCache(reviews: [project.id: newer + [unknown, target]], setAside: [target.id])
+        func read(_ reply: String) throws -> JSONValue {
+            let args = try ReviewFilters(ToolArguments(["territory": "PL", "version": "2.0", "language": "en", "reply": .string(reply)]))
+            let result = AskReviews.run(project: project, store: .appStore, stars: [1], days: 30, limit: 1, filters: args, cache: cache, now: Self.now)
+            return try #require(JSONValue.parse(result.json.text))
+        }
+        let unread = try read("unanswered")
+        #expect(unread["held"]?["matching"] == 1 && unread["held"]?["unknownMatch"] == 1)
+        #expect(unread["reviews"]?.items?.first?["territory"] == "POL")
+        #expect(try read("waiting")["held"]?["matching"] == 0)
+        #expect(try read("unknown")["held"]?["matching"] == 1)
+    }
+
+    @Test func unsupportedArgumentsFailBeforeReading() {
+        for (tool, json) in [("reviews", #"{"assignee":"me"}"#), ("stripe_subscriptions", #"{"state":"past_due"}"#),
+                             ("issues", #"{"scope":"mine","author":"me"}"#)] {
+            #expect(Self.refusal(tool, json)?.contains("Unsupported argument") == true)
+        }
+        #expect(Self.refusal("reviews", #"{"territory":"not-a-country"}"#) != nil)
+        #expect(Self.refusal("stripe_subscriptions", #"{"status":"past-due"}"#) != nil)
+        #expect(Self.refusal("issues", #"{"scope":"review_requested","source":"linear"}"#) != nil)
+    }
+
     @Test func readsOnlyTheReviewsThePhoneKeeps() throws {
         let ferry = Self.project(appStore: true, googlePlay: true)
         let long = String(repeating: "很好用。", count: 200)

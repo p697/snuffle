@@ -27,7 +27,36 @@ struct Question: Codable, Sendable {
     /// JPEGs sent with the question, as the app sends photos: paths from the questions file's folder.
     var photos: [String]?
     /// What a good answer says, for grading. Not shown to the model.
+    var checks: EvalChecks?
     var truth: String
+}
+
+/// Optional deterministic checks on both the evidence gathered and the user-visible answer.
+struct EvalChecks: Codable, Sendable {
+    var tool: String?
+    var arguments: [String: JSONValue]?
+    var output: [String: JSONValue]?
+    var maxSteps: Int?
+    var maxCharacters: Int?
+    var contains: [String]?
+    var excludes: [String]?
+
+    func failures(_ result: Result) -> [String] {
+        var failures: [String] = []
+        guard let answer = result.answer?.answer else { return ["No answer"] }
+        if let tool, !result.steps.contains(where: { step in
+            guard step.name == tool, let returned = JSONValue.parse(step.output), returned["error"] == nil,
+                  (arguments ?? [:]).allSatisfy({ step.arguments[$0.key] == $0.value }) else { return false }
+            return (output ?? [:]).allSatisfy { path, value in
+                path.split(separator: ".").reduce(Optional(returned)) { $0?[String($1)] } == value
+            }
+        }) { failures.append("Missing successful " + tool + " call with expected arguments and output") }
+        if let maxCharacters, answer.count > maxCharacters { failures.append("Answer exceeded character budget") }
+        if let maxSteps, result.steps.count > maxSteps { failures.append("Excess tool calls") }
+        for text in contains ?? [] where !answer.localizedCaseInsensitiveContains(text) { failures.append("Missing: " + text) }
+        for text in excludes ?? [] where answer.localizedCaseInsensitiveContains(text) { failures.append("Unexpected: " + text) }
+        return failures
+    }
 }
 
 struct Result: Codable, Sendable {
@@ -36,6 +65,7 @@ struct Result: Codable, Sendable {
     var question: String
     var answer: AskAnswer?
     var error: String?
+    var checkFailures: [String]?
     /// What the answer's `remember` and `forget` did to the question's notes: "saved: …", "forgotten: …", "full: …".
     var memory: [String]?
     /// What `app_change` left changed, field by field, and what became of each `app_offer`.
@@ -166,7 +196,9 @@ struct Eval: Sendable {
                 break
             }
             photos[turnId] = sent.isEmpty ? nil : sent
-            let (result, thread) = await ask(asked, config, notes: &notes, history: history, previous: previous, photos: photos, turnId: turnId)
+            let (completed, thread) = await ask(asked, config, notes: &notes, history: history, previous: previous, photos: photos, turnId: turnId)
+            var result = completed
+            if index == 0 { result.checkFailures = asked.checks?.failures(result) }
             results.append(result)
             guard let thread, let answer = result.answer else { break }
             history.append(AskHistoryTurn(question: words, answer: String(AskText.plain(answer.answer).prefix(2_000)), turnId: turnId, photoCount: sent.isEmpty ? nil : sent.count))
@@ -344,7 +376,7 @@ enum AskEvalCommand {
         }
         if let tool = options["tool"] {
             let parts = tool.split(separator: ":", maxSplits: 1).map(String.init)
-            let call = AskToolCall(id: "tool", name: parts[0], arguments: parts.count == 2 ? JSONValue.parse(parts[1]) ?? [:] : [:])
+            let call = AskToolCall(id: "tool", name: parts[0], arguments: parts.count == 2 ? JSONValue.parse(parts[1]) ?? .null : [:])
             for question in questions {
                 print("\(question.id): \(await eval.read(call, eval.projects(question), eval.cache).output)\n")
             }
@@ -388,15 +420,23 @@ enum AskEvalCommand {
         try encoder.encode(results).write(to: out.appending(path: "results.json"))
         print(summary(results, configs: configs))
         print("Wrote \(out.appending(path: "results.json").path)")
+        let failures = results.flatMap { result in
+            (result.checkFailures ?? []).map { "\(result.id) \(result.config): \($0)" }
+        }
+        if !failures.isEmpty {
+            FileHandle.standardError.write(Data((failures.joined(separator: "\n") + "\n").utf8))
+            exit(EXIT_FAILURE)
+        }
     }
 
     /// Per configuration: answered, mean cost, median time and time to the answer's first words, mean model and tool
     /// calls, web searches, and how much of a follow-up's first call the provider read from its cache.
     static func summary(_ results: [Result], configs: [Config]) -> String {
         func mean(_ values: [Double]) -> Double { values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count) }
-        var lines = ["", "| Configuration | Answered | Mean cost | Median time | First words | Model calls | Tool calls | Web searches | Follow-ups cached |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        var lines = ["", "| Configuration | Answered | Checks passed | Mean cost | Median time | First words | Model calls | Tool calls | Web searches | Follow-ups cached |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
         for config in configs {
             let mine = results.filter { $0.config == config.id }
+            let checks = mine.compactMap(\.checkFailures)
             let costs = mine.compactMap(\.costUsd)
             let times = mine.map(\.seconds).sorted()
             let first = mine.compactMap(\.firstWords).sorted()
@@ -406,6 +446,7 @@ enum AskEvalCommand {
             lines.append([
                 config.id,
                 "\(mine.filter { $0.answer != nil }.count)/\(mine.count)",
+                checks.isEmpty ? "–" : "\(checks.filter(\.isEmpty).count)/\(checks.count)",
                 costs.isEmpty ? "–" : String(format: "$%.4f", mean(costs)),
                 times.isEmpty ? "–" : "\(times[times.count / 2]) s",
                 first.isEmpty ? "–" : "\(first[first.count / 2]) s",

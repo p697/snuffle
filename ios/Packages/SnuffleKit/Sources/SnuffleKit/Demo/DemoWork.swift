@@ -180,6 +180,10 @@ extension AskDemo {
     /// Synthetic assignments for the connected demo account, including a closed issue.
     func issueReads(_ project: Project, scope: IssueScope) -> [WorkRead] {
         guard scope != .project else { return work(project) }
+        if scope == .reviewRequested {
+            let prs = DemoWorld.projects.flatMap { work($0) }.flatMap(\.items).filter { $0.ref == "lumen/app#485" }
+            return project.links(.github).isEmpty ? [] : [WorkRead(source: .github, items: prs)]
+        }
         let assigned = ["LUM-208", "LUM-210", "ATL-93"]
         return work(project).map { read in
             let items = scope == .mine && read.source == .linear

@@ -323,8 +323,8 @@ struct AskEngineTests {
         let id = "\(question)-\(thread.items.count)"
         let calls: [[AskEvent]] = (0..<reads).map { read in
             switch api {
-            case .messages: Messages.toolUse(id: "\(id)-\(read)", name: "metric_window", json: [#"{"q":"\#(question)\#(read)"}"#])
-            case .responses: Responses.toolCall(id: "\(id)-\(read)", name: "metric_window", arguments: #"{"q":"\#(question)\#(read)"}"#)
+            case .messages: Messages.toolUse(id: "\(id)-\(read)", name: "metric_window", json: [#"{"metric":"event","event":"\#(question)\#(read)"}"#])
+            case .responses: Responses.toolCall(id: "\(id)-\(read)", name: "metric_window", arguments: #"{"metric":"event","event":"\#(question)\#(read)"}"#)
             case .chat: [AskEvent(data: #"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"\#(id)-\#(read)","function":{"name":"metric_window","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#), AskEvent(data: "[DONE]")]
             }
         }
@@ -711,6 +711,14 @@ struct AskEngineTests {
         #expect(offMain.isEmpty)
     }
 
+    @Test func malformedStreamedArgumentsCannotBecomeAnUnfilteredCall() throws {
+        var reader = MessagesReader()
+        let events = Messages.toolUse(id: "call", name: "reviews", json: [#"{"store":"#])
+        #expect(throws: AskModelError.self) {
+            for event in events { _ = try reader.read(event) }
+        }
+    }
+
     @Test func theLastCallMayNotCallTools() async throws {
         let model = ScriptedModel([Responses.toolCall(id: "c1", name: "events", arguments: "{}")])
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
@@ -728,7 +736,7 @@ struct AskEngineTests {
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: tools, locale: nil, timeZone: nil)
         _ = try await engine(model).answer(&thread) { _ in }
         #expect(model.requests[0]["tools"]?.items?.compactMap { $0["name"]?.string } == tools.map(\.name))
-        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, counting, web_search, think, task_create, task_list, task_update, task_delete, app_read, app_change, app_offer."}"#)
+        #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, app_store_release, counting, web_search, think, task_create, task_list, task_update, task_delete, app_read, app_change, app_offer."}"#)
 
         // A thread kept before tools were chosen per question has every tool.
         var kept = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(thread)) as? [String: Any])

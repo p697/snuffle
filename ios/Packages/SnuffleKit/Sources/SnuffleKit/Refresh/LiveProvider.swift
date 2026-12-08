@@ -723,8 +723,12 @@ public struct LiveProvider: DataProvider {
             }
             // A key whose role cannot read versions shows no state rather than an old one; the network keeps it.
             switch await release {
-            case .success(let state)?: listing.release = state
-            case .failure(let error)? where FailureKind(error).needsSignIn: listing.release = nil
+            case .success(let state)?:
+                listing.release = state
+                listing.releaseReadAt = now
+            case .failure(let error)? where FailureKind(error).needsSignIn:
+                listing.release = nil
+                listing.releaseReadAt = nil
             default: break
             }
         }

@@ -10,7 +10,7 @@ public struct AppStoreConnector: Connector, ReadsNumbers {
     public let name = "App Store"
     public var purpose: String { String(localized: "评分和评论", bundle: .module) }
     public let wireName = "app_store"
-    public var sendsToModel: String { String(localized: "评分和评论原文，不含作者", bundle: .module) }
+    public var sendsToModel: String { String(localized: "评分、评论原文和版本审核状态，不含评论作者", bundle: .module) }
     public var writes: String? { String(localized: "回复评论", bundle: .module) }
     public let logo = ConnectorLogo(asset: "logo-appstore", isSquare: true)
 

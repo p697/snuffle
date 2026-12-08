@@ -8,19 +8,25 @@ struct ReviewsTool: SourceTool {
         var stars: Set<Int>
         var days: Int
         var limit: Int
+        var filters = ReviewFilters()
     }
 
     let name = "reviews"
-    let summary = "Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text, whether answered."
+    let summary = "Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text, reply status. Pass every requested condition, including reply for unanswered or waiting. For how many, set limit to 0: returns the filtered count with no review text. Coverage is the reviews saved on this phone."
     let parameters = [
         ToolParameter("store", ToolParameter.string("Default all.", values: AskStore.allCases.map(\.rawValue))),
         ToolParameter("stars", ["type": "array", "items": ["type": "integer", "enum": [1, 2, 3, 4, 5]]]),
+        ToolParameter("territory", ToolParameter.string("App Store storefront country (ISO alpha-2 or alpha-3).")),
+        ToolParameter("language", ToolParameter.string("Review text language, ISO code such as en or de.")),
+        ToolParameter("version", ToolParameter.string("Exact app version.")),
+        ToolParameter("reply", ToolParameter.string("For “not replied”, set unanswered; waiting: in the app’s to-reply queue (recent, not set aside); answered or unknown.", values: ReviewFilters.Reply.allCases.map(\.rawValue))),
+        ToolParameter("search", ToolParameter.string("Literal phrase in the review title or text.")),
         ToolParameter("days", ToolParameter.integer("1–365, default 30.")),
-        ToolParameter("limit", ToolParameter.integer("1–40, default 20."))
+        ToolParameter("limit", ToolParameter.integer("0–40, default 20. Use 0 for count only."))
     ]
     let shapes: [ToolResultShape] = [.ratings, .list]
     let doc = ToolDoc(
-        arguments: "`project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `days` (1–365, default 30), `limit` (1–40, default 20)",
+        arguments: "`project`, `store` (`all`, `app_store`, `google_play`), `stars` (list of 1–5), `territory`, `language`, `version`, `reply`, `search`, `days` (1–365, default 30), `limit` (0 for count only, up to 40, default 20)",
         result: "Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text (≤ \(AskReviews.textLimit) characters), whether answered (null when the App Store was read without a key), each numbered (`n`) for the answer to show. Never the author."
     )
 
@@ -33,7 +39,8 @@ struct ReviewsTool: SourceTool {
             store: try read.choice("store", AskStore.self, default: .all),
             stars: Set(stars),
             days: try read.int("days", in: 1...365, default: 30),
-            limit: try read.int("limit", in: 1...40, default: 20)
+            limit: try read.int("limit", in: 0...40, default: 20),
+            filters: try ReviewFilters(read)
         )
     }
 
@@ -56,11 +63,74 @@ struct ReviewsTool: SourceTool {
     }
 
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
-        AskReviews.run(project: project, store: arguments.store, stars: arguments.stars, days: arguments.days, limit: arguments.limit, cache: cache, now: provider.now())
+        AskReviews.run(project: project, store: arguments.store, stars: arguments.stars, days: arguments.days, limit: arguments.limit, filters: arguments.filters, cache: cache, now: provider.now())
     }
 
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
-        AskReviews.run(project: project, store: arguments.store, stars: arguments.stars, days: arguments.days, limit: arguments.limit, cache: world.held(project, cache: cache), now: world.now)
+        AskReviews.run(project: project, store: arguments.store, stars: arguments.stars, days: arguments.days, limit: arguments.limit, filters: arguments.filters, cache: world.held(project, cache: cache), now: world.now)
+    }
+}
+
+/// Optional predicates on reviews saved by the phone. A missing field can make a match unknowable.
+struct ReviewFilters: Equatable, Sendable {
+    enum Reply: String, CaseIterable, Sendable { case answered, unanswered, waiting, unknown }
+    var territory: String?
+    var language: String?
+    var version: String?
+    var reply: Reply?
+    var search: String?
+
+    init() {}
+
+    init(_ read: ToolArguments) throws(ToolInvalid) {
+        if let code = try read.text("territory")?.uppercased() {
+            guard let alpha3 = Territory.alpha3(fromAlpha2: code) ?? (Territory.alpha2(fromAlpha3: code) != nil ? code : nil) else {
+                throw ToolInvalid(detail: "Use an App Store territory code such as US or USA.")
+            }
+            territory = alpha3
+        }
+        if let code = try read.text("language")?.lowercased() {
+            guard code.wholeMatch(of: /[a-z]{2,3}/) != nil else { throw ToolInvalid(detail: "Use a language code such as en.") }
+            language = code
+        }
+        version = try read.text("version")
+        reply = try read.has("reply") ? read.choice("reply", Reply.self, default: nil) : nil
+        search = try read.text("search")
+    }
+
+    var fields: [AskJSON.Field] {
+        [("territory", territory), ("language", language), ("version", version), ("reply", reply?.rawValue), ("search", search)]
+            .compactMap { key, text in text.map { .init(key: key, value: .string($0)) } }
+    }
+
+    func match(_ review: Review, waiting: Bool) -> Bool? {
+        var unknown = false
+        if let territory {
+            if let value = review.territory {
+                guard (Territory.alpha3(fromAlpha2: value) ?? value.uppercased()) == territory else { return false }
+            } else { unknown = true }
+        }
+        if let version {
+            if let value = review.appVersion {
+                guard value == version else { return false }
+            } else { unknown = true }
+        }
+        if let reply {
+            switch reply {
+            case .waiting: if !waiting { return false }
+            case .unknown: if review.canReply { return false }
+            case .answered, .unanswered:
+                if !review.canReply { unknown = true }
+                else if (review.reply != nil) != (reply == .answered) { return false }
+            }
+        }
+        if let search, !(review.title ?? "").localizedCaseInsensitiveContains(search) && !review.body.localizedCaseInsensitiveContains(search) { return false }
+        if let language {
+            if let code = ReviewLanguage.of(review, sampleLimit: AskReviews.textLimit)?.languageCode?.identifier {
+                guard code == language else { return false }
+            } else { unknown = true }
+        }
+        return unknown ? nil : true
     }
 }
 
@@ -68,7 +138,7 @@ struct ReviewsTool: SourceTool {
 enum AskReviews {
     static let textLimit = 600
 
-    static func run(project: Project, store: AskStore, stars: Set<Int>, days: Int, limit: Int, cache: RefreshCache, now: Date) -> AskOutcome {
+    static func run(project: Project, store: AskStore, stars: Set<Int>, days: Int, limit: Int, filters: ReviewFilters = ReviewFilters(), cache: RefreshCache, now: Date) -> AskOutcome {
         let connected = [project.appStore != nil ? ConnectorID.appStore : nil, project.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
         let wanted: [ConnectorID] = switch store {
         case .all: connected
@@ -85,7 +155,13 @@ enum AskReviews {
         let since = now.addingTimeInterval(-Double(days) * 86_400)
         let held = (cache.reviews[project.id] ?? []).filter { wanted.contains($0.platform) }
         let recent = held.filter { $0.createdAt >= since }
-        let matching = recent.filter { stars.isEmpty || stars.contains($0.rating) }.sorted { $0.createdAt > $1.createdAt }
+        var unknown = 0
+        let matching = recent.filter { review in
+            guard stars.isEmpty || stars.contains(review.rating) else { return false }
+            let match = filters.match(review, waiting: cache.waitsForReply(review, at: now))
+            if match == nil { unknown += 1 }
+            return match == true
+        }.sorted { $0.createdAt > $1.createdAt }
         let shown = matching.prefix(limit)
 
         var fields: [AskJSON.Field] = [
@@ -93,12 +169,17 @@ enum AskReviews {
             AskJSON.Field(key: "definition", value: .string("ratings as the stores show them, and the reviews this phone keeps from its last refreshes (each store's newest), newest first; dates in \(zone.identifier)"))
         ]
         let listings = cache.listings[project.id]
-        fields.append(AskJSON.Field(key: "ratings", value: .array(wanted.map { rating($0, listing: listings?[$0], zone: zone) })))
-        var filter: [AskJSON.Field] = [AskJSON.Field(key: "days", value: .int(days))]
+        if limit > 0 {
+            fields.append(AskJSON.Field(key: "ratings", value: .array(wanted.map { rating($0, listing: listings?[$0], zone: zone) })))
+        }
+        var filter = filters.fields
+        filter.append(AskJSON.Field(key: "days", value: .int(days)))
+        filter.append(AskJSON.Field(key: "store", value: .string(store.rawValue)))
         if !stars.isEmpty { filter.append(AskJSON.Field(key: "stars", value: .array(stars.sorted().map { .int($0) }))) }
         fields.append(AskJSON.Field(key: "filter", value: .object(filter)))
         fields.append(AskJSON.Field(key: "held", value: .obj([
             "inDays": .int(recent.count),
+            "coverage": "saved on device only", "shown": .int(shown.count), "unknownMatch": .int(unknown),
             "byStars": .array((1...5).map { star in .int(recent.filter { $0.rating == star }.count) }),
             "matching": .int(matching.count),
             "unanswered": .int(matching.filter(\.needsReply).count),
@@ -110,7 +191,7 @@ enum AskReviews {
             listings?[platform].map { AskVisual.Rating(platform: platform, shown: ShownRating($0, platform: platform, region: nil)) }
         }
         return AskOutcome(json: .object(fields), detail: String(localized: "\(matching.count) 条评论", bundle: .module), source: source,
-                          visual: AskVisual.ratings(drawn), items: AskItems(.review, ids: shown.map(\.id)))
+                          visual: limit == 0 ? nil : AskVisual.ratings(drawn), items: limit == 0 ? nil : AskItems(.review, ids: shown.map(\.id)))
     }
 
     static func rating(_ platform: ConnectorID, listing: StoreListing?, zone: TimeZone) -> AskJSON {

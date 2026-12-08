@@ -403,7 +403,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             StoreListing(
                 rating: Self.rating(regions),
                 ratingCount: regions.compactMap(\.count).reduce(0, +), stars: StoreListing.summed(regions.map(\.stars)), regions: regions,
-                version: version, updated: now.addingTimeInterval(-released * day), release: release, readAt: now, pagesReadAt: now, sweptAt: now
+                version: version, updated: now.addingTimeInterval(-released * day), release: release, releaseReadAt: now, readAt: now, pagesReadAt: now, sweptAt: now
             )
         }
         /// Google Play gives each country its own average and the whole store's count, never one average.

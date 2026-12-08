@@ -49,6 +49,8 @@ projects without some services (`["linear"]`), and `offer` says what the person 
 - every tool call with its arguments and output
 - model calls, tokens, cost and seconds
 
+Questions can also declare `checks` for a successful tool call, its arguments, dotted output fields, required or excluded answer text and a maximum step count. Failures are written to `results.json` and produce a nonzero exit status. `Answered` measures completion only.
+
 Grade the answers blind against the truth notes and the tool outputs. Check four things: every number matches where
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.

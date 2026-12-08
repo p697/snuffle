@@ -110,6 +110,8 @@ indirect enum AskJSON: Equatable, Sendable {
         func render(_ count: Int) -> String {
             var copy = fields
             copy[index].value = .array(Array(items.prefix(count)))
+            copy.append(Field(key: "trimmedList", value: .obj(["field": .string(fields[index].key),
+                                                             "shown": .int(count), "beforeTrimming": .int(items.count)])))
             return AskJSON.object(copy).text
         }
         // The most items that fit, found by halving.

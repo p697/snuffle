@@ -34742,114 +34742,114 @@
         }
       }
     },
-    "评分和评论原文，不含作者" : {
+    "评分、评论原文和版本审核状态，不含评论作者" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التقييمات ونص المراجعات، دون أسماء الكاتبين"
+            "value" : "التقييمات ونصوص المراجعات وحالة مراجعة الإصدار، من دون أسماء المراجعين"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bewertungen und Rezensionstexte, ohne Verfasser"
+            "value" : "Bewertungen, Rezensionstexte und Prüfstatus der App-Version, ohne Namen der Rezensierenden"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ratings and review text, without authors"
+            "value" : "Ratings, review text and version review status, without reviewer names"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Valoraciones y texto de reseñas, sin autores"
+            "value" : "Valoraciones, texto de las reseñas y estado de revisión de la versión, sin nombres de autores"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Calificaciones y texto de reseñas, sin autores"
+            "value" : "Calificaciones, texto de las reseñas y estado de revisión de la versión, sin nombres de autores"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notes et texte des avis, sans les auteurs"
+            "value" : "Notes, texte des avis et état de validation de la version, sans le nom des auteurs"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "रेटिंग और रिव्यू का मूल पाठ, लेखक के बिना"
+            "value" : "रेटिंग, समीक्षाओं का टेक्स्ट और संस्करण की समीक्षा की स्थिति, समीक्षकों के नाम के बिना"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Valutazioni e testo delle recensioni, senza autori"
+            "value" : "Valutazioni, testo delle recensioni e stato di revisione della versione, senza i nomi degli autori"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "評価とレビュー本文。投稿者は含みません"
+            "value" : "評価、レビュー本文、バージョンの審査状況。投稿者名は含みません"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "평점과 리뷰 원문. 작성자는 포함하지 않아요"
+            "value" : "평점, 리뷰 본문 및 버전 심사 상태. 리뷰 작성자 이름은 제외됩니다"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notas e texto das avaliações, sem autores"
+            "value" : "Avaliações, texto dos comentários e status da análise da versão, sem os nomes dos autores"
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Classificações e texto das avaliações, sem autores"
+            "value" : "Classificações, texto das críticas e estado de revisão da versão, sem os nomes dos autores"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Оценки и тексты отзывов, без авторов"
+            "value" : "Оценки, тексты отзывов и статус проверки версии без имён авторов отзывов"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "คะแนนและข้อความรีวิว ไม่รวมผู้เขียน"
+            "value" : "คะแนน ข้อความรีวิว และสถานะการตรวจสอบเวอร์ชัน โดยไม่รวมชื่อผู้รีวิว"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puanlar ve yorum metinleri, yazarlar hariç"
+            "value" : "Puanlar, yorum metinleri ve sürümün inceleme durumu; yorumcu adları hariç"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Оцінки й тексти відгуків, без авторів"
+            "value" : "Оцінки, тексти відгуків і стан перевірки версії без імен авторів відгуків"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Điểm và nội dung đánh giá, không kèm tác giả"
+            "value" : "Điểm xếp hạng, nội dung đánh giá và trạng thái xét duyệt phiên bản, không kèm tên người đánh giá"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "評分和評論原文，不含作者"
+            "value" : "評分、評論原文和版本審核狀態，不含評論作者"
           }
         }
       }

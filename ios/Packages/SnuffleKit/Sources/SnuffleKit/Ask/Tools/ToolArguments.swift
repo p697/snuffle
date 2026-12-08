@@ -48,7 +48,10 @@ struct ToolArguments {
     func int(_ key: String, in range: ClosedRange<Int>, default fallback: Int) throws(ToolInvalid) -> Int {
         guard let value = values[key], value != .null else { return fallback }
         guard let number = value.double, number.isFinite else { throw ToolInvalid(detail: "\"\(key)\" must be a number from \(range.lowerBound) to \(range.upperBound).") }
-        return min(max(Int(number.rounded()), range.lowerBound), range.upperBound)
+        guard let whole = Int(exactly: number.rounded()) else {
+            return number < 0 ? range.lowerBound : range.upperBound
+        }
+        return min(max(whole, range.lowerBound), range.upperBound)
     }
 
     func ints(_ key: String) throws(ToolInvalid) -> [Int] {

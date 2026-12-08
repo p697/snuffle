@@ -3,7 +3,7 @@ import Foundation
 /// 问问 reads RevenueCat's overview and daily charts, and where the money came from. `revenue_breakdown` reads a
 /// project's PostHog revenue event too, when that is how it counts revenue.
 extension RevenueCatConnector: ProvidesTools {
-    public var tools: [ToolSpec] { [ToolSpec(RevenueTool()), ToolSpec(RevenueBreakdownTool())] }
+    public var tools: [ToolSpec] { [ToolSpec(RevenueTool()), ToolSpec(RevenueBreakdownTool()), ToolSpec(SubscriptionHealthTool())] }
 }
 
 struct RevenueTool: SourceTool {
@@ -99,5 +99,64 @@ struct RevenueBreakdownTool: SourceTool {
 
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
         world.sales(arguments.days, split: arguments.split, project: project)
+    }
+}
+
+/// The latest statuses in one RevenueCat chart, without enumerating customers.
+struct SubscriptionHealthTool: SourceTool {
+    let name = "subscription_health"
+    let summary = "RevenueCat subscription health now: active, set to renew, set to cancel (auto-renew off), and billing issues. Add days for started and churned subscriptions. Null counts are unknown."
+    let parameters = [ToolParameter("days", ToolParameter.integer("Only for movement: started (including reactivated) and churned over 1–30 UTC days through today."))]
+    let shapes: [ToolResultShape] = [.numbers]
+    let doc = ToolDoc(arguments: "`project`, optional `days` (1–30 for movement)", result: "Current RevenueCat subscription status counts: active, renewing, cancelling, billing issues, plus started and churned in the optional UTC window. Null means the measure was unavailable.")
+    func offered(to project: Project) -> Bool { project.revenueCat != nil }
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Int? {
+        try read.has("days") ? read.int("days", in: 1...30, default: 7) : nil
+    }
+    func title(_ days: Int?, project: Project?) -> String { "RevenueCat · " + String(localized: "订阅", bundle: .module) }
+    func source(_ days: Int?, project: Project?) -> ConnectorID? { .revenueCat }
+
+    func live(_ days: Int?, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        guard let link = project.revenueCat else { return AskRun.notAvailable(.revenueCat, "Connect RevenueCat.") }
+        do {
+            let client = try await provider.revenueCat(link.connectionId)
+            let chart = try await client.subscriptionStatus(projectId: link.projectId)
+            var movement: AskJSON?
+            if let days {
+                let today = provider.now()
+                do {
+                    let series = try await client.movement(projectId: link.projectId, ending: today, days: days)
+                    func total(_ name: String) -> Int? {
+                        guard series.measure(name) != nil else { return nil }
+                        return Int(RevenueCatClient.daily(series, name, today: today, days: days).reduce(0, +).rounded())
+                    }
+                    let started = total("new actives").flatMap { new in total("resubscription actives").map { new + $0 } }
+                    movement = Self.range(days, today: today, started: started, churned: total("churned actives"))
+                } catch {
+                    movement = .obj(["error": "Movement unavailable"])
+                }
+            }
+            return output(active: chart.latestCount("total active subscriptions"), renewing: chart.latestCount("active subscriptions set to renew"),
+                          cancelling: chart.latestCount("active subscriptions set to cancel"), billing: chart.latestCount("active subscriptions billing issue"), movement: movement)
+        } catch { return AskRun.failed(.revenueCat, error) }
+    }
+
+    func demo(_ days: Int?, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        let counts = DemoWorld.subscriptions(at: world.now)
+        let movement = days.map { days in
+            Self.range(days, today: world.now, started: counts.started.prefix(days).reduce(0, +), churned: counts.churned.prefix(days).reduce(0, +))
+        }
+        return output(active: counts.active, renewing: counts.renewing, cancelling: counts.cancelling, billing: counts.billingIssue, movement: movement)
+    }
+
+    private static func range(_ days: Int, today: Date, started: Int?, churned: Int?) -> AskJSON {
+        let end = AskDay(today, in: .gmt)
+        return .obj(["from": .string(end.adding(days: 1 - days, in: .gmt).description), "through": .string(end.description),
+                     "zone": "UTC", "started": started.map(AskJSON.int) ?? .null, "churned": churned.map(AskJSON.int) ?? .null])
+    }
+
+    private func output(active: Int?, renewing: Int?, cancelling: Int?, billing: Int?, movement: AskJSON?) -> AskOutcome {
+        AskOutcome(json: .obj(["active": active.map(AskJSON.int) ?? .null, "renewing": renewing.map(AskJSON.int) ?? .null,
+                               "cancelling": cancelling.map(AskJSON.int) ?? .null, "billingIssue": billing.map(AskJSON.int) ?? .null, "movement": movement]), source: .revenueCat)
     }
 }

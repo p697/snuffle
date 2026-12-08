@@ -8,8 +8,14 @@ public enum ReviewLanguage {
 
     /// The language `review` is written in: recognized from its words; when they are too few to tell, the language
     /// Google Play says its writer uses. Nil when neither says.
-    public static func of(_ review: Review) -> Locale.Language? {
-        let text = [review.title, review.body].compactMap { $0 }.joined(separator: "\n")
+    public static func of(_ review: Review, sampleLimit: Int? = nil) -> Locale.Language? {
+        let text: String
+        if let sampleLimit {
+            let title = String((review.title ?? "").prefix(sampleLimit))
+            text = title + "\n" + review.body.prefix(max(0, sampleLimit - title.count))
+        } else {
+            text = [review.title, review.body].compactMap { $0 }.joined(separator: "\n")
+        }
         return recognized(text) ?? review.language.map { Locale.Language(identifier: $0) }
     }
 

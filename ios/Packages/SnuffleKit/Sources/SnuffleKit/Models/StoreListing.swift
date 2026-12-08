@@ -22,6 +22,7 @@ public struct StoreListing: Codable, Sendable, Equatable {
     /// Google Play's install band as its page writes it: "1K+".
     public var installs: String?
     /// App Store with a key: where the newest version is in review.
+    public var releaseReadAt: Date?
     public var release: AppRelease?
     /// Google Play's Android vitals over the last 28 days, as fractions (`Metric.crashRate`).
     public var crashRate: Double?
@@ -34,7 +35,7 @@ public struct StoreListing: Codable, Sendable, Equatable {
 
     public init(
         rating: Double? = nil, ratingCount: Int? = nil, stars: [Int]? = nil, regions: [RegionRating] = [],
-        version: String? = nil, updated: Date? = nil, installs: String? = nil, release: AppRelease? = nil,
+        version: String? = nil, updated: Date? = nil, installs: String? = nil, release: AppRelease? = nil, releaseReadAt: Date? = nil,
         crashRate: Double? = nil, anrRate: Double? = nil, readAt: Date? = nil, pagesReadAt: Date? = nil, sweptAt: Date? = nil
     ) {
         self.rating = rating
@@ -44,6 +45,7 @@ public struct StoreListing: Codable, Sendable, Equatable {
         self.version = version
         self.updated = updated
         self.installs = installs
+        self.releaseReadAt = releaseReadAt
         self.release = release
         self.crashRate = crashRate
         self.anrRate = anrRate

@@ -55,6 +55,11 @@ public struct RevenueCatClient: Sendable {
         let values: [Value]
 
         /// The index of the measure named `name`, any case.
+        func latestCount(_ name: String) -> Int? {
+            guard let index = measure(name), let value = values.last(where: { $0.measure == index })?.value else { return nil }
+            return Int(value.rounded())
+        }
+
         func measure(_ name: String) -> Int? {
             measures?.firstIndex { $0.display_name.lowercased() == name }
         }
@@ -291,17 +296,26 @@ public struct RevenueCatClient: Sendable {
     /// Subscriptions now, and over the `RevenueDetail.span` UTC dates through `today` (the MRR from a day earlier, so
     /// it reaches 30 days back): three charts read together.
     public func subscriptions(projectId: String, today: Date) async throws -> RevenueDetail.Subscriptions {
-        func range(days: Int) -> [URLQueryItem] {
-            [
-                URLQueryItem(name: "start_date", value: Self.utcDate(today.addingTimeInterval(-Double(days - 1) * 86_400))),
-                URLQueryItem(name: "end_date", value: Self.utcDate(today)),
-                URLQueryItem(name: "resolution", value: "0")
-            ]
-        }
-        async let status = chart("subscription_status", projectId: projectId, query: [])
-        async let movement = chart("actives_movement", projectId: projectId, query: range(days: RevenueDetail.span))
-        async let mrr = chart("mrr", projectId: projectId, query: range(days: RevenueDetail.span + 1) + [URLQueryItem(name: "currency", value: "USD")])
+        async let status = subscriptionStatus(projectId: projectId)
+        async let movement = self.movement(projectId: projectId, ending: today, days: RevenueDetail.span)
+        async let mrr = chart("mrr", projectId: projectId, query: Self.range(ending: today, days: RevenueDetail.span + 1) + [URLQueryItem(name: "currency", value: "USD")])
         return Self.subscriptions(status: try await status, movement: try await movement, mrr: try await mrr, today: today)
+    }
+
+    static func range(ending today: Date, days: Int) -> [URLQueryItem] {
+        [
+            URLQueryItem(name: "start_date", value: Self.utcDate(today.addingTimeInterval(-Double(days - 1) * 86_400))),
+            URLQueryItem(name: "end_date", value: Self.utcDate(today)),
+            URLQueryItem(name: "resolution", value: "0")
+        ]
+    }
+
+    func movement(projectId: String, ending today: Date, days: Int) async throws -> Chart {
+        try await chart("actives_movement", projectId: projectId, query: Self.range(ending: today, days: days))
+    }
+
+    func subscriptionStatus(projectId: String) async throws -> Chart {
+        try await chart("subscription_status", projectId: projectId, query: [])
     }
 
     private func chart(_ name: String, projectId: String, query: [URLQueryItem]) async throws -> Chart {
@@ -309,17 +323,12 @@ public struct RevenueCatClient: Sendable {
     }
 
     static func subscriptions(status: Chart, movement: Chart, mrr: Chart, today: Date) -> RevenueDetail.Subscriptions {
-        /// The latest value of a measure of a chart of how things stand now.
-        func now(_ name: String) -> Int {
-            guard let measure = status.measure(name) else { return 0 }
-            return Int((status.values.last { $0.measure == measure }?.value ?? 0).rounded())
-        }
         let started = zip(daily(movement, "new actives", today: today), daily(movement, "resubscription actives", today: today)).map { Int(($0 + $1).rounded()) }
         return RevenueDetail.Subscriptions(
-            active: now("total active subscriptions"),
-            renewing: now("active subscriptions set to renew"),
-            cancelling: now("active subscriptions set to cancel"),
-            billingIssue: now("active subscriptions billing issue"),
+            active: status.latestCount("total active subscriptions") ?? 0,
+            renewing: status.latestCount("active subscriptions set to renew") ?? 0,
+            cancelling: status.latestCount("active subscriptions set to cancel") ?? 0,
+            billingIssue: status.latestCount("active subscriptions billing issue") ?? 0,
             mrr: daily(mrr, "mrr", today: today, days: RevenueDetail.span + 1),
             started: started,
             // A churn RevenueCat takes back later shows as a negative day: only a range adds up.
