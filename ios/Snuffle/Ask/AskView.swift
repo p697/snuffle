@@ -239,6 +239,10 @@ struct AskView: View {
                 open($0, from: .home)
             } openAll: {
                 openDrawer()
+            } attach: {
+                resumeTypingAfterPicker = false
+                focused = false
+                picking = true
             } edit: { question in
                 text = question
                 focused = true
