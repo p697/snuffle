@@ -180,7 +180,12 @@ struct CountingForm<Header: View>: View {
             .padding(16)
         }
         .sheetPage()
-        .navigationDestination(for: CountingKind.self) { kind in CountingPage(kind: kind, project: $project) }
+        .navigationDestination(for: CountingKind.self) { kind in
+            switch kind {
+            case .newUsers: NewUsersPage(project: $project)
+            case .revenue: RevenueSourcePage(project: $project)
+            }
+        }
         .task(id: project.metrics.inEffect) { await measure() }
         .task(id: project.metrics.inEffect) { await readSurfaces() }
         .onChange(of: project.metrics.dashboard) { old, new in
@@ -466,7 +471,7 @@ struct CountingForm<Header: View>: View {
                     RowDivider()
                 }
                 NavigationLink(value: CountingKind.revenue) {
-                    valueRow(String(localized: "收入从哪来"), value: project.revenueLine, mono: false)
+                    valueRow(String(localized: "收入从哪来"), value: project.revenueSourceName, mono: false)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("revenueCounting")

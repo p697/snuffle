@@ -97,6 +97,11 @@ public actor DemoProvider: DataProvider {
         return world.eventStats(for: project.id)
     }
 
+    public func revenueEvents(for project: Project) async throws -> [RevenueEvent] {
+        try? await Task.sleep(for: latency)
+        return world.revenueEvents(for: project)
+    }
+
     public func revenueDetail(for project: Project, previous: RevenueDetail?) async throws -> RevenueDetail? {
         try? await Task.sleep(for: latency)
         return world.revenueDetail(for: project)

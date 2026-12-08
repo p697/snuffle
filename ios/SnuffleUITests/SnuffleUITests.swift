@@ -523,6 +523,30 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
+    /// The 收入 tab's pill and 收入从哪来 in long German words and right-to-left Arabic: nothing runs off the screen.
+    func testRevenueSourceGermanAndArabic() {
+        for language in ["de", "ar"] {
+            let app = makeApp(["-resetState", "-demo"], language: language)
+            app.launch()
+            app.buttons["tab-money"].tap()
+            let pill = app.buttons["revenueSourceButton"]
+            XCTAssertTrue(pill.waitForExistence(timeout: 8))
+            XCTAssertTrue(app.frame.contains(pill.frame), language)
+            pill.tap()
+            let lumen = app.buttons["revenueSourceProject-Lumen Notes"]
+            XCTAssertTrue(lumen.waitForExistence(timeout: 5))
+            lumen.tap()
+            let event = app.buttons["revenueSource-event"]
+            XCTAssertTrue(event.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.frame.contains(event.frame), language)
+            attach(app, name: "revenue-source-\(language)")
+            app.buttons["otherRevenueEvent"].tap()
+            XCTAssertTrue(app.staticTexts["purchase"].waitForExistence(timeout: 5))
+            attach(app, name: "revenue-events-\(language)")
+            app.terminate()
+        }
+    }
+
     func testTabsAndReply() {
         let app = launch()
         refresh(app)
@@ -586,6 +610,39 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["metricSheetDetail"].tap()
         XCTAssertTrue(app.staticTexts["怎么算"].waitForExistence(timeout: 5))
         attach(app, name: "metric-sheet-detail")
+    }
+
+    /// 收入从哪来 opens from the 收入 tab's top right: every project's source in a list, one project's choices with
+    /// today's amounts, and a choice the tab follows at once.
+    func testRevenueSourceFromMoneyTab() {
+        let app = launch()
+        app.buttons["tab-money"].tap()
+        let pill = app.buttons["revenueSourceButton"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["moneyScope-Lumen Notes"].exists)
+        pill.tap()
+        let lumen = app.buttons["revenueSourceProject-Lumen Notes"]
+        XCTAssertTrue(lumen.waitForExistence(timeout: 5))
+        attach(app, name: "revenue-sources")
+        lumen.tap()
+        let event = app.buttons["revenueSource-event"]
+        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        XCTAssertTrue(event.isSelected)
+        XCTAssertTrue(app.staticTexts["purchase"].exists, "the event counted is named, never typed")
+        attach(app, name: "revenue-source")
+        app.buttons["otherRevenueEvent"].tap()
+        XCTAssertTrue(app.staticTexts["带币种"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["其他带数字的"].exists)
+        attach(app, name: "revenue-events")
+        app.buttons["返回"].tap()
+        app.buttons["revenueSource-none"].tap()
+        XCTAssertTrue(app.buttons["revenueSource-none"].isSelected)
+        app.buttons["返回"].tap()
+        XCTAssertTrue(lumen.waitForExistence(timeout: 5))
+        XCTAssertTrue(lumen.label.contains("不统计"), lumen.label)
+        app.buttons["返回"].tap()
+        // Lumen Notes no longer counts revenue: the tab shows Pocket Ferry's alone.
+        XCTAssertTrue(app.buttons["moneyScope-Lumen Notes"].waitForNonExistence(timeout: 5))
     }
 
     /// Opens the paywall from settings and for a locked feature, with the local StoreKit configuration so

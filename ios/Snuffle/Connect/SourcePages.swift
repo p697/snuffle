@@ -402,11 +402,14 @@ enum PostHogLinker {
         let client = PostHogClient(host: host, token: { token })
         let query = PostHogQueries.eventsSeen([MetricSettings.signupEvent], since: Date().addingTimeInterval(-30 * 86_400))
         async let rows = try? client.query(projectId: item.id, query, name: "snuffle-defaults")
+        // Revenue counts from the event that carries money until a billing service is connected.
+        async let revenue = try? client.revenueEvents(projectId: item.id, surfaces: nil)
         // Nil when the dashboards could not be read: the first refresh looks again (`AppModel.followDashboards`).
         async let counting: DashboardReading.Counting?? = {
             do { return .some(try await client.dashboardCounting(projectId: item.id)) } catch { return .none }
         }()
         if let rows = await rows { session.project.adoptDefaults(seenEvents: PostHogParsing.eventNames(rows)) }
+        if let events = await revenue { session.project.adoptRevenue(events) }
         guard let checked = await counting else { return }
         session.project.dashboardChecked = true
         if let counting = checked {
@@ -531,7 +534,7 @@ struct RevenueCatConnectPage: View {
     private func link(_ item: RevenueCatProject) {
         guard let account else { return }
         session.project.revenueCat = RevenueCatLink(connectionId: account.id, projectId: item.id, projectName: item.name)
-        if session.project.metrics.revenue == .none { session.project.metrics.revenue = .revenueCat }
+        session.project.countRevenue(from: .revenueCat)
         if session.project.name.isEmpty { session.project.name = item.name }
         linked()
     }
