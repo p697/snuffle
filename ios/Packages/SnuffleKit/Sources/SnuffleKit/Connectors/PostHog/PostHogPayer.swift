@@ -32,16 +32,14 @@ extension PostHogQueries {
             + "ORDER BY timestamp DESC LIMIT \(payerPaymentLimit + 1)"
     }
 
-    /// The order's person's last `PayerActivity.days` days in one row: first and last event, events, sessions, active
-    /// days in the year and lately, and events by surface and by name: `PostHogParsing.payerActivity` reads it.
+    /// The order's person's last `PayerActivity.days` days in one row: first and last event, events, the days with
+    /// one in the project's zone, and events by surface and by name: `PostHogParsing.payerActivity` reads it.
     public static func payerActivity(of order: Order, event: String, surfaces: [ProjectSurface]?, clock: ProjectClock) -> String {
-        let day = day("timestamp", clock: clock)
         let surface = surfaces.map { self.surface($0) } ?? anySurface
-        let recent = clock.now.addingTimeInterval(-Double(PayerActivity.recentDays) * 86_400)
-        return "SELECT toString(min(timestamp)), toString(max(timestamp)), count(), uniqExact(properties.$session_id), uniqExact(\(day)), "
-            + "uniqExactIf(\(day), timestamp >= \(at(recent))), sumMap([\(surface)], [1]), sumMapIf([event], [1], NOT startsWith(event, '$')) "
+        return "SELECT toString(min(timestamp)), toString(max(timestamp)), count(), groupUniqArray(\(day("timestamp", clock: clock))), "
+            + "sumMap([\(surface)], [1]), sumMapIf([event], [1], NOT startsWith(event, '$')) "
             + "FROM events WHERE person_id IN (\(orderPerson(order, event: event))) "
-            + "AND timestamp >= \(at(clock.now.addingTimeInterval(-Double(PayerActivity.days) * 86_400)))"
+            + "AND timestamp >= \(at(clock.historyStart(days: PayerActivity.days)))"
     }
 }
 
@@ -66,9 +64,21 @@ extension PostHogParsing {
     }
 
     /// The `PostHogQueries.payerActivity` row; nil for a person with no event in the year.
-    public static func payerActivity(_ rows: [[JSONValue]], in project: Project) -> PayerActivity? {
-        guard let row = rows.first, row.count >= 8, let events = row[2].int, events > 0 else { return nil }
-        let surfaces = tallies(row[6]).compactMap { tally -> PayerActivity.Use? in
+    public static func payerActivity(_ rows: [[JSONValue]], in project: Project, clock: ProjectClock) -> PayerActivity? {
+        guard let row = rows.first, row.count >= 6, let events = row[2].int, events > 0 else { return nil }
+        let calendar = clock.calendar
+        var used = Set<Int>()
+        if case .array(let days) = row[3] {
+            for day in days.compactMap(text) {
+                let parts = day.split(separator: "-").compactMap { Int($0) }
+                guard parts.count == 3, let start = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
+                      let ago = calendar.dateComponents([.day], from: start, to: clock.todayStart).day,
+                      (0..<PayerActivity.days).contains(ago) else { continue }
+                used.insert(ago)
+            }
+        }
+        let sightings = tallies(row[4])
+        var surfaces = sightings.compactMap { tally -> PayerActivity.Use? in
             guard tally.name != PostHogQueries.unclaimed else { return nil }
             if let surface = project.metrics.surfaces?[id: tally.name] {
                 return surface.shown ? PayerActivity.Use(title: surface.title, icon: surface.shownIcon, count: tally.count) : nil
@@ -81,10 +91,14 @@ extension PostHogParsing {
             }
             return PayerActivity.Use(title: AskOutput.platformName(tally.name, in: project), icon: icon, count: tally.count)
         }
+        let seen = Set(sightings.map(\.name))
+        surfaces += (project.metrics.surfaces ?? []).filter { $0.shown && !seen.contains($0.id) }.map {
+            PayerActivity.Use(title: $0.title, icon: $0.shownIcon, count: 0)
+        }
         return PayerActivity(
             firstSeen: text(row[0]).flatMap(ISO8601.parse), lastSeen: text(row[1]).flatMap(ISO8601.parse), events: events,
-            sessions: row[3].int ?? 0, activeDays: row[4].int ?? 0, recentDays: row[5].int ?? 0, surfaces: surfaces,
-            top: Array(tallies(row[7]).prefix(PostHogQueries.payerTopEvents))
+            used: used, calendar: calendar, today: clock.todayStart, surfaces: surfaces,
+            top: Array(tallies(row[5]).prefix(PostHogQueries.payerTopEvents))
         )
     }
 
@@ -113,6 +127,6 @@ extension PostHogClient {
     /// What the person who paid `order` did in the last year (`PostHogQueries.payerActivity`).
     public func payerActivity(of order: Order, event: String, project: Project, projectId: Int, clock: ProjectClock) async throws -> PayerActivity? {
         let hogql = PostHogQueries.payerActivity(of: order, event: event, surfaces: project.metrics.surfaces, clock: clock)
-        return PostHogParsing.payerActivity(try await query(projectId: projectId, hogql, name: "snuffle_payer_activity"), in: project)
+        return PostHogParsing.payerActivity(try await query(projectId: projectId, hogql, name: "snuffle_payer_activity"), in: project, clock: clock)
     }
 }
