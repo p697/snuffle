@@ -412,7 +412,10 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
   under it; `-askAttachedFixture` (debug) opens a conversation whose question carried one.
 - `-fakeTranslation` (debug) stands in for Google and iOS in UI tests: reviews read as "[译] …", and the Spanish and
   Ukrainian demo reviews act as if Google were out of reach.
-- `-noAnalytics` keeps the PostHog SDK off (UI tests pass it; unit tests never start it).
+- `-noAnalytics` keeps the PostHog SDK and the App Store rating request off (UI tests pass it; unit tests never
+  start either).
+- `-reviewStreak` (debug) acts as if the person refreshed on the two days before, so today's first smooth refresh of
+  their own numbers asks for an App Store rating (`ReviewAsker`; with `-sampleWorkspace`, also in UI tests).
 
 ## Release
 

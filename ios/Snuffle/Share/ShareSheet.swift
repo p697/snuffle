@@ -234,7 +234,10 @@ struct ShareSheet: View {
                 message = String(localized: "无法生成图片")
                 return
             }
-            let sent = { Analytics.shareSent(moment: request.moment, style: request.moment.isNumbers ? style : nil, way: way, masked: masked, background: background) }
+            let sent = {
+                Analytics.shareSent(moment: request.moment, style: request.moment.isNumbers ? style : nil, way: way, masked: masked, background: background)
+                model.reviews.moment(.share)
+            }
             switch way {
             case .copy:
                 UIPasteboard.general.image = image

@@ -330,6 +330,7 @@ struct PaywallView: View {
             }
         } catch {
             Analytics.purchaseResolved(productId: product.id, reason: reason, trial: trial, outcome: .failed)
+            model.reviews.setback()
             message = String(localized: "没能完成购买：\(error.localizedDescription)")
         }
     }

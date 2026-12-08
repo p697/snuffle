@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var askShown = false
     /// How many awards the cat brought, read when 设置 opens.
     @State private var awards = 0
+    @Environment(\.openURL) private var openURL
 
     /// `path` opens on a page inside, as 总览's 调整顺序 does with the projects.
     init(path: [SettingsRoute] = []) {
@@ -73,6 +74,7 @@ struct SettingsView: View {
                 .toggleStyle(InkToggleStyle())
                 SectionLabel(String(localized: "示例数据")).padding(.top, 8)
                 demo
+                rate.padding(.top, 8)
                 links.padding(.top, 20)
             }
             .padding(16)
@@ -294,6 +296,21 @@ struct SettingsView: View {
         }
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    /// The App Store's review page; it also holds back the automatic request for a while (`ReviewAsker`).
+    private var rate: some View {
+        CardGroup {
+            Button {
+                model.reviews.ratedByHand()
+                Analytics.reviewRequested(.settings)
+                openURL(ReviewAsker.writeReview)
+            } label: {
+                placeRow(String(localized: "给 Snuffle 评分"), icon: RowIcon(symbol: "star"))
+            }
+            .accessibilityIdentifier("settingsRate")
+        }
+        .buttonStyle(.plain)
     }
 
     private var links: some View {

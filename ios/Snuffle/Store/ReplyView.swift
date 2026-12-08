@@ -181,9 +181,11 @@ struct ReplyView: View {
         do {
             try await model.reply(to: review, text: reply)
             Analytics.reviewReplyResolved(review.platform, translated: reply != typed, drafted: draft != nil, error: nil)
+            model.reviews.moment(.reply)
             dismiss()
         } catch {
             Analytics.reviewReplyResolved(review.platform, translated: reply != typed, drafted: draft != nil, error: error)
+            model.reviews.setback()
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
