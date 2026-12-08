@@ -2061,6 +2061,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(answer.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["askConsent"].exists)
         XCTAssertFalse(app.buttons["askRateDown"].exists)
+        XCTAssertFalse(app.staticTexts["正在回答…"].exists)
         let input = askField(in: app)
         input.tap()
         input.typeText("Follow-up question")

@@ -802,8 +802,10 @@ private struct AskAnswerView: View {
     var body: some View {
         let text = answer?.answer ?? shown ?? AskParagraphs.streamed(turn.draft)
         VStack(alignment: .leading, spacing: 12) {
-            // Shown before any step too, so nothing moves down when the answer is done.
-            AskStatusLine(turn: turn, live: text.isEmpty && answer == nil, open: $stepsOpen, paused: !ask.isVisible)
+            // Demo replies appear immediately and have no progress to show.
+            if turn.byRules != true || turn.seconds != nil {
+                AskStatusLine(turn: turn, live: text.isEmpty && answer == nil, open: $stepsOpen, paused: !ask.isVisible)
+            }
             VStack(alignment: .leading, spacing: 14) {
                 if !text.isEmpty { prose(text) }
                 // A change waits here for the person's go-ahead, and a button for them to act, and stay as they are
