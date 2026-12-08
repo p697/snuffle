@@ -67,9 +67,10 @@ under `shots` in that language's copy.
 
 The Google Play badge says "coming soon" until `stores` in `build.mjs` gets the store URL. Until `stores.appStore` is
 set, the iPhone badge is the public TestFlight invite (`beta` in `build.mjs`): computers show its QR code under the
-hero badges, and the closing section walks through joining in three steps (a QR code on a computer, the invite on a
-phone). After changing the invite, run `./scripts/qr.sh` (needs `qrencode`). Setting `stores.appStore` swaps the
-badge back to the App Store, drops the QR code and the steps, and lists the store in the JSON-LD.
+hero badges, and the closing section walks through joining in three steps, with QR codes for TestFlight and the
+invite on a computer and links on a phone. After changing either URL, run `./scripts/qr.sh` (needs `qrencode`).
+Setting `stores.appStore` swaps the badge back to the App Store, drops the QR codes and the steps, and lists the store
+in the JSON-LD.
 
 ## Adding a language
 
