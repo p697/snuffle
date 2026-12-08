@@ -12,7 +12,7 @@ struct ReviewsTool: SourceTool {
     }
 
     let name = "reviews"
-    let summary = "Ratings per store, and the reviews the phone holds: store, stars, date, version, territory, language, title, text, reply status. Pass every requested condition, including reply for unanswered or waiting. For how many, set limit to 0: returns the filtered count with no review text. Coverage is the reviews saved on this phone."
+    let summary = "Ratings per store (Google Play also its crash and ANR rates), and the reviews the phone holds: store, stars, date, version, territory, language, title, text, reply status. Pass every requested condition, including reply for unanswered or waiting. For how many, set limit to 0: returns the filtered count with no review text. Coverage is the reviews saved on this phone."
     let parameters = [
         ToolParameter("store", ToolParameter.string("Default all.", values: AskStore.allCases.map(\.rawValue))),
         ToolParameter("stars", ["type": "array", "items": ["type": "integer", "enum": [1, 2, 3, 4, 5]]]),

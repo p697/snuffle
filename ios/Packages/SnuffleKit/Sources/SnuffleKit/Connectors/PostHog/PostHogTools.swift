@@ -412,7 +412,7 @@ struct MetricArguments {
     ]
     static let platform = ToolParameter(
         "platform",
-        ToolParameter.string("Keep one platform as the card names it: ios, android, web, a surface id from counting.platforms or counting.watchedAlone, or a value of the project's platform property.")
+        ToolParameter.string("Keep one platform as the card names it: ios, android (what any app sent from that system), web, a surface id from counting.platforms or counting.watchedAlone, or a value of the project's platform property.")
     )
 
     static func day(_ name: String, _ what: String) -> ToolParameter {
