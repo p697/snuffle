@@ -161,14 +161,6 @@ private struct CardContent: View {
             }
             Spacer(minLength: 8)
             stateLabel
-            if !isPreview, !locked, let ask {
-                AskPillButton(accessibilityLabel: "问问", pullCorner: false) {
-                    ask.openHome(scope: project.id)
-                }
-                .padding(.vertical, -8)
-                .padding(.trailing, -7)
-                .accessibilityIdentifier("askCard-\(project.name)")
-            }
         }
         .frame(height: 28)
     }

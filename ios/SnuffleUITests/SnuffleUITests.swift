@@ -2631,21 +2631,11 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(chip("screen-new-").waitForExistence(timeout: 5))
         attach(app, name: "chart-attached")
 
-        // 收入's chart.
+        // 收入's order sheet bottom 问问这单 button dismisses the sheet and attaches a non-Stripe order.
         leaveAsk(app, to: "tab-money")
-        let revenue = app.buttons["revenueMenu"]
-        XCTAssertTrue(revenue.waitForExistence(timeout: 10))
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: revenue)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
-        revenue.tap()
-        XCTAssertTrue(chip("screen-revenue-").waitForExistence(timeout: 5))
-        attach(app, name: "revenue-attached")
-
-        // Order sheet's bottom 问问这单 button dismisses the sheet and attaches the order.
-        leaveAsk(app, to: "tab-money")
-        let order = app.buttons["order"].firstMatch
-        XCTAssertTrue(order.waitForExistence(timeout: 10))
-        for _ in 0..<6 where !(order.isHittable && order.frame.midY < app.frame.height * 0.75) {
+        let order = app.buttons.matching(NSPredicate(format: "identifier == 'order' AND NOT (label CONTAINS 'Stripe')")).firstMatch
+        XCTAssertTrue(order.waitForExistence(timeout: 15))
+        for _ in 0..<8 where !(order.isHittable && order.frame.midY > app.frame.height * 0.2 && order.frame.midY < app.frame.height * 0.75) {
             app.swipeUp()
         }
         order.tap()

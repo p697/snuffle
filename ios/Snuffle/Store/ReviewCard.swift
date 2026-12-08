@@ -42,17 +42,19 @@ struct ReviewCard: View {
                 Spacer()
                 if showsOff {
                     Button { share() } label: {
-                        Label("晒一晒", systemImage: "square.and.arrow.up")
-                            .font(.system(size: 12, weight: .bold))
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.metaIcon)
+                            .offset(y: -1)
                             .foregroundStyle(Palette.ink)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 28)
-                            .background(Palette.pill, in: Capsule())
-                            .frame(minHeight: 44)
-                            .contentShape(Capsule())
+                            .frame(width: 30, height: 30)
+                            .background(Palette.pill, in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .padding(.vertical, -8)
+                    .padding(.horizontal, -7)
+                    .accessibilityLabel("晒一晒")
                     .accessibilityIdentifier("shareReview-\(review.storeId)")
                 }
                 if pageTab != .ask {
