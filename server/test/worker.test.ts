@@ -15,7 +15,14 @@ describe("site", () => {
 
     const client = await SELF.fetch("https://snuffle.ai/oauth/posthog-client.json");
     expect(client.status).toBe(200);
-    expect((await client.json<{ client_id: string }>()).client_id).toBe("https://snuffle.ai/oauth/posthog-client.json");
+    // Installed clients can reconnect with the original read grant even as Ask gains new capabilities.
+    expect(await client.json()).toMatchObject({
+      client_id: "https://snuffle.ai/oauth/posthog-client.json",
+      "com.posthog": {
+        scopes: ["user:read", "organization:read", "project:read", "query:read", "dashboard:read", "insight:read"],
+        optional_scopes: expect.arrayContaining(["dashboard:write", "insight:write", "annotation:write", "project:write"]),
+      },
+    });
 
     expect((await SELF.fetch("https://snuffle.ai/no-such-page")).status).toBe(404);
   });
