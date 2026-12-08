@@ -510,17 +510,3 @@ private struct ChipPress: ButtonStyle {
             .animation(.snappy(duration: 0.15), value: configuration.isPressed)
     }
 }
-
-/// Back on the home, the questions come in one after another; gone at once as it is left.
-private struct Arrival: ViewModifier {
-    var index: Int
-    var settled: Bool
-    @Environment(\.accessibilityReduceMotion) private var still
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(settled ? 1 : 0)
-            .offset(y: settled || still ? 0 : 6)
-            .animation(settled ? .easeOut(duration: 0.28).delay(0.12 + 0.06 * Double(index)) : nil, value: settled)
-    }
-}
