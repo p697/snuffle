@@ -523,6 +523,29 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
+    /// A PostHog order shows its person, then their year and most used events once read; in long German words and
+    /// right-to-left Arabic nothing runs off the screen.
+    func testPostHogPayer() {
+        for (language, title) in [("zh-Hans", "付款人"), ("de", "Bezahlt von"), ("ar", "الدافع")] {
+            let app = makeApp(["-resetState", "-demo"], language: language)
+            app.launch()
+            app.buttons["tab-money"].tap()
+            app.buttons["moneyScope-Lumen Notes"].tap()
+            let order = app.buttons.matching(identifier: "order").firstMatch
+            XCTAssertTrue(order.waitForExistence(timeout: 8))
+            order.tap()
+            let heading = app.staticTexts[title]
+            XCTAssertTrue(heading.waitForExistence(timeout: 10), language)
+            XCTAssertTrue(app.frame.contains(heading.frame), language)
+            app.swipeUp()
+            let features = app.descendants(matching: .any)["payerFeatures"]
+            XCTAssertTrue(features.waitForExistence(timeout: 10), language)
+            XCTAssertTrue(app.frame.contains(features.frame), language)
+            attach(app, name: "posthog-payer-\(language)")
+            app.terminate()
+        }
+    }
+
     /// The 收入 tab's pill and 收入从哪来 in long German words and right-to-left Arabic: nothing runs off the screen.
     func testRevenueSourceGermanAndArabic() {
         for language in ["de", "ar"] {

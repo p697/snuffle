@@ -83,8 +83,12 @@ public protocol DataProvider: Sendable {
     /// subscriptions, read again only once `previous` has them over an hour old. Nil for a project with neither
     /// revenue nor RevenueCat.
     func revenueDetail(for project: Project, previous: RevenueDetail?) async throws -> RevenueDetail?
-    /// Possible RevenueCat payers for `order` (`RevenueCatClient.payers`); nil for an order not read from RevenueCat.
+    /// Who paid `order`: possible RevenueCat payers (`RevenueCatClient.payers`), or the PostHog person whose event it
+    /// is (`PostHogClient.payer`); nil for an order neither can tell.
     func payers(of order: Order, in project: Project) async throws -> Payer.Lookup?
+    /// What the PostHog person who paid `order` did in the last year (`PostHogClient.payerActivity`); nil for an order
+    /// not read from PostHog, or a person with no event in the year.
+    func payerActivity(of order: Order, in project: Project) async throws -> PayerActivity?
     func overview(for project: Project) async throws -> SubscriptionOverview?
     /// The project's board for the last `days` days. `total` is today's total by platform, from which the daily
     /// totals are worked back; nil leaves them out.
