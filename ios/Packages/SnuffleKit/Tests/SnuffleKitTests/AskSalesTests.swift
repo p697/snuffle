@@ -64,7 +64,7 @@ struct AskSalesTests {
         let quiet = AskToolsTests.project()
         let json = try AskToolsTests.object(AskSales.run([], project: quiet, range: 7, split: nil, zone: Self.utc, now: Self.now).json.text)
         #expect(json["error"] as? String == "not_available")
-        #expect(try AskToolsTests.object(AskSales.run([], project: Self.ferry, range: 7, split: nil, zone: Self.utc, now: Self.now).json.text)["error"] as? String == "not_available")
+        #expect(try AskToolsTests.object(AskSales.run([], project: Self.ferry, range: 7, split: nil, zone: Self.utc, now: Self.now).json.text)["error"] as? String == "failed")
     }
 
     @Test func readsItsArguments() throws {

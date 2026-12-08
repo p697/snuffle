@@ -140,10 +140,16 @@ public enum AskQueries {
 
     /// `events`: the events of the last `days` days counting today, most people first, PostHog's bookkeeping events
     /// left out. Event metrics are what they name wherever they were sent from, as on the card, so no surface applies.
-    public static func events(days: Int, clock: ProjectClock) -> String {
+    public static func events(days: Int, clock: ProjectClock, search: [String] = [], platform: String? = nil, settings: MetricSettings? = nil) -> String {
         let hidden = EventStat.hidden.sorted().map(PostHogQueries.literal).joined(separator: ", ")
-        return "SELECT event, uniqExact(person_id) AS people, count() AS times FROM events "
-            + "WHERE timestamp >= \(PostHogQueries.at(clock.historyStart(days: days))) AND event NOT IN (\(hidden)) "
+        var conditions = ["timestamp >= \(PostHogQueries.at(clock.historyStart(days: days)))", "event NOT IN (\(hidden))"]
+        if !search.isEmpty {
+            conditions.append("(" + search.map { "positionCaseInsensitiveUTF8(event, \(PostHogQueries.literal($0))) > 0" }.joined(separator: " OR ") + ")")
+        }
+        if let platform, let settings {
+            conditions.append("\(named(PeopleScope(counting(settings, platform: platform)).platform)) = \(PostHogQueries.literal(platform))")
+        }
+        return "SELECT event, uniqExact(person_id) AS people, count() AS times FROM events WHERE \(conditions.joined(separator: " AND ")) "
             + "GROUP BY event ORDER BY people DESC, times DESC, event LIMIT \(eventsLimit)"
     }
 

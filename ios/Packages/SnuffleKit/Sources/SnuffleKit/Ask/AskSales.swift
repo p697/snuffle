@@ -11,7 +11,8 @@ enum AskSales {
 
     /// `days` newest first, today first, as `DataProvider.revenueDetail` gives them; `zone` is the one they count in.
     static func run(_ days: [RevenueDetail.Day], project: Project, range: Int, split: RevenueDetail.Split?, zone: TimeZone, now: Date) -> AskOutcome {
-        guard project.metrics.revenue != .none, !days.isEmpty else { return AskRun.noRevenue() }
+        guard project.metrics.revenue != .none else { return AskRun.noRevenue(project) }
+        guard !days.isEmpty else { return AskOutcome(json: .obj(["error": "failed", "detail": "The revenue source returned no days."])) }
         let revenueCat = project.metrics.revenue == .revenueCat
         var current = RevenueDetail.Day(), before = RevenueDetail.Day()
         for day in days.prefix(range) { current.add(day) }

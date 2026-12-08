@@ -73,7 +73,7 @@ struct DemoSends: Sendable {
     }
 
     /// The demo events that carry properties, by project.
-    static let all: [UUID: [String: DemoSends]] = [DemoWorld.lumenId: lumen]
+    static let all: [UUID: [String: DemoSends]] = [DemoWorld.lumenId: lumen, DemoWorld.atlasId: atlas]
 
     private static let decks: [(name: String, share: Double, pass: Double)] = [
         ("Spanish verbs", 0.38, 0.81), ("Biology 101", 0.27, 0.88), ("Kanji N4", 0.2, 0.61), ("SAT words", 0.15, 0.77)
@@ -98,6 +98,14 @@ struct DemoSends: Sendable {
         }),
         "review_shared": DemoSends([(0.7, ["card": .text("score")], [:]), (0.3, ["card": .text("deck")], [:])])
     ]
+
+    /// The app reports a purchase with its product and period, never its price.
+    private static let atlas: [String: DemoSends] = [
+        "subscription_purchased": DemoSends([
+            (0.7, ["product_id": .text("atlas.pro.monthly"), "period": .text("monthly")], [:]),
+            (0.3, ["product_id": .text("atlas.pro.yearly"), "period": .text("yearly")], [:])
+        ])
+    ]
 }
 
 extension AskDemo {
@@ -107,7 +115,7 @@ extension AskDemo {
     }
 
     private func perDay(_ event: String, project: Project) -> (perDay: Double, peopleShare: Double)? {
-        DemoWorld.events[project.id]?.first { $0.name == event }.map { ($0.perDay, $0.peopleShare) }
+        DemoWorld.askEvents(project.id).first { $0.name == event }.map { ($0.perDay, $0.peopleShare) }
     }
 
     /// What the event carries, as `event_properties` reads it from the newest sends.

@@ -62,7 +62,7 @@ public enum AppTools {
             name: offer,
             summary: """
             Puts a button under your answer (there is none unless you call this) for what only the person can do: connect a service to a project (connect, with service and project), sign in to one again (sign_in), start a new project (new_project), get Pro (pro), or open a screen to do it themselves (open with screen: project_settings, card_editor, counting_editor, settings, connections; for deleting, keys and anything you cannot change). Never for what app_change can do.
-            wait true when doing it is what they asked ("connect Linear", "upgrade"): the question waits while they do it, and when it comes back done you go on at once with what it lists (a new service's tools) and tell them what you see. wait false when it only fills a gap in what they asked (revenue with nothing that counts it): the button goes under the answer and you answer now with what you can read; if they do it from the button, they are asked again.
+            wait true when doing it is what they asked ("connect Linear", "upgrade"): the question waits while they do it, and when it comes back done you go on at once with what it lists (a new service's tools) and tell them what you see. wait false when it only fills a gap in what they asked: the button goes under the answer and you answer now with what you can read; if they do it from the button, they are asked again. Offer to connect a service only when their data shows they use it.
             """,
             parameters: [
                 ToolParameter("do", ToolParameter.string(nil, values: AppOffer.Kind.allCases.map(\.rawValue)), optional: false),

@@ -375,7 +375,7 @@ them elsewhere.
 <!-- read-tools: generated from AskTools by ToolRegistryTests -->
 | Tool | Arguments | Shape | Returns |
 | --- | --- | --- | --- |
-| `events` | `project`, `days` (1–30, default 7) | `split` | The project's events in the window, most people first (≤ 60): name, people, count. |
+| `events` | `project`, `days` (1–30, default 7), `search` (words in the name, any of them, case ignored), `platform` | `split` | The project's events in the window, most people first (≤ 60): name, people, count. With `search`, only names containing one of its words; with `platform`, only that platform's sends. |
 | `event_properties` | `project`, `event` | — | The event's own properties (PostHog's `$` ones left out) in its newest sends of the last 30 days (≤ 10,000; ≤ 40 properties): type (`number`, `boolean`, `text`), share of sends carrying it, distinct values, whether it splits counts (few values, most sent by more than one person), and its most sent values that at least two people sent. |
 | `metric_daily` | `project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform`, `where`, `property` | `trend` | One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`). |
 | `metric_window` | `project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property` | `numbers`, `split` | Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `"more"` when there are others). |
@@ -440,8 +440,8 @@ experiments, surveys, persons and anything that reaches the product's own users 
 <!-- /change-tools -->
 
 `metric` is one of `active_users`, `new_users`, `pageviews`, `event` (needs `event`; `count` is `people` or
-`times`, default `people`), `revenue` and `orders` (a PostHog event that carries revenue; for revenue counted by
-RevenueCat the model uses `revenue`). `window` is one of `today` (against yesterday up to the same time),
+`times`, default `people`), `revenue` and `orders` (the project's PostHog revenue event; revenue counted by Stripe
+or RevenueCat has its own tools, and a payment event the project does not count as revenue is an `event`). `window` is one of `today` (against yesterday up to the same time),
 `yesterday`, `last_7_days`, `last_14_days`, `last_28_days`, `last_30_days`, `custom` (with `from` and `to`), each
 against the same number of days just before it, or `this_month` (against the same days of the last month) and
 `last_month` (against the month before). `breakdown` is `none`, `platform`, `app_version`, `country` or, for revenue

@@ -22,28 +22,46 @@ extension PostHogTool {
 struct EventsTool: PostHogTool {
     struct Arguments: Equatable, Sendable {
         var days: Int
+        /// Words an event's name contains (any of them, case ignored); empty lists every event.
+        var search: [String] = []
+        var platform: String?
     }
 
+    /// The most words one search takes.
+    static let maxSearch = 10
+
     let name = "events"
-    let summary = "The project's PostHog events in the last `days` days, most people first (up to 60): name, people, count. Use it to find event names for the other functions."
-    let parameters = [ToolParameter("days", ToolParameter.integer("1–30, default 7."))]
+    let summary = "The project's PostHog events in the last `days` days, most people first (up to 60): name, people, count. Use it to find event names for the other functions. A small event (a purchase on one platform) can sit past the first 60: search by words in its name to find it."
+    let parameters = [
+        ToolParameter("days", ToolParameter.integer("1–30, default 7.")),
+        ToolParameter("search", ["type": "array", "items": ["type": "string"], "description": "Only events whose name contains one of these words, case ignored, e.g. [\"purchase\", \"subscri\", \"paywall\", \"checkout\", \"order\", \"trial\", \"refund\"] for payments."]),
+        MetricArguments.platform
+    ]
     let shapes: [ToolResultShape] = [.split]
-    let doc = ToolDoc(arguments: "`project`, `days` (1–30, default 7)", result: "The project's events in the window, most people first (≤ 60): name, people, count.")
+    let doc = ToolDoc(
+        arguments: "`project`, `days` (1–30, default 7), `search` (words in the name, any of them, case ignored), `platform`",
+        result: "The project's events in the window, most people first (≤ 60): name, people, count. With `search`, only names containing one of its words; with `platform`, only that platform's sends."
+    )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
-        Arguments(days: try read.int("days", in: 1...30, default: 7))
+        let search = try read.texts("search")
+        guard search.count <= Self.maxSearch else { throw ToolInvalid(detail: "\"search\" takes at most \(Self.maxSearch) words.") }
+        return Arguments(days: try read.int("days", in: 1...30, default: 7), search: search, platform: try read.text("platform"))
     }
 
     func title(_ arguments: Arguments, project: Project?) -> String {
-        String(localized: "近 \(arguments.days) 天的事件", bundle: .module)
+        let label = arguments.search.isEmpty
+            ? String(localized: "近 \(arguments.days) 天的事件", bundle: .module)
+            : String(localized: "搜事件：\(arguments.search.joined(separator: " / "))", bundle: .module)
+        return MetricTitle.on(arguments.platform, project: project, label)
     }
 
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
-        try await provider.askEvents(arguments.days, project: project, now: provider.now())
+        try await provider.askEvents(arguments, project: project, now: provider.now())
     }
 
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
-        try world.events(arguments.days, project: project)
+        try world.events(arguments, project: project)
     }
 }
 
@@ -376,7 +394,7 @@ struct MetricArguments {
         ToolParameter(
             "metric",
             ToolParameter.string(
-                "revenue and orders: the PostHog event that carries revenue (counting.revenue). RevenueCat revenue is the revenue function.",
+                "revenue and orders: the project's PostHog revenue event (counting.revenue); Stripe and RevenueCat have their own functions. Other payment events: metric \"event\".",
                 values: AskMetric.allCases.map(\.rawValue)
             ),
             optional: false

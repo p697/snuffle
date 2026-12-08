@@ -79,17 +79,32 @@ struct AskDemo: Sendable {
 
     // MARK: PostHog tools
 
-    func events(_ days: Int, project: Project) throws(ToolInvalid) -> AskOutcome {
+    func events(_ arguments: EventsTool.Arguments, project: Project) throws(ToolInvalid) -> AskOutcome {
         guard project.posthog != nil else { return AskRun.noPostHog() }
         let clock = clock(project)
-        let span = try AskSpan.resolve(AskRange(), defaultDays: days, now: now, zone: clock.timeZone)
-        let elapsed = Double(days - 1) + fraction(clock)
-        let rows = (DemoWorld.events[project.id] ?? []).map { event -> (name: String, people: Int, times: Int) in
-            let times = Int(event.perDay * elapsed)
-            let people = event.peopleShare >= 1 ? times : Int(event.perDay * event.peopleShare * Self.distinct(elapsed))
+        let span = try AskSpan.resolve(AskRange(), defaultDays: arguments.days, now: now, zone: clock.timeZone)
+        let elapsed = Double(arguments.days - 1) + fraction(clock)
+        let named = DemoWorld.askEvents(project.id).filter { event in
+            arguments.search.isEmpty || arguments.search.contains { event.name.localizedCaseInsensitiveContains($0) }
+        }
+        let rows = named.compactMap { event -> (name: String, people: Int, times: Int)? in
+            let share = platformShare(event.name, arguments.platform, project: project)
+            let times = Int(event.perDay * elapsed * share)
+            guard times > 0 else { return nil }
+            let people = event.peopleShare >= 1 ? times : Int(event.perDay * share * event.peopleShare * Self.distinct(elapsed))
             return (event.name, people, times)
         }.sorted { ($0.people, $1.name) > ($1.people, $0.name) }
-        return AskOutput.events(rows, project: project, span: span, query: AskQueries.events(days: days, clock: clock))
+        let query = AskQueries.events(days: arguments.days, clock: clock, search: arguments.search, platform: arguments.platform, settings: project.metrics)
+        return AskOutput.events(Array(rows.prefix(AskQueries.eventsLimit)), arguments, project: project, span: span, query: query)
+    }
+
+    /// The part of a demo event's sends that come from `platform`: all or none for one sent from a single platform,
+    /// else the platform's share of the people.
+    func platformShare(_ event: String, _ platform: String?, project: Project) -> Double {
+        let only = DemoWorld.onlyOn[project.id]?[event]
+        guard let platform else { return 1 }
+        if let only { return only == platform ? 1 : 0 }
+        return DemoWorld.shares(project.id, counting: project.metrics.surfaces)[platform] ?? 0
     }
 
     func daily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project) throws(ToolInvalid) -> AskOutcome {
@@ -104,7 +119,7 @@ struct AskDemo: Sendable {
         for day in days {
             let parts = parts(measure, day: board[day], project: project, platform: platform)
             read.total[day] = parts.values.reduce(0, +)
-            for (name, value) in split(parts, breakdown, measure: measure, project: project) { values[name, default: [:]][day] = value }
+            for (name, value) in split(parts, breakdown, measure: measure, project: project, day: day) { values[name, default: [:]][day] = value }
         }
         // The biggest values over the span, the rest added up, like the query.
         let ranked = values.keys.sorted { (values[$0]!.values.reduce(0, +), $1) > (values[$1]!.values.reduce(0, +), $0) }
@@ -124,6 +139,8 @@ struct AskDemo: Sendable {
         let zone = clock.timeZone
         let pair = try AskWindowPair.resolve(window, range: range, clock: clock)
         let board = board(project, reaching: pair.previous.first, zone: zone)
+        // People add up over days when each send is someone new (a purchase), as `events` counts them.
+        let additive = measure.isAdditive || DemoWorld.askEvents(project.id).first { $0.name == measure.event }.map { $0.peopleShare >= 1 } == true
         /// A span's count and its values: days added up, or people over several days counted once (fewer than the
         /// days' sum). Yesterday, set against today so far, only up to the same time.
         func count(_ span: AskSpan, upTo share: Double = 1, platform: String? = platform) -> (total: Double, values: [String: Double]) {
@@ -131,10 +148,10 @@ struct AskDemo: Sendable {
             for day in span.dayList(in: zone) {
                 let parts = parts(measure, day: board[day], project: project, platform: platform).mapValues { $0 * share }
                 total.append(parts.values.reduce(0, +))
-                for (name, value) in split(parts, breakdown, measure: measure, project: project) { values[name, default: []].append(value) }
+                for (name, value) in split(parts, breakdown, measure: measure, project: project, day: day) { values[name, default: []].append(value) }
             }
             func combine(_ days: [Double]) -> Double {
-                measure.isAdditive || days.count <= 1 ? days.reduce(0, +) : (days.reduce(0, +) / Double(days.count) * Self.distinct(Double(days.count))).rounded()
+                additive || days.count <= 1 ? days.reduce(0, +) : (days.reduce(0, +) / Double(days.count) * Self.distinct(Double(days.count))).rounded()
             }
             return (combine(total), values.mapValues(combine))
         }
@@ -271,14 +288,19 @@ struct AskDemo: Sendable {
         func spread(_ total: Double, whole: Bool = true) -> [String: Double] {
             shares.mapValues { whole ? (total * $0).rounded() : total * $0 }
         }
-        let events = DemoWorld.events[project.id] ?? []
+        // An event sent from one platform only stays on it.
+        func sent(_ event: String?, _ total: Double) -> [String: Double] {
+            guard let event, let only = DemoWorld.onlyOn[project.id]?[event] else { return spread(total) }
+            return [only: total.rounded()]
+        }
+        let events = DemoWorld.askEvents(project.id)
         var parts: [String: Double] = switch measure.metric {
         case .activeUsers: day.active.mapValues(Double.init)
         case .newUsers: day.new.mapValues(Double.init)
         case .pageviews:
             spread(events.filter { $0.name == "$pageview" || $0.name == "$screen" }.reduce(0) { $0 + $1.perDay } * level)
         case .event:
-            spread((events.first { $0.name == measure.event }.map { $0.perDay * level * (measure.people ? $0.peopleShare : 1) } ?? 0)
+            sent(measure.event, (events.first { $0.name == measure.event }.map { $0.perDay * level * (measure.people ? $0.peopleShare : 1) } ?? 0)
                 * share(measure.event, measure.filters, project: project))
         case .revenue: spread(day.revenue ?? 0, whole: false)
         case .orders: spread(pace.averageOrder > 0 ? ((day.revenue ?? 0) / pace.averageOrder).rounded() : 0)
@@ -288,7 +310,21 @@ struct AskDemo: Sendable {
     }
 
     /// A day's platform parts split by `breakdown`; empty without one.
-    private func split(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project) -> [String: Double] {
+    /// `total` sends shared out in whole numbers that add up to it, each day from its own starting point: a rare
+    /// event's one send a day lands on each value about as often as its share over the days, instead of rounding to
+    /// none in every day.
+    private func whole(_ total: Double, _ shares: [(String, Double)], day: AskDay) -> [String: Double] {
+        let offset = (day.start(in: .gmt).timeIntervalSince1970 / 86_400 * 0.618_034).truncatingRemainder(dividingBy: 1)
+        var values: [String: Double] = [:], before = 0.0, reached = 0.0
+        for (name, share) in shares {
+            reached += total * share
+            values[name, default: 0] += (reached + offset).rounded(.down) - (before + offset).rounded(.down)
+            before = reached
+        }
+        return values
+    }
+
+    private func split(_ parts: [String: Double], _ breakdown: AskBreakdown, measure: AskMeasure, project: Project, day: AskDay) -> [String: Double] {
         let total = parts.values.reduce(0, +)
         func by(_ shares: [(String, Double)]) -> [String: Double] {
             Dictionary(shares.map { ($0.0, measure.metric == .revenue ? total * $0.1 : (total * $0.1).rounded()) }, uniquingKeysWith: +)
@@ -298,7 +334,7 @@ struct AskDemo: Sendable {
         case .platform: return parts
         case .country: return by(Self.countries[project.id] ?? [])
         case .product: return by(Self.products.map { ($0.name, measure.metric == .revenue ? $0.revenue : $0.orders) })
-        case .property: return by(propertyShares(measure, project: project))
+        case .property: return whole(total, propertyShares(measure, project: project), day: day)
         case .appVersion:
             var values: [String: Double] = [:]
             for (platform, value) in parts {

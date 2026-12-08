@@ -270,15 +270,20 @@ enum AskOutput {
 
     // MARK: events
 
-    static func events(_ rows: [(name: String, people: Int, times: Int)], project: Project, span: AskSpan, query: String?) -> AskOutcome {
+    static func events(_ rows: [(name: String, people: Int, times: Int)], _ arguments: EventsTool.Arguments, project: Project, span: AskSpan, query: String?) -> AskOutcome {
+        var scope = arguments.platform.map { "only sends whose platform is \(quoted($0))" } ?? "from any surface"
+        if !arguments.search.isEmpty { scope += "; only names containing " + arguments.search.map(quoted).joined(separator: " or ") + ", case ignored" }
         var fields = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
-            AskJSON.Field(key: "definition", value: .string("every event the project received, from any surface; people are distinct person_id; most people first; PostHog's bookkeeping events left out; days in \(zone(project).identifier)"))
+            AskJSON.Field(key: "definition", value: .string("every event the project received, \(scope); people are distinct person_id; most people first; PostHog's bookkeeping events left out; days in \(zone(project).identifier)"))
         ]
         fields += spanFields(span)
         fields.append(AskJSON.Field(key: "columns", value: ["event", "people", "times"]))
         fields.append(AskJSON.Field(key: "rows", value: .array(rows.map { [.string($0.name), .int($0.people), .int($0.times)] })))
-        if rows.count >= AskQueries.eventsLimit { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
+        if rows.count >= AskQueries.eventsLimit {
+            fields.append(AskJSON.Field(key: "more", value: .bool(true)))
+            if arguments.search.isEmpty { fields.append(AskJSON.Field(key: "note", value: "Smaller events are past these: search by words in a name to find one.")) }
+        }
         return AskOutcome(json: .object(fields), detail: String(localized: "\(rows.count) 个事件", bundle: .module), source: .posthog, query: query)
     }
 
