@@ -9,8 +9,10 @@ import { displayLines, languages, loadCopy } from "./src/copy.mjs";
 const origin = "https://snuffle.ai";
 const repo = "https://github.com/p697/snuffle";
 const email = "support@snuffle.ai";
-// Store pages, once the app is live there; until then the badges say "coming soon".
+// Store pages, once the app is live there; until then the badges say "coming soon", and iPhones join the public
+// TestFlight beta instead of the App Store. public/media/testflight-qr.svg encodes the invite (README "Launch").
 const stores = { appStore: null, googlePlay: null };
+const beta = { invite: "https://testflight.apple.com/join/hsM92JCh", testFlight: "https://apps.apple.com/app/testflight/id899247664" };
 
 const site = new URL("./", import.meta.url);
 const out = new URL("dist/", site);
@@ -139,6 +141,8 @@ const icons = {
   github: `<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>`,
   globe: line(`<circle cx="12" cy="12" r="9"/><path d="M3 12H21M12 3C14.5 5.6 15.7 8.6 15.7 12S14.5 18.4 12 21C9.5 18.4 8.3 15.4 8.3 12S9.5 5.6 12 3Z"/>`),
   arrow: line(`<path d="M7 17L17 7M8 7H17V16"/>`),
+  down: line(`<path d="M12 4V19M6 13L12 19L18 13"/>`),
+  next: line(`<path d="M4 12H19M13 6L19 12L13 18"/>`),
   dashboards: line(`<rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/>`),
   // Open source, direct to each platform, keys on device: code brackets, an arrow, a phone.
   trust: [
@@ -203,12 +207,41 @@ function preloads(language) {
 const url = (language) => origin + language.path;
 const media = (language, name) => `media/${language.code.toLowerCase()}/${name}.webp`;
 
+// Until the App Store page is up, the iPhone badge is the TestFlight invite, with the app's own icon.
 function badges(copy) {
-  const badge = (key, name, href) => {
-    const inner = `<img src="${asset(logo(key)).url}" width="28" height="28" alt=""><span><small>${href ? "" : esc(copy.download.soon)}</small><b>${name}</b></span>`;
+  const badge = (icon, note, name, href) => {
+    const inner = `<img src="${asset(icon).url}" width="28" height="28" alt=""><span><small>${esc(note)}</small><b>${name}</b></span>`;
     return href ? `<a class="store" href="${esc(href)}">${inner}</a>` : `<span class="store soon">${inner}</span>`;
   };
-  return `<div class="stores">${badge("appstore", "App Store", stores.appStore)}${badge("googleplay", "Google Play", stores.googlePlay)}</div>`;
+  const iPhone = stores.appStore ? badge(logo("appstore"), "", "App Store", stores.appStore)
+    : badge("apple-touch-icon.png", copy.download.beta, "TestFlight", beta.invite);
+  return `<div class="stores">${iPhone}${badge(logo("googleplay"), stores.googlePlay ? "" : copy.download.soon, "Google Play", stores.googlePlay)}</div>`;
+}
+
+// The invite as a QR code, for visitors on a computer to scan with their iPhone; the app icon sits on its middle
+// (it is encoded at level H, which survives that).
+const qr = (className) => `<span class="qr ${className}"><img src="${asset("media/testflight-qr.svg").url}" width="148" height="148" alt=""><img class="qr-icon" src="${asset("apple-touch-icon.png").url}" width="40" height="40" alt=""></span>`;
+
+// Under the hero's badges: the code to scan on a computer, and a way to the steps below.
+const scan = (copy) => stores.appStore ? "" : `<div class="scan">${qr("on-desk")}<p><b class="on-desk">${esc(copy.download.scan)}</b><a href="#join">${esc(copy.download.how)}${icons.down}</a></p></div>`;
+
+// The three steps into the TestFlight beta; step two is the code on a computer and the invite on a phone.
+function join(copy) {
+  if (stores.appStore) return "";
+  const { get, open, install, note } = copy.join;
+  const link = (href, label) => `<a class="step-link" href="${esc(href)}">${esc(label)}${icons.arrow}</a>`;
+  const step = (index, [name, what], extra = "") => `<li class="step"><span class="step-n">${index}</span><b>${esc(name)}</b>${what}${extra}</li>`;
+  return `<div class="join-wrap" id="join">
+    <h3 class="join-title">${esc(copy.join.title)}</h3>
+    <ol class="join">
+      ${step(1, [get[0], `<span class="step-note">${esc(get[1])}</span>`], link(beta.testFlight, get[2]))}
+      ${step(2, [open[0], `<span class="step-note on-desk">${esc(open[1])}</span><span class="step-note on-phone">${esc(open[2])}</span>`],
+        `${qr("on-desk")}<span class="on-phone">${link(beta.invite, open[3])}</span>`)}
+      ${step(3, [install[0], `<span class="step-note">${esc(install[1])}</span>`],
+        `<span class="taps" aria-hidden="true"><span>${esc(install[2])}</span>${icons.next}<span>${esc(install[3])}</span></span>`)}
+    </ol>
+    <p class="join-note">${esc(note)}</p>
+    </div>`;
 }
 
 const brand = (href, label = "Snuffle") =>
@@ -305,6 +338,7 @@ function structuredData(language, copy) {
         applicationSubCategory: "Analytics",
         isAccessibleForFree: true,
         offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
+        installUrl: stores.appStore ?? beta.invite,
         image: `${origin}/apple-touch-icon.png`,
         screenshot: shots,
         featureList: [copy.hero.sub, copy.data.sub, copy.ask.sub, ...copy.ask.skills.map(([name, note]) => `${name}: ${note}`), copy.cat.sub, copy.privacy.sub],
@@ -392,6 +426,7 @@ function home(language) {
       ${title("h1", copy.hero.title, language, "t-hero")}
       <p class="lead">${esc(copy.hero.sub)}</p>
       ${badges(copy)}
+      ${scan(copy)}
     </div>
     <div class="stage">
       ${phone(img(m("ask"), copy.alt.ask, { eager: true }))}
@@ -463,6 +498,7 @@ function home(language) {
   <div class="wrap center">
     ${title("h2", copy.final.title, language, "t-final")}
     <div class="get">${badges(copy)}</div>
+    ${join(copy)}
   </div>
 </section>
 </main>
@@ -560,7 +596,7 @@ function llms() {
 
 ${en.faq.items.find(({ q }) => q === "What is Snuffle?").a}
 
-- Status: coming soon to the App Store (iPhone); Android to follow.
+- Status: in public beta for iPhone (iOS 18 or later) on TestFlight: ${beta.invite}. Coming soon to the App Store; Android to follow.
 - Also listed as "Snuffle: App Metrics & Reviews".
 - Website in English and Simplified Chinese; contact ${email}.
 
