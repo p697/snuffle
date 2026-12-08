@@ -148,7 +148,10 @@ final class AskOwnModels {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(status) else {
                 var data = Data()
-                for try await byte in bytes { data.append(byte) }
+                for try await byte in bytes {
+                    if data.count >= 64 * 1024 { break }
+                    data.append(byte)
+                }
                 throw Self.failure(status: status, data)
             }
             return bytes
@@ -216,18 +219,27 @@ enum AskKeychain {
         return String(data: data, encoding: .utf8)
     }
 
-    /// Saves `value`, or deletes the item when it is nil.
+    /// Saves `value` in place (avoiding a delete-then-add loss window), or deletes the item when nil.
     static func write(service: String, account: String, value: String?) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account
         ]
-        SecItemDelete(query as CFDictionary)
-        guard let value else { return }
-        var item = query
-        item[kSecValueData as String] = Data(value.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
+        guard let value else {
+            SecItemDelete(query as CFDictionary)
+            return
+        }
+        let data = Data(value.utf8)
+        let update: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        if SecItemUpdate(query as CFDictionary, update as CFDictionary) == errSecItemNotFound {
+            var item = query
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(item as CFDictionary, nil)
+        }
     }
 }

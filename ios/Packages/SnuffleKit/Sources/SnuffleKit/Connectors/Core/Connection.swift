@@ -108,11 +108,6 @@ extension Project {
         link(connector)?.resourceId
     }
 
-    /// What this project reads on `connector`, by name; nil when it reads nothing there.
-    public func linkName(_ connector: ConnectorID) -> String? {
-        link(connector)?.name
-    }
-
     /// Stops reading `connector`, undoing the counting that relied on it.
     public mutating func unlink(_ connector: ConnectorID) {
         links.removeAll { $0.connector == connector }

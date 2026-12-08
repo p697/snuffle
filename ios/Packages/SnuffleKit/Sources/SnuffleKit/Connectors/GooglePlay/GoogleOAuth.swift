@@ -32,11 +32,15 @@ public enum GoogleOAuth {
 
     public static func code(from callback: URL, pkce: PKCE) throws -> String {
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let states = items.filter { $0.name == "state" }
+        guard !pkce.state.isEmpty, states.count == 1, states[0].value == pkce.state else {
+            throw SourceError.invalidResponse(.googlePlay, "callback without code")
+        }
         if let error = items.first(where: { $0.name == "error" })?.value {
             throw SourceError.forbidden(.googlePlay, error == "access_denied" ? String(localized: "你取消了授权", bundle: .module) : error)
         }
-        guard items.first(where: { $0.name == "state" })?.value == pkce.state,
-              let code = items.first(where: { $0.name == "code" })?.value else {
+        let codes = items.filter { $0.name == "code" }
+        guard codes.count == 1, let code = codes[0].value, !code.isEmpty else {
             throw SourceError.invalidResponse(.googlePlay, "callback without code")
         }
         return code

@@ -80,6 +80,8 @@ final class AskClient {
     init(base: URL = AskClient.defaultBase) {
         self.base = base
         let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         // Seconds without a byte: a model call can think for a while before its first one.
         configuration.timeoutIntervalForRequest = 90
         configuration.waitsForConnectivity = false
@@ -238,10 +240,16 @@ final class AskClient {
 
     // MARK: Transport
 
+    private static let maxBodyBytes = 4 * 1024 * 1024
+    private static let maxErrorBytes = 64 * 1024
+
     private func send(_ path: String, _ body: some Encodable) async throws -> Data {
         let bytes = try await open(path, body)
         var data = Data()
-        for try await byte in bytes { data.append(byte) }
+        for try await byte in bytes {
+            if data.count >= Self.maxBodyBytes { throw AskFailure.model }
+            data.append(byte)
+        }
         return data
     }
 
@@ -274,7 +282,10 @@ final class AskClient {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard !(200..<300).contains(status) else { return bytes }
         var refusal = Data()
-        for try await byte in bytes { refusal.append(byte) }
+        for try await byte in bytes {
+            if refusal.count >= Self.maxErrorBytes { break }
+            refusal.append(byte)
+        }
         let failure = (try? Self.decoder.decode(AskFailure.self, from: refusal)) ?? AskFailure(code: "unavailable")
         if failure.code == "attest" {
             switch retry {

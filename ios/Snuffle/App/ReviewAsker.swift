@@ -29,6 +29,7 @@ final class ReviewAsker {
     private var tried = false
     private var hadSetback = false
     private var backgroundAt: Date?
+    private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
 
     init() {
         let arguments = ProcessInfo.processInfo.arguments
@@ -43,12 +44,16 @@ final class ReviewAsker {
             prompt = streak
         }
         #endif
-        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+        observers.append(NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.keyboard = true }
-        }
-        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.keyboard = false }
-        }
+        })
+    }
+
+    deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
     // MARK: Moments

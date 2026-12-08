@@ -13,9 +13,6 @@ public struct AskChange: Codable, Hashable, Sendable, Identifiable {
     public enum Object: String, Codable, Sendable {
         case chart, dashboard, annotation, projectSettings, counting
         case appearance, home, card, project
-
-        /// The part of the app an app change is to.
-        public var appPart: AppPart? { AppPart(rawValue: rawValue) }
     }
 
     public enum Status: String, Codable, Sendable {

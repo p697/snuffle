@@ -344,16 +344,21 @@ private enum FileStoreIO {
     }
 
     static func write(_ data: Data, to url: URL) throws {
+        #if os(iOS)
+        let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        #else
+        let options: Data.WritingOptions = [.atomic]
+        #endif
         do {
             try ensureDirectory(for: url)
-            try data.write(to: url, options: [.atomic])
+            try data.write(to: url, options: options)
         } catch {
             // Directory may have been cleared in tests or by the system: recreate once and retry.
             let folder = url.deletingLastPathComponent()
             createdDirectories.withLock { _ = $0.remove(folder) }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             createdDirectories.withLock { _ = $0.insert(folder) }
-            try data.write(to: url, options: [.atomic])
+            try data.write(to: url, options: options)
         }
     }
 

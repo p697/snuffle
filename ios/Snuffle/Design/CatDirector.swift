@@ -913,6 +913,10 @@ struct TouchWatch: UIViewRepresentable {
 
     func updateUIView(_ view: Watcher, context: Context) { view.recognizer.touched = touched }
 
+    static func dismantleUIView(_ view: Watcher, coordinator: ()) {
+        view.recognizer.view?.removeGestureRecognizer(view.recognizer)
+    }
+
     final class Watcher: UIView {
         let recognizer: Recognizer
 

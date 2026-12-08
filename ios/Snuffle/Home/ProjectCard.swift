@@ -875,38 +875,6 @@ struct Highlighter: View {
     }
 }
 
-struct Pill: View {
-    var label: String?
-    var value: String
-    var hot = false
-    @Environment(\.accent) private var accent
-
-    init(label: String? = nil, value: String, hot: Bool = false) {
-        self.label = label
-        self.value = value
-        self.hot = hot
-    }
-
-    init(text: String) {
-        self.init(value: text)
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if let label {
-                Text(label).fontWeight(.medium).foregroundStyle(hot ? Palette.onAccent.opacity(0.7) : Palette.ink2)
-            }
-            Text(value).foregroundStyle(hot ? Palette.onAccent : Palette.ink)
-        }
-        .font(.system(size: 12.5, weight: .semibold))
-        .lineLimit(1)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(hot ? accent : Palette.pill, in: Capsule())
-        .animation(.easeOut(duration: 0.3), value: hot)
-    }
-}
-
 /// "+48" on one line at its full size. It keeps its place while hidden, so showing it never moves anything, unless it
 /// `collapses`.
 struct DeltaChip: View {
