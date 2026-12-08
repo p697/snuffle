@@ -102,9 +102,8 @@ public actor DemoProvider: DataProvider {
         return world.revenueDetail(for: project)
     }
 
-    public func payers(of order: Order, in project: Project, progress: @escaping @Sendable (Payer.Progress) -> Void) async throws -> Payer.Lookup? {
+    public func payers(of order: Order, in project: Project) async throws -> Payer.Lookup? {
         guard project.revenueCat != nil, order.dayOnly == true else { return nil }
-        progress(.checking(0, of: 12))
         try? await Task.sleep(for: latency * 3)
         return DemoWorld.payers(of: order)
     }

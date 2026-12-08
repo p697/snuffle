@@ -8481,114 +8481,114 @@
         }
       }
     },
-    "**Charts metrics** 和 **Project configuration** 选 **Read only**；展开 **Customer information**，把 **Customers Configuration** 选 **Read only**。其他保持 **No access**。" : {
+    "**Charts metrics** 和 **Project configuration** 选 **Read only**。如需查找付款人，同时为受众和客户信息开启只读权限。" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "اضبط **Charts metrics** و**Project configuration** على **Read only**، ثم وسّع **Customer information** واضبط **Customers Configuration** على **Read only**. اترك الباقي على **No access**."
+            "value" : "اختر **Read only** لكل من **Charts metrics** و**Project configuration**. وللبحث عمّن دفع، اسمح أيضًا بقراءة الجماهير ومعلومات العملاء."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stelle **Charts metrics** und **Project configuration** auf **Read only**; klappe **Customer information** auf und stelle **Customers Configuration** auf **Read only**. Alles andere bleibt auf **No access**."
+            "value" : "Wähle für **Charts metrics** und **Project configuration** die Option **Read only**. Für die Zahlersuche ist auch Lesezugriff auf Zielgruppen und Kundeninformationen erforderlich."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Set **Charts metrics** and **Project configuration** to **Read only**; expand **Customer information** and set **Customers Configuration** to **Read only**. Leave the rest at **No access**."
+            "value" : "Set **Charts metrics** and **Project configuration** to **Read only**. To look up payers, also allow read access to audiences and customer information."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pon **Charts metrics** y **Project configuration** en **Read only**; despliega **Customer information** y pon **Customers Configuration** en **Read only**. Deja el resto en **No access**."
+            "value" : "Configura **Charts metrics** y **Project configuration** como **Read only**. Para buscar pagadores, permite también la lectura de audiencias e información de clientes."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pon **Charts metrics** y **Project configuration** en **Read only**; despliega **Customer information** y pon **Customers Configuration** en **Read only**. Deja el resto en **No access**."
+            "value" : "Selecciona **Read only** en **Charts metrics** y **Project configuration**. Para buscar quién pagó, permite también la lectura de audiencias e información de clientes."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Réglez **Charts metrics** et **Project configuration** sur **Read only** ; dépliez **Customer information** et réglez **Customers Configuration** sur **Read only**. Laissez le reste sur **No access**."
+            "value" : "Réglez **Charts metrics** et **Project configuration** sur **Read only**. Pour rechercher un payeur, autorisez aussi la lecture des audiences et des informations clients."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**Charts metrics** और **Project configuration** को **Read only** पर रखें; **Customer information** खोलकर **Customers Configuration** को **Read only** पर रखें। बाकी सब **No access** पर छोड़ दें।"
+            "value" : "**Charts metrics** और **Project configuration** के लिए **Read only** चुनें। भुगतानकर्ता खोजने के लिए ऑडियंस और ग्राहक जानकारी पढ़ने की अनुमति भी दें।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Imposta **Charts metrics** e **Project configuration** su **Read only**; espandi **Customer information** e imposta **Customers Configuration** su **Read only**. Lascia il resto su **No access**."
+            "value" : "Imposta **Charts metrics** e **Project configuration** su **Read only**. Per cercare chi ha pagato, consenti anche la lettura dei segmenti di pubblico e delle informazioni sui clienti."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**Charts metrics** と **Project configuration** を **Read only** に。**Customer information** を開いて **Customers Configuration** を **Read only** に。ほかは **No access** のままにします。"
+            "value" : "**Charts metrics** と **Project configuration** を **Read only** にします。支払者を探す場合は、オーディエンスと顧客情報の読み取りも許可してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**Charts metrics**와 **Project configuration**은 **Read only**로, **Customer information**을 펼쳐 **Customers Configuration**도 **Read only**로 설정하세요. 나머지는 **No access**로 두세요."
+            "value" : "**Charts metrics**와 **Project configuration**을 **Read only**로 설정하세요. 결제자를 찾으려면 잠재고객 및 고객 정보 읽기도 허용하세요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Coloque **Charts metrics** e **Project configuration** em **Read only**; abra **Customer information** e coloque **Customers Configuration** em **Read only**. Deixe o resto em **No access**."
+            "value" : "Selecione **Read only** em **Charts metrics** e **Project configuration**. Para buscar quem pagou, permita também a leitura dos públicos e das informações dos clientes."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Defina **Charts metrics** e **Project configuration** como **Read only**; expanda **Customer information** e defina **Customers Configuration** como **Read only**. Deixe o resto em **No access**."
+            "value" : "Selecione **Read only** em **Charts metrics** e **Project configuration**. Para procurar quem pagou, permita também a leitura dos públicos e das informações dos clientes."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для **Charts metrics** и **Project configuration** выберите **Read only**; раскройте **Customer information** и выберите **Read only** для **Customers Configuration**. Остальное оставьте **No access**."
+            "value" : "Для **Charts metrics** и **Project configuration** выберите **Read only**. Для поиска плательщика разрешите также чтение аудиторий и сведений о клиентах."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ตั้ง **Charts metrics** และ **Project configuration** เป็น **Read only** แล้วขยาย **Customer information** ตั้ง **Customers Configuration** เป็น **Read only** ที่เหลือคงไว้ที่ **No access**"
+            "value" : "ตั้ง **Charts metrics** และ **Project configuration** เป็น **Read only** หากต้องการค้นหาผู้ชำระเงิน ให้สิทธิ์อ่านกลุ่มเป้าหมายและข้อมูลลูกค้าด้วย"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**Charts metrics** ve **Project configuration** için **Read only** seçin; **Customer information** bölümünü açıp **Customers Configuration** için **Read only** seçin. Gerisini **No access** bırakın."
+            "value" : "**Charts metrics** ve **Project configuration** için **Read only** seçin. Ödeme yapanları aramak için kitlelere ve müşteri bilgilerine de okuma izni verin."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для **Charts metrics** і **Project configuration** виберіть **Read only**; розгорніть **Customer information** і виберіть **Read only** для **Customers Configuration**. Решту залиште **No access**."
+            "value" : "Для **Charts metrics** і **Project configuration** виберіть **Read only**. Для пошуку платника також дозвольте читання аудиторій і відомостей про клієнтів."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chọn **Read only** cho **Charts metrics** và **Project configuration**; mở **Customer information** và chọn **Read only** cho **Customers Configuration**. Phần còn lại để **No access**."
+            "value" : "Đặt **Charts metrics** và **Project configuration** thành **Read only**. Để tìm người thanh toán, hãy cho phép đọc cả đối tượng và thông tin khách hàng."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**Charts metrics** 和 **Project configuration** 選 **Read only**；展開 **Customer information**，把 **Customers Configuration** 選 **Read only**。其他保持 **No access**。"
+            "value" : "將 **Charts metrics** 和 **Project configuration** 設為 **Read only**。如需尋找付款人，也請開啟受眾和客戶資訊的唯讀權限。"
           }
         }
       }
@@ -25940,6 +25940,118 @@
         }
       }
     },
+    "候选客户范围过大，无法确定付款人。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر تضييق نطاق البحث بما يكفي لتحديد من دفع."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche konnte den Kreis der möglichen Zahler nicht ausreichend eingrenzen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The search could not narrow down who paid."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo acotar la búsqueda lo suficiente para identificar a quien pagó."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo acotar la búsqueda lo suficiente para identificar a quien pagó."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La recherche n’a pas pu cibler suffisamment de clients pour identifier le payeur."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "भुगतानकर्ता की पहचान के लिए खोज को पर्याप्त रूप से सीमित नहीं किया जा सका।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile restringere la ricerca per individuare chi ha pagato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "候補を十分に絞り込めず、支払者を特定できませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "후보를 충분히 좁힐 수 없어 결제자를 확인할 수 없습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível restringir a busca para identificar quem pagou."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível restringir a pesquisa para identificar quem pagou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось сузить круг клиентов и определить плательщика."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "จำกัดกลุ่มลูกค้าให้แคบพอที่จะระบุผู้ชำระเงินไม่ได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arama, ödemeyi yapan kişiyi belirleyecek kadar daraltılamadı."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося звузити коло клієнтів і визначити платника."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể thu hẹp danh sách khách hàng để xác định người thanh toán."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將候選客戶縮小到足以辨識付款人的範圍。"
+          }
+        }
+      }
+    },
     "停在 %@" : {
       "localizations" : {
         "ar" : {
@@ -40555,6 +40667,118 @@
         }
       }
     },
+    "可能的付款人" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الدافع المحتمل"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mögliche zahlende Person"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Possible payer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posible pagador"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posible pagador"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payeur potentiel"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "संभावित भुगतानकर्ता"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Possibile pagatore"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支払者の候補"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결제자 후보"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Possível pagador"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Possível pagador"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Возможный плательщик"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ผู้ที่อาจเป็นผู้ชำระเงิน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ödemeyi yapmış olabilecek kişi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Можливий платник"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Người có thể đã thanh toán"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能的付款人"
+          }
+        }
+      }
+    },
     "右边是近 7 天的人数或次数。" : {
       "localizations" : {
         "ar" : {
@@ -45821,118 +46045,6 @@
         }
       }
     },
-    "在 RevenueCat 把这把密钥的 **Customers Configuration** 改成 **Read only**，就能看到是谁付的。" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "في RevenueCat، اضبط **Customers Configuration** لهذا المفتاح على **Read only** لترى من دفع."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stelle in RevenueCat die **Customers Configuration** dieses Schlüssels auf **Read only**, um zu sehen, wer gezahlt hat."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In RevenueCat, set this key's **Customers Configuration** to **Read only** to see who paid."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En RevenueCat, pon **Customers Configuration** de esta clave en **Read only** para ver quién pagó."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En RevenueCat, pon **Customers Configuration** de esta clave en **Read only** para ver quién pagó."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dans RevenueCat, réglez **Customers Configuration** de cette clé sur **Read only** pour voir qui a payé."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RevenueCat में इस कुंजी का **Customers Configuration** **Read only** पर करें, ताकि दिखे कि किसने भुगतान किया।"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In RevenueCat imposta **Customers Configuration** di questa chiave su **Read only** per vedere chi ha pagato."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RevenueCat でこのキーの **Customers Configuration** を **Read only** にすると、誰が支払ったか分かります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RevenueCat에서 이 키의 **Customers Configuration**을 **Read only**로 바꾸면 누가 결제했는지 볼 수 있어요."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No RevenueCat, coloque **Customers Configuration** desta chave em **Read only** para ver quem pagou."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No RevenueCat, defina **Customers Configuration** desta chave como **Read only** para ver quem pagou."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В RevenueCat выберите **Read only** для **Customers Configuration** у этого ключа, чтобы видеть, кто заплатил."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ใน RevenueCat ตั้ง **Customers Configuration** ของคีย์นี้เป็น **Read only** เพื่อดูว่าใครจ่าย"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kimin ödediğini görmek için RevenueCat'te bu anahtarın **Customers Configuration** ayarını **Read only** yapın."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "У RevenueCat виберіть **Read only** для **Customers Configuration** цього ключа, щоб бачити, хто заплатив."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trong RevenueCat, đặt **Customers Configuration** của khóa này thành **Read only** để xem ai đã trả."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 RevenueCat 把這把金鑰的 **Customers Configuration** 改成 **Read only**，就能看到是誰付的。"
-          }
-        }
-      }
-    },
     "在对话里说「记住…」，问问就会记下" : {
       "localizations" : {
         "ar" : {
@@ -49514,118 +49626,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "審核中"
-          }
-        }
-      }
-    },
-    "客户超过 %@ 位，没法从订单找到付款人。" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "أكثر من %@ عميل: لا يمكن معرفة من دفع هذا الطلب."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mehr als %@ Kunden: Wer bestellt hat, lässt sich nicht ermitteln."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "More than %@ customers: the order can't be traced to who paid it."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Más de %@ clientes: no se puede saber quién pagó el pedido."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Más de %@ clientes: no se puede saber quién pagó el pedido."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus de %@ clients : impossible de retrouver qui a payé la commande."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ से ज़्यादा ग्राहक: ऑर्डर से भुगतान करने वाले को नहीं ढूँढा जा सकता।"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Più di %@ clienti: non si riesce a risalire a chi ha pagato l'ordine."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顧客が %@ 人を超えるため、注文から支払った人を特定できません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "고객이 %@명을 넘어 주문에서 결제한 사람을 찾을 수 없어요."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mais de %@ clientes: não dá para descobrir quem pagou o pedido."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mais de %@ clientes: não é possível descobrir quem pagou a encomenda."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Больше %@ клиентов: не удаётся найти, кто оплатил заказ."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "มีลูกค้าเกิน %@ คน จึงหาไม่ได้ว่าใครจ่ายคำสั่งซื้อนี้"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ müşteriden fazla: siparişi kimin ödediği bulunamıyor."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Понад %@ клієнтів: не вдається знайти, хто оплатив замовлення."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hơn %@ khách hàng: không thể tìm ra ai đã trả đơn này."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "客戶超過 %@ 位，沒辦法從訂單找到付款人。"
           }
         }
       }
@@ -82290,124 +82290,6 @@
         }
       }
     },
-    "核对了 %@ / %@ 位" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم التحقق من %@ من %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ von %@ geprüft"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checked %@ of %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revisados %@ de %@"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revisados %@ de %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ sur %@ vérifiés"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ / %@ जाँचे गए"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Controllati %@ su %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ / %@ 人を確認"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ / %@명 확인"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verificados %@ de %@"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verificados %@ de %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Проверено %@ из %@"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ตรวจแล้ว %@ / %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ / %@ kontrol edildi"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Перевірено %@ з %@"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Đã kiểm tra %@ / %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "核对了 %1$@ / %2$@ 位"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "核對了 %@ / %@ 位"
-          }
-        }
-      }
-    },
     "核心数据" : {
       "localizations" : {
         "ar" : {
@@ -105547,118 +105429,6 @@
         }
       }
     },
-    "翻过 %@ 位客户" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تم تصفّح %@ عميل"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ Kunden durchgesehen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Looked through %@ customers"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ clientes revisados"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ clientes revisados"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ clients parcourus"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ ग्राहक देखे गए"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ clienti esaminati"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 人の顧客を確認済み"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "고객 %@명 확인함"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ clientes vistos"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ clientes vistos"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Просмотрено клиентов: %@"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ดูลูกค้าแล้ว %@ ราย"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ müşteriye bakıldı"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Переглянуто клієнтів: %@"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Đã xem %@ khách hàng"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "翻過 %@ 位客戶"
-          }
-        }
-      }
-    },
     "老" : {
       "localizations" : {
         "ar" : {
@@ -110922,6 +110692,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "說說這個"
+          }
+        }
+      }
+    },
+    "请为 RevenueCat 密钥开启受众和客户信息的只读权限。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "امنح مفتاح RevenueCat صلاحية قراءة الجماهير ومعلومات العملاء."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube dem RevenueCat-Schlüssel Lesezugriff auf Zielgruppen und Kundeninformationen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give your RevenueCat key read access to audiences and customer information."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Concede a la clave de RevenueCat acceso de lectura a las audiencias y la información de clientes."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dale a la clave de RevenueCat acceso de lectura a las audiencias y la información de clientes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez la clé RevenueCat à lire les audiences et les informations clients."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RevenueCat कुंजी को ऑडियंस और ग्राहक जानकारी पढ़ने की अनुमति दें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti alla chiave RevenueCat di leggere i segmenti di pubblico e le informazioni sui clienti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RevenueCat キーにオーディエンスと顧客情報の読み取り権限を付与してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RevenueCat 키에 잠재고객 및 고객 정보 읽기 권한을 부여하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dê à chave do RevenueCat acesso de leitura aos públicos e às informações dos clientes."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dê à chave do RevenueCat acesso de leitura aos públicos e às informações dos clientes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешите ключу RevenueCat читать данные аудиторий и сведения о клиентах."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ให้สิทธิ์คีย์ RevenueCat ในการอ่านกลุ่มเป้าหมายและข้อมูลลูกค้า"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RevenueCat anahtarına kitleleri ve müşteri bilgilerini okuma izni verin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Надайте ключу RevenueCat доступ до читання аудиторій і відомостей про клієнтів."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cho phép khóa RevenueCat đọc đối tượng và thông tin khách hàng."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請為 RevenueCat 金鑰開啟受眾和客戶資訊的唯讀權限。"
           }
         }
       }

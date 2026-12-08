@@ -12,14 +12,6 @@ struct PayerTests {
         Order(id: "rc:x", projectId: projectId, date: day, amount: amount, product: nil, country: country, kind: kind, plan: "P1M", store: store, count: count, dayOnly: true)
     }
 
-    func customer(_ id: String, first: Double, last: Double?, country: String? = "IT", platform: String? = "android") -> RevenueCatClient.Customer {
-        let json = """
-        {"id":"\(id)","first_seen_at":\(first),"last_seen_at":\(last.map { "\($0)" } ?? "null"),"last_seen_country":\(country.map { "\"\($0)\"" } ?? "null"),
-         "last_seen_platform":\(platform.map { "\"\($0)\"" } ?? "null"),"last_seen_app_version":"1.1.1"}
-        """
-        return try! JSONDecoder().decode(RevenueCatClient.Customer.self, from: Data(json.utf8))
-    }
-
     func events(_ json: String) throws -> [RevenueCatClient.Event] {
         try JSONDecoder().decode([RevenueCatClient.Event].self, from: Data(json.utf8))
     }
@@ -43,23 +35,21 @@ struct PayerTests {
         #expect(payments[1].store == "play_store" && payments[1].local == 2.19 && payments[1].currency == "EUR")
     }
 
-    @Test func candidatesFitTheOrdersDayAndStoreLikeliestFirst() {
-        let day = 86_400_000.0
-        let customers = [
-            customer("far", first: ms - 90 * day, last: ms - 80 * day),
-            customer("today", first: ms - 57 * day, last: ms + 3e6),
-            customer("france", first: ms - 57 * day, last: ms + 3e6, country: "FR"),
-            customer("iphone", first: ms - 57 * day, last: ms + 3e6, platform: "iOS"),
-            customer("tomorrow", first: ms + 9e7, last: ms + 9e7),
-            // First seen on the 2nd, as the order: the day a monthly subscription renews.
-            customer("subscriber", first: ms - 61 * day, last: ms - 50 * day)
-        ]
-        // A new subscription is bought in the app: the customer was there that day. The store's country only ranks.
-        #expect(RevenueCatClient.candidates(customers, for: order(2.38)).map(\.id) == ["today", "france"])
-        // A renewal needs no visit; the day of the month the customer came ranks before the last visit.
-        #expect(RevenueCatClient.candidates(customers, for: order(2.38, kind: .renewal)).map(\.id) == ["subscriber", "far", "today", "france"])
-        // An unknown country or store keeps everyone who fits the rest.
-        #expect(Set(RevenueCatClient.candidates(customers, for: order(2.38, country: nil, store: nil)).map(\.id)) == ["today", "france", "iphone"])
+    @Test func previewQueriesPurchaseDaysInUTC() throws {
+        let client = RevenueCatClient(secretKey: "test")
+        let request = try client.previewRequest(for: order(2.38), projectId: "demo")
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/v2/projects/demo/audiences/actions/preview")
+        let body = try JSONDecoder().decode([String: [String: [[String: [[String: String]]]]]].self, from: #require(request.httpBody))
+        let groups = try #require(body["rules"]?["groups"])
+        #expect(groups.count == 2)
+        for (group, field) in zip(groups, ["mostRecentPurchaseAt", "firstPurchaseAt"]) {
+            #expect(group["conditions"] == [
+                ["field": field, "operator": "on", "value": RevenueCatClient.utcDate(day)],
+                ["field": "latestStore", "operator": "is", "value": "play_store"],
+                ["field": "latestStoreCountry", "operator": "is", "value": "IT"]
+            ])
+        }
     }
 
     @Test func aPaymentFitsByDayAmountStoreAndCountry() {
@@ -73,6 +63,7 @@ struct PayerTests {
         #expect(!RevenueCatClient.fits(paid(2.38, at: 3600, store: "app_store"), order(2.38)))
         #expect(!RevenueCatClient.fits(paid(2.38, at: 3600, country: "FR"), order(2.38)))
         #expect(!RevenueCatClient.fits(paid(0, at: 3600, kind: .trial), order(0)))
+        #expect(!RevenueCatClient.fits(paid(2.38, at: 3600, kind: .renewal), order(2.38)))
         // A row of two alike orders: each paid half.
         #expect(RevenueCatClient.fits(paid(2.38, at: 3600), order(4.76, count: 2)))
         #expect(RevenueCatClient.fits(paid(-2.38, at: 3600, kind: .refund), order(-2.38, kind: .new)))
@@ -91,23 +82,6 @@ struct PayerTests {
         #expect(RevenueCatClient.renewing(list, product: "pro", kind: .purchase) == nil)
     }
 
-    @Test func customersAndTheirEventsAreReadOnceForAWhile() async throws {
-        let book = RevenueCatClient.CustomerBook()
-        let reads = Counter()
-        for _ in 0..<3 {
-            let list = try await book.customers(of: "p") {
-                await reads.add()
-                return [customer("a", first: 0, last: nil)]
-            }
-            #expect(list?.count == 1)
-        }
-        #expect(await reads.value == 1)
-        // A customer checked for one order isn't read again for the next.
-        let first = try await book.events(of: "a", in: "p") { [] }
-        let again = try await book.events(of: "a", in: "p") { Issue.record("read twice"); return [] }
-        #expect(first.1 && !again.1)
-    }
-
     @Test func demoPayersAreStable() {
         let sale = DemoWorld.ferryOrder(id: "demo:1:0", at: day, plan: "P1M", kind: .renewal, amount: 2.99, country: "DE", store: "app_store")
         guard case .found(let first) = DemoWorld.payers(of: sale, now: day.addingTimeInterval(86_400)),
@@ -119,9 +93,4 @@ struct PayerTests {
         #expect(first[0].order.amount == 2.99 && first[0].payments.first?.kind == .renewal && first[0].payments.contains { $0.kind == .first })
         #expect(first[0].firstSeen < first[0].payments.last!.date)
     }
-}
-
-private actor Counter {
-    var value = 0
-    func add() { value += 1 }
 }

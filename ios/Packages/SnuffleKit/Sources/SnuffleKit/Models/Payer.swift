@@ -1,6 +1,6 @@
 import Foundation
 
-/// The RevenueCat customer behind an order, found by `RevenueCatClient.payers(of:projectId:)`. Read when an order is
+/// A possible RevenueCat payer, matched by `RevenueCatClient.payers(of:projectId:)`. Read when an order is
 /// opened and kept only in memory: it can carry the customer's email.
 public struct Payer: Hashable, Sendable, Identifiable {
     /// RevenueCat's customer id: the app's user id, or one RevenueCat made up.
@@ -82,19 +82,13 @@ public struct Payer: Hashable, Sendable, Identifiable {
         }
     }
 
-    /// How far looking for an order's customers has got: customers listed, then customers checked of those it could be.
-    public enum Progress: Hashable, Sendable {
-        case listing(Int)
-        case checking(Int, of: Int)
-    }
-
     /// What looking for an order's customers came to.
     public enum Lookup: Hashable, Sendable {
-        /// One customer per order of the row.
+        /// One possible payer per order of the row.
         case found([Payer])
-        /// The key may not read customers: RevenueCat's "Customer information" permission is off.
+        /// The key lacks read access to audiences or customer information.
         case notAllowed
-        /// More customers than are looked through (`RevenueCatClient.maxCustomers`).
+        /// The cohort is too large or its preview is incomplete.
         case tooMany
         /// No customer, or not one per order, fits.
         case notFound

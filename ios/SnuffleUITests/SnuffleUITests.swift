@@ -483,6 +483,22 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(refreshStatus(app).label.contains("第 1 次"))
     }
 
+    func testPossiblePayerGermanAndArabic() {
+        for (language, title) in [("de", "Mögliche zahlende Person"), ("ar", "الدافع المحتمل")] {
+            let app = makeApp(["-resetState", "-demo"], language: language)
+            app.launch()
+            app.buttons["tab-money"].tap()
+            app.buttons["moneyScope-Pocket Ferry"].tap()
+            let order = app.buttons.matching(identifier: "order").firstMatch
+            XCTAssertTrue(order.waitForExistence(timeout: 8))
+            order.tap()
+            let heading = app.staticTexts[title]
+            XCTAssertTrue(heading.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.frame.contains(heading.frame))
+            app.terminate()
+        }
+    }
+
     func testTabsAndReply() {
         let app = launch()
         refresh(app)
@@ -491,12 +507,13 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["30 天"].waitForExistence(timeout: 5) && app.buttons["30 天"].isSelected)
         XCTAssertTrue(app.staticTexts["订单"].exists)
         attach(app, name: "money")
-        // A RevenueCat order opens to the customer who paid it.
+        // Chart-based orders identify a possible payer.
         app.buttons["moneyScope-Pocket Ferry"].tap()
         let order = app.buttons.matching(NSPredicate(format: "identifier == 'order' AND NOT label CONTAINS '笔'")).firstMatch
         XCTAssertTrue(order.waitForExistence(timeout: 5))
         order.tap()
         XCTAssertTrue(app.staticTexts["累计付款"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["可能的付款人"].exists)
         attach(app, name: "order")
         app.buttons["关闭"].tap()
         app.buttons["今天"].tap()
