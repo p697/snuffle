@@ -480,7 +480,7 @@ struct IssuesTool: SourceTool {
     let parameters = [
         AskWork.searchParameter,
         ToolParameter("source", ToolParameter.string("Only the named service; omit to read both.", values: ["github", "linear"])),
-        ToolParameter("scope", ToolParameter.string("Whose issues? mine for personal questions (我有哪些, assigned to me); mine_in_project if they also ask for a specific project; project for the team. mine covers the connected Linear workspace and linked GitHub repositories.", values: IssueScope.allCases.map(\.rawValue)), optional: false),
+        ToolParameter("scope", ToolParameter.string("Whose issues? mine for personal questions (what issues do I have?, assigned to me); mine_in_project if they also ask for a specific project; project for the team. mine covers the connected Linear workspace and linked GitHub repositories.", values: IssueScope.allCases.map(\.rawValue)), optional: false),
         ToolParameter("state", ToolParameter.string("Default open.", values: WorkState.allCases.map(\.rawValue))),
         ToolParameter("limit", ToolParameter.integer("1–30, default 15."))
     ]
