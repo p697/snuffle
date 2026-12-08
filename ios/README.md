@@ -221,7 +221,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   each marked by its task, a photo sent in it or the projects its answers read, searched by question or answer and
   deleted by holding. Each conversation opens over the page it came from, with a back button and the left-edge swipe; 问问's
   tab again goes home, and 新对话 goes home with the keyboard up. A sent question flies from the input to the top of the screen and the
-  answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in). Only the person
+  answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in; once settled,
+  consecutive text blocks between figures and user bubbles render in `AskSelectableText` so selection spans paragraphs
+  within the text's bounds and clears on tapping outside or switching tabs). Only the person
   scrolls the transcript: what the answer brings grows in below the place being read, its figures, cards, buttons and
   next questions rising into place one after another as they land (`Arrival`), and ↓ goes down to the newest once.
   Like an article's illustrations, each figure the answer places

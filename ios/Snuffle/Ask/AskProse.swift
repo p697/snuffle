@@ -4,7 +4,7 @@ import SwiftUI
 /// An answer's text, the same while it streams and once it is done so nothing jumps when it finishes: the first
 /// paragraph as the conclusion, "- " items with a hanging indent, cited numbers in semibold with a highlighter drawn
 /// under them, each figure after the paragraph that speaks of it, and, while streaming, the newest words fading in.
-struct AskProse<Figure: View, Menu: View>: View {
+struct AskProse<Figure: View>: View {
     var text: String
     /// Cited numbers link to these cards (1-based); none while the answer streams.
     var cards = 0
@@ -13,35 +13,59 @@ struct AskProse<Figure: View, Menu: View>: View {
     var streaming = false
     /// Not on screen: nothing fades in until it is.
     var paused = false
+    /// Once settled (not streaming and not drawn into a still share picture), consecutive text blocks between figures
+    /// render in one `UITextView` so the person can select across paragraphs and bullet items.
+    var selectable = false
     /// What each figure marker in the text shows, in order (`AskText.figures`); nil for one that shows nothing.
     var figures: [AskFigure?] = []
+    /// Called when a cited number is tapped in selectable mode.
+    var onCite: ((Int) -> Void)?
+    /// Optional feedback item offered alongside Copy in the selection edit menu (for own-key answers).
+    var feedback: AskSelectionFeedback?
     /// Draws the figures that follow a paragraph.
     var figure: ([AskFigure]) -> Figure
-    /// What holding a paragraph offers.
-    var menu: () -> Menu
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.stillFigures) private var stillFigures
 
     init(text: String, cards: Int = 0, arrivals: [AskArrivals.Stretch] = [], streaming: Bool = false, paused: Bool = false,
-         figures: [AskFigure?] = [], @ViewBuilder figure: @escaping ([AskFigure]) -> Figure,
-         @ViewBuilder menu: @escaping () -> Menu) {
+         selectable: Bool = false, figures: [AskFigure?] = [], onCite: ((Int) -> Void)? = nil,
+         feedback: AskSelectionFeedback? = nil, @ViewBuilder figure: @escaping ([AskFigure]) -> Figure) {
         self.text = text
         self.cards = cards
         self.arrivals = arrivals
         self.streaming = streaming
         self.paused = paused
+        self.selectable = selectable
         self.figures = figures
+        self.onCite = onCite
+        self.feedback = feedback
         self.figure = figure
-        self.menu = menu
     }
+
+    private var usesSelectable: Bool { selectable && !streaming && !stillFigures }
+
+    private var highlightColor: Color { accent.opacity(scheme == .dark ? 0.55 : 0.9) }
 
     var body: some View {
         let blocks = AskParagraphs.blocks(text, arrivals: arrivals)
+        let grouped = usesSelectable
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(rows(blocks)) { row in
+            ForEach(rows(blocks, grouped: grouped)) { row in
                 switch row.content {
                 case .text(let group):
-                    if blocks[group[0]].item {
+                    if grouped {
+                        let segment = group.map { blocks[$0] }
+                        AskSelectableText(
+                            contentKey: SegmentKey(blocks: segment, cards: cards),
+                            makeAttributedText: { AskAttributedText.prose(segment, cards: cards, layoutDirection: layoutDirection) },
+                            fillsWidth: true,
+                            highlightColor: highlightColor,
+                            onCite: onCite,
+                            feedback: feedback
+                        )
+                    } else if blocks[group[0]].item {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(group, id: \.self) { index in
                                 HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -51,15 +75,19 @@ struct AskProse<Figure: View, Menu: View>: View {
                                 }
                             }
                         }
-                        .contextMenu { menu() }
                     } else {
-                        paragraph(blocks[group[0]]).contextMenu { menu() }
+                        paragraph(blocks[group[0]])
                     }
                 case .figures(let shown):
                     figure(shown)
                 }
             }
         }
+    }
+
+    private struct SegmentKey: Equatable {
+        var blocks: [AskParagraphs.Block]
+        var cards: Int
     }
 
     private struct Row: Identifiable {
@@ -72,14 +100,15 @@ struct AskProse<Figure: View, Menu: View>: View {
         var content: Content
     }
 
-    /// Runs of consecutive items together and each other paragraph alone (as indices into `blocks`), each followed by
-    /// the figures placed after it: while streaming, once the line before them is whole, so a figure never lands
-    /// inside a sentence still being written.
-    private func rows(_ blocks: [AskParagraphs.Block]) -> [Row] {
+    /// Groups text blocks between figures: when `grouped` is true (settled selectable prose), all consecutive text
+    /// blocks between figures share one row so selection spans paragraphs and bullets seamlessly; otherwise consecutive
+    /// items share a row and each other paragraph stands alone. While streaming, figures wait until the line before
+    /// them is whole, so a figure never lands inside a sentence still being written.
+    private func rows(_ blocks: [AskParagraphs.Block], grouped: Bool) -> [Row] {
         var rows: [Row] = []
         for (index, block) in blocks.enumerated() {
             if !block.pieces.isEmpty {
-                if block.item, let last = rows.last, case .text(let group) = last.content, blocks[group[0]].item {
+                if let last = rows.last, case .text(let group) = last.content, grouped || (block.item && blocks[group[0]].item) {
                     rows[rows.count - 1].content = .text(group + [index])
                 } else {
                     rows.append(Row(id: "t\(index)", content: .text([index])))
@@ -110,7 +139,7 @@ struct AskProse<Figure: View, Menu: View>: View {
             .font(.system(size: lead ? 18 : 16, weight: lead ? .semibold : .regular))
             .lineSpacing(lead ? 3 : 4.5)
             .foregroundStyle(Palette.ink)
-            .textRenderer(AskProseRenderer(now: now, highlight: accent.opacity(scheme == .dark ? 0.55 : 0.9)))
+            .textRenderer(AskProseRenderer(now: now, highlight: highlightColor))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -131,10 +160,10 @@ struct AskProse<Figure: View, Menu: View>: View {
     }
 }
 
-extension AskProse where Figure == EmptyView, Menu == EmptyView {
+extension AskProse where Figure == EmptyView {
     /// Text alone, as what streamed before a question stopped.
-    init(text: String) {
-        self.init(text: text, figure: { _ in EmptyView() }, menu: { EmptyView() })
+    init(text: String, selectable: Bool = false) {
+        self.init(text: text, selectable: selectable, figure: { _ in EmptyView() })
     }
 }
 

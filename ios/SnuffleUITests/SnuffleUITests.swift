@@ -1540,7 +1540,9 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(answer.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["askRateDown"].exists)
         answer.press(forDuration: 1)
-        app.buttons["反馈这条回答"].tap()
+        let report = app.menuItems["反馈这条回答"]
+        XCTAssertTrue(report.waitForExistence(timeout: 5))
+        report.tap()
         XCTAssertTrue(app.buttons["askReportSend"].waitForExistence(timeout: 5))
     }
 
@@ -1571,7 +1573,9 @@ final class SnuffleUITests: XCTestCase {
         let app = launchLive(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:\(port.rawValue)"])
         app.buttons["tab-ask"].tap()
         app.descendants(matching: .any)["askAnswer"].firstMatch.press(forDuration: 1)
-        app.buttons["反馈这条回答"].tap()
+        let report = app.menuItems["反馈这条回答"]
+        XCTAssertTrue(report.waitForExistence(timeout: 5))
+        report.tap()
         let note = app.descendants(matching: .any)["askReportNote"].firstMatch
         note.tap()
         note.typeText("Missing chart")
@@ -1612,7 +1616,7 @@ final class SnuffleUITests: XCTestCase {
         let question = first.label
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(followUps.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts[question].waitForExistence(timeout: 5), "the visible follow-up becomes the next question")
+        XCTAssertTrue(app.textViews[question].waitForExistence(timeout: 5), "the visible follow-up becomes the next question")
     }
 
     /// An answer written while nothing is touched: its words run past the screen, then its chart, cards and next
@@ -2227,6 +2231,55 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["askQuestionFold"].wait(for: \.label, toEqual: "展开", timeout: 3))
     }
 
+    /// Both agent replies and user questions support long-press text selection, and tapping empty space or switching
+    /// tabs dismisses the selection cleanly.
+    func testAskTextSelectionAndDismissal() { checkAskTextSelection(language: "zh-Hans", copyLabel: "拷贝") }
+    func testAskTextSelectionGermanLayout() { checkAskTextSelection(language: "de", copyLabel: "Kopieren") }
+    func testAskTextSelectionArabicLayout() { checkAskTextSelection(language: "ar", copyLabel: "نسخ") }
+
+    private func checkAskTextSelection(language: String, copyLabel: String) {
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-tab", "ask", "-askServer", "http://127.0.0.1:1"], language: language)
+        app.launch()
+        let suggestion = app.buttons["askSuggestion-0"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5), language)
+        suggestion.tap()
+
+        let answer = app.descendants(matching: .any)["askAnswer"].firstMatch
+        let question = app.descendants(matching: .any)["askQuestion"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 10), language)
+        XCTAssertTrue(question.waitForExistence(timeout: 5), language)
+
+        let copy = app.menuItems[copyLabel]
+        let blankSpace = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+
+        // 1. Long-pressing the agent reply selects text and opens the native edit menu.
+        answer.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).press(forDuration: 0.9)
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "agent reply should offer \(copyLabel) on long press (\(language))")
+        attach(app, name: "ask-answer-selected-\(language)")
+
+        // Tapping blank space dismisses the agent reply selection.
+        blankSpace.tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "tapping blank space should dismiss agent selection (\(language))")
+
+        // 2. Long-pressing the user bubble selects text tightly inside the bubble.
+        question.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.9)
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "user bubble should offer \(copyLabel) on long press (\(language))")
+        attach(app, name: "ask-question-selected-\(language)")
+
+        // Tapping blank space dismisses the user bubble selection.
+        blankSpace.tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "tapping blank space should dismiss question selection (\(language))")
+
+        // 3. Switching to another tab and back clears any active selection.
+        question.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.9)
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), language)
+        app.buttons["tab-today"].tap()
+        app.buttons["tab-ask"].tap()
+        XCTAssertTrue(answer.waitForExistence(timeout: 5), language)
+        XCTAssertFalse(copy.exists, "switching tabs should clear text selection (\(language))")
+        attach(app, name: "ask-selection-cleared-\(language)")
+    }
+
     /// The first send opens consent; dismissing stays put, accepting resumes once and persists.
     /// A project's 问一问 leads each question with which way it points, and 问点别的 with 问问's bubble.
     func testProjectAskSection() {
@@ -2262,7 +2315,7 @@ final class SnuffleUITests: XCTestCase {
         let app = launch(["-sampleWorkspace", "-askServer", "http://127.0.0.1:\(port.rawValue)"])
         app.buttons["tab-ask"].tap()
         app.buttons["askSuggestion-0"].tap()
-        let answer = app.staticTexts["你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。"]
+        let answer = app.textViews["你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。"]
         XCTAssertTrue(answer.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["askConsent"].exists)
         XCTAssertFalse(app.buttons["askRateDown"].exists)
@@ -2271,8 +2324,8 @@ final class SnuffleUITests: XCTestCase {
         input.tap()
         input.typeText("Follow-up question")
         app.buttons["askSend"].tap()
-        XCTAssertTrue(app.staticTexts["Follow-up question"].waitForExistence(timeout: 5))
-        let replies = app.staticTexts.matching(identifier: "你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。")
+        XCTAssertTrue(app.textViews["Follow-up question"].waitForExistence(timeout: 5))
+        let replies = app.textViews.matching(NSPredicate(format: "label == %@", "你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。"))
         let twoReplies = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: replies)
         XCTAssertEqual(XCTWaiter.wait(for: [twoReplies], timeout: 5), .completed)
         attach(app, name: "ask-demo-local")
@@ -2296,7 +2349,7 @@ final class SnuffleUITests: XCTestCase {
                                "-tab", "ask", "-askServer", "http://127.0.0.1:1"], language: language)
             app.launch()
             app.buttons["askSuggestion-0"].tap()
-            XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 5), language)
+            XCTAssertTrue(app.textViews[reply].waitForExistence(timeout: 5), language)
             XCTAssertFalse(app.buttons["askConsent"].exists)
             attach(app, name: "ask-demo-" + language)
             app.terminate()
