@@ -140,6 +140,11 @@ jobs:
         working-directory: ios
         run: python3 scripts/localization.py check --derived-data build/dd
 
+      - name: Verify onboarding and PostHog reconnect on the simulator
+        env:
+          TEST_RUNNER_SNUFFLE_SKIP_UI_ATTACHMENTS: "1"
+        run: timeout 2400 scripts/ios-verify.sh quick testPostHogReconnectProjectAndAccount testNewProjectConnectorEntries testConnectFlowAndManagementPages
+
   ci:
     needs: [changes, site, server, ios]
     if: always()
