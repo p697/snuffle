@@ -81,6 +81,13 @@ enum AskOutput {
         }
     }
 
+    /// A platform as a definition names it: "ios" or "android" that no surface is named after reads every app on that
+    /// system, which the bare name leaves open (the website on a phone sends the same system).
+    static func platformScope(_ value: String, in project: Project) -> String {
+        let name = platformName(value, in: project)
+        return AskQueries.systems(value, settings: project.metrics) == nil ? name : "\(name) (any of its apps on \(name), not the website)"
+    }
+
     /// The names the card gives the platforms in `values` where they differ from the value, so the model can call
     /// them that.
     static func platformLabels(_ values: [String], project: Project) -> AskJSON? {
@@ -320,7 +327,7 @@ enum AskOutput {
         let activity = arguments.returning.map { "sending \(quoted($0))" }
             ?? "\(settings.activityEvent.map { "sending \(quoted($0))" } ?? "any event") \(platform.map { "on \($0)" } ?? surfaceText(settings))\(conditionText(settings))"
         let returning = arguments.byDay ? "back on exactly day N after their first day (\(activity))" : "active in a later week (\(activity))"
-        let only = platform.map { "; both counted on \($0) only" } ?? ""
+        let only = arguments.platform.map { "; both counted on \(platformScope($0, in: project)) only" } ?? ""
         let definition = "cohorts: \(cohort); returning: \(returning)\(only); weeks start on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)"
         return arguments.byDay
             ? retentionByDay(read, definition: definition, project: project, weeks: weeks, query: query)
@@ -449,7 +456,7 @@ enum AskOutput {
         let settings = AskQueries.counting(project.metrics, platform: platform)
         let days = Double(span.days)
         let who = settings.unit == .install ? "installations (distinct_id)" : "people (person_id)"
-        let on = platform.map { " on \(platformName($0, in: project))" } ?? " \(surfaceText(settings))"
+        let on = platform.map { " on \(platformScope($0, in: project))" } ?? " \(surfaceText(settings))"
         let definition = "active: \(who) who sent any counted event with a session\(on)\(conditionText(settings)), \(span.first) through \(span.last) "
             + "(\(span.days) whole days, \(zone(project).identifier)); minutes per active day: each session that started that day, first to last event, "
             + "added up per person (time after the last event is not seen, so this runs low); dailyOverWindowPercent: average daily active over "
