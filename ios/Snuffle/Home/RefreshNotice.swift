@@ -135,7 +135,7 @@ struct RefreshNoticeBar: View {
                 lines(Self.stoppedText(completed), nil)
                 close
             case .retrying(let problem):
-                ScentLoader().controlSize(.small).foregroundStyle(accent).frame(width: 24)
+                ProgressView().controlSize(.small).tint(accent).frame(width: 24)
                 lines(Self.retryingText(problem), nil)
             case .fixed(let problem):
                 Image(systemName: "checkmark.circle.fill")

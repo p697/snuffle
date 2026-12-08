@@ -143,7 +143,7 @@ private struct AskPanelPage: View {
                 .tint(Palette.ink)
                 .disabled(retrying)
             } else {
-                ScentLoader().controlSize(.large).frame(maxWidth: .infinity, minHeight: 110)
+                ProgressView().frame(maxWidth: .infinity, minHeight: 110)
             }
         }
         .padding(18)
@@ -200,7 +200,10 @@ private struct AskPanelPage: View {
             Button {
                 Task { await buy() }
             } label: {
-                Text(packTitle(account)).sniffing(buying)
+                HStack {
+                    if buying { ProgressView().tint(account.isFree ? Palette.ink : Palette.paper) }
+                    Text(packTitle(account))
+                }
             }
             .buttonStyle(PrimaryButtonStyle(filled: !account.isFree))
             .disabled(buying || !canBuy)

@@ -151,7 +151,7 @@ struct SurfaceSheet: View {
                         Image(systemName: "arrow.right").font(.metaIcon).foregroundStyle(Palette.ink2)
                     }
                     if values[metric] == nil && reading {
-                        ScentLoader().controlSize(.small)
+                        ProgressView().controlSize(.small)
                     } else {
                         Text(verbatim: metric.text(values[metric])).font(Typeface.number(20)).foregroundStyle(Palette.ink)
                     }

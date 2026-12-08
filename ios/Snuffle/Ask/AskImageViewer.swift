@@ -81,7 +81,7 @@ struct AskImageViewer: View {
                 ), tap: { withAnimation(animation) { hidden.toggle() } },
                    hold: { holding = true }, drag: handlePull)
             } else if failed != page {
-                ScentLoader()
+                ProgressView()
             }
             if failed == page {
                 VStack(spacing: 16) {

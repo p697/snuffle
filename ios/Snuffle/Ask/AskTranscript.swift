@@ -610,7 +610,7 @@ struct AskTimeline: View {
                     Spacer(minLength: 8)
                     Group {
                         if !step.done {
-                            ScentLoader().controlSize(.mini)
+                            ProgressView().controlSize(.mini)
                         } else if step.failure != nil {
                             StateGlyph(kind: .attention, size: 16)
                         } else {
