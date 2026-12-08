@@ -150,6 +150,7 @@ final class TaskStore {
     }
 
     private func perform(_ id: UUID, scheduled: Date, outcome: TaskRun.Outcome) {
+        followMode()
         guard let task = task(id), !running.contains(id) else { return }
         // Recorded first, so opening the app twice does not run it twice.
         var run = TaskRun(scheduled: scheduled, outcome: outcome)
@@ -172,12 +173,15 @@ final class TaskStore {
             let provider = model.provider
             let cache = model.cache
             let projects = ask.projects(for: nil)
+            let demo = demo
             let pending = run
             Task {
+                defer { running.remove(id) }
                 let started = Date.now
                 let brief = await Brief.make(task, projects: projects, now: .now) { call in
                     await provider.ask(call, projects: projects, cache: cache)
                 }
+                guard model.settings.demoMode == demo else { return }
                 let delivered = ask.deliver(brief, question: Self.title(of: task, scheduled: scheduled), seconds: Date.now.timeIntervalSince(started), for: task)
                 var run = pending
                 run.turnId = delivered.turn
@@ -186,7 +190,6 @@ final class TaskStore {
                     run.detail = String(localized: "没取到数据")
                 }
                 record(run, for: id, replacing: true)
-                running.remove(id)
                 Analytics.taskRan(task.kind, outcome: run.outcome)
                 if outcome == .manual { open(id) }
             }

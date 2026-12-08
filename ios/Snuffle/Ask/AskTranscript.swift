@@ -838,7 +838,7 @@ private struct AskAnswerView: View {
                         streaming: answer == nil, paused: !ask.isVisible, figures: figures) { shown in
             self.figures(shown)
         } menu: {
-            if answer != nil, turn.ownKey == true, turn.byRules != true {
+            if !model.settings.demoMode, answer != nil, turn.ownKey == true, turn.byRules != true {
                 Button { ask.feedbackTurn = turn } label: {
                     Label(turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答"), systemImage: "flag")
                 }
@@ -1001,7 +1001,7 @@ private struct AskAnswerView: View {
                 sheets.openShare(.answer(turn), from: .answer)
             }
             .accessibilityIdentifier("askShare")
-            if turn.ownKey != true, turn.byRules != true {
+            if !model.settings.demoMode, turn.ownKey != true, turn.byRules != true {
                 rate(1, systemImage: "hand.thumbsup", label: String(localized: "有用"))
                 rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))
             }
