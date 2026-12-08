@@ -651,9 +651,9 @@ private struct AskShimmer: View {
     }
 }
 
-/// A stamp for each place an answer looked, in order: its source's mark, a ring going out on the cat's sniff while it
-/// is read, ticked as it comes back, amber where it needs the person. Only the newest few show while it looks; once
-/// done they gather into a small stack, one for each kind of place.
+/// A stamp for each place an answer looked, in order: its source's mark, a ring going out while it is read, ticked
+/// as it comes back, amber where it needs the person. Only the newest few show while it looks; once done they gather
+/// into a small stack, one for each kind of place.
 private struct AskStamps: View {
     var steps: [AskStep]
     var stacked = false
@@ -711,11 +711,10 @@ private struct AskStamps: View {
         return step.done ? .done : nil
     }
 
-    /// A ring going out from the stamp with each of the cat's sniffs.
+    /// A ring going out from the stamp every 1.2 s, the length of the cat's sniff.
     private var ring: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused || reduceMotion)) { context in
-            let t = max(0, context.date.timeIntervalSince(SniffClock.origin))
-            let k = reduceMotion ? 0.3 : t.truncatingRemainder(dividingBy: SniffClock.period) / SniffClock.period
+            let k = reduceMotion ? 0.3 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
             RoundedRectangle(cornerRadius: Self.size * 0.3, style: .continuous)
                 .strokeBorder(Palette.ink.opacity(0.35 * (1 - k) * (1 - k)), lineWidth: 1.5)
                 .scaleEffect(1.12 + 0.5 * k)
