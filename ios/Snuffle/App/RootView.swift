@@ -173,8 +173,6 @@ struct RootView: View {
                     AnswerLandedBar(landed: landed) {
                         tab = .ask
                         ask.open(landed.conversationId)
-                        // The cat goes along, to the answer.
-                        if let turn = ask.conversation(landed.conversationId)?.turns.last { director.stay(with: turn.id) }
                         self.landed = nil
                     }
                     .padding(.horizontal, 16)

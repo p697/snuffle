@@ -18,7 +18,7 @@ final class CatDirectorTests: XCTestCase {
             let director = CatDirector()
             director.reduceMotion = reduced
             var inputs = CatInputs(askInFront: true, dictatingInAsk: true, refreshing: true,
-                                   answering: turn, thinking: true, newest: turn, landedShown: true)
+                                   answering: turn, thinking: true, landedShown: true)
             director.update(inputs)
             for typing in [false, true, false] {
                 inputs.typingInAsk = typing
@@ -38,7 +38,7 @@ final class CatDirectorTests: XCTestCase {
     func testVoicePreemptsFlightAndIgnoresObsoleteLandingAndAnswer() async throws {
         let director = CatDirector()
         director.onStage = [.home, .answer(turn), .composer]
-        var inputs = CatInputs(askInFront: true, answering: turn, thinking: true, newest: turn)
+        var inputs = CatInputs(askInFront: true, answering: turn, thinking: true)
         director.update(inputs)
         for _ in 0..<100 where director.flight == nil { try await Task.sleep(for: .milliseconds(10)) }
         let old = try XCTUnwrap(director.flight)
@@ -76,68 +76,27 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertEqual(seat { $0.askInFront = true; $0.answering = turn; $0.refreshing = true }, .home, "a refresh calls it home")
         XCTAssertEqual(seat { $0.landedShown = true }, .landed)
         XCTAssertEqual(seat { $0.landedShown = true; $0.refreshing = true }, .home)
-        XCTAssertEqual(seat { $0.askInFront = true; $0.stayingWith = turn }, .answer(turn))
-        XCTAssertEqual(seat { $0.stayingWith = turn }, .home)
         XCTAssertEqual(seat { $0.askInFront = true; $0.askHome = true }, .composer, "问问's home: it sits on the input")
         XCTAssertEqual(seat { $0.askInFront = true; $0.askHome = true; $0.answering = turn }, .composer,
                        "an answer running elsewhere is not on the home")
         XCTAssertEqual(seat { $0.askInFront = true; $0.askHome = true; $0.refreshing = true }, .home, "a refresh calls it home")
     }
 
-    /// Done while it sat beside the answer, it stays there until the person does something else.
-    func testStaysWithTheAnswerItWatched() {
+    func testFinishedAnswerStaysAtHomeAsItsLineScrolls() {
         let director = CatDirector()
-        var inputs = CatInputs(askInFront: true, answering: turn, thinking: true, newest: turn)
-        director.update(inputs)
+        director.update(CatInputs(askInFront: true, answering: turn))
         XCTAssertEqual(director.target, .answer(turn))
 
-        inputs.answering = nil
-        inputs.thinking = false
-        director.update(inputs)
-        XCTAssertEqual(director.target, .answer(turn))
-
-        inputs.typingInAsk = true
-        director.update(inputs)
-        XCTAssertEqual(director.target, .composer)
-        inputs.typingInAsk = false
-        director.update(inputs)
-        XCTAssertEqual(director.target, .home, "typing ends the stay")
-    }
-
-    func testLeavingAskOrAnotherConversationEndsTheStay() {
-        let director = CatDirector()
-        var inputs = CatInputs(askInFront: true, answering: turn, newest: turn)
-        director.update(inputs)
-        inputs.answering = nil
-        director.update(inputs)
-        XCTAssertEqual(director.target, .answer(turn))
-
-        inputs.askInFront = false
-        director.update(inputs)
-        inputs.askInFront = true
-        director.update(inputs)
-        XCTAssertEqual(director.target, .home, "back on 问问 it does not return")
-
-        director.stay(with: turn)
-        director.update(inputs)
-        XCTAssertEqual(director.target, .answer(turn), "opened from 「回答好了」")
-        inputs.newest = other
-        director.update(inputs)
+        director.update(CatInputs(askInFront: true))
         XCTAssertEqual(director.target, .home)
-    }
+        for visible in [false, true] {
+            director.answerSeen(turn, visible, first: true)
+            XCTAssertEqual(director.target, .home)
+        }
 
-    /// Opened at its bottom, the answer's line is far above: the cat stays home until it is scrolled to.
-    func testStaysHomeWhileTheLineIsOutOfView() {
-        let director = CatDirector()
-        director.stay(with: turn)
-        director.update(CatInputs(askInFront: true, newest: turn))
-        XCTAssertEqual(director.target, .answer(turn))
+        director.update(CatInputs(askInFront: true, answering: other))
         director.answerSeen(turn, false, first: true)
-        XCTAssertEqual(director.target, .home)
-        director.answerSeen(turn, true, first: true)
-        XCTAssertEqual(director.target, .answer(turn))
-        director.answerSeen(other, false, first: true)
-        XCTAssertEqual(director.target, .answer(turn), "another answer's line")
+        XCTAssertEqual(director.target, .answer(other))
     }
 
     /// A question just asked is laid out below the screen and scrolled up to: the cat goes straight to its line, not
@@ -145,8 +104,8 @@ final class CatDirectorTests: XCTestCase {
     func testANewQuestionsLineIsOnItsWay() async throws {
         let director = CatDirector()
         director.onStage = [.home, .composer, .answer(turn)]
-        director.update(CatInputs(askInFront: true, typingInAsk: true, newest: other))
-        director.update(CatInputs(askInFront: true, answering: turn, newest: turn))
+        director.update(CatInputs(askInFront: true, typingInAsk: true))
+        director.update(CatInputs(askInFront: true, answering: turn))
         director.answerSeen(turn, false, first: true)
         XCTAssertEqual(director.target, .answer(turn), "below the screen as it is sent")
         director.answerSeen(turn, true)
@@ -157,10 +116,10 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertEqual(director.target, .home, "scrolled away")
     }
 
-    /// Left with its line scrolled away, the conversation is still that way when 「回答好了」 opens it.
-    func testALineLeftOutOfViewStaysOut() async throws {
+    /// An answer completed away from 问问 still gets the banner. Opening it returns the cat home.
+    func testOpeningTheFinishedAnswerFromTheBannerReturnsHome() async throws {
         let director = CatDirector()
-        var inputs = CatInputs(askInFront: true, answering: turn, newest: turn)
+        var inputs = CatInputs(askInFront: true, answering: turn)
         director.update(inputs)
         director.answerSeen(turn, false, first: true)
         try await Task.sleep(for: .seconds(1.1))
@@ -172,13 +131,12 @@ final class CatDirectorTests: XCTestCase {
         director.update(inputs)
         XCTAssertEqual(director.target, .landed)
 
-        director.stay(with: turn)
         inputs.askInFront = true
         inputs.landedShown = false
         director.update(inputs)
         XCTAssertEqual(director.target, .home)
         director.answerSeen(turn, true, first: true)
-        XCTAssertEqual(director.target, .answer(turn), "scrolled up to it")
+        XCTAssertEqual(director.target, .home, "scrolling back to the finished answer")
     }
 
     private func sendFromComposer(keyboard: Bool, reduceMotion: Bool = false) -> CatDirector {
@@ -187,7 +145,7 @@ final class CatDirectorTests: XCTestCase {
         director.keyboardPresented = keyboard
         director.reduceMotion = reduceMotion
         director.update(CatInputs(askInFront: true, dictatingInAsk: true))
-        director.update(CatInputs(askInFront: true, answering: turn, newest: turn))
+        director.update(CatInputs(askInFront: true, answering: turn))
         return director
     }
 
@@ -259,17 +217,6 @@ final class CatDirectorTests: XCTestCase {
         try await settle(at: .home)
     }
 
-    /// An answer that failed before it looked at anything has no line to sit beside.
-    func testNoStayWithoutALine() {
-        let director = CatDirector()
-        var inputs = CatInputs(askInFront: true, answering: turn, newest: turn)
-        director.update(inputs)
-        inputs.answering = nil
-        inputs.newest = nil
-        director.update(inputs)
-        XCTAssertEqual(director.target, .home)
-    }
-
     /// It takes an answer in where it sits, once settled; the face goes with that seat only.
     func testItReactsWhereItSits() async throws {
         let director = CatDirector()
@@ -298,7 +245,7 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertEqual(director.face(CatState(out: true), at: .landed).reaction, .glee)
     }
 
-    /// Beside an answer whose line was scrolled away as it ended, the cat takes the answer in where it goes instead.
+    /// A reaction waits while the running answer is off screen.
     func testItReactsWhereItCanBeSeen() async throws {
         let director = try await besideTheAnswer()
         director.answerSeen(turn, false)
@@ -323,16 +270,24 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertEqual(director.reaction, .concerned)
     }
 
-    /// Seated beside a finished answer, fading rather than jumping so there is no landing to wait for.
+    /// Seat the cat beside a running answer without waiting for the stage to land a jump.
     private func besideTheAnswer() async throws -> CatDirector {
         let director = CatDirector()
         director.onStage = [.home, .answer(turn)]
         director.reduceMotion = true
-        director.update(CatInputs(askInFront: true, answering: turn, newest: turn))
+        director.update(CatInputs(askInFront: true, answering: turn))
         try await Task.sleep(for: .milliseconds(300))
-        director.update(CatInputs(askInFront: true, newest: turn))
         XCTAssertEqual(director.seat, .answer(turn))
         return director
+    }
+
+    func testFinishedAnswerReactsOnTheButton() async throws {
+        let director = try await besideTheAnswer()
+        director.update(CatInputs(askInFront: true))
+        director.answered(.glad)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertTrue(director.sitting(at: .home))
+        XCTAssertEqual(director.face(CatState(out: true), at: .home).reaction, .glee)
     }
 
     /// Untouched for a while it dozes off; any touch, or anything the app does, wakes it.

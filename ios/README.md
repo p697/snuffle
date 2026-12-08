@@ -59,11 +59,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   `RowIcon(glyph:)`, as 问点别的 and 问问设置 do), and a suggested question leads with which way it points
   (`AskSuggestions.Kind.icon`) wherever it is offered. A button stands on glass (`RoundIconButton`, like the navigation bar's
   own), ink (a screen's one primary action) or nothing (secondary actions inside a card). There is one cat in the app: `CatDirector` decides
-  where it sits (behind the refresh button, beside 问问's newest answer, on 问问's input on its home or while typing, or
+  where it sits (behind the refresh button, beside 问问's answer while it streams, on 问问's input on its home or while typing, or
   on 「回答好了」)
   and `CatStage` draws it jumping between those seats; between the button and the input, which the keyboard covers
   and uncovers, it ducks behind one and comes up behind the other. On send it rides the composer down until the
-  keyboard closes and the newest question reaches its place. A scroll that never settles gets a fade. Where it sits it lives on its own
+  keyboard closes and the newest question reaches its place. A scroll that never settles gets a fade. When the open conversation finishes answering, the cat returns to the refresh button. Where it sits it lives on its own
   (`CatLife`: blinks, looks about, dozes untouched, purrs when held) and shows how an answer lands, from the
   answer's `mood`. A refresh always tells one story, a sniff, then the biggest news it found (`AppModel.finale`):
   two hops for a sale; for the first read of a product of the person's own, a longer sniff and a slow blink and
