@@ -48,6 +48,34 @@ public enum AskQueries {
         return kept
     }
 
+    /// What a question kept to `platform` compares with it: the card's platform (a surface id, or the project's
+    /// platform property), except that "ios" or "android" no surface is named after keeps what any app sent from
+    /// that system, so a React Native app's iPhones count with a native iOS app's.
+    static func platformExpression(_ settings: MetricSettings, asked platform: String) -> String {
+        let scope = PeopleScope(settings)
+        guard let systems = systems(platform, settings: settings) else { return scope.platform }
+        return "if(\(PostHogQueries.condition(.app(library: nil, systems: systems))), \(PostHogQueries.literal(platform)), \(scope.platform))"
+    }
+
+    /// The systems `platform` names when it is "ios" or "android" and the project's surfaces have no platform by that
+    /// name; nil otherwise.
+    static func systems(_ platform: String, settings: MetricSettings) -> [String]? {
+        guard settings.platformProperty == nil, let surfaces = settings.surfaces, !surfaces.contains(where: { $0.id == platform }) else { return nil }
+        switch platform.lowercased() {
+        case "ios": return ["iOS", "iPadOS"]
+        case "android": return ["Android"]
+        default: return nil
+        }
+    }
+
+    /// Refuses a platform the project's surfaces have no name for, which would read nothing.
+    static func check(platform: String?, settings: MetricSettings) throws(ToolInvalid) {
+        guard let platform, settings.platformProperty == nil, let surfaces = settings.surfaces,
+              !surfaces.contains(where: { $0.id == platform }), systems(platform, settings: settings) == nil else { return }
+        let names = surfaces.filter { $0.role != .hidden }.map(\.id) + ["ios", "android"]
+        throw ToolInvalid(detail: "This project has no platform \"\(platform)\": use one of \(names.joined(separator: ", ")) (ios and android: what any of its apps sent from that system).")
+    }
+
     /// The count `measure` makes for a project counted under `settings`; nil for revenue that no PostHog event carries.
     static func scan(_ measure: AskMeasure, settings: MetricSettings) -> Scan? {
         let scope = PeopleScope(settings)
@@ -111,23 +139,25 @@ public enum AskQueries {
     /// Each person's (or installation's) first use within reach, with the platform and breakdown value of that first
     /// event: someone counts as new when they did nothing counted in the lookback before `start`, as the card's first
     /// seen does (`PeopleScope.lookback`).
-    static func firstUse(_ scope: PeopleScope, from start: Date, until end: Date, dimension: String?, platform: Bool) -> String {
+    static func firstUse(_ scope: PeopleScope, from start: Date, until end: Date, dimension: String?, platform: String?) -> String {
         var columns = ["min(timestamp) AS first"]
-        if platform { columns.append("argMin(\(named(scope.platform)), timestamp) AS p") }
+        if let platform { columns.append("argMin(\(named(platform)), timestamp) AS p") }
         if let dimension { columns.append("argMin(\(dimension), timestamp) AS dim") }
         return "(SELECT \(columns.joined(separator: ", ")) FROM events WHERE timestamp >= \(PostHogQueries.at(scope.lookback(from: start))) "
             + "AND timestamp < \(PostHogQueries.at(end))\(PostHogQueries.and(scope.activeFilter)) GROUP BY \(scope.unit))"
     }
 
     /// The table, time column, condition and breakdown expression a count reads between `start` and `end`.
-    private static func source(_ scan: Scan, scope: PeopleScope, breakdown: AskBreakdown, platform: String?, start: Date, end: Date)
+    private static func source(_ scan: Scan, settings: MetricSettings, breakdown: AskBreakdown, platform: String?, start: Date, end: Date)
         -> (table: String, time: String, filter: String?, dimension: String?) {
+        let scope = PeopleScope(settings)
         let dimension = dimension(breakdown, scope: scope, property: scan.property)
+        let expression = platform.map { platformExpression(settings, asked: $0) }
         if let people = scan.firstSeen {
-            let table = firstUse(people, from: start, until: end, dimension: dimension, platform: platform != nil)
+            let table = firstUse(people, from: start, until: end, dimension: dimension, platform: expression)
             return (table, "first", platform.map { "p = \(PostHogQueries.literal($0))" }, dimension == nil ? nil : "dim")
         }
-        let onPlatform = platform.map { "\(named(scope.platform)) = \(PostHogQueries.literal($0))" }
+        let onPlatform = platform.map { "\(named(platformExpression(settings, asked: $0))) = \(PostHogQueries.literal($0))" }
         let filter = [scan.filter, onPlatform].compactMap { $0 }
         return ("events", "timestamp", filter.isEmpty ? nil : filter.joined(separator: " AND "), dimension)
     }
@@ -147,7 +177,7 @@ public enum AskQueries {
             conditions.append("(" + search.map { "positionCaseInsensitiveUTF8(event, \(PostHogQueries.literal($0))) > 0" }.joined(separator: " OR ") + ")")
         }
         if let platform, let settings {
-            conditions.append("\(named(PeopleScope(counting(settings, platform: platform)).platform)) = \(PostHogQueries.literal(platform))")
+            conditions.append("\(named(platformExpression(counting(settings, platform: platform), asked: platform))) = \(PostHogQueries.literal(platform))")
         }
         return "SELECT event, uniqExact(person_id) AS people, count() AS times FROM events WHERE \(conditions.joined(separator: " AND ")) "
             + "GROUP BY event ORDER BY people DESC, times DESC, event LIMIT \(eventsLimit)"
@@ -157,8 +187,7 @@ public enum AskQueries {
     /// whole span, the rest as `(other)`, each day's total as an empty value). The total is read in the same scan
     /// (ROLLUP), so a day's people are counted once however many values they had.
     static func daily(_ scan: Scan, settings: MetricSettings, span: AskSpan, breakdown: AskBreakdown, platform: String?, clock: ProjectClock) -> String {
-        let scope = PeopleScope(settings)
-        let read = source(scan, scope: scope, breakdown: breakdown, platform: platform, start: span.start, end: span.end)
+        let read = source(scan, settings: settings, breakdown: breakdown, platform: platform, start: span.start, end: span.end)
         let value = scan.firstSeen == nil ? scan.value.plain : "count()"
         let day = PostHogQueries.day(read.time, clock: clock)
         let range = between(read.time, span.start, span.end) + PostHogQueries.and(read.filter)
@@ -178,10 +207,9 @@ public enum AskQueries {
     /// total first (empty value, from ROLLUP) and the `windowTop` values with most in the current window, one more
     /// row telling whether there are others.
     static func window(_ scan: Scan, settings: MetricSettings, pair: AskWindowPair, breakdown: AskBreakdown, platform: String?) -> String {
-        let scope = PeopleScope(settings)
         let start = min(pair.previous.start, pair.current.start)
         let end = max(pair.previous.end, pair.current.end)
-        let read = source(scan, scope: scope, breakdown: breakdown, platform: platform, start: start, end: end)
+        let read = source(scan, settings: settings, breakdown: breakdown, platform: platform, start: start, end: end)
         let value = scan.firstSeen == nil ? scan.value : Aggregate(function: "count", argument: nil)
         let columns = [
             "\(value.when(between(read.time, pair.current.start, pair.current.end))) AS current",

@@ -205,6 +205,30 @@ struct AskToolsTests {
         #expect(product.hasSuffix("GROUP BY ROLLUP(b) ORDER BY b = '' DESC, current DESC, previous DESC, b LIMIT 17"))
     }
 
+    /// A project with surfaces names its platforms by surface; "ios" and "android" keep what any app sent from that
+    /// system, and a name it has none for is refused rather than read as nobody.
+    @Test func keepsASystemAcrossAppSDKs() throws {
+        var settings = MetricSettings(newUsers: .event("user_signed_up"), revenue: .none)
+        settings.surfaces = [
+            ProjectSurface(id: "web", rule: .web(hosts: [], visitors: nil)),
+            ProjectSurface(id: "lib:posthog-react-native", rule: .app(library: "posthog-react-native", systems: [])),
+            ProjectSurface(id: "lib:posthog-ios", rule: .app(library: "posthog-ios", systems: []))
+        ]
+        let active = try #require(AskQueries.scan(AskMeasure(.activeUsers), settings: settings))
+        let span = try Self.span("2026-10-01", "2026-10-07")
+        let ios = AskQueries.daily(active, settings: settings, span: span, breakdown: .none, platform: "ios", clock: Self.clock)
+        #expect(ios.contains(PostHogQueries.condition(.app(library: nil, systems: ["iOS", "iPadOS"]))) && ios.contains("= 'ios'"))
+        let native = AskQueries.daily(active, settings: settings, span: span, breakdown: .none, platform: "lib:posthog-ios", clock: Self.clock)
+        #expect(!native.contains("'iPadOS'"), "a surface is its own platform")
+        #expect(AskQueries.events(days: 7, clock: Self.clock, platform: "Android", settings: settings).contains("'Android'"))
+
+        #expect(throws: Never.self) { try AskQueries.check(platform: "lib:posthog-ios", settings: settings) }
+        #expect(throws: Never.self) { try AskQueries.check(platform: "iOS", settings: settings) }
+        #expect(throws: Never.self) { try AskQueries.check(platform: "anything", settings: MetricSettings(newUsers: .firstSeen, revenue: .none)) }
+        let refused = #expect(throws: ToolInvalid.self) { try AskQueries.check(platform: "extension", settings: settings) }
+        #expect(refused?.detail.contains("lib:posthog-react-native") == true)
+    }
+
     @Test func boundsTheOtherQueries() throws {
         let events = AskQueries.events(days: 7, clock: Self.clock)
         #expect(events.contains("timestamp >= \(PostHogQueries.at(Self.clock.historyStart(days: 7)))"))
@@ -569,7 +593,9 @@ struct AskToolsTests {
         #expect(found.title.contains("Purchase / checkout"))
         let android = try Self.object(await Self.demo("events", #"{"search":["purchase"],"platform":"android"}"#, project: DemoWorld.projects[2]).output)
         #expect((android["rows"] as? [Any])?.isEmpty == true, "sent from iOS only")
-        #expect(Self.refusal("events", #"{"search":"purchase"}"#) != nil)
+        let written = await Self.demo("events", #"{"search":"Purchase, checkout","platform":"ios"}"#, project: DemoWorld.projects[2])
+        #expect(written.output == found.output, "a comma-separated string is the same list")
+        #expect(Self.refusal("events", #"{"search":3}"#) != nil)
 
         let lumenRevenue = try Self.object(await Self.demo("revenue", "{}", project: lumen).output)
         #expect(lumenRevenue["error"] as? String == "not_available", "Lumen counts revenue from a PostHog event")

@@ -25,6 +25,7 @@ extension LiveProvider {
 
     func askEvents(_ arguments: EventsTool.Arguments, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
+        try AskQueries.check(platform: arguments.platform, settings: project.metrics)
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
         let span = try AskSpan.resolve(AskRange(), defaultDays: arguments.days, now: now, zone: clock.timeZone)
         let sql = AskQueries.events(days: arguments.days, clock: clock, search: arguments.search, platform: arguments.platform, settings: project.metrics)
@@ -96,6 +97,7 @@ extension LiveProvider {
     }
 
     func askDaily(_ measure: AskMeasure, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
+        try AskQueries.check(platform: platform, settings: project.metrics)
         var project = project
         project.metrics = AskQueries.counting(project.metrics, platform: platform)
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
@@ -133,6 +135,7 @@ extension LiveProvider {
     }
 
     func askWindow(_ measure: AskMeasure, window: AskWindow, range: AskRange, breakdown: AskBreakdown, platform: String?, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
+        try AskQueries.check(platform: platform, settings: project.metrics)
         var project = project
         project.metrics = AskQueries.counting(project.metrics, platform: platform)
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }

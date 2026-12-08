@@ -35,7 +35,13 @@ struct ToolArguments {
 
     func texts(_ key: String) throws(ToolInvalid) -> [String] {
         guard let value = values[key], value != .null else { return [] }
-        guard case .array(let items) = value else { throw ToolInvalid(detail: "\"\(key)\" must be a list of strings.") }
+        let items: [JSONValue]
+        switch value {
+        case .array(let list): items = list
+        // A model that writes the list as one comma-separated string means the same list.
+        case .string(let text): items = text.split(whereSeparator: { $0 == "," || $0 == "，" }).map { .string(String($0)) }
+        default: throw ToolInvalid(detail: "\"\(key)\" must be a list of strings.")
+        }
         return try items.map { item throws(ToolInvalid) in
             guard let text = item.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty, text.count <= 200 else {
                 throw ToolInvalid(detail: "\"\(key)\" must be a list of non-empty strings.")

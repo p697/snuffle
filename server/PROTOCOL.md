@@ -309,7 +309,9 @@ tool call. It holds only the projects in scope (one, or all when the person asks
 Project ids are the last 8 hex characters of the project's UUID, lowercase. A number's `label` is what the card
 calls it (the person may have renamed it); a surface's own number names its `surface`. `counting.platforms` are the
 surfaces whose people are the users; `counting.watchedAlone` are shown with their own numbers but never counted as
-users, and a tool kept to one of them (`platform`) counts that surface alone.
+users, and a tool kept to one of them (`platform`) counts that surface alone. `platform` `ios` or `android`, when no
+surface has that id, keeps what any app SDK sent from that system; any other name no surface has is refused as
+`invalid` with the project's platforms. `totalUsersByPlatform` holds everyone the total counts, by platform.
 
 A follow-up repeats only what changed since the previous question: while everything but `now` is the same, its
 context is `{"now": "…", "unchanged": true}`; notes and place the same are left out, and notes all gone are

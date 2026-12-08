@@ -55,6 +55,39 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## A real multi-platform project, 2026-12-08
+
+`--live` on a large product with a website, a browser extension, an older React Native app and a new native iOS app
+(PostHog and five GitHub repositories), 15 product questions a team asks: yesterday's growth, what shipped, last
+week, the most used feature, the website, the extension over two years, old against new iOS (users, time in the app,
+retention), what fell, where new users came from, what the team is busy with, and paying users of the new app.
+Graded against HogQL run by hand.
+
+- `--live` did not find PostHog's surfaces as the app's first refresh does, so platforms were not the app's. It does
+  now (`Live.swift`).
+- With surfaces found, a platform is a surface id, and `ios` or `android` (as the parameter invites) read 0 for
+  everything. They now keep what any app SDK sent from that system, and a name the project has no platform for is
+  refused with the list (`AskQueries.platformExpression`, `check`).
+- `usersByPlatform` in the context is everyone ever counted; models read it as current use. Now `totalUsersByPlatform`.
+- Rules added: last week is Monday to Sunday (the models had picked different weeks); a cross-platform SDK spans both
+  systems; tell an old app from a new one by app_version, not the technology (Sonnet had swapped them); time in the
+  app comes from the sessions table, median beside mean (Sonnet had spanned each day's first to last event, about
+  60 minutes a day).
+- A list argument written as one comma-separated string is read as the list.
+
+| Run | Configuration | Answered | Mean cost | Median time | Model calls | Tool calls |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before | openai/gpt-6.1-terra:low | 12/12 | $0.0126 | 26.1 s | 4.1 | 5.6 |
+| Before | anthropic/claude-sonnet-5-5:low | 11/12 | $0.0363 | 13.4 s | 2.2 | 2.2 |
+| After | openai/gpt-6.1-terra:low | 15/15 | $0.0139 | 24.0 s | 3.2 | 4.0 |
+| After | anthropic/claude-sonnet-5-5:low | 15/15 | $0.0303 | 13.6 s | 2.3 | 2.1 |
+
+Before, both models worked around the empty platform with hand-written SQL or said the extension could not be read.
+After, every platform question went through the metric functions and matched the hand-run numbers. Three repeats of
+the old-against-new questions: users per version right 6/6; time in the app right on GPT 3/3 and Sonnet 2/3, which
+once still labelled the apps by their SDK. A week of a busy team's changes (over 400 merged pull requests) is more
+than `changes` reads at once: GPT split the days, Sonnet answered from the last two and said so.
+
 ## Follow-ups keep what was read, 2026-12-07
 
 A follow-up went on from the previous question's opening with its answer as plain text, so the model saw numbers
