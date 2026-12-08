@@ -122,6 +122,7 @@ struct AskView: View {
             }
             // And the store follows the pages: back, the edge swipe, a conversation opened from 接着聊.
             .onChange(of: path) { _, _ in
+                AskTextSelection.shared.clear()
                 if ask.openId != pathConversation { ask.open(pathConversation) }
                 if !focusOnHomeArrival { focused = false }
             }
@@ -141,6 +142,7 @@ struct AskView: View {
             }
             .onChange(of: drawer.visible) { _, visible in
                 if visible {
+                    AskTextSelection.shared.clear()
                     focused = false
                     dictation.cancel()
                 }
@@ -176,17 +178,30 @@ struct AskView: View {
             }
             .onChange(of: shown) {
                 if !shown {
+                    AskTextSelection.shared.clear()
                     focusOnHomeArrival = false
                     dictation.cancel()
                     drawer.close()
                 }
             }
-            .onChange(of: scenePhase) { if scenePhase == .background { dictation.cancel() } }
-            .onChange(of: settingsShown || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil || ask.waiting != nil) { _, presented in
-                if presented { dictation.cancel() }
+            .onChange(of: scenePhase) {
+                if scenePhase == .background {
+                    AskTextSelection.shared.clear()
+                    dictation.cancel()
+                }
             }
-            .onDisappear { dictation.cancel() }
+            .onChange(of: settingsShown || tasks.listShown || ask.memory.listShown || ask.feedbackTurn != nil || ask.waiting != nil || picking) { _, presented in
+                if presented {
+                    AskTextSelection.shared.clear()
+                    dictation.cancel()
+                }
+            }
+            .onDisappear {
+                AskTextSelection.shared.clear()
+                dictation.cancel()
+            }
             .onChange(of: ask.openId) { _, _ in
+                AskTextSelection.shared.clear()
                 dictation.cancel()
                 photos.removeAll()
                 loadingPhoto = false

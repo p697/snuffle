@@ -150,10 +150,15 @@ struct AskTranscript: View {
         }
         .overlay(alignment: .bottom) { AskScrim(height: bottomInset) }
         .overlay(alignment: .bottom) { jump }
+        .background { AskSelectionDismissWatch() }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { foot = $0 }
         // Not shrunk by the keyboard. A scroll view that shrinks clamps its offset a frame before the newest turn's
         // room catches up, and the conversation jumps.
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onChange(of: shownCard?.id) { _, id in
+            if id != nil { AskTextSelection.shared.clear() }
+        }
+        .onDisappear { AskTextSelection.shared.clear() }
         .onChange(of: last?.id) {
             following = false
             land()
@@ -346,7 +351,7 @@ private struct AskTurnView: View, Equatable {
             case .failed, .stopped:
                 if !turn.steps.isEmpty { AskStatusLine(turn: turn, open: $stepsOpen) }
                 let draft = AskParagraphs.streamed(turn.draft)
-                if !draft.isEmpty { AskProse(text: draft).opacity(0.55) }
+                if !draft.isEmpty { AskProse(text: draft, selectable: true).opacity(0.55) }
                 AskTurnActions(turn: turn)
                 AskFailureView(turn: turn, projectId: projectId)
             }
@@ -371,8 +376,9 @@ private struct AskTurnView: View, Equatable {
                 HStack(spacing: 0) {
                     Spacer(minLength: 56)
                     // What it carried sits in the bubble above its words: each chart opens to what went with it.
-                    AskQuestionBubble(question: turn.question, attachments: turn.attachments ?? [])
-                        .textSelection(.enabled)
+                    AskQuestionBubble(question: turn.question, attachments: turn.attachments ?? [], selectable: true)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("askQuestion")
                         // Hidden while its copy flies up from the input; the copy lands where this will be once the turn
                         // has glided to 8 under the conversation's top. Measured only then, so scrolling does not
                         // report every bubble every frame.
@@ -401,8 +407,11 @@ struct AskQuestionBubble: View {
     var attachments: [AskAttachment] = []
     /// Off while it flies in, so its bubble and cards can fill in on the way.
     var fill = true
+    /// Uses `UITextView` in the transcript so selection stays inside the bubble and clears on tap outside.
+    var selectable = false
     /// Where its words start inside it, for the copy flying in to set off from the input's words.
     var wordsTop: ((CGFloat) -> Void)?
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var open = false
     /// How tall it is whole, and as it shows.
     @State private var whole: CGFloat = 0
@@ -441,20 +450,37 @@ struct AskQuestionBubble: View {
 
     private var words: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            text
-                .lineLimit(open ? nil : Self.folded)
+            if selectable {
+                AskSelectableText(
+                    contentKey: question,
+                    makeAttributedText: { AskAttributedText.question(question, layoutDirection: layoutDirection) },
+                    maxLines: open ? 0 : Self.folded,
+                    fillsWidth: !attachments.isEmpty
+                )
                 .frame(maxWidth: attachments.isEmpty ? nil : .infinity, alignment: .leading)
-                // How tall it is whole, against how tall it shows: only a question that might not fit is measured
-                // twice.
-                .background(alignment: .top) {
-                    if !open, mightBeLong {
-                        text.fixedSize(horizontal: false, vertical: true).hidden()
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { whole = $0 }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                    shown = size.height
+                    if !open, mightBeLong, size.width > 0 {
+                        whole = AskAttributedText.questionHeight(question, width: size.width, layoutDirection: layoutDirection)
                     }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+            } else {
+                text
+                    .lineLimit(open ? nil : Self.folded)
+                    .frame(maxWidth: attachments.isEmpty ? nil : .infinity, alignment: .leading)
+                    // How tall it is whole, against how tall it shows: only a question that might not fit is measured
+                    // twice.
+                    .background(alignment: .top) {
+                        if !open, mightBeLong {
+                            text.fixedSize(horizontal: false, vertical: true).hidden()
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { whole = $0 }
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+            }
             if long {
                 Button {
+                    AskTextSelection.shared.clear()
                     withAnimation(.snappy(duration: 0.3)) { open.toggle() }
                 } label: {
                     HStack(spacing: 3) {
@@ -857,16 +883,16 @@ private struct AskAnswerView: View {
         } else {
             AskText.figures(in: text, resolve: turn.figure(named:))
         }
-        return AskProse(text: text, cards: answer?.cards.count ?? 0, arrivals: answer == nil ? arrivals.stretches : [],
-                        streaming: answer == nil, paused: !ask.isVisible, figures: figures) { shown in
-            self.figures(shown)
-        } menu: {
-            if !model.settings.demoMode, answer != nil, turn.ownKey == true, turn.byRules != true {
-                Button { ask.feedbackTurn = turn } label: {
-                    Label(turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答"), systemImage: "flag")
-                }
-                .disabled(turn.reported == true)
+        let feedback: AskSelectionFeedback? = (!model.settings.demoMode && answer != nil && turn.ownKey == true && turn.byRules != true)
+            ? AskSelectionFeedback(reported: turn.reported == true) {
+                AskTextSelection.shared.clear()
+                ask.feedbackTurn = turn
             }
+            : nil
+        return AskProse(text: text, cards: answer?.cards.count ?? 0, arrivals: answer == nil ? arrivals.stretches : [],
+                        streaming: answer == nil, paused: !ask.isVisible, selectable: true, figures: figures,
+                        onCite: showCard, feedback: feedback) { shown in
+            self.figures(shown)
         }
         .tint(Palette.ink)
         .environment(\.openURL, OpenURLAction { url in

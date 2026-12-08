@@ -565,8 +565,6 @@ private struct AnswerQuote: View {
             if let answer = turn.answer {
                 AskProse(text: answer.answer, figures: AskText.figures(in: answer.answer) { answer.figure($0) }) { shown in
                     charts(shown)
-                } menu: {
-                    EmptyView()
                 }
                 charts(answer.unplaced)
             }
