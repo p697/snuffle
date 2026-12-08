@@ -55,6 +55,27 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## Every payment event, 2026-12-08
+
+The owner asked a real multi-platform project "how many people who installed the mobile app pay?". Sonnet counted
+only website payers and said the app sends no purchases. The context named one revenue event, the website's `purchase`; the apps'
+store purchase is another event with no amount. The right count, checked with hand-run HogQL, is people who used an
+app and paid anywhere: most app users pay on the website. Three phrasings (mobile paying rate twice, iOS against Android),
+three times each, on the live project; `--live` now counts revenue and finds payment events as the app does:
+
+| Run | GPT right | Sonnet right |
+| --- | --- | --- |
+| Before | 2/9 | 0/9 |
+| Prompt and `sql` lines only | 9/9 | 2/9 to 7/9 |
+| Plus `counting.paymentEvents` | 9/9 | 6/9 |
+
+Before, both models counted one event, the website's or the app's, and missed most payers. Rules in the prompt alone helped
+GPT but left Sonnet anchored on `counting.revenue`. The fix is a fact: the app finds the events whose names say a
+payment went through, weekly, with their amount property and surfaces, and the context lists them. With it, Sonnet
+answers the mobile paying rate 6/6 in about half GPT's time. It still reads "iOS against Android" as in-app payments
+only (0/3), and says so. GPT read "installed" as everyone ever seen on mobile in one run, a stated scope. Revenue
+yesterday, payers this week and MRR stay right on both; the demo's revenue and platform questions (13) answer on both.
+
 ## A shorter prompt, 2026-12-08
 
 The instructions had grown from about 470 words on 12-03 to about 3,800, a rule added for each failure found. They

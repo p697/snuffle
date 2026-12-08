@@ -676,6 +676,7 @@ final class AppModel {
         batch.network.scheduleBackground {
             followDashboards(projects)
             findRevenue(projects)
+            findPayments(projects)
             rereadFollowedDashboards()
             readListings(projects, marked: true)
         }
@@ -1351,6 +1352,23 @@ final class AppModel {
                 workspace.projects[index] = current
                 SharedContainer.workspace.save(workspace)
                 if counted { await refreshRecounted(current) }
+            }
+        }
+    }
+
+    /// Looks for the PostHog events that record a payment (`PaymentEvent`) of projects not looked at in a week, for 问问
+    /// to know every one and where it comes from. A project whose events cannot be read is tried after the next refresh.
+    private func findPayments(_ refreshed: [Project]) {
+        guard !settings.demoMode else { return }
+        let now = Date()
+        let due = refreshed.filter { $0.posthog != nil && $0.payments?.isStale(now: now) != false }
+        guard !due.isEmpty else { return }
+        Task {
+            for project in due {
+                guard let events = try? await provider.paymentEvents(for: project),
+                      let index = workspace.projects.firstIndex(where: { $0.id == project.id }) else { continue }
+                workspace.projects[index].payments = PaymentEvents(events: events, checkedAt: now)
+                SharedContainer.workspace.save(workspace)
             }
         }
     }

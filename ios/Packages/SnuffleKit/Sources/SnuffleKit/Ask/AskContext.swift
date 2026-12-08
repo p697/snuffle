@@ -102,6 +102,14 @@ public enum AskContext {
             // "none" alone read as "no payments to see": models answered without looking at the events.
             fields["revenue"] = .string(project.posthog == nil ? "none" : "no billing source: payments only in its PostHog events")
         }
+        if project.posthog != nil, let payments = project.payments?.events, !payments.isEmpty {
+            // Read alone, counting.revenue's one event hid an app's own purchase event (no amount, another platform).
+            fields["paymentEvents"] = .array(payments.map { payment in
+                let amount = payment.amount.map { "amount \($0)" } ?? "no amount"
+                let from = payment.surfaces.isEmpty ? "" : "; from \(payment.surfaces.joined(separator: ", "))"
+                return .string("\(payment.event) (\(amount)\(from))")
+            })
+        }
         return .object(fields)
     }
 

@@ -185,6 +185,12 @@ public struct LiveProvider: DataProvider {
         return try await withPostHog(link.connectionId) { try await $0.revenueEvents(projectId: link.projectId, surfaces: project.metrics.surfaces, now: date) }
     }
 
+    public func paymentEvents(for project: Project) async throws -> [PaymentEvent] {
+        guard let link = project.posthog else { return [] }
+        let date = now()
+        return try await withPostHog(link.connectionId) { try await $0.paymentEvents(projectId: link.projectId, surfaces: project.metrics.surfaces, now: date) }
+    }
+
     /// Reads every source the wanted metrics need, at once; each fails on its own. `publicReviews`: the App Store's
     /// reviews are read without a key too (hourly, `ProjectSnapshot.needsPublicReviewsRead`). `lookUp` are older Google
     /// Play reviews to look up again by id. Returns the project as counted: with its surfaces when this read found them.
