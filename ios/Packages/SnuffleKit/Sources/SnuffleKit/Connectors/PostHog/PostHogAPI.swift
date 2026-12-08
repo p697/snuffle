@@ -43,6 +43,10 @@ extension PostHogClient {
             urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
             urlRequest.httpBody = try JSONEncoder().encode(body)
         }
+        return try await withRenewal(urlRequest) { try await sendJSON($0) }
+    }
+
+    private func sendJSON(_ urlRequest: URLRequest) async throws -> JSONValue {
         let data: Data
         let response: URLResponse
         do {
@@ -57,6 +61,8 @@ extension PostHogClient {
         case 200..<300:
             return data.isEmpty ? .null : (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
         case 401:
+            throw SourceError.unauthorized(.posthog)
+        case 403 where PostHogOAuth.authenticationFailed(data):
             throw SourceError.unauthorized(.posthog)
         case 429:
             throw SourceError.rateLimited(.posthog)

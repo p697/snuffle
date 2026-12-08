@@ -19,15 +19,8 @@ public struct LiveProvider: DataProvider {
 
     // MARK: Clients
 
-    /// Runs a PostHog call, retrying once with a refreshed token after a 401.
     func withPostHog<T: Sendable>(_ connectionId: UUID, _ body: @Sendable (PostHogClient) async throws -> T) async throws -> T {
-        do {
-            let (host, token) = try await tokens.posthogToken(connectionId)
-            return try await body(PostHogClient(host: host, http: http) { token })
-        } catch SourceError.unauthorized(.posthog) {
-            let (host, token) = try await tokens.posthogToken(connectionId, force: true)
-            return try await body(PostHogClient(host: host, http: http) { token })
-        }
+        try await body(tokens.posthogClient(connectionId, http: http))
     }
 
     func withGoogle<T: Sendable>(_ connectionId: UUID, _ body: @Sendable (GooglePlayClient) async throws -> T) async throws -> T {

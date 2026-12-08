@@ -17,6 +17,12 @@ public enum PostHogOAuth {
         "cohort:read", "action:read", "feature_flag:read", "experiment:read", "survey:read", "person:read", "session_recording:read"
     ]
 
+    // PostHog query endpoints return this structured authentication error as HTTP 403.
+    static func authenticationFailed(_ data: Data) -> Bool {
+        let error = JSONValue.parse(data)
+        return error?["type"]?.string == "authentication_error" && error?["code"]?.string == "authentication_failed"
+    }
+
     public enum Region: String, CaseIterable, Sendable, Identifiable {
         case us, eu
         public var id: String { rawValue }

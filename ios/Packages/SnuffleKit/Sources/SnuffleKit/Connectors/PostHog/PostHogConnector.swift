@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 extension ConnectorID {
     public static let posthog = ConnectorID(rawValue: "posthog")
@@ -71,7 +72,42 @@ extension Project {
 extension TokenBroker {
     /// PostHog's address and a bearer token for it: the OAuth access token, or the personal key.
     public func posthogToken(_ connectionId: UUID, force: Bool = false) async throws -> (host: URL, token: String) {
-        switch try await fresh(connectionId, for: .posthog, force: force) {
+        try await fresh(connectionId, for: .posthog, force: force).posthogAccess()
+    }
+
+    public func posthogClient(_ connectionId: UUID, http: HTTPClient = HTTPClient()) async throws -> PostHogClient {
+        let grant = try await fresh(connectionId, for: .posthog)
+        let (host, access) = try grant.posthogAccess()
+        guard case .oauth = grant else { return PostHogClient(host: host, http: http) { access } }
+
+        let cached = Mutex(access)
+        var client = PostHogClient(host: host, http: http) { cached.withLock { $0 } }
+        client.renewAccess = { rejected in
+            let next = try await self.renewPostHogAccess(connectionId, rejected: rejected, host: host)
+            cached.withLock { $0 = next }
+            return next
+        }
+        return client
+    }
+
+    private func renewPostHogAccess(_ id: UUID, rejected: String, host: URL) async throws -> String {
+        let current = try credential(id, for: .posthog)
+        guard case .oauth = current else { throw SourceError.unauthorized(.posthog) }
+        let access = try current.posthogAccess()
+        guard access.host == host else { throw SourceError.unauthorized(.posthog) }
+        // Another query may already have renewed the token that this one presented.
+        if "Bearer \(access.token)" != rejected { return access.token }
+        let renewed = try await fresh(id, for: .posthog, force: true)
+        guard case .oauth = renewed else { throw SourceError.unauthorized(.posthog) }
+        let next = try renewed.posthogAccess()
+        guard next.host == host else { throw SourceError.unauthorized(.posthog) }
+        return next.token
+    }
+}
+
+private extension Credential {
+    func posthogAccess() throws -> (host: URL, token: String) {
+        switch self {
         case .oauth(let token):
             guard let host = token.host.flatMap(URL.init(string:)), let access = token.accessToken else { break }
             return (host, access)
