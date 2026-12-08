@@ -31,6 +31,19 @@ struct AskWorkTests {
         #expect(LinearClient.filter(teams: ["T1"], words: [], [:])["or"] == nil)
     }
 
+    @Test func personalIssuesCombineScopeAndState() async throws {
+        let lumen = try #require(DemoWorld.projects.first { $0.id == DemoWorld.lumenId })
+        for (scope, state, expected) in [
+            ("mine", "open", ["ATL-93", "LUM-208"]),
+            ("mine_in_project", "open", ["LUM-208"]),
+            ("mine", "closed", ["LUM-210"])
+        ] {
+            let result = await AskToolsTests.demo("issues", #"{"scope":"\#(scope)","source":"linear","state":"\#(state)"}"#, project: lumen)
+            let items = try #require(JSONValue.parse(result.output)?["items"]?.items)
+            #expect(items.compactMap { $0["ref"]?.string } == expected)
+        }
+    }
+
     @Test func gitHubItemsFromSearchesAndRepositories() throws {
         func node(_ json: String) -> JSONValue { JSONValue.parse(json)! }
         let merged = try #require(GitHubClient.item(node(#"""

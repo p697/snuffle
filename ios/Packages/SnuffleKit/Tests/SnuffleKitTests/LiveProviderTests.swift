@@ -85,6 +85,27 @@ struct LiveProviderTests {
         return LiveProvider(tokens: TokenBroker(store: store, http: http), http: http, home: "ua") { ISO8601.parse("2026-11-20T01:30:00Z")! }
     }
 
+    @Test func personalLinearIssuesOnlyReadTheViewer() async throws {
+        let project = try #require(DemoWorld.projects.first { $0.id == DemoWorld.lumenId })
+        let connection = try #require(project.links(.linear).first?.connectionId)
+        let token = OAuthToken(clientId: "test", accessToken: "test", refreshToken: nil, expiresAt: .distantFuture)
+        let live = provider(store: MemoryCredentialStore([connection: .oauth(token)]))
+        let teamPage = #"{"nodes":[{"identifier":"LUM-999","title":"Team only"}],"pageInfo":{"hasNextPage":false}}"#
+        for mine in [#"[]"#, #"[{"identifier":"LUM-1","title":"Mine"}]"#] {
+            let viewerPage = #"{"nodes":\#(mine),"pageInfo":{"hasNextPage":false}}"#
+            StubProtocol.reset(["api.linear.app/graphql": (200, #"{"data":{"viewer":{"assignedIssues":\#(viewerPage)},"issues":\#(teamPage)}}"#)])
+            let tool = IssuesTool()
+            let args = try tool.arguments(ToolArguments(["scope": "mine", "source": "linear"]))
+            let result = try await tool.live(args, project: project, provider: live, cache: RefreshCache())
+            let json = try #require(JSONValue.parse(result.json.text))
+            #expect(json["unread"] == nil && json["scope"] == "mine")
+            let items = try #require(json["items"]?.items)
+            #expect(items.compactMap { $0["ref"]?.string } == (mine == "[]" ? [] : ["LUM-1"]))
+            #expect(StubProtocol.seen.map { $0.url?.host } == ["api.linear.app"])
+        }
+        #expect(throws: ToolInvalid.self) { try IssuesTool().arguments(ToolArguments(["source": "linear"])) }
+    }
+
     @Test func payerLookupBoundsEveryCustomerRead() async throws {
         let base = "api.revenuecat.com/v2/projects/proj1/"
         let preview = base + "audiences/actions/preview"
