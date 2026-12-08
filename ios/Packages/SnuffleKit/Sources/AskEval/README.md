@@ -55,6 +55,23 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## An answer that shows nothing, 2026-12-09
+
+Once in about 580 answers (P22's second turn on Sonnet low) the answer was the word "placeholder", after 37 s and
+seven reads. The next turn, which goes on from the whole conversation, apologised that its "full answer was not shown":
+it had written the answer as text beside the `answer` tool, which is never shown, and called the tool with a
+placeholder. The instructions and the tool's description already say text outside it is never shown.
+
+The engine now asks once more (`AskEngine.unshown`, `AskThread.retold`) when the answer is missing, empty or a
+placeholder, or is a few words beside 200 or more characters of text written outside it. The answer tool's result
+says why, after the conversation as sent, so the call reads it from the cache. Short replies ("不客气，喵。") are
+shown as before. Results mark it as `retold` and the log line says "asked again".
+
+- **Normal answers:** the demo smoke questions and P22's three turns on real data made no extra calls.
+- **Forced on every answer:** all six smoke turns answered in full on the second call, which read the conversation
+  from the cache (about 25,000 tokens read, a few hundred written), and follow-ups after it read 97% from the cache.
+- Asking Sonnet outright to put "placeholder" or nothing in the tool did not reproduce it: it answered properly.
+
 ## Every payment event, 2026-12-08
 
 The owner asked a real multi-platform project "how many people who installed the mobile app pay?". Sonnet counted

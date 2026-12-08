@@ -81,6 +81,8 @@ public struct AskThread: Codable, Sendable {
     public var bound: String?
     /// What the thinking kept from earlier turns was written against, until this question's first call checks it.
     public var boundBefore: String?
+    /// The answer was asked for again once, as the first showed nothing (`AskEngine.unshown`).
+    public var retold: Bool?
 
     /// `history` is the conversation's answered turns before this one, oldest first (at most `maxHistory` are
     /// read), and `previous` the thread of the last of them: a follow-up goes on from the conversation it sent, so
@@ -362,7 +364,14 @@ public struct AskEngine {
             thread.calls += 1
             thread.items += reply.items
             guard !reply.calls.isEmpty, !final else {
-                guard let answer = AskAnswer.read(reply.message, pages: thread.pages) else { throw AskModelError("no answer") }
+                let answer = AskAnswer.read(reply.message, pages: thread.pages)
+                // Asked again once, after the rest of the conversation so it is read from the cache.
+                if thread.retold == nil, thread.calls < Self.maxCalls, Self.unshown(answer, aside: reply.aside) {
+                    thread.retold = true
+                    thread.items += AskDialect.retelling(api, reply.items, note: Self.retell)
+                    continue
+                }
+                guard let answer else { throw AskModelError("no answer") }
                 return answer.verified(outputs: thread.citable, context: thread.readable, charts: thread.charts, reviews: thread.listed(.review), images: thread.listed(.image))
             }
             let repeats = Self.repeats(reply.calls, after: thread.steps, offered: offered)
@@ -396,6 +405,21 @@ public struct AskEngine {
             progress(.stepped)
         }
     }
+
+    /// An answer that would show the person nothing: none, a placeholder, or a few words standing in for what the
+    /// model wrote beside the answer tool, which is never shown. Claude Sonnet did each now and then: once in about
+    /// 500 answers it wrote the whole answer as text and called the tool with "placeholder".
+    static func unshown(_ answer: AskAnswer?, aside: String) -> Bool {
+        guard let text = answer?.answer else { return true }
+        let words = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        if words.isEmpty || placeholders.contains(words) { return true }
+        return text.count < 80 && aside.trimmingCharacters(in: .whitespacesAndNewlines).count >= 200
+    }
+
+    // What a model writes, matched as written.
+    private static let placeholders: Set<String> = ["placeholder", "todo", "tbd", "answer", "see above", "占位", "见上", "见上文", "如上", "同上"] // l10n-ignore
+
+    static let retell = "Not shown: the answer was empty or a placeholder, and nothing outside it is ever shown. Give the whole answer again, filled as the answer format says."
 
     /// The reads (a source or the web) this question already made with the same arguments, earlier or in the same
     /// step: they are not made again, so a model that repeats itself costs no source quota. One that failed may be

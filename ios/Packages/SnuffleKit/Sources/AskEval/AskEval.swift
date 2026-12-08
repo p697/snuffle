@@ -82,6 +82,8 @@ struct Result: Codable, Sendable {
     var seconds: Double
     /// When the answer's first words came: what the person waits through before reading.
     var firstWords: Double?
+    /// The first answer showed nothing and was asked for again (`AskThread.retold`).
+    var retold: Bool?
 }
 
 /// What the questions are asked about: the demo world at a fixed time and seed, so every run and every model reads the
@@ -281,7 +283,7 @@ struct Eval: Sendable {
             id: question.id, config: config.id, question: question.question, answer: answer, error: failure,
             memory: changes.isEmpty ? nil : changes.map { "\($0.kind): \($0.note.text)" }, app: arranged.isEmpty ? nil : arranged, steps: thread.steps,
             calls: thread.calls, usage: usage, firstCall: meter.first, costUsd: config.cost(usage), seconds: (Date().timeIntervalSince(started) * 10).rounded() / 10,
-            firstWords: firstWords.map { ($0.timeIntervalSince(started) * 10).rounded() / 10 }
+            firstWords: firstWords.map { ($0.timeIntervalSince(started) * 10).rounded() / 10 }, retold: thread.retold
         ), thread)
     }
 }
@@ -412,7 +414,7 @@ enum AskEvalCommand {
             for await asked in group {
                 results += asked
                 for result in asked {
-                    print("\(result.id) \(result.config): \(result.error ?? "\(result.calls) calls, \(result.steps.count) tools, \(result.seconds) s")")
+                    print("\(result.id) \(result.config): \(result.error ?? "\(result.calls) calls, \(result.steps.count) tools, \(result.seconds) s" + (result.retold == true ? ", asked again" : ""))")
                 }
                 start()
             }

@@ -46,7 +46,7 @@ Errors are JSON `{ "code", "message" }` with an HTTP status:
 | `attest`, `account` | 403 | Attest again and retry once; no usable `appTransaction`. |
 | `blocked` | 403 | The account may not start runs or searches. |
 | `not_found` | 404 | No such endpoint or run, or test packs are off. |
-| `state` | 409 | The run cannot take another model call (answered, out of calls, another account's, or built without a model). |
+| `state` | 409 | The run cannot take another model call (answered twice, or once with its one more call taken; out of calls, another account's, or built without a model). |
 | `model_changed` | 409 | The request is for another protocol than the run's model speaks. |
 | `upgrade` | 426 | This build is too old. |
 | `busy` | 429 | A daily or per-run limit. |
@@ -197,7 +197,8 @@ run's conversation again in the new protocol, under the same run id.
 For `messages`, the app offers a tool named `answer` (`eager_input_streaming`, strict) on every call and the model
 gives its answer as that tool's input, which streams as it is written: Anthropic's models that write progress updates
 (Claude Sonnet 5.5, Opus 5.5) hold back text that follows a tool result until the reply is complete. A call that
-calls `answer` is metered as `answered` and ends the run; `answer` runs nothing and is not counted as a tool call.
+calls `answer` is metered as `answered` and ends the run, which then takes one more call, for the app to ask again for
+an answer that showed nothing; `answer` runs nothing and is not counted as a tool call.
 
 Once admitted, the answer is `text/event-stream`: the provider's events exactly as it sends them, then one of the
 server's own:
@@ -261,6 +262,8 @@ Chat Completions for Gemini, DeepSeek, OpenRouter and custom endpoints.
 - At most `callsMax` (16) model calls; the last, or any call once the conversation passes 300,000 characters,
   may not call tools. Most questions take one or two: the budget is for work that builds on what it read (a chart
   checked, changed and checked again).
+- An answer that shows nothing (none, empty, a placeholder, or a few words beside text written outside the `answer`
+  tool, which is never shown) is asked for once more within the same budget.
 - At most 10 tool calls per model call; more, unknown tools and unreadable arguments are answered with an error
   output without running anything. A read (a source or the web) the question already made with the same arguments
   and that did not fail is not made again: it gets a note pointing at the earlier result.
