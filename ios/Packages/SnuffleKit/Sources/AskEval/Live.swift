@@ -75,6 +75,11 @@ struct LiveSetup: Decodable {
             projects.append(Project(name: source.name, tint: .ink, links: links, metrics: metrics))
         }
         let provider = LiveProvider(tokens: TokenBroker(store: MemoryCredentialStore(credentials), http: http), http: http)
+        // As the app's first refresh does, PostHog's surfaces (web, extension, each app SDK) are found before counting.
+        for index in projects.indices where projects[index].posthog != nil {
+            let found = try await provider.surfaces(for: projects[index], detecting: true).surfaces
+            if !found.isEmpty { projects[index].metrics.surfaces = found }
+        }
         return (projects, provider)
     }
 

@@ -38,8 +38,15 @@ enum AskOutput {
                 ? "sum of the \(quoted(property)) property of \(quoted(event)) events, in the amounts the events carry"
                 : "number of \(quoted(event)) events"
         }
-        if let platform { text += "; only events whose platform is \(quoted(platform))" }
+        if let platform { text += "; \(platformText(platform, settings: settings))" }
         return text + "; days in \(zone(project).identifier)"
+    }
+
+    /// What keeping to `platform` keeps: a surface's events, or for "ios" and "android" what the apps sent from it.
+    static func platformText(_ platform: String, settings: MetricSettings) -> String {
+        AskQueries.systems(platform, settings: settings) == nil
+            ? "only events whose platform is \(quoted(platform))"
+            : "only events an app SDK sent from \(quoted(platform)) (any of its apps; no web)"
     }
 
     static func surfaceText(_ settings: MetricSettings) -> String {
@@ -271,7 +278,7 @@ enum AskOutput {
     // MARK: events
 
     static func events(_ rows: [(name: String, people: Int, times: Int)], _ arguments: EventsTool.Arguments, project: Project, span: AskSpan, query: String?) -> AskOutcome {
-        var scope = arguments.platform.map { "only sends whose platform is \(quoted($0))" } ?? "from any surface"
+        var scope = arguments.platform.map { platformText($0, settings: project.metrics) } ?? "from any surface"
         if !arguments.search.isEmpty { scope += "; only names containing " + arguments.search.map(quoted).joined(separator: " or ") + ", case ignored" }
         var fields = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),

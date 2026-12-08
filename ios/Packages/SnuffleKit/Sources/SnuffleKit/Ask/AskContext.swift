@@ -59,8 +59,9 @@ public enum AskContext {
                 fields["activeLast14Days"] = .array(snapshot.dailyActive.map { .number(Double($0)) })
             }
             if !snapshot.platforms.isEmpty {
+                // Everyone ever counted (the total users), not who is active now.
                 let counts = Dictionary(snapshot.platforms.map { ($0.name.isEmpty ? "unknown" : $0.name, $0.count) }, uniquingKeysWith: +)
-                fields["usersByPlatform"] = .object(counts.mapValues { .number(Double($0)) })
+                fields["totalUsersByPlatform"] = .object(counts.mapValues { .number(Double($0)) })
             }
             let failing = snapshot.failures.map { failure -> JSONValue in
                 .object(["source": .string(failure.connector.rawValue), "signIn": .bool(failure.kind?.needsSignIn == true)])

@@ -45,6 +45,10 @@ public enum AskPrompt {
     - Payments (revenue, orders, subscriptions, trials, who paid): read the source that counts revenue (counting.revenue). When none does, it does not cover what they asked (Stripe sees no store purchases; the stores and RevenueCat no web checkout) or it fails, the app's own PostHog events are the answer: events with search (purchase, subscri, paywall, checkout, order, trial, refund) on the platform asked about, then count what you find. Say they are the app's events, not billing (sandbox purchases, refunds and prices may be missing), and leave it there: no advice to connect RevenueCat, Stripe or a store unless their data names it. Say you cannot see payments only after that search finds nothing.
     - A function error "invalid" says what to fix (with the valid project ids); call it again with valid arguments.
     - Distinct people over several days come from metric_window; never add up daily distinct counts.
+    - "Last week" is the last full week, Monday to Sunday; "this week" runs from Monday to now.
+    - A platform is where events came from (counting.platforms); ios and android keep what any app sent from that system. A cross-platform SDK (React Native, Flutter) spans both systems: in sql keep $os for one.
+    - When they speak of an old and a new app or version, first read which is which (breakdown app_version on each platform; the higher version is the new one) and say it; never assume it from the technology.
+    - Time spent in the app: PostHog has no foreground time. Estimate it with sql from the sessions table ($session_duration summed per person per day, joined to events by $session_id for the platform), give the median beside the mean, and call it an estimate.
     - Judge "up" or "down" against a comparable earlier period, and look at the whole history you have before calling something high, low or unusual.
     - Never add a currency or unit the data does not state.
 
