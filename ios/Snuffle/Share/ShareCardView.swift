@@ -3,8 +3,9 @@ import SnuffleKit
 import SwiftUI
 
 /// A share card (战报卡), 4:5: a white panel on the chosen paper with the cat peeking over its corner, the news on the
-/// panel, and snuffle.ai with its QR code at the foot, since a picture in a feed carries no link. Drawn the same in
-/// the panel and in the picture saved (`ShareCardView.image`).
+/// panel, and snuffle.ai with its QR code at the foot, since a picture in a feed carries no link. An answer is shared
+/// whole: its card is at least 4:5 and as tall as the answer. Drawn the same in the panel and in the picture saved
+/// (`ShareCardView.image`).
 struct ShareCardView: View {
     var content: ShareContent
     var background: ShareBackground
@@ -12,6 +13,11 @@ struct ShareCardView: View {
     static let size = CGSize(width: 360, height: 450)
     /// 1080 × 1350 px.
     static let scale: CGFloat = 3
+    /// The tallest picture saved, in pixels: a longer answer is drawn at a lower scale, whole rather than cut, and
+    /// its picture stays within what the phone holds in memory and what feeds take.
+    static let tallest: CGFloat = 16_000
+    private static let headerHeight: CGFloat = 92, footerHeight: CGFloat = 84
+    private static var panelHeight: CGFloat { size.height - headerHeight - footerHeight }
 
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var scheme
@@ -21,13 +27,13 @@ struct ShareCardView: View {
             header
                 .padding(.horizontal, 24)
                 .padding(.top, 22)
-                .frame(height: 92, alignment: .topLeading)
+                .frame(height: Self.headerHeight, alignment: .topLeading)
             panel
             footer
                 .padding(.horizontal, 22)
-                .frame(height: 84)
+                .frame(height: Self.footerHeight)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: Self.size.width, height: content.grows ? nil : Self.size.height)
         .background(paper)
         .environment(\.dynamicTypeSize, .large)
     }
@@ -94,15 +100,14 @@ struct ShareCardView: View {
     // MARK: The panel
 
     private var panel: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Palette.card)
-            panelContent
-                .padding(.horizontal, 20)
-                .padding(.vertical, 18)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .frame(height: Self.size.height - 92 - 84)
-        .padding(.horizontal, 14)
+        panelContent
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+            .frame(maxWidth: .infinity, maxHeight: content.grows ? nil : .infinity, alignment: .topLeading)
+            .frame(minHeight: content.grows ? Self.panelHeight : nil, alignment: .top)
+            .frame(height: content.grows ? nil : Self.panelHeight)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(.horizontal, 14)
         // The cat behind the panel's top trailing corner, only its face above the edge, paws over it.
         .background(alignment: .topTrailing) {
             CatStill(pose: pose, wear: content.wear, width: 92)
@@ -169,22 +174,28 @@ struct ShareCardView: View {
             }
         case .review(let project, let rating, let title, let body, let place):
             ReviewQuote(project: project, rating: rating, title: title, text: body, place: place)
-        case .answer(let question, let answer):
-            AnswerQuote(question: question, answer: answer)
+        case .answer(let turn):
+            AnswerQuote(turn: turn)
         }
     }
 
-    /// The card as a picture: 1080 × 1350, light or (on ink) dark whatever the phone's mode, at a fixed text size,
-    /// laid out in `direction` as the panel showed it. The projects' icons must be loaded first (`ProjectIcons.load`),
-    /// since rendering does not wait for them.
+    /// The card as a picture: 1080 px wide and 1350 tall, or as tall as an answer (at a lower scale past
+    /// `tallest`), light or (on ink) dark whatever the phone's mode, at a fixed text size, laid out in `direction` as
+    /// the panel showed it. The projects' icons must be loaded first (`ProjectIcons.load`), since rendering does not
+    /// wait for them; `model` finds the projects an answer's charts are from.
     @MainActor
-    static func image(_ content: ShareContent, background: ShareBackground, accent: Color, direction: LayoutDirection = .leftToRight) -> UIImage? {
+    static func image(_ content: ShareContent, background: ShareBackground, accent: Color, model: AppModel? = nil,
+                      direction: LayoutDirection = .leftToRight) -> UIImage? {
         let card = ShareCardView(content: content, background: background)
             .environment(\.accent, accent)
             .environment(\.layoutDirection, direction)
             .environment(\.colorScheme, background == .ink ? .dark : .light)
+            .environment(\.stillFigures, true)
+            .environment(model)
         let renderer = ImageRenderer(content: card)
-        renderer.scale = scale
+        var height = size.height
+        if content.grows { renderer.render { measured, _ in height = measured.height } }
+        renderer.scale = min(scale, tallest / max(height, 1))
         renderer.isOpaque = true
         return renderer.uiImage
     }
@@ -533,26 +544,60 @@ private struct ReviewQuote: View {
     }
 }
 
-/// A question to 问问 and the start of its answer.
+/// A question to 问问 and its whole answer as the conversation shows it: the conclusion first, items, cited numbers
+/// highlighted, and each chart after the paragraph that speaks of it, then those the text did not place. Pictures and
+/// reviews stay in the app: a review is shared on its own card, and a picture came from someone else's page.
 private struct AnswerQuote: View {
-    var question: String
-    var answer: String
+    var turn: AskTurn
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: question)
-                .font(.system(size: 17, weight: .heavy))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(3)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            Text(verbatim: answer)
-                .font(.system(size: 14))
-                .foregroundStyle(Palette.ink2)
-                .lineSpacing(2)
-                .lineLimit(10)
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 16) {
+            // Empty when only photos were sent.
+            if !turn.question.isEmpty {
+                Text(verbatim: turn.question)
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            if let answer = turn.answer {
+                AskProse(text: answer.answer, figures: AskText.figures(in: answer.answer) { answer.figure($0) }) { shown in
+                    charts(shown)
+                } menu: {
+                    EmptyView()
+                }
+                charts(answer.unplaced)
+            }
         }
+    }
+
+    @ViewBuilder
+    private func charts(_ figures: [AskFigure]) -> some View {
+        let steps = figures.compactMap { figure -> AskStep? in
+            guard case .chart(let id) = figure else { return nil }
+            return turn.steps.first { $0.id == id && $0.visual != nil }
+        }
+        if !steps.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(steps, id: \.id) { step in
+                    if let visual = step.visual {
+                        // White on the white panel: its edge drawn instead.
+                        if visual.kind == .insight {
+                            AskInsightView(visual: visual, title: step.title, projectId: step.projectId)
+                                .overlay { edge(InsightCard.corner) }
+                        } else {
+                            AskChartView(visual: visual, title: step.title, source: step.source)
+                                .overlay { edge(Corner.card) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func edge(_ radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Palette.line)
     }
 }

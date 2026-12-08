@@ -344,11 +344,14 @@ struct AskInsightView: View {
     /// The chart as its answer drew it, for the next follow-up to carry.
     var attachment: AskAttachment?
     @Environment(AppModel.self) private var model
+    @Environment(\.stillFigures) private var still
     @State private var shape: InsightResult.Shape?
 
     var body: some View {
         if let tile = visual.insight, let result = visual.result, let project = model.projects.first(where: { $0.id == projectId }) {
-            InsightCard(project: project, tile: tile, shape: shape, failure: nil, name: title, result: result, fromAnswer: attachment)
+            // A picture is drawn at once, before any task could run: its shape is worked out in place.
+            let drawn: InsightResult.Shape? = still ? result.shape(for: tile, currency: project.posthog?.baseCurrency) : shape
+            InsightCard(project: project, tile: tile, shape: drawn, failure: nil, name: title, result: result, fromAnswer: attachment)
                 .task(id: visual) {
                     let currency = project.posthog?.baseCurrency
                     shape = await Task.detached(priority: .userInitiated) { result.shape(for: tile, currency: currency) }.value
