@@ -181,12 +181,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   RevenueCat's subscriptions (MRR, set to renew or not, new and churned). RevenueCat gives a secret key no list of
   transactions, so `OrderMatching` works out a day's orders from its splits and keeps them only when exactly one set
   fits; otherwise the day stays one row. PostHog's orders are its payment events, 20 a day at most.
-  Opening an order (`OrderSheet`) shows who paid a RevenueCat one when the key may read customers (RevenueCat's
-  "Customers Configuration" read): the customer list has no filter and no useful order, so it is read in full (up to
-  20,000 customers, about 35 seconds for 6,000; kept half an hour with the events read), the customers the order could
-  be are ranked (`RevenueCatClient.candidates`) and checked against their own events, at most 300 and under the rate
-  limit, until one per order fits, and nothing about them is stored. On a project of 6,000 customers that finds the
-  payer of every sale made in the app and of most renewals.
+  RevenueCat order details show possible payers. A read-only Audience preview filters by UTC purchase,
+  renewal or cancellation day and the available store and store country. Only a complete, exact cohort of up to
+  five customers is checked, with one page of up to 100 events per customer. Only matching profiles are read,
+  with expanded attributes. A single order takes at most seven requests and a grouped row at most eleven.
+  Historical purchases can be missed when a customer's latest purchase changes. Closing the sheet discards its results.
   定时 (`Tasks/`, and `Tasks/` in SnuffleKit) keeps scheduled tasks on the phone (`TaskStore`, a file of its own in
   demo mode): a morning brief, a question asked again, or a reminder. Each task's next times are one-off
   notifications (`TaskNotifications`: 8 per task, 60 in all, redone when tasks change and when the app comes back).

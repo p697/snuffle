@@ -85,6 +85,43 @@ struct LiveProviderTests {
         return LiveProvider(tokens: TokenBroker(store: store, http: http), http: http, home: "ua") { ISO8601.parse("2026-11-20T01:30:00Z")! }
     }
 
+    @Test func payerLookupBoundsEveryCustomerRead() async throws {
+        let base = "api.revenuecat.com/v2/projects/proj1/"
+        let preview = base + "audiences/actions/preview"
+        let order = PayerTests().order(2.38)
+        let client = provider(store: MemoryCredentialStore([revenueCatAccount: .token(APIToken(value: "test"))]))
+        for (count, approximate, ids, expected) in [
+            (600, false, ["a"], Payer.Lookup.tooMany),
+            (1, true, ["a"], .tooMany),
+            (2, false, ["a"], .tooMany),
+            (0, false, [], .notFound)
+        ] {
+            let sample = ids.map { #"{"app_user_id":"\#($0)"}"# }.joined(separator: ",")
+            StubProtocol.reset([preview: (200, #"{"stats":{"total_customers":\#(count),"is_approximate":\#(approximate)},"customer_sample":[\#(sample)]}"#)])
+            #expect(try await client.payers(of: order, in: project) == expected)
+            #expect(StubProtocol.seen.count == 1)
+        }
+        StubProtocol.reset([preview: (403, "{}")])
+        #expect(try await client.payers(of: order, in: project) == .notAllowed)
+        #expect(StubProtocol.seen.count == 1)
+
+        let sample = #"{"stats":{"total_customers":2,"is_approximate":false},"customer_sample":[{"app_user_id":"a"},{"app_user_id":"b"}]}"#
+        let event = #"{"items":[{"id":"e","type":"INITIAL_PURCHASE","body":{"price":2.38,"store":"PLAY_STORE","country_code":"IT","purchased_at_ms":\#(Int(order.date.timeIntervalSince1970 * 1000))}}]}"#
+        var routes = [preview: (200, sample), base + "customers/a/events": (200, event),
+                      base + "customers/b/events": (200, event), base + "customers/a?expand=attributes": (200, #"{"id":"a","first_seen_at":1000,"attributes":{"items":[]}}"#)]
+        StubProtocol.reset(routes)
+        #expect(try await client.payers(of: order, in: project) == .notFound)
+        #expect(StubProtocol.seen.count == 3)
+        routes[base + "customers/b/events"] = (200, #"{"items":[]}"#)
+        StubProtocol.reset(routes)
+        guard case .found(let payers) = try await client.payers(of: order, in: project) else {
+            Issue.record("Expected one possible payer")
+            return
+        }
+        #expect(payers.map(\.id) == ["a"])
+        #expect(StubProtocol.seen.count == 4)
+    }
+
     var project: Project {
         Project(
             name: "Pocket Ferry",

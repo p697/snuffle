@@ -1,8 +1,8 @@
 import SnuffleKit
 import SwiftUI
 
-/// An order opened from the 收入 tab: what is known of it, and for a RevenueCat order the customer who paid it, looked
-/// for when the sheet opens (`AppModel.payers`). A key without RevenueCat's customer permission is shown where to add it.
+/// An order opened from the 收入 tab: what is known of it, and for a RevenueCat order its possible payers, looked
+/// for when the sheet opens (`AppModel.payers`). Permission errors link to RevenueCat's key settings.
 struct OrderSheet: View {
     var project: Project
     var order: Order
@@ -10,7 +10,6 @@ struct OrderSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var state: LookupState = .looking
     @State private var attempt = 0
-    @State private var step: Payer.Progress?
     /// The share panel, over this sheet rather than from the root, which cannot present while this is up.
     @State private var sharing: ShareRequest?
 
@@ -108,28 +107,18 @@ struct OrderSheet: View {
         case .looking:
             HStack(spacing: 10) {
                 ProgressView()
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("正在找付款人")
-                    switch step {
-                    case .listing(let read):
-                        Text("翻过 \(Format.number(read)) 位客户").font(.system(size: 12)).foregroundStyle(Palette.mute)
-                    case .checking(let done, let total):
-                        Text("核对了 \(Format.number(done)) / \(Format.number(total)) 位").font(.system(size: 12)).foregroundStyle(Palette.mute)
-                    case nil:
-                        EmptyView()
-                    }
-                }
-                .monospacedDigit()
+                Text("正在找付款人")
             }
             .font(.system(size: 14))
             .foregroundStyle(Palette.ink2)
             .frame(maxWidth: .infinity, minHeight: 64)
         case .done(.found(let payers)):
+            Text("可能的付款人").font(.headline).accessibilityAddTraits(.isHeader)
             ForEach(payers) { PayerCard(payer: $0) }
         case .done(.notAllowed):
             notice(
                 icon: "person.crop.circle.badge.questionmark",
-                text: Text("在 RevenueCat 把这把密钥的 **Customers Configuration** 改成 **Read only**，就能看到是谁付的。")
+                text: Text("请为 RevenueCat 密钥开启受众和客户信息的只读权限。")
             ) {
                 HStack(spacing: 8) {
                     OutLink(title: String(localized: "打开 RevenueCat"), url: keysPage)
@@ -137,7 +126,7 @@ struct OrderSheet: View {
                 }
             }
         case .done(.tooMany):
-            notice(icon: "person.3", text: Text("客户超过 \(Format.number(RevenueCatClient.maxCustomers)) 位，没法从订单找到付款人。")) { EmptyView() }
+            notice(icon: "person.3", text: Text("候选客户范围过大，无法确定付款人。")) { EmptyView() }
         case .done(.notFound):
             notice(icon: "questionmark.circle", text: Text("没对上付款人。")) { EmptyView() }
         case .done(nil):
@@ -190,15 +179,8 @@ struct OrderSheet: View {
             return
         }
         state = .looking
-        step = nil
-        let (steps, report) = AsyncStream.makeStream(of: Payer.Progress.self, bufferingPolicy: .bufferingNewest(1))
-        let watch = Task { for await next in steps { step = next } }
-        defer {
-            report.finish()
-            watch.cancel()
-        }
         do {
-            let lookup = try await model.payers(of: order, in: project, again: again) { report.yield($0) }
+            let lookup = try await model.payers(of: order, in: project)
             state = .done(lookup)
             if !again { Analytics.orderOpened(platform, payer: Self.outcome(lookup)) }
         } catch is CancellationError {
@@ -213,7 +195,7 @@ struct OrderSheet: View {
 
     private static func outcome(_ lookup: Payer.Lookup?) -> Analytics.PayerOutcome {
         switch lookup {
-        case .found: .found
+        case .found: .possibleMatch
         case .notAllowed: .notAllowed
         case .tooMany: .tooMany
         case .notFound: .notFound

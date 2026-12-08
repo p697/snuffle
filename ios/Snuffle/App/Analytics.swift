@@ -571,7 +571,7 @@ enum Analytics {
 
     /// What opening an order came to: who paid it found, or why not.
     enum PayerOutcome: String {
-        case found
+        case possibleMatch = "possible_match"
         case notAllowed = "not_allowed"
         case tooMany = "too_many"
         case notFound = "not_found"

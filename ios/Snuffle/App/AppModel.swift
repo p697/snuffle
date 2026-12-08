@@ -1042,23 +1042,11 @@ final class AppModel {
         }
     }
 
-    /// Who paid each order opened, for this launch and in memory only: it can hold customers' emails.
-    @ObservationIgnored private var payerLookups: [String: Payer.Lookup] = [:]
-
-    /// The customers who paid `order` (`DataProvider.payers`), looked for once per launch unless `again`; nil when its
-    /// source cannot tell. A key without the customer permission isn't remembered, so the order asks again once the key
-    /// is given it.
-    func payers(
-        of order: Order, in project: Project, again: Bool = false, progress: @escaping @Sendable (Payer.Progress) -> Void
-    ) async throws -> Payer.Lookup? {
-        if !again, let kept = payerLookups[order.id] { return kept }
-        let lookup = try await provider.payers(of: order, in: project, progress: progress)
-        if lookup != .notAllowed { payerLookups[order.id] = lookup }
-        return lookup
+    func payers(of order: Order, in project: Project) async throws -> Payer.Lookup? {
+        try await provider.payers(of: order, in: project)
     }
 
     private func forgetRevenueDetails() {
-        payerLookups = [:]
         revenueDetailRound += 1
         revenueDetailTask = nil
         revenueDetailRead = [:]
