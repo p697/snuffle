@@ -74,10 +74,16 @@ enum AskWork {
 
     static let moreNote = "More than could be read: narrow the days or add search words."
 
+    /// The repositories whose direct pushes and releases are missing, said as such: their merged pull requests are in.
+    static func missed(_ reads: [WorkRead]) -> String? {
+        let names = reads.flatMap(\.missed)
+        return names.isEmpty ? nil : "GitHub did not return the direct pushes and releases of \(names.joined(separator: ", ")) (it timed out); their merged pull requests are listed. Try again or a shorter range for those."
+    }
+
     // MARK: changes
 
     /// What landed in `span`, newest first, from what each source read.
-    static func changes(project: Project, span: AskSpan, words: [String], reads: [WorkRead], failures: [WorkFailure]) -> AskOutcome {
+    static func changes(project: Project, span: AskSpan, words: [String], reads: [WorkRead], failures: [WorkFailure], asked: AskDay? = nil) -> AskOutcome {
         if let failed = failed(failures, reads: reads) { return failed }
         let zone = AskOutput.zone(project)
         let events = reads.flatMap { read in read.items.compactMap { $0.event(in: span) } }
@@ -94,11 +100,13 @@ enum AskWork {
             AskJSON.Field(key: "definition", value: .string("times in \(zone.identifier). merged: a pull request merged (\"into\" names a branch other than the default); pushed: a commit on the default branch outside any pull request; released: a GitHub release; completed: a Linear issue done; filed: an urgent or high-priority Linear issue opened")),
             AskJSON.Field(key: "from", value: .string(span.first.description)),
             AskJSON.Field(key: "to", value: .string(span.last.description)),
+            asked.flatMap { $0 < span.first ? AskJSON.Field(key: "shortened", value: .string("Asked from \($0), read from \(span.first): at most \(AskSpan.maxDays) days at once; nothing earlier is in this list.")) : nil },
             words.isEmpty ? nil : AskJSON.Field(key: "search", value: .array(words.map { .string($0) })),
             AskJSON.Field(key: "read", value: read(project)),
             AskJSON.Field(key: "counts", value: .object(WorkEvent.names.compactMap { name in counts[name].map { AskJSON.Field(key: name, value: .int($0)) } })),
             reads.contains(where: \.more) || events.count > maxItems ? AskJSON.Field(key: "more", value: .string(moreNote)) : nil,
             unread(failures).map { AskJSON.Field(key: "unread", value: $0) },
+            missed(reads).map { AskJSON.Field(key: "pushesUnread", value: .string($0)) },
             AskJSON.Field(key: "changes", value: .array(shown.map { $0.json(zone: zone, brief: brief) }))
         ].compactMap { $0 }
         return AskOutcome(json: .object(fields), detail: String(localized: "\(events.count) 项改动", bundle: .module), source: AskWork.source(project))
@@ -320,6 +328,8 @@ struct WorkRead: Sendable {
     var issueCount: Int?
     /// Totals the source counted past what it read, by event: GitHub's merged pull requests.
     var counted: [String: Int] = [:]
+    /// Repositories whose direct pushes and releases GitHub did not return (a timeout on a busy one).
+    var missed: [String] = []
 }
 
 struct WorkFailure: Sendable {
@@ -475,7 +485,7 @@ struct ChangesTool: SourceTool {
         } linear: { client, links in
             try await client.changes(teams: links.map(\.resourceId), span: interval, words: words)
         }
-        return AskWork.changes(project: project, span: span, words: words, reads: reads, failures: failures)
+        return AskWork.changes(project: project, span: span, words: words, reads: reads, failures: failures, asked: arguments.range.from)
     }
 
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
@@ -483,7 +493,7 @@ struct ChangesTool: SourceTool {
         let reads = world.work(project).map { read in
             WorkRead(source: read.source, items: read.items.filter { $0.event(in: span) != nil && $0.matches(arguments.words) })
         }
-        return AskWork.changes(project: project, span: span, words: arguments.words, reads: reads, failures: [])
+        return AskWork.changes(project: project, span: span, words: arguments.words, reads: reads, failures: [], asked: arguments.range.from)
     }
 }
 

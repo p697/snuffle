@@ -298,6 +298,10 @@ enum AskOutput {
             fields.append(AskJSON.Field(key: "more", value: .bool(true)))
             if arguments.search.isEmpty { fields.append(AskJSON.Field(key: "note", value: "Smaller events are past these: search by words in a name to find one.")) }
         }
+        // Where the model meets an event name is where it guesses what the event means.
+        if !rows.isEmpty, !project.links(.github).isEmpty {
+            fields.append(AskJSON.Field(key: "meaning", value: "A name says less than the code: code with an event's name shows where it is sent and what it means."))
+        }
         return AskOutcome(json: .object(fields), detail: String(localized: "\(rows.count) 个事件", bundle: .module), source: .posthog, query: query)
     }
 
@@ -328,7 +332,10 @@ enum AskOutput {
             ?? "\(settings.activityEvent.map { "sending \(quoted($0))" } ?? "any event") \(platform.map { "on \($0)" } ?? surfaceText(settings))\(conditionText(settings))"
         let returning = arguments.byDay ? "back on exactly day N after their first day (\(activity))" : "active in a later week (\(activity))"
         let only = arguments.platform.map { "; both counted on \(platformScope($0, in: project)) only" } ?? ""
-        let definition = "cohorts: \(cohort); returning: \(returning)\(only); weeks start on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)"
+        // An event a server sends carries no platform, so kept to one it finds nobody.
+        let empty = read.cohorts.isEmpty && read.days.isEmpty && arguments.platform != nil && (arguments.start ?? arguments.returning) != nil
+            ? "; nobody found: an event sent from a server has no platform, so leave platform out or pick events the app sends" : ""
+        let definition = "cohorts: \(cohort); returning: \(returning)\(only); weeks start on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)\(empty)"
         return arguments.byDay
             ? retentionByDay(read, definition: definition, project: project, weeks: weeks, query: query)
             : retentionByWeek(read, definition: definition, project: project, weeks: weeks, query: query)
@@ -430,6 +437,8 @@ enum AskOutput {
     /// One platform's use over a range, or everyone's (empty platform): `AskQueries.engagement`'s row.
     struct Engagement: Sendable, Equatable {
         var platform: String
+        /// The row for every platform together.
+        var total = false
         var personDays: Int
         var people: Int
         var sessions: Int
@@ -438,18 +447,6 @@ enum AskOutput {
         var p90: Double
         /// Person-days under a minute.
         var short: Int
-
-        init(platform: String, personDays: Int, people: Int, sessions: Int, mean: Double, median: Double, p90: Double, short: Int) {
-            (self.platform, self.personDays, self.people, self.sessions) = (platform, personDays, people, sessions)
-            (self.mean, self.median, self.p90, self.short) = (mean, median, p90, short)
-        }
-
-        init?(_ row: [JSONValue]) {
-            // The total's platform is empty, which reads as no string.
-            guard row.count >= 8, let personDays = row[1].int, personDays > 0 else { return nil }
-            self.init(platform: row[0].string ?? "", personDays: personDays, people: row[2].int ?? 0, sessions: row[3].int ?? 0,
-                      mean: row[4].double ?? 0, median: row[5].double ?? 0, p90: row[6].double ?? 0, short: row[7].int ?? 0)
-        }
     }
 
     static func engagement(_ rows: [Engagement], project: Project, span: AskSpan, platform: String?, query: String?) -> AskOutcome {
@@ -461,8 +458,8 @@ enum AskOutput {
             + "(\(span.days) whole days, \(zone(project).identifier)); minutes per active day: each session that started that day, first to last event, "
             + "added up per person (time after the last event is not seen, so this runs low); dailyOverWindowPercent: average daily active over "
             + "people active in the range (DAU/MAU for a month, DAU/WAU for a week)"
-        let total = rows.first { $0.platform.isEmpty } ?? (rows.count == 1 ? rows.first : nil)
-        let parts = rows.filter { !$0.platform.isEmpty }
+        let total = rows.first(where: \.total) ?? (rows.count == 1 ? rows.first : nil)
+        let parts = rows.filter { !$0.total }
         func line(_ row: Engagement, name: String) -> AskJSON {
             let daily = Double(row.personDays) / days
             let people = Double(max(1, row.people))
@@ -475,14 +472,14 @@ enum AskOutput {
         }
         var lines: [AskJSON] = []
         if platform == nil, let total { lines.append(line(total, name: "all")) }
-        lines += (platform == nil ? parts : rows).map { line($0, name: $0.platform.isEmpty ? (platform ?? "all") : $0.platform) }
+        lines += (platform == nil ? parts : rows).map { line($0, name: platform ?? ($0.platform.isEmpty ? "unknown" : $0.platform)) }
         let fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
             AskJSON.Field(key: "definition", value: .string(definition)),
             AskJSON.Field(key: "columns", value: .array(["platform", "activePeople", "dailyActiveAvg", "dailyOverWindowPercent", "activeDaysPerPerson",
                                                         "sessionsPerActiveDay", "minutesMean", "minutesMedian", "minutesP90", "underAMinutePercent"].map { .string($0) })),
             AskJSON.Field(key: "rows", value: .array(lines))
-        ]
+        ] + (rows.isEmpty ? [AskJSON.Field(key: "note", value: "No events with a session ($session_id) in these days: a server or an SDK that sends no sessions shows no time here, which is not zero use.")] : [])
         let detail = total.map { row in
             String(localized: "日均 \(Format.compact(Int((Double(row.personDays) / days).rounded()))) 人 · 每人每天 \(Format.decimal(row.mean, digits: 1)) 分钟", bundle: .module)
         }
@@ -621,5 +618,14 @@ enum AskOutput {
                             money: line.money, partialLast: line.additive && span.partialDay == days.last)
         }
         return AskOutcome(json: .object(fields), detail: detail, source: .revenueCat, query: query, visual: trend)
+    }
+}
+
+extension AskOutput.Engagement {
+    /// A row of `AskQueries.engagement`: platform, total flag, then the counts.
+    init?(_ row: [JSONValue]) {
+        guard row.count >= 9, let personDays = row[2].int, personDays > 0 else { return nil }
+        self.init(platform: row[0].string ?? "", total: row[1].int == 1, personDays: personDays, people: row[3].int ?? 0, sessions: row[4].int ?? 0,
+                  mean: row[5].double ?? 0, median: row[6].double ?? 0, p90: row[7].double ?? 0, short: row[8].int ?? 0)
     }
 }

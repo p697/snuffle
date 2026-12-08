@@ -264,10 +264,24 @@ struct AskToolsTests {
         #expect(week.days == 7 && week.partialDay == nil && week.end == Self.clock.todayStart)
         #expect(throws: ToolInvalid.self) { try EngagementTool.span(AskRange(from: AskDay("2026-09-01")), now: Self.now, zone: Self.clock.timeZone) }
         let engagement = AskQueries.engagement(settings: Self.settings, span: week, platform: nil, clock: Self.clock)
-        #expect(engagement.contains("dateDiff('second', min(timestamp), max(timestamp)) AS seconds") && engagement.contains(" UNION ALL SELECT '' AS p, "))
+        #expect(engagement.contains("dateDiff('second', min(timestamp), max(timestamp)) AS seconds") && engagement.contains(" ARRAY JOIN [0, 1] AS total GROUP BY q, total, u, d"))
         #expect(engagement.contains("quantile(0.5)(minutes) AS median") && engagement.hasSuffix("LIMIT 30"))
         let oneEngagement = AskQueries.engagement(settings: Self.settings, span: week, platform: "ios", clock: Self.clock)
-        #expect(!oneEngagement.contains("UNION ALL") && oneEngagement.contains(" = 'ios'") && oneEngagement.hasSuffix("LIMIT 1"))
+        #expect(!oneEngagement.contains("ARRAY JOIN") && oneEngagement.contains(" = 'ios'") && oneEngagement.contains("p AS q, 0 AS total"))
+        // An activity event marks the days that count; the minutes still run over every event of the session.
+        var active = Self.settings
+        active.activityEvent = "message_sent"
+        let activeEngagement = AskQueries.engagement(settings: active, span: week, platform: nil, clock: Self.clock)
+        #expect(activeEngagement.contains("max(event = 'message_sent') AS counted") && activeEngagement.contains("HAVING max(counted) = 1"))
+        #expect(!activeEngagement.contains("AND event = 'message_sent'"))
+        let rows = [["", 1, 70, 20, 150, 9.5, 2.1, 30.0, 14], ["ios", 0, 40, 12, 90, 12.0, 3.0, 35.0, 6], ["", 0, 3, 2, 3, 1.0, 0.5, 2.0, 2]]
+            .map { $0.map { value -> JSONValue in
+                if let text = value as? String { return .string(text) }
+                if let whole = value as? Int { return .number(Double(whole)) }
+                return .number(value as! Double)
+            } }
+        let parsed = rows.compactMap(AskOutput.Engagement.init)
+        #expect(parsed.map(\.total) == [true, false, false] && parsed[1].platform == "ios" && parsed[1].short == 6)
 
         let span = try Self.span("2026-11-01", "2026-11-07")
         let funnel = AskQueries.funnel(steps: ["paywall_viewed", "purchase"], span: span, windowDays: 7, mode: 1, clock: Self.clock)

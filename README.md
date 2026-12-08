@@ -17,7 +17,7 @@ Each folder has its own README with the commands to build, test and deploy it.
 The iPhone stores credentials in the Keychain and reads each platform directly. For optional Stripe OAuth,
 snuffle.ai exchanges the authorization code and renews tokens without storing or logging them. Snuffle also receives anonymous usage analytics (which screens are used, never names, keys, numbers or review text;
 see `ios/ANALYTICS.md`), and 问问 (Ask), where a question, up to ten photos taken or selected by the person, what its tools read on the phone (numbers, charts and review
-text; single users' events from the person's PostHog when a question needs them; the pull requests and issues it looks
+text; single users' events from the person's PostHog when a question needs them; the pull requests, issues and code it looks
 into, without authors) and the answer pass through snuffle.ai's relay to OpenAI or Anthropic (or go straight to the
 person's own model, Pro). When asked, 问问 also builds and edits charts, dashboards, annotations and project settings
 in the person's PostHog, straight from the phone, and waits for their go-ahead before changing anything that exists. The relay keeps metadata per Apple Account (counts,

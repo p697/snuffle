@@ -302,13 +302,14 @@ struct EngagementTool: PostHogTool {
         var platform: String?
     }
 
-    /// The longest range it reads: two scans of every event with a session.
+    /// The longest range it reads: one scan of every event with a session.
     static let maxDays = 31
 
     let name = "engagement"
     let summary = "How much people use the product over whole days (default the 7 before today), per platform and in total: active people, average daily active, daily over window active (DAU/MAU for 28–31 days), active days per person, sessions and minutes per person per active day (mean, median, 90th percentile, share under a minute). Minutes are estimated from sessions."
     let parameters = [
-        MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day (default yesterday)"),
+        ToolParameter("from", ToolParameter.string("First day, YYYY-MM-DD; whole days, at most \(EngagementTool.maxDays).")),
+        ToolParameter("to", ToolParameter.string("Last day, YYYY-MM-DD, inclusive; default and latest yesterday.")),
         MetricArguments.platform
     ]
     let shapes: [ToolResultShape] = [.split]
@@ -339,9 +340,10 @@ struct EngagementTool: PostHogTool {
         var range = range
         range.to = min(range.to ?? yesterday, yesterday)
         if let from = range.from, from > yesterday { throw ToolInvalid(detail: "\"from\" must be before today: engagement reads whole days.") }
-        let span = try AskSpan.resolve(range, defaultDays: 7, now: now, zone: zone)
-        guard span.days <= maxDays else { throw ToolInvalid(detail: "The range is \(span.days) days; engagement reads at most \(maxDays).") }
-        return span
+        if let from = range.from, let to = range.to, from < to.adding(days: -(maxDays - 1), in: zone) {
+            throw ToolInvalid(detail: "Engagement reads at most \(maxDays) days: from \(to.adding(days: -(maxDays - 1), in: zone)) at the earliest for this \"to\".")
+        }
+        return try AskSpan.resolve(range, defaultDays: 7, now: now, zone: zone)
     }
 }
 

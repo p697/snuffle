@@ -110,7 +110,9 @@ struct CodeTool: SourceTool {
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
         let words = Self.words(try read.text("search"))
-        let path = read.values["path"]?.string.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) }
+        // "" is the repository's top folder, which `string` would read as no path.
+        var path: String?
+        if case .string(let text)? = read.values["path"] { path = text.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) }
         let around = try read.text("around")
         guard words.isEmpty != (path == nil) else { throw ToolInvalid(detail: "Give either \"search\" (words) or \"path\" (a file or folder).") }
         if let path, path.contains("..") { throw ToolInvalid(detail: "\"path\" must be a path in the repository.") }
@@ -130,18 +132,29 @@ struct CodeTool: SourceTool {
 
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
         let links = try Self.repositories(arguments, project: project)
-        guard let connectionId = links.first?.connectionId else { return AskRun.notAvailable(.github, "This project has no GitHub connected.") }
+        guard let first = links.first, let connectionId = first.connectionId else { return AskRun.notAvailable(.github, "This project has no GitHub connected.") }
         do {
-            return try await provider.tokens.withGitHub(connectionId, http: provider.http) { client in
-                let names = try await client.names(of: links.map(\.resourceId))
-                if let path = arguments.path {
-                    guard let repository = names.first else { return AskWork.notFound(path, .github) }
-                    let file = try await client.codeFile(path, repository: repository)
-                    return Self.read(file, arguments: arguments, project: project)
+            if let path = arguments.path {
+                return try await provider.tokens.withGitHub(connectionId, http: provider.http) { client in
+                    guard let repository = try await client.names(of: [first.resourceId]).first else { return AskWork.notFound(path, .github) }
+                    return Self.read(try await client.codeFile(path, repository: repository), arguments: arguments, project: project)
                 }
-                let found = try await client.codeSearch(arguments.words, repositories: names)
-                return Self.found(found.hits, total: found.total, arguments: arguments, project: project, read: names)
             }
+            // Each connection's token sees only its own repositories (a personal account and an organization).
+            var connections: [UUID] = []
+            for link in links { if let id = link.connectionId, !connections.contains(id) { connections.append(id) } }
+            var (hits, total, read): ([CodeHit], Int, [String]) = ([], 0, [])
+            for connectionId in connections {
+                let ids = links.filter { $0.connectionId == connectionId }.map(\.resourceId)
+                let (names, found) = try await provider.tokens.withGitHub(connectionId, http: provider.http) { client in
+                    let names = try await client.names(of: ids)
+                    return (names, try await client.codeSearch(arguments.words, repositories: names))
+                }
+                read += names
+                hits += found.hits
+                total += found.total
+            }
+            return Self.found(hits, total: total, arguments: arguments, project: project, read: read)
         } catch {
             return AskRun.failed(.github, error)
         }
@@ -211,11 +224,13 @@ struct CodeTool: SourceTool {
                 "repository": .string(repository),
                 "path": .string(path),
                 "url": url.map { .string($0.absoluteString) },
-                "entries": .array(entries.prefix(200).map { .string($0) })
+                "entries": .array(entries.prefix(200).map { .string($0) }),
+                "note": entries.count > 200 ? .string("The first 200 of \(entries.count) entries.") : nil
             ]), detail: String(localized: "\(entries.count) 项", bundle: .module), source: .github)
         case .file(let repository, let path, let text, let url)?:
             let lines = text.components(separatedBy: "\n")
-            let (shown, note) = excerpt(lines, around: arguments.around)
+            // GitHub sends no content past 1 MB.
+            let (shown, note) = text.isEmpty ? ("", "Empty, or over 1 MB, which GitHub does not send: search for the word instead.") : excerpt(lines, around: arguments.around)
             return AskOutcome(json: .obj([
                 "project": .string(AskRun.id(of: project)),
                 "repository": .string(repository),

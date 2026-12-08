@@ -251,7 +251,7 @@ struct AskDemo: Sendable {
         var rows = parts
         if arguments.platform == nil {
             let days = parts.reduce(0) { $0 + $1.personDays }
-            rows.insert(AskOutput.Engagement(platform: "", personDays: Int(Double(days) * 0.93), people: Int(Double(parts.reduce(0) { $0 + $1.people }) * 0.9),
+            rows.insert(AskOutput.Engagement(platform: "", total: true, personDays: Int(Double(days) * 0.93), people: Int(Double(parts.reduce(0) { $0 + $1.people }) * 0.9),
                                              sessions: parts.reduce(0) { $0 + $1.sessions }, mean: 9.1, median: 2.8, p90: 26, short: Int(Double(days) * 0.24)), at: 0)
         }
         let query = AskQueries.engagement(settings: project.metrics, span: span, platform: arguments.platform, clock: clock)

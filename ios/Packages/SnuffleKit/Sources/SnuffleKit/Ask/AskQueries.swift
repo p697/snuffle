@@ -250,7 +250,6 @@ public enum AskQueries {
         let back = returning.map { "event = \(PostHogQueries.literal($0))" } ?? active
         let entry: String
         var unit = "person_id"
-        var from = firstWeek
         switch (start, settings.newUsers) {
         case (let start?, _): entry = "event = \(PostHogQueries.literal(start))"
         case (nil, .event(let name)) where platform == nil: entry = "event = \(PostHogQueries.literal(name))"
@@ -258,8 +257,10 @@ public enum AskQueries {
         case (nil, _):
             entry = active
             unit = scope.unit
-            from = scope.lookback(from: firstWeek)
         }
+        // The entry is read from the lookback before, so someone who sent it then (a reinstall, a second sign-up) is
+        // not new again; coming back counts from the first week.
+        let from = scope.lookback(from: firstWeek)
         let since = "timestamp >= \(PostHogQueries.at(firstWeek))"
         var conditions = ["timestamp >= \(PostHogQueries.at(from))", "(\(entry) OR (\(back) AND \(since)))"]
         if let platform {
@@ -282,25 +283,26 @@ public enum AskQueries {
             + "ARRAY JOIN laters AS later GROUP BY w0, later ORDER BY w0, later LIMIT 200"
     }
 
-    /// `engagement`: over the whole days of `span`, per platform (as the card names each event's) and in total (an
-    /// empty platform): person-days, people, sessions, and each person-day's minutes, the first to last event of each
+    /// `engagement`: over the whole days of `span`, per platform (as the card names each event's) and in total
+    /// (`total` 1): person-days, people, sessions, and each person-day's minutes, the first to last event of each
     /// session that started that day added up: mean, median, 90th percentile and days under a minute. Only events
-    /// with a session count. The total adds a person's platforms together, so it reads the events a second time.
+    /// with a session count; with an activity event, a session's minutes run over all its events but only days it was
+    /// sent on count. One scan: each person-day's sessions go to its platform and to the total.
     static func engagement(settings: MetricSettings, span: AskSpan, platform: String?, clock: ProjectClock) -> String {
         let settings = counting(settings, platform: platform)
         let scope = PeopleScope(settings)
         let expression = named(platform.map { platformExpression(settings, asked: $0) } ?? scope.platform)
         let session = present("properties.$session_id")
-        var conditions = [between("timestamp", span.start, span.end), "\(session) IS NOT NULL"] + [scope.activeFilter].compactMap { $0 }
+        var conditions = [between("timestamp", span.start, span.end), "\(session) IS NOT NULL"] + [scope.filter].compactMap { $0 }
         if let platform { conditions.append("\(expression) = \(PostHogQueries.literal(platform))") }
+        let counted = scope.activity.map { ", max(\($0)) AS counted" } ?? ""
         let sessions = "SELECT \(expression) AS p, \(scope.unit) AS u, toDate(toTimeZone(min(timestamp), \(PostHogQueries.literal(clock.timeZone.identifier)))) AS d, "
-            + "dateDiff('second', min(timestamp), max(timestamp)) AS seconds FROM events WHERE \(conditions.joined(separator: " AND ")) GROUP BY p, u, \(session)"
-        let stats = "count() AS personDays, uniqExact(u) AS people, sum(n) AS sessions, avg(minutes) AS mean, quantile(0.5)(minutes) AS median, "
-            + "quantile(0.9)(minutes) AS p90, countIf(minutes < 1) AS short"
-        let byPlatform = "SELECT p, \(stats) FROM (SELECT p, u, d, sum(seconds) / 60 AS minutes, count() AS n FROM (\(sessions)) GROUP BY p, u, d) GROUP BY p"
-        guard platform == nil else { return byPlatform + " LIMIT 1" }
-        let total = "SELECT '' AS p, \(stats) FROM (SELECT u, d, sum(seconds) / 60 AS minutes, count() AS n FROM (\(sessions)) GROUP BY u, d)"
-        return "SELECT * FROM (\(byPlatform) UNION ALL \(total)) ORDER BY p = '' DESC, people DESC LIMIT 30"
+            + "dateDiff('second', min(timestamp), max(timestamp)) AS seconds\(counted) FROM events WHERE \(conditions.joined(separator: " AND ")) GROUP BY p, u, \(session)"
+        let (part, both) = platform == nil ? ("if(total = 1, '', p) AS q, total", " ARRAY JOIN [0, 1] AS total") : ("p AS q, 0 AS total", "")
+        let active = scope.activity == nil ? "" : " HAVING max(counted) = 1"
+        let days = "SELECT \(part), u, d, sum(seconds) / 60 AS minutes, count() AS n FROM (\(sessions))\(both) GROUP BY q, total, u, d\(active)"
+        return "SELECT q, total, count() AS personDays, uniqExact(u) AS people, sum(n) AS sessions, avg(minutes) AS mean, quantile(0.5)(minutes) AS median, "
+            + "quantile(0.9)(minutes) AS p90, countIf(minutes < 1) AS short FROM (\(days)) GROUP BY q, total ORDER BY total DESC, people DESC LIMIT 30"
     }
 
     /// `funnel`: people (person_id) by the week they first did the first step within `span`, and how many of them went

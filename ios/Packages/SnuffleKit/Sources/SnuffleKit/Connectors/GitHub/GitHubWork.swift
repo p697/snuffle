@@ -17,20 +17,28 @@ extension GitHubClient {
         let (since, until) = (iso.string(from: span.start), iso.string(from: span.end))
         // Each repository's pushes and releases on its own: a busy one's history alone can take GitHub's ten seconds,
         // and then only its direct pushes go unread, not every repository's merged pull requests with it.
+        // Four at a time: GitHub asks for few concurrent requests.
         let reads = await withTaskGroup(of: (Int, JSONValue?).self) { group in
-            for (index, id) in ids.enumerated() {
+            func read(_ index: Int) {
                 group.addTask {
-                    (index, try? await self.graphql(Self.landedQuery, variables: ["ids": [id], "since": since, "until": until])["nodes"]?.items?.first)
+                    (index, try? await self.graphql(Self.landedQuery, variables: ["ids": [ids[index]], "since": since, "until": until])["nodes"]?.items?.first)
                 }
             }
+            for index in ids.indices.prefix(4) { read(index) }
+            var next = min(4, ids.count)
             var reads = [JSONValue?](repeating: nil, count: ids.count)
-            for await (index, read) in group { reads[index] = read }
+            for await (index, result) in group {
+                reads[index] = result
+                if next < ids.count { read(next); next += 1 }
+            }
             return reads
         }
         let repositories = reads.compactMap { $0 }.filter { $0 != .null }
         let unread = reads.contains { $0 == nil }
         // A failed read names no repository; the light lookup does, and fails as the source does (signed out).
         let names = unread ? try await self.names(of: ids) : repositories.compactMap { $0["nameWithOwner"]?.string }
+        let read = Set(repositories.compactMap { $0["nameWithOwner"]?.string })
+        let missed = unread ? names.filter { !read.contains($0) } : []
         guard !names.isEmpty else { return WorkRead(source: .github, items: []) }
         let landed = Self.landed(repositories)
         let items = landed.items.filter { $0.matches(words) }
@@ -50,7 +58,7 @@ extension GitHubClient {
             guard search?["pageInfo"]?["hasNextPage"] == .bool(true), let cursor = search?["pageInfo"]?["endCursor"]?.string else { break }
             after = cursor
         }
-        return WorkRead(source: .github, items: items + merged, more: landed.more || unread || total > merged.count, counted: ["merged": total])
+        return WorkRead(source: .github, items: items + merged, more: landed.more || total > merged.count, counted: ["merged": total], missed: missed)
     }
 
     /// The commits pushed straight to each default branch and the releases, from `landedQuery`'s repositories; `more`
