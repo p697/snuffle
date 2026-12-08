@@ -61,7 +61,9 @@ struct MoneyView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    ScreenTitle(title: String(localized: "收入"))
+                    ScreenTitle(title: String(localized: "收入")) {
+                        if !page.earning.isEmpty, !page.capable.isEmpty { RevenueSourcePill(project: page.sourceProject) }
+                    }
                     if page.earning.count > 1 {
                         ProjectPicker(projects: page.earning, picked: page.scope, identifier: "moneyScope", includesAll: page.canCombine) { id in
                             picked = id
@@ -99,16 +101,19 @@ struct MoneyView: View {
             .refreshable { await model.refreshAll() }
             .sheet(item: $opened) { row in OrderSheet(project: row.project, order: row.order) }
             .sheet(item: $connecting) { request in DirectConnectModal(request: request) }
-            .sheet(item: $editingRevenue) { project in RevenueCountingSheet(project: project) }
+            .sheet(item: $editingRevenue) { project in
+                NavigationStack { RevenueSourceSheet(project: project) }
+            }
         }
     }
 
-    /// One-tap switch for an already-connected source (PostHog default purchase event, or RevenueCat/Stripe whose
-    /// counting was turned off): saves immediately and loads the tab's live data without a sheet.
+    /// One-tap switch for an already-connected source (PostHog detected/default purchase event, or RevenueCat/Stripe
+    /// whose counting was turned off): saves immediately and loads the tab's live data without a sheet.
     private func enableRevenue(in project: Project, to source: MetricSettings.Revenue) {
         guard !model.settings.demoMode else { return }
         var edited = project
         edited.metrics.revenue = source
+        edited.revenueChecked = true
         withAnimation(.snappy) {
             model.saveEdits(edited, from: project, source: .manual)
         }
@@ -458,6 +463,8 @@ struct MoneyView: View {
 struct MoneyPage {
     /// Projects that take revenue; `shown` is them all, or the one picked (`scope`).
     let earning: [Project]
+    /// Projects whose revenue can be counted at all (`AppModel.revenueCapable`).
+    let capable: [Project]
     let scope: UUID?
     let shown: [Project]
     /// Days on the chart (0 is today) the page adds up.
@@ -477,6 +484,7 @@ struct MoneyPage {
         self.period = period
         self.day = day
         earning = model.moneyProjects.filter { $0.metrics.revenue != .none }
+        capable = model.revenueCapable
         canCombine = Set(earning.map(\.revenueCurrency)).count <= 1
         let scope = earning.contains { $0.id == picked } ? picked : canCombine ? nil : earning.first?.id
         self.scope = scope
@@ -489,6 +497,12 @@ struct MoneyPage {
             if let detail = model.revenueDetails[project.id] { sum.add(detail.total(range)) }
         }
         self.sum = sum
+    }
+
+    /// The project 收入从哪来 opens on: the one shown alone, or the only one that can count revenue; nil lists them.
+    var sourceProject: Project? {
+        if capable.count == 1 { return capable[0] }
+        return scope.flatMap { id in capable.first { $0.id == id } }
     }
 
     /// The days' money: the refresh's own total for a period, the detail's for a picked day.
@@ -690,14 +704,17 @@ enum RevenuePeriod: String, CaseIterable {
 }
 
 /// Empty-tab onboarding for 收入: a compact sample preview above direct-connect rows ordered PostHog → RevenueCat →
-/// Stripe. Already-connected sources switch on in one tap without a sheet.
+/// Stripe. Already-connected sources switch on in one tap without a sheet, preferring any detected PostHog revenue
+/// event when available.
 private struct MoneyEmptyView: View {
     var projects: [Project]
     var target: Project?
     var pick: (UUID) -> Void
     var enable: (Project, MetricSettings.Revenue) -> Void
     var connect: (ConnectorID, Project?) -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
+    @State private var detectedEvent: RevenueEvent?
 
     private static let sampleBars: [CGFloat] = [12, 8, 18, 7, 23, 15, 28, 11, 19, 25, 16, 30, 21, 36]
 
@@ -720,6 +737,11 @@ private struct MoneyEmptyView: View {
                     stripeRow
                 }
             }
+        }
+        .task(id: target?.id) {
+            detectedEvent = nil
+            guard let target, target.posthog != nil else { return }
+            detectedEvent = (try? await model.revenueEvents(for: target)).flatMap(RevenueEvent.best)
         }
     }
 
@@ -805,7 +827,7 @@ private struct MoneyEmptyView: View {
             identifier: "moneyEmpty-posthog"
         ) {
             if let target, linked {
-                enable(target, .posthogEvent(event: "purchase", valueProperty: "value"))
+                enable(target, detectedEvent?.revenue ?? .posthogEvent(event: "purchase", valueProperty: "value"))
             } else {
                 connect(.posthog, target)
             }

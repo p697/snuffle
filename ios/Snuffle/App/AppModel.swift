@@ -144,6 +144,7 @@ final class AppModel {
     @ObservationIgnored private var revenueDetailTask: Task<Void, Never>?
     /// What each project's detail was last read for, and when.
     @ObservationIgnored private var revenueDetailRead: [UUID: (key: RevenueDetailKey, at: Date)] = [:]
+    @ObservationIgnored private var revenueEventsRead: [UUID: (key: RevenueEventsKey, at: Date, events: [RevenueEvent])] = [:]
     /// Details that failed in the reads since the tab last asked: not tried again until it asks again.
     @ObservationIgnored private var revenueDetailTried: [UUID: RevenueDetailKey] = [:]
     /// Counts mode switches, so a detail read for the other mode is dropped.
@@ -674,6 +675,7 @@ final class AppModel {
         #endif
         batch.network.scheduleBackground {
             followDashboards(projects)
+            findRevenue(projects)
             rereadFollowedDashboards()
             readListings(projects, marked: true)
         }
@@ -1319,6 +1321,36 @@ final class AppModel {
         }
     }
 
+    /// The project's events that carry money (`DataProvider.revenueEvents`), kept for an hour per PostHog project and
+    /// surfaces: the search scans a week of events, and the pages asking for it open often.
+    func revenueEvents(for project: Project) async throws -> [RevenueEvent] {
+        let key = RevenueEventsKey(project: project)
+        if let kept = revenueEventsRead[project.id], kept.key == key, Date().timeIntervalSince(kept.at) < 3_600 { return kept.events }
+        let events = try await provider.revenueEvents(for: project)
+        revenueEventsRead[project.id] = (key, Date(), events)
+        return events
+    }
+
+    /// Looks once at the PostHog events of projects added before Snuffle found revenue events (`RevenueEvent.best`),
+    /// and counts revenue by the one carrying money while nothing else does. A project whose events cannot be read
+    /// is looked at again after the next refresh.
+    private func findRevenue(_ refreshed: [Project]) {
+        guard !settings.demoMode else { return }
+        let unchecked = refreshed.filter { $0.posthog != nil && !$0.revenueChecked }
+        guard !unchecked.isEmpty else { return }
+        Task {
+            for project in unchecked {
+                guard let events = try? await revenueEvents(for: project),
+                      let index = workspace.projects.firstIndex(where: { $0.id == project.id }), !workspace.projects[index].revenueChecked else { continue }
+                var current = workspace.projects[index]
+                let counted = current.adoptRevenue(events)
+                workspace.projects[index] = current
+                SharedContainer.workspace.save(workspace)
+                if counted { await refreshRecounted(current) }
+            }
+        }
+    }
+
     /// Bumped when `DashboardReading.counting` reads dashboards differently, so projects that follow one read it
     /// again. 2: only a platform-like breakdown names the platform (a version or source breakdown put everyone under
     /// "unknown"), and conditions typed in SQL match the same ones picked in a chart's filters. 3: a dashboard that
@@ -1506,6 +1538,8 @@ final class AppModel {
             boards[project.id] = nil
             Analytics.countingChanged(source, settings: project.metrics)
         }
+        // The 收入 tab's days were read another way: it reads them again rather than show the old ones.
+        if project.metrics.revenue != original.metrics.revenue { revenueDetails[project.id] = nil }
         if let surfaces = project.metrics.surfaces, surfaces != original.metrics.surfaces {
             Analytics.surfacesChanged(from: original.metrics.surfaces ?? [], to: surfaces)
         }
@@ -1718,6 +1752,7 @@ final class AppModel {
                     copy.unlink(.googlePlay)
                     if index > 0 { copy.unlink(.posthog) }
                     copy.metrics.revenue = .none
+                    copy.revenueChecked = true
                     copy.card = CardLayout.standard(for: copy)
                     return copy
                 }
@@ -1862,6 +1897,17 @@ extension AppModel {
             changeLog.undid(keys, of: id)
             Self.changeStore.save(changeLog)
         }
+    }
+}
+
+/// What a project's revenue events were searched under (`AppModel.revenueEvents`): its PostHog project and surfaces.
+private struct RevenueEventsKey: Equatable {
+    var posthog: Int?
+    var surfaces: [String]?
+
+    init(project: Project) {
+        posthog = project.posthog?.projectId
+        surfaces = project.metrics.surfaces?.map(\.id)
     }
 }
 

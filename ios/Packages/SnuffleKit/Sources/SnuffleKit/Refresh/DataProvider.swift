@@ -74,6 +74,8 @@ public protocol DataProvider: Sendable {
     func measure(_ project: Project, metrics: Set<Metric>, previous: ProjectSnapshot?) async throws -> [Metric: Double]
     /// The project's events of the last 7 days, for choosing one to count.
     func events(for project: Project) async throws -> [EventStat]
+    /// The project's PostHog events that carry money, the one to count first (`PostHogClient.revenueEvents`).
+    func revenueEvents(for project: Project) async throws -> [RevenueEvent]
     /// The project's surfaces with any seen since they were found (`SurfaceDetection.updating`), or when not
     /// `detecting` its surfaces as they are, and today's people on each, for choosing which to count.
     func surfaces(for project: Project, detecting: Bool) async throws -> SurfaceReading
