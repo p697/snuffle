@@ -644,7 +644,7 @@ struct CatPlayLayer: View {
             model.awardTaken()
             play.bring(award)
         }
-        .fullScreenCover(item: $play.certificate) { award in
+        .fullScreenCover(item: $play.certificate, onDismiss: { model.reviews.moment(.award) }) { award in
             AwardCertificate(award: award, project: model.projects.first { $0.id == award.projectId })
         }
     }

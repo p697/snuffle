@@ -505,6 +505,17 @@ enum Analytics {
         capture("ask_reported", ["note": note])
     }
 
+    /// Where an App Store rating was asked for: the system dialog at a good moment (`ReviewAsker`), or 设置's row
+    /// that opens the App Store.
+    enum ReviewSource: String {
+        case refresh, award, share, answer, reply, settings
+    }
+
+    /// Snuffle asked for a rating. iOS says neither whether the dialog appeared nor what was given.
+    static func reviewRequested(_ source: ReviewSource) {
+        capture("review_requested", ["source": source.rawValue])
+    }
+
     /// 👍 (1), 👎 (-1) or taken back (0) on an official answer.
     static func askRated(_ rating: Int) {
         capture("ask_rated", ["rating": rating > 0 ? "up" : rating < 0 ? "down" : "cleared"])

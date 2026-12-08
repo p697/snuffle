@@ -107,8 +107,10 @@ struct RootView: View {
         .onChange(of: tab == .ask && scenePhase == .active, initial: true) { _, visible in ask.isVisible = visible }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { Analytics.appOpened() }
+            model.reviews.sceneActive(phase == .active)
         }
         .onChange(of: tab) { _, value in
+            model.reviews.cancel()
             visitedTabs.insert(value)
             Analytics.tabViewed(value)
         }
@@ -201,8 +203,13 @@ struct RootView: View {
         .animation(.snappy(duration: 0.3), value: screenshot)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in offerCard() }
         .background { CatCues(tab: tab, typing: typing, landedShown: landed != nil && !landedLeaving) }
-        // Any touch wakes the cat from a doze.
-        .background { TouchWatch { director.touched() } }
+        // Any touch wakes the cat from a doze, and drops a rating request still waiting to ask.
+        .background {
+            TouchWatch {
+                director.touched()
+                model.reviews.touched()
+            }
+        }
         // Over everything, for the cat in the air between two seats.
         .overlayPreferenceValue(CatSpots.self) { CatStage(spots: $0) }
         // Over that, the cat at play: the dot it chases and what it brought.

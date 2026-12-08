@@ -182,6 +182,7 @@ final class SnuffleUITests: XCTestCase {
         let leave = app.buttons["settingsLeaveDemo"]
         XCTAssertTrue(leave.waitForExistence(timeout: 5))
         attach(app, name: "demo-settings")
+        XCTAssertTrue(app.buttons["settingsRate"].exists, "rating Snuffle is a row away")
         leave.tap()
         let welcome = app.buttons["startConnecting"].waitForExistence(timeout: 5)
         attach(app, name: "after-leaving-demo")

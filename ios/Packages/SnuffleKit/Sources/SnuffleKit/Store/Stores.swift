@@ -372,6 +372,8 @@ public enum SharedContainer {
     public static var catMemory: FileStore<CatMemory> { FileStore(directory: directory, name: "cat-memory.json") }
     /// The cat's awards and what it has seen of each product to give the next (`AwardBook`).
     public static var awards: FileStore<AwardBook> { FileStore(directory: directory, name: "awards.json") }
+    /// When Snuffle last asked for an App Store rating and the refresh streak toward the next (`ReviewPrompt`).
+    public static var reviewPrompt: FileStore<ReviewPrompt> { FileStore(directory: directory, name: "review-prompt.json") }
 
     /// Set by debug builds launched with `-storeShots`: the app and the widgets drop demo mode's "示例" marks, so
     /// App Store screenshots can use the made-up demo products. Release builds never set it.

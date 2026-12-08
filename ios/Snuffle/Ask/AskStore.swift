@@ -762,6 +762,7 @@ final class AskStore {
             if ["quota", "plan", "blocked"].contains(failure.code) { await refreshAccount(force: true) }
             if failure != .interrupted, let turn = locate(turnId).map({ all[$0.0].turns[$0.1] }) {
                 Analytics.askResolved(.failed(failure.code), steps: turn.steps.count, searches: turn.searches, ownKey: own != nil, fromTask: turn.fromTask == true)
+                if turn.fromTask != true { model.reviews.setback() }
             }
         }
     }
@@ -1322,6 +1323,7 @@ final class AskStore {
     func buyPack() async -> Analytics.PurchaseOutcome {
         let outcome = (try? await model.pro.purchasePack()) ?? .failed
         Analytics.purchaseResolved(productId: ProStore.askPack, reason: .ask, trial: false, outcome: outcome)
+        if outcome == .failed { model.reviews.setback() }
         if outcome == .purchased { await refreshAccount(force: true) }
         return outcome
     }
@@ -1380,6 +1382,7 @@ final class AskStore {
         update(turnId) { $0.rating = value == 0 ? nil : value }
         save()
         Analytics.askRated(value)
+        if value > 0 { model.reviews.moment(.answer) } else if value < 0 { model.reviews.setback() }
         let runId = turn.questionId.uuidString.lowercased()
         Task { try? await client.rate(runId: runId, entitlement: model.pro.askEntitlement(), rating: value) }
     }

@@ -79,6 +79,8 @@ final class AppModel {
 
     let credentials: any CredentialStore
     let feedback = Feedback()
+    /// Asks for an App Store rating at a good moment.
+    let reviews = ReviewAsker()
     let pro: ProStore
 
     private var demo: DemoProvider?
@@ -193,6 +195,8 @@ final class AppModel {
         feedback.soundOn = settings.sound
         if settings.demoMode { startDemo() }
         applyLaunchArguments()
+        reviews.demoMode = { [unowned self] in settings.demoMode }
+        reviews.refreshing = { [unowned self] in isRefreshing }
         syncAnalytics()
         updateCatDay()
     }
@@ -690,6 +694,7 @@ final class AppModel {
         cat = CatState()
         refreshProgress = 0
         refreshDone = false
+        if !settings.demoMode { reviews.refreshed(failed: problem != nil, awarded: award != nil) }
         // The refresh queued next says how it went instead.
         guard queuedRefresh == nil else { return }
         // An award brought has its own 晒一晒 on its certificate.
@@ -1682,7 +1687,7 @@ final class AppModel {
         let arguments = ProcessInfo.processInfo.arguments
         SharedContainer.hidesDemoMarks = Self.storeShots
         if arguments.contains("-resetState") {
-            for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url, SharedContainer.catMemory.url, SharedContainer.awards.url] {
+            for store in [SharedContainer.liveCache.url, SharedContainer.demoCache.url, SharedContainer.demoWorld.url, SharedContainer.workspace.url, SharedContainer.settings.url, SharedContainer.catMemory.url, SharedContainer.awards.url, SharedContainer.reviewPrompt.url] {
                 try? FileManager.default.removeItem(at: store)
             }
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)
