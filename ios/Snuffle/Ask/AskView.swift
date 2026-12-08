@@ -30,6 +30,8 @@ struct AskView: View {
     @State private var feedbackSent = false
     @State private var receipt: UUID?
     @State private var settingsShown = false
+    /// The input card's height without the dictation waveform's room above it.
+    @State private var cardHeight: CGFloat = 0
     /// The input's card and what rides on it, without the room under it.
     @State private var composerHeight: CGFloat = 0
     /// The input's top edge on screen: it rides up with the keyboard, which a conversation stays behind.
@@ -39,7 +41,7 @@ struct AskView: View {
     /// The top of the home's slot for the input, down its page (`AskHome.page`), and the input's height at rest that
     /// it keeps.
     @State private var slotTop: CGFloat?
-    @State private var slotHeight: CGFloat = 52
+    @State private var slotHeight: CGFloat = AskHomeSlot.initial
     /// Where the input's layer starts on screen, for the input's own place on screen.
     @State private var spotTop: CGFloat = 0
     /// The @ list is open.
@@ -67,6 +69,18 @@ struct AskView: View {
         return composerEdge.top - spotTop + lead < slotTop - 1
     }
     private var canOpenDrawer: Bool { shown && path.isEmpty && !ask.conversations.isEmpty }
+    private var slotRests: Bool { centered && !focused && !keyboardShown && dictation.phase == .idle }
+
+    private func syncSlotHeight(centered: Bool? = nil) {
+        slotHeight = AskHomeSlot.height(
+            current: slotHeight,
+            cardHeight: cardHeight,
+            centered: centered ?? self.centered,
+            focused: focused,
+            keyboardShown: keyboardShown,
+            dictating: dictation.phase != .idle
+        )
+    }
 
     /// The pages, and over them the one input, the refresh's note while dictating and a question in flight.
     private var layers: some View {
@@ -128,13 +142,15 @@ struct AskView: View {
             // The input drops to the foot as a conversation opens and rises back to the middle on the way home, in one
             // stroke with the page; where it starts, it is put at once.
             .onChange(of: path.isEmpty, initial: true) { old, home in
+                if home { syncSlotHeight(centered: true) }
                 guard old != home else { return centered = home }
                 withAnimation(.spring(duration: 0.45, bounce: 0)) { centered = home }
             }
             // The slot keeps the input's height at rest; typing taller, it grows down over the questions, which make way.
-            .onChange(of: composerHeight) { _, height in
-                if centered, !keyboardShown, dictation.phase == .idle, height > 0 { slotHeight = height }
-            }
+            // Re-sync whenever the input returns to rest, not only when its height changes, so a taller card cleared in
+            // a conversation or under the keyboard does not leave a stale gap.
+            .onChange(of: cardHeight) { _, _ in syncSlotHeight() }
+            .onChange(of: slotRests) { _, _ in syncSlotHeight() }
             .onChange(of: ask.homeToken) {
                 path.removeAll()
                 drawer.close()
@@ -408,6 +424,7 @@ struct AskView: View {
             focused = false
             picking = true
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height.onPixels(scale) } action: { cardHeight = $0 }
         .modifier(ComposerPerch(voice: dictation, text: $text, resting: centered && !focused && text.isEmpty ? restingGaze : nil))
         .padding(.horizontal, 12)
         // On screen: a conversation is pushed in a page of its own, outside any coordinate space named here. On whole

@@ -523,10 +523,10 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
-    /// A PostHog order shows its person, then their year, surfaces and most used events once read; in long German words and
-    /// right-to-left Arabic nothing runs off the screen.
+    /// A PostHog order shows its person, their surfaces and their year as a calendar, then as a timeline, and their most
+    /// used events; in long German words and right-to-left Arabic nothing runs off the screen.
     func testPostHogPayer() {
-        for (language, title) in [("zh-Hans", "付款人"), ("de", "Bezahlt von"), ("ar", "الدافع")] {
+        for (language, timeline) in [("zh-Hans", "时间线"), ("de", "Zeitleiste"), ("ar", "الخط الزمني")] {
             let app = makeApp(["-resetState", "-demo"], language: language)
             app.launch()
             app.buttons["tab-money"].tap()
@@ -534,15 +534,25 @@ final class SnuffleUITests: XCTestCase {
             let order = app.buttons.matching(identifier: "order").firstMatch
             XCTAssertTrue(order.waitForExistence(timeout: 8))
             order.tap()
-            let heading = app.staticTexts[title]
-            XCTAssertTrue(heading.waitForExistence(timeout: 10), language)
-            XCTAssertTrue(app.frame.contains(heading.frame), language)
+            let surfaces = app.descendants(matching: .any)["payerSurfaces"]
+            XCTAssertTrue(surfaces.waitForExistence(timeout: 10), language)
+            attach(app, name: "posthog-payer-\(language)")
+            app.swipeUp()
+            XCTAssertTrue(app.frame.contains(surfaces.frame), language)
+            let calendar = app.descendants(matching: .any)["payerCalendar"]
+            XCTAssertTrue(calendar.waitForExistence(timeout: 5), language)
+            XCTAssertTrue(app.frame.contains(calendar.frame), language)
+            attach(app, name: "posthog-payer-calendar-\(language)")
+            app.buttons[timeline].tap()
+            let story = app.descendants(matching: .any)["payerTimeline"]
+            XCTAssertTrue(story.waitForExistence(timeout: 5), language)
+            XCTAssertTrue(story.frame.minX >= app.frame.minX && story.frame.maxX <= app.frame.maxX, language)
+            attach(app, name: "posthog-payer-timeline-\(language)")
             app.swipeUp()
             let features = app.descendants(matching: .any)["payerFeatures"]
             XCTAssertTrue(features.waitForExistence(timeout: 10), language)
             XCTAssertTrue(app.frame.contains(features.frame), language)
-            XCTAssertTrue(app.descendants(matching: .any)["payerSurfaces"].exists, language)
-            attach(app, name: "posthog-payer-\(language)")
+            attach(app, name: "posthog-payer-end-\(language)")
             app.terminate()
         }
     }
@@ -2115,6 +2125,43 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(lumen.waitForExistence(timeout: 5))
         lumen.tap()
         XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForExistence(timeout: 5))
+    }
+
+    /// Returning home after sending a tall attached composer shrinks the home's slot back to the resting input height
+    /// instead of leaving a wide gap between the input and the quick actions.
+    func testAskHomeSlotRecoversAfterAttachedQuestionSent() {
+        let app = launch(["-askConsented", "-askAttachFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let suggestion = app.buttons["askAttachedSuggestion-0"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+
+        // Dismiss the keyboard so the home slot adopts the tall attached composer's height at rest.
+        if app.keyboards.firstMatch.exists {
+            app.buttons["askQuota"].tap()
+            app.buttons["askSettingsClose"].tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        }
+        let quickAttach = app.buttons["askQuickAttach"]
+        XCTAssertTrue(quickAttach.waitForExistence(timeout: 5))
+
+        // Sending clears the attachment while the conversation is open, then going back returns to the empty home.
+        suggestion.tap()
+        let back = app.buttons["askBack"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+
+        assertInputCentered(in: app)
+        XCTAssertTrue(quickAttach.waitForExistence(timeout: 5))
+        let field = askField(in: app)
+        let deadline = Date.now.addingTimeInterval(5)
+        var gap = CGFloat.greatestFiniteMagnitude
+        while Date.now < deadline {
+            gap = quickAttach.frame.minY - field.frame.maxY
+            if gap > 0, gap < 40 { break }
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.2))
+        }
+        XCTAssertGreaterThan(gap, 0, "quick actions must sit below the composer")
+        XCTAssertLessThan(gap, 40, "stale slot height left a wide gap below the resting composer: \(gap)")
     }
 
     func testNewChatLiftsComposerAboveKeyboard() {

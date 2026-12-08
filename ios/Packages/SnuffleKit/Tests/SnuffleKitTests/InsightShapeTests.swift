@@ -221,6 +221,9 @@ struct InsightShapeTests {
         #expect(Format.duration(125, locale: us) == "2m 5s")
         #expect(Format.duration(2 * 86_400 + 3 * 3_600 + 60, locale: us) == "2d 3h")
         #expect(Format.duration(0.25, locale: us) == "0.2s" || Format.duration(0.25, locale: us) == "0.3s")
+        let april = ISO8601.parse("2026-04-21T03:00:00Z")!
+        #expect(Format.span(from: april, to: ISO8601.parse("2026-08-30T03:00:00Z")!, locale: us) == "4 months")
+        #expect(Format.span(from: april, to: april.addingTimeInterval(12 * 86_400), locale: us) == "12 days")
         let minute = ISO8601.parse("2026-11-26T13:05:00Z")!
         #expect(Format.period(minute, interval: "minute", long: false, locale: us) == Format.period(minute, interval: "hour", long: false, locale: us))
         #expect(Format.period(minute, interval: "minute", long: false, locale: us).contains("05"), "a minute's label shows its minute")

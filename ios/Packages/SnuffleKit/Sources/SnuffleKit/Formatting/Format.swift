@@ -123,6 +123,20 @@ public enum Format {
         )
     }
 
+    /// "4 个月", "12 天", "1 年": the time from `start` to `end` in its largest whole unit, as the person writes it.
+    public static func span(from start: Date, to end: Date) -> String { span(from: start, to: end, locale: .current) }
+
+    static func span(from start: Date, to end: Date, locale: Locale) -> String {
+        let formatter = DateComponentsFormatter()
+        var calendar = Calendar.current
+        calendar.locale = latin(locale)
+        formatter.calendar = calendar
+        formatter.allowedUnits = [.year, .month, .day]
+        formatter.maximumUnitCount = 1
+        formatter.unitsStyle = .full
+        return formatter.string(from: start, to: max(start, end)) ?? "–"
+    }
+
     /// A chart's period: "13:00" for an hour, "13:05" for a minute, "11/26" for a day or a week, "Nov" for a month;
     /// `long` adds the day to an hour or minute and the year to a month. PostHog's labels carry the project's clock without a zone, so they are read and
     /// written as UTC, keeping the wall time PostHog shows.

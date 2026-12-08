@@ -65,6 +65,10 @@ struct CatState: Equatable {
     var thinking = false
     /// Changes to make it nod: something it went to look at came back.
     var found = 0
+    /// Changes to make its ears flatten briefly: something it went to look at failed.
+    var failed = 0
+    /// How many active tool boxes it is peeking over in 问问 (0 when not inside a box, 1 single, 2+ dual workbench).
+    var rummaging = 0
 }
 
 /// App-wide state and the refresh choreography. Views read it; only its methods change it.
@@ -1739,6 +1743,7 @@ final class AppModel {
             }
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)
             UserDefaults.standard.removeObject(forKey: "dismissedDashboardOffers")
+            UserDefaults.standard.removeObject(forKey: PersonCard.viewKey)
             for key in ShareSheet.Keys.all + [ScreenshotOffer.Patience.key] { UserDefaults.standard.removeObject(forKey: key) }
             dismissedDashboardOffers = []
             settings = AppSettings()
