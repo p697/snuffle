@@ -241,6 +241,24 @@ struct LiveProviderTests {
         #expect(!StubProtocol.seen.contains { $0.url?.path() == "/api/organizations/org-a/" }, "the current organization is not read twice")
     }
 
+    @Test func aQueryCutAtPostHogsDefaultRowsFails() async throws {
+        // Without its own LIMIT a HogQL query gets 100 rows and hasMore: read as the whole, the 收入 tab once showed
+        // a few of a day's orders.
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/1/query#cut": (200, #"{"results":[["2026-12-05",3]],"hasMore":true,"limit":100}"#),
+            "us.posthog.com/api/projects/1/query#whole": (200, #"{"results":[["2026-12-05",25]],"hasMore":false}"#),
+            "us.posthog.com/api/projects/1/query#limited": (200, #"{"results":[["2026-12-05",25]]}"#)
+        ])
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubProtocol.self]
+        let client = PostHogClient(host: URL(string: "https://us.posthog.com")!, http: HTTPClient(session: URLSession(configuration: configuration))) { "token" }
+        await #expect(throws: SourceError.invalidResponse(.posthog, "cut returned only part of its rows")) {
+            try await client.query(projectId: 1, "SELECT 1", name: "cut")
+        }
+        #expect(try await client.query(projectId: 1, "SELECT 1", name: "whole").first?.last?.int == 25)
+        #expect(try await client.query(projectId: 1, "SELECT 1 LIMIT 10", name: "limited").count == 1, "a query with its own LIMIT gets no hasMore")
+    }
+
     @Test func boardTakesDailyRevenueFromRevenueCatCharts() async throws {
         // The shape the Charts API really returns: one row per day and measure (0 = revenue, 1 = transactions).
         StubProtocol.reset([

@@ -92,6 +92,9 @@ public enum PostHogQueries {
     public static let tallyLookbackDays = 365
     /// Days of activity a card draws, and the scan every refresh makes for its people numbers.
     public static let recentDays = 14
+    /// HogQL returns 100 rows to a query without a LIMIT (and `PostHogClient.query` fails then), so a query of many
+    /// rows ends in its own: this one for rows by an open-ended key, such as a day and a platform or a country.
+    static let manyRows = " LIMIT 10000"
 
     // MARK: Surfaces
 
@@ -202,7 +205,7 @@ public enum PostHogQueries {
         scope.surfaces = nil
         let people = PeopleScope(scope)
         return "SELECT \(surface(surfaces)) AS s, uniqExact(\(people.unit)) AS people FROM events "
-            + "WHERE timestamp >= \(at(clock.todayStart))\(and(people.activeFilter)) GROUP BY s"
+            + "WHERE timestamp >= \(at(clock.todayStart))\(and(people.activeFilter)) GROUP BY s\(manyRows)"
     }
 
     /// `s`, `o` and `g` of a query by surface: each shown surface, for those split by system each system ("-" for
@@ -216,7 +219,7 @@ public enum PostHogQueries {
         let group = scope.users.isEmpty ? "'a'" : "if(s IN (\(scope.users.map(literal).joined(separator: ", "))), 'u', 'a')"
         let select = ["\(surface) AS s", "\(system ?? "''") AS o", "\(group) AS g"] + columns
         return "SELECT \(select.joined(separator: ", ")) FROM events WHERE timestamp >= \(at(start))\(and(scope.shownActive)) "
-            + "GROUP BY ROLLUP(g, s\(system == nil ? "" : ", o"))"
+            + "GROUP BY ROLLUP(g, s\(system == nil ? "" : ", o"))\(manyRows)"
     }
 
     // MARK: Every refresh
@@ -366,7 +369,7 @@ public enum PostHogQueries {
             "countIf(first >= \(at(days[7]))) AS week",
             "countIf(first < \(at(days[7]))) AS week_before"
         ]
-        return "SELECT p, \(columns.joined(separator: ", ")) FROM \(firstUse(scope, from: days[0])) WHERE first >= \(at(days[0])) GROUP BY p"
+        return "SELECT p, \(columns.joined(separator: ", ")) FROM \(firstUse(scope, from: days[0])) WHERE first >= \(at(days[0])) GROUP BY p\(manyRows)"
     }
 
     // MARK: Hourly and daily
@@ -386,13 +389,13 @@ public enum PostHogQueries {
     public static func tally(before date: Date, _ scope: PeopleScope) -> String {
         let since = scope.since.map { " AND timestamp >= \(at($0))" } ?? ""
         return "SELECT p, count() FROM (SELECT argMin(\(scope.platform), timestamp) AS p FROM events "
-            + "WHERE timestamp < \(at(date))\(since)\(and(scope.activeFilter)) GROUP BY \(scope.unit)) GROUP BY p"
+            + "WHERE timestamp < \(at(date))\(since)\(and(scope.activeFilter)) GROUP BY \(scope.unit)) GROUP BY p\(manyRows)"
     }
 
     /// People first seen from `since` up to today's start (not in the year before), by platform: what moves a tally
     /// from `since` to today.
     public static func tallyMove(since: Date, _ scope: PeopleScope, clock: ProjectClock) -> String {
-        "SELECT p, count() FROM \(firstUse(scope, from: since, until: clock.todayStart, lookbackDays: tallyLookbackDays)) WHERE first >= \(at(since)) GROUP BY p"
+        "SELECT p, count() FROM \(firstUse(scope, from: since, until: clock.todayStart, lookbackDays: tallyLookbackDays)) WHERE first >= \(at(since)) GROUP BY p\(manyRows)"
     }
 
     // MARK: Board
@@ -400,25 +403,25 @@ public enum PostHogQueries {
     /// Active people per day and platform over the last `days` days.
     public static func boardActive(_ scope: PeopleScope, clock: ProjectClock, days: Int) -> String {
         "SELECT \(day("timestamp", clock: clock)) AS day, \(scope.platform) AS p, uniqExact(\(scope.unit)) FROM events "
-            + "WHERE timestamp >= \(at(clock.historyStart(days: days)))\(and(scope.activeFilter)) GROUP BY day, p"
+            + "WHERE timestamp >= \(at(clock.historyStart(days: days)))\(and(scope.activeFilter)) GROUP BY day, p\(manyRows)"
     }
 
     /// First-seen people per day and platform over the last `days` days.
     public static func boardFirstSeen(_ scope: PeopleScope, clock: ProjectClock, days: Int) -> String {
         let start = clock.historyStart(days: days)
-        return "SELECT \(day("first", clock: clock)) AS day, p, count() FROM \(firstUse(scope, from: start)) WHERE first >= \(at(start)) GROUP BY day, p"
+        return "SELECT \(day("first", clock: clock)) AS day, p, count() FROM \(firstUse(scope, from: start)) WHERE first >= \(at(start)) GROUP BY day, p\(manyRows)"
     }
 
     /// People who sent the new-user event per day and platform, wherever they sent it from.
     public static func boardSignups(event: String, platform: String, clock: ProjectClock, days: Int) -> String {
         "SELECT \(day("timestamp", clock: clock)) AS day, \(platform) AS p, uniqExact(person_id) FROM events "
-            + "WHERE event = \(literal(event)) AND timestamp >= \(at(clock.historyStart(days: days))) GROUP BY day, p"
+            + "WHERE event = \(literal(event)) AND timestamp >= \(at(clock.historyStart(days: days))) GROUP BY day, p\(manyRows)"
     }
 
     /// Revenue per day from the event that carries it.
     public static func boardRevenue(event: String, valueProperty: String, clock: ProjectClock, days: Int) -> String {
         "SELECT \(day("timestamp", clock: clock)) AS day, sum(toFloat(\(property(valueProperty)))) FROM events "
-            + "WHERE event = \(literal(event)) AND timestamp >= \(at(clock.historyStart(days: days))) GROUP BY day"
+            + "WHERE event = \(literal(event)) AND timestamp >= \(at(clock.historyStart(days: days))) GROUP BY day\(manyRows)"
     }
 
     /// People active each week since `firstWeek`, split by whether it was their first week. Weeks start on Sunday
@@ -456,14 +459,14 @@ public enum PostHogQueries {
     public static func orders(event: String, valueProperty: String, clock: ProjectClock, days: Int, perDay: Int = 20) -> String {
         "SELECT toString(uuid), toString(timestamp), toFloat(\(property(valueProperty))), toString(properties.$geoip_country_code), \(productFields) "
             + "FROM events WHERE event = \(literal(event)) AND timestamp >= \(at(clock.historyStart(days: days))) "
-            + "ORDER BY timestamp DESC LIMIT \(perDay) BY \(day("timestamp", clock: clock))"
+            + "ORDER BY timestamp DESC LIMIT \(perDay) BY \(day("timestamp", clock: clock)) LIMIT \(perDay * days)"
     }
 
     /// Each day's orders and money of the last `days` days by country and product (`productFields`), for the 收入
     /// tab's days: `PostHogParsing.salesDays` reads them.
     public static func salesDays(event: String, valueProperty: String, clock: ProjectClock, days: Int) -> String {
         "SELECT \(day("timestamp", clock: clock)) AS day, toString(properties.$geoip_country_code), \(productFields), count(), sum(toFloat(\(property(valueProperty)))) "
-            + "FROM events WHERE event = \(literal(event)) AND timestamp >= \(at(clock.historyStart(days: days))) GROUP BY day, 2, 3, 4, 5, 6, 7, 8, 9"
+            + "FROM events WHERE event = \(literal(event)) AND timestamp >= \(at(clock.historyStart(days: days))) GROUP BY day, 2, 3, 4, 5, 6, 7, 8, 9\(manyRows)"
     }
 
     /// "Pro 月付" / "Pro 年付" in the person's language.

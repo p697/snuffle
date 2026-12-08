@@ -120,7 +120,7 @@ struct PostHogTests {
         // With a first day, nobody before it counts, and nobody seen since it is new again.
         let isaacSQL = PostHogQueries.firstSeen(PeopleScope(isaac), clock: clock)
         #expect(isaacSQL.contains("argMin(toString(properties['app_platform']), timestamp) AS p FROM events WHERE timestamp >= fromUnixTimestamp(\(Int(isaac.since!.timeIntervalSince1970)))"))
-        #expect(isaacSQL.contains("GROUP BY distinct_id) WHERE first >= fromUnixTimestamp(\(Int(days[0].timeIntervalSince1970))) GROUP BY p"))
+        #expect(isaacSQL.contains("GROUP BY distinct_id) WHERE first >= fromUnixTimestamp(\(Int(days[0].timeIntervalSince1970))) GROUP BY p LIMIT 10000"))
         // Without one, 30 days before the fortnight shown.
         let standard = PostHogQueries.firstSeen(PeopleScope(apps), clock: clock)
         #expect(standard.contains("WHERE timestamp >= fromUnixTimestamp(\(Int(days[0].timeIntervalSince1970) - 30 * 86_400)) AND \(PostHogQueries.scope(LiveProviderTests.surfaces)!) GROUP BY person_id"))
@@ -139,11 +139,11 @@ struct PostHogTests {
         let today = Int(clock.todayStart.timeIntervalSince1970)
         let base = PostHogQueries.tally(before: clock.todayStart, scope)
         #expect(base.contains("WHERE timestamp < fromUnixTimestamp(\(today)) AND timestamp >= fromUnixTimestamp(\(Int(isaac.since!.timeIntervalSince1970)))"))
-        #expect(base.hasSuffix("GROUP BY distinct_id) GROUP BY p"))
+        #expect(base.hasSuffix("GROUP BY distinct_id) GROUP BY p LIMIT 10000"))
         let since = clock.todayStart.addingTimeInterval(-2 * 86_400)
         let move = PostHogQueries.tallyMove(since: since, PeopleScope(apps), clock: clock)
         #expect(move.contains("WHERE timestamp >= fromUnixTimestamp(\(today - 367 * 86_400)) AND timestamp < fromUnixTimestamp(\(today))"))
-        #expect(move.hasSuffix("WHERE first >= fromUnixTimestamp(\(today - 2 * 86_400)) GROUP BY p"))
+        #expect(move.hasSuffix("WHERE first >= fromUnixTimestamp(\(today - 2 * 86_400)) GROUP BY p LIMIT 10000"))
         #expect(PostHogParsing.platformCounts([[.string("ios"), .number(600)], [.null, .number(3)], [.string("ios"), .number(1)]]) == ["ios": 601, "": 3])
 
         let tally = UserTally(byPlatform: ["ios": 600], before: clock.yesterdayStart).moved(adding: ["ios": 5, "android": 2], to: clock.todayStart)
@@ -157,13 +157,32 @@ struct PostHogTests {
         #expect(PostHogQueries.month(scope, clock: clock) == "SELECT uniqExact(distinct_id) FROM events WHERE timestamp >= fromUnixTimestamp(\(month)) AND \(scope.activeFilter!)")
         let shanghai = ProjectClock(now: clock.now, timeZoneIdentifier: "Asia/Shanghai")
         #expect(PostHogQueries.boardActive(scope, clock: shanghai, days: 7).hasPrefix("SELECT toString(toDate(toTimeZone(timestamp, 'Asia/Shanghai'))) AS day, toString(properties['app_platform']) AS p, uniqExact(distinct_id)"))
-        #expect(PostHogQueries.boardFirstSeen(scope, clock: clock, days: 7).hasSuffix("GROUP BY day, p"))
+        #expect(PostHogQueries.boardFirstSeen(scope, clock: clock, days: 7).hasSuffix("GROUP BY day, p LIMIT 10000"))
         // Sign-ups are their event wherever they were sent from.
         #expect(!PostHogQueries.boardSignups(event: "user_signed_up", platform: scope.platform, clock: clock, days: 7).contains("app_opened"))
         let weeks = PostHogQueries.weeks(scope, clock: clock, firstWeek: clock.historyStart(days: 77), mode: 0)
         #expect(weeks.contains("toStartOfWeek(toTimeZone(timestamp, \(PostHogQueries.literal(clock.timeZone.identifier))), 0) AS week"))
         #expect(weeks.contains("min(week) OVER (PARTITION BY u) AS fw"))
         #expect(PostHogParsing.dailyByPlatform([[.string("2026-11-20"), .string("ios"), .number(3)], [.string("2026-11-20T00:00:00"), .string("android"), .number(4)]]) == ["2026-11-20": ["ios": 3, "android": 4]])
+    }
+
+    @Test func queriesOfManyRowsEndInTheirOwnLimit() throws {
+        // HogQL returns 100 rows to a query without a LIMIT. 30 days of orders by country and product, or of people
+        // by platform, are more than that.
+        let scope = PeopleScope(isaac)
+        let many = [
+            PostHogQueries.salesDays(event: "purchase", valueProperty: "value", clock: clock, days: 30),
+            PostHogQueries.boardActive(scope, clock: clock, days: 30),
+            PostHogQueries.boardFirstSeen(scope, clock: clock, days: 30),
+            PostHogQueries.boardSignups(event: "user_signed_up", platform: scope.platform, clock: clock, days: 30),
+            PostHogQueries.boardRevenue(event: "purchase", valueProperty: "value", clock: clock, days: 30),
+            PostHogQueries.firstSeen(scope, clock: clock),
+            PostHogQueries.tally(before: clock.todayStart, scope)
+        ]
+        for sql in many { #expect(sql.hasSuffix(" LIMIT 10000"), "\(sql)") }
+        // Orders keep 20 a day, newest first, and all 30 days of them.
+        let orders = PostHogQueries.orders(event: "purchase", valueProperty: "value", clock: clock, days: 30)
+        #expect(orders.contains("ORDER BY timestamp DESC LIMIT 20 BY ") && orders.hasSuffix(") LIMIT 600"))
     }
 
     @Test func boardTotalsAreWorkedBackFromToday() {
@@ -386,10 +405,10 @@ struct PostHogTests {
         #expect(days.hasPrefix("SELECT \(scope.surface!) AS s, if(s IN ('app'), multiIf("))
         #expect(days.contains(", 'u', 'a') AS g, "), "users' surfaces add up apart from those watched alone")
         #expect(days.contains("uniqExactIf(person_id, timestamp >= fromUnixTimestamp(\(Int(clock.dayStarts(days: 14)[7].timeIntervalSince1970)))) AS week"))
-        #expect(days.hasSuffix("AND \(scope.shown!) GROUP BY ROLLUP(g, s, o)"))
+        #expect(days.hasSuffix("AND \(scope.shown!) GROUP BY ROLLUP(g, s, o) LIMIT 10000"))
         #expect(scope.users == ["ios", "android", "app"])
         #expect(scope.shown!.hasSuffix("IN ('ios', 'android', 'app', 'visitors')") && scope.filter!.hasSuffix("IN ('ios', 'android', 'app')"), "visitors are read for their row, not counted")
-        #expect(PostHogQueries.monthBySurface(PeopleScope(apps), clock: clock)!.hasSuffix("GROUP BY ROLLUP(g, s)"))
+        #expect(PostHogQueries.monthBySurface(PeopleScope(apps), clock: clock)!.hasSuffix("GROUP BY ROLLUP(g, s) LIMIT 10000"))
         #expect(PostHogQueries.peopleDaysBySurface(PeopleScope(isaac), clock: clock) == nil, "before surfaces are found")
 
         func row(_ id: JSONValue, _ system: JSONValue, _ group: String, _ values: [Double]) -> [JSONValue] { [id, system, .string(group)] + values.map { .number($0) } }
@@ -410,7 +429,7 @@ struct PostHogTests {
         #expect(numbers[0].week == 70 && numbers[0].weekBefore == 60 && numbers[0].daily == (0..<14).map { $0 } && numbers[0].value(.activeToday) == 13)
 
         let today = PostHogQueries.surfaceToday(apps, surfaces: LiveProviderTests.surfaces, clock: clock)
-        #expect(today.contains("uniqExact(person_id) AS people") && today.hasSuffix("GROUP BY s"))
+        #expect(today.contains("uniqExact(person_id) AS people") && today.hasSuffix("GROUP BY s LIMIT 10000"))
         #expect(!today.contains(" IN ('ios', 'android') AND"), "every surface is read, whatever its role")
         let read = PostHogParsing.surfaceToday([[.string("ios"), .number(40)], [.string("visitors"), .number(9)]])
         #expect(read == ["ios": 40, "visitors": 9])
