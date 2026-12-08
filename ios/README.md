@@ -99,6 +99,13 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   the last 14 days, when two or more did. A people number can also be counted for one surface (`Metric.surface`), and
   each number on the card can be renamed there (`CardLayout.names`). Weeks and months are whole days counting today, as PostHog's charts
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
+  Revenue comes from one source per project (收入从哪来, `Money/RevenueSource.swift`), opened from project settings,
+  the 口径 page and the top right of the 收入 tab (one project, or a list of them), each choice showing today's amount.
+  RevenueCat or Stripe takes over when connected. With PostHog alone, revenue is counted by the event that carries
+  money, found without asking (`RevenueEvent`, `PostHogClient.revenueEvents`): the one PostHog's own revenue settings
+  name, else the most sent event of the last 7 days with an amount (`value`, `amount`, `revenue`, `price`, `total`)
+  and a currency. Projects added before look once on a refresh (`Project.revenueChecked`). An event sent from only
+  some surfaces is marked (只含网页); other events with an amount can be picked by hand.
   The + on 总览 opens 添加 (`Connect/AddProjectFlow.swift`): the projects in a row (the one opened last picked, 新项目
   last) over the services as tiles (`SourceSlots`). A missing one is connected there and lands in the picked project at
   once. Service entrances use a compact sheet with paired icons, permissions and one primary action.

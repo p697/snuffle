@@ -1,14 +1,14 @@
 import SnuffleKit
 import SwiftUI
 
-/// The two numbers whose counting a project chooses.
+/// The two numbers whose counting a project chooses: new users here (`NewUsersPage`), revenue on its own page
+/// (`RevenueSourcePage`).
 enum CountingKind: Hashable {
     case newUsers, revenue
 }
 
-/// "新增用户怎么算" or "收入怎么算", pushed from the counting page (口径).
-struct CountingPage: View {
-    var kind: CountingKind
+/// "新增用户怎么算", pushed from the counting page (口径).
+struct NewUsersPage: View {
     @Binding var project: Project
 
     var body: some View {
@@ -16,10 +16,10 @@ struct CountingPage: View {
             VStack(alignment: .leading, spacing: 16) {
                 BackButton()
                 PageTitle(
-                    title: kind == .newUsers ? String(localized: "新增用户怎么算") : String(localized: "收入怎么算"),
+                    title: String(localized: "新增用户怎么算"),
                     subtitle: String(localized: "这个项目里显示这个数的地方都按这里算。右边是按这种算法今天的数。")
                 )
-                CountingChoices(kind: kind, project: $project)
+                NewUsersChoices(project: $project)
             }
             .padding(16)
         }
@@ -27,9 +27,8 @@ struct CountingPage: View {
     }
 }
 
-/// The ways to count one number, each with what it counts today, so the right one is the one that matches.
-struct CountingChoices: View {
-    var kind: CountingKind
+/// The ways to count new users, each with what it counts today, so the right one is the one that matches.
+struct NewUsersChoices: View {
     @Binding var project: Project
     @Environment(AppModel.self) private var model
     @State private var values: [Option: Double] = [:]
@@ -38,7 +37,6 @@ struct CountingChoices: View {
 
     enum Option: Hashable {
         case signup, firstSeen, event(String)
-        case posthogRevenue, stripe, revenueCat, noRevenue
     }
 
     var body: some View {
@@ -48,7 +46,7 @@ struct CountingChoices: View {
                     if index > 0 { RowDivider() }
                     optionRow(option)
                 }
-                if kind == .newUsers, project.posthog != nil {
+                if project.posthog != nil {
                     RowDivider()
                     Button { choosingEvent = true } label: {
                         HStack(spacing: 12) {
@@ -66,17 +64,8 @@ struct CountingChoices: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("otherEvent")
                 }
-                if kind == .revenue, case .posthogEvent(let event, let property) = project.metrics.revenue {
-                    HStack(spacing: 8) {
-                        EventField(label: "事件", text: Binding(get: { event }, set: { project.metrics.revenue = .posthogEvent(event: $0, valueProperty: property) }))
-                        EventField(label: "金额", text: Binding(get: { property }, set: { project.metrics.revenue = .posthogEvent(event: event, valueProperty: $0) }))
-                    }
-                    .padding(.bottom, 12)
-                }
             }
-            Text(kind == .newUsers
-                 ? "注册事件和自定义事件按今天触发的人数算，不分来源；开始使用是今天第一次出现、之前 30 天没来过的人，按「算哪些人」里选的来源算。"
-                 : "每个项目使用一个收入来源，避免重复计算。")
+            Text("注册事件和自定义事件按今天触发的人数算，不分来源；开始使用是今天第一次出现、之前 30 天没来过的人，按「算哪些人」里选的来源算。")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -93,66 +82,39 @@ struct CountingChoices: View {
     }
 
     private var options: [Option] {
-        switch kind {
-        case .newUsers:
-            guard project.posthog != nil else { return [] }
-            var list: [Option] = [.signup, .firstSeen]
-            if case .event(let name) = project.metrics.newUsers, name != MetricSettings.signupEvent { list.append(.event(name)) }
-            return list
-        case .revenue:
-            var list: [Option] = []
-            if project.posthog != nil { list.append(.posthogRevenue) }
-            if project.stripe != nil { list.append(.stripe) }
-            if project.revenueCat != nil { list.append(.revenueCat) }
-            return list + [.noRevenue]
-        }
+        guard project.posthog != nil else { return [] }
+        var list: [Option] = [.signup, .firstSeen]
+        if case .event(let name) = project.metrics.newUsers, name != MetricSettings.signupEvent { list.append(.event(name)) }
+        return list
     }
 
     private var chosen: Option {
-        switch kind {
-        case .newUsers:
-            switch project.metrics.newUsers {
-            case .firstSeen: .firstSeen
-            case .event(let name): name == MetricSettings.signupEvent ? .signup : .event(name)
-            }
-        case .revenue:
-            switch project.metrics.revenue {
-            case .posthogEvent: .posthogRevenue
-            case .stripe: .stripe
-            case .revenueCat: .revenueCat
-            case .none: .noRevenue
-            }
+        switch project.metrics.newUsers {
+        case .firstSeen: .firstSeen
+        case .event(let name): name == MetricSettings.signupEvent ? .signup : .event(name)
         }
     }
 
     private func optionRow(_ option: Option) -> some View {
         let selected = option == chosen
-        return Button { choose(option) } label: {
+        return Button { project.metrics.newUsers = newUsers(option) } label: {
             HStack(spacing: 12) {
-                Circle()
-                    .strokeBorder(selected ? Palette.ink : Palette.faint, lineWidth: 2)
-                    .frame(width: 22, height: 22)
-                    .overlay { if selected { Circle().fill(Palette.ink).frame(width: 12, height: 12) } }
+                RadioMark(selected: selected)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title(option)).font(.system(size: 16, weight: selected ? .bold : .semibold)).foregroundStyle(Palette.ink)
-                    if let detail = detail(option) {
-                        Text(verbatim: detail)
-                            .font(detailIsCode(option) ? .system(size: 12).monospaced() : .system(size: 12))
-                            .foregroundStyle(Palette.ink2)
-                            .lineLimit(2)
-                    }
+                    Text(verbatim: detail(option))
+                        .font(option == .firstSeen ? .system(size: 12) : .system(size: 12).monospaced())
+                        .foregroundStyle(Palette.ink2)
+                        .lineLimit(2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if option != .noRevenue {
-                    if loading && values[option] == nil {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        let metric: Metric = kind == .newUsers ? .newUsers : .revenue
-                        Text(verbatim: metric.text(values[option], currency: option == .stripe ? project.stripe?.details["currency"]?.string ?? "USD" : option == .posthogRevenue ? project.posthog?.baseCurrency ?? "USD" : "USD"))
-                            .font(Typeface.number(26))
-                            .foregroundStyle(selected ? Palette.ink : Palette.ink2)
-                            .environment(\.layoutDirection, .leftToRight)
-                    }
+                if loading && values[option] == nil {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(verbatim: Metric.newUsers.text(values[option], currency: "USD"))
+                        .font(Typeface.number(26))
+                        .foregroundStyle(selected ? Palette.ink : Palette.ink2)
+                        .environment(\.layoutDirection, .leftToRight)
                 }
             }
             .frame(minHeight: 64)
@@ -168,71 +130,40 @@ struct CountingChoices: View {
         case .signup: "注册事件"
         case .firstSeen: "开始使用"
         case .event: "自定义事件"
-        case .posthogRevenue: "PostHog 事件"
-        case .stripe: "Stripe"
-        case .revenueCat: "RevenueCat"
-        case .noRevenue: "不统计"
         }
     }
 
-    private func detail(_ option: Option) -> String? {
+    private func detail(_ option: Option) -> String {
         switch option {
         case .signup: MetricSettings.signupEvent
         case .firstSeen: String(localized: "今天第一次出现、之前 30 天没来过的人")
         case .event(let name): name
-        case .posthogRevenue: nil
-        case .stripe: String(localized: "Stripe 当日总额（UTC）")
-        case .revenueCat: String(localized: "RevenueCat 当日总额（UTC）")
-        case .noRevenue: nil
         }
     }
 
-    private func detailIsCode(_ option: Option) -> Bool {
+    private func newUsers(_ option: Option) -> MetricSettings.NewUsers {
         switch option {
-        case .signup, .event: true
-        default: false
+        case .signup: .event(MetricSettings.signupEvent)
+        case .firstSeen: .firstSeen
+        case .event(let name): .event(name)
         }
     }
 
-    private func choose(_ option: Option) {
-        switch option {
-        case .signup: project.metrics.newUsers = .event(MetricSettings.signupEvent)
-        case .firstSeen: project.metrics.newUsers = .firstSeen
-        case .event(let name): project.metrics.newUsers = .event(name)
-        case .posthogRevenue:
-            if case .posthogEvent = project.metrics.revenue { return }
-            project.metrics.revenue = .posthogEvent(event: "purchase", valueProperty: "value")
-        case .stripe: project.metrics.revenue = .stripe
-        case .revenueCat: project.metrics.revenue = .revenueCat
-        case .noRevenue: project.metrics.revenue = .none
-        }
-    }
-
-    /// Counts today's number every way at once. Typing an event name waits for a pause before asking again.
+    /// Counts today's new users every way at once.
     private func measure() async {
         try? await Task.sleep(for: .milliseconds(450))
         guard !Task.isCancelled else { return }
         let provider = model.provider
-        let candidates: [(Option, Project)] = options.compactMap { option in
+        let candidates: [(Option, Project)] = options.map { option in
             var copy = project
-            switch option {
-            case .signup: copy.metrics.newUsers = .event(MetricSettings.signupEvent)
-            case .firstSeen: copy.metrics.newUsers = .firstSeen
-            case .event(let name): copy.metrics.newUsers = .event(name)
-            case .posthogRevenue:
-                if case .posthogEvent = copy.metrics.revenue {} else { copy.metrics.revenue = .posthogEvent(event: "purchase", valueProperty: "value") }
-            case .stripe: copy.metrics.revenue = .stripe
-            case .revenueCat: copy.metrics.revenue = .revenueCat
-            case .noRevenue: return nil
-            }
+            copy.metrics.newUsers = newUsers(option)
             return (option, copy)
         }
-        let metric: Metric = kind == .newUsers ? .newUsers : .revenue
         loading = true
         defer { loading = false }
         let measured = await withTaskGroup(of: (Option, Double?).self) { group in
             for (option, copy) in candidates {
-                group.addTask { (option, try? await provider.measure(copy, metrics: [metric])[metric]) }
+                group.addTask { (option, try? await provider.measure(copy, metrics: [.newUsers])[.newUsers]) }
             }
             var found: [Option: Double] = [:]
             for await (option, value) in group { found[option] = value }
@@ -240,27 +171,6 @@ struct CountingChoices: View {
         }
         guard !Task.isCancelled else { return }
         values = measured
-    }
-}
-
-/// A grey field with a small label, for an event or property name.
-struct EventField: View {
-    var label: LocalizedStringKey
-    @Binding var text: String
-    var monospaced = true
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(label).font(.system(size: 13)).foregroundStyle(Palette.ink2)
-            TextField(label, text: $text)
-                .font(monospaced ? .system(size: 13).monospaced() : .system(size: 14))
-                .multilineTextAlignment(.trailing)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 44)
-        .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 

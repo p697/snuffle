@@ -88,6 +88,14 @@ the old-against-new questions: users per version right 6/6; time in the app righ
 once still labelled the apps by their SDK. A week of a busy team's changes (over 400 merged pull requests) is more
 than `changes` reads at once: GPT split the days, Sonnet answered from the last two and said so.
 
+Revenue on the same project, which has no billing source and records payments only as PostHog events. Four
+phrasings ("how much did we make yesterday", "revenue yesterday", "MRR", "paying subscriptions now"), three times
+each. Before, the context said `"revenue": "none"` and Sonnet answered MRR 3/3 without a single call, telling the
+person to connect RevenueCat or Stripe (in the app, "how much did we make yesterday" too). The context now says
+there is no billing source and payments are only in the PostHog events, and the prompt says a payments question
+always takes a call: 24/24 on both models read the purchase events, added up their amount, estimated MRR from the
+plan interval and said it is not billing. The demo revenue questions stay 16/16 on both, checks 4/4.
+
 ## Follow-ups keep what was read, 2026-12-07
 
 A follow-up went on from the previous question's opening with its answer as plain text, so the model saw numbers
