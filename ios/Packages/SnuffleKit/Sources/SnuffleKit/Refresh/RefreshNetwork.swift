@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Shared by overlapping rounds in this process. Limits individual HTTP transfers, including paging,
@@ -33,6 +34,7 @@ actor RefreshQueue {
     private var background = 0
     private var inLane: [Lane: Int] = [:]
     private var waiting: [Waiter] = []
+    private var cancelledWaiters: Set<UUID> = []
 
     func transfer<T: Sendable>(lane: Lane?, background: Bool, _ send: @Sendable () async throws -> T) async throws -> T {
         let slot = Slot(lane: lane, background: background)
@@ -42,8 +44,12 @@ actor RefreshQueue {
         } else {
             let id = UUID()
             try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { resume in
-                    waiting.append(Waiter(id: id, slot: slot, resume: resume))
+                try await withCheckedThrowingContinuation { (resume: CheckedContinuation<Void, any Error>) in
+                    if Task.isCancelled || self.cancelledWaiters.remove(id) != nil {
+                        resume.resume(throwing: CancellationError())
+                    } else {
+                        self.waiting.append(Waiter(id: id, slot: slot, resume: resume))
+                    }
                 }
             } onCancel: {
                 Task { await self.cancel(id) }
@@ -83,8 +89,11 @@ actor RefreshQueue {
     }
 
     private func cancel(_ id: UUID) {
-        guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
-        waiting.remove(at: index).resume.resume(throwing: CancellationError())
+        if let index = waiting.firstIndex(where: { $0.id == id }) {
+            waiting.remove(at: index).resume.resume(throwing: CancellationError())
+        } else {
+            cancelledWaiters.insert(id)
+        }
     }
 }
 
@@ -98,14 +107,33 @@ public actor RefreshNetwork {
 
     public init(date: Date? = nil) { self.date = date }
 
+    /// Hashed cache key so Authorization headers and tokens are never retained in memory.
     private struct Key: Hashable {
-        let url: URL
-        let method: String
-        let headers: [String: String]
-        let body: Data?
+        let digest: Data
+
+        init(url: URL, method: String, headers: [String: String], body: Data?) {
+            var hasher = SHA256()
+            hasher.update(data: Data(method.utf8))
+            hasher.update(data: Data([0]))
+            hasher.update(data: Data(url.absoluteString.utf8))
+            hasher.update(data: Data([0]))
+            for name in headers.keys.sorted() {
+                hasher.update(data: Data(name.utf8))
+                hasher.update(data: Data([0x3A]))
+                hasher.update(data: Data((headers[name] ?? "").utf8))
+                hasher.update(data: Data([0]))
+            }
+            if let body { hasher.update(data: body) }
+            digest = Data(hasher.finalize())
+        }
     }
 
-    private var active: [Key: Task<Data, any Error>] = [:]
+    private struct SharedTransfer {
+        let task: Task<Data, any Error>
+        var waiters: Int
+    }
+
+    private var active: [Key: SharedTransfer] = [:]
     private var completed: [Key: Data] = [:]
     private var remaining = 2 * 1024 * 1024
 
@@ -128,19 +156,47 @@ public actor RefreshNetwork {
         }
         guard method == "GET" || query || vital else { return try await transfer() }
 
+        let bodyCount = request.httpBody?.count ?? 0
         let key = Key(url: url, method: method, headers: request.allHTTPHeaderFields ?? [:], body: request.httpBody)
         if let saved = completed[key] { return saved }
-        if let pending = active[key] { return try await pending.value }
-        let task = Task { try await transfer() }
-        active[key] = task
-        defer { active[key] = nil }
-        let data = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-        let cost = data.count + (key.body?.count ?? 0)
-        if !background, completed.count < 256, cost <= 64 * 1024, cost <= remaining {
-            completed[key] = data
-            remaining -= cost
+        let task: Task<Data, any Error>
+        let owner: Bool
+        if var existing = active[key] {
+            existing.waiters += 1
+            active[key] = existing
+            task = existing.task
+            owner = false
+        } else {
+            let created = Task { try await transfer() }
+            active[key] = SharedTransfer(task: created, waiters: 1)
+            task = created
+            owner = true
+        }
+        defer { releaseWaiter(for: key, cancelIfLast: false) }
+        let data = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            Task { await self.releaseWaiter(for: key, cancelIfLast: true) }
+        }
+        if owner {
+            let cost = data.count + bodyCount
+            if !background, completed.count < 256, cost <= 64 * 1024, cost <= remaining {
+                completed[key] = data
+                remaining -= cost
+            }
         }
         return data
+    }
+
+    private func releaseWaiter(for key: Key, cancelIfLast: Bool) {
+        guard var entry = active[key] else { return }
+        entry.waiters -= 1
+        if entry.waiters <= 0 {
+            active[key] = nil
+            if cancelIfLast { entry.task.cancel() }
+        } else {
+            active[key] = entry
+        }
     }
 
     /// Child tasks inherit both values, including the background jobs started after cards have landed.

@@ -204,9 +204,6 @@ struct CatHead: View {
         var start = Date.now
     }
 
-    /// The chin in the head's frame.
-    static let chinAnchor = UnitPoint(x: CatGeometry.chin.x / CatGeometry.size.width, y: CatGeometry.chin.y / CatGeometry.size.height)
-
     var body: some View {
         let unit = width / CatGeometry.size.width
         let dozing = dozes

@@ -1073,6 +1073,7 @@ final class AppModel {
 
     private func forgetRevenueDetails() {
         revenueDetailRound += 1
+        revenueDetailTask?.cancel()
         revenueDetailTask = nil
         revenueDetailRead = [:]
         revenueDetailTried = [:]
@@ -1452,13 +1453,19 @@ final class AppModel {
         boards[project.id, default: [:]][days] = board
     }
 
+    private struct DashboardNumbersKey: Hashable {
+        var projectId: UUID
+        var dashboardId: Int
+    }
+
     /// The single numbers on a project's counting dashboard, read at most every five minutes, to set Snuffle's numbers
     /// beside the dashboard's own.
-    @ObservationIgnored private var dashboardNumbers: [Int: (read: Date, numbers: [DashboardNumber])] = [:]
+    @ObservationIgnored private var dashboardNumbers: [DashboardNumbersKey: (read: Date, numbers: [DashboardNumber])] = [:]
 
     func dashboardNumbers(for project: Project) async -> [DashboardNumber] {
         guard let ref = project.metrics.dashboard else { return [] }
-        if let cached = dashboardNumbers[ref.id], Date().timeIntervalSince(cached.read) < 300 { return cached.numbers }
+        let key = DashboardNumbersKey(projectId: project.id, dashboardId: ref.id)
+        if let cached = dashboardNumbers[key], Date().timeIntervalSince(cached.read) < 300 { return cached.numbers }
         guard let detail = try? await provider.dashboard(ref, for: project) else { return [] }
         let tiles = detail.tiles.filter { $0.canDraw && ($0.display == "BoldNumber" || $0.kind == .table) }.prefix(12)
         let provider = self.provider
@@ -1474,7 +1481,7 @@ final class AppModel {
             for await batch in group { all += batch }
             return all
         }
-        dashboardNumbers[ref.id] = (Date(), numbers)
+        dashboardNumbers[key] = (Date(), numbers)
         return numbers
     }
 
@@ -1602,6 +1609,10 @@ final class AppModel {
         cache.snapshots[project.id] = nil
         cache.reviews[project.id] = nil
         cache.listings[project.id] = nil
+        boards[project.id] = nil
+        dashboardLists[project.id] = nil
+        openBoards[project.id] = nil
+        dashboardNumbers = dashboardNumbers.filter { $0.key.projectId != project.id }
         SharedContainer.workspace.save(workspace)
         saveCache()
         WidgetCenter.shared.reloadAllTimelines()
@@ -1686,6 +1697,10 @@ final class AppModel {
 
     private func switchMode() {
         stripeRevenueChangedAt = [:]
+        boards = [:]
+        dashboardLists = [:]
+        openBoards = [:]
+        dashboardNumbers = [:]
         cat = CatState()
         show(nil)
         clearMarks()

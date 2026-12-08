@@ -20,8 +20,6 @@ struct ReplyView: View {
     @State private var translated: (text: String, result: String)?
     @FocusState private var editorFocused: Bool
 
-    private var project: Project? { model.projects.first { $0.id == review.projectId } }
-
     private var limit: Int { review.platform == .appStore ? 5970 : 350 }
 
     private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }

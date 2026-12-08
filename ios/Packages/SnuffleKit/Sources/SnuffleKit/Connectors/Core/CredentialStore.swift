@@ -48,21 +48,33 @@ public struct KeychainCredentialStore: CredentialStore {
     // A rotation must not resurrect a deleted account or replace a newer sign-in.
     // Keychain matches this opaque version and writes the replacement atomically.
     private func version(_ credential: Credential) -> Data {
-        guard case .oauth(let token) = credential, token.accountRef != nil, let refresh = token.refreshToken else { return Data() }
+        guard case .oauth(let token) = credential, let refresh = token.refreshToken else { return Data() }
         return Data(SHA256.hash(data: Data(refresh.utf8)))
     }
 
-    func replaceStripeGrant(_ previous: Credential, with next: Credential, for id: UUID) throws -> Credential {
+    func replaceOAuthGrant(_ previous: Credential, with next: Credential, for id: UUID, connector: ConnectorID) throws -> Credential {
         var match = query(id)
-        match[kSecAttrGeneric as String] = version(previous)
+        let previousVersion = version(previous)
+        if !previousVersion.isEmpty { match[kSecAttrGeneric as String] = previousVersion }
         let update = [kSecValueData as String: try Self.encoder.encode(next), kSecAttrGeneric as String: version(next)]
         let status = SecItemUpdate(match as CFDictionary, update as CFDictionary)
         if status == errSecItemNotFound {
-            guard let current = try credential(for: id) else { throw SourceError.missingCredential(.stripe) }
+            guard let current = try credential(for: id) else { throw SourceError.missingCredential(connector) }
+            // Legacy OAuth items written before generic-tag versioning still match by value.
+            if current == previous {
+                let fallback = SecItemUpdate(query(id) as CFDictionary, update as CFDictionary)
+                if fallback == errSecItemNotFound { throw SourceError.missingCredential(connector) }
+                guard fallback == errSecSuccess else { throw KeychainError(status: fallback) }
+                return next
+            }
             return current
         }
         guard status == errSecSuccess else { throw KeychainError(status: status) }
         return next
+    }
+
+    func replaceStripeGrant(_ previous: Credential, with next: Credential, for id: UUID) throws -> Credential {
+        try replaceOAuthGrant(previous, with: next, for: id, connector: .stripe)
     }
 
     public func save(_ credential: Credential, for connectionId: UUID) throws {
@@ -147,6 +159,11 @@ public actor TokenBroker {
                 return try await StripeOAuth.rotate(connectionId, current: current, store: store, http: http)
             }
             let renewed = Credential.oauth(try await renewer.renew(token, http: http))
+            if let keychain = store as? KeychainCredentialStore {
+                return try keychain.replaceOAuthGrant(current, with: renewed, for: connectionId, connector: connector)
+            }
+            guard let latest = try store.credential(for: connectionId) else { throw SourceError.missingCredential(connector) }
+            guard latest == current else { return latest }
             try store.save(renewed, for: connectionId)
             return renewed
         }

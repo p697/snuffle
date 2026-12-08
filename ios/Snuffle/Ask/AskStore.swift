@@ -232,7 +232,8 @@ final class AskStore {
     @ObservationIgnored private var pendingDrafts: [UUID: String] = [:]
     @ObservationIgnored private var draftFlushTask: Task<Void, Never>?
     /// Changes waiting for the person's go-ahead, by change id: true to make it, false or nil (too long) not to.
-    @ObservationIgnored private var approvals: [String: CheckedContinuation<Bool?, Never>] = [:]
+    @ObservationIgnored private var approvals: [String: (continuation: CheckedContinuation<Bool?, Never>, timeout: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var cancelledApprovals: Set<String> = []
     /// Changes being taken back now.
     private(set) var undoing: Set<String> = []
     @ObservationIgnored private var backgroundTasks: [UUID: UIBackgroundTaskIdentifier] = [:]
@@ -1078,19 +1079,34 @@ final class AskStore {
     private func approval(_ id: String) async -> Bool? {
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                approvals[id] = continuation
-                Task { [weak self] in
+                if Task.isCancelled || cancelledApprovals.remove(id) != nil {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let timeout = Task { [weak self] in
                     try? await Task.sleep(for: Self.approvalWait)
+                    guard !Task.isCancelled else { return }
                     self?.answer(id, nil)
                 }
+                approvals[id] = (continuation, timeout)
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.answer(id, nil) }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.approvals[id] != nil {
+                    self.answer(id, nil)
+                } else {
+                    self.cancelledApprovals.insert(id)
+                }
+            }
         }
     }
 
     private func answer(_ id: String, _ approved: Bool?) {
-        approvals.removeValue(forKey: id)?.resume(returning: approved)
+        cancelledApprovals.remove(id)
+        guard let pending = approvals.removeValue(forKey: id) else { return }
+        pending.timeout.cancel()
+        pending.continuation.resume(returning: approved)
     }
 
     /// The person's go-ahead for a change waiting in `turnId`.

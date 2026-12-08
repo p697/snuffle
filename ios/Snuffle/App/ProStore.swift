@@ -44,7 +44,11 @@ final class ProStore {
     @ObservationIgnored private var lastEntitlementAt: Date?
     private var hasReadEntitlements = false
     private var entitlementExpiresAt: Date?
-    private var updates: Task<Void, Never>?
+    private nonisolated(unsafe) var updates: Task<Void, Never>?
+
+    deinit {
+        updates?.cancel()
+    }
 
     init() {
         #if DEBUG

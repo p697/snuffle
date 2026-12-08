@@ -14,10 +14,19 @@ public struct GoogleTranslate: Sendable {
     /// Percent-encoded characters of text per request: a URL much longer is turned away.
     static let pieceLength = 6000
 
+    private static let uncachedSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = 20
+        return URLSession(configuration: configuration)
+    }()
+
     public var session: URLSession
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession? = nil) {
+        self.session = session ?? Self.uncachedSession
     }
 
     public func translate(_ text: String, to target: Locale.Language) async throws -> Result {

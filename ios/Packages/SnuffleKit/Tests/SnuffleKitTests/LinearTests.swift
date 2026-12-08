@@ -15,6 +15,8 @@ struct LinearTests {
 
         #expect(try LinearAuth.code(from: URL(string: "https://snuffle.ai/oauth/linear?code=abc&state=state")!, pkce: pkce) == "abc")
         #expect(throws: SourceError.self) { try LinearAuth.code(from: URL(string: "https://snuffle.ai/oauth/linear?code=abc&state=other")!, pkce: pkce) }
+        #expect(throws: SourceError.self) { try LinearAuth.code(from: URL(string: "https://snuffle.ai/oauth/linear?code=abc&state=state&state=other")!, pkce: pkce) }
+        #expect(throws: SourceError.self) { try LinearAuth.code(from: URL(string: "https://snuffle.ai/oauth/linear?code=abc&code=def&state=state")!, pkce: pkce) }
         #expect(throws: SourceError.self) { try LinearAuth.code(from: URL(string: "https://snuffle.ai/oauth/linear?error=access_denied&state=state")!, pkce: pkce) }
 
         let token = try LinearAuth.parseToken(Data(#"{"access_token":"lin_oauth_a","token_type":"Bearer","expires_in":86399,"scope":"read","refresh_token":"lin_refresh_b"}"#.utf8), clientId: "client", now: now)

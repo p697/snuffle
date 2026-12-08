@@ -406,7 +406,19 @@ struct PostHogReadTool: PostHogAPITool {
         guard var path = try read.text("path") else { throw ToolInvalid(detail: "\"path\" is required.") }
         if path.hasPrefix("/") { path.removeFirst() }
         if let range = path.range(of: #"^api/(projects|environments)/[^/]+/"#, options: .regularExpression) { path.removeSubrange(range) }
-        guard !path.contains(".."), !path.contains("://"), Self.paths.contains(where: { path.hasPrefix($0) }) else {
+        let rawRoute = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? path
+        // Decode percent-encoding before checking traversal so `%2e%2e` or `%2f` cannot escape the allowlist.
+        guard let decodedRoute = rawRoute.removingPercentEncoding,
+              !decodedRoute.contains("%"),
+              !decodedRoute.contains("\\"),
+              !decodedRoute.contains("://"),
+              !decodedRoute.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else {
+            throw ToolInvalid(detail: "\"path\" must start with one of \(Self.paths.joined(separator: ", ")).")
+        }
+        let segments = decodedRoute.split(separator: "/", omittingEmptySubsequences: false)
+        guard !segments.contains("."), !segments.contains(".."),
+              Self.paths.contains(where: { decodedRoute.hasPrefix($0) }),
+              Self.paths.contains(where: { rawRoute.hasPrefix($0) }) else {
             throw ToolInvalid(detail: "\"path\" must start with one of \(Self.paths.joined(separator: ", ")).")
         }
         return Arguments(path: path)

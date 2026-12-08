@@ -56,15 +56,12 @@ struct AskSelectionDismissWatch: UIViewRepresentable {
     func makeUIView(context: Context) -> Watcher { Watcher() }
     func updateUIView(_ uiView: Watcher, context: Context) {}
 
+    static func dismantleUIView(_ uiView: Watcher, coordinator: ()) {
+        uiView.detach()
+    }
+
     final class Watcher: UIView, UIGestureRecognizerDelegate {
-        private lazy var tap: ShortTapRecognizer = {
-            let recognizer = ShortTapRecognizer(target: self, action: #selector(handleTap))
-            recognizer.cancelsTouchesInView = false
-            recognizer.delaysTouchesBegan = false
-            recognizer.delaysTouchesEnded = false
-            recognizer.delegate = self
-            return recognizer
-        }()
+        private var tap: ShortTapRecognizer?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -75,15 +72,24 @@ struct AskSelectionDismissWatch: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            tap.view?.removeGestureRecognizer(tap)
-            window?.addGestureRecognizer(tap)
+            tap?.view?.removeGestureRecognizer(tap!)
+            guard let window else { return }
+            let recognizer = tap ?? {
+                let created = ShortTapRecognizer(target: self, action: #selector(handleTap))
+                created.cancelsTouchesInView = false
+                created.delaysTouchesBegan = false
+                created.delaysTouchesEnded = false
+                created.delegate = self
+                tap = created
+                return created
+            }()
+            window.addGestureRecognizer(recognizer)
         }
 
-        deinit {
-            let recognizer = tap
-            MainActor.assumeIsolated {
-                recognizer.view?.removeGestureRecognizer(recognizer)
-            }
+        func detach() {
+            guard let tap else { return }
+            tap.view?.removeGestureRecognizer(tap)
+            self.tap = nil
         }
 
         @objc private func handleTap() {

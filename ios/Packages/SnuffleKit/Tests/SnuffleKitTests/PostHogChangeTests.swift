@@ -58,6 +58,9 @@ struct PostHogChangeTests {
         #expect(throws: ToolInvalid.self) { try tool.arguments(ToolArguments(["path": "?"])) }
         #expect(throws: ToolInvalid.self) { try tool.arguments(ToolArguments(["path": "hog_functions/"])) }
         #expect(throws: ToolInvalid.self) { try tool.arguments(ToolArguments(["path": "cohorts/../integrations/"])) }
+        #expect(throws: ToolInvalid.self) { try tool.arguments(ToolArguments(["path": "cohorts/%2e%2e/integrations/"])) }
+        #expect(throws: ToolInvalid.self) { try tool.arguments(ToolArguments(["path": "cohorts/%252e%252e/integrations/"])) }
+        #expect(throws: ToolInvalid.self) { try tool.arguments(ToolArguments(["path": "cohorts/..\\integrations/"])) }
         #expect(try tool.arguments(ToolArguments(["path": "/api/projects/1/annotations/?limit=20"])).path == "annotations/?limit=20")
     }
 
