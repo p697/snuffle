@@ -11,6 +11,7 @@ struct RefreshButton: View {
     @Environment(CatPlay.self) private var play
     @GestureState private var held = false
     @Environment(\.accent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var size: CGFloat = 92
     /// The tab in front: a project page open on it is read first.
     var tab: Tab = .today
@@ -18,24 +19,10 @@ struct RefreshButton: View {
 
     var body: some View {
         let head = CatPlace.buttonHead(size)
-        let home = director.sitting(at: .home)
-        let cat = play.cat ?? director.homeState(model.cat)
         ZStack(alignment: .top) {
-            CatCatch(token: director.landingToken(at: .home), direction: director.lastDirection) { motion in
-                if home {
-                    // Readiness changes once between refreshes. Wake at that deadline.
-                    let charged = model.lastRefresh?.addingTimeInterval(AppModel.chargeDuration) ?? .distantPast
-                    TimelineView(.explicit([Date.distantPast, charged])) { context in
-                        // A short hop keeps the chin close to the paws on the curved rim.
-                        PeekingCat(state: cat, ready: context.date >= charged && !model.isRefreshing, width: head, hopLimit: 7, motion: motion)
-                            .opacity(director.faded ? 0 : 1)
-                    }
-                }
-            }
+            HomePeekingCat(head: head)
             button
-            // Down the rim's curve a little, where the paws sit either side of the chin.
-            CatPaws(out: home && cat.out && !director.faded, width: head, kneading: cat.petted)
-                .offset(y: head * CatPaws.roundDrop)
+            HomeCatPaws(head: head)
             if play.envelope {
                 Envelope()
                     .offset(y: head * CatPaws.roundDrop - 6)
@@ -78,7 +65,7 @@ struct RefreshButton: View {
         .onChange(of: held) { _, held in if !held { play.released() } }
         .accessibilityAction(named: Text("摸摸 Snuffle")) { play.petForAccessibility(free: free) }
         // Fires when the finger lifts on the button. Sliding away releases the cat without toggling the refresh.
-        .buttonStyle(RefreshPressStyle(accent: accent) { isPressing in
+        .buttonStyle(RefreshPressStyle(accent: accent, chased: play.phase == .chase) { isPressing in
             if isPressing {
                 model.pressBegan()
             } else {
@@ -94,7 +81,7 @@ struct RefreshButton: View {
         return ZStack {
             ProgressArrow(
                 progress: model.isRefreshing ? model.refreshProgress : nil,
-                spinning: model.isRefreshing && !done && scenePhase == .active
+                spinning: model.isRefreshing && !reduceMotion && scenePhase == .active
             )
             .scaleEffect(done || heart != nil ? 0.2 : 1)
             .opacity(done || heart != nil ? 0 : 1)
@@ -150,21 +137,62 @@ private struct Envelope: View {
     }
 }
 
+/// Isolated from `RefreshButton.body` so 120 Hz laser-gaze updates only invalidate the peeking cat.
+private struct HomePeekingCat: View {
+    var head: CGFloat
+    @Environment(AppModel.self) private var model
+    @Environment(CatDirector.self) private var director
+    @Environment(CatPlay.self) private var play
+
+    var body: some View {
+        let home = director.sitting(at: .home)
+        let cat = play.cat ?? director.homeState(model.cat)
+        CatCatch(token: director.landingToken(at: .home), direction: director.lastDirection) { motion in
+            if home {
+                // Readiness changes once between refreshes. Wake at that deadline.
+                let charged = model.lastRefresh?.addingTimeInterval(AppModel.chargeDuration) ?? .distantPast
+                TimelineView(.explicit([Date.distantPast, charged])) { context in
+                    // A short hop keeps the chin close to the paws on the curved rim.
+                    PeekingCat(state: cat, ready: context.date >= charged && !model.isRefreshing, width: head, hopLimit: 7, motion: motion)
+                        .opacity(director.faded ? 0 : 1)
+                }
+            }
+        }
+    }
+}
+
+private struct HomeCatPaws: View {
+    var head: CGFloat
+    @Environment(AppModel.self) private var model
+    @Environment(CatDirector.self) private var director
+    @Environment(CatPlay.self) private var play
+
+    var body: some View {
+        let home = director.sitting(at: .home)
+        let cat = play.cat ?? director.homeState(model.cat)
+        // Down the rim's curve a little, where the paws sit either side of the chin.
+        CatPaws(out: home && cat.out && !director.faded, width: head, kneading: cat.petted)
+            .offset(y: head * CatPaws.roundDrop)
+    }
+}
+
 /// Draw the press directly from the button's touch state; the callback drives the cat and haptics.
 private struct RefreshPressStyle: ButtonStyle {
     let accent: Color
+    let chased: Bool
     let changed: (Bool) -> Void
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
+        let visualPressed = pressed && !chased
         return configuration.label
             .background {
                 Circle().fill(accent)
-                    .shadow(color: Palette.shadow.opacity(pressed ? 0.14 : 0.18), radius: pressed ? 4 : 10, y: pressed ? 2 : 6)
-                    .overlay(Circle().fill(Palette.onAccent.opacity(pressed ? 0.15 : 0)))
+                    .shadow(color: Palette.shadow.opacity(visualPressed ? 0.14 : 0.18), radius: visualPressed ? 4 : 10, y: visualPressed ? 2 : 6)
+                    .overlay(Circle().fill(Palette.onAccent.opacity(visualPressed ? 0.15 : 0)))
             }
-            .scaleEffect(pressed ? 0.94 : 1)
-            .animation(pressed ? nil : .spring(response: 0.3, dampingFraction: 0.55), value: pressed)
+            .scaleEffect(visualPressed ? 0.94 : 1)
+            .animation(visualPressed ? .easeOut(duration: 0.08) : .spring(response: 0.32, dampingFraction: 0.56), value: visualPressed)
             .contentShape(Circle())
             .onChange(of: pressed) { _, isPressing in changed(isPressing) }
     }

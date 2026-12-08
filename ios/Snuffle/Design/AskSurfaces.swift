@@ -81,8 +81,10 @@ struct WideButtonStyle: ButtonStyle {
     enum Role { case primary, secondary, destructive }
     var role: Role = .primary
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
         configuration.label
             .font(.system(size: 16, weight: .bold))
             .lineLimit(1)
@@ -92,7 +94,9 @@ struct WideButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(fill, in: Capsule())
             .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.8 : enabled ? 1 : 0.4)
+            .scaleEffect(pressed && !reduceMotion ? 0.975 : 1)
+            .opacity(pressed ? 0.84 : enabled ? 1 : 0.4)
+            .animation(pressed ? .easeOut(duration: 0.08) : .spring(response: 0.28, dampingFraction: 0.72), value: pressed)
     }
 
     private var fill: Color {
@@ -108,8 +112,10 @@ struct WideButtonStyle: ButtonStyle {
 struct SmallButtonStyle: ButtonStyle {
     var filled = true
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
         configuration.label
             .font(.system(size: 14, weight: .bold))
             .lineLimit(1)
@@ -117,9 +123,11 @@ struct SmallButtonStyle: ButtonStyle {
             .padding(.horizontal, 16)
             .frame(minHeight: 36)
             .background(filled ? Palette.ink : Palette.pill, in: Capsule())
-            .contentShape(Capsule())
             .frame(minHeight: 44)
-            .opacity(configuration.isPressed ? 0.8 : enabled ? 1 : 0.4)
+            .contentShape(Rectangle())
+            .scaleEffect(pressed && !reduceMotion ? 0.95 : 1)
+            .opacity(pressed ? 0.84 : enabled ? 1 : 0.4)
+            .animation(pressed ? .easeOut(duration: 0.08) : .spring(response: 0.28, dampingFraction: 0.72), value: pressed)
     }
 }
 
@@ -136,6 +144,7 @@ struct TextButtonStyle: ButtonStyle {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.45 : enabled ? 1 : 0.35)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 

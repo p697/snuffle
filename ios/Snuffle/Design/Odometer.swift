@@ -26,7 +26,7 @@ struct Odometer: View {
                     .task(id: motion.id) {
                         // Release the columns after even the slowest digit and its spring have settled.
                         let digits = text.count(where: \.isNumber)
-                        let duration = DigitColumn.duration(fromRight: max(0, digits - 1)) + 0.15
+                        let duration = max(DigitColumn.duration(fromRight: max(0, digits - 1)) + 0.15, nudge ? 0.72 : 0)
                         guard (try? await Task.sleep(for: .seconds(duration))) != nil else { return }
                         var transaction = Transaction()
                         transaction.disablesAnimations = true
@@ -39,6 +39,7 @@ struct Odometer: View {
             } else {
                 Text(verbatim: text)
                     .monospacedDigit()
+                    .kerning(0)
                     .frame(height: size)
                     .transition(.identity)
             }
@@ -68,17 +69,20 @@ struct Odometer: View {
 
     private func columns(from previous: String) -> some View {
         let characters = Array(text)
-        let old = Array(previous)
+        let oldDigits = previous.compactMap(\.wholeNumberValue)
         let digitCount = characters.filter(\.isNumber).count
         return HStack(spacing: 0) {
             ForEach(Array(characters.enumerated()), id: \.offset) { index, character in
                 if let digit = character.wholeNumberValue {
                     let column = characters[..<index].count(where: \.isNumber)
-                    let start = index < old.count ? old[index].wholeNumberValue ?? digit : digit
-                    DigitColumn(digit: digit, initial: start, fromRight: digitCount - 1 - column,
-                                size: size, nudge: nudge && column == digitCount - 1)
+                    let fromRight = digitCount - 1 - column
+                    let oldIndex = oldDigits.count - 1 - fromRight
+                    let start = oldIndex >= 0 ? oldDigits[oldIndex] : 0
+                    DigitColumn(digit: digit, initial: start, fromRight: fromRight,
+                                size: size, nudge: nudge && fromRight == 0)
+                        .id("d-\(fromRight)")
                 } else {
-                    Text(verbatim: String(character)).fixedSize().frame(height: size)
+                    Text(verbatim: String(character)).kerning(0).fixedSize().frame(height: size)
                 }
             }
         }
@@ -96,7 +100,7 @@ private struct DigitColumn: View {
     /// Rows from the top of the strip; the strip holds 0–9 twice, so a roll past 9 keeps going up. Starts on the
     /// digit, so a number that comes into view, even inside an animation, shows at once instead of rolling up from 0.
     @State private var position: Double
-    @State private var rolling = false
+    @State private var rollingRange: Range<Int>?
     @State private var nudges = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -110,23 +114,24 @@ private struct DigitColumn: View {
     }
 
     var body: some View {
-        // The offset belongs to a stable layer. Populate its full strip only during a roll.
+        // The offset belongs to a stable layer. Populate only the travelled digits during a roll.
         // At rest two glyphs suffice, including the next one that peeks in during a nudge.
         Text(verbatim: "0")
             .monospacedDigit()
             .hidden()
             .frame(height: size)
             .overlay(alignment: .top) {
-                let first = rolling ? 0 : digit
-                let end = rolling ? 20 : digit + 2
+                let range = rollingRange ?? (digit..<(digit + 2))
                 VStack(spacing: 0) {
-                    ForEach(first..<end, id: \.self) { row in
-                        Text(verbatim: String(row % 10)).frame(height: size)
+                    ForEach(range, id: \.self) { row in
+                        Text(verbatim: String(row % 10))
+                            .monospacedDigit()
+                            .frame(height: size)
                     }
                 }
                 .fixedSize()
-                .offset(y: CGFloat(first) * size)
-                .animation(nil, value: first)
+                .offset(y: CGFloat(range.lowerBound) * size)
+                .animation(nil, value: range.lowerBound)
                 .offset(y: -position * size)
             }
         // A third of the next digit shows, then the column settles back where it was.
@@ -156,21 +161,24 @@ private struct DigitColumn: View {
     /// the first half of the strip without moving.
     private func roll(from old: Int, to new: Int) {
         guard !reduceMotion else {
-            rolling = false
+            rollingRange = nil
             position = Double(new)
             return
         }
-        rolling = true
-        let target = Double(new < old ? new + 10 : new)
+        let target = new < old ? new + 10 : new
+        let low = min(old, Int(position.rounded(.down)))
+        let high = max(target, low) + 1
+        rollingRange = max(0, low)..<min(20, max(high, low + 2))
+        let targetPos = Double(target)
         withAnimation(.timingCurve(0.2, 0.9, 0.25, 1, duration: Self.duration(fromRight: fromRight))) {
-            position = target
+            position = targetPos
         } completion: {
-            guard position == target else { return }
+            guard position == targetPos else { return }
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
                 position = Double(new)
-                rolling = false
+                rollingRange = nil
             }
         }
     }

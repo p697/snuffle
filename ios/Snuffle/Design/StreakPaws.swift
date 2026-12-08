@@ -32,7 +32,7 @@ struct StreakPaws: View {
                 try? await Task.sleep(for: beat)
                 guard !Task.isCancelled else { return }
                 let landing = index == 2
-                withAnimation(landing ? .spring(response: 0.26, dampingFraction: 0.48) : .easeOut(duration: 0.16)) { shown = index + 1 }
+                withAnimation(landing && !reduceMotion ? .spring(response: 0.26, dampingFraction: 0.48) : .easeOut(duration: 0.16)) { shown = index + 1 }
                 if landing { stamp() }
             }
         }

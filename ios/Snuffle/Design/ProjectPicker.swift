@@ -12,6 +12,8 @@ struct ProjectPicker<Extra: View>: View {
     var pick: (UUID?) -> Void
     /// Shown after a project's name, like the reviews waiting for a reply.
     @ViewBuilder var extra: (Project) -> Extra
+    @Environment(AppModel.self) private var model: AppModel?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -46,14 +48,19 @@ struct ProjectPicker<Extra: View>: View {
             .padding(.horizontal, -16)
             // The picked chip may sit past the edge, as when a project is picked from 全部.
             .onChange(of: picked) { _, id in
-                withAnimation { proxy.scrollTo(id) }
+                withAnimation(reduceMotion ? .easeOut(duration: 0.18) : .snappy(duration: 0.28)) {
+                    proxy.scrollTo(id, anchor: .center)
+                }
             }
         }
     }
 
     private func chip(_ id: UUID?, @ViewBuilder label: () -> some View) -> some View {
         let selected = picked == id
-        return Button { pick(id) } label: {
+        return Button {
+            if !selected { model?.feedback.select() }
+            pick(id)
+        } label: {
             HStack(spacing: 6) { label() }
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(selected ? Palette.paper : Palette.ink)
@@ -62,8 +69,9 @@ struct ProjectPicker<Extra: View>: View {
                 .frame(minHeight: 44)
                 .background(selected ? Palette.ink : Palette.card, in: Capsule())
                 .contentShape(Capsule())
+                .animation(.easeOut(duration: 0.16), value: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.96, dim: 0.9))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

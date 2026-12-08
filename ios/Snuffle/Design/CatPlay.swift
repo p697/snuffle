@@ -111,6 +111,7 @@ final class CatPlay {
     @ObservationIgnored private var awardTimer: Task<Void, Never>?
     @ObservationIgnored private var badgeTimer: Task<Void, Never>?
     @ObservationIgnored private var pawsTimer: Task<Void, Never>?
+    @ObservationIgnored private var heartDrain: Task<Void, Never>?
     @ObservationIgnored private var stillAt: CGPoint?
     @ObservationIgnored private var reactions = 0
     @ObservationIgnored private var chased = false
@@ -215,6 +216,8 @@ final class CatPlay {
     }
 
     private func pet() {
+        heartDrain?.cancel()
+        heartDrain = nil
         phase = .pet
         cat = CatState(out: true, petted: true)
         heart = 0
@@ -244,9 +247,11 @@ final class CatPlay {
 
     private func drainHeart() {
         guard heart != nil else { return }
+        heartDrain?.cancel()
         withAnimation(.easeOut(duration: 0.3)) { heart = 0 }
-        Task { [weak self] in
+        heartDrain = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(320))
+            guard !Task.isCancelled else { return }
             if self?.heart == 0 { self?.heart = nil }
         }
     }
@@ -444,6 +449,7 @@ final class CatPlay {
         purring?.cancel()
         drainHeart()
         phase = .chase
+        model?.feedback.found()
         if !chased {
             chased = true
             Analytics.catPlayed(.chase)
@@ -463,7 +469,7 @@ final class CatPlay {
         stillAt = point
         still?.cancel()
         still = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(for: .milliseconds(380))
             guard !Task.isCancelled else { return }
             self?.pounce()
         }
@@ -482,7 +488,7 @@ final class CatPlay {
         chaser = Chaser(perch: from, move: .wiggle)
         hunt = Task { [weak self] in
             guard let self else { return }
-            try? await Task.sleep(for: .milliseconds(450))
+            try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             let end = Self.perch(on: target)
             let jump = CatJump(start: from, end: end)
@@ -539,7 +545,8 @@ final class CatPlay {
     /// Something else needs the cat (a refresh, another seat, the app leaving): play stops where it is.
     func abort() {
         guard phase != .idle || chaser != nil else { return }
-        for task in [script, purring, hunt, still] { task?.cancel() }
+        for task in [script, purring, hunt, still, heartDrain] { task?.cancel() }
+        heartDrain = nil
         hunt = nil
         holding = false
         stillAt = nil
@@ -590,16 +597,7 @@ struct CatPlayLayer: View {
             let origin = proxy.frame(in: .named(CatPlay.space)).origin
             ZStack(alignment: .topLeading) {
                 Color.clear.allowsHitTesting(false)
-                if let dot = play.dot {
-                    LaserDot()
-                        .position(x: dot.x - origin.x, y: dot.y - origin.y)
-                        .transition(.scale.combined(with: .opacity))
-                        .allowsHitTesting(false)
-                }
-                if let chaser = play.chaser {
-                    ChasingCat(chaser: chaser, dot: play.dot, origin: origin)
-                        .allowsHitTesting(false)
-                }
+                LaserOverlay(origin: origin)
                 if let card = play.card {
                     CatGiftCard(card: card, share: card.gift.map { gift in {
                         sheets.openShare(moment(for: gift), from: .gift)
@@ -642,7 +640,6 @@ struct CatPlayLayer: View {
             .animation(.spring(response: 0.4, dampingFraction: 0.62), value: play.award?.id)
             .animation(.spring(response: 0.4, dampingFraction: 0.6), value: play.badge)
             .animation(.easeOut(duration: 0.35), value: play.paws)
-            .animation(.easeOut(duration: 0.15), value: play.dot == nil)
         }
         .onAppear {
             play.bind(model: model, director: director)
@@ -693,27 +690,59 @@ struct CatPlayLayer: View {
     }
 }
 
+/// Isolated from `CatPlayLayer.body` so 120 Hz laser-dot tracking never invalidates cards, badges or covers.
+private struct LaserOverlay: View {
+    var origin: CGPoint
+    @Environment(CatPlay.self) private var play
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let dot = play.dot {
+                LaserDot()
+                    .position(x: dot.x - origin.x, y: dot.y - origin.y)
+                    .transition(.scale.combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+            if let chaser = play.chaser {
+                ChasingCat(chaser: chaser, dot: play.dot, origin: origin)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: play.dot == nil)
+    }
+}
+
 /// The cat off its seat: sitting by the dot looking at it, wiggling before a pounce, or in the air.
 private struct ChasingCat: View {
     var chaser: CatPlay.Chaser
     var dot: CGPoint?
     var origin: CGPoint
+    /// Keeps the timeline alive for the 0.4 s landing spring-out before pausing at rest.
+    @State private var settling = false
 
     var body: some View {
-        TimelineView(.animation(paused: chaser.move == .sit && chaser.state.reaction == nil)) { context in
+        let paused = chaser.move == .sit && !settling && chaser.state.reaction == nil
+        TimelineView(.animation(paused: paused)) { context in
             let t = context.date.timeIntervalSince(chaser.since)
             let frame = frame(at: t)
             let head = CatPerch(chin: frame.chin, width: frame.width).head
             ZStack(alignment: .topLeading) {
                 CatHead(state: chaser.state, width: frame.width, motion: frame.motion)
                     .position(x: head.midX - origin.x, y: head.midY - origin.y)
-                    .mask { CatCover(cover: frame.cover).fill().offset(x: -origin.x, y: -origin.y) }
+                    .modifier(OptionalCatCoverMask(cover: frame.cover, origin: origin))
                 if !chaser.move.airborne {
                     let paws = CatPlay.pawsCenter(of: chaser.perch)
                     CatPaws(out: true, width: chaser.perch.width)
                         .position(x: paws.x - origin.x, y: paws.y - origin.y)
                 }
             }
+        }
+        .task(id: chaser.since) {
+            guard chaser.move == .sit else { settling = false; return }
+            settling = true
+            try? await Task.sleep(for: .milliseconds(420))
+            guard !Task.isCancelled else { return }
+            settling = false
         }
     }
 
@@ -723,7 +752,7 @@ private struct ChasingCat: View {
         case .jump(let jump):
             return jump.frame(at: max(0, t), to: perch)
         case .wiggle:
-            let k = min(1, t / 0.45)
+            let k = min(1, t / 0.35)
             let motion = CatMotion(squash: 0.1 * k, tilt: 7 * sin(2 * .pi * 6 * t), ears: -4 * k, look: look(from: perch))
             return CatJump.Frame(chin: perch.chin, width: perch.width, motion: motion, cover: perch.cover)
         case .sit:
@@ -741,14 +770,38 @@ private struct ChasingCat: View {
     }
 }
 
-/// A red laser dot with a soft glow.
+private struct OptionalCatCoverMask: ViewModifier {
+    var cover: CatPerch.Cover?
+    var origin: CGPoint
+
+    func body(content: Content) -> some View {
+        if let cover {
+            content.mask { CatCover(cover: cover).fill().offset(x: -origin.x, y: -origin.y) }
+        } else {
+            content
+        }
+    }
+}
+
+/// A red laser dot with a soft glow drawn with a radial gradient instead of a real-time blur pass.
 private struct LaserDot: View {
+    private static let red = Color(red: 1, green: 0.22, blue: 0.2)
+
     var body: some View {
-        Circle()
-            .fill(Color(red: 1, green: 0.22, blue: 0.2))
-            .frame(width: 12, height: 12)
-            .background(Circle().fill(Color(red: 1, green: 0.22, blue: 0.2).opacity(0.35)).frame(width: 30, height: 30).blur(radius: 6))
-            .accessibilityHidden(true)
+        ZStack {
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Self.red.opacity(0.45), Self.red.opacity(0.18), Self.red.opacity(0)],
+                    center: .center,
+                    startRadius: 4,
+                    endRadius: 20
+                ))
+                .frame(width: 40, height: 40)
+            Circle()
+                .fill(Self.red)
+                .frame(width: 12, height: 12)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -803,7 +856,7 @@ struct CatGiftCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .accessibilityLabel(Text(Self.spoken(card)))
         .accessibilityIdentifier("catGift")
     }
