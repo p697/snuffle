@@ -16,7 +16,7 @@
   },
   "join": {
     "title": "3 步加入公测",
-    "get": ["装上 TestFlight", "Apple 官方的测试 App，免费", "去 App Store"],
+    "get": ["装上 TestFlight", "Apple 官方的测试 App，免费", "去 App Store", "Apple 官方测试 App，扫码下载"],
     "open": ["打开邀请", "用 iPhone 相机扫这个码", "在这台 iPhone 上直接打开", "打开邀请"],
     "install": ["接受，再安装", "点完这两下，猫就住进主屏幕", "接受", "安装"],
     "note": "需要 iOS 18 或更高版本，Android 版随后推出"

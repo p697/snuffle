@@ -10,7 +10,7 @@ const origin = "https://snuffle.ai";
 const repo = "https://github.com/p697/snuffle";
 const email = "support@snuffle.ai";
 // Store pages, once the app is live there; until then the badges say "coming soon", and iPhones join the public
-// TestFlight beta instead of the App Store. public/media/testflight-qr.svg encodes the invite (README "Launch").
+// TestFlight beta instead of the App Store. Computers show both as QR codes, from scripts/qr.sh (README "Launch").
 const stores = { appStore: null, googlePlay: null };
 const beta = { invite: "https://testflight.apple.com/join/hsM92JCh", testFlight: "https://apps.apple.com/app/testflight/id899247664" };
 
@@ -218,14 +218,15 @@ function badges(copy) {
   return `<div class="stores">${iPhone}${badge(logo("googleplay"), stores.googlePlay ? "" : copy.download.soon, "Google Play", stores.googlePlay)}</div>`;
 }
 
-// The invite as a QR code, for visitors on a computer to scan with their iPhone; the app icon sits on its middle
-// (it is encoded at level H, which survives that).
-const qr = (className) => `<span class="qr ${className}"><img src="${asset("media/testflight-qr.svg").url}" width="148" height="148" alt=""><img class="qr-icon" src="${asset("apple-touch-icon.png").url}" width="40" height="40" alt=""></span>`;
+// A QR code for visitors on a computer to scan with their iPhone: the invite, marked with the app's icon, or TestFlight
+// on the App Store, marked with the App Store's (codes are encoded at level H, which survives the icon).
+const qr = (name, icon) => `<span class="qr on-desk"><img src="${asset(`media/qr-${name}.svg`).url}" width="148" height="148" alt=""><img class="qr-icon" src="${asset(icon).url}" width="40" height="40" alt=""></span>`;
+const inviteCode = () => qr("invite", "apple-touch-icon.png");
 
 // Under the hero's badges: the code to scan on a computer, and a way to the steps below.
-const scan = (copy) => stores.appStore ? "" : `<div class="scan">${qr("on-desk")}<p><b class="on-desk">${esc(copy.download.scan)}</b><a href="#join">${esc(copy.download.how)}${icons.down}</a></p></div>`;
+const scan = (copy) => stores.appStore ? "" : `<div class="scan">${inviteCode()}<p><b class="on-desk">${esc(copy.download.scan)}</b><a href="#join">${esc(copy.download.how)}${icons.down}</a></p></div>`;
 
-// The three steps into the TestFlight beta; step two is the code on a computer and the invite on a phone.
+// The three steps into the TestFlight beta; the first two are QR codes on a computer and links on a phone.
 function join(copy) {
   if (stores.appStore) return "";
   const { get, open, install, note } = copy.join;
@@ -234,9 +235,10 @@ function join(copy) {
   return `<div class="join-wrap" id="join">
     <h3 class="join-title">${esc(copy.join.title)}</h3>
     <ol class="join">
-      ${step(1, [get[0], `<span class="step-note">${esc(get[1])}</span>`], link(beta.testFlight, get[2]))}
+      ${step(1, [get[0], `<span class="step-note on-desk">${esc(get[3])}</span><span class="step-note on-phone">${esc(get[1])}</span>`],
+        `${qr("testflight", logo("appstore"))}<span class="on-phone">${link(beta.testFlight, get[2])}</span>`)}
       ${step(2, [open[0], `<span class="step-note on-desk">${esc(open[1])}</span><span class="step-note on-phone">${esc(open[2])}</span>`],
-        `${qr("on-desk")}<span class="on-phone">${link(beta.invite, open[3])}</span>`)}
+        `${inviteCode()}<span class="on-phone">${link(beta.invite, open[3])}</span>`)}
       ${step(3, [install[0], `<span class="step-note">${esc(install[1])}</span>`],
         `<span class="taps" aria-hidden="true"><span>${esc(install[2])}</span>${icons.next}<span>${esc(install[3])}</span></span>`)}
     </ol>
