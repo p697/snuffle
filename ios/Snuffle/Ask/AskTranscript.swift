@@ -2,13 +2,14 @@ import SnuffleKit
 import SwiftUI
 
 /// A conversation inside the 问问 tab: each question pinned to the top as it is asked and its answer written under
-/// it, down past the screen's edge, where the person reads it at their own pace. The newest words are followed only
-/// once the person goes to them: scrolling to the end, or the button back to the newest.
+/// it, down past the screen's edge, where the person reads it at their own pace. Only the person moves it: the words,
+/// charts, cards and next questions an answer brings grow in below and never scroll what is being read, and the
+/// newest is a tap on the button away.
 struct AskTranscript: View {
     var conversation: AskConversation
-    /// The input's top edge on screen. The input and the keyboard float over the conversation's foot, and the room
-    /// they take is padding at its end.
-    var composerTop: CGFloat
+    /// Where the input's top edge is on screen. The input and the keyboard float over the conversation's foot, and the
+    /// room they take is padding at its end.
+    var composer: AskComposerEdge
     /// The newest answer's questions to go on with, at its foot.
     var followUps: [String]
     var askFollowUp: (String) -> Void
@@ -22,12 +23,12 @@ struct AskTranscript: View {
     /// The conversation's bottom edge on screen.
     @State private var foot: CGFloat = 0
     @State private var phase = ScrollPhase.idle
-    /// Keeps the newest words in view. On for a conversation opened at its end; off when a question is asked, so its
-    /// answer is read from the top as it is written; on once the person scrolls down to the end or asks for the
-    /// newest; off again at a touch.
-    @State private var following: Bool
-    /// Where a drag on the conversation began, to tell scrolling down to the end from a touch that bounced back.
-    @State private var dragFrom: CGFloat?
+    /// The end was in view when last measured in a room that held still: a change of room changes the content's height
+    /// with it, so the measures that come with it do not say where the end was.
+    @State private var endInView = true
+    /// The newest question was asked, or still answered, on this page: what lands at its foot comes in as it lands,
+    /// rather than being there as in a conversation opened afterwards.
+    @State private var arriving: UUID?
     /// Until when a question just asked glides to the top. Nothing else moves the conversation meanwhile, so the
     /// glide runs as one motion, alongside the question's copy flying there from the input (`AskFlight`).
     @State private var landing = Date.distantPast
@@ -36,14 +37,13 @@ struct AskTranscript: View {
 
     static let page = 30
 
-    init(conversation: AskConversation, composerTop: CGFloat, followUps: [String] = [],
+    init(conversation: AskConversation, composer: AskComposerEdge, followUps: [String] = [],
          askFollowUp: @escaping (String) -> Void = { _ in }) {
         self.conversation = conversation
-        self.composerTop = composerTop
+        self.composer = composer
         self.followUps = followUps
         self.askFollowUp = askFollowUp
-        // An answer still being written is read from its top, like one just asked.
-        _following = State(initialValue: conversation.turns.last?.isRunning != true)
+        _arriving = State(initialValue: conversation.turns.last.flatMap { $0.isRunning ? $0.id : nil })
     }
     nonisolated static let topInset: CGFloat = 8
     /// As long as the question's copy takes to fly up.
@@ -53,6 +53,8 @@ struct AskTranscript: View {
     struct Geometry: Equatable {
         /// The scroll view's height. The keyboard does not change it: the conversation stays put behind it.
         var container: CGFloat = 0
+        /// The room at the end it was measured with (`bottomInset`).
+        var inset: CGFloat = 0
         /// Some of the conversation is below the bottom edge.
         var below = false
         /// The end of the conversation is out of sight below.
@@ -62,7 +64,7 @@ struct AskTranscript: View {
     private var last: AskTurn? { conversation.turns.last }
 
     /// Room at the end for the input, and the keyboard while it is up, floating over it.
-    private var bottomInset: CGFloat { max(0, foot - composerTop) + 16 }
+    private var bottomInset: CGFloat { max(0, foot - composer.top) + 16 }
 
     /// The height the turns are seen in, between the top and the input. The newest turn's room and the padding under
     /// it change together, so the content's height, and where its end is scrolled to, stay the same as the input and
@@ -93,9 +95,12 @@ struct AskTranscript: View {
                                     shownCard: $shownCard)
                             .equatable()
                         if turn.id == last?.id, !followUps.isEmpty {
-                            AskFollowUps(questions: followUps, ask: askFollowUp)
+                            AskFollowUps(questions: followUps, live: arriving == turn.id, ask: askFollowUp)
                         }
                     }
+                    // As tall as it is, whatever room is kept below it: offered the screen's height, a chart's figures
+                    // would shrink to fit, and grow back once the answer outgrows it.
+                    .fixedSize(horizontal: false, vertical: true)
                     // The newest turn takes the screen, so its question can sit at the top while it is answered.
                     .frame(minHeight: turn.id == last?.id ? max(0, visible - Self.topInset) : nil, alignment: .top)
                     .background {
@@ -120,6 +125,8 @@ struct AskTranscript: View {
         }
         .scrollPosition($position)
         // Opens at the newest: its question at the top when its answer is short, the answer's end when it is long.
+        // SwiftUI goes back to this anchor at every change of the content's size until the position is first set,
+        // pulling the conversation down as an answer comes in: the first measure of the room it is seen in sets it.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
@@ -127,27 +134,12 @@ struct AskTranscript: View {
         // edge ends at the content's end, so neither the safe area nor any inset counts here.
         .onScrollGeometryChange(for: Geometry.self) { scroll in
             let under = scroll.contentSize.height - scroll.contentOffset.y - scroll.containerSize.height
-            return Geometry(container: scroll.containerSize.height, below: under > 1, far: under > 80)
-        } action: { _, value in
+            return Geometry(container: scroll.containerSize.height, inset: bottomInset, below: under > 1, far: under > 80)
+        } action: { old, value in
+            if value.container == old.container, value.inset == old.inset { endInView = !value.below }
             geometry = value
         }
-        .onScrollPhaseChange { _, value, context in
-            phase = value
-            let scroll = context.geometry
-            if value == .tracking || value == .interacting {
-                // Any touch lets go of the newest words.
-                following = false
-                if dragFrom == nil { dragFrom = scroll.contentOffset.y }
-            } else if value == .idle, let from = dragFrom {
-                dragFrom = nil
-                // Scrolled down to the end: the newest words are followed from here, and what came meanwhile shown.
-                let under = scroll.contentSize.height - scroll.contentOffset.y - scroll.containerSize.height
-                if under <= 1, scroll.contentOffset.y > from + 24 {
-                    following = true
-                    follow()
-                }
-            }
-        }
+        .onScrollPhaseChange { _, value in phase = value }
         .overlay(alignment: .bottom) { AskScrim(height: bottomInset) }
         .overlay(alignment: .bottom) { jump }
         .background { AskSelectionDismissWatch() }
@@ -159,31 +151,16 @@ struct AskTranscript: View {
             if id != nil { AskTextSelection.shared.clear() }
         }
         .onDisappear { AskTextSelection.shared.clear() }
-        .onChange(of: last?.id) {
-            following = false
-            land()
-        }
-        // The input grows with what is typed, the keyboard comes and goes: the end stays in view.
+        .onChange(of: last?.id) { land() }
+        // Measured first, settling as the page opens, the input growing with what is typed, the keyboard coming and
+        // going: an end that was in view stays in view, and one being scrolled to is still gone to. As the conversation
+        // first opens, at its end, this sets the position.
         .onChange(of: visible) {
-            guard following, !isLanding else { return }
+            guard !isLanding, endInView || phase == .animating else { return }
             withAnimation(.smooth(duration: 0.3)) { position.scrollTo(edge: .bottom) }
         }
-        // The answer being written runs past the bottom edge: it is followed down.
-        .onChange(of: geometry.below) { follow() }
         .onChange(of: last?.status) { _, status in
-            switch status {
-            case .stopped, .failed:
-                // Ended without an answer: what to do next is at the turn's foot.
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(max(0, landing.timeIntervalSinceNow)))
-                    guard following else { return }
-                    withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
-                }
-            case .done:
-                settle()
-            default:
-                break
-            }
+            if status == .running { arriving = last?.id }
         }
         .sensoryFeedback(trigger: last?.status) { old, new in
             model.settings.haptics && old == .running && new == .done ? .impact(flexibility: .soft, intensity: 0.5) : nil
@@ -227,31 +204,13 @@ struct AskTranscript: View {
         }
     }
 
-    /// The answer being written runs past the bottom edge while the person is at the end: it is followed down.
-    private func follow() {
-        guard following, geometry.below, !isLanding, phase == .idle || phase == .animating, last?.isRunning == true else { return }
-        withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
-    }
-
-    /// An answer done: its charts, cards and actions land under the text. Followed to the end, the end stays in
-    /// view; otherwise nothing moves under the person reading, and `jump` offers the end.
-    private func settle() {
-        Task { @MainActor in
-            // A frame or two for them to be laid out and `geometry` measured, and any glide to have ended.
-            try? await Task.sleep(for: .seconds(max(0.12, landing.timeIntervalSinceNow)))
-            guard following, phase == .idle else { return }
-            withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
-        }
-    }
-
-    /// Back to the newest words, when they are out of sight below: while they are written under the screen, or once
-    /// an answer's cards and next questions land there. Following them from then on. App Store screenshots
-    /// (`-storeShots`) leave it out, as it would sit over the answer they show.
+    /// Down to the newest, when it is out of sight below: words written under the screen, or an answer's cards and next
+    /// questions landed there. Once: what comes after grows in below again. App Store screenshots (`-storeShots`)
+    /// leave it out, as it would sit over the answer they show.
     @ViewBuilder
     private var jump: some View {
-        if geometry.far, !following || last?.isRunning != true, !SharedContainer.hidesDemoMarks {
+        if geometry.far, !SharedContainer.hidesDemoMarks {
             Button {
-                following = true
                 withAnimation(.easeOut(duration: 0.22)) { position.scrollTo(edge: .bottom) }
             } label: {
                 Image(systemName: "arrow.down")
@@ -276,10 +235,15 @@ struct AskTranscript: View {
     }
 }
 
-/// Questions to go on with, under the newest answer: each whole, wrapping onto a second line rather than cut.
+/// Questions to go on with, under the newest answer: each whole, wrapping onto a second line rather than cut. Landing
+/// with the answer, they come in one by one after its own foot (`AskAnswerView.foot`).
 private struct AskFollowUps: View {
     var questions: [String]
+    var live: Bool
     var ask: (String) -> Void
+
+    /// After the answer's cards and buttons.
+    static let after = 3
 
     var body: some View {
         FlowLayout(spacing: 8, lineSpacing: 8) {
@@ -297,7 +261,7 @@ private struct AskFollowUps: View {
                         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line))
                 }
                 .buttonStyle(.plain)
-                .transition(.opacity.combined(with: .offset(y: 6)).animation(.easeOut(duration: 0.28).delay(Double(index) * 0.05)))
+                .arrives(Self.after + index, live: live, rise: 6)
             }
         }
         .accessibilityElement(children: .contain)
@@ -846,6 +810,10 @@ private struct AskAnswerView: View {
     /// The answer once it is done; nil while it is written.
     private var answer: AskAnswer? { turn.status == .done ? turn.answer : nil }
 
+    /// It was written while on screen (only then is `shown` set): its figures, cards and buttons come in as they land,
+    /// rather than being there as in a conversation opened afterwards.
+    private var arrivedHere: Bool { shown != nil }
+
     var body: some View {
         let text = answer?.answer ?? shown ?? AskParagraphs.streamed(turn.draft)
         VStack(alignment: .leading, spacing: 12) {
@@ -892,7 +860,7 @@ private struct AskAnswerView: View {
         return AskProse(text: text, cards: answer?.cards.count ?? 0, arrivals: answer == nil ? arrivals.stretches : [],
                         streaming: answer == nil, paused: !ask.isVisible, selectable: true, figures: figures,
                         onCite: showCard, feedback: feedback) { shown in
-            self.figures(shown)
+            self.figures(shown, at: 0)
         }
         .tint(Palette.ink)
         .environment(\.openURL, OpenURLAction { url in
@@ -905,14 +873,16 @@ private struct AskAnswerView: View {
     }
 
     /// Once done: what it kept, made and offers, the figures its text did not place (an answer from before figures
-    /// went into the text keeps them all here), its cards and pages, and copying or rating it.
+    /// went into the text keeps them all here), its cards and pages, and copying or rating it; landing, in that order.
     @ViewBuilder
     private func foot(_ answer: AskAnswer) -> some View {
-        ForEach(turn.memory ?? [], id: \.self) { change in MemoryChangeRow(change: change) }
-        ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id) }
-        if let refusal = turn.needsPro, !model.pro.isPro { ProOfferRow(refusal: refusal) }
+        ForEach(turn.memory ?? [], id: \.self) { change in MemoryChangeRow(change: change).arrives(0, live: arrivedHere) }
+        ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id).arrives(0, live: arrivedHere) }
+        if let refusal = turn.needsPro, !model.pro.isPro { ProOfferRow(refusal: refusal).arrives(0, live: arrivedHere) }
         let unplaced = answer.unplaced
-        if !unplaced.isEmpty { figures(unplaced) }
+        let cardsAt = unplaced.isEmpty ? 1 : 2
+        let linksAt = cardsAt + (answer.cards.count + 1) / 2
+        if !unplaced.isEmpty { figures(unplaced, at: 1) }
         if !answer.cards.isEmpty {
             // Two to a row, the pair the same height.
             Grid(horizontalSpacing: 10, verticalSpacing: 10) {
@@ -922,13 +892,12 @@ private struct AskAnswerView: View {
                             Button { showCard(index + 1) } label: { AskCardTile(card: answer.cards[index], number: index + 1) }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("askCard-\(index + 1)")
+                                .arrives(cardsAt + start / 2, live: arrivedHere)
                         }
                         if start + 1 == answer.cards.count { Color.clear.gridCellUnsizedAxes(.vertical) }
                     }
                 }
             }
-            // Rows as tall as their tallest card, not stretched by the room the newest turn keeps below.
-            .fixedSize(horizontal: false, vertical: true)
         }
         if !answer.links.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
@@ -938,21 +907,26 @@ private struct AskAnswerView: View {
                     }
                 }
             }
+            .arrives(linksAt, live: arrivedHere)
         }
-        actions(answer)
+        actions(answer).arrives(answer.links.isEmpty ? linksAt : linksAt + 1, live: arrivedHere)
     }
 
     // MARK: Figures
 
-    /// Figures in a row: each chart and review alone, pictures side by side.
-    private func figures(_ figures: [AskFigure]) -> some View {
+    /// Figures in a row: each chart and review alone, pictures side by side, coming in `at` their place among what
+    /// lands.
+    private func figures(_ figures: [AskFigure], at index: Int) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Self.runs(figures), id: \.id) { run in
-                switch run {
-                case .chart(let id): chart(id)
-                case .review(let id): review(id)
-                case .images(let ids): AskImagesView(sources: ids.map { .answer(turn.id, $0) })
+                Group {
+                    switch run {
+                    case .chart(let id): chart(id)
+                    case .review(let id): review(id)
+                    case .images(let ids): AskImagesView(sources: ids.map { .answer(turn.id, $0) })
+                    }
                 }
+                .arrives(index, live: arrivedHere)
             }
         }
     }

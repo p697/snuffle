@@ -192,7 +192,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   renewal or cancellation day and the available store and store country. Only a complete, exact cohort of up to
   five customers is checked, with one page of up to 100 events per customer. Only matching profiles are read,
   with expanded attributes. A single order takes at most seven requests and a grouped row at most eleven.
-  Historical purchases can be missed when a customer's latest purchase changes. Closing the sheet discards its results.
+  Historical purchases can be missed when a customer's latest purchase changes. A PostHog order's payer is certain:
+  the person of its event (`PostHogPayer.swift`). Two queries run side by side, each finding the person by the
+  event's uuid within a day of its time: their payment events with their properties (email, name, city, first
+  source), and their last year in one row (active days, events, sessions, surfaces, most sent events). The second
+  scans the project's year of events, as `person_id` is not in PostHog's sort key: about a second warm and up to
+  ten cold on a hundred million events, so the payer shows first. Closing the sheet discards its results.
   定时 (`Tasks/`, and `Tasks/` in SnuffleKit) keeps scheduled tasks on the phone (`TaskStore`, a file of its own in
   demo mode): a morning brief, a question asked again, or a reminder. Each task's next times are one-off
   notifications (`TaskNotifications`: 8 per task, 60 in all, redone when tasks change and when the app comes back).
@@ -216,8 +221,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   tab again goes home, and 新对话 goes home with the keyboard up. A sent question flies from the input to the top of the screen and the
   answer streams in under it (`AskProse`: cited numbers drawn with a highlighter, new words fading in; once settled,
   consecutive text blocks between figures and user bubbles render in `AskSelectableText` so selection spans paragraphs
-  within the text's bounds and clears on tapping outside or switching tabs); the transcript
-  follows the answer until the person scrolls up. Like an article's illustrations, each figure the answer places
+  within the text's bounds and clears on tapping outside or switching tabs). Only the person
+  scrolls the transcript: what the answer brings grows in below the place being read, its figures, cards, buttons and
+  next questions rising into place one after another as they land (`Arrival`), and ↓ goes down to the newest once.
+  Like an article's illustrations, each figure the answer places
   (`[[r2]]` in its text) shows right after the paragraph that speaks of it, as soon as that paragraph is written, and
   stays there when the answer is done: up to four charts (`AskChartView`: days as bars, a split ranked against the
   window before, a funnel or weekly cohorts drawn as the dashboards draw them, each store's rating as the 商店 tab

@@ -1,8 +1,10 @@
 import SnuffleKit
 import SwiftUI
 
-/// An order opened from the 收入 tab: what is known of it, and for a RevenueCat order its possible payers, looked
-/// for when the sheet opens (`AppModel.payers`). Permission errors link to RevenueCat's key settings.
+/// An order opened from the 收入 tab: what is known of it, and who paid it, looked for when the sheet opens
+/// (`AppModel.payers`): a RevenueCat order's possible payers, or the PostHog person whose event it is, with what they
+/// did in the last year (`AppModel.payerActivity`), read beside it as it can take seconds. Permission errors link to
+/// RevenueCat's key settings.
 struct OrderSheet: View {
     var project: Project
     var order: Order
@@ -10,6 +12,7 @@ struct OrderSheet: View {
     @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
     @State private var state: LookupState = .looking
+    @State private var activity: PayerActivityState = .looking
     @State private var attempt = 0
     /// The share panel, over this sheet rather than from the root, which cannot present while this is up.
     @State private var sharing: ShareRequest?
@@ -104,7 +107,7 @@ struct OrderSheet: View {
     /// "12/02 · Google Play · 到手 $1.67 · Pocket Ferry": the time, or the day when only it is known.
     private var details: String {
         var parts = [order.dayOnly == true ? Format.day(order.date, in: TimeZone(identifier: "UTC")!) + " (UTC)" : Format.moment(order.date)]
-        if let meta = MoneyText.meta(of: order, currency: project.revenueCurrency) { parts.append(meta) }
+        if let meta = MoneyText.meta(of: order, currency: project.revenueCurrency, clock: false) { parts.append(meta) }
         if model.moneyProjects.count > 1 { parts.append(project.name) }
         return parts.joined(separator: " · ")
     }
@@ -122,6 +125,9 @@ struct OrderSheet: View {
             .font(.system(size: 14))
             .foregroundStyle(Palette.ink2)
             .frame(maxWidth: .infinity, minHeight: 64)
+        case .done(.person(let person)):
+            Text("付款人").font(.headline).accessibilityAddTraits(.isHeader)
+            PayerCard(payer: person, currency: project.revenueCurrency, activity: activity)
         case .done(.found(let payers)):
             Text("可能的付款人").font(.headline).accessibilityAddTraits(.isHeader)
             ForEach(payers) { PayerCard(payer: $0) }
@@ -189,10 +195,16 @@ struct OrderSheet: View {
             return
         }
         state = .looking
+        activity = .looking
+        // Read beside the payer and shown once it comes: it scans a year of events.
+        async let reading = model.payerActivity(of: order, in: project)
         do {
             let lookup = try await model.payers(of: order, in: project)
             state = .done(lookup)
             if !again { Analytics.orderOpened(platform, payer: Self.outcome(lookup)) }
+            if case .person = lookup {
+                do { activity = .done(try await reading) } catch is CancellationError {} catch { activity = .failed }
+            }
         } catch is CancellationError {
             return
         } catch {
@@ -205,6 +217,7 @@ struct OrderSheet: View {
 
     private static func outcome(_ lookup: Payer.Lookup?) -> Analytics.PayerOutcome {
         switch lookup {
+        case .person: .person
         case .found: .possibleMatch
         case .notAllowed: .notAllowed
         case .tooMany: .tooMany
@@ -214,71 +227,70 @@ struct OrderSheet: View {
     }
 }
 
-/// The customer who paid an order: who they are, when they came, what they paid in all and payment by payment.
+/// What reading a PostHog payer's year (`PayerActivity`) has come to.
+enum PayerActivityState: Equatable {
+    case looking
+    /// Nil: no event in the year.
+    case done(PayerActivity?)
+    case failed
+}
+
+/// The customer who paid an order: who they are, when they came, what they paid in all and payment by payment; for a
+/// PostHog person (`activity` set) also how much they use the product and what for.
 private struct PayerCard: View {
     var payer: Payer
+    /// RevenueCat's amounts are in US dollars; PostHog's in the project's revenue currency.
+    var currency = "USD"
+    /// Nil for a RevenueCat customer.
+    var activity: PayerActivityState?
     @Environment(\.accent) private var accent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                Image(systemName: "person.crop.circle.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(Palette.faint)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: payer.email ?? payer.name ?? MoneyText.platform(payer.platform, version: payer.appVersion) ?? payer.id)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                    if payer.email != nil || payer.name != nil, let platform = MoneyText.platform(payer.platform, version: payer.appVersion) {
-                        Text(verbatim: platform).font(.system(size: 12)).foregroundStyle(Palette.ink2)
-                    }
-                }
-                Spacer(minLength: 4)
-                if let renewing = payer.renewing {
-                    Text(renewing ? "会续费" : "已关续费")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(renewing ? Palette.up : Palette.warn)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(renewing ? Palette.upSoft : Palette.pill, in: Capsule())
-                }
-            }
+            header
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 14) {
-                GridRow {
-                    fact("首次打开", Format.moment(payer.firstSeen), note: lead)
-                    fact("最近打开", payer.lastSeen.map { Format.ago($0) } ?? "–", note: payer.country.flatMap(Format.place))
-                }
-                GridRow {
-                    fact("累计付款", Format.money(payer.paid), note: String(localized: "\(payer.payments.filter { $0.amount > 0 }.count) 笔", comment: "Number of sales, after the revenue amount."))
-                    fact("本单实付", local ?? Format.money(payer.order.amount), note: payer.order.expires.map { String(localized: "有效至 \(Format.moment($0))") })
-                }
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(payer.payments) { payment in
-                    let current = payment.id == payer.order.id
-                    HStack {
-                        Text(verbatim: MoneyText.payment(payment.kind))
-                            .font(.system(size: 14, weight: current ? .bold : .regular))
-                            .foregroundStyle(Palette.ink)
-                        Text(verbatim: Format.moment(payment.date))
-                            .font(.system(size: 13))
-                            .foregroundStyle(Palette.mute)
-                        Spacer()
-                        Text(verbatim: Format.money(payment.amount))
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(payment.amount < 0 ? Palette.bad : Palette.ink)
+                if activity == nil {
+                    GridRow {
+                        fact("首次打开", Format.moment(payer.firstSeen), note: lead)
+                        fact("最近打开", payer.lastSeen.map { Format.ago($0) } ?? "–", note: payer.country.flatMap(Format.place))
                     }
-                    .padding(.vertical, 9)
-                    .padding(.horizontal, 8)
-                    .background(current ? accent.opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .padding(.horizontal, -8)
-                    .accessibilityElement(children: .combine)
+                    GridRow {
+                        fact("累计付款", Format.money(payer.paid), note: sales)
+                        fact("本单实付", local ?? Format.money(payer.order.amount), note: payer.order.expires.map { String(localized: "有效至 \(Format.moment($0))") })
+                    }
+                } else {
+                    GridRow {
+                        fact("首次使用", Format.date(payer.firstSeen), note: lead)
+                        fact("最近使用", year?.lastSeen.map { Format.ago($0) } ?? "–", note: place)
+                            .redacted(reason: loading ? .placeholder : [])
+                    }
+                    if loading || year != nil {
+                        GridRow {
+                            fact("活跃天数", String(localized: "\(year?.activeDays ?? 120) 天", comment: "Days with use, in the last year."),
+                                 note: String(localized: "近 30 天 \(year?.recentDays ?? 12) 天", comment: "Days with use in the last 30 days."))
+                            fact("近一年事件", Format.number(year?.events ?? 1200),
+                                 note: String(localized: "\(year?.sessions ?? 120) 次会话", comment: "Number of sessions (visits), under the year's events."))
+                        }
+                        .redacted(reason: loading ? .placeholder : [])
+                        .accessibilityHidden(loading)
+                    }
+                    if payer.complete {
+                        GridRow {
+                            fact("累计付款", Format.money(payer.paid, currency: currency), note: sales)
+                            fact("本单", payer.ordinal.map { String(localized: "第 \($0) 次购买", comment: "The order is the customer's Nth purchase.") } ?? "–", note: payer.order.product)
+                        }
+                    }
                 }
             }
+            if let year {
+                if !year.surfaces.isEmpty { bars("用过的端", rows: uses(year.surfaces), identifier: "payerSurfaces") }
+                if !year.top.isEmpty { bars("常用功能", rows: features(year.top), identifier: "payerFeatures") }
+            } else if loading {
+                bars("常用功能", rows: features((1...3).map { PayerActivity.Tally(name: "feature_name", count: 40 / $0) }), identifier: "")
+                    .redacted(reason: .placeholder)
+                    .accessibilityHidden(true)
+            }
+            payments
             Text(verbatim: payer.id)
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(Palette.mute)
@@ -289,6 +301,169 @@ private struct PayerCard: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .animation(.smooth(duration: 0.3), value: activity)
+    }
+
+    // MARK: Who
+
+    /// The name, or else the email, then what else says who they are: the email under a name, and where they use
+    /// the product (RevenueCat's platform, or PostHog's surfaces and where they first came from).
+    private var header: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "person.crop.circle.fill")
+                .font(.system(size: 34))
+                .foregroundStyle(Palette.faint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: payer.name ?? payer.email ?? platform ?? (activity == nil ? payer.id : String(localized: "匿名用户")))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                if payer.name != nil, let email = payer.email {
+                    Text(verbatim: email)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.ink2)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+                if let origin {
+                    Text(verbatim: origin).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(2)
+                }
+            }
+            Spacer(minLength: 4)
+            if let renewing = payer.renewing {
+                Text(renewing ? "会续费" : "已关续费")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(renewing ? Palette.up : Palette.warn)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(renewing ? Palette.upSoft : Palette.pill, in: Capsule())
+            }
+        }
+    }
+
+    private var platform: String? { MoneyText.platform(payer.platform, version: payer.appVersion) }
+
+    /// RevenueCat's "iOS · 2.4.1" under a name or email, or where a PostHog person first came from: "来自 google.com".
+    private var origin: String? {
+        guard activity != nil else { return payer.name != nil || payer.email != nil ? platform : nil }
+        guard let source = payer.source else { return nil }
+        return source == "$direct" ? String(localized: "直接访问") : String(localized: "来自 \(source)", comment: "Where the customer first came from: a website or a campaign.")
+    }
+
+    /// "Los Angeles · 美国", or the country alone.
+    private var place: String? {
+        let parts = [payer.city, payer.country.flatMap(Format.place)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    // MARK: What they did
+
+    private var year: PayerActivity? {
+        if case .done(let activity?) = activity { return activity }
+        return nil
+    }
+
+    private var loading: Bool { activity == .looking }
+
+    /// A row of `bars`: an optional picture, a name, a bar from 0 to 1 and its value.
+    private struct Bar: Identifiable {
+        var icon: String?
+        var name: String
+        var fraction: Double
+        var value: String
+        var id: String { name }
+    }
+
+    /// The surfaces the person used, each with its share of their events: one bar, all of it, for one surface only.
+    private func uses(_ uses: [PayerActivity.Use]) -> [Bar] {
+        let total = Double(max(1, uses.reduce(0) { $0 + $1.count }))
+        return uses.map { use in
+            let share = Double(use.count) / total
+            return Bar(icon: use.icon.symbol, name: use.title, fraction: share, value: share < 0.001 ? "<" + Format.percent(0.001) : Format.percent(share))
+        }
+    }
+
+    /// The person's most sent events, each against the first.
+    private func features(_ top: [PayerActivity.Tally]) -> [Bar] {
+        let most = Double(max(1, top.map(\.count).max() ?? 1))
+        return top.map { Bar(name: $0.name, fraction: Double($0.count) / most, value: Format.number($0.count)) }
+    }
+
+    private func bars(_ title: LocalizedStringKey, rows: [Bar], identifier: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.system(size: 12)).foregroundStyle(Palette.mute)
+            ForEach(rows) { row in
+                HStack(spacing: 10) {
+                    if let icon = row.icon {
+                        Image(systemName: icon)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.ink2)
+                            .frame(width: 18)
+                            .accessibilityHidden(true)
+                    }
+                    Text(verbatim: row.name)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Capsule()
+                        .fill(accent)
+                        .frame(width: max(4, 72 * row.fraction), height: 6)
+                        .frame(width: 72, alignment: .leading)
+                        .accessibilityHidden(true)
+                    Text(verbatim: row.value)
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Palette.ink2)
+                        .frame(minWidth: 40, alignment: .trailing)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    // MARK: Payments
+
+    private var payments: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(payer.payments) { payment in
+                let current = payment.id == payer.order.id
+                HStack {
+                    Text(verbatim: label(payment))
+                        .font(.system(size: 14, weight: current ? .bold : .regular))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                    Text(verbatim: Format.moment(payment.date))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.mute)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(verbatim: Format.money(payment.amount, currency: currency))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(payment.amount < 0 ? Palette.bad : Palette.ink)
+                }
+                .padding(.vertical, 9)
+                .padding(.horizontal, 8)
+                .background(current ? accent.opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, -8)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    /// RevenueCat's kind of payment; PostHog's product, which is all its event says.
+    private func label(_ payment: Payer.Payment) -> String {
+        activity != nil && payment.kind == .purchase ? payment.product ?? MoneyText.payment(.purchase) : MoneyText.payment(payment.kind)
+    }
+
+    private var sales: String {
+        String(localized: "\(payer.payments.filter { $0.amount > 0 }.count) 笔", comment: "Number of sales, after the revenue amount.")
     }
 
     /// "付款前 3 天": how long the customer had the app before paying for the first time, in one unit.

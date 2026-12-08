@@ -526,8 +526,26 @@ public struct LiveProvider: DataProvider {
     }
 
     public func payers(of order: Order, in project: Project) async throws -> Payer.Lookup? {
-        guard project.metrics.revenue == .revenueCat, let link = project.revenueCat, order.dayOnly == true else { return nil }
-        return try await revenueCat(link.connectionId).payers(of: order, projectId: link.projectId)
+        switch project.metrics.revenue {
+        case .revenueCat:
+            guard let link = project.revenueCat, order.dayOnly == true else { return nil }
+            return try await revenueCat(link.connectionId).payers(of: order, projectId: link.projectId)
+        case .posthogEvent(let event, let property):
+            guard let link = project.posthog, order.count == nil else { return nil }
+            return try await withPostHog(link.connectionId) { client in
+                try await client.payer(of: order, event: event, valueProperty: property, projectId: link.projectId, project: project.id)
+            }
+        case .stripe, .none:
+            return nil
+        }
+    }
+
+    public func payerActivity(of order: Order, in project: Project) async throws -> PayerActivity? {
+        guard case .posthogEvent(let event, _) = project.metrics.revenue, let link = project.posthog, order.count == nil else { return nil }
+        let clock = ProjectClock(now: Date(), timeZoneIdentifier: link.timeZone)
+        return try await withPostHog(link.connectionId) { client in
+            try await client.payerActivity(of: order, event: event, project: project, projectId: link.projectId, clock: clock)
+        }
     }
 
     /// The days of `RevenueDetail` from the project's revenue source: five RevenueCat charts, or two PostHog queries.

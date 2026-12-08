@@ -523,6 +523,30 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
+    /// A PostHog order shows its person, then their year, surfaces and most used events once read; in long German words and
+    /// right-to-left Arabic nothing runs off the screen.
+    func testPostHogPayer() {
+        for (language, title) in [("zh-Hans", "付款人"), ("de", "Bezahlt von"), ("ar", "الدافع")] {
+            let app = makeApp(["-resetState", "-demo"], language: language)
+            app.launch()
+            app.buttons["tab-money"].tap()
+            app.buttons["moneyScope-Lumen Notes"].tap()
+            let order = app.buttons.matching(identifier: "order").firstMatch
+            XCTAssertTrue(order.waitForExistence(timeout: 8))
+            order.tap()
+            let heading = app.staticTexts[title]
+            XCTAssertTrue(heading.waitForExistence(timeout: 10), language)
+            XCTAssertTrue(app.frame.contains(heading.frame), language)
+            app.swipeUp()
+            let features = app.descendants(matching: .any)["payerFeatures"]
+            XCTAssertTrue(features.waitForExistence(timeout: 10), language)
+            XCTAssertTrue(app.frame.contains(features.frame), language)
+            XCTAssertTrue(app.descendants(matching: .any)["payerSurfaces"].exists, language)
+            attach(app, name: "posthog-payer-\(language)")
+            app.terminate()
+        }
+    }
+
     /// The 收入 tab's pill and 收入从哪来 in long German words and right-to-left Arabic: nothing runs off the screen.
     func testRevenueSourceGermanAndArabic() {
         for language in ["de", "ar"] {
@@ -1583,6 +1607,54 @@ final class SnuffleUITests: XCTestCase {
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(followUps.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.textViews[question].waitForExistence(timeout: 5), "the visible follow-up becomes the next question")
+    }
+
+    /// An answer written while nothing is touched: its words run past the screen, then its chart, cards and next
+    /// questions land under them, and none of it scrolls the answer being read. The button goes down to them.
+    func testAskAnswerLandsWithoutScrolling() throws {
+        let paragraph = "Weekly sign-ups peaked in mid October and have slid since, by about two fifths from the top, while active people fell by a fifth."
+        let text = Array(repeating: paragraph, count: 6).joined(separator: "\n\n")
+        let days = (0..<40).map { Calendar(identifier: .gregorian).date(byAdding: .day, value: $0, to: Date(timeIntervalSince1970: 1_790_000_000))! }
+        let points = days.enumerated().map { ["label": $1.formatted(.iso8601.year().month().day()), "value": Double(30_000 - $0 * 200)] }
+        let replay: [[String: Any]] = [[
+            "question": "How did sign-ups do over the last two months?",
+            "steps": [[
+                "id": "call_1", "title": "Sign-ups", "source": "posthog", "name": "r1", "searching": false, "done": true,
+                "visual": ["kind": "trend", "points": points, "money": false, "partialLast": true]
+            ]],
+            "draft": text + "\n\n[[r1]]",
+            "answer": [
+                "answer": text + "\n\n[[chart1]]",
+                "charts": ["call_1"],
+                "cards": [
+                    ["label": "Sign-ups, 7 days", "value": 23_422, "format": "count", "previous": 24_790, "source": "posthog"],
+                    ["label": "Active, 7 days", "value": 42_033, "format": "count", "previous": 44_811, "source": "posthog"]
+                ],
+                "followUps": ["By platform", "By source", "Since the release"]
+            ]
+        ]]
+        let file = FileManager.default.temporaryDirectory.appending(path: "ask-replay-\(UUID().uuidString).json")
+        try JSONSerialization.data(withJSONObject: replay).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let app = launch(["-askConsented", "-tab", "ask", "-askReplay", file.path])
+        let answer = app.descendants(matching: .any)["askAnswer"].firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 20))
+        let top = answer.frame.minY
+        let followUps = app.descendants(matching: .any)["askFollowUps"].firstMatch
+        XCTAssertTrue(followUps.waitForExistence(timeout: 60))
+        // What landed comes in over a moment; anything pulling the conversation would have pulled it by now.
+        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settled")], timeout: 1.5)
+        XCTAssertEqual(answer.frame.minY, top, accuracy: 1, "the answer stays where it was read")
+        let input = askField(in: app)
+        XCTAssertGreaterThan(followUps.frame.minY, input.frame.minY, "the next questions wait out of sight below")
+        attach(app, name: "ask-landed-below")
+        let jump = app.buttons["askJump"]
+        XCTAssertTrue(jump.exists)
+        jump.tap()
+        XCTAssertTrue(waitUntil(3) { followUps.frame.maxY <= input.frame.minY }, "↓ goes down to the next questions")
+        XCTAssertLessThan(answer.frame.minY, top)
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 3))
+        attach(app, name: "ask-landed-end")
     }
 
     private func startFreeStoreKitSession() throws -> SKTestSession {

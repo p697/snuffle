@@ -108,9 +108,19 @@ public actor DemoProvider: DataProvider {
     }
 
     public func payers(of order: Order, in project: Project) async throws -> Payer.Lookup? {
+        if case .posthogEvent = project.metrics.revenue {
+            try? await Task.sleep(for: latency * 2)
+            return DemoWorld.person(of: order)
+        }
         guard project.revenueCat != nil, order.dayOnly == true else { return nil }
         try? await Task.sleep(for: latency * 3)
         return DemoWorld.payers(of: order)
+    }
+
+    public func payerActivity(of order: Order, in project: Project) async throws -> PayerActivity? {
+        guard case .posthogEvent = project.metrics.revenue else { return nil }
+        try? await Task.sleep(for: latency * 5)
+        return DemoWorld.activity(of: order, in: project)
     }
 
     public func overview(for project: Project) async throws -> SubscriptionOverview? {
