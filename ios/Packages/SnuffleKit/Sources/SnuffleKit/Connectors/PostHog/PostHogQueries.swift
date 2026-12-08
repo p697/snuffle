@@ -312,6 +312,20 @@ public enum PostHogQueries {
             + "AND JSONHas(properties, k) AND \(amount) > 0 GROUP BY event, k ORDER BY n DESC LIMIT 100"
     }
 
+    /// Events whose name says a payment went through (`PaymentEvent`) since `since`, one row each: how many, which
+    /// surfaces sent them (given `surfaces`) and how many carry a positive amount under each of
+    /// `RevenueEvent.amountProperties`. Picked by name first, so only their own sends are read.
+    public static func paymentEvents(since: Date, surfaces: [ProjectSurface]?) -> String {
+        let amounts = RevenueEvent.amountProperties.enumerated().map { index, key in
+            "countIf(toFloat(replaceAll(JSONExtractRaw(properties, \(literal(key))), '\"', '')) > 0) AS a\(index)"
+        }.joined(separator: ", ")
+        let reach = surfaces.map { "groupUniqArray(20)(\(surface($0)))" } ?? "[]"
+        func matches(_ pattern: String) -> String { "match(event, \(literal("(?i)" + pattern)))" }
+        return "SELECT event, count() AS n, \(reach) AS sf, \(amounts) FROM events WHERE timestamp >= \(at(since)) "
+            + "AND NOT startsWith(event, '$') AND (\(matches(PaymentEvent.plain)) OR (\(matches(PaymentEvent.payment)) "
+            + "AND \(matches(PaymentEvent.done)))) AND NOT \(matches(PaymentEvent.undone)) GROUP BY event ORDER BY n DESC LIMIT 20"
+    }
+
     /// Today's people in one scan from yesterday's start: active today and yesterday by now, online in the last
     /// minute and page views today. Online and page views count any event of the product, actives only its activity
     /// event.
@@ -517,6 +531,17 @@ public enum PostHogParsing {
             best[event] = found
         }
         return RevenueEvent.ordered(Array(best.values))
+    }
+
+    /// The rows of `PostHogQueries.paymentEvents`, most sent first; an amount property counts when most sends carry it.
+    public static func paymentEvents(_ rows: [[JSONValue]]) -> [PaymentEvent] {
+        rows.compactMap { row in
+            guard row.count >= 3 + RevenueEvent.amountProperties.count, let event = row[0].string, let count = row[1].int, count > 0 else { return nil }
+            var surfaces: [String] = []
+            if case .array(let list) = row[2] { surfaces = list.compactMap(\.string).filter { $0 != PostHogQueries.unclaimed }.sorted() }
+            let amount = RevenueEvent.amountProperties.indices.first { (row[3 + $0].int ?? 0) * 2 > count }.map { RevenueEvent.amountProperties[$0] }
+            return PaymentEvent(event: event, amount: amount, surfaces: surfaces, count: count)
+        }
     }
 
     public struct Counts: Equatable, Sendable {

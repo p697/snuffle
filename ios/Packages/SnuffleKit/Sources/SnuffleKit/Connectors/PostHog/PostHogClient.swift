@@ -123,6 +123,12 @@ public struct PostHogClient: Sendable {
         return RevenueEvent.ordered(events)
     }
 
+    /// The events that record a completed payment in the last `PaymentEvent.days` days, and the surfaces each came from.
+    public func paymentEvents(projectId: Int, surfaces: [ProjectSurface]?, now: Date = Date()) async throws -> [PaymentEvent] {
+        let since = now.addingTimeInterval(-Double(PaymentEvent.days) * 86_400)
+        return PostHogParsing.paymentEvents(try await query(projectId: projectId, PostHogQueries.paymentEvents(since: since, surfaces: surfaces), name: "snuffle_payment_events"))
+    }
+
     // MARK: Dashboards
 
     /// The project's dashboards, pinned ones first, its home dashboard marked. Needs `dashboard:read`.
