@@ -48,6 +48,8 @@ enum OrderMatching {
         let count: Int
         /// Splits by how many parts they have, most first.
         let order: [Int]
+        /// Inverse of `order`: maps original split index to its position in `order`.
+        let inverseOrder: [Int]
         /// Each split's parts sorted, with how many orders each still has to take.
         var remaining: [[(key: String, left: Int)]]
         /// For each split in `order`, the part of each order.
@@ -59,9 +61,13 @@ enum OrderMatching {
         init(parts: [[String: RevenueDetail.Slice]], count: Int, tries: Int) {
             self.parts = parts
             self.count = count
-            order = parts.indices.sorted { parts[$0].count > parts[$1].count || (parts[$0].count == parts[$1].count && $0 < $1) }
-            remaining = order.map { index in parts[index].sorted { $0.key < $1.key }.map { ($0.key, $0.value.orders) } }
-            assigned = order.map { _ in [] }
+            let sortedOrder = parts.indices.sorted { parts[$0].count > parts[$1].count || (parts[$0].count == parts[$1].count && $0 < $1) }
+            order = sortedOrder
+            var inv = Array(repeating: 0, count: parts.count)
+            for (pos, split) in sortedOrder.enumerated() { inv[split] = pos }
+            inverseOrder = inv
+            remaining = sortedOrder.map { index in parts[index].sorted { $0.key < $1.key }.map { ($0.key, $0.value.orders) } }
+            assigned = sortedOrder.map { _ in [] }
             triesLeft = tries
         }
 
@@ -115,7 +121,7 @@ enum OrderMatching {
             guard amounts.allSatisfy({ $0 > 0.004 }) else { return }
             // Back in the splits' own order.
             let pieces = zip(groups, amounts).map { group, amount in
-                Piece(keys: parts.indices.map { group.keys[order.firstIndex(of: $0)!] }, amount: rounded(amount), count: group.count)
+                Piece(keys: inverseOrder.map { group.keys[$0] }, amount: rounded(amount), count: group.count)
             }
             if let found, found != pieces { ambiguous = true } else { found = pieces }
         }
@@ -126,20 +132,35 @@ enum OrderMatching {
             var matrix = rows
             var pivotRow = 0
             var pivots: [Int] = []
+            pivots.reserveCapacity(unknowns)
             for column in 0..<unknowns {
-                guard pivotRow < matrix.count,
-                      let best = (pivotRow..<matrix.count).max(by: { abs(matrix[$0][column]) < abs(matrix[$1][column]) }),
-                      abs(matrix[best][column]) > 1e-9 else {
+                guard pivotRow < matrix.count else { return nil }
+                var best = pivotRow
+                var bestAbs = abs(matrix[pivotRow][column])
+                for candidate in (pivotRow + 1)..<matrix.count {
+                    let value = abs(matrix[candidate][column])
+                    if value > bestAbs {
+                        bestAbs = value
+                        best = candidate
+                    }
+                }
+                guard bestAbs > 1e-9 else {
                     // An amount no equation fixes.
                     return nil
                 }
-                matrix.swapAt(pivotRow, best)
-                let pivot = matrix[pivotRow][column]
-                matrix[pivotRow] = matrix[pivotRow].map { $0 / pivot }
+                if best != pivotRow { matrix.swapAt(pivotRow, best) }
+                let invPivot = 1.0 / matrix[pivotRow][column]
+                matrix[pivotRow][column] = 1.0
+                for c in (column + 1)...unknowns {
+                    matrix[pivotRow][c] *= invPivot
+                }
                 for row in matrix.indices where row != pivotRow {
                     let factor = matrix[row][column]
                     guard factor != 0 else { continue }
-                    matrix[row] = zip(matrix[row], matrix[pivotRow]).map { $0 - factor * $1 }
+                    matrix[row][column] = 0
+                    for c in (column + 1)...unknowns {
+                        matrix[row][c] -= factor * matrix[pivotRow][c]
+                    }
                 }
                 pivots.append(pivotRow)
                 pivotRow += 1

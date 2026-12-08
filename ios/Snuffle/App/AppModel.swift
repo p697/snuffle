@@ -79,7 +79,11 @@ final class AppModel {
 
     private(set) var settings: AppSettings
     private(set) var workspace: Workspace
-    private(set) var cache: RefreshCache
+    private(set) var cache: RefreshCache {
+        didSet { syncUnseenReviews() }
+    }
+    /// Cached boolean derived from `cache` so RootView and TabBar do not observe every refresh landing.
+    private(set) var hasUnseenReviews = false
 
     let credentials: any CredentialStore
     let feedback = Feedback()
@@ -139,7 +143,7 @@ final class AppModel {
     /// reviews, instead of changing with each project.
     @ObservationIgnored private var heldReviews: [String: ToDo] = [:]
 
-    private var noticeTask: Task<Void, Never>?
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
     /// Counts refreshes' marks, so store ratings read for an earlier refresh get none.
     @ObservationIgnored private var markRound = 0
     @ObservationIgnored private var personalRead: Task<Void, Never>?
@@ -165,8 +169,9 @@ final class AppModel {
 
     // MARK: Arranging
 
-    /// 改动记录 (`ChangeLog`); demo mode keeps its own until it is left.
-    private var changeLog: ChangeLog
+    /// 改动记录 (`ChangeLog`); loaded lazily on first read or write so cold launch skips decoding it.
+    private var changeLog = ChangeLog()
+    @ObservationIgnored private var changeLogLoaded = false
     private var demoChangeLog = ChangeLog()
     /// Demo mode's projects and 待你处理 as the person or 问问 arranged them since it was turned on.
     private var demoProjects: [Project]?
@@ -195,8 +200,9 @@ final class AppModel {
         let settings = SharedContainer.settings.load() ?? AppSettings()
         self.settings = settings
         workspace = SharedContainer.workspace.load() ?? Workspace()
-        changeLog = Self.changeStore.load() ?? ChangeLog()
-        cache = (settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache).load() ?? RefreshCache()
+        let loadedCache = (settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache).load() ?? RefreshCache()
+        cache = loadedCache
+        hasUnseenReviews = loadedCache.hasUnseenReviews(at: Date())
         live = LiveProvider(tokens: TokenBroker(store: credentials))
         feedback.hapticsOn = settings.haptics
         feedback.soundOn = settings.sound
@@ -417,8 +423,16 @@ final class AppModel {
         return true
     }
 
-    /// Whether a review waiting for a reply came in since the 商店 tab was last open: the tab's dot.
-    var hasUnseenReviews: Bool { cache.hasUnseenReviews(at: Date()) }
+    private func syncUnseenReviews() {
+        let unseen = cache.hasUnseenReviews(at: Date())
+        if hasUnseenReviews != unseen { hasUnseenReviews = unseen }
+    }
+
+    private func ensureChangeLogLoaded() {
+        guard !changeLogLoaded else { return }
+        changeLogLoaded = true
+        changeLog = Self.changeStore.load() ?? ChangeLog()
+    }
 
     /// The 商店 tab is open: every review on it counts as seen, answered or not.
     func markReviewsSeen() {
@@ -530,7 +544,7 @@ final class AppModel {
         let completed = run.completed.count
         cancel(run)
         if completed > 0 {
-            saveCache()
+            saveCache(immediate: true)
             WidgetCenter.shared.reloadAllTimelines()
             markFade.run()
         }
@@ -1440,7 +1454,7 @@ final class AppModel {
 
     /// The single numbers on a project's counting dashboard, read at most every five minutes, to set Snuffle's numbers
     /// beside the dashboard's own.
-    private var dashboardNumbers: [Int: (read: Date, numbers: [DashboardNumber])] = [:]
+    @ObservationIgnored private var dashboardNumbers: [Int: (read: Date, numbers: [DashboardNumber])] = [:]
 
     func dashboardNumbers(for project: Project) async -> [DashboardNumber] {
         guard let ref = project.metrics.dashboard else { return [] }
@@ -1578,8 +1592,9 @@ final class AppModel {
 
     func delete(project: Project) {
         workspace.projects.removeAll { $0.id == project.id }
+        ensureChangeLogLoaded()
         changeLog.forget(project: project.id)
-        Self.changeStore.save(changeLog)
+        Self.changeStore.saveInBackground(changeLog)
         SharedContainer.removeProjectIcons(project.id)
         overviewMarks[project.id] = nil
         cache.overviewMarks[project.id] = nil
@@ -1729,8 +1744,9 @@ final class AppModel {
         await demo?.setScenario(scenario)
     }
 
-    private func saveCache() {
-        (settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache).save(cache)
+    private func saveCache(immediate: Bool = false) {
+        let store = settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache
+        if immediate { store.save(cache) } else { store.saveInBackground(cache) }
     }
 
     /// UI tests start in demo mode with a known scenario: `-demo` and `-scenario sale|quiet|failure`.
@@ -1752,6 +1768,7 @@ final class AppModel {
             demo = nil
             Self.changeStore.remove()
             changeLog = ChangeLog()
+            changeLogLoaded = true
             catMemory = CatMemory()
         }
         if arguments.contains("-demo") {
@@ -1829,9 +1846,15 @@ struct ChangeAuthor {
 
 extension AppModel {
     /// 改动记录, newest first: demo mode's own while it lasts.
-    var changes: [ChangeLog.Entry] { (settings.demoMode ? demoChangeLog : changeLog).entries }
+    var changes: [ChangeLog.Entry] {
+        if !settings.demoMode { ensureChangeLogLoaded() }
+        return (settings.demoMode ? demoChangeLog : changeLog).entries
+    }
 
-    func change(_ id: String) -> ChangeLog.Entry? { (settings.demoMode ? demoChangeLog : changeLog).entry(id) }
+    func change(_ id: String) -> ChangeLog.Entry? {
+        if !settings.demoMode { ensureChangeLogLoaded() }
+        return (settings.demoMode ? demoChangeLog : changeLog).entry(id)
+    }
 
     /// The app as the table reads it (`AppActions`). `titled` names each number as the cards do, for 问问.
     func arrangement(titled: Bool = false) -> AppState {
@@ -1876,10 +1899,11 @@ extension AppModel {
             if settings.demoMode {
                 demoChangeLog.add(edit, source: author.source, id: id, summary: author.summary, conversationId: author.conversationId)
             } else {
+                ensureChangeLogLoaded()
                 changeLog.add(edit, source: author.source, id: id, summary: author.summary, conversationId: author.conversationId)
             }
         }
-        if !settings.demoMode { Self.changeStore.save(changeLog) }
+        if !settings.demoMode { Self.changeStore.saveInBackground(changeLog) }
     }
 
     /// Makes `state`, as 问问's change left it (`AppActions.change`), the app's, and keeps `edit` in 改动记录.
@@ -1921,8 +1945,9 @@ extension AppModel {
         if settings.demoMode {
             demoChangeLog.undid(keys, of: id)
         } else {
+            ensureChangeLogLoaded()
             changeLog.undid(keys, of: id)
-            Self.changeStore.save(changeLog)
+            Self.changeStore.saveInBackground(changeLog)
         }
     }
 }

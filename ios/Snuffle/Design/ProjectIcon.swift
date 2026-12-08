@@ -1,3 +1,4 @@
+import ImageIO
 import PhotosUI
 import SnuffleKit
 import SwiftUI
@@ -49,7 +50,7 @@ enum ProjectIcons {
         cache.countLimit = 64 // Each saved icon is 256 pixels square (about 256 KiB decoded).
         return cache
     }()
-    static let pixelSize: CGFloat = 256
+    nonisolated static let pixelSize: CGFloat = 256
 
     nonisolated struct Key: Hashable, Sendable {
         let projectId: UUID
@@ -85,6 +86,53 @@ enum ProjectIcons {
             guard let image = UIImage(contentsOfFile: url.path()) else { return nil }
             return image.preparingForDisplay() ?? image
         }
+
+        func processAndWrite(data: Data, projectId: UUID, version: Int) throws -> UIImage {
+            let decoded: UIImage?
+            if let source = CGImageSourceCreateWithData(data as CFData, nil) {
+                // Downsample huge camera photos directly to a small thumbnail instead of allocating a full 48 MP bitmap.
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceThumbnailMaxPixelSize: Int(ProjectIcons.pixelSize * 2)
+                ]
+                if let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                    decoded = UIImage(cgImage: thumb)
+                } else {
+                    decoded = UIImage(data: data)
+                }
+            } else {
+                decoded = UIImage(data: data)
+            }
+            guard let decoded else { throw CocoaError(.fileReadCorruptFile) }
+            return try processAndWrite(image: decoded, projectId: projectId, version: version)
+        }
+
+        func processAndWrite(image: UIImage, projectId: UUID, version: Int) throws -> UIImage {
+            let square = ProjectIcons.squared(image)
+            guard let jpeg = square.jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
+            let url = SharedContainer.projectIcon(projectId, version: version)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try jpeg.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return square.preparingForDisplay() ?? square
+        }
+    }
+
+    /// Saves raw photo bytes off the main thread without decoding the full-resolution bitmap.
+    static func save(data: Data, for project: Project) async throws -> Int {
+        let version = (project.iconVersion ?? 0) + 1
+        let prepared = try await reader.processAndWrite(data: data, projectId: project.id, version: version)
+        cache.setObject(prepared, forKey: Key(projectId: project.id, version: version).cacheKey)
+        return version
+    }
+
+    /// Saves a UIImage off the main thread and warms the cache.
+    static func saveAsync(_ image: UIImage, for project: Project) async throws -> Int {
+        let version = (project.iconVersion ?? 0) + 1
+        let prepared = try await reader.processAndWrite(image: image, projectId: project.id, version: version)
+        cache.setObject(prepared, forKey: Key(projectId: project.id, version: version).cacheKey)
+        return version
     }
 
     /// Saves a picture for the project and returns the version to store on it.
@@ -107,11 +155,11 @@ enum ProjectIcons {
     static func write(_ data: Data, for projectId: UUID, version: Int) throws {
         let url = SharedContainer.projectIcon(projectId, version: version)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// The centre square, scaled down to `pixelSize`.
-    private static func squared(_ image: UIImage) -> UIImage {
+    private nonisolated static func squared(_ image: UIImage) -> UIImage {
         let side = min(image.size.width, image.size.height)
         let origin = CGPoint(x: (side - image.size.width) / 2, y: (side - image.size.height) / 2)
         let target = CGSize(width: pixelSize, height: pixelSize)
@@ -163,17 +211,23 @@ struct ProjectIconPicker: View {
             guard let item else { return }
             Task {
                 defer { photo = nil }
-                guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else {
+                guard let data = try? await item.loadTransferable(type: Data.self) else {
                     error = String(localized: "读不出这张图片")
                     return
                 }
-                use(image)
+                do {
+                    project.iconVersion = try await ProjectIcons.save(data: data, for: project)
+                } catch {
+                    self.error = String(localized: "读不出这张图片")
+                }
             }
         }
         .fullScreenCover(isPresented: $takingPhoto) {
             CameraPicker { image in
                 takingPhoto = false
-                if let image { use(image) }
+                if let image {
+                    Task { await use(image) }
+                }
             }
             .ignoresSafeArea()
         }
@@ -184,9 +238,9 @@ struct ProjectIconPicker: View {
         }
     }
 
-    private func use(_ image: UIImage) {
+    private func use(_ image: UIImage) async {
         do {
-            project.iconVersion = try ProjectIcons.save(image, for: project)
+            project.iconVersion = try await ProjectIcons.saveAsync(image, for: project)
         } catch {
             self.error = describe(error)
         }

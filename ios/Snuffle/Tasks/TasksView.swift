@@ -418,7 +418,7 @@ struct TaskEditView: View {
                         var task = task
                         let text = String(value.prefix(ScheduledTask.maxText))
                         task.text = text.isEmpty ? nil : text
-                        tasks.save(task)
+                        tasks.saveDebounced(task)
                     }
                 ), axis: .vertical)
                 .font(.system(size: 15))

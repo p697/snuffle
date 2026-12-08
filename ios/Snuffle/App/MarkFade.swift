@@ -17,28 +17,41 @@ enum MarkSpot: Hashable {
 /// it is opened, and one flicked past does not count. Nothing counts while the refresh is still revealing its cards.
 /// Marks never seen stay until the next refresh.
 @MainActor
-@Observable
 final class MarkFade {
-    /// Spots whose marks are fading or gone.
-    private(set) var faded: Set<MarkSpot> = []
+    /// Per-spot observable cell so fading one card or review never invalidates sibling views during scrolling.
+    @MainActor
+    @Observable
+    fileprivate final class Cell {
+        var faded = false
+    }
 
-    @ObservationIgnored private let glance: Duration
-    @ObservationIgnored private let stay: Duration
+    private let glance: Duration
+    private let stay: Duration
+    private var cells: [MarkSpot: Cell] = [:]
     /// How many views of each spot are on screen.
-    @ObservationIgnored private var onScreen: [MarkSpot: Int] = [:]
+    private var onScreen: [MarkSpot: Int] = [:]
     /// Spots seen for `glance`: their fade no longer waits for them to stay on screen.
-    @ObservationIgnored private var seen: Set<MarkSpot> = []
+    private var seen: Set<MarkSpot> = []
     /// Each spot's wait: the glance, then the stay.
-    @ObservationIgnored private var waits: [MarkSpot: Task<Void, Never>] = [:]
+    private var waits: [MarkSpot: Task<Void, Never>] = [:]
     /// Off from a refresh's start until its cards have all landed.
-    @ObservationIgnored private var running = false
+    private var running = false
 
     init(glance: Duration = .seconds(1), stay: Duration) {
         self.glance = glance
         self.stay = stay
     }
 
-    func isFaded(_ spot: MarkSpot) -> Bool { faded.contains(spot) }
+    func isFaded(_ spot: MarkSpot) -> Bool {
+        cell(for: spot).faded
+    }
+
+    private func cell(for spot: MarkSpot) -> Cell {
+        if let existing = cells[spot] { return existing }
+        let created = Cell()
+        cells[spot] = created
+        return created
+    }
 
     /// A view of a spot with marks came on screen, or left it (`marksSeen`).
     func spot(_ spot: MarkSpot, onScreen shown: Bool) {
@@ -52,7 +65,9 @@ final class MarkFade {
         waits.values.forEach { $0.cancel() }
         waits = [:]
         seen = []
-        faded = []
+        for cell in cells.values where cell.faded { cell.faded = false }
+        // Drop cells no longer on screen so historical review/order spots do not accumulate across refreshes.
+        cells = cells.filter { onScreen[$0.key] != nil }
         running = false
     }
 
@@ -63,7 +78,7 @@ final class MarkFade {
     }
 
     private func watch(_ spot: MarkSpot) {
-        guard running, waits[spot] == nil, !faded.contains(spot) else { return }
+        guard running, waits[spot] == nil, cells[spot]?.faded != true else { return }
         let (glance, stay) = (self.glance, self.stay)
         waits[spot] = Task { [weak self] in
             guard (try? await Task.sleep(for: glance)) != nil else { return }
@@ -81,7 +96,9 @@ final class MarkFade {
 
     private func fade(_ spot: MarkSpot) {
         waits[spot] = nil
-        withAnimation(.easeIn(duration: 0.4)) { _ = faded.insert(spot) }
+        let target = cell(for: spot)
+        guard !target.faded else { return }
+        withAnimation(.easeIn(duration: 0.4)) { target.faded = true }
     }
 }
 
@@ -100,30 +117,54 @@ private struct MarksSeen: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(\.pageShown) private var pageShown
     @Environment(\.scenePhase) private var scenePhase
-    @State private var inView = false
-    @State private var appeared = false
-    /// What was last told, so each view counts once.
-    @State private var registered: MarkFade?
+    /// Kept outside SwiftUI state tracking so scrolling never invalidates `MarksSeen.body`.
+    @State private var tracker = Tracker()
+
+    private struct RegistrationKey: Equatable {
+        let clockId: ObjectIdentifier
+        let spot: MarkSpot
+        let marked: Bool
+        let pageShown: Bool
+        let active: Bool
+    }
+
+    @MainActor
+    private final class Tracker {
+        var inView = false
+        var appeared = false
+        var registered: (clock: MarkFade, spot: MarkSpot)?
+
+        func sync(clock: MarkFade, spot: MarkSpot, marked: Bool, pageShown: Bool, active: Bool) {
+            let shown = marked && inView && appeared && pageShown && active
+            let next: (clock: MarkFade, spot: MarkSpot)? = shown ? (clock, spot) : nil
+            if let current = registered, let target = next, current.clock === target.clock, current.spot == target.spot {
+                return
+            }
+            registered?.clock.spot(registered!.spot, onScreen: false)
+            registered = next
+            next?.clock.spot(next!.spot, onScreen: true)
+        }
+    }
 
     func body(content: Content) -> some View {
         let activeClock = clock ?? model.markFade
-        let shown = marked && inView && appeared && pageShown && scenePhase == .active
+        let active = scenePhase == .active
+        let key = RegistrationKey(clockId: ObjectIdentifier(activeClock), spot: spot, marked: marked, pageShown: pageShown, active: active)
         content
-            .onScrollVisibilityChange(threshold: 0.5) { inView = $0 }
-            .onAppear { appeared = true }
+            .onScrollVisibilityChange(threshold: 0.5) { visible in
+                tracker.inView = visible
+                tracker.sync(clock: activeClock, spot: spot, marked: marked, pageShown: pageShown, active: active)
+            }
+            .onAppear {
+                tracker.appeared = true
+                tracker.sync(clock: activeClock, spot: spot, marked: marked, pageShown: pageShown, active: active)
+            }
             .onDisappear {
-                appeared = false
-                register(nil)
+                tracker.appeared = false
+                tracker.sync(clock: activeClock, spot: spot, marked: false, pageShown: false, active: false)
             }
-            .onChange(of: shown ? ObjectIdentifier(activeClock) : nil, initial: true) { _, next in
-                register(next == nil ? nil : activeClock)
+            .onChange(of: key, initial: true) {
+                tracker.sync(clock: activeClock, spot: spot, marked: marked, pageShown: pageShown, active: active)
             }
-    }
-
-    private func register(_ next: MarkFade?) {
-        guard next !== registered else { return }
-        registered?.spot(spot, onScreen: false)
-        registered = next
-        next?.spot(spot, onScreen: true)
     }
 }

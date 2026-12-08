@@ -57,11 +57,13 @@ final class MemoryStore {
     func apply(_ answer: AskAnswer, projects: [Project], scope: UUID?) -> [MemoryBook.Change] {
         var book = MemoryBook(notes: notes)
         let changes = book.apply(answer, projects: projects, scope: scope)
+        let mutated = book.notes != notes
         notes = book.notes
+        if mutated { store.saveInBackground(notes) }
         for change in changes {
             switch change.kind {
-            case .saved: changed(.saved)
-            case .forgotten: changed(.forgotten)
+            case .saved: Analytics.askMemory(.saved, notes: notes.count)
+            case .forgotten: Analytics.askMemory(.forgotten, notes: notes.count)
             case .full: break
             }
         }
@@ -99,7 +101,7 @@ final class MemoryStore {
     }
 
     private func changed(_ action: Analytics.MemoryAction) {
-        store.save(notes)
+        store.saveInBackground(notes)
         Analytics.askMemory(action, notes: notes.count)
     }
 }

@@ -33,7 +33,7 @@ struct HomeView: View {
                     ForEach(cards, id: \.self) { card in
                         switch card {
                         case .toDos:
-                            ToDoCard(todos: todos, reads: model.toDoReads)
+                            HomeToDoRow(todos: todos)
                                 .contextMenu {
                                     if !model.settings.demoMode {
                                         toDoMenu(canReorder: canReorder, isLast: cards.last == .toDos)
@@ -128,6 +128,16 @@ struct HomeView: View {
 
     private func animate(_ change: () -> Void) {
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, change)
+    }
+}
+
+/// Isolates `model.toDoReads` observation so sweeping to-do cells never invalidate `HomeView` or sibling project cards.
+private struct HomeToDoRow: View {
+    var todos: [ToDo]
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ToDoCard(todos: todos, reads: model.toDoReads)
     }
 }
 

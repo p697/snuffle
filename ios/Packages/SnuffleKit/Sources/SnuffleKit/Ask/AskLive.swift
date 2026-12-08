@@ -227,13 +227,29 @@ extension LiveProvider {
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
         let span = try AskSpan.resolve(range, defaultDays: 28, now: now, zone: clock.timeZone)
         var steps = steps
-        for index in steps.indices where !steps[index].filters.isEmpty {
-            switch await catalog(link, event: steps[index].event, now: now) {
-            case .failure(let failure): return failure.outcome
-            case .success(let read): steps[index].filters = try read.catalog.check(steps[index].filters)
+        async let mondaysTask = weekStartsMonday(link)
+        let filteredEvents = Array(Set(steps.filter { !$0.filters.isEmpty }.map(\.event)))
+        var catalogs: [String: EventCatalog] = [:]
+        if !filteredEvents.isEmpty {
+            let fetched = await withTaskGroup(of: (String, Result<(catalog: EventCatalog, query: String?), AskFailure>).self) { group in
+                for event in filteredEvents {
+                    group.addTask { (event, await self.catalog(link, event: event, now: now)) }
+                }
+                var results: [String: Result<(catalog: EventCatalog, query: String?), AskFailure>] = [:]
+                for await (event, result) in group { results[event] = result }
+                return results
+            }
+            for index in steps.indices where !steps[index].filters.isEmpty {
+                switch fetched[steps[index].event]! {
+                case .failure(let failure): return failure.outcome
+                case .success(let read): catalogs[steps[index].event] = read.catalog
+                }
+            }
+            for index in steps.indices where !steps[index].filters.isEmpty {
+                steps[index].filters = try catalogs[steps[index].event]!.check(steps[index].filters)
             }
         }
-        let mondays = await weekStartsMonday(link)
+        let mondays = await mondaysTask
         let sql = AskQueries.funnel(steps: steps, span: span, windowDays: windowDays, mode: mondays ? 1 : 0, clock: clock)
         switch await query(link, sql, name: "snuffle_ask_funnel") {
         case .failure(let failure): return failure.outcome

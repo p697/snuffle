@@ -80,14 +80,17 @@ final class AskOwnModels {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(current), forKey: Self.configKey) }
     }
 
-    @ObservationIgnored private let session: URLSession
+    @ObservationIgnored private lazy var session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 120
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
+    }()
 
     init() {
         current = UserDefaults.standard.data(forKey: Self.configKey).flatMap { try? JSONDecoder().decode(AskOwnModel.self, from: $0) }
-        let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = 120
-        configuration.waitsForConnectivity = false
-        session = URLSession(configuration: configuration)
     }
 
     /// Keys read from the Keychain once per provider: views ask for the active model on every render.

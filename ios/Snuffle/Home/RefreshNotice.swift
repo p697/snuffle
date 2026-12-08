@@ -85,6 +85,7 @@ struct RefreshNoticeBar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
     @Environment(RootSheets.self) private var sheets
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -102,7 +103,7 @@ struct RefreshNoticeBar: View {
                     .accessibilityIdentifier("refreshNotice")
             }
         }
-        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: model.notice)
+        .animation(reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.32, dampingFraction: 0.86), value: model.notice)
         .onChange(of: model.notice) { _, notice in
             guard let notice else { return }
             AccessibilityNotification.Announcement(Self.announcement(notice)).post()

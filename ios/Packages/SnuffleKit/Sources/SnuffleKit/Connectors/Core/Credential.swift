@@ -85,9 +85,31 @@ extension Credential: Codable {
         }
     }
 
+    /// Single-pass decode that reports whether the data used the pre-connector legacy shape without a second parse.
+    struct Decoded: Decodable {
+        let credential: Credential
+        let isLegacy: Bool
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if let token = try container.decodeIfPresent(OAuthToken.self, forKey: .oauth) {
+                credential = .oauth(token)
+                isLegacy = false
+            } else if let token = try container.decodeIfPresent(APIToken.self, forKey: .token) {
+                credential = .token(token)
+                isLegacy = false
+            } else if let key = try container.decodeIfPresent(SigningKey.self, forKey: .signingKey) {
+                credential = .signingKey(key)
+                isLegacy = false
+            } else {
+                credential = try LegacyCredential(from: decoder).credential
+                isLegacy = true
+            }
+        }
+    }
+
     /// Whether `data` holds a credential the way builds before connectors saved it, to be saved again in this shape.
     static func isLegacy(_ data: Data) -> Bool {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return !object.keys.contains { CodingKeys(stringValue: $0) != nil }
+        (try? JSONDecoder().decode(Decoded.self, from: data).isLegacy) ?? false
     }
 }

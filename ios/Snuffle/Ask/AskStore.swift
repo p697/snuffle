@@ -141,7 +141,13 @@ final class AskStore {
     })
 
     let model: AppModel
-    private(set) var all: [AskConversation]
+    private(set) var all: [AskConversation] {
+        didSet { syncBadges() }
+    }
+    /// Stored booleans so `TabBar` only re-renders when unread/answering state flips, never on every streamed token.
+    private(set) var hasUnread = false
+    /// A question of this mode is being answered.
+    private(set) var isAnswering = false
     private var lastAccount: AskAccount?
     private var confirmedBalance = false
     var account: AskAccount? {
@@ -217,7 +223,7 @@ final class AskStore {
     let own = AskOwnModels()
     /// What 问问 keeps in mind, sent with every question.
     let memory: MemoryStore
-    @ObservationIgnored private let client = AskClient()
+    @ObservationIgnored private lazy var client = AskClient()
     @ObservationIgnored private let store = FileStore<[AskConversation]>(directory: AskStore.directory, name: "conversations.json")
     @ObservationIgnored private let saving = DispatchQueue(label: "ai.snuffle.ask.save", qos: .utility)
     @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
@@ -355,6 +361,15 @@ final class AskStore {
             guard let self, consented else { return }
             Task { await self.refreshAccount(force: true) }
         }
+        syncBadges()
+    }
+
+    private func syncBadges() {
+        let demo = model.settings.demoMode
+        let unread = all.contains { $0.demo == demo && $0.unread }
+        if hasUnread != unread { hasUnread = unread }
+        let answering = all.contains { $0.demo == demo && $0.isRunning }
+        if isAnswering != answering { isAnswering = answering }
     }
 
     // MARK: Reading
@@ -368,11 +383,6 @@ final class AskStore {
         let demo = model.settings.demoMode
         return all.first { $0.id == id && $0.demo == demo }
     }
-
-    var hasUnread: Bool { all.contains { $0.demo == model.settings.demoMode && $0.unread } }
-
-    /// A question of this mode is being answered.
-    var isAnswering: Bool { all.contains { $0.demo == model.settings.demoMode && $0.isRunning } }
 
     /// Projects a question may read: the one it is about, or every project not locked behind Pro.
     func projects(for projectId: UUID?) -> [Project] {
@@ -667,6 +677,7 @@ final class AskStore {
         landed = nil
         clearAttached()
         goHome()
+        syncBadges()
     }
 
     func open(_ conversationId: UUID?) {

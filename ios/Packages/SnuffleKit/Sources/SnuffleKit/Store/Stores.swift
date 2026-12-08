@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The person's projects and connections (no secrets).
 public struct Workspace: Codable, Sendable, Equatable {
@@ -327,6 +328,54 @@ public struct RefreshCache: Codable, Sendable, Equatable {
     }
 }
 
+private enum FileStoreIO {
+    static let encoder = JSONEncoder()
+    static let decoder = JSONDecoder()
+    static let createdDirectories = Mutex<Set<URL>>([])
+    static let queue = DispatchQueue(label: "ai.snuffle.filestore", qos: .utility)
+    static let pending = Mutex<[URL: @Sendable () -> Void]>([:])
+
+    static func ensureDirectory(for url: URL) throws {
+        let folder = url.deletingLastPathComponent()
+        let known = createdDirectories.withLock { $0.contains(folder) }
+        guard !known else { return }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        createdDirectories.withLock { _ = $0.insert(folder) }
+    }
+
+    static func write(_ data: Data, to url: URL) throws {
+        do {
+            try ensureDirectory(for: url)
+            try data.write(to: url, options: [.atomic])
+        } catch {
+            // Directory may have been cleared in tests or by the system: recreate once and retry.
+            let folder = url.deletingLastPathComponent()
+            createdDirectories.withLock { _ = $0.remove(folder) }
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            createdDirectories.withLock { _ = $0.insert(folder) }
+            try data.write(to: url, options: [.atomic])
+        }
+    }
+
+    static func enqueue(url: URL, write: @escaping @Sendable () -> Void) {
+        let shouldSchedule = pending.withLock { map -> Bool in
+            let first = map[url] == nil
+            map[url] = write
+            return first
+        }
+        guard shouldSchedule else { return }
+        queue.async {
+            while let next = pending.withLock({ $0.removeValue(forKey: url) }) {
+                next()
+            }
+        }
+    }
+
+    static func flush() {
+        queue.sync {}
+    }
+}
+
 /// Small JSON files in the shared app group container. Writes are atomic so the widget never reads half a file.
 public struct FileStore<Value: Codable & Sendable>: Sendable {
     public var url: URL
@@ -337,15 +386,24 @@ public struct FileStore<Value: Codable & Sendable>: Sendable {
 
     public func load() -> Value? {
         guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Value.self, from: data)
+        return try? FileStoreIO.decoder.decode(Value.self, from: data)
     }
 
     public func save(_ value: Value) {
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(value).write(to: url, options: [.atomic])
+            let data = try FileStoreIO.encoder.encode(value)
+            try FileStoreIO.write(data, to: url)
         } catch {
             assertionFailure("Could not save \(url.lastPathComponent): \(error)")
+        }
+    }
+
+    /// Encodes and writes on a serial utility queue, coalescing rapid updates for the same file so the main thread
+    /// never blocks during animations.
+    public func saveInBackground(_ value: Value) {
+        let store = self
+        FileStoreIO.enqueue(url: url) {
+            store.save(value)
         }
     }
 
@@ -359,38 +417,42 @@ public enum SharedContainer {
     public static let appGroup = "group.ai.snuffle.app"
     public static let keychainGroupSuffix = "ai.snuffle.shared"
 
-    public static var directory: URL {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
-            ?? URL.applicationSupportDirectory.appending(path: "Snuffle")
-    }
+    public static let directory: URL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
+        ?? URL.applicationSupportDirectory.appending(path: "Snuffle")
 
-    public static var workspace: FileStore<Workspace> { FileStore(directory: directory, name: "workspace.json") }
-    public static var settings: FileStore<AppSettings> { FileStore(directory: directory, name: "settings.json") }
-    public static var liveCache: FileStore<RefreshCache> { FileStore(directory: directory, name: "cache-live.json") }
-    public static var demoCache: FileStore<RefreshCache> { FileStore(directory: directory, name: "cache-demo.json") }
-    public static var demoWorld: FileStore<DemoWorld> { FileStore(directory: directory, name: "demo-world.json") }
-    public static var catMemory: FileStore<CatMemory> { FileStore(directory: directory, name: "cat-memory.json") }
+    private nonisolated(unsafe) static let defaults = UserDefaults(suiteName: appGroup)
+
+    public static let workspace = FileStore<Workspace>(directory: directory, name: "workspace.json")
+    public static let settings = FileStore<AppSettings>(directory: directory, name: "settings.json")
+    public static let liveCache = FileStore<RefreshCache>(directory: directory, name: "cache-live.json")
+    public static let demoCache = FileStore<RefreshCache>(directory: directory, name: "cache-demo.json")
+    public static let demoWorld = FileStore<DemoWorld>(directory: directory, name: "demo-world.json")
+    public static let catMemory = FileStore<CatMemory>(directory: directory, name: "cat-memory.json")
     /// The cat's awards and what it has seen of each product to give the next (`AwardBook`).
-    public static var awards: FileStore<AwardBook> { FileStore(directory: directory, name: "awards.json") }
+    public static let awards = FileStore<AwardBook>(directory: directory, name: "awards.json")
     /// When Snuffle last asked for an App Store rating and the refresh streak toward the next (`ReviewPrompt`).
-    public static var reviewPrompt: FileStore<ReviewPrompt> { FileStore(directory: directory, name: "review-prompt.json") }
+    public static let reviewPrompt = FileStore<ReviewPrompt>(directory: directory, name: "review-prompt.json")
+
+    /// Waits for any queued background `FileStore.saveInBackground` writes to finish (e.g. when backgrounding).
+    public static func flushWrites() {
+        FileStoreIO.flush()
+    }
 
     /// Set by debug builds launched with `-storeShots`: the app and the widgets drop demo mode's "示例" marks, so
     /// App Store screenshots can use the made-up demo products. Release builds never set it.
     public static var hidesDemoMarks: Bool {
-        get { UserDefaults(suiteName: appGroup)?.bool(forKey: "hidesDemoMarks") ?? false }
-        set { UserDefaults(suiteName: appGroup)?.set(newValue, forKey: "hidesDemoMarks") }
+        get { defaults?.bool(forKey: "hidesDemoMarks") ?? false }
+        set { defaults?.set(newValue, forKey: "hidesDemoMarks") }
     }
 
     /// The metrics placed widgets show, recorded by the widget each time it draws, so the app reads them too.
     /// Entries older than a day belong to widgets that were removed (a placed widget redraws at least hourly).
     public static func widgetMetrics(now: Date = .now) -> Set<Metric> {
-        let seen = UserDefaults(suiteName: appGroup)?.dictionary(forKey: "widgetMetrics") as? [String: Date] ?? [:]
+        let seen = defaults?.dictionary(forKey: "widgetMetrics") as? [String: Date] ?? [:]
         return Set(seen.compactMap { id, date in now.timeIntervalSince(date) < 86_400 ? Metric(id: id) : nil })
     }
 
     public static func recordWidgetMetrics(_ metrics: [Metric], now: Date = .now) {
-        let defaults = UserDefaults(suiteName: appGroup)
         var seen = (defaults?.dictionary(forKey: "widgetMetrics") as? [String: Date] ?? [:]).filter { now.timeIntervalSince($0.value) < 86_400 }
         for metric in metrics { seen[metric.id] = now }
         defaults?.set(seen, forKey: "widgetMetrics")

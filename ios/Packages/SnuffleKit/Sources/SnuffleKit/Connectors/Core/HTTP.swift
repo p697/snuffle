@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 /// Why a source could not be read, worded for the person looking at the card.
@@ -90,6 +91,8 @@ public struct HTTPClient: Sendable {
         let configuration = URLSessionConfiguration.default
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 60
         return URLSession(configuration: configuration)
     }()
 
@@ -131,6 +134,9 @@ public struct HTTPClient: Sendable {
 
     public func decode<T: Decodable>(_ type: T.Type, _ request: URLRequest, connector: ConnectorID) async throws -> T {
         let data = try await send(request, connector: connector)
+        if T.self == JSONValue.self, let parsed = JSONValue.parse(data) as? T {
+            return parsed
+        }
         do {
             return try JSONDecoder.snuffle.decode(T.self, from: data)
         } catch {
@@ -156,7 +162,7 @@ public struct HTTPClient: Sendable {
 }
 
 extension JSONDecoder {
-    static var snuffle: JSONDecoder {
+    static let snuffle: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
@@ -165,20 +171,43 @@ extension JSONDecoder {
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unrecognised date \(text)")
         }
         return decoder
-    }
+    }()
 }
 
 /// ISO 8601 parsing that accepts the variants the four platforms send (with or without fractions, "Z" or an offset).
 public enum ISO8601 {
+    private static let standard = Date.ISO8601FormatStyle()
+    private static let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+
     public static func parse(_ text: String) -> Date? {
-        if let date = try? Date(text, strategy: .iso8601) { return date }
-        let withFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        if let date = try? withFraction.parse(text) { return date }
+        let bytes = text.utf8
+        let hasSpace = bytes.contains(0x20)
+        let hasDot = bytes.contains(0x2E)
+        if !hasSpace {
+            if hasDot {
+                if let date = try? fractional.parse(text) { return date }
+                if let date = try? standard.parse(text) { return date }
+            } else {
+                if let date = try? standard.parse(text) { return date }
+                if let date = try? fractional.parse(text) { return date }
+            }
+            // Bare ISO timestamp without timezone: treat as UTC.
+            let utc = text + "Z"
+            if hasDot, let date = try? fractional.parse(utc) { return date }
+            if let date = try? standard.parse(utc) { return date }
+            return nil
+        }
         // PostHog sometimes returns "2026-11-20 09:30:00.123456" without a zone; it is UTC.
         let normalized = text.replacingOccurrences(of: " ", with: "T")
-        if let date = try? withFraction.parse(normalized + "Z") { return date }
-        if let date = try? Date(normalized + "Z", strategy: .iso8601) { return date }
-        return nil
+        let hasZone = normalized.hasSuffix("Z") || normalized.hasSuffix("z")
+            || (normalized.count > 19 && (normalized.dropFirst(19).contains("+") || normalized.dropFirst(19).contains("-")))
+        let candidate = hasZone ? normalized : normalized + "Z"
+        if hasDot {
+            if let date = try? fractional.parse(candidate) { return date }
+            return try? standard.parse(candidate)
+        }
+        if let date = try? standard.parse(candidate) { return date }
+        return try? fractional.parse(candidate)
     }
 }
 
@@ -194,11 +223,29 @@ public enum JSONValue: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() { self = .null }
-        else if let value = try? container.decode(Bool.self) { self = .bool(value) }
-        else if let value = try? container.decode(Double.self) { self = .number(value) }
         else if let value = try? container.decode(String.self) { self = .string(value) }
+        else if let value = try? container.decode(Double.self) { self = .number(value) }
+        else if let value = try? container.decode(Bool.self) { self = .bool(value) }
         else if let value = try? container.decode([JSONValue].self) { self = .array(value) }
         else { self = .object(try container.decode([String: JSONValue].self)) }
+    }
+
+    static func fromJSONObject(_ object: Any) -> JSONValue {
+        if object is NSNull { return .null }
+        if let string = object as? String { return .string(string) }
+        if let number = object as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return .bool(number.boolValue)
+            }
+            return .number(number.doubleValue)
+        }
+        if let array = object as? [Any] {
+            return .array(array.map(fromJSONObject))
+        }
+        if let dict = object as? [String: Any] {
+            return .object(dict.mapValues(fromJSONObject))
+        }
+        return .null
     }
 
     public func encode(to encoder: Encoder) throws {

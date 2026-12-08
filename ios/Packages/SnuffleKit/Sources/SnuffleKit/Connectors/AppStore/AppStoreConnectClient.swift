@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 
 public struct AppStoreApp: Codable, Hashable, Sendable, Identifiable {
     public var id: String
@@ -17,10 +18,15 @@ public struct AppStoreApp: Codable, Hashable, Sendable, Identifiable {
 /// Signs App Store Connect API requests. A team key carries the team's issuer ID; an individual key (generated on
 /// the person's own profile) has none and is identified as `sub: "user"` instead.
 public struct AppStoreConnectToken: Sendable {
+    private final class TokenCache: Sendable {
+        let state = Mutex<(jwt: String, expiresAt: Int)?>(nil)
+    }
+
     /// Empty for an individual key.
     public var issuerId: String
     public var keyId: String
     private let key: P256.Signing.PrivateKey
+    private let cache = TokenCache()
 
     public init(issuerId: String, keyId: String, privateKeyPEM: String) throws {
         self.issuerId = issuerId.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -32,16 +38,22 @@ public struct AppStoreConnectToken: Sendable {
         }
     }
 
-    /// A JWT valid for 15 minutes (Apple allows at most 20).
+    /// A JWT valid for 15 minutes (Apple allows at most 20). Reuses a signed token while at least 5 minutes remain.
     public func make(now: Date = .now) throws -> String {
-        let header = ["alg": "ES256", "kid": keyId, "typ": "JWT"]
         let issued = Int(now.timeIntervalSince1970)
-        var payload: [String: Any] = ["iat": issued, "exp": issued + 900, "aud": "appstoreconnect-v1"]
+        if let cached = cache.state.withLock({ $0 }), issued + 300 < cached.expiresAt, issued >= cached.expiresAt - 900 {
+            return cached.jwt
+        }
+        let header = ["alg": "ES256", "kid": keyId, "typ": "JWT"]
+        let exp = issued + 900
+        var payload: [String: Any] = ["iat": issued, "exp": exp, "aud": "appstoreconnect-v1"]
         if isIndividual { payload["sub"] = "user" } else { payload["iss"] = issuerId }
         let signingInput = try Self.base64URL(JSONSerialization.data(withJSONObject: header, options: .sortedKeys))
             + "." + Self.base64URL(JSONSerialization.data(withJSONObject: payload, options: .sortedKeys))
         let signature = try key.signature(for: Data(signingInput.utf8))
-        return signingInput + "." + Self.base64URL(signature.rawRepresentation)
+        let jwt = signingInput + "." + Self.base64URL(signature.rawRepresentation)
+        cache.state.withLock { $0 = (jwt, exp) }
+        return jwt
     }
 
     public var isIndividual: Bool { issuerId.isEmpty }

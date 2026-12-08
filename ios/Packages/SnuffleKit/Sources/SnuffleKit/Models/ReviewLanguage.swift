@@ -1,10 +1,17 @@
 import Foundation
 import NaturalLanguage
+import Synchronization
 
 /// Which language a piece of review text is written in, for translating it to the reader's language.
 public enum ReviewLanguage {
     /// Below this, a guess is not trusted: "ok" or "Super!" could be many languages.
     static let confidence = 0.5
+
+    private final class RecognizerBox: @unchecked Sendable {
+        let recognizer = NLLanguageRecognizer()
+    }
+
+    private static let shared = Mutex(RecognizerBox())
 
     /// The language `review` is written in: recognized from its words; when they are too few to tell, the language
     /// Google Play says its writer uses. Nil when neither says.
@@ -21,11 +28,13 @@ public enum ReviewLanguage {
 
     /// The language of `text`, when the recognizer is fairly sure.
     public static func recognized(_ text: String) -> Locale.Language? {
-        let recognizer = NLLanguageRecognizer()
-        recognizer.processString(text)
-        guard let (language, probability) = recognizer.languageHypotheses(withMaximum: 1).first,
-              probability >= confidence, language != .undetermined else { return nil }
-        return Locale.Language(identifier: language.rawValue)
+        shared.withLock { box in
+            box.recognizer.reset()
+            box.recognizer.processString(text)
+            guard let (language, probability) = box.recognizer.languageHypotheses(withMaximum: 1).first,
+                  probability >= confidence, language != .undetermined else { return nil }
+            return Locale.Language(identifier: language.rawValue)
+        }
     }
 
     /// Whether a reader of `reader` reads `text` as it is. Regional and script variants count as the same language:
