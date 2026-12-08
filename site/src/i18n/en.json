@@ -15,6 +15,7 @@
     "how": "New to TestFlight? 3 steps"
   },
   "join": {
+    "title": "Join the beta in 3 steps",
     "get": ["Get TestFlight", "Apple’s free app for betas", "Open App Store"],
     "open": ["Open the invite", "Scan this with your iPhone camera", "Right here on this iPhone", "Open invite"],
     "install": ["Accept, then Install", "Two taps, and the cat moves onto your Home Screen.", "Accept", "Install"],
