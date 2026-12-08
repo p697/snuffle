@@ -2016,6 +2016,35 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(recent.waitForNonExistence(timeout: 5))
     }
 
+    /// 问问's home offers @ chart attachment and project scoping right under the centered input, above the suggested
+    /// questions.
+    func testAskHomeQuickActions() {
+        let app = launch(["-askConsented", "-askHistoryFixture"])
+        refresh(app)
+        app.buttons["tab-ask"].tap()
+        assertInputCentered(in: app)
+        XCTAssertTrue(app.staticTexts["askSuggestionsHeader"].waitForExistence(timeout: 5))
+        let quickAttach = app.buttons["askQuickAttach"]
+        XCTAssertTrue(quickAttach.waitForExistence(timeout: 5))
+        let quickScope = app.buttons["askQuickScope"]
+        XCTAssertTrue(quickScope.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["askBriefOffer"].exists)
+        attach(app, name: "ask-home-a2")
+
+        // @ charts & dashboards opens the attachment picker.
+        quickAttach.tap()
+        XCTAssertTrue(app.staticTexts["askAttachTitle"].waitForExistence(timeout: 5))
+        app.buttons["askAttachClose"].tap()
+        XCTAssertTrue(quickScope.waitForExistence(timeout: 5))
+
+        // Picking a project adds its scope chip to the composer.
+        quickScope.tap()
+        let lumen = app.buttons["Lumen Notes"].firstMatch
+        XCTAssertTrue(lumen.waitForExistence(timeout: 5))
+        lumen.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForExistence(timeout: 5))
+    }
+
     func testNewChatLiftsComposerAboveKeyboard() {
         let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()

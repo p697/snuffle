@@ -1,16 +1,17 @@
 import SnuffleKit
 import SwiftUI
 
-/// 问问's home under its header: one line from the cat, the input's slot a little above the middle (the input itself
-/// is AskView's, shared with the conversations, and sits on the slot), up to three short questions under it, and over
-/// it all a conversation that is still going or has an answer not read yet.
+/// 问问's home under its header: a neutral line over the input (which sits a little above the middle and is shared
+/// with every conversation), a compact row of quick-action pills right under it (@ charts/dashboards, project scope,
+/// and the morning brief until a task exists), up to three scannable suggested questions below, and over it all a
+/// conversation that is still going or has an answer not read yet.
 struct AskHome: View {
     var scope: UUID?
     /// The input's height at rest, for its slot.
     var slotHeight: CGFloat
-    /// The input is in its slot: the line and the questions show; on their way back, the questions one after another.
+    /// The input is in its slot: the line, actions and questions show; on their way back, staggered in.
     var settled: Bool
-    /// The person is typing or dictating: the questions make way.
+    /// The person is typing or dictating: the actions and questions make way.
     var typing: Bool
     /// The keys pushed the input up over the line.
     var lifted: Bool
@@ -18,6 +19,8 @@ struct AskHome: View {
     var slotMoved: (CGFloat) -> Void
     var open: (UUID) -> Void
     var openAll: () -> Void
+    /// Opens the @ chart/dashboard picker.
+    var attach: () -> Void
     /// Fills the input with a question to change before asking.
     var edit: (String) -> Void
     @Environment(AppModel.self) private var model
@@ -35,7 +38,7 @@ struct AskHome: View {
 
     var body: some View {
         let suggestions = AskSuggestions.make(projects: projects, cache: model.cache, now: .now, limit: 3) { $0.title(in: $1) }
-        let line = AskHomeLine.pick(firstVisit: ask.conversations.isEmpty, stale: stale, moving: suggestions.contains(where: \.notable))
+        let line = AskHomeLine.pick(firstVisit: ask.conversations.isEmpty, stale: stale)
         AskHomeLayout {
             Text(line.text)
                 .font(Typeface.title(24))
@@ -50,7 +53,7 @@ struct AskHome: View {
                 .frame(height: slotHeight)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.page)).minY.onPixels(scale) } action: { slotMoved($0) }
                 .accessibilityHidden(true)
-            questions(suggestions, stale: line == .stale)
+            belowComposer(suggestions, stale: line == .stale)
         }
         .overlay(alignment: .top) { live.padding(.top, 4) }
         .animation(.snappy(duration: 0.3), value: liveState)
@@ -64,30 +67,127 @@ struct AskHome: View {
         AskHomeLine.stale(last: model.cache.lastRefresh, refreshing: model.isRefreshing, projects: !projects.isEmpty, now: .now)
     }
 
-    // MARK: Questions
+    // MARK: Actions & Questions
+
+    private var showsAttachAction: Bool {
+        !model.projects.isEmpty && ask.attached.count < AskAttachment.limit
+    }
+
+    private var showsScopeAction: Bool {
+        model.projects.count > 1
+    }
+
+    /// The brief, offered until the person creates a scheduled task or hides it.
+    private var offersBrief: Bool {
+        tasks.tasks.isEmpty && !briefOfferHidden && tasks.canAdd
+    }
+
+    private var hasQuickActions: Bool {
+        showsAttachAction || showsScopeAction || offersBrief
+    }
 
     @ViewBuilder
-    private func questions(_ suggestions: [AskSuggestions.Suggestion], stale: Bool) -> some View {
-        let offersBrief = ask.conversations.isEmpty && tasks.tasks.isEmpty && !briefOfferHidden && tasks.canAdd
+    private func belowComposer(_ suggestions: [AskSuggestions.Suggestion], stale: Bool) -> some View {
         let shown = typing ? [] : suggestions
-        FlowLayout(spacing: 8, lineSpacing: 8, centered: true) {
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, suggestion in
-                AskChip(suggestion: suggestion, project: badge(for: suggestion)) {
-                    ask.ask(suggestion.question(in: projects, scoped: scope != nil), about: suggestion.projectId ?? scope, from: .suggestion)
-                } edit: {
-                    edit(suggestion.question(in: projects, scoped: scope != nil))
-                }
-                .opacity(stale ? 0.55 : 1)
-                .disabled(ask.isOut && ask.consented)
-                .modifier(Arrival(index: index, settled: settled))
-                .accessibilityIdentifier("askSuggestion-\(index)")
+        let showActions = !typing && hasQuickActions
+        VStack(spacing: 20) {
+            if showActions {
+                quickActions
             }
-            if offersBrief && !typing {
-                briefOffer.modifier(Arrival(index: shown.count, settled: settled))
+            if !shown.isEmpty {
+                suggestionsSection(shown, stale: stale)
             }
         }
-        .padding(.horizontal, 20)
         .animation(.snappy(duration: 0.25), value: typing)
+    }
+
+    /// Quick-action modifiers directly below the input: @ charts & dashboards, project scope, and the 8:00 brief.
+    private var quickActions: some View {
+        FlowLayout(spacing: 8, lineSpacing: 8, centered: true) {
+            if showsAttachAction {
+                Button(action: attach) {
+                    HStack(spacing: 5) {
+                        Image(.attachMention)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 14, height: 14)
+                            .foregroundStyle(Palette.ink)
+                        Text("图表与看板").lineLimit(1)
+                    }
+                    .modifier(ActionPillFace(dashed: false))
+                }
+                .buttonStyle(ChipPress())
+                .disabled(ask.isOut && ask.consented)
+                .modifier(Arrival(index: 0, settled: settled))
+                .accessibilityLabel(Text("附上图表或数字"))
+                .accessibilityIdentifier("askQuickAttach")
+            }
+            if showsScopeAction {
+                Menu {
+                    if scope != nil {
+                        Button("全部项目") { ask.scope = nil }
+                        Divider()
+                    }
+                    ForEach(model.projects) { project in
+                        Button {
+                            ask.scope = project.id
+                        } label: {
+                            if scope == project.id {
+                                Label {
+                                    Text(verbatim: project.name)
+                                } icon: {
+                                    Image(systemName: "checkmark")
+                                }
+                            } else {
+                                Text(verbatim: project.name)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "square.grid.2x2")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                        Text("指定项目").lineLimit(1)
+                    }
+                    .modifier(ActionPillFace(dashed: false))
+                }
+                .buttonStyle(ChipPress())
+                .disabled(ask.isOut && ask.consented)
+                .modifier(Arrival(index: 1, settled: settled))
+                .accessibilityIdentifier("askQuickScope")
+            }
+            if offersBrief {
+                briefOffer.modifier(Arrival(index: 2, settled: settled))
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func suggestionsSection(_ shown: [AskSuggestions.Suggestion], stale: Bool) -> some View {
+        let notable = shown.contains(where: \.notable)
+        return VStack(spacing: 8) {
+            Text(notable ? String(localized: "值得先看看") : String(localized: "试试这样问"))
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Palette.mute)
+                .opacity(stale ? 0.55 : 1)
+                .modifier(Arrival(index: 1, settled: settled))
+                .accessibilityIdentifier("askSuggestionsHeader")
+            VStack(spacing: 8) {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, suggestion in
+                    AskSuggestionRow(suggestion: suggestion, project: badge(for: suggestion)) {
+                        ask.ask(suggestion.question(in: projects, scoped: scope != nil), about: suggestion.projectId ?? scope, from: .suggestion)
+                    } edit: {
+                        edit(suggestion.question(in: projects, scoped: scope != nil))
+                    }
+                    .opacity(stale ? 0.55 : 1)
+                    .disabled(ask.isOut && ask.consented)
+                    .modifier(Arrival(index: index + 2, settled: settled))
+                    .accessibilityIdentifier("askSuggestion-\(index)")
+                }
+            }
+        }
+        .padding(.horizontal, 16)
     }
 
     /// Which project a question is about, when the home covers more than one.
@@ -96,22 +196,23 @@ struct AskHome: View {
         return ask.project(suggestion.projectId)
     }
 
-    /// The brief, offered on a first visit until the person has a task or waves it off.
+    /// The brief, offered until the person has a task or waves it off.
     private var briefOffer: some View {
         Button {
             tasks.add(TaskStore.briefTemplate(), via: .template)
             tasks.listShown = true
         } label: {
-            HStack(spacing: 6) {
-                TaskBadge(kind: .brief, size: 18)
-                Text("每天 8 点给我发早报").lineLimit(1)
+            HStack(spacing: 5) {
+                TaskBadge(kind: .brief, size: 16)
+                Text("8 点早报").lineLimit(1)
             }
-            .modifier(ChipFace(dashed: true))
+            .modifier(ActionPillFace(dashed: true))
         }
         .buttonStyle(ChipPress())
         .contextMenu {
             Button("不再显示", systemImage: "eye.slash") { briefOfferHidden = true }
         }
+        .accessibilityLabel(Text("每天 8 点给我发早报"))
         .accessibilityIdentifier("askBriefOffer")
     }
 
@@ -191,14 +292,13 @@ struct AskHome: View {
 
 /// The one thing the cat says on 问问's home: fixed lines in each language, picked by rules, never by a model.
 enum AskHomeLine: Equatable {
-    case firstVisit, stale, moving, calm
+    case firstVisit, stale, ready
 
-    /// The first that holds: nothing asked yet, numbers more than half a day old, something moved far enough to ask
-    /// why, else all quiet.
-    static func pick(firstVisit: Bool, stale: Bool, moving: Bool) -> AskHomeLine {
+    /// The first that holds: nothing asked yet, numbers more than half a day old, else the neutral prompt.
+    static func pick(firstVisit: Bool, stale: Bool) -> AskHomeLine {
         if firstVisit { return .firstVisit }
         if stale { return .stale }
-        return moving ? .moving : .calm
+        return .ready
     }
 
     /// Numbers last read more than half a day ago, or never, with nothing reading them now.
@@ -212,20 +312,19 @@ enum AskHomeLine: Equatable {
         switch self {
         case .firstVisit: String(localized: "我是 Snuffle，数据的事都可以问我")
         case .stale: String(localized: "数据有点旧了，先刷新一下？")
-        case .moving: String(localized: "这几处有动静")
-        case .calm: String(localized: "都挺平稳，想聊点什么？")
+        case .ready: String(localized: "有问题，问一问")
         }
     }
 }
 
-/// The line, the input's slot and the questions, in that order. The slot sits a little above the middle, whatever
-/// the line and questions hold, so the input is always found in the same place and stays clear of the keys on a
-/// small phone; the line goes over it and the questions under it.
+/// The line, the input's slot and the actions/questions, in that order. The slot sits a little above the middle,
+/// whatever the line and questions hold, so the input is always found in the same place and stays clear of the keys
+/// on a small phone; the line goes over it and the quick actions + questions under it.
 private struct AskHomeLayout: Layout {
-    static let above: CGFloat = 40
-    static let below: CGFloat = 16
+    static let above: CGFloat = 36
+    static let below: CGFloat = 12
     /// Where the slot's middle is, down the space.
-    static let height: CGFloat = 0.42
+    static let height: CGFloat = 0.36
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -236,10 +335,10 @@ private struct AskHomeLayout: Layout {
         let width = ProposedViewSize(width: bounds.width, height: nil)
         let line = subviews[0].sizeThatFits(width)
         let slot = subviews[1].sizeThatFits(width)
-        let questions = subviews[2].sizeThatFits(width)
+        let below = subviews[2].sizeThatFits(width)
         var top = bounds.minY + bounds.height * Self.height - slot.height / 2
-        // The questions stay above the bar if they can; the line always fits.
-        top = min(top, bounds.maxY - questions.height - Self.below - slot.height)
+        // The actions and questions stay above the bar if they can; the line always fits.
+        top = min(top, bounds.maxY - below.height - Self.below - slot.height)
         top = max(top, bounds.minY + line.height + Self.above)
         subviews[0].place(at: CGPoint(x: bounds.midX, y: top - Self.above), anchor: .bottom, proposal: width)
         subviews[1].place(at: CGPoint(x: bounds.minX, y: top), proposal: ProposedViewSize(width: bounds.width, height: slot.height))
@@ -283,9 +382,9 @@ struct ComposerSpot: Layout {
     }
 }
 
-/// A question as a short tag: what it is about when the home covers several projects, its telling part in bold.
-/// A tap asks it whole; holding it puts it in the input to change first.
-private struct AskChip: View {
+/// A suggested question as a clean full-width strip: leading project badge or kind glyph, highlighted delta, and a
+/// quiet forward arrow. A tap asks it whole; holding it puts it in the input to change first.
+private struct AskSuggestionRow: View {
     var suggestion: AskSuggestions.Suggestion
     var project: Project?
     var ask: () -> Void
@@ -298,17 +397,25 @@ private struct AskChip: View {
             // Let go after a hold: it was put in the input, not asked.
             if held { held = false } else { ask() }
         } label: {
-            HStack(spacing: 6) {
-                if let project {
-                    ProjectBadge(project: project, size: 18)
-                } else if suggestion.kind == .compare {
-                    Image(systemName: "chart.bar").font(.system(size: 12, weight: .semibold))
-                        .frame(width: 18, height: 18)
-                        .background(Palette.pill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                }
-                Text(label).lineLimit(1)
+            HStack(spacing: 10) {
+                leadingBadge
+                Text(label)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.up.forward")
+                    .font(.metaIcon)
+                    .foregroundStyle(Palette.faint)
+                    .flipsForRightToLeftLayoutDirection(true)
             }
-            .modifier(ChipFace(dashed: false))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: Corner.strip, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Corner.strip, style: .continuous).strokeBorder(Palette.line))
+            .contentShape(RoundedRectangle(cornerRadius: Corner.strip, style: .continuous))
         }
         .buttonStyle(ChipPress())
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
@@ -318,6 +425,31 @@ private struct AskChip: View {
         .sensoryFeedback(trigger: held) { _, new in new && model.settings.haptics ? .impact(weight: .light) : nil }
         .accessibilityLabel(Text(suggestion.text))
         .accessibilityAction(named: Text("改一改再问")) { edit() }
+    }
+
+    @ViewBuilder
+    private var leadingBadge: some View {
+        if let project {
+            ProjectBadge(project: project, size: 22)
+        } else {
+            let style = kindStyle
+            Image(systemName: style.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(style.tint)
+                .frame(width: 22, height: 22)
+                .background(style.fill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var kindStyle: (symbol: String, tint: Color, fill: Color) {
+        switch suggestion.kind {
+        case .drop: ("arrow.down.right", Palette.bad, Palette.badSoft)
+        case .rise: ("arrow.up.right", Palette.up, Palette.upSoft)
+        case .reviews: ("star", Palette.warn, Palette.warnSoft)
+        case .compare: ("chart.bar", Palette.ink2, Palette.pill)
+        case .general: ("questionmark", Palette.ink2, Palette.pill)
+        }
     }
 
     private var label: AttributedString {
@@ -330,19 +462,27 @@ private struct AskChip: View {
     }
 }
 
-/// White, hairline-edged and round, as 问问's follow-ups are.
-private struct ChipFace: ViewModifier {
+/// Compact secondary modifier pill directly under the composer: soft track fill for @/scope, dashed outline for brief.
+private struct ActionPillFace: ViewModifier {
     var dashed: Bool
 
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Palette.ink)
-            .padding(.leading, 9)
-            .padding(.trailing, 13)
-            .frame(minHeight: 36)
-            .background(Palette.card, in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : [])))
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Palette.ink2)
+            .padding(.leading, dashed ? 8 : 11)
+            .padding(.trailing, 11)
+            .frame(minHeight: 34)
+            .background {
+                if !dashed {
+                    Capsule().fill(Palette.track)
+                }
+            }
+            .overlay {
+                if dashed {
+                    Capsule().strokeBorder(Palette.faint, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                }
+            }
             .contentShape(Capsule())
     }
 }
