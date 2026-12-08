@@ -517,8 +517,8 @@ struct AskView: View {
         ask.clearAttached()
         if attachments.isEmpty {
             flight.start(turnId, question: question.trimmingCharacters(in: .whitespacesAndNewlines), attachments: attached)
-            sent += 1
         }
+        sent += 1
         text = ""
         // Off the keyboard now, with the rest of what sending changes, rather than in the middle of the glide.
         focused = false
@@ -824,12 +824,15 @@ struct AskInput: View {
             // Every button is a 36 pt mark in a 44 pt square, 7 pt in from the card's edge, on the last line of text.
             HStack(alignment: .bottom, spacing: 0) {
                 if dictation.phase != .idle {
-                    Button { dictation.discard() } label: {
+                    Button {
+                        ask.model.feedback.tap()
+                        dictation.discard()
+                    } label: {
                         Image(systemName: "xmark").font(.navIcon)
                             .foregroundStyle(Palette.ink2).frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactilePressStyle(scale: 0.88))
                     .accessibilityLabel(Text("取消"))
                     .accessibilityIdentifier("askDiscardVoice")
                 } else {
@@ -939,7 +942,14 @@ struct AskInput: View {
 
     private var sendButton: some View {
         Button {
-            if running { stop() } else if dictation.phase == .listening { dictation.finish(then: send) } else { send() }
+            if running {
+                ask.model.feedback.tap()
+                stop()
+            } else if dictation.phase == .listening {
+                dictation.finish(then: send)
+            } else {
+                send()
+            }
         } label: {
             Image(systemName: running ? "stop.fill" : "arrow.up")
                 .font(running ? .system(size: 14, weight: .semibold) : .primaryIcon)
@@ -950,7 +960,7 @@ struct AskInput: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.9))
         .disabled(!running && (empty || disabled || loadingPhoto || dictation.phase == .preparing || dictation.phase == .finishing))
         .accessibilityLabel(running ? Text("停止") : Text("发送"))
         .accessibilityIdentifier(running ? "askStop" : "askSend")
@@ -964,13 +974,18 @@ struct AskInput: View {
         Button {
             switch dictation.phase {
             case .idle:
+                ask.model.feedback.tap()
                 focused.wrappedValue = false
                 dictation.start(draft: text, locale: locale) {
                     text = $0
                     followsVoice = true
                 }
-            case .preparing: dictation.cancel()
-            case .listening: dictation.finish { focused.wrappedValue = true }
+            case .preparing:
+                ask.model.feedback.tap()
+                dictation.cancel()
+            case .listening:
+                ask.model.feedback.select()
+                dictation.finish { focused.wrappedValue = true }
             case .finishing: break
             }
         } label: {
@@ -986,7 +1001,7 @@ struct AskInput: View {
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.9))
         .foregroundStyle(primary ? Palette.paper : Palette.ink)
         .disabled(voiceOff)
         .accessibilityLabel(dictation.phase == .idle ? Text("语音输入") : dictation.phase == .preparing ? Text("取消") : Text("停止听写"))

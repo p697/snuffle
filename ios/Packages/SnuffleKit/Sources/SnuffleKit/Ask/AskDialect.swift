@@ -184,17 +184,34 @@ public enum AskDialect {
         }
     }
 
+    /// Encoded tool list for `api`, cacheable across rounds while `tools` does not change.
+    static func toolSpecs(_ api: AskAPI, tools: [ToolSpec]) -> JSONValue {
+        switch api {
+        case .responses:
+            .array(tools.map { tool in
+                ["type": "function", "name": .string(tool.name), "description": .string(tool.summary), "strict": true, "parameters": tool.schema(strict: true)]
+            })
+        case .messages:
+            .array(tools.map { tool in
+                ["name": .string(tool.name), "description": .string(tool.summary), "input_schema": tool.schema(strict: false)]
+            } + [answerSpec])
+        case .chat:
+            .array(tools.map { tool in
+                ["type": "function", "function": ["name": .string(tool.name), "description": .string(tool.summary), "parameters": tool.schema(strict: false)]]
+            })
+        }
+    }
+
     /// The request body for the next call, without what the relay or the own-key transport sets (model, stream,
     /// limits). A `final` call may not call tools.
-    static func request(_ api: AskAPI, items: [JSONValue], tools: [ToolSpec], final: Bool) -> JSONValue {
+    static func request(_ api: AskAPI, items: [JSONValue], tools: [ToolSpec], final: Bool, encodedTools: JSONValue? = nil) -> JSONValue {
+        let specs = encodedTools ?? toolSpecs(api, tools: tools)
         switch api {
         case .responses:
             return [
                 "instructions": .string(AskPrompt.instructions),
                 "input": .array(items),
-                "tools": .array(tools.map { tool in
-                    ["type": "function", "name": .string(tool.name), "description": .string(tool.summary), "strict": true, "parameters": tool.schema(strict: true)]
-                }),
+                "tools": specs,
                 "tool_choice": final ? "none" : "auto",
                 "text": ["format": ["type": "json_schema", "name": "answer", "strict": true, "schema": AskPrompt.answerSchema]],
                 "prompt_cache_key": .string(cacheKey)
@@ -205,9 +222,7 @@ public enum AskDialect {
                 // own so those questions read them, while the top-level breakpoint caches the conversation as it grows.
                 "system": [["type": "text", "text": .string(AskPrompt.instructions + answerRule), "cache_control": ["type": "ephemeral"]]],
                 "messages": .array(items),
-                "tools": .array(tools.map { tool in
-                    ["name": .string(tool.name), "description": .string(tool.summary), "input_schema": tool.schema(strict: false)]
-                } + [answerSpec]),
+                "tools": specs,
                 "tool_choice": ["type": final ? "none" : "auto"],
                 "cache_control": ["type": "ephemeral"]
             ]
@@ -218,9 +233,7 @@ public enum AskDialect {
             let system: JSONValue = ["role": "system", "content": .string(AskPrompt.instructions + "\n\n" + AskPrompt.answerShape)]
             return [
                 "messages": .array([system] + items),
-                "tools": .array(tools.map { tool in
-                    ["type": "function", "function": ["name": .string(tool.name), "description": .string(tool.summary), "parameters": tool.schema(strict: false)]]
-                }),
+                "tools": specs,
                 "tool_choice": final ? "none" : "auto"
             ]
         }
@@ -325,6 +338,9 @@ struct ResponsesReader: AskReader {
 struct MessagesReader: AskReader {
     private var blocks: [Int: JSONValue] = [:]
     private var json: [Int: String] = [:]
+    private var texts: [Int: String] = [:]
+    private var thinkings: [Int: String] = [:]
+    private var signatures: [Int: String] = [:]
     private var stopReason: String?
     private var stopped = false
     private var answer: Int?
@@ -337,32 +353,36 @@ struct MessagesReader: AskReader {
         case "content_block_start":
             guard let index = data["index"]?.int, let block = data["content_block"] else { return "" }
             blocks[index] = block
+            if let initial = block["text"]?.text { texts[index] = initial }
+            if let initial = block["thinking"]?.text { thinkings[index] = initial }
+            if let initial = block["signature"]?.text { signatures[index] = initial }
             if block["type"]?.text == "tool_use", block["name"]?.text == AskDialect.answerTool, answer == nil { answer = index }
             return block["type"]?.text == "text" && answer == nil ? block["text"]?.text ?? "" : ""
         case "content_block_delta":
-            guard let index = data["index"]?.int, var block = blocks[index], let delta = data["delta"] else { return "" }
-            var text = ""
+            guard let index = data["index"]?.int, blocks[index] != nil, let delta = data["delta"] else { return "" }
             switch delta["type"]?.text {
             case "text_delta":
                 let piece = delta["text"]?.text ?? ""
-                block.set("text", .string((block["text"]?.text ?? "") + piece))
-                if answer == nil { text = piece }
+                texts[index, default: ""] += piece
+                return answer == nil ? piece : ""
             case "thinking_delta":
-                block.set("thinking", .string((block["thinking"]?.text ?? "") + (delta["thinking"]?.text ?? "")))
+                thinkings[index, default: ""] += delta["thinking"]?.text ?? ""
             case "signature_delta":
-                block.set("signature", .string((block["signature"]?.text ?? "") + (delta["signature"]?.text ?? "")))
+                signatures[index, default: ""] += delta["signature"]?.text ?? ""
             case "input_json_delta":
                 let piece = delta["partial_json"]?.text ?? ""
                 json[index, default: ""] += piece
-                if index == answer { text = piece }
+                return index == answer ? piece : ""
             default:
                 break
             }
-            blocks[index] = block
-            return text
+            return ""
         case "content_block_stop":
-            guard let index = data["index"]?.int, var block = blocks[index], block["type"]?.text == "tool_use" else { return "" }
-            if let partial = json[index] {
+            guard let index = data["index"]?.int, var block = blocks[index] else { return "" }
+            if let value = texts.removeValue(forKey: index) { block.set("text", .string(value)) }
+            if let value = thinkings.removeValue(forKey: index) { block.set("thinking", .string(value)) }
+            if let value = signatures.removeValue(forKey: index) { block.set("signature", .string(value)) }
+            if block["type"]?.text == "tool_use", let partial = json[index] {
                 guard let fields = JSONValue.parse(partial.isEmpty ? "{}" : partial)?.fields else {
                     throw AskModelError("Malformed tool arguments")
                 }
@@ -383,7 +403,13 @@ struct MessagesReader: AskReader {
 
     func reply() throws(AskModelError) -> AskReply {
         guard stopped else { throw AskModelError("the stream ended early") }
-        let content = blocks.keys.sorted().compactMap { blocks[$0] }
+        let content: [JSONValue] = blocks.keys.sorted().compactMap { index in
+            guard var block = blocks[index] else { return nil }
+            if let value = texts[index] { block.set("text", .string(value)) }
+            if let value = thinkings[index] { block.set("thinking", .string(value)) }
+            if let value = signatures[index] { block.set("signature", .string(value)) }
+            return block
+        }
         switch stopReason {
         case "tool_use", "end_turn", "stop_sequence", "pause_turn", nil:
             break

@@ -25,7 +25,7 @@ struct ReviewCard: View {
     private var fading: Bool { model.markFade.isFaded(.review(review.id)) }
 
     private var draftToTranslate: String? {
-        guard case .translated = translator.status(review), !translator.showsOriginal.contains(review.id) else { return nil }
+        guard case .translated = translator.status(review), !translator.isShowingOriginal(review) else { return nil }
         return draft
     }
 
@@ -51,7 +51,7 @@ struct ReviewCard: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactilePressStyle(scale: 0.9))
                     .padding(.vertical, -8)
                     .padding(.horizontal, -7)
                     .accessibilityLabel("晒一晒")
@@ -110,7 +110,10 @@ struct ReviewCard: View {
                 } else if drafting {
                     pendingDraft
                 }
-                Button(action: onReply) {
+                Button {
+                    model.feedback.tap()
+                    onReply()
+                } label: {
                     Text(draft != nil && review.canReply ? AskActions.reviewReply.confirm() : String(localized: "回复"))
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(review.canReply ? Palette.paper : Palette.ink)
@@ -119,7 +122,7 @@ struct ReviewCard: View {
                         .overlay { if !review.canReply { Capsule().strokeBorder(Palette.ink, lineWidth: 1.5) } }
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressStyle(scale: 0.97))
                 // Read without a key, a reply starts with importing one.
                 .accessibilityIdentifier(review.canReply ? "reply-\(review.storeId)" : "addKey-\(review.storeId)")
             }

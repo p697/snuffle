@@ -360,6 +360,7 @@ private struct PersonTimeline: View {
     }
 
     var body: some View {
+        let steps = self.steps
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
                 HStack(alignment: .top, spacing: 14) {
@@ -390,8 +391,9 @@ private struct PersonTimeline: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.ink2)
                 .padding(.horizontal, 10)
-                .frame(minHeight: 30)
+                .frame(minHeight: 34)
                 .background(Palette.pill, in: Capsule())
+                .buttonStyle(TactilePressStyle(scale: 0.95))
         } else {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

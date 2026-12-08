@@ -230,6 +230,7 @@ struct EventPicker: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .sheetPage()
         .task { await load() }
     }

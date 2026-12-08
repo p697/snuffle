@@ -149,9 +149,11 @@ struct StoreView: View {
     }
 
     private func pick(_ id: UUID?) {
-        picked = id
-        stars = nil
-        region = nil
+        withAnimation(.snappy(duration: 0.25)) {
+            picked = id
+            stars = nil
+            region = nil
+        }
     }
 
     // MARK: Regions
@@ -179,7 +181,7 @@ struct StoreView: View {
             .padding(.vertical, 5)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.95))
         .accessibilityIdentifier("storeRegion")
     }
 
@@ -217,7 +219,10 @@ struct StoreView: View {
                     ChoiceBar(options: [(Filter.toAnswer, "待回复 \(toAnswer)"), (Filter.all, "全部")], selection: $filter)
                 }
                 if let stars {
-                    Button { self.stars = nil } label: {
+                    Button {
+                        model.feedback.select()
+                        withAnimation(.snappy(duration: 0.22)) { self.stars = nil }
+                    } label: {
                         HStack(spacing: 6) {
                             Text("\(stars) 星")
                             Image(systemName: "xmark").font(.metaIcon)
@@ -228,7 +233,8 @@ struct StoreView: View {
                         .frame(minHeight: 44)
                         .background(accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactilePressStyle(scale: 0.95))
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
                     .accessibilityHint(Text("显示所有星级"))
                     .accessibilityIdentifier("storeStarsFilter")
                     if !answers { Spacer(minLength: 0) }

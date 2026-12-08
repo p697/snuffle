@@ -18,6 +18,7 @@ struct ReplyView: View {
     @State private var translates = false
     /// The reply as typed, and what it became in the reviewer's language.
     @State private var translated: (text: String, result: String)?
+    @FocusState private var editorFocused: Bool
 
     private var project: Project? { model.projects.first { $0.id == review.projectId } }
 
@@ -54,6 +55,7 @@ struct ReplyView: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Palette.paper)
             .navigationTitle("回复")
             .navigationBarTitleDisplayMode(.inline)
@@ -77,6 +79,7 @@ struct ReplyView: View {
                 } else if case .translated = translator.status(review) {
                     translates = true
                 }
+                editorFocused = true
             }
             .task(id: needsTranslation ? typed : nil) {
                 guard needsTranslation, translated?.text != typed, let target = reviewerLanguage else { return }
@@ -149,12 +152,13 @@ struct ReplyView: View {
                         .frame(minHeight: 44)
                         .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactilePressStyle(scale: 0.95))
                     .padding(.vertical, -7)
                     .accessibilityIdentifier("replyAskDraft")
                 }
             }
             TextEditor(text: $text)
+                .focused($editorFocused)
                 .font(.system(size: 15))
                 .scrollContentBackground(.hidden)
                 .padding(10)
@@ -207,10 +211,12 @@ struct ReplyView: View {
         let reply = outgoing ?? typed
         do {
             try await model.reply(to: review, text: reply)
+            model.feedback.success()
             Analytics.reviewReplyResolved(review.platform, translated: reply != typed, drafted: draft != nil, error: nil)
             model.reviews.moment(.reply)
             dismiss()
         } catch {
+            model.feedback.error()
             Analytics.reviewReplyResolved(review.platform, translated: reply != typed, drafted: draft != nil, error: error)
             model.reviews.setback()
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

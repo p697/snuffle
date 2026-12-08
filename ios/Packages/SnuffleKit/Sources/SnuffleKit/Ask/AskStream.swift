@@ -19,7 +19,9 @@ public struct AskEventParser: Sendable {
     private var name: String?
     private var data: [String] = []
 
-    public init() {}
+    public init() {
+        line.reserveCapacity(256)
+    }
 
     /// Feeds one byte; returns the event it completes.
     public mutating func push(_ byte: UInt8) -> AskEvent? {
@@ -30,8 +32,9 @@ public struct AskEventParser: Sendable {
         if line.last == 0x0D { line.removeLast() }
         defer { line.removeAll(keepingCapacity: true) }
         guard !line.isEmpty else { return dispatch() }
+        // Comment lines (`: keepalive`) are skipped without UTF-8 decoding.
+        guard line[0] != 0x3A else { return nil }
         let text = String(decoding: line, as: UTF8.self)
-        guard !text.hasPrefix(":") else { return nil }
         let field: Substring
         var value: Substring
         if let colon = text.firstIndex(of: ":") {
@@ -91,10 +94,12 @@ public struct AskAnswerText: Sendable {
 
     /// Feeds the next piece of the message; returns the answer text it completes (often empty).
     public mutating func push(_ chunk: String) -> String {
-        let text = held + call.filter(next(chunk))
+        let piece = call.filter(next(chunk))
+        let text = held.isEmpty ? piece : held + piece
         held = ""
         guard phase != .closed else { return AskText.droppingEmptyFences(text) }
-        guard let start = text.firstMatch(of: AskText.emptyFenceStart)?.range.lowerBound else { return text }
+        // `emptyFenceStart` always starts with `\n`, so skip regex matching on chunks without a newline.
+        guard text.utf8.contains(0x0A), let start = text.firstMatch(of: AskText.emptyFenceStart)?.range.lowerBound else { return text }
         held = String(text[start...])
         return String(text[..<start])
     }
@@ -178,6 +183,8 @@ public struct AskAnswerText: Sendable {
 
     private mutating func decode(_ input: String) -> String {
         tail = ""
+        // Fast path: plain text with no closing quote or escape character (most streaming deltas).
+        if !input.utf8.contains(0x22) && !input.utf8.contains(0x5C) { return input }
         var out = String.UnicodeScalarView()
         let scalars = Array(input.unicodeScalars)
         var index = 0

@@ -440,6 +440,11 @@ private struct AskSuggestionRow: View {
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
             held = true
             edit()
+            // Clear `held` automatically in case the finger drags off the button and its action never fires.
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                held = false
+            }
         })
         .sensoryFeedback(trigger: held) { _, new in new && model.settings.haptics ? .impact(weight: .light) : nil }
         .accessibilityLabel(Text(suggestion.text))

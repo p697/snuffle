@@ -227,6 +227,10 @@ final class AskStore {
     @ObservationIgnored private let store = FileStore<[AskConversation]>(directory: AskStore.directory, name: "conversations.json")
     @ObservationIgnored private let saving = DispatchQueue(label: "ai.snuffle.ask.save", qos: .utility)
     @ObservationIgnored private var runs: [UUID: Task<Void, Never>] = [:]
+    /// Buffers rapid streaming token deltas and flushes them into `all` at ~30Hz so streaming stays silky without
+    /// invalidating SwiftUI observers on every 2-character token.
+    @ObservationIgnored private var pendingDrafts: [UUID: String] = [:]
+    @ObservationIgnored private var draftFlushTask: Task<Void, Never>?
     /// Changes waiting for the person's go-ahead, by change id: true to make it, false or nil (too long) not to.
     @ObservationIgnored private var approvals: [String: CheckedContinuation<Bool?, Never>] = [:]
     /// Changes being taken back now.
@@ -591,6 +595,7 @@ final class AskStore {
 
     func stop(_ turnId: UUID) {
         guard let (c, t) = locate(turnId), all[c].turns[t].isRunning else { return }
+        flushDrafts()
         runs[turnId]?.cancel()
         runs[turnId] = nil
         if !all[c].demo { release(all[c].turns[t].questionId) }
@@ -724,7 +729,7 @@ final class AskStore {
         let own = ownModel
         let file = thread(turnId)
         var thread: AskThread
-        if let kept = file.load() {
+        if let kept = await Task.detached(priority: .userInitiated, operation: { file.load() }).value {
             thread = kept
         } else {
             let history = history(before: turnId, in: conversation)
@@ -759,16 +764,29 @@ final class AskStore {
             self?.show(event, turnId: turnId, projects: projects)
         }
         do {
-            var photos: [Int: [Data]] = [:]
+            var photoSpecs: [(index: Int, urls: [URL])] = []
             var remaining = AskPhoto.limit
-            func loadPhotos(_ id: UUID, count: Int, at index: Int) throws {
+            func queuePhotos(_ id: UUID, count: Int, at index: Int) {
                 guard count > 0, count <= remaining else { return }
-                photos[index] = try (0..<count).map { try Data(contentsOf: photoURL(id, $0)) }
+                photoSpecs.append((index, (0..<count).map { photoURL(id, $0) }))
                 remaining -= count
             }
-            try loadPhotos(turn.id, count: turn.photoCount ?? 0, at: thread.history.count)
+            queuePhotos(turn.id, count: turn.photoCount ?? 0, at: thread.history.count)
             for (index, earlier) in thread.history.enumerated().reversed() where turn.fromTask != true {
-                if let id = earlier.turnId { try loadPhotos(id, count: earlier.photoCount ?? 0, at: index) }
+                if let id = earlier.turnId { queuePhotos(id, count: earlier.photoCount ?? 0, at: index) }
+            }
+            let photos: [Int: [Data]]
+            if photoSpecs.isEmpty {
+                photos = [:]
+            } else {
+                let specs = photoSpecs
+                photos = try await Task.detached(priority: .userInitiated) {
+                    var loaded: [Int: [Data]] = [:]
+                    for spec in specs {
+                        loaded[spec.index] = try spec.urls.map { try Data(contentsOf: $0) }
+                    }
+                    return loaded
+                }.value
             }
             let answer: AskAnswer
             do {
@@ -783,7 +801,7 @@ final class AskStore {
                 answer = try await engine.answer(&thread, photos: photos) { progress($0) }
             }
             guard canSendToModel else { return }
-            file.save(thread)
+            file.saveInBackground(thread)
             let seconds = Date.now.timeIntervalSince(started)
             // Only the person's words become notes: a task's own question changes none.
             let changes = turn.fromTask == true ? [] : memory.apply(answer, projects: projects, scope: conversation.projectId)
@@ -801,7 +819,7 @@ final class AskStore {
             }
         } catch {
             // What finished is kept, so asking again goes on from there.
-            if thread.calls > 0 { file.save(thread) }
+            if thread.calls > 0 { file.saveInBackground(thread) }
             guard !(error is CancellationError), canSendToModel else { return }
             let failure: AskFailure = switch error {
             case let failure as AskFailure: failure
@@ -878,10 +896,13 @@ final class AskStore {
     private func show(_ event: AskEngine.Progress, turnId: UUID, projects: [Project]) {
         switch event {
         case .calling:
+            pendingDrafts.removeValue(forKey: turnId)
             update(turnId) { $0.draft = "" }
         case .text(let text):
-            update(turnId) { $0.draft += text }
+            pendingDrafts[turnId, default: ""] += text
+            scheduleDraftFlush()
         case .tools(let calls):
+            flushDrafts()
             update(turnId) { turn in
                 for index in turn.steps.indices { turn.steps[index].done = true }
                 for call in calls where !turn.steps.contains(where: { $0.id == call.id }) {
@@ -892,6 +913,7 @@ final class AskStore {
                 }
             }
         case .result(let result):
+            flushDrafts()
             update(turnId) { turn in
                 guard let index = turn.steps.firstIndex(where: { $0.id == result.callId }) else { return }
                 if !turn.steps[index].searching {
@@ -908,7 +930,27 @@ final class AskStore {
                 turn.steps[index].done = true
             }
         case .stepped:
+            flushDrafts()
             save()
+        }
+    }
+
+    private func scheduleDraftFlush() {
+        guard draftFlushTask == nil else { return }
+        draftFlushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(33))
+            self?.flushDrafts()
+        }
+    }
+
+    private func flushDrafts() {
+        draftFlushTask?.cancel()
+        draftFlushTask = nil
+        guard !pendingDrafts.isEmpty else { return }
+        let batch = pendingDrafts
+        pendingDrafts.removeAll(keepingCapacity: true)
+        for (turnId, chunk) in batch where !chunk.isEmpty {
+            update(turnId) { $0.draft += chunk }
         }
     }
 
@@ -924,6 +966,7 @@ final class AskStore {
     }
 
     private func finish(_ turnId: UUID, in conversationId: UUID, _ change: (inout AskTurn) -> Void) {
+        flushDrafts()
         runs[turnId] = nil
         update(turnId) { turn in
             change(&turn)

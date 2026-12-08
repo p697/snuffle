@@ -9,8 +9,9 @@ struct AskImageViewer: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var store
-    @State private var full: (index: Int, image: UIImage, file: AskPictureFile)?
+    @State private var loaded: [Int: (image: UIImage, file: AskPictureFile)] = [:]
     @State private var failed: Int?
     @State private var retry = false
     @State private var actions = AskPictureActions()
@@ -20,6 +21,7 @@ struct AskImageViewer: View {
 
     private var multiple: Bool { previews.count > 1 }
     private var animation: Animation? { reduced ? nil : .snappy(duration: 0.28) }
+    private var controlsOpacity: Double { hidden ? 0 : max(0, 1 - Double(pull) / 48) }
 
     var body: some View {
         GeometryReader { geometry in
@@ -36,7 +38,7 @@ struct AskImageViewer: View {
                 .ignoresSafeArea()
                 .scaleEffect(reduced ? 1 : 1 - min(0.15, pull / 2400))
                 .offset(y: pull)
-                controls.opacity(hidden || pull > 0 ? 0 : 1)
+                controls.opacity(controlsOpacity)
             }
         }
         .modifier(AskPictureFeedback(actions: actions))
@@ -52,27 +54,44 @@ struct AskImageViewer: View {
     }
 
     private func load(_ page: Int) async {
-        full = nil
         failed = nil
-        let preview = previews[page]
-        let data = await preview.source.data(from: store)
-        guard !Task.isCancelled else { return }
-        let image = await data.flatMap(UIImage.init(data:))?.byPreparingForDisplay()
-        guard !Task.isCancelled else { return }
-        if let image, let data {
-            full = (page, image, AskPictureFile(data))
-            if preview.failed {
-                preview.failed = false
-                await preview.load(from: store)
+        // Keep only the current page and its immediate neighbors in full resolution to bound memory.
+        loaded = loaded.filter { abs($0.key - page) <= 1 }
+        if loaded[page] == nil {
+            let decoded = await decodePage(page)
+            guard !Task.isCancelled else { return }
+            if let decoded {
+                loaded[page] = decoded
+                let preview = previews[page]
+                if preview.failed {
+                    preview.failed = false
+                    await preview.load(from: store)
+                }
+            } else {
+                failed = page
+                hidden = false
+                return
             }
-        } else {
-            failed = page
-            hidden = false
+        }
+        // Pre-warm adjacent pages off-screen so swiping between images never flashes blurry thumbnails.
+        for neighbor in [page + 1, page - 1] where previews.indices.contains(neighbor) && loaded[neighbor] == nil {
+            guard !Task.isCancelled else { return }
+            if let decoded = await decodePage(neighbor), !Task.isCancelled {
+                loaded[neighbor] = decoded
+            }
         }
     }
 
+    private func decodePage(_ page: Int) async -> (image: UIImage, file: AskPictureFile)? {
+        let preview = previews[page]
+        let data = await preview.source.data(from: store)
+        guard !Task.isCancelled, let data else { return nil }
+        guard let image = await UIImage(data: data)?.byPreparingForDisplay(), !Task.isCancelled else { return nil }
+        return (image, AskPictureFile(data))
+    }
+
     @ViewBuilder private func pageView(_ page: Int, safeArea: EdgeInsets) -> some View {
-        let image = full?.index == page ? full?.image : previews[page].thumbnail
+        let image = loaded[page]?.image ?? previews[page].thumbnail
         ZStack {
             if let image {
                 AskZoomPage(image: image, insets: UIEdgeInsets(
@@ -137,8 +156,8 @@ struct AskImageViewer: View {
 
     @ViewBuilder private var destinations: some View {
         AskPictureMenu(preview: previews[index], actions: actions)
-        if let full, full.index == index {
-            ShareLink(item: full.file, preview: SharePreview(String(localized: "图片"), image: Image(uiImage: full.image)))
+        if let entry = loaded[index] {
+            ShareLink(item: entry.file, preview: SharePreview(String(localized: "图片"), image: Image(uiImage: entry.image)))
         }
     }
 
@@ -148,7 +167,9 @@ struct AskImageViewer: View {
                 .frame(width: 52, height: 52)
                 .background(.regularMaterial, in: Circle())
                 .contentShape(Circle())
-                .opacity(configuration.isPressed ? 0.65 : 1)
+                .scaleEffect(configuration.isPressed ? 0.92 : 1)
+                .opacity(configuration.isPressed ? 0.72 : 1)
+                .animation(.snappy(duration: 0.16), value: configuration.isPressed)
         }
     }
 
@@ -165,13 +186,17 @@ struct AskImageViewer: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         ForEach(previews.indices, id: \.self) { page in
-                            Button { withAnimation(animation) { index = page } } label: {
+                            Button {
+                                model.feedback.select()
+                                withAnimation(animation) { index = page }
+                            } label: {
                                 AskPictureTile(preview: previews[page], size: CGSize(width: 48, height: 48), radius: 8)
                                     .overlay {
                                         if page == index { RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 2) }
                                     }
                                     .opacity(page == index ? 1 : 0.55)
                             }
+                            .buttonStyle(TactilePressStyle(scale: 0.92))
                             .accessibilityLabel(Text("图片"))
                             .accessibilityValue(Format.number(page + 1))
                             .accessibilityAddTraits(index == page ? [.isSelected] : [])

@@ -8,11 +8,19 @@ struct CategoryChart<Marks: ChartContent>: View {
     var caption: (String) -> String = { $0 }
     @ChartContentBuilder var marks: () -> Marks
 
+    @Environment(AppModel.self) private var model: AppModel?
     @ScaledMetric(relativeTo: .caption2) private var fontSize: CGFloat = 11
     @State private var plotWidth: CGFloat = 0
+    @State private var ticks: [String: CategoryAxis.Tick] = [:]
+
+    private struct TickKey: Equatable {
+        var labels: [String]
+        var plotWidth: CGFloat
+        var fontSize: CGFloat
+    }
 
     var body: some View {
-        let ticks = CategoryAxis.ticks(labels, plotWidth: plotWidth, fontSize: fontSize, caption: caption)
+        let tickKey = TickKey(labels: labels, plotWidth: plotWidth.rounded(), fontSize: fontSize)
         Chart {
             marks()
             if let selected, labels.contains(selected) {
@@ -49,16 +57,26 @@ struct CategoryChart<Marks: ChartContent>: View {
                         .frame(width: rect.width, height: rect.height)
                         .onTapGesture { point in
                             let label: String? = proxy.value(atX: point.x)
-                            selected = label == selected ? nil : label
+                            let next = label == selected ? nil : label
+                            if next != selected {
+                                selected = next
+                                model?.feedback.select()
+                            }
                         }
                         .gesture(ChartPan { location in
                             let x = max(0, min(rect.width - 0.5, location.x))
-                            if let key: String = proxy.value(atX: x), selected != key { selected = key }
+                            if let key: String = proxy.value(atX: x), selected != key {
+                                selected = key
+                                model?.feedback.select()
+                            }
                         })
                         .position(x: rect.midX, y: rect.midY)
                         .accessibilityHidden(true)
                 }
             }
+        }
+        .onChange(of: tickKey, initial: true) { _, key in
+            ticks = CategoryAxis.ticks(key.labels, plotWidth: key.plotWidth, fontSize: key.fontSize, caption: caption)
         }
         .onChange(of: labels) { selected = nil }
     }

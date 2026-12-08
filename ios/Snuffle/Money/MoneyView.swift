@@ -139,14 +139,14 @@ struct MoneyView: View {
                 allOrders = false
             })
             .accessibilityIdentifier("revenuePeriod")
-            if let day { dayChip(day) }
+            if let day {
+                dayChip(day)
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
             VStack(alignment: .leading, spacing: 6) {
-                // A month's total runs long: the number gets smaller before the "+$" beside it is squeezed.
-                ViewThatFits(in: .horizontal) {
-                    total(page, size: 64)
-                    total(page, size: 50)
-                    total(page, size: 38)
-                }
+                let totalText = period.revenue.text(page.total, currency: page.currency ?? "USD")
+                let fittedSize = NumberSize.fit(totalText, base: 64)
+                total(page, text: totalText, size: page.rise == nil ? fittedSize : min(fittedSize, 52))
                 summary(page)
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.ink2)
@@ -159,8 +159,10 @@ struct MoneyView: View {
                 picked: day,
                 hot: page.rise != nil && page.range.contains(0),
                 pick: { picked in
-                    day = picked == day ? nil : picked
-                    allOrders = false
+                    withAnimation(.snappy(duration: 0.22)) {
+                        day = picked == day ? nil : picked
+                        allOrders = false
+                    }
                 }
             )
             if page.shown.count > 1 {
@@ -182,7 +184,8 @@ struct MoneyView: View {
 
     private func dayChip(_ day: Int) -> some View {
         Button {
-            self.day = nil
+            model.feedback.select()
+            withAnimation(.snappy(duration: 0.22)) { self.day = nil }
         } label: {
             HStack(spacing: 6) {
                 Text(verbatim: MoneyText.day(day))
@@ -191,16 +194,19 @@ struct MoneyView: View {
             .font(.system(size: 13, weight: .heavy))
             .foregroundStyle(Palette.onAccent)
             .padding(.horizontal, 12)
-            .frame(minHeight: 32)
+            .frame(minHeight: 34)
             .background(accent, in: Capsule())
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+            .padding(.vertical, -5)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.94))
         .accessibilityHint(Text("取消选中这一天"))
     }
 
-    private func total(_ page: MoneyPage, size: CGFloat) -> some View {
+    private func total(_ page: MoneyPage, text: String, size: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Odometer(text: period.revenue.text(page.total, currency: page.currency ?? "USD"), size: size)
+            Odometer(text: text, size: size)
             DeltaChip(text: page.rise.map { period.revenue.delta($0, currency: page.currency ?? "USD") }, visible: page.rise != nil, size: 15)
         }
     }
@@ -235,8 +241,11 @@ struct MoneyView: View {
             ForEach(values, id: \.0.id) { project, revenue in
                 let rise = day == nil && !model.markFade.isFaded(.money(project.id)) ? model.marks[project.id]?[period.revenue] : nil
                 Button {
-                    picked = project.id
-                    allOrders = false
+                    model.feedback.select()
+                    withAnimation(.snappy(duration: 0.25)) {
+                        picked = project.id
+                        allOrders = false
+                    }
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
@@ -259,7 +268,7 @@ struct MoneyView: View {
                     .padding(.vertical, 6)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressStyle(scale: 0.98))
                 .contextMenu {
                     AskThisButton(title: "问问这个数", item: {
                         model.snapshot(project.id).flatMap { snapshot in
@@ -310,14 +319,17 @@ struct MoneyView: View {
                     .padding(.bottom, 2)
                     .accessibilityElement(children: .combine)
                     ForEach(group.orders) { row in
-                        Button { opened = row } label: {
+                        Button {
+                            model.feedback.tap()
+                            opened = row
+                        } label: {
                             MoneyOrderRow(
                                 order: row.order, currency: row.project.revenueCurrency,
                                 project: page.shown.count > 1 ? row.project : nil,
                                 fresh: model.newOrders.contains(row.order.id) && !model.markFade.isFaded(.order(row.order.id))
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TactilePressStyle(scale: 0.98))
                         .contextMenu {
                             if row.project.revenueConnector != .stripe {
                                 AskThisButton(title: "问问这单", entry: .record, item: { row.order.attachment(in: row.project) }, suggestions: { AskWays.order })
@@ -329,7 +341,8 @@ struct MoneyView: View {
                 }
                 if listed > Self.ordersShown {
                     Button {
-                        withAnimation(.easeOut(duration: 0.2)) { allOrders.toggle() }
+                        model.feedback.select()
+                        withAnimation(.snappy(duration: 0.24)) { allOrders.toggle() }
                     } label: {
                         Group {
                             if allOrders { Text("收起") } else { Text("再看 \(listed - Self.ordersShown) 笔") }
@@ -339,7 +352,7 @@ struct MoneyView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactilePressStyle(scale: 0.98))
                     .padding(.top, 4)
                     .accessibilityIdentifier("moreOrders")
                 }

@@ -28,6 +28,7 @@ struct AskProse<Figure: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.stillFigures) private var stillFigures
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(text: String, cards: Int = 0, arrivals: [AskArrivals.Stretch] = [], streaming: Bool = false, paused: Bool = false,
          selectable: Bool = false, figures: [AskFigure?] = [], onCite: ((Int) -> Void)? = nil,
@@ -125,8 +126,8 @@ struct AskProse<Figure: View>: View {
     @ViewBuilder
     private func paragraph(_ block: AskParagraphs.Block) -> some View {
         let text = text(of: block)
-        if streaming, block.pieces.contains(where: { $0.at != nil }) {
-            TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
+        if streaming, !reduceMotion, block.pieces.contains(where: { $0.at != nil }) {
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: paused)) { context in
                 styled(text, lead: block.lead, now: context.date.timeIntervalSinceReferenceDate)
             }
         } else {
@@ -237,8 +238,9 @@ enum AskParagraphs {
         let raw = text.components(separatedBy: "\n")
         var markers = 0
         return raw.enumerated().compactMap { index, raw in
-            let count = raw.matches(of: AskText.figureMarker).count
-            let figures = Array(markers..<markers + count)
+            let hasMarker = raw.contains("[[")
+            let count = hasMarker ? raw.matches(of: AskText.figureMarker).count : 0
+            let figures = count == 0 ? [] : Array(markers..<markers + count)
             markers += count
             var line = (count == 0 ? raw : raw.replacing(AskText.figureMarker, with: "").replacing(/\ {2,}/, with: " "))
                 .trimmingCharacters(in: .whitespaces)
@@ -304,9 +306,9 @@ struct AskArrivals {
         settle(now: now)
     }
 
-    /// Lets go of the stretches long done fading in.
+    /// Lets go of the stretches long done fading in (highlight sweep is 0.35s, text fade is 0.16s).
     mutating func settle(now: Double = Date.now.timeIntervalSinceReferenceDate) {
-        stretches.removeAll { now - $0.at > 1 }
+        stretches.removeAll { now - $0.at > 0.45 }
     }
 }
 

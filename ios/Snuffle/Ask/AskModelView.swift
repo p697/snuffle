@@ -13,6 +13,7 @@ struct AskModelView: View {
     @State private var models: [String] = []
     @State private var check = Check.idle
     @State private var paywall = false
+    @State private var keySaveTask: Task<Void, Never>?
 
     enum Check: Equatable { case idle, checking, ok, failed(String) }
 
@@ -32,10 +33,13 @@ struct AskModelView: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Palette.paper)
         .toolbar(.hidden, for: .navigationBar)
+        .swipesBack()
         .sheet(isPresented: $paywall) { PaywallView(reason: .ask) }
         .onAppear { load(ask.own.current?.provider) }
+        .onDisappear { flushKeySave() }
         .task(id: [provider?.rawValue ?? "", key, base]) { await verify() }
     }
 
@@ -43,6 +47,8 @@ struct AskModelView: View {
         Button {
             guard item == nil || model.pro.isPro else { return paywall = true }
             guard item != provider else { return }
+            model.feedback.select()
+            flushKeySave()
             load(item)
             save()
             Analytics.askModelSet(item?.rawValue ?? "official")
@@ -84,8 +90,8 @@ struct AskModelView: View {
                 SecureField(text: $key, prompt: Text(verbatim: "API Key")) { Text(verbatim: "API Key") }
             }
             .onChange(of: key) {
-                ask.own.setKey(key, for: provider)
                 save()
+                scheduleKeySave(for: provider)
             }
             RowDivider()
             HStack(spacing: 8) {
@@ -157,6 +163,24 @@ struct AskModelView: View {
 
     private func save() {
         ask.own.current = provider.map { AskOwnModel(provider: $0, model: modelId.trimmingCharacters(in: .whitespaces), base: $0 == .custom ? base : nil) }
+    }
+
+    private func scheduleKeySave(for provider: AskOwnModel.Provider) {
+        keySaveTask?.cancel()
+        let pendingKey = key
+        keySaveTask = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            ask.own.setKey(pendingKey, for: provider)
+            keySaveTask = nil
+        }
+    }
+
+    private func flushKeySave() {
+        guard keySaveTask != nil, let provider else { return }
+        keySaveTask?.cancel()
+        keySaveTask = nil
+        ask.own.setKey(key, for: provider)
     }
 
     /// Reads the provider's models with the key, which also proves the key works.

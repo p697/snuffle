@@ -38,6 +38,7 @@ struct ProjectEditor: View {
                     .foregroundStyle(Palette.bad)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .overlay(Capsule().strokeBorder(Palette.badLine))
+                    .buttonStyle(TactilePressStyle(scale: 0.97))
                     .padding(.top, 12)
                 Text("只删除 Snuffle 里的这个项目，各平台的数据不受影响，登录过的账号会保留。")
                     .font(.system(size: 12))
@@ -47,6 +48,7 @@ struct ProjectEditor: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Palette.paper.ignoresSafeArea())
         .confirmationDialog("删除 \(draft.name)？", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除项目", role: .destructive) {
@@ -96,6 +98,7 @@ struct ProjectEditor: View {
                 .padding(.horizontal, 18)
                 .frame(minHeight: 44)
                 .background(Palette.ink, in: Capsule())
+                .buttonStyle(TactilePressStyle(scale: 0.95))
                 .disabled(draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
                 .opacity(draft.name.trimmingCharacters(in: .whitespaces).isEmpty ? 0.35 : 1)
         }
@@ -134,6 +137,7 @@ struct ProjectEditor: View {
         rest.metrics = original.metrics
         let source: Analytics.CountingSource = draft.metrics.dashboard != nil ? .dashboard : draft.metrics.isStandardPeople ? .standard : .manual
         model.saveEdits(draft, from: original, source: source, sourcesChanged: rest != original)
+        model.feedback.success()
         dismiss()
     }
 }

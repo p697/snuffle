@@ -700,6 +700,7 @@ private struct DashboardList: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .sheetPage()
         }
     }
@@ -785,6 +786,7 @@ struct ConditionSheet: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .sheetPage()
         }
     }
@@ -795,8 +797,10 @@ struct ConditionSheet: View {
         do {
             result = try await model.provider.check(condition: condition, for: project)
             error = nil
+            model.feedback.success()
         } catch {
             result = nil
+            model.feedback.error()
             self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
