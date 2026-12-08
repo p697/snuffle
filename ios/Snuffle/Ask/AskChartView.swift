@@ -12,11 +12,14 @@ struct AskChartView: View {
     var source: ConnectorID?
     /// The chart as its answer drew it, which the @ beside the title attaches to the next follow-up.
     var attachment: AskAttachment?
-    @Environment(AskStore.self) private var ask
+    /// None in a picture (`ShareCardView.image`), where nothing is tapped.
+    @Environment(AskStore.self) private var ask: AskStore?
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The bars grow in once the chart is on screen.
-    @State private var grown = false
+    @Environment(\.stillFigures) private var still
+    /// The bars grow in once the chart is on screen; in a picture they are grown from the start.
+    @State private var growing = false
+    private var grown: Bool { growing || still }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -25,9 +28,9 @@ struct AskChartView: View {
                 HStack(spacing: 6) {
                     SourceLine(title: title, caption: source?.displayName, platform: source, bold: true)
                     Spacer(minLength: 8)
-                    if let attachment {
-                        AskAttachButton(attached: ask.attached.contains { $0.id == attachment.id }) {
-                            ask.attachHere(attachment, from: .answer)
+                    if let attachment, !still {
+                        AskAttachButton(attached: ask?.attached.contains { $0.id == attachment.id } ?? false) {
+                            ask?.attachHere(attachment, from: .answer)
                         }
                         .padding(.vertical, -9)
                         .padding(.trailing, -8)
@@ -56,7 +59,7 @@ struct AskChartView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardSurface()
         .onAppear {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.86)) { grown = true }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.7, dampingFraction: 0.86)) { growing = true }
         }
     }
 

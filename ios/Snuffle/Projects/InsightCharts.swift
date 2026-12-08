@@ -397,7 +397,7 @@ struct RetentionView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
+            Sideways {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 3) {
                         Color.clear.frame(width: Self.label, height: 1)
@@ -566,13 +566,27 @@ struct PathsView: View {
 
 // MARK: Tables and text
 
+/// Scrolls sideways; in a picture (`stillFigures`), shows its start and cuts the rest, as a picture cannot scroll.
+private struct Sideways<Content: View>: View {
+    @ViewBuilder var content: Content
+    @Environment(\.stillFigures) private var still
+
+    var body: some View {
+        if still {
+            content.fixedSize(horizontal: true, vertical: false).frame(maxWidth: .infinity, alignment: .leading).clipped()
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) { content }
+        }
+    }
+}
+
 struct TableView: View {
     var columns: [String]
     var rows: [[String]]
     static let shown = 10
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        Sideways {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
                 GridRow {
                     ForEach(columns, id: \.self) { column in
