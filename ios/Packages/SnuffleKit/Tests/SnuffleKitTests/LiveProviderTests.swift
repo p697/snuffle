@@ -150,6 +150,25 @@ struct LiveProviderTests {
         #expect(throws: ToolInvalid.self) { try IssuesTool().arguments(ToolArguments(["source": "linear"])) }
     }
 
+    @Test func linearIssuesFilterByLabelAndProject() async throws {
+        let project = try #require(DemoWorld.projects.first { $0.id == DemoWorld.lumenId })
+        let connection = try #require(project.links(.linear).first?.connectionId)
+        let token = OAuthToken(clientId: "test", accessToken: "test", refreshToken: nil, expiresAt: .distantFuture)
+        let live = provider(store: MemoryCredentialStore([connection: .oauth(token)]))
+        StubProtocol.reset(["api.linear.app/graphql": (200, #"{"data":{"issues":{"nodes":[{"identifier":"LUM-7","title":"Crash","labels":{"nodes":[{"name":"Bug"}]}}],"pageInfo":{"hasNextPage":false}}}}"#)])
+        let tool = IssuesTool()
+        let args = try tool.arguments(ToolArguments(["scope": "project", "label": "bug", "linearProject": "Product 2.0", "state": "all"]))
+        #expect(args.source == .linear, "a Linear project reads Linear only")
+        let result = try await tool.live(args, project: project, provider: live, cache: RefreshCache())
+        let json = try #require(JSONValue.parse(result.json.text))
+        #expect(json["label"] == "bug" && json["items"]?.items?.first?["ref"] == "LUM-7")
+        let body = try #require(StubProtocol.seen.first.flatMap { $0.httpBodyStream.map(Data.init(reading:)) ?? $0.httpBody })
+        let filter = try #require(((JSONSerialization.jsonObject(with: body) as? [String: Any])?["variables"] as? [String: Any])?["filter"] as? [String: Any])
+        #expect(((filter["labels"] as? [String: Any])?["some"] as? [String: Any])?["name"] as? [String: String] == ["eqIgnoreCase": "bug"])
+        #expect(((filter["project"] as? [String: Any])?["name"] as? [String: String]) == ["containsIgnoreCase": "Product 2.0"])
+        #expect(throws: ToolInvalid.self) { try tool.arguments(ToolArguments(["scope": "project", "source": "github", "linearProject": "x"])) }
+    }
+
     @Test func payerLookupBoundsEveryCustomerRead() async throws {
         let base = "api.revenuecat.com/v2/projects/proj1/"
         let preview = base + "audiences/actions/preview"

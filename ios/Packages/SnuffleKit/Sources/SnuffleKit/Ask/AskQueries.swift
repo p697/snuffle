@@ -228,34 +228,81 @@ public enum AskQueries {
             + "GROUP BY ROLLUP(b) ORDER BY b = '' DESC, current DESC, previous DESC, b LIMIT \(windowTop + 2)"
     }
 
-    /// `retention`: weekly cohorts since `firstWeek` and how many of each were active in each later week, rows of
-    /// cohort, weeks after (0 is the cohort itself) and people. Weeks start on Sunday (`mode` 0) or Monday (1), as the
-    /// PostHog project says. Cohorts are new users as the project counts them: people who first sent its new-user
-    /// event that week, or people first seen that week (nothing counted in the lookback before); returning is any
-    /// counted activity. One scan of the weeks, keeping only the events that matter.
-    static func retention(settings: MetricSettings, firstWeek: Date, mode: Int, clock: ProjectClock) -> String {
+    /// The days after someone's first day that `retention` by day reads: each of the first two weeks, then day 30.
+    public static let retentionDays = Array(0...14) + [30]
+
+    /// `retention`: cohorts by the week of each person's first day since `firstWeek`, and who came back. Cohorts are
+    /// people who first sent `start` then; else, on one platform, people first seen there (nothing counted there in
+    /// the lookback before); else new users as the project counts them: people who first sent its new-user event, or
+    /// people first seen. Coming back is sending `returning`, or else any counted activity. With `platform`, both are
+    /// kept to that platform.
+    /// Weekly: rows of cohort, weeks after (0 is the cohort itself) and people, by calendar week, starting on Sunday
+    /// (`mode` 0) or Monday (1) as the PostHog project says. By day: rows of cohort, day N after each person's first day
+    /// (`retentionDays`), the people whose day N is over, and how many of them came back on it. One scan, one row per
+    /// person with the days they came back.
+    static func retention(settings: MetricSettings, firstWeek: Date, mode: Int, clock: ProjectClock, byDay: Bool = false,
+                          platform: String? = nil, start: String? = nil, returning: String? = nil) -> String {
+        let settings = counting(settings, platform: platform)
         let scope = PeopleScope(settings)
         let zone = PostHogQueries.literal(clock.timeZone.identifier)
-        let week = "toStartOfWeek(toTimeZone(timestamp, \(zone)), \(mode))"
+        let day = "toDate(toTimeZone(timestamp, \(zone)))"
         let active = scope.activeFilter ?? "1"
-        let pairs: String
-        let first: String
-        switch settings.newUsers {
-        case .event(let name):
-            let signup = "event = \(PostHogQueries.literal(name))"
-            pairs = "SELECT person_id AS u, \(week) AS week, max(\(signup)) AS joined, max(\(active)) AS active FROM events "
-                + "WHERE timestamp >= \(PostHogQueries.at(firstWeek)) AND (\(signup) OR \(active)) GROUP BY u, week"
-            first = "minIf(week, joined) OVER (PARTITION BY u)"
-        case .firstSeen:
-            pairs = "SELECT \(scope.unit) AS u, \(week) AS week, 1 AS joined, 1 AS active FROM events "
-                + "WHERE timestamp >= \(PostHogQueries.at(scope.lookback(from: firstWeek)))\(PostHogQueries.and(scope.activeFilter)) GROUP BY u, week"
-            first = "min(week) OVER (PARTITION BY u)"
+        let back = returning.map { "event = \(PostHogQueries.literal($0))" } ?? active
+        let entry: String
+        var unit = "person_id"
+        switch (start, settings.newUsers) {
+        case (let start?, _): entry = "event = \(PostHogQueries.literal(start))"
+        case (nil, .event(let name)) where platform == nil: entry = "event = \(PostHogQueries.literal(name))"
+        // New to the platform (first counted event there): a new-user event is often sent from a server, on no platform.
+        case (nil, _):
+            entry = active
+            unit = scope.unit
         }
-        // The cohort's week is `fw` inside: naming it `cohort` would let the output alias shadow it.
-        return "SELECT toString(fw) AS cohort, intDiv(dateDiff('day', fw, week), 7) AS later, count() AS people FROM "
-            + "(SELECT week, active, \(first) AS fw FROM (\(pairs))) "
-            + "WHERE fw >= toDate(\(PostHogQueries.literal(clock.dayKey(firstWeek)))) AND week >= fw AND (week = fw OR active) "
-            + "GROUP BY fw, later ORDER BY fw, later LIMIT 200"
+        // The entry is read from the lookback before, so someone who sent it then (a reinstall, a second sign-up) is
+        // not new again; coming back counts from the first week.
+        let from = scope.lookback(from: firstWeek)
+        let since = "timestamp >= \(PostHogQueries.at(firstWeek))"
+        var conditions = ["timestamp >= \(PostHogQueries.at(from))", "(\(entry) OR (\(back) AND \(since)))"]
+        if let platform {
+            conditions.append("\(named(platformExpression(settings, asked: platform))) = \(PostHogQueries.literal(platform))")
+        }
+        let people = "SELECT \(unit) AS u, minIf(\(day), \(entry)) AS d0, groupUniqArrayIf(\(day), \(back) AND \(since)) AS days FROM events "
+            + "WHERE \(conditions.joined(separator: " AND ")) GROUP BY u HAVING d0 >= toDate(\(PostHogQueries.literal(clock.dayKey(firstWeek))))"
+        if byDay {
+            let today = "toDate(\(PostHogQueries.literal(clock.dayKey(clock.todayStart))))"
+            let days = retentionDays.map(String.init).joined(separator: ", ")
+            return "SELECT toString(toStartOfWeek(d0, \(mode))) AS cohort, k, countIf(k = 0 OR addDays(d0, k) < \(today)) AS eligible, "
+                + "countIf(k > 0 AND addDays(d0, k) < \(today) AND has(days, addDays(d0, k))) AS back FROM (\(people)) "
+                + "ARRAY JOIN [\(days)] AS k GROUP BY cohort, k ORDER BY cohort, k LIMIT \(13 * retentionDays.count)"
+        }
+        // Each person's weeks after their own (0 always, for the cohort itself), from the days they came back.
+        let laters = "arrayConcat([0], arrayFilter(l -> l > 0, arrayDistinct(arrayMap(x -> intDiv(dateDiff('day', w0, toStartOfWeek(x, \(mode))), 7), "
+            + "arrayFilter(x -> x >= d0, days)))))"
+        return "SELECT toString(w0) AS cohort, later, count() AS people FROM "
+            + "(SELECT toStartOfWeek(d0, \(mode)) AS w0, \(laters) AS laters FROM (\(people))) "
+            + "ARRAY JOIN laters AS later GROUP BY w0, later ORDER BY w0, later LIMIT 200"
+    }
+
+    /// `engagement`: over the whole days of `span`, per platform (as the card names each event's) and in total
+    /// (`total` 1): person-days, people, sessions, and each person-day's minutes, the first to last event of each
+    /// session that started that day added up: mean, median, 90th percentile and days under a minute. Only events
+    /// with a session count; with an activity event, a session's minutes run over all its events but only days it was
+    /// sent on count. One scan: each person-day's sessions go to its platform and to the total.
+    static func engagement(settings: MetricSettings, span: AskSpan, platform: String?, clock: ProjectClock) -> String {
+        let settings = counting(settings, platform: platform)
+        let scope = PeopleScope(settings)
+        let expression = named(platform.map { platformExpression(settings, asked: $0) } ?? scope.platform)
+        let session = present("properties.$session_id")
+        var conditions = [between("timestamp", span.start, span.end), "\(session) IS NOT NULL"] + [scope.filter].compactMap { $0 }
+        if let platform { conditions.append("\(expression) = \(PostHogQueries.literal(platform))") }
+        let counted = scope.activity.map { ", max(\($0)) AS counted" } ?? ""
+        let sessions = "SELECT \(expression) AS p, \(scope.unit) AS u, toDate(toTimeZone(min(timestamp), \(PostHogQueries.literal(clock.timeZone.identifier)))) AS d, "
+            + "dateDiff('second', min(timestamp), max(timestamp)) AS seconds\(counted) FROM events WHERE \(conditions.joined(separator: " AND ")) GROUP BY p, u, \(session)"
+        let (part, both) = platform == nil ? ("if(total = 1, '', p) AS q, total", " ARRAY JOIN [0, 1] AS total") : ("p AS q, 0 AS total", "")
+        let active = scope.activity == nil ? "" : " HAVING max(counted) = 1"
+        let days = "SELECT \(part), u, d, sum(seconds) / 60 AS minutes, count() AS n FROM (\(sessions))\(both) GROUP BY q, total, u, d\(active)"
+        return "SELECT q, total, count() AS personDays, uniqExact(u) AS people, sum(n) AS sessions, avg(minutes) AS mean, quantile(0.5)(minutes) AS median, "
+            + "quantile(0.9)(minutes) AS p90, countIf(minutes < 1) AS short FROM (\(days)) GROUP BY q, total ORDER BY total DESC, people DESC LIMIT 30"
     }
 
     /// `funnel`: people (person_id) by the week they first did the first step within `span`, and how many of them went

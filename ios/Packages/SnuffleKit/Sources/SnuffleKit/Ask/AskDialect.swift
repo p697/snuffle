@@ -57,7 +57,7 @@ public enum AskDialect {
     private static var answerSpec: JSONValue {
         [
             "name": .string(answerTool),
-            "description": "Your answer, the only thing the person sees: text outside it is never shown. Call it alone, as your last step, once nothing in the instructions calls for another read (a why, or a move of 20% or more, looks at what the team changed). Fill it as the answer format says: the whole answer, cards, figures by their markers, reviews, followUps, and mood, how the news lands for them (concerned for a drop, glad or cheer for good news).",
+            "description": "Your answer, the only thing the person sees: text outside it is never shown. Call it alone, as your last step, once nothing in the instructions calls for another read: a why has tested its likely causes (and, with a move of 20% or more, what the team changed), an event whose meaning was in doubt has been looked up, and no next step you would suggest is a read you could make now. Fill it as the answer format says: the whole answer, cards, figures by their markers, reviews, followUps, and mood, how the news lands for them (concerned for a drop, glad or cheer for good news).",
             "input_schema": AskPrompt.answerSchema,
             // Held to the schema as the text answer was, and still streamed.
             "strict": true,
