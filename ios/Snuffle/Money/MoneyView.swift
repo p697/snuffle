@@ -130,21 +130,15 @@ struct MoneyView: View {
 
     private func hero(_ page: MoneyPage) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 4) {
-                ChoiceBar(options: RevenuePeriod.allCases.map { (Optional($0), $0.label) }, selection: Binding {
-                    day == nil ? period : nil
-                } set: { choice in
-                    guard let choice else { return }
-                    period = choice
-                    day = nil
-                    allOrders = false
-                })
-                .accessibilityIdentifier("revenuePeriod")
-                AskItemButton(identifier: "revenueMenu", pullCorner: false, item: { page.attachment(period: period, picked: day) }, suggestions: {
-                    [String(localized: "收入为什么变了？"), String(localized: "钱主要从哪来？"), String(localized: "和上个月比怎么样？")]
-                })
-                .disabled(!page.complete)
-            }
+            ChoiceBar(options: RevenuePeriod.allCases.map { (Optional($0), $0.label) }, selection: Binding {
+                day == nil ? period : nil
+            } set: { choice in
+                guard let choice else { return }
+                period = choice
+                day = nil
+                allOrders = false
+            })
+            .accessibilityIdentifier("revenuePeriod")
             if let day { dayChip(day) }
             VStack(alignment: .leading, spacing: 6) {
                 // A month's total runs long: the number gets smaller before the "+$" beside it is squeezed.
@@ -177,6 +171,13 @@ struct MoneyView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(EdgeInsets(top: 12, leading: 16, bottom: 16, trailing: 16))
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .contextMenu {
+            if page.complete {
+                AskThisButton(title: "问问这张图", item: { page.attachment(period: period, picked: day) }, suggestions: {
+                    [String(localized: "收入为什么变了？"), String(localized: "钱主要从哪来？"), String(localized: "和上个月比怎么样？")]
+                })
+            }
+        }
     }
 
     private func dayChip(_ day: Int) -> some View {
@@ -395,15 +396,16 @@ struct MoneyView: View {
             let way = ways.contains(split) ? split : ways[0]
             let parts = page.parts(by: way)
             VStack(alignment: .leading, spacing: 10) {
-                MoneyHeading(title: String(localized: "钱从哪来")) {
-                    AskItemButton(label: "问问", identifier: "breakdownMenu", surface: .paper, pullCorner: false, item: {
+                MoneyHeading(title: String(localized: "钱从哪来")) { EmptyView() }
+                Breakdown(ways: ways, way: Binding { way } set: { split = $0 }, parts: parts, currency: page.currency ?? "USD") { part in
+                    page.attachment(by: way, parts: parts, period: period, picked: day)
+                }
+                .contextMenu {
+                    AskThisButton(title: "问问这张图", item: {
                         page.attachment(by: way, parts: parts, period: period, picked: day)
                     }, suggestions: {
                         [String(localized: "哪部分涨得最多？"), String(localized: "和前一段时间比有什么变化？")]
                     })
-                }
-                Breakdown(ways: ways, way: Binding { way } set: { split = $0 }, parts: parts, currency: page.currency ?? "USD") { part in
-                    page.attachment(by: way, parts: parts, period: period, picked: day)
                 }
             }
         }
@@ -417,11 +419,7 @@ struct MoneyView: View {
             if let counts = page.details[project.id]?.stripeSubscriptions {
                 VStack(alignment: .leading, spacing: 10) {
                     MoneyHeading(title: String(localized: "订阅")) {
-                        HStack(spacing: 6) {
-                            Text(verbatim: [project.name, "Stripe"].joined(separator: " · "))
-                            AskItemButton(identifier: "stripeSubscriptionsMenu", pullCorner: false, item: { counts.attachment(of: project) },
-                                          suggestions: { [String(localized: "试用转化怎么样？")] })
-                        }
+                        Text(verbatim: [project.name, "Stripe"].joined(separator: " · "))
                     }
                     LabeledContent(String(localized: "有效订阅数"), value: StripeSubscriptions.text(counts.active))
                     LabeledContent(String(localized: "试用中"), value: StripeSubscriptions.text(counts.trialing))
@@ -431,6 +429,10 @@ struct MoneyView: View {
                 }
                 .padding(16)
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .contextMenu {
+                    AskThisButton(title: "问问这张图", item: { counts.attachment(of: project) },
+                                  suggestions: { [String(localized: "试用转化怎么样？")] })
+                }
             }
         }
         let subscribed = page.subscribed
@@ -449,12 +451,10 @@ struct MoneyView: View {
                         range: page.range,
                         rangeLabel: label
                     )
-                    .overlay(alignment: .topTrailing) {
-                        AskItemButton(identifier: "subscriptionsMenu", item: { subscriptions.attachment(of: project, range: page.range, label: label) }, suggestions: {
+                    .contextMenu {
+                        AskThisButton(title: "问问这张图", item: { subscriptions.attachment(of: project, range: page.range, label: label) }, suggestions: {
                             [String(localized: "为什么有人退订？"), String(localized: "MRR 最近怎么变的？"), String(localized: "试用转化怎么样？")]
                         })
-                        .padding(.top, 14)
-                        .padding(.trailing, 14)
                     }
                 }
             }
