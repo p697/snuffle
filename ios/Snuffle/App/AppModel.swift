@@ -680,6 +680,7 @@ final class AppModel {
         batch.network.scheduleBackground {
             followDashboards(projects)
             findRevenue(projects)
+            findPayments(projects)
             rereadFollowedDashboards()
             readListings(projects, marked: true)
         }
@@ -1359,6 +1360,23 @@ final class AppModel {
         }
     }
 
+    /// Looks for the PostHog events that record a payment (`PaymentEvent`) of projects not looked at in a week, for 问问
+    /// to know every one and where it comes from. A project whose events cannot be read is tried after the next refresh.
+    private func findPayments(_ refreshed: [Project]) {
+        guard !settings.demoMode else { return }
+        let now = Date()
+        let due = refreshed.filter { $0.posthog != nil && $0.payments?.isStale(now: now) != false }
+        guard !due.isEmpty else { return }
+        Task {
+            for project in due {
+                guard let events = try? await provider.paymentEvents(for: project),
+                      let index = workspace.projects.firstIndex(where: { $0.id == project.id }) else { continue }
+                workspace.projects[index].payments = PaymentEvents(events: events, checkedAt: now)
+                SharedContainer.workspace.save(workspace)
+            }
+        }
+    }
+
     /// Bumped when `DashboardReading.counting` reads dashboards differently, so projects that follow one read it
     /// again. 2: only a platform-like breakdown names the platform (a version or source breakdown put everyone under
     /// "unknown"), and conditions typed in SQL match the same ones picked in a chart's filters. 3: a dashboard that
@@ -1725,6 +1743,7 @@ final class AppModel {
             }
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)
             UserDefaults.standard.removeObject(forKey: "dismissedDashboardOffers")
+            UserDefaults.standard.removeObject(forKey: PersonCard.viewKey)
             for key in ShareSheet.Keys.all + [ScreenshotOffer.Patience.key] { UserDefaults.standard.removeObject(forKey: key) }
             dismissedDashboardOffers = []
             settings = AppSettings()

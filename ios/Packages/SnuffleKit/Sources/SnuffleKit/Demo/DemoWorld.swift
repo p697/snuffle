@@ -486,6 +486,13 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         })
     }
 
+    /// The demo's payment events: its `purchase`, the one event that carries money.
+    public func paymentEvents(for project: Project) -> [PaymentEvent] {
+        revenueEvents(for: project).filter(\.isMoney).map {
+            PaymentEvent(event: $0.event, amount: $0.property, surfaces: $0.surfaces, count: $0.count * PaymentEvent.days / RevenueEvent.days)
+        }
+    }
+
     public mutating func markReplied(_ reviewId: String, text: String, at date: Date) {
         guard let index = reviews.firstIndex(where: { $0.id == reviewId }) else { return }
         reviews[index].reply = ReviewReply(text: text, date: date, pending: reviews[index].platform == .appStore)

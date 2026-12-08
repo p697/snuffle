@@ -75,10 +75,20 @@ struct LiveSetup: Decodable {
             projects.append(Project(name: source.name, tint: .ink, links: links, metrics: metrics))
         }
         let provider = LiveProvider(tokens: TokenBroker(store: MemoryCredentialStore(credentials), http: http), http: http)
-        // As the app's first refresh does, PostHog's surfaces (web, extension, each app SDK) are found before counting.
+        // As the app's first refresh does, PostHog's surfaces (web, extension, each app SDK) are found before counting,
+        // an event carrying money counts as revenue while no billing source does (`Project.adoptRevenue`), and the payment
+        // events are found (`AppModel.findPayments`).
         for index in projects.indices where projects[index].posthog != nil {
             let found = try await provider.surfaces(for: projects[index], detecting: true).surfaces
             if !found.isEmpty { projects[index].metrics.surfaces = found }
+            // A large project's scan can time out; the app looks again after the next refresh, so try a few times.
+            for attempt in 1...3 {
+                do {
+                    projects[index].adoptRevenue(try await provider.revenueEvents(for: projects[index]))
+                    break
+                } catch where attempt < 3 {}
+            }
+            projects[index].payments = PaymentEvents(events: try await provider.paymentEvents(for: projects[index]), checkedAt: Date())
         }
         return (projects, provider)
     }

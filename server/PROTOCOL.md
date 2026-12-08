@@ -311,7 +311,10 @@ calls it (the person may have renamed it); a surface's own number names its `sur
 surfaces whose people are the users; `counting.watchedAlone` are shown with their own numbers but never counted as
 users, and a tool kept to one of them (`platform`) counts that surface alone. `platform` `ios` or `android`, when no
 surface has that id, keeps what any app SDK sent from that system; any other name no surface has is refused as
-`invalid` with the project's platforms. `totalUsersByPlatform` holds everyone the total counts, by platform.
+`invalid` with the project's platforms. `totalUsersByPlatform` holds everyone the total counts, by platform. `counting.paymentEvents`
+lists the PostHog events whose names say a payment went through, each with its amount property (or "no amount") and
+the surfaces it came from, as `["purchase (amount value; from web)", "app_purchase_succeeded (no amount; from ios)"]`;
+`counting.revenue` names only the one the revenue cards add up. The app looks for them weekly.
 
 A follow-up repeats only what changed since the previous question: while everything but `now` is the same, its
 context is `{"now": "…", "unchanged": true}`; notes and place the same are left out, and notes all gone are

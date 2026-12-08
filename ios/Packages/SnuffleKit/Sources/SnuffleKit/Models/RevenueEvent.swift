@@ -58,3 +58,49 @@ extension Project {
         return reached.isEmpty || reached.count == surfaces.count ? nil : reached
     }
 }
+
+/// An event that records a completed payment, with or without an amount, and the surfaces that send it. A product
+/// often has one per platform: its website's checkout and its app's store purchase, which carries no amount. 问问
+/// reads them all (`AskContext`), not only the one the revenue cards add up.
+public struct PaymentEvent: Codable, Hashable, Sendable {
+    public var event: String
+    /// The property most of its sends carry a positive amount under (`RevenueEvent.amountProperties`), if any.
+    public var amount: String?
+    /// The project's surfaces it was sent from (`ProjectSurface.id`); empty when the surfaces are unknown.
+    public var surfaces: [String]
+    public var count: Int
+
+    public init(event: String, amount: String? = nil, surfaces: [String] = [], count: Int) {
+        self.event = event
+        self.amount = amount
+        self.surfaces = surfaces
+        self.count = count
+    }
+
+    /// Days the search looks back: a new app's first purchases are few.
+    public static let days = 30
+
+    /// Looked for again after this long, since platforms and their events come and go.
+    public static let staleAfter: TimeInterval = 7 * 86_400
+
+    /// A name about paying (`payment`) that says it went through (`done`), and not that it did not (`undone`): an
+    /// app's `purchase_succeeded` and a website's `Order Completed`, not `checkout_started`, `purchase_failed` or
+    /// `paid_skill_install_succeeded`. An event named just "purchase" or "subscription" is one too. RE2, case ignored.
+    static let payment = "purchase|subscri|payment|order|checkout|renew|billing|transaction"
+    static let done = "succe|complet|confirm|purchased|renewed|created|paid"
+    static let plain = "^(purchase|order|payment|transaction|subscribe|subscription)$"
+    static let undone = "fail|cancel|error|refund|abandon|declin"
+}
+
+/// The payment events found and when they were looked for (`Project.payments`).
+public struct PaymentEvents: Codable, Hashable, Sendable {
+    public var events: [PaymentEvent]
+    public var checkedAt: Date
+
+    public init(events: [PaymentEvent], checkedAt: Date) {
+        self.events = events
+        self.checkedAt = checkedAt
+    }
+
+    public func isStale(now: Date) -> Bool { now.timeIntervalSince(checkedAt) > PaymentEvent.staleAfter }
+}

@@ -24,6 +24,7 @@ public struct PostHogConnector: Connector {
     public func unbound(_ project: inout Project) {
         project.cardCharts = []
         project.boards = nil
+        project.payments = nil
     }
 }
 

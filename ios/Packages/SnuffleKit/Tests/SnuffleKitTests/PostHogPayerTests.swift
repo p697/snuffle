@@ -47,38 +47,60 @@ struct PostHogPayerTests {
         #expect(PostHogParsing.payer([], order: order, projectId: projectId) == nil)
     }
 
+    /// The project's clock on 2026-12-08 in Shanghai.
+    let clock = ProjectClock(now: Date(timeIntervalSince1970: 1_796_700_000), timeZoneIdentifier: "Asia/Shanghai")
+
+    func activityRow(days: [String] = [], surfaces: [String: Int], events: [String: Int] = [:]) -> [JSONValue] {
+        func map(_ counts: [String: Int]) -> JSONValue {
+            let keys = counts.keys.sorted()
+            return .array([.array(keys.map(JSONValue.string)), .array(keys.map { .number(Double(counts[$0]!)) })])
+        }
+        return [.string("2025-12-21 06:02:05.229000"), .string("2026-12-07 15:22:43.026000"), .number(5747),
+                .array(days.map(JSONValue.string)), map(surfaces), map(events)]
+    }
+
     @Test func activityTalliesSurfacesAndEventsMostFirst() throws {
         var project = DemoWorld.projects.first { $0.id == DemoWorld.lumenId }!
         project.metrics.surfaces = [
             ProjectSurface(id: "web", rule: .web(hosts: [], visitors: false), name: "Web app"),
+            ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS"]), name: "iPhone"),
             ProjectSurface(id: "test", rule: .testHosts, role: .hidden)
         ]
-        let row: [JSONValue] = [
-            .string("2025-12-21 06:02:05.229000"), .string("2026-12-07 15:22:43.026000"), .number(5747), .number(623), .number(236), .number(27),
-            .array([.array([.string("web"), .string("test"), .string("-")]), .array([.number(5700), .number(40), .number(7)])]),
-            .array([.array([.string("button_click"), .string("skill_use_success"), .string("a"), .string("b"), .string("c"), .string("d")]),
-                    .array([.number(353), .number(533), .number(5), .number(5), .number(4), .number(1)])])
-        ]
-        let activity = try #require(PostHogParsing.payerActivity([row], in: project))
-        #expect(activity.events == 5747 && activity.sessions == 623 && activity.activeDays == 236 && activity.recentDays == 27)
-        #expect(activity.surfaces == [PayerActivity.Use(title: "Web app", icon: .web, count: 5700)], "hidden surfaces and unclaimed events are left out")
+        let row = activityRow(
+            surfaces: ["web": 5700, "test": 40, "-": 7],
+            events: ["button_click": 353, "skill_use_success": 533, "a": 5, "b": 5, "c": 4, "d": 1]
+        )
+        let activity = try #require(PostHogParsing.payerActivity([row], in: project, clock: clock))
+        #expect(activity.events == 5747)
+        #expect(activity.surfaces == [PayerActivity.Use(title: "Web app", icon: .web, count: 5700), PayerActivity.Use(title: "iPhone", icon: .phone, count: 0)],
+                "hidden surfaces and unclaimed events are left out; an unused surface is there at 0")
         #expect(activity.top.map(\.name) == ["skill_use_success", "button_click", "a", "b", "c"])
         #expect(activity.lastSeen == ISO8601.parse("2026-12-07T15:22:43.026Z"))
+    }
+
+    @Test func activityCountsDaysBackFromTodayInTheProjectsZone() throws {
+        let row = activityRow(days: ["2026-12-08", "2026-12-07", "2026-11-24", "2025-12-09", "2025-12-08", "bad"], surfaces: [:])
+        let activity = try #require(PostHogParsing.payerActivity([row], in: DemoWorld.projects[0], clock: clock))
+        #expect(activity.used == [0, 1, 14, 364], "a day before the year is dropped")
+        #expect(activity.activeDays == 4 && activity.recentDays == 3)
+        let paid = Date(timeIntervalSince1970: 1_795_996_800) // 2026-11-30 06:00 in Shanghai
+        #expect(activity.daysAgo(paid) == 8)
+        #expect(activity.used(after: paid, through: clock.now) == 2)
+        #expect(activity.used(after: Date(timeIntervalSince1970: 1_760_000_000), through: paid) == nil, "a start before the year is unknown")
     }
 
     @Test func aProjectWithoutFoundSurfacesNamesThePlatforms() throws {
         var project = DemoWorld.projects.first { $0.id == DemoWorld.lumenId }!
         project.metrics.surfaces = nil
-        let row: [JSONValue] = [.null, .null, .number(3), .number(1), .number(1), .number(1),
-                                .array([.array([.string("ios"), .string("web")]), .array([.number(1), .number(2)])]), .array([.array([]), .array([])])]
-        let activity = try #require(PostHogParsing.payerActivity([row], in: project))
+        let activity = try #require(PostHogParsing.payerActivity([activityRow(surfaces: ["ios": 1, "web": 2])], in: project, clock: clock))
         #expect(activity.surfaces.map(\.icon) == [.web, .phone])
         #expect(activity.surfaces.map(\.title).last == "iOS")
     }
 
     @Test func aYearWithoutEventsIsNoActivity() {
-        let row: [JSONValue] = [.null, .null, .number(0), .number(0), .number(0), .number(0), .array([.array([]), .array([])]), .array([.array([]), .array([])])]
-        #expect(PostHogParsing.payerActivity([row], in: DemoWorld.projects[0]) == nil)
+        var row = activityRow(surfaces: [:])
+        row[2] = .number(0)
+        #expect(PostHogParsing.payerActivity([row], in: DemoWorld.projects[0], clock: clock) == nil)
     }
 
     @Test func queriesFindThePersonByTheOrdersEvent() {
@@ -89,7 +111,8 @@ struct PostHogPayerTests {
             #expect(hogql.contains("person_id IN (SELECT person_id FROM events WHERE event = 'purchase' AND uuid = 'o3' AND timestamp >= fromUnixTimestamp(1796569988) AND timestamp <= fromUnixTimestamp(1796742788) LIMIT 1)"))
         }
         #expect(payments.hasSuffix("LIMIT \(PostHogQueries.payerPaymentLimit + 1)"))
-        #expect(activity.contains("timestamp >= fromUnixTimestamp(\(1_796_656_388 - 365 * 86_400))"))
+        #expect(activity.contains("timestamp >= \(PostHogQueries.at(clock.historyStart(days: PayerActivity.days)))"))
+        #expect(activity.contains("groupUniqArray(toString(toDate(toTimeZone(timestamp, 'Asia/Shanghai'))))"))
         #expect(activity.contains("'Asia/Shanghai'"))
     }
 }

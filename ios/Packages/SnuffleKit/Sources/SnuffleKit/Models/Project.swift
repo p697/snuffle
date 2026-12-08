@@ -24,6 +24,9 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     /// Whether its PostHog events were looked at once for one that carries money (`RevenueEvent.best`), counted as
     /// revenue while nothing else is: when PostHog was connected, or the first refresh after an update.
     public var revenueChecked: Bool
+    /// Its PostHog events that record a completed payment (`PaymentEvent`), looked for again weekly; nil until first
+    /// looked for.
+    public var payments: PaymentEvents?
     /// Set when the person picked a picture for the project; bumped on every change. The picture lives only on this
     /// phone (`SharedContainer.projectIcon`), so it is lost with the app, like the rest of the local data.
     public var iconVersion: Int?
@@ -84,7 +87,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, tint, includeInRefresh, links, metrics, card, cardCharts, boards, dashboardChecked, revenueChecked, iconVersion, storesLeftOut
+        case id, name, tint, includeInRefresh, links, metrics, card, cardCharts, boards, dashboardChecked, revenueChecked, payments, iconVersion, storesLeftOut
     }
 
     public init(from decoder: Decoder) throws {
@@ -102,6 +105,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         boards = try container.decodeIfPresent([DashboardRef].self, forKey: .boards)
         dashboardChecked = try container.decodeIfPresent(Bool.self, forKey: .dashboardChecked) ?? false
         revenueChecked = try container.decodeIfPresent(Bool.self, forKey: .revenueChecked) ?? false
+        payments = try? container.decodeIfPresent(PaymentEvents.self, forKey: .payments)
         storesLeftOut = try container.decodeIfPresent(Set<ConnectorID>.self, forKey: .storesLeftOut) ?? []
         card = CardLayout(big: [])
         // Cards from before the dashboard redesign (TestFlight builds before November 26, 2026) start over with the
@@ -127,6 +131,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         try container.encodeIfPresent(boards, forKey: .boards)
         try container.encode(dashboardChecked, forKey: .dashboardChecked)
         try container.encode(revenueChecked, forKey: .revenueChecked)
+        try container.encodeIfPresent(payments, forKey: .payments)
         try container.encodeIfPresent(iconVersion, forKey: .iconVersion)
         try container.encode(storesLeftOut, forKey: .storesLeftOut)
     }
@@ -177,6 +182,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
             merged.boards = other.boards
             merged.dashboardChecked = other.dashboardChecked
             merged.revenueChecked = other.revenueChecked
+            merged.payments = other.payments
         }
         if merged.revenueCat == nil, let link = other.revenueCat {
             merged.revenueCat = link
