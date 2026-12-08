@@ -7,10 +7,9 @@ final class AskHomeTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     func testTheLineTakesTheFirstThatHolds() {
-        XCTAssertEqual(AskHomeLine.pick(firstVisit: true, stale: true, moving: true), .firstVisit)
-        XCTAssertEqual(AskHomeLine.pick(firstVisit: false, stale: true, moving: true), .stale)
-        XCTAssertEqual(AskHomeLine.pick(firstVisit: false, stale: false, moving: true), .moving)
-        XCTAssertEqual(AskHomeLine.pick(firstVisit: false, stale: false, moving: false), .calm)
+        XCTAssertEqual(AskHomeLine.pick(firstVisit: true, stale: true), .firstVisit)
+        XCTAssertEqual(AskHomeLine.pick(firstVisit: false, stale: true), .stale)
+        XCTAssertEqual(AskHomeLine.pick(firstVisit: false, stale: false), .ready)
     }
 
     func testNumbersAreStaleAfterHalfADayUnlessBeingRead() {
