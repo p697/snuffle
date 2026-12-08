@@ -30,5 +30,5 @@ public enum SnuffleTools {
     /// How the project counts, read and changed (`CountingTools`).
     static let counting = [ToolSpec(CountingTool()), ToolSpec(change: CountingUpdateTool())]
 
-    static let all: [ToolSpec] = counting + [webSearch, think] + TaskTools.tools + AppTools.tools
+    static let all: [ToolSpec] = counting + [webSearch, ToolSpec(BenchmarksTool()), think] + TaskTools.tools + AppTools.tools
 }

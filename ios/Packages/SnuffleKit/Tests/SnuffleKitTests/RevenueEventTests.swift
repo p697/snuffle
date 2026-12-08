@@ -9,9 +9,10 @@ struct RevenueEventTests {
     @Test func searchSumsAmountsWithTheirSurfaces() {
         let since = Date(timeIntervalSince1970: 1_700_000_000)
         let plain = PostHogQueries.revenueEvents(since: since, surfaces: nil)
-        #expect(plain.hasPrefix("SELECT event, k, count() AS n, sum(toFloat(replaceAll(JSONExtractRaw(properties, k), '\"', ''))) AS s, countIf(JSONHas(properties, 'currency')) AS c FROM events"))
-        #expect(plain.contains("ARRAY JOIN ['value', 'amount', 'revenue', 'price', 'total'] AS k WHERE timestamp >= fromUnixTimestamp(1700000000) AND NOT startsWith(event, '$')"))
-        #expect(plain.hasSuffix("GROUP BY event, k ORDER BY n DESC LIMIT 100"))
+        #expect(plain.hasPrefix("SELECT event, countIf(toFloat(properties.value) > 0) AS n0, sumIf(toFloat(properties.value), toFloat(properties.value) > 0) AS s0, countIf(toFloat(properties.value) > 0 AND properties.currency IS NOT NULL) AS c0, countIf(toFloat(properties.amount) > 0) AS n1"))
+        #expect(plain.contains("FROM events WHERE timestamp >= fromUnixTimestamp(1700000000) AND NOT startsWith(event, '$') AND (toFloat(properties.value) > 0 OR toFloat(properties.amount) > 0 OR"))
+        #expect(!plain.contains("ARRAY JOIN"))
+        #expect(plain.hasSuffix("GROUP BY event ORDER BY count() DESC LIMIT 100"))
 
         let surfaces = [ProjectSurface(id: "web", rule: .web(hosts: [], visitors: nil)), ProjectSurface(id: "ios", rule: .app(library: "posthog-ios", systems: []))]
         #expect(PostHogQueries.revenueEvents(since: since, surfaces: surfaces).contains(", groupUniqArray(20)(multiIf("))
@@ -19,10 +20,16 @@ struct RevenueEventTests {
 
     @Test func moneyComesBeforeOtherNumbers() {
         // YouMind's shape: web checkouts in USD, and app events whose price is credits.
+        // Per property of `RevenueEvent.amountProperties` (value, amount, revenue, price, total): sends, sum, with a currency.
+        func row(_ event: String, _ counts: [String: (Double, Double, Double)], _ surfaces: [String]) -> [JSONValue] {
+            [.string(event)] + RevenueEvent.amountProperties.flatMap { key -> [JSONValue] in
+                let (n, s, c) = counts[key] ?? (0, 0, 0)
+                return [.number(n), n > 0 ? .number(s) : .null, .number(c)]
+            } + [.array(surfaces.map(JSONValue.string))]
+        }
         let rows: [[JSONValue]] = [
-            [.string("paid_skill_install_succeeded"), .string("price"), .number(40), .number(96_832), .number(0), .array([.string("ios")])],
-            [.string("purchase"), .string("value"), .number(209), .number(32_450), .number(209), .array([.string("web"), .string("-")])],
-            [.string("purchase"), .string("amount"), .number(3), .number(12), .number(3), .array([.string("web")])],
+            row("paid_skill_install_succeeded", ["price": (40, 96_832, 0)], ["ios"]),
+            row("purchase", ["value": (209, 32_450, 209), "amount": (3, 12, 3)], ["web", "-"]),
             [.string("broken")]
         ]
         let events = PostHogParsing.revenueEvents(rows)

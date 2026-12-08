@@ -177,21 +177,40 @@ extension LiveProvider {
         return read
     }
 
-    func askRetention(_ weeks: Int, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
+    func askRetention(_ arguments: RetentionTool.Arguments, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
+        try AskQueries.check(platform: arguments.platform, settings: project.metrics)
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
         let mondays = await weekStartsMonday(link)
-        let starts = Self.weekStarts(weeks, mondays: mondays, clock: clock)
-        let sql = AskQueries.retention(settings: project.metrics, firstWeek: starts[0], mode: mondays ? 1 : 0, clock: clock)
+        let starts = Self.weekStarts(arguments.weeks, mondays: mondays, clock: clock)
+        let sql = AskQueries.retention(settings: project.metrics, firstWeek: starts[0], mode: mondays ? 1 : 0, clock: clock, byDay: arguments.byDay,
+                                       platform: arguments.platform, start: arguments.start, returning: arguments.returning)
         switch await query(link, sql, name: "snuffle_ask_retention") {
         case .failure(let failure): return failure.outcome
         case .success(let rows):
             var read = AskOutput.Retention()
             for row in rows where row.count >= 3 {
                 guard let week = row[0].string.flatMap({ AskDay(String($0.prefix(10))) }), let later = row[1].int else { continue }
-                read.cohorts[week, default: [:]][later] = row[2].int ?? 0
+                if arguments.byDay {
+                    read.days[week, default: [:]][later] = (row[2].int ?? 0, row.count > 3 ? row[3].int ?? 0 : 0)
+                } else {
+                    read.cohorts[week, default: [:]][later] = row[2].int ?? 0
+                }
             }
-            return AskOutput.retention(read, project: project, weeks: starts.map { AskDay($0, in: clock.timeZone) }, mondays: mondays, query: sql)
+            return AskOutput.retention(read, arguments, project: project, weeks: starts.map { AskDay($0, in: clock.timeZone) }, mondays: mondays, query: sql)
+        }
+    }
+
+    func askEngagement(_ arguments: EngagementTool.Arguments, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
+        guard let link = project.posthog else { return AskRun.noPostHog() }
+        try AskQueries.check(platform: arguments.platform, settings: project.metrics)
+        let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+        let span = try EngagementTool.span(arguments.range, now: now, zone: clock.timeZone)
+        let sql = AskQueries.engagement(settings: project.metrics, span: span, platform: arguments.platform, clock: clock)
+        switch await query(link, sql, name: "snuffle_ask_engagement") {
+        case .failure(let failure): return failure.outcome
+        case .success(let rows):
+            return AskOutput.engagement(rows.compactMap(AskOutput.Engagement.init), project: project, span: span, platform: arguments.platform, query: sql)
         }
     }
 

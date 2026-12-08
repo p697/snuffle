@@ -300,16 +300,20 @@ public enum PostHogQueries {
         return "SELECT DISTINCT event FROM events WHERE timestamp >= fromUnixTimestamp(\(seconds(since))) AND event IN (\(list))"
     }
 
-    /// Events with a positive amount under one of `RevenueEvent.amountProperties` since `since`, one row per event and
-    /// property: how many, their sum, how many carry a currency and, given `surfaces`, which of them each came from.
-    /// Only events carrying such a property are summed, so it costs about one scan of the days asked.
+    /// Events with a positive amount under one of `RevenueEvent.amountProperties` since `since`, one row per event: per
+    /// property how many sends carry a positive amount, their sum and how many of those carry a currency, then, given
+    /// `surfaces`, which of them it came from. Each property is read as `properties.<name>`, which PostHog reads fast;
+    /// a dynamic key (`JSONHas(properties, k)` over an `ARRAY JOIN`) times out on a large project even over one day.
     public static func revenueEvents(since: Date, surfaces: [ProjectSurface]?) -> String {
-        let keys = RevenueEvent.amountProperties.map(literal).joined(separator: ", ")
-        let amount = "toFloat(replaceAll(JSONExtractRaw(properties, k), '\"', ''))"
+        let columns = RevenueEvent.amountProperties.enumerated().map { index, key in
+            let amount = "toFloat(properties.\(key))"
+            return "countIf(\(amount) > 0) AS n\(index), sumIf(\(amount), \(amount) > 0) AS s\(index), "
+                + "countIf(\(amount) > 0 AND properties.currency IS NOT NULL) AS c\(index)"
+        }.joined(separator: ", ")
+        let any = RevenueEvent.amountProperties.map { "toFloat(properties.\($0)) > 0" }.joined(separator: " OR ")
         let reach = surfaces.map { ", groupUniqArray(20)(\(surface($0))) AS sf" } ?? ""
-        return "SELECT event, k, count() AS n, sum(\(amount)) AS s, countIf(JSONHas(properties, 'currency')) AS c\(reach) "
-            + "FROM events ARRAY JOIN [\(keys)] AS k WHERE timestamp >= \(at(since)) AND NOT startsWith(event, '$') "
-            + "AND JSONHas(properties, k) AND \(amount) > 0 GROUP BY event, k ORDER BY n DESC LIMIT 100"
+        return "SELECT event, \(columns)\(reach) FROM events WHERE timestamp >= \(at(since)) AND NOT startsWith(event, '$') "
+            + "AND (\(any)) GROUP BY event ORDER BY count() DESC LIMIT 100"
     }
 
     /// Events whose name says a payment went through (`PaymentEvent`) since `since`, one row each: how many, which
@@ -516,21 +520,24 @@ public enum PostHogParsing {
         })
     }
 
-    /// The rows of `PostHogQueries.revenueEvents`, one event each under the property most of its events carry (the
+    /// The rows of `PostHogQueries.revenueEvents`, one event each under the property most of its sends carry (the
     /// earlier in `RevenueEvent.amountProperties` on a tie), ordered by `RevenueEvent.ordered`.
     public static func revenueEvents(_ rows: [[JSONValue]]) -> [RevenueEvent] {
-        let rank = { (name: String) in RevenueEvent.amountProperties.firstIndex(of: name) ?? .max }
-        var best: [String: RevenueEvent] = [:]
+        let keys = RevenueEvent.amountProperties
+        var found: [RevenueEvent] = []
         for row in rows {
-            guard row.count >= 5, let event = row[0].string, let property = row[1].string, let count = row[2].int, count > 0 else { continue }
+            guard row.count >= 1 + 3 * keys.count, let event = row[0].string else { continue }
             var surfaces: [String] = []
-            if row.count > 5, case .array(let list) = row[5] { surfaces = list.compactMap(\.string).filter { $0 != PostHogQueries.unclaimed } }
-            let found = RevenueEvent(event: event, property: property, hasCurrency: (row[4].int ?? 0) * 2 > count, count: count,
-                                     sum: row[3].double ?? 0, surfaces: surfaces)
-            if let kept = best[event], (found.count, -rank(found.property)) <= (kept.count, -rank(kept.property)) { continue }
-            best[event] = found
+            if row.count > 1 + 3 * keys.count, case .array(let list) = row[1 + 3 * keys.count] {
+                surfaces = list.compactMap(\.string).filter { $0 != PostHogQueries.unclaimed }
+            }
+            // The first property with the most sends.
+            let best = keys.indices.max { (row[1 + 3 * $0].int ?? 0, -$0) < (row[1 + 3 * $1].int ?? 0, -$1) }
+            guard let index = best, let count = row[1 + 3 * index].int, count > 0 else { continue }
+            found.append(RevenueEvent(event: event, property: keys[index], hasCurrency: (row[3 + 3 * index].int ?? 0) * 2 > count, count: count,
+                                      sum: row[2 + 3 * index].double ?? 0, surfaces: surfaces))
         }
-        return RevenueEvent.ordered(Array(best.values))
+        return RevenueEvent.ordered(found)
     }
 
     /// The rows of `PostHogQueries.paymentEvents`, most sent first; an amount property counts when most sends carry it.

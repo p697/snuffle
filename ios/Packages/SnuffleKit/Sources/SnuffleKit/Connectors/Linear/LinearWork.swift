@@ -25,7 +25,7 @@ extension LinearClient {
 
     /// The project reads its teams, while a personal read starts at the authenticated viewer. Only the
     /// unsearched team overview excludes backlog to match the project card. Read at most 100 candidates.
-    func issues(teams: [String], words: [String], state: WorkState, limit: Int, scope: IssueScope = .project) async throws -> WorkRead {
+    func issues(teams: [String], words: [String], state: WorkState, limit: Int, scope: IssueScope = .project, label: String? = nil, project: String? = nil) async throws -> WorkRead {
         guard !teams.isEmpty else { return WorkRead(source: .linear, items: []) }
         let types: [String]? = switch state {
         case .open: words.isEmpty && scope == .project ? ["triage", "unstarted", "started"] : ["triage", "backlog", "unstarted", "started"]
@@ -34,6 +34,8 @@ extension LinearClient {
         }
         var filter = Self.filter(teams: teams, words: words, types.map { ["state": ["type": ["in": $0]]] } ?? [:])
         if scope == .mine { filter.removeValue(forKey: "team") }
+        if let label { filter["labels"] = ["some": ["name": ["eqIgnoreCase": label]]] }
+        if let project { filter["project"] = ["name": ["containsIgnoreCase": project]] }
         let personal = scope != .project
         let data = try await query(personal ? Self.assignedQuery : Self.issuesQuery, variables: [
             "filter": filter, "first": words.isEmpty && state == .open ? 100 : limit
