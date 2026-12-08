@@ -2083,7 +2083,7 @@ final class SnuffleUITests: XCTestCase {
     func testDemoAskReplyInGermanAndArabic() {
         let replies = [
             ("de", "Du siehst gerade Beispieldaten. Sobald du dein eigenes Projekt verbindest, kann ich dessen Daten für dich abfragen."),
-            ("ar", "أنت تعرض بيانات تجريبية الآن. بعد ربط مشروعك، يمكنني البحث في بياناته لمساعدتك.")
+            ("ar", "البيانات التي تراها الآن تجريبية. بعد ربط مشروعك، يمكنني مساعدتك في البحث في بياناته.")
         ]
         for (language, reply) in replies {
             let app = makeApp(["-resetState", "-demo", "-askConsented", "-askQuotaFixture", "out",
@@ -2216,7 +2216,10 @@ final class SnuffleUITests: XCTestCase {
                 let frame = assets.element(boundBy: i).frame
                 app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
             }
-            let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["添加", "Add", "完成", "Done", "确定", "好"])).firstMatch
+            let done = app.buttons.matching(NSPredicate(
+                format: "identifier != %@ AND label MATCHES[c] %@",
+                "homeAddProject", "(添加|Add|完成|Done|确定|好)([ (（].*)?"
+            )).firstMatch
             XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
             done.tap()
         }

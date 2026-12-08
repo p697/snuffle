@@ -25273,7 +25273,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "أنت تعرض بيانات تجريبية الآن. بعد ربط مشروعك، يمكنني البحث في بياناته لمساعدتك."
+            "value" : "البيانات التي تراها الآن تجريبية. بعد ربط مشروعك، يمكنني مساعدتك في البحث في بياناته."
           }
         },
         "de" : {
@@ -25297,7 +25297,7 @@
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estás viendo datos de ejemplo. Cuando conectes tu propio proyecto, puedo ayudarte a consultar sus datos."
+            "value" : "Estás viendo datos de ejemplo. Cuando conectes tu propio proyecto, podré ayudarte a consultar sus datos."
           }
         },
         "fr" : {
@@ -25309,7 +25309,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "अभी आप नमूना डेटा देख रहे हैं। अपना प्रोजेक्ट कनेक्ट करें, फिर मैं उसका डेटा ढूँढने में आपकी मदद कर सकूँगा।"
+            "value" : "अभी आप नमूना डेटा देख रहे हैं। अपना प्रोजेक्ट कनेक्ट करें ताकि मैं उसका डेटा ढूँढने में आपकी मदद कर सकूँ।"
           }
         },
         "it" : {

@@ -364,7 +364,10 @@ final class AskStore {
         all.filter { $0.demo == model.settings.demoMode }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
-    func conversation(_ id: UUID) -> AskConversation? { all.first { $0.id == id } }
+    func conversation(_ id: UUID) -> AskConversation? {
+        let demo = model.settings.demoMode
+        return all.first { $0.id == id && $0.demo == demo }
+    }
 
     var hasUnread: Bool { all.contains { $0.demo == model.settings.demoMode && $0.unread } }
 
@@ -470,7 +473,11 @@ final class AskStore {
     func explain(_ item: AskAttachment, counting: MetricSettings) {
         let topic = Self.topic(explaining: item, counting: counting)
         let demo = model.settings.demoMode
-        if let found = all.last(where: { $0.demo == demo && $0.turns.contains { $0.topic == topic && $0.status == .done } }) {
+        if let found = all.last(where: { conversation in
+            conversation.demo == demo && conversation.turns.contains { turn in
+                turn.topic == topic && turn.status == .done && (!demo || turn.byRules == true)
+            }
+        }) {
             show(found.id)
             return
         }
@@ -663,7 +670,7 @@ final class AskStore {
     }
 
     func open(_ conversationId: UUID?) {
-        if let conversationId, conversation(conversationId)?.demo != model.settings.demoMode { return }
+        if let conversationId, conversation(conversationId) == nil { return }
         openId = conversationId
         if let conversationId {
             markRead(conversationId)
@@ -681,7 +688,7 @@ final class AskStore {
     // MARK: The loop
 
     private func run(_ turnId: UUID, in conversationId: UUID) {
-        guard let conversation = conversation(conversationId), conversation.demo == model.settings.demoMode else { return }
+        guard let conversation = conversation(conversationId) else { return }
         runs[turnId]?.cancel()
         if conversation.demo {
             let answer = AskAnswer(answer: String(localized: "你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。"))
@@ -700,7 +707,7 @@ final class AskStore {
     private var canSendToModel: Bool { !model.settings.demoMode && consented && !Task.isCancelled }
 
     private func drive(_ turnId: UUID, _ conversationId: UUID) async {
-        guard canSendToModel, let conversation = conversation(conversationId), !conversation.demo,
+        guard canSendToModel, let conversation = conversation(conversationId),
               let turn = conversation.turns.first(where: { $0.id == turnId }) else { return }
         let projects = projects(for: conversation.projectId)
         let own = ownModel
@@ -828,23 +835,20 @@ final class AskStore {
                     self?.remember(account, entitlement: entitlement)
                 }
             },
-            run: { [weak self] call in
-                guard await self?.canSendToModel == true else {
+            run: { @MainActor [weak self] call in
+                guard let self, self.canSendToModel else {
                     return AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
                 }
                 // As they are now: a change earlier in this question may have changed one, or added one.
-                let projects = await self?.current(projects, scope: scope) ?? projects
+                let projects = self.current(projects, scope: scope)
                 if AskTools[call.name]?.isChange == true {
-                    return await self?.changeTool(call, turnId: turnId, conversationId: asked, projects: projects)
-                        ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
+                    return await self.changeTool(call, turnId: turnId, conversationId: asked, projects: projects)
                 }
                 if AppTools.handles(call.name) {
-                    return await self?.appTool(call, turnId: turnId, conversationId: asked, scope: scope, fromTask: fromTask, projects: projects)
-                        ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
+                    return await self.appTool(call, turnId: turnId, conversationId: asked, scope: scope, fromTask: fromTask, projects: projects)
                 }
                 guard AskTools[call.name]?.isPhone == true else { return await provider.ask(call, projects: projects, cache: cache) }
-                return await self?.taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
-                    ?? AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
+                return self.taskTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
             },
             search: { [weak self] query in
                 do {
@@ -960,7 +964,7 @@ final class AskStore {
 
     /// A task tool the model called, run against the person's tasks; a task it created shows under the answer.
     private func taskTool(_ call: AskToolCall, turnId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) -> AskToolResult {
-        guard canSendToModel, let tasks else { return AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name) }
+        guard let tasks else { return AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name) }
         let outcome = tasks.run(call, projects: projects, scope: scope, fromTask: fromTask)
         if call.name == TaskTools.create, let id = outcome.changed {
             update(turnId) { $0.tasks = ($0.tasks ?? []) + [id] }
@@ -981,7 +985,6 @@ final class AskStore {
     /// A change tool the model called: what it would change is read and shown, waits for the person's go-ahead when
     /// it alters what exists, then is made, with what takes it back kept on the change.
     private func changeTool(_ call: AskToolCall, turnId: UUID, conversationId: UUID, projects: [Project]) async -> AskToolResult {
-        guard canSendToModel else { return AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name) }
         let provider = model.provider
         let prepared: PreparedChange
         switch await provider.prepare(call, projects: projects) {
@@ -1123,7 +1126,6 @@ final class AskStore {
     /// 问问's app tools (`AppTools`): how the app is arranged, read or changed at once with an undo (and kept in
     /// 改动记录), or a button for what only the person can do, waited on.
     private func appTool(_ call: AskToolCall, turnId: UUID, conversationId: UUID, scope: UUID?, fromTask: Bool, projects: [Project]) async -> AskToolResult {
-        guard canSendToModel else { return AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name) }
         if call.name == AppTools.offer {
             return await offerTool(call, turnId: turnId, scope: scope, fromTask: fromTask, projects: projects)
         }
@@ -1696,12 +1698,12 @@ final class AskStore {
         let name = SHA256.hash(data: Data(id.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
         let file = imagesDirectory(turnId).appending(path: name)
         if let running = imageLoads[file] { return await running.value }
-        let demo = locate(turnId).map { all[$0.0].demo }
+        let demo = model.settings.demoMode
         let model = model
         let load = Task { () -> Data? in
             let kept = await Task.detached { try? Data(contentsOf: file) }.value
             if let kept { return kept }
-            guard demo == false, !model.settings.demoMode, !Task.isCancelled, let image = AskImage(id: id),
+            guard !demo, !model.settings.demoMode, !Task.isCancelled, let image = AskImage(id: id),
                   let data = try? await model.askImage(image), !Task.isCancelled else { return nil }
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
