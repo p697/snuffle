@@ -1617,12 +1617,13 @@ final class SnuffleUITests: XCTestCase {
         // What landed comes in over a moment; anything pulling the conversation would have pulled it by now.
         _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settled")], timeout: 1.5)
         XCTAssertEqual(answer.frame.minY, top, accuracy: 1, "the answer stays where it was read")
-        XCTAssertFalse(followUps.isHittable)
+        let input = askField(in: app)
+        XCTAssertGreaterThan(followUps.frame.minY, input.frame.minY, "the next questions wait out of sight below")
         attach(app, name: "ask-landed-below")
         let jump = app.buttons["askJump"]
         XCTAssertTrue(jump.exists)
         jump.tap()
-        XCTAssertTrue(followUps.buttons["By platform"].wait(for: \.isHittable, toEqual: true, timeout: 3))
+        XCTAssertTrue(waitUntil(3) { followUps.frame.maxY <= input.frame.minY }, "↓ goes down to the next questions")
         XCTAssertLessThan(answer.frame.minY, top)
         XCTAssertTrue(jump.waitForNonExistence(timeout: 3))
         attach(app, name: "ask-landed-end")

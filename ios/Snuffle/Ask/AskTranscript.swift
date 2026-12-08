@@ -7,9 +7,9 @@ import SwiftUI
 /// newest is a tap on the button away.
 struct AskTranscript: View {
     var conversation: AskConversation
-    /// The input's top edge on screen. The input and the keyboard float over the conversation's foot, and the room
-    /// they take is padding at its end.
-    var composerTop: CGFloat
+    /// Where the input's top edge is on screen. The input and the keyboard float over the conversation's foot, and the
+    /// room they take is padding at its end.
+    var composer: AskComposerEdge
     /// The newest answer's questions to go on with, at its foot.
     var followUps: [String]
     var askFollowUp: (String) -> Void
@@ -23,6 +23,9 @@ struct AskTranscript: View {
     /// The conversation's bottom edge on screen.
     @State private var foot: CGFloat = 0
     @State private var phase = ScrollPhase.idle
+    /// The end was in view when last measured in a room that held still: a change of room changes the content's height
+    /// with it, so the measures that come with it do not say where the end was.
+    @State private var endInView = true
     /// The newest question was asked, or still answered, on this page: what lands at its foot comes in as it lands,
     /// rather than being there as in a conversation opened afterwards.
     @State private var arriving: UUID?
@@ -34,10 +37,10 @@ struct AskTranscript: View {
 
     static let page = 30
 
-    init(conversation: AskConversation, composerTop: CGFloat, followUps: [String] = [],
+    init(conversation: AskConversation, composer: AskComposerEdge, followUps: [String] = [],
          askFollowUp: @escaping (String) -> Void = { _ in }) {
         self.conversation = conversation
-        self.composerTop = composerTop
+        self.composer = composer
         self.followUps = followUps
         self.askFollowUp = askFollowUp
         _arriving = State(initialValue: conversation.turns.last.flatMap { $0.isRunning ? $0.id : nil })
@@ -50,6 +53,8 @@ struct AskTranscript: View {
     struct Geometry: Equatable {
         /// The scroll view's height. The keyboard does not change it: the conversation stays put behind it.
         var container: CGFloat = 0
+        /// The room at the end it was measured with (`bottomInset`).
+        var inset: CGFloat = 0
         /// Some of the conversation is below the bottom edge.
         var below = false
         /// The end of the conversation is out of sight below.
@@ -59,7 +64,7 @@ struct AskTranscript: View {
     private var last: AskTurn? { conversation.turns.last }
 
     /// Room at the end for the input, and the keyboard while it is up, floating over it.
-    private var bottomInset: CGFloat { max(0, foot - composerTop) + 16 }
+    private var bottomInset: CGFloat { max(0, foot - composer.top) + 16 }
 
     /// The height the turns are seen in, between the top and the input. The newest turn's room and the padding under
     /// it change together, so the content's height, and where its end is scrolled to, stay the same as the input and
@@ -121,8 +126,7 @@ struct AskTranscript: View {
         .scrollPosition($position)
         // Opens at the newest: its question at the top when its answer is short, the answer's end when it is long.
         // SwiftUI goes back to this anchor at every change of the content's size until the position is first set,
-        // pulling the conversation down as an answer comes in: the first measure of the room it is seen in sets it
-        // (`onChange(of: visible)`).
+        // pulling the conversation down as an answer comes in: the first measure of the room it is seen in sets it.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
@@ -130,8 +134,9 @@ struct AskTranscript: View {
         // edge ends at the content's end, so neither the safe area nor any inset counts here.
         .onScrollGeometryChange(for: Geometry.self) { scroll in
             let under = scroll.contentSize.height - scroll.contentOffset.y - scroll.containerSize.height
-            return Geometry(container: scroll.containerSize.height, below: under > 1, far: under > 80)
-        } action: { _, value in
+            return Geometry(container: scroll.containerSize.height, inset: bottomInset, below: under > 1, far: under > 80)
+        } action: { old, value in
+            if value.container == old.container, value.inset == old.inset { endInView = !value.below }
             geometry = value
         }
         .onScrollPhaseChange { _, value in phase = value }
@@ -142,10 +147,11 @@ struct AskTranscript: View {
         // room catches up, and the conversation jumps.
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onChange(of: last?.id) { land() }
-        // The input grows with what is typed, the keyboard comes and goes: an end that was in view stays in view, and
-        // one being scrolled to is still gone to. As the conversation first opens, at its end, this sets the position.
+        // Measured first, settling as the page opens, the input growing with what is typed, the keyboard coming and
+        // going: an end that was in view stays in view, and one being scrolled to is still gone to. As the conversation
+        // first opens, at its end, this sets the position.
         .onChange(of: visible) {
-            guard !isLanding, !geometry.below || phase == .animating else { return }
+            guard !isLanding, endInView || phase == .animating else { return }
             withAnimation(.smooth(duration: 0.3)) { position.scrollTo(edge: .bottom) }
         }
         .onChange(of: last?.status) { _, status in
