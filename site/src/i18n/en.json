@@ -16,7 +16,7 @@
   },
   "join": {
     "title": "Join the beta in 3 steps",
-    "get": ["Get TestFlight", "Apple’s free app for betas", "Open App Store"],
+    "get": ["Get TestFlight", "Apple’s free app for betas", "Open App Store", "Apple’s free beta app. Scan to get it."],
     "open": ["Open the invite", "Scan this with your iPhone camera", "Right here on this iPhone", "Open invite"],
     "install": ["Accept, then Install", "Two taps, and the cat moves onto your Home Screen.", "Accept", "Install"],
     "note": "Needs iOS 18 or later. Android is on the way."
