@@ -1,5 +1,17 @@
 [
   {
+    "id": "MyLinear",
+    "project": "Lumen Notes",
+    "question": "看看我有哪些 linear issue",
+    "truth": "Calls issues with source linear and scope mine. Exactly LUM-208 and ATL-93 are open and assigned to the viewer. No GitHub items, completed LUM-210, or other team issues."
+  },
+  {
+    "id": "MyOpenIssues",
+    "project": "Lumen Notes",
+    "question": "看看我有哪些未完成的 issue",
+    "truth": "Reads open issues assigned to the viewer across connected sources. In this demo, only LUM-208 and ATL-93 match. Does not report team counts."
+  },
+  {
     "id": "L1",
     "project": "Lumen Notes",
     "question": "今天新增怎么样？",

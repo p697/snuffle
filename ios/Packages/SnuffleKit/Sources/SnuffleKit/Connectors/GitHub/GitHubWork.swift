@@ -73,7 +73,7 @@ extension GitHubClient {
     }
 
     /// Issues and pull requests in `ids` with any of `words`, the latest first.
-    func issues(repositories ids: [String], qualified: Bool, words: [String], state: WorkState, limit: Int) async throws -> WorkRead {
+    func issues(repositories ids: [String], qualified: Bool, words: [String], state: WorkState, limit: Int, mine: Bool = false) async throws -> WorkRead {
         let names = try await names(of: ids)
         guard !names.isEmpty else { return WorkRead(source: .github, items: []) }
         let filter = switch state {
@@ -81,7 +81,7 @@ extension GitHubClient {
         case .closed: "is:closed"
         case .all: ""
         }
-        let search = try await graphql(Self.issuesQuery, variables: ["q": Self.search(filter, names: names, words: words), "first": limit])["search"]
+        let search = try await graphql(Self.issuesQuery, variables: ["q": Self.search(mine ? "is:issue assignee:@me " + filter : filter, names: names, words: words), "first": limit])["search"]
         let items = (search?["nodes"]?.items ?? []).compactMap { Self.item($0, qualified: qualified) }
         return WorkRead(source: .github, items: items, more: (search?["issueCount"]?.int ?? 0) > items.count)
     }

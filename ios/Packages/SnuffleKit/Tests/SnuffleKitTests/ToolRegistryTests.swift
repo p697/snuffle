@@ -83,7 +83,7 @@ struct ToolRegistryTests {
         ("metric_window", #"{"metric":"active_users"}"#), ("metric_window", #"{"metric":"new_users","breakdown":"country"}"#),
         ("retention", "{}"), ("funnel", #"{"steps":["paywall_viewed","route_saved"]}"#), ("traffic_sources", "{}"),
         ("revenue", "{}"), ("revenue_breakdown", "{}"), ("reviews", "{}"),
-        ("changes", "{}"), ("issues", "{}"), ("change_detail", #"{"ref":"LUM-212"}"#),
+        ("changes", "{}"), ("issues", #"{"scope":"project"}"#), ("change_detail", #"{"ref":"LUM-212"}"#),
         ("event_properties", #"{"event":"review_finished"}"#), ("property_stats", #"{"event":"review_finished","property":"score"}"#),
         ("property_stats", #"{"event":"review_finished","property":"passed","by":"deck"}"#)
     ])

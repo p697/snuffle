@@ -177,6 +177,18 @@ extension AskDemo {
         DemoWork.reads(for: project.id, today: world.dayStart, now: now).filter { !project.links($0.source).isEmpty }
     }
 
+    /// Synthetic assignments for the connected demo account, including a closed issue.
+    func issueReads(_ project: Project, scope: IssueScope) -> [WorkRead] {
+        guard scope != .project else { return work(project) }
+        let assigned = ["LUM-208", "LUM-210", "ATL-93"]
+        return work(project).map { read in
+            let items = scope == .mine && read.source == .linear
+                ? DemoWorld.projects.flatMap { work($0) }.filter { $0.source == .linear }.flatMap(\.items)
+                : read.items
+            return WorkRead(source: read.source, items: items.filter { assigned.contains($0.ref) })
+        }
+    }
+
     func workDetail(_ project: Project, matching: (WorkItem) -> Bool) -> WorkDetail? {
         DemoWork.detail(for: project.id, today: world.dayStart, now: now, matching: matching)
     }

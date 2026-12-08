@@ -23,21 +23,24 @@ extension LinearClient {
         return WorkRead(source: .linear, items: items, more: lists.contains { $0?["pageInfo"]?["hasNextPage"] == .bool(true) })
     }
 
-    /// Issues of `teams` with any of `words` in `state`. Without words, the hundred open ones touched last, for the most
-    /// urgent to be picked from, leaving out the backlog as the card's count does.
-    func issues(teams: [String], words: [String], state: WorkState, limit: Int) async throws -> WorkRead {
+    /// The project reads its teams, while a personal read starts at the authenticated viewer. Only the
+    /// unsearched team overview excludes backlog to match the project card. Read at most 100 candidates.
+    func issues(teams: [String], words: [String], state: WorkState, limit: Int, scope: IssueScope = .project) async throws -> WorkRead {
         guard !teams.isEmpty else { return WorkRead(source: .linear, items: []) }
         let types: [String]? = switch state {
-        case .open: words.isEmpty ? ["triage", "unstarted", "started"] : ["triage", "backlog", "unstarted", "started"]
+        case .open: words.isEmpty && scope == .project ? ["triage", "unstarted", "started"] : ["triage", "backlog", "unstarted", "started"]
         case .closed: ["completed", "canceled"]
         case .all: nil
         }
-        let data = try await query(Self.issuesQuery, variables: [
-            "filter": Self.filter(teams: teams, words: words, types.map { ["state": ["type": ["in": $0]]] } ?? [:]),
-            "first": words.isEmpty && state == .open ? 100 : limit
+        var filter = Self.filter(teams: teams, words: words, types.map { ["state": ["type": ["in": $0]]] } ?? [:])
+        if scope == .mine { filter.removeValue(forKey: "team") }
+        let personal = scope != .project
+        let data = try await query(personal ? Self.assignedQuery : Self.issuesQuery, variables: [
+            "filter": filter, "first": words.isEmpty && state == .open ? 100 : limit
         ])
-        let items = (data["issues"]?["nodes"]?.items ?? []).compactMap(Self.item)
-        return WorkRead(source: .linear, items: items, more: data["issues"]?["pageInfo"]?["hasNextPage"] == .bool(true) && !words.isEmpty)
+        let page = personal ? data["viewer"]?["assignedIssues"] : data["issues"]
+        guard let nodes = page?["nodes"]?.items else { throw SourceError.invalidResponse(.linear, "Missing issues page") }
+        return WorkRead(source: .linear, items: nodes.compactMap(Self.item), more: page?["pageInfo"]?["hasNextPage"] == .bool(true))
     }
 
     /// The issue `identifier` names ("LUM-212") with its team's id, which says whether the project reads it; nil when
@@ -112,6 +115,12 @@ extension LinearClient {
     static let issuesQuery = """
     query($filter: IssueFilter!, $first: Int!) {
       issues(first: $first, filter: $filter, orderBy: updatedAt) { pageInfo { hasNextPage } nodes { \(fields) } }
+    }
+    """
+
+    static let assignedQuery = """
+    query($filter: IssueFilter!, $first: Int!) {
+      viewer { assignedIssues(first: $first, filter: $filter, orderBy: updatedAt) { pageInfo { hasNextPage } nodes { \(fields) } } }
     }
     """
 
