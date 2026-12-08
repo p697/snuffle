@@ -25,6 +25,8 @@ nonisolated enum CatLife {
         case notice
         /// A quick dip of the head: something it went to look at came back.
         case nod
+        /// Ears flatten briefly with a sideways glance: a tool it looked into failed.
+        case flinch
         /// Poked: a blink, ears back.
         case poke
         /// Held: happy eyes and a purr's shiver.
@@ -41,6 +43,7 @@ nonisolated enum CatLife {
             case .flick: 0.22
             case .glance, .notice: 0.95
             case .nod: 0.5
+            case .flinch: 0.85
             case .tilt: 1.2
             case .perk: 0.3
             case .poke: 0.5
@@ -108,6 +111,12 @@ nonisolated enum CatLife {
             move.tilt = 3 * k
             move.leftEar = 5 * k
             move.rightEar = 5 * k
+        case .flinch:
+            let k = hold(t, rise: 0.12, stay: 0.38, fall: 0.32)
+            move.look = CGPoint(x: 0.75 * k, y: 0.1 * k)
+            move.tilt = -6 * k
+            move.leftEar = 34 * k
+            move.rightEar = 34 * k
         case .poke:
             move.lid = blink(t)
             move.leftEar = 14 * pulse(t, rise: 0.06, fall: 0.4)
@@ -195,6 +204,34 @@ nonisolated enum CatLife {
     static func thinking(_ t: Double) -> Move {
         let k = ease(t / 0.3)
         return Move(look: CGPoint(x: 0.5 * k, y: -0.8 * k), leftEar: -3 * k, tilt: -7 * k)
+    }
+
+    /// Peeking over one active tool box (scanning and dipping down to dig now and then) or two side-by-side boxes
+    /// (glancing back and forth between them), `t` seconds in.
+    static func rummaging(at t: Double, dual: Bool, searching: Bool = false) -> Move {
+        let t = max(0, t)
+        if dual {
+            let snap = tanh(sin(t * 2.8) * 2.2)
+            return Move(
+                look: CGPoint(x: snap, y: 0.5),
+                leftEar: snap < 0 ? -9 : 2,
+                rightEar: snap > 0 ? -9 : 2,
+                tilt: 8.5 * snap
+            )
+        }
+        let speed = searching ? 4.4 : 3.2
+        let scan = sin(t * speed)
+        let earWiggle = sin(t * 6.5) * 4.5
+        // Every 2.8 s (after the first 1.2 s), dip down behind the rim for 0.65 s as if digging deeper into the box.
+        let cycle = t >= 1.2 ? (t - 1.2).truncatingRemainder(dividingBy: 2.8) : -1
+        let dive: CGFloat = (cycle >= 0 && cycle < 0.65) ? -24 * CGFloat(sin(.pi * cycle / 0.65)) : 0
+        return Move(
+            look: CGPoint(x: scan, y: 0.45),
+            leftEar: -5 + earWiggle,
+            rightEar: -5 - earWiggle,
+            tilt: 5.5 * scan,
+            lift: dive
+        )
     }
 
     /// Watching, `t` seconds on the clock: every 3.2 s a glance right and down, toward 问问 from the button or at the

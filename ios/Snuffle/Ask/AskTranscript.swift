@@ -500,22 +500,28 @@ private struct AskStatusLine: View {
     @State private var mulled = 0
 
     var body: some View {
+        let peeking = peekingInBox
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 0) {
-                CatSlot(turn: turn.id, sniffing: live && running != nil, thinking: live && running == nil && waiting == nil,
+                CatSlot(turn: turn.id, active: !peeking, sniffing: false, thinking: live && !peeking && waiting == nil,
                         waiting: live && waiting != nil, status: live ? status : nil, searching: running?.searching == true,
-                        reading: !live && turn.status == .running, found: turn.steps.count(where: \.done))
+                        reading: !live && !peeking && turn.status == .running,
+                        found: turn.steps.count(where: { $0.done && $0.failure == nil }),
+                        failed: turn.steps.count(where: { $0.done && $0.failure != nil }))
                 if live {
                     HStack(spacing: 8) {
-                        if !turn.steps.isEmpty { AskStamps(steps: turn.steps, looking: true, paused: paused) }
+                        if !turn.steps.isEmpty {
+                            AskStamps(turn: turn.id, steps: turn.steps, looking: true, paused: paused)
+                        }
                         AskShimmer(text: status, paused: paused)
                     }
-                    .accessibilityElement(children: .combine)
                 } else if summary != nil || !turn.steps.isEmpty {
                     summaryButton
                 }
             }
+            .padding(.top, peeking ? 14 : 0)
             .frame(minHeight: 30, alignment: .leading)
+            .animation(.spring(response: 0.35, dampingFraction: 0.74), value: peeking)
             if open, !turn.steps.isEmpty {
                 AskTimeline(steps: turn.steps)
                     .transition(.opacity.combined(with: .offset(y: -4)))
@@ -535,6 +541,9 @@ private struct AskStatusLine: View {
 
     /// The newest step still under way.
     private var running: AskStep? { turn.steps.last(where: { !$0.done }) }
+
+    /// One or more tools are running right now: the cat moves from the leading slot to peek over the active tool box.
+    private var peekingInBox: Bool { turn.status == .running && turn.steps.contains(where: { !$0.done }) }
 
     private var waiting: String? {
         if turn.changes?.contains(where: { $0.status == .pending }) == true { return String(localized: "等你点头…") }
@@ -577,7 +586,7 @@ private struct AskStatusLine: View {
         } label: {
             HStack(spacing: 6) {
                 if !turn.steps.isEmpty {
-                    AskStamps(steps: turn.steps, stacked: turn.status != .running, looking: turn.status == .running, paused: paused)
+                    AskStamps(turn: turn.id, steps: turn.steps, stacked: turn.status != .running, looking: turn.status == .running, paused: paused)
                         .padding(.trailing, 2)
                 }
                 if let summary {
@@ -650,13 +659,14 @@ private struct AskShimmer: View {
     }
 }
 
-/// A stamp for each place an answer looked, in order: its source's mark, a ring going out while it is read, ticked
-/// as it comes back, amber where it needs the person. Only the newest few show while it looks; once done they gather
-/// into a small stack, one for each kind of place.
+/// A stamp for each place an answer looked, in order: ticked as each comes back, amber where it needs the person.
+/// While a tool runs, the active step(s) become a slightly larger box with the cat peeking over its top edge (`AskPeekBox`).
+/// Once done, completed stamps gather into a small stack, one for each kind of place.
 private struct AskStamps: View {
+    var turn: UUID
     var steps: [AskStep]
     var stacked = false
-    /// Still looking: a step not back yet pulses. One left behind by a stopped answer does not.
+    /// Still looking: steps not back yet host the peeking cat box. One left behind by a stopped answer does not.
     var looking = false
     var paused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -666,31 +676,43 @@ private struct AskStamps: View {
     static let shown = 5
 
     var body: some View {
-        let items = stacked ? Array(Self.kinds(steps).prefix(3)) : Array(steps.suffix(Self.shown))
-        let hidden = stacked ? 0 : steps.count - items.count
+        let active = looking && !stacked ? Array(steps.filter { !$0.done }.suffix(2)) : []
+        let settled: [AskStep] = {
+            if stacked { return Array(Self.kinds(steps).prefix(3)) }
+            let pool = active.isEmpty ? steps : steps.filter(\.done)
+            let limit = max(1, Self.shown - active.count)
+            return Array(pool.suffix(limit))
+        }()
+        let hidden = stacked ? 0 : max(0, steps.count - settled.count - active.count)
+
         HStack(spacing: stacked ? -7 : 5) {
             if hidden > 0 {
                 Text(verbatim: Format.delta(users: hidden))
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Palette.mute)
                     .padding(.trailing, 1)
+                    .accessibilityHidden(true)
             }
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, step in
+            ForEach(Array(settled.enumerated()), id: \.element.id) { index, step in
                 stamp(step)
-                    .zIndex(Double(items.count - index))
+                    .zIndex(Double(settled.count - index))
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+                    .accessibilityHidden(true)
+            }
+            if !active.isEmpty {
+                AskPeekBox(turn: turn, steps: active, paused: paused)
+                    .padding(.leading, settled.isEmpty ? 0 : 2)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
             }
         }
         .fixedSize()
         .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.58), value: steps.map(\.done))
         .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.58), value: steps.count)
         .animation(.snappy(duration: 0.3), value: stacked)
-        .accessibilityHidden(true)
     }
 
     private func stamp(_ step: AskStep) -> some View {
         AskStepIcon(step: step, size: Self.size)
-            .overlay { if looking, !step.done, !stacked { ring } }
             .overlay(alignment: .bottomTrailing) {
                 if !stacked, let badge = badge(step) {
                     StateGlyph(kind: badge, size: 11)
@@ -710,17 +732,6 @@ private struct AskStamps: View {
         return step.done ? .done : nil
     }
 
-    /// A ring going out from the stamp every 1.2 s, the length of the cat's sniff.
-    private var ring: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused || reduceMotion)) { context in
-            let k = reduceMotion ? 0.3 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
-            RoundedRectangle(cornerRadius: Self.size * 0.3, style: .continuous)
-                .strokeBorder(Palette.ink.opacity(0.35 * (1 - k) * (1 - k)), lineWidth: 1.5)
-                .scaleEffect(1.12 + 0.5 * k)
-        }
-        .allowsHitTesting(false)
-    }
-
     /// One step for each kind of place, in the order first looked.
     private static func kinds(_ steps: [AskStep]) -> [AskStep] {
         var seen = Set<String>()
@@ -731,20 +742,132 @@ private struct AskStamps: View {
     }
 }
 
-/// A step's mark: its source's logo, or the web's or 问问's own sign.
+/// One or two active tool icons styled as a little box that the cat peeks over, paws gripping the top edge while it
+/// rummages inside. Owns `CatSeat.answer(turn)` while tools run so there is still only one cat in the app.
+private struct AskPeekBox: View {
+    var turn: UUID
+    var steps: [AskStep]
+    var paused = false
+    @Environment(CatDirector.self) private var director
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Pop-up rise when the cat moves into a brand-new tool box.
+    @State private var popOffset: CGFloat = 0
+
+    static let tile: CGFloat = 26
+    static let gap: CGFloat = 4
+
+    private var dual: Bool { steps.count > 1 }
+    private var catWidth: CGFloat { dual ? 32 : 30 }
+    private var boxWidth: CGFloat {
+        let one = Self.tile + 3
+        return dual ? one * 2 + Self.gap : one
+    }
+    private var stepIds: [String] { steps.map(\.id) }
+
+    var body: some View {
+        let seat = CatSeat.answer(turn)
+        let sitting = director.sitting(at: seat)
+        let room = director.expected(at: seat)
+        let searching = steps.contains(where: \.searching)
+        let pawSpread: CGFloat? = dual ? (Self.tile + 3 + Self.gap) / 2 : nil
+
+        HStack(spacing: Self.gap) {
+            ForEach(steps) { step in
+                AskStepIcon(step: step, size: Self.tile)
+                    .padding(1.5)
+                    .background(Palette.paper, in: RoundedRectangle(cornerRadius: (Self.tile + 3) * 0.27, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+        }
+        .background(alignment: .top) {
+            CatCatch(token: director.landingToken(at: seat), direction: director.lastDirection) { motion in
+                if sitting {
+                    let cat = CatState(out: true, listening: searching, rummaging: steps.count)
+                    PeekingCat(state: director.face(cat, at: seat), width: catWidth, motion: motion, touchable: true)
+                        .offset(y: popOffset)
+                        .opacity(director.faded ? 0 : 1)
+                }
+            }
+            .frame(width: catWidth)
+            // Clip cleanly just behind the box's top edge so the head never peeks out the bottom corners while diving.
+            .mask(alignment: .top) {
+                Rectangle()
+                    .frame(width: catWidth + 44, height: 62)
+                    .offset(y: -60)
+            }
+        }
+        .overlay(alignment: .top) {
+            CatPaws(out: sitting && !director.faded && popOffset < 6, width: catWidth,
+                    kneading: !paused && !reduceMotion, spread: pawSpread)
+                .offset(y: -catWidth * CatPaws.flatDrop)
+        }
+        .catSpot(seat, .edge(width: catWidth, x: boxWidth / 2), active: room)
+        .onAppear {
+            guard !reduceMotion, director.flight == nil else { return }
+            springUp()
+        }
+        .onChange(of: stepIds) { old, new in
+            // Disjoint step IDs mean the cat moved to a new tool box; pop up from behind it.
+            guard !reduceMotion, Set(old).isDisjoint(with: Set(new)) else { return }
+            springUp()
+        }
+    }
+
+    private func springUp() {
+        popOffset = 18
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.62)) {
+            popOffset = 0
+        }
+    }
+}
+
+/// A step's mark: its source's logo, a crisp flat ocean-blue globe on white for web search, or 问问's own sign.
 struct AskStepIcon: View {
     var step: AskStep
     var size: CGFloat = 18
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
         if let source = step.source {
             PlatformLogo(platform: source, size: size)
+        } else if step.searching {
+            WebSearchMark()
+                .frame(width: size, height: size)
+                .background(Color.white, in: shape)
+                .overlay { shape.strokeBorder(Palette.line) }
+                .clipShape(shape)
+                .accessibilityHidden(true)
         } else {
-            Image(systemName: step.searching ? "globe" : "clock.arrow.circlepath")
+            Image(systemName: "clock.arrow.circlepath")
                 .font(.system(size: size * 0.55, weight: .bold))
                 .foregroundStyle(Palette.ink)
                 .frame(width: size, height: size)
                 .background(Palette.pill, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+        }
+    }
+}
+
+/// Minimal flat ocean-blue globe (outer circle, one meridian, one equator) matching Snuffle's paper-and-ink aesthetic.
+private struct WebSearchMark: View {
+    var body: some View {
+        Canvas { canvas, size in
+            let s = min(size.width, size.height)
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = s * 0.28
+            let color = GraphicsContext.Shading.color(ProjectTint.ocean.color)
+            let outer = StrokeStyle(lineWidth: max(1.15, s * 0.068), lineCap: .round, lineJoin: .round)
+            let inner = StrokeStyle(lineWidth: max(1.0, s * 0.056), lineCap: .round, lineJoin: .round)
+
+            let circleRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+            canvas.stroke(Path(ellipseIn: circleRect), with: color, style: outer)
+
+            let meridian = CGRect(x: center.x - radius * 0.45, y: center.y - radius, width: radius * 0.9, height: radius * 2)
+            canvas.stroke(Path(ellipseIn: meridian), with: color, style: inner)
+
+            var equator = Path()
+            equator.move(to: CGPoint(x: center.x - radius, y: center.y))
+            equator.addLine(to: CGPoint(x: center.x + radius, y: center.y))
+            canvas.stroke(equator, with: color, style: inner)
         }
     }
 }

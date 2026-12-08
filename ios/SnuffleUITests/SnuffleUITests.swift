@@ -2121,6 +2121,43 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForExistence(timeout: 5))
     }
 
+    /// Returning home after sending a tall attached composer shrinks the home's slot back to the resting input height
+    /// instead of leaving a wide gap between the input and the quick actions.
+    func testAskHomeSlotRecoversAfterAttachedQuestionSent() {
+        let app = launch(["-askConsented", "-askAttachFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let suggestion = app.buttons["askAttachedSuggestion-0"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+
+        // Dismiss the keyboard so the home slot adopts the tall attached composer's height at rest.
+        if app.keyboards.firstMatch.exists {
+            app.buttons["askQuota"].tap()
+            app.buttons["askSettingsClose"].tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        }
+        let quickAttach = app.buttons["askQuickAttach"]
+        XCTAssertTrue(quickAttach.waitForExistence(timeout: 5))
+
+        // Sending clears the attachment while the conversation is open, then going back returns to the empty home.
+        suggestion.tap()
+        let back = app.buttons["askBack"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+
+        assertInputCentered(in: app)
+        XCTAssertTrue(quickAttach.waitForExistence(timeout: 5))
+        let field = askField(in: app)
+        let deadline = Date.now.addingTimeInterval(5)
+        var gap = CGFloat.greatestFiniteMagnitude
+        while Date.now < deadline {
+            gap = quickAttach.frame.minY - field.frame.maxY
+            if gap > 0, gap < 40 { break }
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.2))
+        }
+        XCTAssertGreaterThan(gap, 0, "quick actions must sit below the composer")
+        XCTAssertLessThan(gap, 40, "stale slot height left a wide gap below the resting composer: \(gap)")
+    }
+
     func testNewChatLiftsComposerAboveKeyboard() {
         let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
