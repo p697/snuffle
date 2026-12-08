@@ -7,6 +7,16 @@ enum AskPicture: Equatable {
     case sent(UUID, Int)
     case answer(UUID, String)
 
+    /// Compare drafts by UUID so SwiftUI diffing never byte-compares multi-megabyte JPEG data on every keystroke.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs, rhs) {
+        case (.draft(let a, _), .draft(let b, _)): a == b
+        case (.sent(let a, let i), .sent(let b, let j)): a == b && i == j
+        case (.answer(let a, let i), .answer(let b, let j)): a == b && i == j
+        default: false
+        }
+    }
+
     func data(from store: AskStore) async -> Data? {
         switch self {
         case .draft(_, let data): return data

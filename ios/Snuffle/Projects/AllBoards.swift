@@ -34,6 +34,7 @@ struct AllBoardsView: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Palette.paper)
         .navigationTitle(list.map { String(localized: "看板 \($0.count)") } ?? String(localized: "看板"))
         .navigationBarTitleDisplayMode(.inline)
@@ -74,7 +75,10 @@ struct AllBoardsView: View {
 
     private func tagChip(_ title: String, count: Int?, value: String?) -> some View {
         let on = tag == value
-        return Button { tag = value } label: {
+        return Button {
+            model.feedback.select()
+            withAnimation(.snappy(duration: 0.22)) { tag = value }
+        } label: {
             HStack(spacing: 5) {
                 Text(verbatim: title)
                 if let count { Text(Format.number(count)).opacity(0.6).font(.system(size: 12, weight: .semibold)) }
@@ -87,7 +91,7 @@ struct AllBoardsView: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.95))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -137,7 +141,10 @@ struct AllBoardsView: View {
                     }
                 }
                 if shown.count < rows.count, let group {
-                    Button { expanded.insert(group) } label: {
+                    Button {
+                        model.feedback.select()
+                        withAnimation(.snappy(duration: 0.25)) { expanded.insert(group) }
+                    } label: {
                         Text("还有 \(rows.count - shown.count) 个")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Palette.ink2)
@@ -145,7 +152,7 @@ struct AllBoardsView: View {
                             .padding(.leading, 40)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactilePressStyle(scale: 0.98))
                 }
             }
             .padding(.leading, 4)

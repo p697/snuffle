@@ -389,6 +389,8 @@ struct RetentionView: View {
     }
 
     var body: some View {
+        let periods = self.periods
+        let top = self.top
         VStack(alignment: .leading, spacing: 12) {
             if let next = retention.mean[safe: 1] ?? nil {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -409,9 +411,9 @@ struct RetentionView: View {
                         }
                     }
                     .accessibilityHidden(true)
-                    row(label: String(localized: "平均"), size: retention.rows.reduce(0) { $0 + $1.size }, rates: retention.mean, partial: nil, bold: true)
+                    row(label: String(localized: "平均"), size: retention.rows.reduce(0) { $0 + $1.size }, rates: retention.mean, partial: nil, bold: true, periods: periods, top: top)
                     ForEach(Array(retention.rows.suffix(Self.rows).enumerated()), id: \.offset) { _, item in
-                        row(label: label(item), size: item.size, rates: item.rates, partial: item.partial, bold: false)
+                        row(label: label(item), size: item.size, rates: item.rates, partial: item.partial, bold: false, periods: periods, top: top)
                     }
                 }
             }
@@ -424,7 +426,7 @@ struct RetentionView: View {
         return Format.period(date, interval: retention.period.lowercased() == "week" ? "day" : retention.period)
     }
 
-    private func row(label: String, size: Double, rates: [Double?], partial: Int?, bold: Bool) -> some View {
+    private func row(label: String, size: Double, rates: [Double?], partial: Int?, bold: Bool, periods: Int, top: Double) -> some View {
         HStack(spacing: 3) {
             Text(verbatim: label).font(.system(size: 11, weight: bold ? .bold : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 .frame(width: Self.label, alignment: .leading)
@@ -433,7 +435,7 @@ struct RetentionView: View {
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .frame(width: Self.size, alignment: .trailing)
             ForEach(1..<max(2, periods), id: \.self) { period in
-                cell(rates[safe: period] ?? nil, partial: period == partial, bold: bold)
+                cell(rates[safe: period] ?? nil, partial: period == partial, bold: bold, top: top)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -445,7 +447,7 @@ struct RetentionView: View {
     }
 
     @ViewBuilder
-    private func cell(_ rate: Double?, partial: Bool, bold: Bool) -> some View {
+    private func cell(_ rate: Double?, partial: Bool, bold: Bool, top: Double) -> some View {
         if let rate, partial {
             Text(verbatim: Format.decimal(rate * 100, digits: 0))
                 .font(.system(size: 10, weight: bold ? .bold : .semibold))
@@ -491,6 +493,7 @@ struct LifecycleView: View {
     }
 
     var body: some View {
+        let parts = self.parts
         let index = selected.flatMap { lifecycle.labels.firstIndex(of: $0) } ?? lifecycle.labels.count - 1
         let axis = InsightResult.Chart.Axis.dates(interval: lifecycle.interval)
         VStack(alignment: .leading, spacing: 10) {

@@ -14,6 +14,7 @@ struct MetricSheet: View {
     @State private var showingSQL = false
     @State private var showingDetail = false
     @State private var editingCounting = false
+    @State private var copiedSQL = false
 
     private var snapshot: ProjectSnapshot? { model.snapshot(project.id) }
     private var settings: MetricSettings { project.metrics }
@@ -99,6 +100,7 @@ struct MetricSheet: View {
     private var detail: some View {
         VStack(alignment: .leading, spacing: 14) {
             Button {
+                model.feedback.select()
                 withAnimation(.snappy) { showingDetail.toggle() }
             } label: {
                 HStack {
@@ -115,7 +117,7 @@ struct MetricSheet: View {
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TactilePressStyle(scale: 0.98))
             .accessibilityIdentifier("metricSheetDetail")
             if showingDetail {
                 rules
@@ -304,10 +306,25 @@ struct MetricSheet: View {
                     .foregroundStyle(Palette.ink)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(String(localized: "拷贝")) { UIPasteboard.general.string = hogql }
+                Button {
+                    UIPasteboard.general.string = hogql
+                    model.feedback.success()
+                    copiedSQL = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copiedSQL = false
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: copiedSQL ? "checkmark" : "doc.on.doc")
+                            .contentTransition(.symbolEffect(.replace))
+                        Text("拷贝")
+                    }
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Palette.ink)
                     .frame(minHeight: 44)
+                }
+                .buttonStyle(TactilePressStyle(scale: 0.94))
             }
             .padding(.top, 8)
         } label: {

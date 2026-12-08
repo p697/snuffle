@@ -141,7 +141,10 @@ struct AskTranscript: View {
         }
         .onScrollPhaseChange { _, value in phase = value }
         .overlay(alignment: .bottom) { AskScrim(height: bottomInset) }
-        .overlay(alignment: .bottom) { jump }
+        .overlay(alignment: .bottom) {
+            jump
+                .animation(.snappy(duration: 0.24), value: geometry.far)
+        }
         .background { AskSelectionDismissWatch() }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { foot = $0 }
         // Not shrunk by the keyboard. A scroll view that shrinks clamps its offset a frame before the newest turn's
@@ -211,6 +214,7 @@ struct AskTranscript: View {
     private var jump: some View {
         if geometry.far, !SharedContainer.hidesDemoMarks {
             Button {
+                model.feedback.tap()
                 withAnimation(.easeOut(duration: 0.22)) { position.scrollTo(edge: .bottom) }
             } label: {
                 Image(systemName: "arrow.down")
@@ -220,7 +224,7 @@ struct AskTranscript: View {
                     .glassBackground(in: Circle())
                     .shadow(color: Palette.shadow.opacity(0.12), radius: 8, y: 3)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TactilePressStyle(scale: 0.92))
             .padding(.bottom, bottomInset + 10)
             .transition(.scale(scale: 0.8).combined(with: .opacity))
             .accessibilityLabel(Text("回到最新"))
@@ -241,6 +245,7 @@ private struct AskFollowUps: View {
     var questions: [String]
     var live: Bool
     var ask: (String) -> Void
+    @Environment(AppModel.self) private var model
 
     /// After the answer's cards and buttons.
     static let after = 3
@@ -248,7 +253,10 @@ private struct AskFollowUps: View {
     var body: some View {
         FlowLayout(spacing: 8, lineSpacing: 8) {
             ForEach(Array(questions.enumerated()), id: \.element) { index, question in
-                Button { ask(question) } label: {
+                Button {
+                    model.feedback.tap()
+                    ask(question)
+                } label: {
                     Text(question)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Palette.ink)
@@ -256,11 +264,11 @@ private struct AskFollowUps: View {
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .frame(minHeight: 36)
+                        .frame(minHeight: 40)
                         .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.line))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressStyle(scale: 0.97))
                 .arrives(Self.after + index, live: live, rise: 6)
             }
         }
@@ -456,13 +464,13 @@ struct AskQuestionBubble: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.ink2)
                     // A thumb's room, without spreading the bubble.
-                    .padding(.vertical, 6)
-                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 12)
                     .contentShape(Rectangle())
-                    .padding(.vertical, -6)
-                    .padding(.horizontal, -10)
+                    .padding(.vertical, -8)
+                    .padding(.horizontal, -12)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressStyle(scale: 0.94))
                 .accessibilityLabel(open ? Text("收起") : Text("展开"))
                 .accessibilityIdentifier("askQuestionFold")
             }
@@ -603,10 +611,10 @@ private struct AskStatusLine: View {
             }
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Palette.ink2)
-            .frame(minHeight: 30)
+            .frame(minHeight: 36)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.97))
         .disabled(turn.steps.isEmpty)
         .accessibilityIdentifier("askTrace")
     }
@@ -954,10 +962,10 @@ private struct AskAnswerView: View {
         }
         .onAppear { if answer == nil { update(AskParagraphs.streamed(turn.draft)) } }
         .onChange(of: turn.draft) { _, draft in if answer == nil { update(AskParagraphs.streamed(draft)) } }
-        // Words stop fading in a second after the last came, even while the model goes to read more.
+        // Words stop fading in shortly after the last came, even while the model goes to read more.
         .task(id: arrivals.stretches.last?.at) {
             guard arrivals.stretches.last != nil else { return }
-            try? await Task.sleep(for: .seconds(1.1))
+            try? await Task.sleep(for: .milliseconds(500))
             arrivals.settle()
         }
         .sheet(item: $replying) { ReplyView(review: $0.review, draft: $0.draft) }
@@ -1012,8 +1020,11 @@ private struct AskAnswerView: View {
                 ForEach(Array(stride(from: 0, to: answer.cards.count, by: 2)), id: \.self) { start in
                     GridRow {
                         ForEach(start..<min(start + 2, answer.cards.count), id: \.self) { index in
-                            Button { showCard(index + 1) } label: { AskCardTile(card: answer.cards[index], number: index + 1) }
-                                .buttonStyle(.plain)
+                            Button {
+                                model.feedback.tap()
+                                showCard(index + 1)
+                            } label: { AskCardTile(card: answer.cards[index], number: index + 1) }
+                                .buttonStyle(CardPressStyle())
                                 .accessibilityIdentifier("askCard-\(index + 1)")
                                 .arrives(cardsAt + start / 2, live: arrivedHere)
                         }
@@ -1136,6 +1147,7 @@ private struct AskAnswerView: View {
         HStack(spacing: 0) {
             button(copied ? "checkmark" : "doc.on.doc", label: String(localized: "复制")) {
                 UIPasteboard.general.string = AskText.plain(answer.answer)
+                model.feedback.success()
                 copied = true
                 Task {
                     try? await Task.sleep(for: .seconds(1.5))
@@ -1144,6 +1156,7 @@ private struct AskAnswerView: View {
             }
             .accessibilityIdentifier("askCopy")
             button("square.and.arrow.up", label: String(localized: "分享")) {
+                model.feedback.tap()
                 sheets.openShare(.answer(turn), from: .answer)
             }
             .accessibilityIdentifier("askShare")
@@ -1152,8 +1165,8 @@ private struct AskAnswerView: View {
                 rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))
             }
         }
-        .padding(.leading, -9)
-        .padding(.top, -6)
+        .padding(.leading, -13)
+        .padding(.top, -10)
     }
 
     private func button(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
@@ -1162,16 +1175,17 @@ private struct AskAnswerView: View {
                 .font(.rowIcon)
                 .foregroundStyle(Palette.mute)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.88))
         .accessibilityLabel(label)
     }
 
     private func rate(_ rating: Int, systemImage: String, label: String) -> some View {
         let chosen = turn.rating == rating
         return Button {
+            model.feedback.select()
             ask.rate(turn.id, rating)
             if rating == -1, !chosen, turn.reported != true { ask.feedbackTurn = turn }
         } label: {
@@ -1179,10 +1193,10 @@ private struct AskAnswerView: View {
                 .font(.rowIcon)
                 .foregroundStyle(chosen ? Palette.ink : Palette.mute)
                 .symbolEffect(.bounce, value: chosen)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.88))
         .accessibilityLabel(label)
         .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityIdentifier(rating > 0 ? "askRateUp" : "askRateDown")

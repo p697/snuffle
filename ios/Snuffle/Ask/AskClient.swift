@@ -138,9 +138,9 @@ final class AskClient {
     /// one run (a question) sends its `runId`; follow-ups share their `conversationId`.
     func model(
         runId: String, feature: String, conversationId: String, entitlement: String?, api: AskAPI, request: JSONValue,
-        onAccount: @escaping (AskAccount) -> Void
+        onAccount: @escaping @MainActor @Sendable (AskAccount) -> Void
     ) -> AsyncThrowingStream<AskEvent, Error> {
-        struct Body: Encodable {
+        nonisolated struct Body: Encodable, Sendable {
             var runId: String
             var feature: String
             var conversationId: String
@@ -150,10 +150,11 @@ final class AskClient {
             var `protocol`: String
             var request: JSONValue
         }
+        let dayStart = Self.dayStart
         return Self.events {
             try await self.open("api/v1/ask/model", Body(
                 runId: runId, feature: feature, conversationId: conversationId, appTransaction: await self.account(), entitlement: entitlement,
-                dayStart: Self.dayStart, protocol: api.rawValue, request: request
+                dayStart: dayStart, protocol: api.rawValue, request: request
             ))
         } keep: { event in
             switch event.name {
@@ -161,7 +162,9 @@ final class AskClient {
                 throw (try? Self.decoder.decode(AskFailure.self, from: Data(event.data.utf8))) ?? AskFailure.model
             case "snuffle.done":
                 struct Done: Decodable { var account: AskAccount? }
-                if let account = (try? Self.decoder.decode(Done.self, from: Data(event.data.utf8)))?.account { onAccount(account) }
+                if let account = (try? Self.decoder.decode(Done.self, from: Data(event.data.utf8)))?.account {
+                    Task { @MainActor in onAccount(account) }
+                }
                 return nil
             default:
                 return event
@@ -169,20 +172,33 @@ final class AskClient {
         }
     }
 
-    /// Events read from a response as they arrive. `open` runs inside the stream, so a refusal ends it with its
-    /// failure; `keep` drops or replaces events, or throws to end the stream.
-    static func events(
-        open: @escaping () async throws -> URLSession.AsyncBytes,
-        keep: @escaping (AskEvent) throws -> AskEvent? = { $0 }
+    /// Events read from a response as they arrive off the main actor. `open` runs inside the stream, so a refusal
+    /// ends it with its failure; `keep` drops or replaces events, or throws to end the stream.
+    nonisolated static func events(
+        open: @escaping @Sendable () async throws -> URLSession.AsyncBytes,
+        keep: (@Sendable (AskEvent) throws -> AskEvent?)? = nil
     ) -> AsyncThrowingStream<AskEvent, Error> {
         AsyncThrowingStream { continuation in
-            let task = Task { @MainActor in
+            let task = Task.detached(priority: .userInitiated) {
                 do {
                     var parser = AskEventParser()
-                    for try await byte in try await open() {
-                        if let event = parser.push(byte), let kept = try keep(event) { continuation.yield(kept) }
+                    let bytes = try await open()
+                    for try await byte in bytes {
+                        if let event = parser.push(byte) {
+                            if let keep {
+                                if let kept = try keep(event) { continuation.yield(kept) }
+                            } else {
+                                continuation.yield(event)
+                            }
+                        }
                     }
-                    if let event = parser.finish(), let kept = try keep(event) { continuation.yield(kept) }
+                    if let event = parser.finish() {
+                        if let keep {
+                            if let kept = try keep(event) { continuation.yield(kept) }
+                        } else {
+                            continuation.yield(event)
+                        }
+                    }
                     continuation.finish()
                 } catch let error as URLError where error.code != .cancelled {
                     continuation.finish(throwing: AskFailure.offline)
@@ -307,11 +323,7 @@ final class AskClient {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let text = try decoder.singleValueContainer().decode(String.self)
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = formatter.date(from: text) { return date }
-            formatter.formatOptions = [.withInternetDateTime]
-            if let date = formatter.date(from: text) { return date }
+            if let date = ISO8601.parse(text) { return date }
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not an ISO 8601 date: \(text)"))
         }
         return decoder

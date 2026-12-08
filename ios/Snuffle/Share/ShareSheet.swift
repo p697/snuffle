@@ -204,7 +204,12 @@ struct ShareSheet: View {
         case .ink: Color(hex: 0x121210)
         case .paper: .white
         }
-        return Button { background = paper } label: {
+        return Button {
+            if background != paper {
+                model.feedback.select()
+                withAnimation(.snappy(duration: 0.22)) { background = paper }
+            }
+        } label: {
             Circle()
                 .fill(fill)
                 .overlay(Circle().strokeBorder(Palette.line))
@@ -214,7 +219,7 @@ struct ShareSheet: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.92))
         .accessibilityLabel(Text(label(of: paper)))
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
@@ -256,7 +261,7 @@ struct ShareSheet: View {
             for project in content.projects {
                 if let version = project.iconVersion { _ = await ProjectIcons.load(ProjectIcons.Key(projectId: project.id, version: version)) }
             }
-            guard let image = ShareCardView.image(content, background: background, accent: accent, model: model, direction: direction), let png = image.pngData() else {
+            guard let image = ShareCardView.image(content, background: background, accent: accent, model: model, direction: direction) else {
                 message = String(localized: "无法生成图片")
                 return
             }
@@ -267,12 +272,17 @@ struct ShareSheet: View {
             switch way {
             case .copy:
                 UIPasteboard.general.image = image
+                model.feedback.success()
                 message = String(localized: "已复制")
                 sent()
             case .photos:
                 let permission = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                 guard permission == .authorized || permission == .limited else {
                     permissionDenied = true
+                    return
+                }
+                guard let png = await Task.detached(priority: .userInitiated, operation: { image.pngData() }).value else {
+                    message = String(localized: "无法生成图片")
                     return
                 }
                 do {

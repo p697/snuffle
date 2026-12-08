@@ -59,7 +59,8 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             body = String(body.drop { $0 != "\n" }).trimmingCharacters(in: .whitespacesAndNewlines)
             if body.hasSuffix("```") { body = String(body.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines) }
         }
-        guard var raw = JSONValue.parse(body)?.fields != nil ? JSONValue.parse(body) : embedded(in: body) else {
+        let parsed = JSONValue.parse(body)
+        guard var raw = parsed?.fields != nil ? parsed : embedded(in: body) else {
             // Cut-off JSON is not an answer; plain text from a model that ignored the shape is.
             guard !body.hasPrefix("{") else { return nil }
             let text = plain(body)
@@ -187,21 +188,36 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     public func verified(outputs: [String: String], context: String, charts names: [String: String] = [:], reviews listed: [String: String] = [:], images pictures: [String: String] = [:]) -> AskAnswer {
         var kept: [AskCard] = []
         var renumber: [Int: Int] = [:]
+        var numberCache: [String: [Double]] = [:]
+        var contextNumbers: [Double]?
+        let sortedOutputIds = outputs.keys.sorted()
+        func numbers(for id: String) -> [Double] {
+            if let cached = numberCache[id] { return cached }
+            let found = outputs[id].map(AskNumbers.all(in:)) ?? []
+            numberCache[id] = found
+            return found
+        }
+        func numbersInContext() -> [Double] {
+            if let contextNumbers { return contextNumbers }
+            let found = AskNumbers.all(in: context)
+            contextNumbers = found
+            return found
+        }
         for (index, var card) in cards.enumerated() {
             let percent = card.format == "percent"
-            func holds(_ value: Double?, _ text: String) -> Bool {
-                value.map { AskNumbers.mentions($0, in: text, percent: percent) } ?? true
+            func holds(_ value: Double?, in candidates: [Double]) -> Bool {
+                value.map { AskNumbers.mentions($0, in: candidates, percent: percent) } ?? true
             }
             switch card.source {
             // A web card comes from a page, which the app cannot check: kept only with a link to read it on.
             case "web": guard links.contains(where: \.isWeb) else { continue }
-            case "context": guard holds(card.value, context) else { continue }
+            case "context": guard holds(card.value, in: numbersInContext()) else { continue }
             default:
                 // The call the card names, else one of the question's calls holding its number (and the one it is set
                 // against): the model often leaves the id out. The card then shows that call's step as its source.
-                if let id = card.callId, let text = outputs[id], holds(card.value, text) { break }
-                let calls = outputs.keys.sorted().filter { holds(card.value, outputs[$0]!) }
-                guard let id = calls.first(where: { holds(card.previous, outputs[$0]!) }) ?? calls.first else { continue }
+                if let id = card.callId, outputs[id] != nil, holds(card.value, in: numbers(for: id)) { break }
+                let calls = sortedOutputIds.filter { holds(card.value, in: numbers(for: $0)) }
+                guard let id = calls.first(where: { holds(card.previous, in: numbers(for: $0)) }) ?? calls.first else { continue }
                 card.callId = id
             }
             kept.append(card)
@@ -416,15 +432,19 @@ public enum AskNumbers {
     /// Whether `value` is one of the numbers in `text`, allowing for the rounding a sentence does ("1.26" read as
     /// 1.3) and, for a percentage, a share written as a fraction (0.047 shown as 4.7%).
     public static func mentions(_ value: Double, in text: String, percent: Bool) -> Bool {
+        mentions(value, in: all(in: text), percent: percent)
+    }
+
+    static func mentions(_ value: Double, in candidates: [Double], percent: Bool) -> Bool {
         let decimals = places(value)
-        let scales: [Double] = percent ? [1, 100] : [1]
-        return all(in: text).contains { candidate in
-            scales.contains { scale in
-                // A change written as a drop ("跌了 38.3%") is the size of a negative share.
-                let scaled = percent ? abs(candidate * scale) : candidate * scale
-                let wanted = percent ? abs(value) : value
-                return abs(scaled - wanted) <= max(abs(wanted) * 0.005, 1e-9) || rounded(scaled, decimals) == wanted
-            }
+        let wanted = percent ? abs(value) : value
+        let tolerance = max(abs(wanted) * 0.005, 1e-9)
+        return candidates.contains { candidate in
+            let one = percent ? abs(candidate) : candidate
+            if abs(one - wanted) <= tolerance || rounded(one, decimals) == wanted { return true }
+            guard percent else { return false }
+            let hundred = abs(candidate * 100)
+            return abs(hundred - wanted) <= tolerance || rounded(hundred, decimals) == wanted
         }
     }
 
@@ -452,6 +472,7 @@ public enum AskText {
 
     /// The text as runs: plain text, and each cited number with its card. The marker itself is not in any run.
     public static func runs(_ text: String) -> [Run] {
+        guard text.utf8.contains(0x5B) else { return text.isEmpty ? [] : [Run(text: text, card: nil)] }
         var runs: [Run] = []
         var rest = Substring(text)
         while let match = rest.firstMatch(of: marker) {
@@ -487,12 +508,13 @@ public enum AskText {
         return before.isEmpty ? none : text[before.startIndex...]
     }
 
+    private static let allowedNumberCharacters = Set("0123456789.,%$¥€£₩₹+-−万千亿kKmMbB×x") // l10n-ignore
+
     private static func trailingNumber(_ text: Substring) -> Substring {
-        let allowed = Set("0123456789.,%$¥€£₩₹+-−万千亿kKmMbB×x") // l10n-ignore
         var start = text.endIndex
         while start > text.startIndex {
             let previous = text.index(before: start)
-            guard allowed.contains(text[previous]) else { break }
+            guard allowedNumberCharacters.contains(text[previous]) else { break }
             start = previous
         }
         let candidate = text[start...]
@@ -537,6 +559,7 @@ public enum AskText {
     /// comes up, while its kind has room (`AskFigure.Kind.limit`). The same while the answer streams and once it is
     /// checked, so a figure that shows while it is written stays.
     public static func figures(in text: String, resolve: (String) -> AskFigure?) -> [AskFigure?] {
+        guard text.contains("[[") else { return [] }
         var shown = Set<AskFigure>()
         var counts: [AskFigure.Kind: Int] = [:]
         return text.matches(of: figureMarker).map { match in

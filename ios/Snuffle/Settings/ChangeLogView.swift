@@ -9,7 +9,7 @@ struct ChangeLogView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 BackButton()
                 PageTitle(title: String(localized: "改动记录"))
                 let entries = model.changes
@@ -158,6 +158,7 @@ private struct ChangeLogEntryView: View {
             .fixedSize()
         } else if keys.allSatisfy({ AppActions.canUndo(entry.edit, key: $0, in: now) }) {
             Button("撤销") {
+                model.feedback.success()
                 withAnimation(.snappy) {
                     if !model.undo(entry.edit, keys: Set(keys), entry: entry.id).isEmpty {
                         Analytics.changeUndone(entry.edit.part, by: entry.source)

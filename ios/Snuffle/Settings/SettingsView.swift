@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var askShown = false
     /// How many awards the cat brought, read when 设置 opens.
     @State private var awards = 0
+    @State private var restoring = false
     @Environment(\.openURL) private var openURL
 
     /// `path` opens on a page inside, as 总览's 调整顺序 does with the projects.
@@ -82,7 +83,10 @@ struct SettingsView: View {
         .background(Palette.paper.ignoresSafeArea())
         .sheet(isPresented: $paywall) { PaywallView(reason: .general) }
         .askPanel(isPresented: $askShown)
-        .onAppear { awards = SharedContainer.awards.load()?.awards.count ?? 0 }
+        .task {
+            let count = await Task.detached(priority: .utility) { SharedContainer.awards.load()?.awards.count ?? 0 }.value
+            if !Task.isCancelled { awards = count }
+        }
         .manageSubscriptionsSheet(isPresented: $manage)
     }
 
@@ -105,7 +109,7 @@ struct SettingsView: View {
             .padding(18)
             .background(accent, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .accessibilityIdentifier("settingsLeaveDemo")
     }
 
@@ -149,20 +153,32 @@ struct SettingsView: View {
                 .padding(18)
                 .background(Palette.strip, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CardPressStyle())
             .accessibilityIdentifier("upgradePro")
             HStack(spacing: 18) {
                 // Also the way out of a subscription kept after buying lifetime.
                 if model.pro.subscriptionId != nil {
                     Button("管理订阅") { manage = true }
+                        .buttonStyle(TactilePressStyle(scale: 0.95))
                         .accessibilityIdentifier("settingsManageSubscription")
                 }
-                Button("恢复购买") {
+                Button {
+                    guard !restoring else { return }
+                    restoring = true
                     Task {
+                        defer { restoring = false }
                         await model.pro.restore()
+                        if model.pro.isPro { model.feedback.success() } else { model.feedback.select() }
                         Analytics.restoreResolved(.settings, restored: model.pro.isPro)
                     }
+                } label: {
+                    HStack(spacing: 6) {
+                        if restoring { ProgressView().controlSize(.mini) }
+                        Text("恢复购买")
+                    }
                 }
+                .buttonStyle(TactilePressStyle(scale: 0.95))
+                .disabled(restoring)
             }
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Palette.ink2)
@@ -246,15 +262,19 @@ struct SettingsView: View {
                 Spacer()
                 ForEach(AppSettings.Accent.allCases, id: \.self) { item in
                     Button {
-                        model.update { $0.accent = item }
+                        if model.settings.accent != item {
+                            model.feedback.select()
+                            withAnimation(.snappy(duration: 0.22)) { model.update { $0.accent = item } }
+                        }
                     } label: {
                         Circle()
                             .fill(item.color)
                             .frame(width: 26, height: 26)
                             .overlay(Circle().strokeBorder(Palette.ink, lineWidth: model.settings.accent == item ? 2.5 : 0).padding(-4))
                             .frame(width: 40, height: 44)
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactilePressStyle(scale: 0.9))
                     .accessibilityLabel(item.label)
                     .accessibilityAddTraits(model.settings.accent == item ? .isSelected : [])
                 }
@@ -279,7 +299,8 @@ struct SettingsView: View {
                     ForEach(Array([(DemoWorld.Scenario.natural, String(localized: "按真实速率")), (.sale, String(localized: "一笔订单")), (.quiet, String(localized: "什么都没变")), (.failure, String(localized: "一个来源连不上"))].enumerated()), id: \.offset) { _, item in
                         let chosen = scenario == item.0
                         Button {
-                            scenario = item.0
+                            if scenario != item.0 { model.feedback.select() }
+                            withAnimation(.snappy(duration: 0.2)) { scenario = item.0 }
                             Task { await model.setDemoScenario(item.0) }
                         } label: {
                             Text(item.1)
@@ -288,7 +309,7 @@ struct SettingsView: View {
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(chosen ? Palette.ink : Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TactilePressStyle(scale: 0.96))
                         .accessibilityAddTraits(chosen ? .isSelected : [])
                     }
                 }

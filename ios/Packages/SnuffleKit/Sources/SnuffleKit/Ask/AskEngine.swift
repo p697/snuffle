@@ -186,22 +186,24 @@ public struct AskThread: Codable, Sendable {
 
     /// What thinking is bound to besides the conversation: the instructions and tools as sent, the model, and how
     /// many photos each of the first `turns` turns sends.
-    func binding(photos: [Int: [Data]], turns: Int) -> String {
-        var shell = AskDialect.request(api, items: [], tools: offered, final: false).wireData
-        shell.append(Data((model + (0..<turns).map { " \(photos[$0]?.count ?? 0)" }.joined()).utf8))
-        return SHA256.hash(data: shell).map { String(format: "%02x", $0) }.joined()
+    func binding(photos: [Int: [Data]], turns: Int, shell: Data? = nil) -> String {
+        var data = shell ?? AskDialect.request(api, items: [], tools: offered, final: false).wireData
+        data.append(Data((model + (0..<turns).map { " \(photos[$0]?.count ?? 0)" }.joined()).utf8))
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Drops the thinking kept from earlier turns when this question sends them differently from how it was written.
     mutating func checkBinding(photos: [Int: [Data]]) {
-        if let before = boundBefore, before != binding(photos: photos, turns: history.count) {
+        guard boundBefore != nil || calls == 0 else { return }
+        let shell = AskDialect.request(api, items: [], tools: offered, final: false).wireData
+        if let before = boundBefore, before != binding(photos: photos, turns: history.count, shell: shell) {
             let starts = openings ?? (0...history.count).map { $0 * 2 }
             let stripped = Self.withoutThinking(api, items, openings: starts)
             items = stripped.0
             openings = stripped.1
         }
         boundBefore = nil
-        if calls == 0 { bound = binding(photos: photos, turns: history.count + 1) }
+        if calls == 0 { bound = binding(photos: photos, turns: history.count + 1, shell: shell) }
     }
 
     /// `items` without any thinking, and where each turn opens in what is left.
@@ -324,6 +326,7 @@ public struct AskEngine {
         var offered = thread.offered
         // Encode only once per run. Checkpoints and the text/tool budget contain no image bytes.
         let api = thread.api
+        var encodedTools = AskDialect.toolSpecs(api, tools: offered)
         let photoParts = photos.mapValues { images in images.map { AskDialect.photo($0, api: api) } }
         thread.checkBinding(photos: photos)
         while true {
@@ -338,7 +341,7 @@ public struct AskEngine {
                 let parts = content.items ?? [["type": textType, "text": content]]
                 items[index].set("content", .array(parts + images))
             }
-            let stream = try await send(thread.api, AskDialect.request(thread.api, items: items, tools: offered, final: final))
+            let stream = try await send(thread.api, AskDialect.request(thread.api, items: items, tools: offered, final: final, encodedTools: encodedTools))
             var reader = AskDialect.reader(thread.api)
             var text = AskAnswerText()
             var answering = false
@@ -385,6 +388,7 @@ public struct AskEngine {
             if !added.isEmpty, let tools = thread.tools {
                 thread.tools = AskTools.named(tools + added).map(\.name)
                 offered = thread.offered
+                encodedTools = AskDialect.toolSpecs(api, tools: offered)
                 // The thinking so far was written with the tools before.
                 thread.bound = nil
             }
@@ -476,7 +480,7 @@ public struct AskEngine {
     /// The pages a result names, which the answer may link to: a web search's, and the pull requests and issues the
     /// work tools read (`AskWork`), titled by their ref.
     static func pages(in output: String) -> [AskWebPage] {
-        guard let json = JSONValue.parse(output) else { return [] }
+        guard output.contains("\"url\""), let json = JSONValue.parse(output) else { return [] }
         return ([json] + ["results", "changes", "items"].flatMap { json[$0]?.items ?? [] }).compactMap { entry in
             guard let url = entry["url"]?.string.flatMap({ AskAnswer.webURL($0) }) else { return nil }
             let title = [entry["ref"]?.string, entry["title"]?.string].compactMap { $0 }.joined(separator: " ")

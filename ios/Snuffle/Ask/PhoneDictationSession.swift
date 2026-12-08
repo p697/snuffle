@@ -164,7 +164,13 @@ final class PhoneDictationSession: DictationSession {
         observers.removeAll()
         if engine.isRunning { engine.stop() }
         if tapped { engine.inputNode.removeTap(onBus: 0); tapped = false }
-        if activated { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation); activated = false }
+        if activated {
+            activated = false
+            // Deactivating AVAudioSession blocks the calling thread for 50–120 ms; run it off main so UI never hitches.
+            Task.detached(priority: .utility) {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        }
     }
 }
 

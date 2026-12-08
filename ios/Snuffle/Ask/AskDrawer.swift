@@ -37,7 +37,14 @@ final class AskDrawer {
 
     /// The finger moved `translation` points across since it took hold.
     func drag(_ translation: CGFloat) {
-        held = min(1, max(0, heldFrom + forward * translation / max(1, width)))
+        let raw = heldFrom + forward * translation / max(1, width)
+        if raw > 1 {
+            // Gentle rubber-band past fully open so edge-pulls feel physical instead of hitting a wall.
+            let extra = raw - 1
+            held = 1 + 0.045 * (1 - exp(-extra * 6))
+        } else {
+            held = max(0, raw)
+        }
     }
 
     /// Let go, moving `velocity` points a second: it goes the way it was flung, else to the nearer end.
@@ -70,11 +77,12 @@ struct AskDrawerHost<Content: View>: View {
 
     var body: some View {
         let progress = drawer.progress
+        let clamped = min(1, max(0, progress))
         let width = drawer.width
         content
             .overlay {
                 if drawer.mounted {
-                    Color.black.opacity(0.28 * progress)
+                    Color.black.opacity(0.28 * clamped)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture { drawer.close() }
@@ -87,7 +95,8 @@ struct AskDrawerHost<Content: View>: View {
             .offset(x: width * progress)
             .overlay(alignment: .leading) {
                 if drawer.mounted {
-                    AskHistoryDrawer()
+                    EquatableDrawer()
+                        .equatable()
                         .frame(width: width)
                         .offset(x: -width * (1 - progress))
                         // VoiceOver reads only the drawer while it is out, and only the page once it is going.
@@ -125,9 +134,10 @@ struct DrawerPan: UIGestureRecognizerRepresentable {
             return abs(velocity.x) > abs(velocity.y) * 1.2 && (opens ? out > 0 : out < 0)
         }
 
-        // Putting it away from over its list lets the list keep its own pan.
+        // `gestureRecognizerShouldBegin` already rejects vertical drags, so once a horizontal close drag begins,
+        // locking out simultaneous recognition keeps the conversation list from scrolling diagonally underneath.
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            !opens
+            false
         }
     }
 
@@ -161,8 +171,15 @@ struct DrawerPan: UIGestureRecognizerRepresentable {
     }
 }
 
+/// Isolates `AskHistoryDrawer` from 120Hz `drawer.progress` updates while the finger drags the drawer.
+private struct EquatableDrawer: View, Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
+    var body: some View { AskHistoryDrawer() }
+}
+
 /// Every conversation on this phone, today's first, found by what was asked or answered; holding one deletes it.
 private struct AskHistoryDrawer: View {
+    @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
     @Environment(AskDrawer.self) private var drawer
@@ -171,10 +188,7 @@ private struct AskHistoryDrawer: View {
 
     var body: some View {
         let found = matches
-        let calendar = Calendar.current
-        let today = found.filter { calendar.isDateInToday($0.updatedAt) }
-        let yesterday = found.filter { calendar.isDateInYesterday($0.updatedAt) }
-        let earlier = found.filter { !calendar.isDateInToday($0.updatedAt) && !calendar.isDateInYesterday($0.updatedAt) }
+        let (today, yesterday, earlier) = Self.grouped(found)
         VStack(spacing: 0) {
             searchField
                 .padding(.horizontal, 12)
@@ -234,11 +248,17 @@ private struct AskHistoryDrawer: View {
                 .accessibilityIdentifier("askSearch")
             if !query.isEmpty {
                 Button {
+                    model.feedback.select()
                     query = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.faint)
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Palette.faint)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressStyle(scale: 0.88))
+                .padding(.vertical, -10)
+                .padding(.trailing, -10)
                 .accessibilityLabel(Text("清除"))
             }
         }
@@ -264,10 +284,28 @@ private struct AskHistoryDrawer: View {
         }
     }
 
+    private static func grouped(_ found: [AskConversation]) -> ([AskConversation], [AskConversation], [AskConversation]) {
+        let calendar = Calendar.current
+        var today: [AskConversation] = []
+        var yesterday: [AskConversation] = []
+        var earlier: [AskConversation] = []
+        for conversation in found {
+            if calendar.isDateInToday(conversation.updatedAt) {
+                today.append(conversation)
+            } else if calendar.isDateInYesterday(conversation.updatedAt) {
+                yesterday.append(conversation)
+            } else {
+                earlier.append(conversation)
+            }
+        }
+        return (today, yesterday, earlier)
+    }
+
     private func section(_ title: String, _ conversations: [AskConversation], offset: Int) -> some View {
         Section {
             ForEach(Array(conversations.enumerated()), id: \.element.id) { index, conversation in
                 Button {
+                    model.feedback.tap()
                     searching = false
                     Analytics.askConversationOpened(from: .list)
                     ask.open(conversation.id)
@@ -275,7 +313,7 @@ private struct AskHistoryDrawer: View {
                 } label: {
                     AskHistoryRow(conversation: conversation)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressStyle(scale: 0.98))
                 .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
                 .listRowBackground(Palette.card)
                 .listRowSeparatorTint(Palette.line)

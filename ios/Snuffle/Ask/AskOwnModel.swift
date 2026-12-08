@@ -127,18 +127,24 @@ final class AskOwnModels {
     func send(_ own: AskOwnModel, key: String, request: JSONValue) -> AsyncThrowingStream<AskEvent, Error> {
         let api = own.provider.api
         let body = AskDialect.direct(api, request, model: own.model).wireData
+        let session = self.session
+        let base = own.baseURL
+        let provider = own.provider
+        let path = switch api {
+        case .responses: "responses"
+        case .messages: "messages"
+        case .chat: "chat/completions"
+        }
+        let urlRequest = base.map { base -> URLRequest in
+            var req = self.request(base.appending(path: path), provider, key: key)
+            req.httpMethod = "POST"
+            req.httpBody = body
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            return req
+        }
         return AskClient.events {
-            guard let base = own.baseURL else { throw AskFailure(code: "provider", message: "No base URL") }
-            let path = switch api {
-            case .responses: "responses"
-            case .messages: "messages"
-            case .chat: "chat/completions"
-            }
-            var request = self.request(base.appending(path: path), own.provider, key: key)
-            request.httpMethod = "POST"
-            request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let (bytes, response) = try await self.session.bytes(for: request)
+            guard let urlRequest else { throw AskFailure(code: "provider", message: "No base URL") }
+            let (bytes, response) = try await session.bytes(for: urlRequest)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(status) else {
                 var data = Data()

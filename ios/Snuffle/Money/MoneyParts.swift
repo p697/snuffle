@@ -17,7 +17,10 @@ struct RevenueBars: View {
     /// Today's bar takes the accent while a refresh's "+$" is up.
     var hot: Bool
     var pick: (Int) -> Void
+    @Environment(AppModel.self) private var model: AppModel?
     @Environment(\.accent) private var accent
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var stripWidth: CGFloat = 0
 
     private static let up: CGFloat = 72
     private static let down: CGFloat = 32
@@ -32,7 +35,10 @@ struct RevenueBars: View {
         VStack(spacing: 4) {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(Array(days.indices.reversed()), id: \.self) { index in
-                    Button { pick(index) } label: {
+                    Button {
+                        model?.feedback.select()
+                        pick(index)
+                    } label: {
                         column(index, scale: scale, down: down, downScale: downScale)
                     }
                     .buttonStyle(.plain)
@@ -40,6 +46,18 @@ struct RevenueBars: View {
                     .accessibilityAddTraits(picked == index ? .isSelected : [])
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
+            .gesture(RevenueBarsPan { x in
+                guard stripWidth > 0, !days.isEmpty else { return }
+                let clamped = max(0, min(stripWidth - 0.5, x))
+                let slot = Int(clamped / stripWidth * CGFloat(days.count))
+                let visual = max(0, min(days.count - 1, slot))
+                let dayIndex = layoutDirection == .rightToLeft ? visual : (days.count - 1 - visual)
+                if picked != dayIndex {
+                    model?.feedback.select()
+                    pick(dayIndex)
+                }
+            })
             .overlay(alignment: .top) {
                 Palette.line.frame(height: 1).offset(y: Self.up).allowsHitTesting(false)
             }
@@ -96,6 +114,34 @@ struct RevenueBars: View {
     private func color(_ color: Color, index: Int, inRange: Bool) -> Color {
         guard inRange else { return color.opacity(0.25) }
         return hot && index == 0 ? accent : color
+    }
+}
+
+/// Horizontal scrub recognizer over `RevenueBars` that rejects vertical gestures so the Money page scrolls cleanly.
+private struct RevenueBarsPan: UIGestureRecognizerRepresentable {
+    var scrub: (CGFloat) -> Void
+
+    final class Direction: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Direction { Direction() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        if recognizer.state == .began || recognizer.state == .changed {
+            scrub(context.converter.location(in: .local).x)
+        }
     }
 }
 
@@ -196,6 +242,7 @@ struct Breakdown: View {
     var parts: [Part]
     var currency = "USD"
     var attachment: ((Part) -> AskAttachment)?
+    @Environment(AppModel.self) private var model: AppModel?
 
     var body: some View {
         let peak = max(0.01, parts.map(\.revenue).max() ?? 0)
@@ -207,7 +254,8 @@ struct Breakdown: View {
                         ForEach(ways, id: \.self) { option in
                             let chosen = option == way
                             Button {
-                                withAnimation(.easeOut(duration: 0.15)) { way = option }
+                                if !chosen { model?.feedback.select() }
+                                withAnimation(.snappy(duration: 0.2)) { way = option }
                             } label: {
                                 Text(MoneyText.way(option))
                                     .font(.system(size: 13, weight: .bold))
@@ -217,7 +265,7 @@ struct Breakdown: View {
                                     .frame(minHeight: 36)
                                     .background(chosen ? Palette.ink : Palette.pill, in: Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TactilePressStyle(scale: 0.96))
                             .accessibilityAddTraits(chosen ? .isSelected : [])
                         }
                     }

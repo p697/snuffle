@@ -14,11 +14,10 @@ struct AskAttachPicker: View {
     @Environment(AskStore.self) private var ask
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var picked: [AskAttachment] = []
+    @State private var selection = PickSelection()
     @State private var projectId: UUID?
     @State private var searching = false
     @State private var query = ""
-    @State private var refused = 0
     /// Per project, the dashboards opened from "全部" or a search that are not on its shelf, as tabs after the shelf's.
     @State private var opened: [UUID: [DashboardRef]] = [:]
     /// Per project, the tab shown, kept while another project is looked at.
@@ -52,27 +51,34 @@ struct AskAttachPicker: View {
         }
         .background(Palette.paper)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if showsTray { tray.transition(.move(edge: .bottom).combined(with: .opacity)) }
+            AskAttachTray(selection: selection) {
+                ask.setAttached(selection.picked, from: .picker)
+                dismiss()
+            }
         }
-        .animation(.spring(duration: 0.38, bounce: 0.18), value: showsTray)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Palette.paper)
-        .sensoryFeedback(.warning, trigger: refused)
+        .sensoryFeedback(.warning, trigger: selection.refused)
         .onAppear {
-            picked = ask.attached
+            selection.picked = ask.attached
             projectId = projectId ?? conversation?.projectId.flatMap { id in projects.first { $0.id == id }?.id } ?? projects.first?.id
         }
     }
 
-    /// The tray rises once something is picked, or while what was attached before can still be taken off; until
-    /// then the charts run to the bottom of the sheet.
-    private var showsTray: Bool { !picked.isEmpty || !ask.attached.isEmpty }
-
     private var project: Project? { projects.first { $0.id == projectId } ?? projects.first }
 
     private var picking: AskPicking {
-        AskPicking(order: { id in picked.firstIndex { $0.id == id }.map { $0 + 1 } }, toggle: toggle)
+        let selection = selection
+        let feedback = model.feedback
+        return AskPicking(
+            order: { id in selection.order(of: id) },
+            toggle: { item in
+                if selection.toggle(item) {
+                    feedback.select()
+                }
+            }
+        )
     }
 
     /// Shows a dashboard's charts as a tab of its project, after the shelf's when it is not on it.
@@ -83,16 +89,6 @@ struct AskAttachPicker: View {
         projectId = project.id
         query = ""
         searching = false
-    }
-
-    private func toggle(_ item: AskAttachment) {
-        if let index = picked.firstIndex(where: { $0.id == item.id }) {
-            picked.remove(at: index)
-        } else if picked.count < AskAttachment.limit {
-            picked.append(item)
-        } else {
-            refused += 1
-        }
     }
 
     // MARK: Header
@@ -145,7 +141,10 @@ struct AskAttachPicker: View {
             HStack(spacing: 8) {
                 ForEach(projects) { item in
                     let selected = item.id == project?.id
-                    Button { projectId = item.id } label: {
+                    Button {
+                        model.feedback.select()
+                        withAnimation(.snappy(duration: 0.22)) { projectId = item.id }
+                    } label: {
                         HStack(spacing: 7) {
                             ProjectBadge(project: item, size: 22)
                             Text(verbatim: item.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
@@ -157,7 +156,7 @@ struct AskAttachPicker: View {
                         .background(selected ? Palette.ink : Palette.card, in: Capsule())
                         .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactilePressStyle(scale: 0.96))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("askAttachProject-\(item.name)")
                 }
@@ -166,60 +165,6 @@ struct AskAttachPicker: View {
         }
         .scrollIndicators(.hidden)
         .padding(.top, 12)
-    }
-
-    // MARK: What goes
-
-    private var tray: some View {
-        HStack(spacing: 6) {
-            ForEach(picked) { item in
-                Button { toggle(item) } label: {
-                    Group {
-                        if item.kind == .cardNumber, let value = item.number?.text {
-                            Text(verbatim: value).font(Typeface.number(15)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.5)
-                        } else {
-                            AskThumbMark(attachment: item, thumb: item.thumb(in: model))
-                        }
-                    }
-                    .padding(4)
-                    .frame(width: 40, height: 40)
-                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .transition(.scale(scale: 0.5).combined(with: .opacity))
-                .accessibilityLabel(Text("移除 \(item.title)"))
-            }
-            if !picked.isEmpty {
-                Text(verbatim: "\(Format.number(picked.count)) / \(Format.number(AskAttachment.limit))")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.mute)
-                    .contentTransition(.numericText(value: Double(picked.count)))
-                    .padding(.leading, 4)
-            }
-            Spacer(minLength: 8)
-            Button {
-                ask.setAttached(picked, from: .picker)
-                dismiss()
-            } label: {
-                Group {
-                    if picked.isEmpty { Text("附上") } else { Text("附上 \(picked.count) 个") }
-                }
-                .contentTransition(.numericText(value: Double(picked.count)))
-                .padding(.horizontal, 12)
-            }
-            .buttonStyle(WideButtonStyle())
-            .fixedSize()
-            .disabled(picked.isEmpty && ask.attached.isEmpty)
-            .accessibilityIdentifier("askAttachDone")
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .animation(.snappy(duration: 0.22), value: picked)
-        .background {
-            Palette.paper.ignoresSafeArea()
-                .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
-        }
     }
 
     /// The charts drawn under this conversation's answers, newest first.
@@ -231,6 +176,102 @@ struct AskAttachPicker: View {
                 return .answerChart(step: step.id, title: step.title, visual: visual, query: step.query, project: project, at: turn.askedAt)
             }
         }
+    }
+}
+
+/// Isolated selection state so toggling a tile updates only the tray and the affected tile, not the entire picker.
+@MainActor
+@Observable
+private final class PickSelection {
+    var picked: [AskAttachment] = []
+    var refused = 0
+
+    func order(of id: String) -> Int? {
+        picked.firstIndex { $0.id == id }.map { $0 + 1 }
+    }
+
+    @discardableResult
+    func toggle(_ item: AskAttachment) -> Bool {
+        if let index = picked.firstIndex(where: { $0.id == item.id }) {
+            picked.remove(at: index)
+            return true
+        } else if picked.count < AskAttachment.limit {
+            picked.append(item)
+            return true
+        } else {
+            refused += 1
+            return false
+        }
+    }
+}
+
+/// Isolated bottom selection tray so `selection.picked` changes never re-evaluate `AskAttachPicker.body`.
+private struct AskAttachTray: View {
+    var selection: PickSelection
+    var done: () -> Void
+    @Environment(AskStore.self) private var ask
+    @Environment(AppModel.self) private var model
+
+    private var showsTray: Bool { !selection.picked.isEmpty || !ask.attached.isEmpty }
+
+    var body: some View {
+        Group {
+            if showsTray {
+                HStack(spacing: 6) {
+                    ForEach(selection.picked) { item in
+                        Button {
+                            if selection.toggle(item) { model.feedback.select() }
+                        } label: {
+                            Group {
+                                if item.kind == .cardNumber, let value = item.number?.text {
+                                    Text(verbatim: value).font(Typeface.number(15)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.5)
+                                } else {
+                                    AskThumbMark(attachment: item, thumb: item.thumb(in: model))
+                                }
+                            }
+                            .padding(4)
+                            .frame(width: 40, height: 40)
+                            .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(TactilePressStyle(scale: 0.92))
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                        .accessibilityLabel(Text("移除 \(item.title)"))
+                    }
+                    if !selection.picked.isEmpty {
+                        Text(verbatim: "\(Format.number(selection.picked.count)) / \(Format.number(AskAttachment.limit))")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.mute)
+                            .contentTransition(.numericText(value: Double(selection.picked.count)))
+                            .padding(.leading, 4)
+                    }
+                    Spacer(minLength: 8)
+                    Button {
+                        model.feedback.tap()
+                        done()
+                    } label: {
+                        Group {
+                            if selection.picked.isEmpty { Text("附上") } else { Text("附上 \(selection.picked.count) 个") }
+                        }
+                        .contentTransition(.numericText(value: Double(selection.picked.count)))
+                        .padding(.horizontal, 12)
+                    }
+                    .buttonStyle(WideButtonStyle())
+                    .fixedSize()
+                    .disabled(selection.picked.isEmpty && ask.attached.isEmpty)
+                    .accessibilityIdentifier("askAttachDone")
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+                .animation(.snappy(duration: 0.22), value: selection.picked)
+                .background {
+                    Palette.paper.ignoresSafeArea()
+                        .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.38, bounce: 0.18), value: showsTray)
     }
 }
 
@@ -254,6 +295,7 @@ private struct AskAttachProject: View {
     @Environment(AppModel.self) private var model
     @State private var listed: [DashboardRef]?
     @State private var showsAll = false
+    @Namespace private var tabLine
 
     enum Tab: Hashable {
         case board(DashboardRef)
@@ -364,7 +406,10 @@ private struct AskAttachProject: View {
                 HStack(spacing: 18) {
                     ForEach(tabs, id: \.self) { item in
                         let selected = item == shown
-                        Button { tab = item } label: {
+                        Button {
+                            model.feedback.select()
+                            withAnimation(.snappy(duration: 0.24)) { tab = item }
+                        } label: {
                             Group {
                                 switch item {
                                 case .board(let ref): Text(verbatim: DashboardShelf.name(ref.name, in: project.name))
@@ -375,10 +420,17 @@ private struct AskAttachProject: View {
                             .foregroundStyle(selected ? Palette.ink : Palette.mute)
                             .lineLimit(1)
                             .padding(.vertical, 10)
-                            .overlay(alignment: .bottom) { if selected { Rectangle().fill(Palette.ink).frame(height: 2) } }
+                            .overlay(alignment: .bottom) {
+                                if selected {
+                                    Rectangle()
+                                        .fill(Palette.ink)
+                                        .frame(height: 2)
+                                        .matchedGeometryEffect(id: "tabUnderline", in: tabLine)
+                                }
+                            }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TactilePressStyle(scale: 0.96))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityIdentifier(item == .snuffle ? "askAttachTab-snuffle" : "askAttachTab")
                         .id(item)
@@ -391,7 +443,7 @@ private struct AskAttachProject: View {
             .padding(.leading, -16)
             // A dashboard just opened from "全部" sits at the end, maybe out of sight.
             .onAppear { proxy.scrollTo(shown) }
-            .onChange(of: shown) { proxy.scrollTo(shown) }
+            .onChange(of: shown) { withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(shown, anchor: .center) } }
         }
     }
 }
@@ -509,7 +561,7 @@ private struct AskPickTileItem: View {
                 compact: compact, order: order
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .accessibilityAddTraits(order == nil ? [] : .isSelected)
         .accessibilityIdentifier("askAttachRow-\(item.id)")
         .contextMenu {
@@ -566,7 +618,7 @@ private struct AskPickItem: View {
         let tile = Button { picking.toggle(item) } label: {
             AskPickTile(title: item.title, thumb: item.thumb(in: model), reference: reference, number: item.kind == .cardNumber, order: order)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .accessibilityAddTraits(order == nil ? [] : .isSelected)
         .accessibilityIdentifier("askAttachRow-\(item.id)")
         if item.chart != nil {
@@ -784,19 +836,37 @@ private struct AskAttachSearch: View {
 
     /// Reads each shelf's dashboards not read yet: their charts' names and what PostHog last computed, nothing run.
     private func readShelves() async {
+        let posthogProjects = projects.filter { $0.posthog != nil }
+        await withTaskGroup(of: Void.self) { group in
+            for project in posthogProjects {
+                group.addTask { _ = try? await model.listDashboards(project) }
+            }
+        }
+        guard !Task.isCancelled else { return }
         var boards: [(Project, DashboardRef)] = []
-        for project in projects where project.posthog != nil {
-            // Every dashboard's name, for those found by name; the shelf needs it until any was starred.
-            _ = try? await model.listDashboards(project)
+        for project in posthogProjects {
             for ref in model.shelf(for: project) ?? [] where model.dashboardRun(for: project, ref).detail == nil {
                 boards.append((project, ref))
             }
         }
         reading = boards.count
-        for (project, ref) in boards {
-            guard !Task.isCancelled else { return }
-            await model.dashboardRun(for: project, ref).load(project, provider: model.provider)
-            reading -= 1
+        guard !boards.isEmpty else { return }
+        // Load up to 4 shelf dashboards concurrently so search populates immediately without overwhelming PostHog.
+        let concurrency = 4
+        await withTaskGroup(of: Void.self) { group in
+            var next = 0
+            for _ in 0..<min(concurrency, boards.count) {
+                let (project, ref) = boards[next]
+                next += 1
+                group.addTask { await model.dashboardRun(for: project, ref).load(project, provider: model.provider) }
+            }
+            for await _ in group {
+                reading = max(0, reading - 1)
+                guard !Task.isCancelled, next < boards.count else { continue }
+                let (project, ref) = boards[next]
+                next += 1
+                group.addTask { await model.dashboardRun(for: project, ref).load(project, provider: model.provider) }
+            }
         }
     }
 }
