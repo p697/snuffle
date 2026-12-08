@@ -209,6 +209,9 @@ struct AskToolsTests {
         let events = AskQueries.events(days: 7, clock: Self.clock)
         #expect(events.contains("timestamp >= \(PostHogQueries.at(Self.clock.historyStart(days: 7)))"))
         #expect(events.contains("event NOT IN (") && events.hasSuffix("LIMIT 60"))
+        let searched = AskQueries.events(days: 7, clock: Self.clock, search: ["purchase", "it's"], platform: "ios", settings: Self.settings)
+        #expect(searched.contains("(positionCaseInsensitiveUTF8(event, 'purchase') > 0 OR positionCaseInsensitiveUTF8(event, \(PostHogQueries.literal("it's"))) > 0)"))
+        #expect(searched.contains(" = 'ios'") && searched.hasSuffix("LIMIT 60"))
 
         let firstWeek = LiveProvider.weekStarts(8, mondays: true, clock: Self.clock)[0]
         #expect(firstWeek == ISO8601.parse("2026-09-28T00:00:00Z"), "8 Mondays back, this week's last")
@@ -320,7 +323,16 @@ struct AskToolsTests {
         let revenue = await AskRun.result(Self.call("metric_window", #"{"metric":"revenue"}"#), projects: [counted]) { checked, project in
             checked.demo(project, demo, RefreshCache())
         }
-        #expect(try Self.object(revenue.output)["detail"] as? String == "This project counts revenue with RevenueCat, not a PostHog event: use the revenue tool.")
+        #expect(try Self.object(revenue.output)["detail"] as? String == "This project counts revenue with RevenueCat, not a PostHog event: use revenue.")
+        #expect(revenue.detail == nil, "PostHog is connected: the step does not say otherwise")
+
+        // Revenue nobody counts points at the project's own payment events, never at one service to connect.
+        let uncounted = await AskRun.result(Self.call("metric_window", #"{"metric":"revenue"}"#), projects: [Self.project()]) { checked, project in
+            checked.demo(project, demo, RefreshCache())
+        }
+        let detail = try #require(try Self.object(uncounted.output)["detail"] as? String)
+        #expect(detail.contains("events search") && !detail.contains("RevenueCat"))
+        #expect(uncounted.detail == Self.local("没设收入口径") && uncounted.source == .posthog)
     }
 
     @Test func turnsSourceErrorsIntoSignInOrFailed() throws {
@@ -546,10 +558,23 @@ struct AskToolsTests {
         #expect(try Self.object(failed.output)["error"] as? String == "failed" && failed.failure != nil)
         #expect(failed.query?.contains("api.revenuecat.com/v2/projects/demo/charts/revenue") == true)
 
+        // Quiet Atlas's iOS purchases sit past its 60 most-sent events: a search finds them, on iOS only.
+        let all = try Self.object(await Self.demo("events", "{}", project: DemoWorld.projects[2]).output)
+        let listed = try #require(all["rows"] as? [[Any]]).compactMap { $0.first as? String }
+        #expect(listed.count == AskQueries.eventsLimit && !listed.contains("subscription_purchased") && all["note"] != nil)
+        let found = await Self.demo("events", #"{"search":["Purchase","checkout"],"platform":"ios"}"#, project: DemoWorld.projects[2])
+        let purchases = try #require(try Self.object(found.output)["rows"] as? [[Any]])
+        #expect(purchases.first?.first as? String == "subscription_purchased" && purchases.count == 1)
+        #expect((purchases.first?[1] as? Int ?? 0) > 0)
+        #expect(found.title.contains("Purchase / checkout"))
+        let android = try Self.object(await Self.demo("events", #"{"search":["purchase"],"platform":"android"}"#, project: DemoWorld.projects[2]).output)
+        #expect((android["rows"] as? [Any])?.isEmpty == true, "sent from iOS only")
+        #expect(Self.refusal("events", #"{"search":"purchase"}"#) != nil)
+
         let lumenRevenue = try Self.object(await Self.demo("revenue", "{}", project: lumen).output)
         #expect(lumenRevenue["error"] as? String == "not_available", "Lumen counts revenue from a PostHog event")
         let atlas = DemoWorld.projects[2]
-        let none = try Self.object(await Self.demo("metric_daily", #"{"metric":"orders"}"#, project: atlas).output)
-        #expect(none["error"] as? String == "not_available")
+        let stripe = try Self.object(await Self.demo("metric_daily", #"{"metric":"orders"}"#, project: atlas).output)
+        #expect(stripe["error"] as? String == "invalid" && (stripe["detail"] as? String)?.contains("stripe_revenue") == true, "Quiet Atlas counts revenue with Stripe")
     }
 }

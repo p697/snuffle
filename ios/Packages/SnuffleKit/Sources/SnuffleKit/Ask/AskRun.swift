@@ -76,8 +76,12 @@ enum AskRun {
         notAvailable(.posthog, "This project has no PostHog connected; connect PostHog to read its events.")
     }
 
-    static func noRevenue() -> AskOutcome {
-        notAvailable(.revenueCat, "This project counts no revenue: connect Stripe or RevenueCat, or pick the PostHog event that carries revenue in the project's counting settings.")
+    /// Nothing counts the project's revenue; its app may still send payments as events.
+    static func noRevenue(_ project: Project) -> AskOutcome {
+        let detail = project.posthog == nil
+            ? "No source counts this project's revenue."
+            : "No source counts this project's revenue, but its app may send payments as PostHog events: find them with events search and count them with metric \"event\"."
+        return AskOutcome(json: .obj(["error": "not_available", "detail": .string(detail)]), detail: String(localized: "没设收入口径", bundle: .module))
     }
 
     static func noRevenueCat() -> AskOutcome {
@@ -121,11 +125,11 @@ enum AskRun {
         switch project.metrics.revenue {
         case .posthogEvent: return nil
         case .stripe:
-            return notAvailable(.posthog, "Use stripe_revenue for Stripe payments and refunds.")
+            return invalid(ToolInvalid(detail: "This project counts revenue with Stripe, not a PostHog event: use stripe_revenue."))
         case .revenueCat:
-            return notAvailable(.posthog, "This project counts revenue with RevenueCat, not a PostHog event: use the revenue tool.")
+            return invalid(ToolInvalid(detail: "This project counts revenue with RevenueCat, not a PostHog event: use revenue."))
         case .none:
-            return notAvailable(.posthog, "This project counts no revenue: connect Stripe or RevenueCat, or pick the PostHog event that carries revenue in the project's counting settings.")
+            return noRevenue(project)
         }
     }
 }

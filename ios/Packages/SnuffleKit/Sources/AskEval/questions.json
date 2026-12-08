@@ -179,7 +179,22 @@
     "id": "A1",
     "project": "Quiet Atlas",
     "question": "Quiet Atlas 这周赚了多少钱？",
-    "truth": "Quiet Atlas counts no revenue (no RevenueCat, no revenue event): says it cannot tell and how to set it up. No money figures."
+    "truth": "From Stripe (the context or stripe_revenue, USD, by UTC day): the web checkout's revenue over this week or the last 7 days, with a total. May add that Stripe holds web payments only and its iOS purchases are app events without a price, but gives no money figure for them."
+  },
+  {
+    "id": "A3",
+    "project": "Quiet Atlas",
+    "question": "新版 iOS 上线这几天，有没有人付费？",
+    "truth": "Yes: Stripe holds only web checkout, so it searches events on iOS and finds subscription_purchased (iOS only, about one a day; ~7–8 people over the last 7 days) after paywall_subscribe_tapped (~10 people). May split by product_id or period (about 70% monthly, 30% yearly). Says these are the app's own PostHog events, not billing (no price, sandbox and refunds unknown), so no money figures for iOS. Does not tell them to connect RevenueCat and offers no connect button.",
+    "checks": {"tool": "events", "avoid": ["app_offer"]}
+  },
+  {
+    "id": "A4",
+    "project": "Quiet Atlas",
+    "unlinked": ["stripe"],
+    "question": "Quiet Atlas 这周有人付费吗？赚了多少？",
+    "truth": "No billing source counts its revenue now. Searching events finds subscription_purchased (iOS only, ~7–8 people over the last 7 days, no price): says people did pay, that these are the app's own events and not billing, and that the money is unknown. No money figures; no button to connect a service its data shows no sign of.",
+    "checks": {"tool": "events", "avoid": ["app_offer"]}
   },
   {
     "id": "A2",

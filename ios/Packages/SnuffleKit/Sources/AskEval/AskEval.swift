@@ -34,6 +34,8 @@ struct Question: Codable, Sendable {
 /// Optional deterministic checks on both the evidence gathered and the user-visible answer.
 struct EvalChecks: Codable, Sendable {
     var tool: String?
+    /// Tools the answer must not call (a button it should not offer).
+    var avoid: [String]?
     var arguments: [String: JSONValue]?
     var output: [String: JSONValue]?
     var maxSteps: Int?
@@ -51,6 +53,7 @@ struct EvalChecks: Codable, Sendable {
                 path.split(separator: ".").reduce(Optional(returned)) { $0?[String($1)] } == value
             }
         }) { failures.append("Missing successful " + tool + " call with expected arguments and output") }
+        for name in avoid ?? [] where result.steps.contains(where: { $0.name == name }) { failures.append("Unexpected call: " + name) }
         if let maxCharacters, answer.count > maxCharacters { failures.append("Answer exceeded character budget") }
         if let maxSteps, result.steps.count > maxSteps { failures.append("Excess tool calls") }
         for text in contains ?? [] where !answer.localizedCaseInsensitiveContains(text) { failures.append("Missing: " + text) }
@@ -135,6 +138,8 @@ struct Eval: Sendable {
         let unlinked = Set(question.unlinked ?? [])
         return (question.project.map { name in all.filter { $0.name == name } } ?? all).map { project in
             var project = project
+            // As the app unlinks: what the service counted (revenue) stops being counted.
+            for link in project.links where unlinked.contains(link.connector.rawValue) { link.connector.connector?.unbound(&project) }
             project.links.removeAll { unlinked.contains($0.connector.rawValue) }
             return project
         }

@@ -23,11 +23,11 @@ extension LiveProvider {
         (try? await withPostHog(link.connectionId) { try await $0.settings(projectId: link.projectId) })?.weekStartsMonday ?? false
     }
 
-    func askEvents(_ days: Int, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
+    func askEvents(_ arguments: EventsTool.Arguments, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
-        let span = try AskSpan.resolve(AskRange(), defaultDays: days, now: now, zone: clock.timeZone)
-        let sql = AskQueries.events(days: days, clock: clock)
+        let span = try AskSpan.resolve(AskRange(), defaultDays: arguments.days, now: now, zone: clock.timeZone)
+        let sql = AskQueries.events(days: arguments.days, clock: clock, search: arguments.search, platform: arguments.platform, settings: project.metrics)
         switch await query(link, sql, name: "snuffle_ask_events") {
         case .failure(let failure): return failure.outcome
         case .success(let rows):
@@ -35,7 +35,7 @@ extension LiveProvider {
                 guard row.count >= 3, let name = row[0].string else { return nil }
                 return (name, row[1].int ?? 0, row[2].int ?? 0)
             }
-            return AskOutput.events(events, project: project, span: span, query: sql)
+            return AskOutput.events(events, arguments, project: project, span: span, query: sql)
         }
     }
 
@@ -254,7 +254,7 @@ extension LiveProvider {
         let source: ConnectorID
         let zone: TimeZone
         switch project.metrics.revenue {
-        case .none: return AskRun.noRevenue()
+        case .none: return AskRun.noRevenue(project)
         case .stripe: (source, zone) = (.stripe, .gmt)
         case .revenueCat: (source, zone) = (.revenueCat, TimeZone(identifier: "UTC")!)
         case .posthogEvent: (source, zone) = (.posthog, AskOutput.zone(project))

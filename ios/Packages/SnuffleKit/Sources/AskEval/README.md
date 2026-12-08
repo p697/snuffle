@@ -40,7 +40,7 @@ result the dashboard holds, `"number:new_week"` a number on the card). Its `trut
 
 `app_read`, `app_change` and `app_offer` run against the question's projects with default settings, as the app runs
 them; `results.json` lists under `app` every field left changed and what became of each button. `unlinked` starts the
-projects without some services (`["linear"]`), and `offer` says what the person does with a button 问问 waits on:
+projects without some services (`["linear"]`), unlinked as the app does (revenue a service counted is no longer counted), and `offer` says what the person does with a button 问问 waits on:
 `"done"` adds the GitHub or Linear connection it asked for, anything else closes it.
 
 `<dir>/results.json` holds, for every question and configuration:
@@ -49,7 +49,7 @@ projects without some services (`["linear"]`), and `offer` says what the person 
 - every tool call with its arguments and output
 - model calls, tokens, cost and seconds
 
-Questions can also declare `checks` for a successful tool call, its arguments, dotted output fields, required or excluded answer text and a maximum step count. Failures are written to `results.json` and produce a nonzero exit status. `Answered` measures completion only.
+Questions can also declare `checks` for a successful tool call, its arguments, dotted output fields, tools it must not call (`avoid`, such as a button it should not offer), required or excluded answer text and a maximum step count. Failures are written to `results.json` and produce a nonzero exit status. `Answered` measures completion only.
 
 Grade the answers blind against the truth notes and the tool outputs. Check four things: every number matches where
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
