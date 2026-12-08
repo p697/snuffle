@@ -296,18 +296,6 @@ struct AskScrim: View {
     }
 }
 
-extension AskTurn {
-    /// Shows a status line the cat can sit beside (`CatSlot`), as `AskTurnView` lays it out: while it is answered,
-    /// above the answer, and above what a failed or stopped one looked at.
-    var hasCatLine: Bool {
-        switch status {
-        case .running: true
-        case .done: answer != nil
-        case .failed, .stopped: !steps.isEmpty
-        }
-    }
-}
-
 /// One question and what came of it. Equal while its turn is, so a token arriving in the newest answer redraws only it.
 private struct AskTurnView: View, Equatable {
     var turn: AskTurn

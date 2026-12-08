@@ -22,7 +22,7 @@ nonisolated enum CatSeat: Hashable {
     }
 }
 
-/// What the cat follows: the app's state, read by `CatCues`, and two things the director keeps itself.
+/// What the cat follows: the app's state, read by `CatCues`, and the visibility of the running answer.
 nonisolated struct CatInputs: Equatable {
     var askInFront = false
     /// 问问's home is in front, its input in the middle of the screen: the cat waits on it to be asked.
@@ -37,11 +37,7 @@ nonisolated struct CatInputs: Equatable {
     var answering: UUID?
     /// Any question is being answered: away from it, the cat thinks at home.
     var thinking = false
-    /// The newest turn of the conversation 问问 has open, while it has a line for the cat (`AskTurn.hasCatLine`).
-    var newest: UUID?
     var landedShown = false
-    /// The answer it stays beside once done, until the person does something else (the director's).
-    var stayingWith: UUID?
     /// The newest answer's line is in view, settled a moment after a scroll (the director's).
     var answerInView = true
 }
@@ -122,7 +118,6 @@ final class CatDirector {
             return inputs.askInFront && inputs.answerInView ? .answer(turn) : .home
         }
         if inputs.landedShown { return .landed }
-        if let turn = inputs.stayingWith, inputs.askInFront, inputs.answerInView { return .answer(turn) }
         return .home
     }
 
@@ -132,44 +127,24 @@ final class CatDirector {
         let old = inputs
         if new != old { touched() }
         var next = new
-        next.stayingWith = old.stayingWith
         next.answerInView = old.answerInView
-        // A new question's line, or another conversation's, counts as in view until it reports.
-        if new.newest != old.newest || (new.answering != nil && new.answering != old.answering) {
+        if new.answering != old.answering {
             viewing?.cancel()
             next.answerInView = true
             lineShown = true
+            asked = new.askInFront ? new.answering : nil
         }
-        if new.answering != old.answering { asked = new.askInFront ? new.answering : nil }
         // Back on 问问's home from a conversation, the input springs up from the foot (`AskView`, 0.45 s).
         if new.askHome, !old.askHome, old.askInFront { composerArrival = .now + .milliseconds(420) }
-        // Done while it sat beside it: it stays,
-        if let done = old.answering, new.answering == nil, new.newest == done, target == .answer(done) {
-            next.stayingWith = done
-        }
-        // until the person leaves 问问, types, refreshes, asks again or opens another conversation.
-        if !new.askInFront || new.typingInAsk || new.dictatingInAsk || (new.refreshing && !old.refreshing) || new.answering != nil || new.newest != next.stayingWith {
-            next.stayingWith = nil
-        }
         apply(next)
     }
 
-    /// The person opened the conversation of 「回答好了」: the cat goes with them to its answer once 问问 is in front, if
-    /// its line is in view there. Still open in 问问, the conversation is where it was left.
-    func stay(with turn: UUID) {
-        inputs.stayingWith = turn
-        if turn != inputs.newest {
-            inputs.answerInView = true
-            lineShown = true
-        }
-    }
-
-    /// From the line of the open conversation's newest answer, followed even while the cat is elsewhere. Where it
+    /// From the line of the open conversation's running answer, followed even while the cat is elsewhere. Where it
     /// first shows counts at once (a conversation opened at its bottom, the line far above), but for a question just
     /// asked, still on its way up; after that, as it scrolls, the cat leaves a second after the line goes out of view
     /// and comes back once it has stayed in view for 0.6 s, so scrolling back and forth does not set it jumping.
     func answerSeen(_ turn: UUID, _ visible: Bool, first: Bool = false) {
-        guard turn == inputs.newest || turn == inputs.answering || turn == inputs.stayingWith else { return }
+        guard turn == inputs.answering else { return }
         lineShown = visible
         if visible {
             perform()
@@ -409,7 +384,7 @@ final class CatDirector {
     // MARK: Reacting
 
     /// An answer came back (`mood` nil: it failed). The cat reacts where it ends up: it may be on its way to 「回答好了」
-    /// or beside the answer, so it waits for the seat to settle, and for the landing if it jumps.
+    /// or back to the refresh button, so it waits for the seat to settle, and for the landing if it jumps.
     func answered(_ mood: AskMood?) {
         guard !inputs.dictatingInAsk else { return }
         let reaction: CatState.Reaction = switch mood {
@@ -910,7 +885,6 @@ struct CatCues: View {
             refreshing: model.isRefreshing || model.cat.out,
             answering: newest.flatMap { $0.isRunning ? $0.id : nil },
             thinking: ask.isAnswering,
-            newest: newest.flatMap { $0.hasCatLine ? $0.id : nil },
             landedShown: landedShown
         )
         Color.clear
