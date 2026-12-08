@@ -416,7 +416,8 @@ public struct AskEngine {
         return text.count < 80 && aside.trimmingCharacters(in: .whitespacesAndNewlines).count >= 200
     }
 
-    private static let placeholders: Set<String> = ["placeholder", "todo", "tbd", "answer", "see above", "占位", "见上", "见上文", "如上", "同上"]
+    // What a model writes, matched as written.
+    private static let placeholders: Set<String> = ["placeholder", "todo", "tbd", "answer", "see above", "占位", "见上", "见上文", "如上", "同上"] // l10n-ignore
 
     static let retell = "Not shown: the answer was empty or a placeholder, and nothing outside it is ever shown. Give the whole answer again, filled as the answer format says."
 
