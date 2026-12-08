@@ -173,6 +173,7 @@ struct RootView: View {
                     screenshot: $screenshot
                 )
             } }
+            .animation(.easeOut(duration: 0.22), value: typing)
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in offerCard() }
@@ -189,20 +190,15 @@ struct RootView: View {
         // Over that, the cat at play: the dot it chases and what it brought.
         .overlay { CatPlayLayer(tab: $tab) }
         .coordinateSpace(.named(CatPlay.space))
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
-            // Ignore keyboards opened inside presented sheets so the TabBar and RefreshButton underneath stay steady.
-            guard !Self.hasPresentedModal() else { return }
-            let duration = Self.keyboardDuration(note)
-            withAnimation(.interpolatingSpring(duration: duration, bounce: 0)) { typing = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            typing = true
             director.keyboardPresented = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
             director.keyboardPresented = false
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
-            guard typing else { return }
-            let duration = Self.keyboardDuration(note)
-            withAnimation(.interpolatingSpring(duration: duration, bounce: 0)) { typing = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            typing = false
         }
         // Kept for six seconds; going to 问问 by hand makes it moot.
         .onChange(of: ask.landed) { _, value in
@@ -236,21 +232,6 @@ struct RootView: View {
             screenshot = nil
             ScreenshotOffer.Patience.ignored()
         }
-    }
-
-    private static func keyboardDuration(_ note: Notification) -> Double {
-        let raw = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
-        return raw > 0 ? raw : 0.25
-    }
-
-    private static func hasPresentedModal() -> Bool {
-        for scene in UIApplication.shared.connectedScenes {
-            guard let windowScene = scene as? UIWindowScene else { continue }
-            for window in windowScene.windows where window.isKeyWindow {
-                if window.rootViewController?.presentedViewController != nil { return true }
-            }
-        }
-        return false
     }
 
     @ViewBuilder

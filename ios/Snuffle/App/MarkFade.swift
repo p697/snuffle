@@ -21,7 +21,7 @@ final class MarkFade {
     /// Per-spot observable cell so fading one card or review never invalidates sibling views during scrolling.
     @MainActor
     @Observable
-    private final class Cell {
+    fileprivate final class Cell {
         var faded = false
     }
 

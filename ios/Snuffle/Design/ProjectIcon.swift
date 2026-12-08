@@ -50,7 +50,7 @@ enum ProjectIcons {
         cache.countLimit = 64 // Each saved icon is 256 pixels square (about 256 KiB decoded).
         return cache
     }()
-    static let pixelSize: CGFloat = 256
+    nonisolated static let pixelSize: CGFloat = 256
 
     nonisolated struct Key: Hashable, Sendable {
         let projectId: UUID

@@ -200,8 +200,9 @@ final class AppModel {
         let settings = SharedContainer.settings.load() ?? AppSettings()
         self.settings = settings
         workspace = SharedContainer.workspace.load() ?? Workspace()
-        cache = (settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache).load() ?? RefreshCache()
-        hasUnseenReviews = cache.hasUnseenReviews(at: Date())
+        let loadedCache = (settings.demoMode ? SharedContainer.demoCache : SharedContainer.liveCache).load() ?? RefreshCache()
+        cache = loadedCache
+        hasUnseenReviews = loadedCache.hasUnseenReviews(at: Date())
         live = LiveProvider(tokens: TokenBroker(store: credentials))
         feedback.hapticsOn = settings.haptics
         feedback.soundOn = settings.sound
