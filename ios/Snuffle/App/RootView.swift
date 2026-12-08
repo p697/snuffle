@@ -284,7 +284,7 @@ private struct TabBar: View {
             item(.store, String(localized: "商店"), dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
             // Still answering while another tab is in front; or an answer that landed while its conversation was not
             // on screen.
-            item(.ask, String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, sniffing: tab != .ask && ask.isAnswering)
+            item(.ask, String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, thinking: tab != .ask && ask.isAnswering)
                 .accessibilityValue(tab != .ask && ask.isAnswering ? Text("正在回答…") : ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
         }
         .padding(.horizontal, 12)
@@ -307,18 +307,23 @@ private struct TabBar: View {
     }
 
     @ViewBuilder
-    private func icon(for tab: Tab, selected: Bool) -> some View {
+    private func icon(for tab: Tab, selected: Bool, thinking: Bool) -> some View {
         switch tab {
         case .today: Image(systemName: selected ? "house.fill" : "house")
         case .money: TabBarGlyph.coin.image(selected: selected)
         case .store: Image(systemName: selected ? "star.fill" : "star")
-        case .ask: TabBarGlyph.trendBubble.image(selected: selected)
+        case .ask:
+            if thinking {
+                TabBarGlyph.thinkingBubble()
+            } else {
+                TabBarGlyph.trendBubble.image(selected: selected)
+            }
         }
     }
 
     /// Outlined and grey at rest; the selected tab fills its symbol and sits in an ink capsule, the same ink as the
     /// primary buttons. A filled symbol's cut-out (the $ of the coin) lets the capsule show through.
-    private func item(_ value: Tab, _ title: String, dot: Color? = nil, sniffing: Bool = false) -> some View {
+    private func item(_ value: Tab, _ title: String, dot: Color? = nil, thinking: Bool = false) -> some View {
         let selected = tab == value
         return Button {
             // Tapped again, 问问 goes back to its home, as a tab's stack goes back to its root.
@@ -326,16 +331,14 @@ private struct TabBar: View {
             tab = value
         } label: {
             VStack(spacing: 4) {
-                icon(for: value, selected: selected)
+                icon(for: value, selected: selected, thinking: thinking)
                     .accessibilityHidden(true)
                     .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(selected ? Palette.card : Palette.mute)
+                    .foregroundStyle(selected ? Palette.card : thinking ? Palette.ink : Palette.mute)
                     .frame(width: 56, height: 32)
                     .background(Palette.ink.opacity(selected ? 1 : 0), in: Capsule())
                     .overlay(alignment: .topTrailing) {
-                        if sniffing {
-                            SniffDots().offset(x: 4, y: -6)
-                        } else if let dot {
+                        if !thinking, let dot {
                             // Ringed in the bar's colour so it reads on the capsule's edge too.
                             Circle().fill(dot).frame(width: 7, height: 7)
                                 .padding(2)
@@ -352,36 +355,11 @@ private struct TabBar: View {
             .frame(maxWidth: .infinity, minHeight: 50)
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.15), value: selected)
+            .animation(.easeOut(duration: 0.2), value: thinking)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("tab-\(String(describing: value))")
-    }
-}
-
-/// Three dots bobbing in turn on 问问's tab while it answers out of sight; still with Reduce Motion.
-private struct SniffDots: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 2) {
-                ForEach(0..<3, id: \.self) { index in
-                    let phase = (t / 0.9 - Double(index) * 0.17).truncatingRemainder(dividingBy: 1)
-                    let lift = reduceMotion ? 0.6 : phase < 0.4 ? sin(phase / 0.4 * .pi) : 0
-                    Circle().fill(Palette.ink)
-                        .frame(width: 3.5, height: 3.5)
-                        .offset(y: -2 * lift)
-                        .opacity(0.4 + 0.6 * lift)
-                }
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 3)
-            .background(Palette.card, in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.line))
-        }
-        .accessibilityHidden(true)
     }
 }
 
