@@ -172,7 +172,7 @@ public struct PostHogClient: Sendable {
             let query: Query
             let name: String
         }
-        struct Response: Decodable { let results: [[JSONValue]]? }
+        struct Response: Decodable { let results: [[JSONValue]]?; let hasMore: Bool? }
         var request = try await request("api/projects/\(projectId)/query/")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -180,6 +180,8 @@ public struct PostHogClient: Sendable {
         encoder.outputFormatting = .sortedKeys
         request.httpBody = try encoder.encode(Body(query: .init(query: hogql), name: name))
         let response: Response = try await http.decode(Response.self, request, connector: .posthog)
+        // A query without its own LIMIT gets 100 rows and `hasMore`: a part read as the whole would be a wrong number.
+        if response.hasMore == true { throw SourceError.invalidResponse(.posthog, "\(name) returned only part of its rows") }
         return response.results ?? []
     }
 
