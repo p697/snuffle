@@ -104,6 +104,8 @@ enum Analytics {
         case keyFile = "key_file"
         /// 问问's button under an answer (`AppOffer`).
         case ask
+        /// Direct connect buttons on the empty 收入 or 商店 tabs.
+        case money, store
     }
 
     static func addProjectOpened(_ source: AddProjectSource) {

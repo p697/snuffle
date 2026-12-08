@@ -18,6 +18,9 @@ struct StoreView: View {
     @State private var region: String?
     @State private var replying: Review?
     @State private var pickingRegion = false
+    /// The project picked on the empty state when the workspace holds more than one.
+    @State private var emptyTarget: UUID?
+    @State private var connecting: DirectConnectRequest?
 
     enum Filter: Hashable { case toAnswer, all }
 
@@ -47,7 +50,12 @@ struct StoreView: View {
                         }
                         .id(Self.top)
                         if storeProjects.isEmpty {
-                            noStore
+                            StoreEmptyView(
+                                projects: model.projects,
+                                target: EmptyTabTarget.resolve(picked: emptyTarget, recent: model.recentProjectId, in: model.projects),
+                                pick: { emptyTarget = $0 },
+                                connect: connectStore
+                            )
                         } else {
                             if storeProjects.count > 1 { projectPicker(storeProjects, focused: focused) }
                             if let focused {
@@ -103,6 +111,9 @@ struct StoreView: View {
             }
             .sheet(isPresented: $pickingRegion) {
                 if let focused { RegionsSheet(project: focused, region: $region) }
+            }
+            .sheet(item: $connecting) { request in
+                DirectConnectModal(request: request)
             }
             #if DEBUG
             // `-storeProject "Lumen Notes"` picks that project and `-pickRegions` opens its regions: the site's
@@ -250,17 +261,10 @@ struct StoreView: View {
         .accessibilityIdentifier("storeKeyOffer")
     }
 
-    private var noStore: some View {
-        VStack(spacing: 8) {
-            Text("还没有连接商店").font(.system(size: 17, weight: .bold))
-            Text("在项目里连接 App Store Connect 或 Google Play，评论会汇总到这里，可以直接回复。")
-                .font(.system(size: 14))
-                .foregroundStyle(Palette.ink2)
-                .multilineTextAlignment(.center)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    private func connectStore(_ platform: ConnectorID, to project: Project?) {
+        guard !model.settings.demoMode else { return }
+        Analytics.addProjectOpened(.store)
+        connecting = DirectConnectRequest(project: project, platform: platform)
     }
 
     private func empty(answers: Bool) -> some View {
@@ -270,5 +274,125 @@ struct StoreView: View {
             .padding(24)
             .frame(maxWidth: .infinity)
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+/// Empty-tab onboarding for 商店: a compact dual-rating + review preview above direct-connect rows for App Store and
+/// Google Play, sized so both connect actions stay above the fold even with multiple projects.
+private struct StoreEmptyView: View {
+    var projects: [Project]
+    var target: Project?
+    var pick: (UUID) -> Void
+    var connect: (ConnectorID, Project?) -> Void
+    @Environment(\.accent) private var accent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            preview
+            VStack(alignment: .leading, spacing: 8) {
+                EmptyTabTargetRow(
+                    projects: projects,
+                    selected: target,
+                    emptyLabel: String(localized: "连上你的应用商店"),
+                    identifier: "storeEmptyTarget",
+                    pick: pick
+                )
+                CardGroup {
+                    EmptyConnectRow(
+                        platform: .appStore,
+                        title: ConnectorID.appStore.displayName,
+                        tag: "免登录",
+                        subtitle: "搜名字即看评分评论，接密钥可回复",
+                        actionLabel: "去搜",
+                        primary: true,
+                        identifier: "storeEmpty-appStore"
+                    ) {
+                        connect(.appStore, target)
+                    }
+                    RowDivider()
+                    EmptyConnectRow(
+                        platform: .googlePlay,
+                        title: ConnectorID.googlePlay.displayName,
+                        subtitle: "Google 登录 · 看评分并回复评论",
+                        actionLabel: "连接",
+                        identifier: "storeEmpty-googlePlay"
+                    ) {
+                        connect(.googlePlay, target)
+                    }
+                }
+            }
+        }
+    }
+
+    private var preview: some View {
+        EmptyTabPreviewCard(
+            title: "评分和评论汇总在这里",
+            accessibilitySummary: "示例：App Store 与 Google Play 评分及评论回复预览"
+        ) {
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    ratingTile(platform: .appStore, rating: 4.8, countLine: Text("\(128) 个评分"), added: 4)
+                    ratingTile(platform: .googlePlay, rating: 4.6, countLine: Text("全球 \(94) 个评分"), added: nil)
+                }
+                HStack(spacing: 8) {
+                    Stars(rating: 5, size: 9)
+                    Text("早上按一下刷新就能看数据")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink2)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("回复")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Palette.paper)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3)
+                        .background(Palette.ink, in: Capsule())
+                        .fixedSize()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Palette.paper, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            }
+        }
+    }
+
+    private func ratingTile(platform: ConnectorID, rating: Double, countLine: Text, added: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                PlatformLogo(platform: platform, size: 16)
+                Text(verbatim: platform.displayName)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(verbatim: Format.rating(rating))
+                    .font(Typeface.number(32))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                Stars(rating: 5, size: 9)
+            }
+            HStack(spacing: 5) {
+                countLine
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if let added {
+                    Text(verbatim: Format.delta(users: added))
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(Palette.onAccent)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(accent, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .fixedSize()
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.paper, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
     }
 }

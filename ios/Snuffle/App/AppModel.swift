@@ -1740,7 +1740,24 @@ final class AppModel {
         // from the demo world (numbers, boards, dashboards) since there is nothing to sign in to.
         if arguments.contains("-sampleWorkspace") {
             settings.refreshOnOpen = false
-            workspace = Workspace(projects: DemoWorld.projects)
+            var seeded = DemoWorld.projects
+            // `-posthogOnly`: two sample projects without revenue or stores (first with PostHog, second without),
+            // for testing the empty 收入 and 商店 onboarding flows.
+            if arguments.contains("-posthogOnly") {
+                seeded = seeded.prefix(2).enumerated().map { index, item in
+                    var copy = item
+                    copy.unlink(.revenueCat)
+                    copy.unlink(.stripe)
+                    copy.unlink(.appStore)
+                    copy.unlink(.googlePlay)
+                    if index > 0 { copy.unlink(.posthog) }
+                    copy.metrics.revenue = .none
+                    copy.revenueChecked = true
+                    copy.card = CardLayout.standard(for: copy)
+                    return copy
+                }
+            }
+            workspace = Workspace(projects: seeded)
             SharedContainer.workspace.save(workspace)
             UserDefaults.standard.removeObject(forKey: "dismissedDashboardOffers")
             dismissedDashboardOffers = []

@@ -2874,6 +2874,55 @@ final class SnuffleUITests: XCTestCase {
         one("on the certificate")
     }
 
+    /// Empty 商店 and 收入 tabs for a PostHog-only multi-project workspace: every direct-connect row stays above the
+    /// fold, App Store opens its compact connect sheet directly, and PostHog 付费事件 turns on revenue in one tap.
+    func testEmptyTabsOnboarding() {
+        let app = makeApp(["-resetState", "-sampleWorkspace", "-posthogOnly"])
+        app.launch()
+
+        // 商店 tab: multi-project picker + both App Store and Google Play visible above the tab bar on first screen.
+        let storeTab = app.buttons["tab-store"]
+        XCTAssertTrue(storeTab.waitForExistence(timeout: 10))
+        storeTab.tap()
+
+        let appStoreRow = app.buttons["storeEmpty-appStore"]
+        let googlePlayRow = app.buttons["storeEmpty-googlePlay"]
+        XCTAssertTrue(appStoreRow.waitForExistence(timeout: 5))
+        XCTAssertTrue(googlePlayRow.exists)
+        XCTAssertTrue(app.buttons["storeEmptyTarget-Lumen Notes"].exists)
+        XCTAssertTrue(app.buttons["storeEmptyTarget-Pocket Ferry"].exists)
+        let tabBarTop = storeTab.frame.minY
+        attach(app, name: "empty-store-multi")
+        XCTAssertTrue(app.frame.contains(appStoreRow.frame), "App Store row must be visible on screen: \(appStoreRow.frame)")
+        XCTAssertTrue(app.frame.contains(googlePlayRow.frame), "Google Play row must be visible on screen: \(googlePlayRow.frame)")
+        XCTAssertLessThan(googlePlayRow.frame.maxY, tabBarTop, "Google Play row must fit above the tab bar without scrolling: \(googlePlayRow.frame) vs tabBar \(tabBarTop)")
+
+        // Tapping App Store opens the compact App Store connect sheet straight away.
+        appStoreRow.tap()
+        XCTAssertTrue(app.buttons["ascFindApp"].waitForExistence(timeout: 5))
+        app.buttons["connectionBack"].tap()
+        XCTAssertTrue(appStoreRow.waitForExistence(timeout: 5))
+
+        // 收入 tab: PostHog → RevenueCat → Stripe in exact order, all visible above the tab bar.
+        app.buttons["tab-money"].tap()
+        let posthogRow = app.buttons["moneyEmpty-posthog"]
+        let revenueCatRow = app.buttons["moneyEmpty-revenueCat"]
+        let stripeRow = app.buttons["moneyEmpty-stripe"]
+        XCTAssertTrue(posthogRow.waitForExistence(timeout: 5))
+        XCTAssertTrue(revenueCatRow.exists)
+        XCTAssertTrue(stripeRow.exists)
+        XCTAssertLessThan(posthogRow.frame.minY, revenueCatRow.frame.minY, "PostHog comes before RevenueCat")
+        XCTAssertLessThan(revenueCatRow.frame.minY, stripeRow.frame.minY, "RevenueCat comes before Stripe")
+        XCTAssertLessThan(stripeRow.frame.maxY, tabBarTop, "All 3 revenue rows must fit above the tab bar without scrolling: \(stripeRow.frame) vs tabBar \(tabBarTop)")
+        attach(app, name: "empty-money-multi")
+
+        // Tapping PostHog 付费事件 on PostHog-linked Lumen Notes turns on revenue immediately with no sheet.
+        posthogRow.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["revenuePeriod"].waitForExistence(timeout: 8))
+        XCTAssertFalse(posthogRow.exists)
+        attach(app, name: "money-enabled-posthog")
+    }
+
     /// Whether `condition` came true within `seconds`, for what no element's existence shows.
     private func waitUntil(_ seconds: Double, _ condition: () -> Bool) -> Bool {
         let deadline = Date.now.addingTimeInterval(seconds)

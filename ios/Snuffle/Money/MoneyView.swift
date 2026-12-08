@@ -17,17 +17,52 @@ struct MoneyView: View {
     @State private var split: RevenueDetail.Split = .country
     @State private var allOrders = false
     @State private var opened: MoneyPage.OrderGroup.Row?
+    /// The project picked on the empty state when the workspace holds more than one.
+    @State private var emptyTarget: UUID?
+    @State private var connecting: DirectConnectRequest?
+    @State private var editingRevenue: Project?
 
     /// Orders listed before "再看 N 笔".
     private static let ordersShown = 8
 
+    /// Reloads revenue details whenever the tab comes forward, a refresh finishes, or a project enables/changes a
+    /// revenue source right from this tab.
+    private struct RevenueLoadKey: Equatable {
+        struct Source: Equatable {
+            var id: UUID
+            var revenue: MetricSettings.Revenue
+            var stripe: String?
+            var revenueCat: String?
+            var fetchedAt: Date?
+        }
+
+        var lastRefresh: Date?
+        var sources: [Source]
+    }
+
+    private var revenueLoadKey: RevenueLoadKey {
+        RevenueLoadKey(
+            lastRefresh: model.lastRefresh,
+            sources: model.moneyProjects.map {
+                RevenueLoadKey.Source(
+                    id: $0.id,
+                    revenue: $0.metrics.revenue,
+                    stripe: $0.stripe?.resourceId,
+                    revenueCat: $0.revenueCat?.projectId,
+                    fetchedAt: model.snapshot($0.id)?.fetchedAt
+                )
+            }
+        )
+    }
+
     var body: some View {
         let page = MoneyPage(model: model, period: period, day: day, picked: picked)
+        let target = EmptyTabTarget.resolve(picked: emptyTarget, recent: model.recentProjectId, in: model.projects)
         NavigationStack {
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: 12) {
                     ScreenTitle(title: String(localized: "收入")) {
-                        if !page.capable.isEmpty { RevenueSourcePill(project: page.sourceProject) }
+                        if !page.earning.isEmpty, !page.capable.isEmpty { RevenueSourcePill(project: page.sourceProject) }
                     }
                     if page.earning.count > 1 {
                         ProjectPicker(projects: page.earning, picked: page.scope, identifier: "moneyScope", includesAll: page.canCombine) { id in
@@ -36,7 +71,13 @@ struct MoneyView: View {
                         }
                     }
                     if page.earning.isEmpty {
-                        noRevenue(page)
+                        MoneyEmptyView(
+                            projects: model.projects,
+                            target: target,
+                            pick: { emptyTarget = $0 },
+                            enable: enableRevenue,
+                            connect: connectRevenue
+                        )
                     } else {
                         hero(page)
                         orders(page)
@@ -52,48 +93,37 @@ struct MoneyView: View {
             .clearsTabBar()
             .background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
-            // The detail costs several reads per project: only while the tab is in front, and again after a refresh.
-            .task(id: shown ? DetailRead(refresh: model.lastRefresh, sources: model.moneyProjects.map(\.metrics.revenue)) : nil) {
+            // The detail costs several reads per project: only while the tab is in front, and again after a refresh or source change.
+            .task(id: shown ? revenueLoadKey : nil) {
                 guard shown else { return }
                 await model.readRevenueDetails()
             }
             .refreshable { await model.refreshAll() }
             .sheet(item: $opened) { row in OrderSheet(project: row.project, order: row.order) }
-        }
-    }
-
-    /// What the detail is read again for: a refresh, or a project counting revenue another way.
-    private struct DetailRead: Equatable {
-        var refresh: Date?
-        var sources: [MetricSettings.Revenue]
-    }
-
-    @ViewBuilder
-    private func noRevenue(_ page: MoneyPage) -> some View {
-        if page.capable.isEmpty {
-            Text("还没有项目连接收入来源，可以在项目设置里选择 PostHog 付费事件、RevenueCat 或 Stripe。")
-                .font(.system(size: 15))
-                .foregroundStyle(Palette.ink2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(18)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        } else {
-            VStack(spacing: 14) {
-                Text("还没在算收入").font(.system(size: 17, weight: .bold)).foregroundStyle(Palette.ink)
-                RevenueSourceButton(project: page.sourceProject) {
-                    Text("选收入来源")
-                        .font(.system(size: 15, weight: .heavy))
-                        .foregroundStyle(Palette.onAccent)
-                        .padding(.horizontal, 22)
-                        .frame(minHeight: 46)
-                        .background(accent, in: Capsule())
-                }
-                .accessibilityIdentifier("chooseRevenueSource")
+            .sheet(item: $connecting) { request in DirectConnectModal(request: request) }
+            .sheet(item: $editingRevenue) { project in
+                NavigationStack { RevenueSourceSheet(project: project) }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 28)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
+    }
+
+    /// One-tap switch for an already-connected source (PostHog detected/default purchase event, or RevenueCat/Stripe
+    /// whose counting was turned off): saves immediately and loads the tab's live data without a sheet.
+    private func enableRevenue(in project: Project, to source: MetricSettings.Revenue) {
+        guard !model.settings.demoMode else { return }
+        var edited = project
+        edited.metrics.revenue = source
+        edited.revenueChecked = true
+        withAnimation(.snappy) {
+            model.saveEdits(edited, from: project, source: .manual)
+        }
+        Task { await model.readRevenueDetails() }
+    }
+
+    private func connectRevenue(_ platform: ConnectorID, to project: Project?) {
+        guard !model.settings.demoMode else { return }
+        Analytics.addProjectOpened(.money)
+        connecting = DirectConnectRequest(project: project, platform: platform, enablePostHogRevenue: platform == .posthog)
     }
 
     // MARK: The card
@@ -329,6 +359,26 @@ struct MoneyView: View {
                 ProgressView().frame(maxWidth: .infinity)
             } else if day != nil {
                 Text("这一天没有订单").foregroundStyle(Palette.ink2)
+            } else if page.shown.count == 1,
+                      let project = page.shown.first,
+                      case .posthogEvent(let event, _) = project.metrics.revenue,
+                      !model.settings.demoMode {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("没有订单").foregroundStyle(Palette.ink2)
+                    Button { editingRevenue = project } label: {
+                        HStack(spacing: 4) {
+                            Text("按 \(event) 统计 · 修改收入口径")
+                            Image(systemName: "chevron.forward").font(.metaIcon)
+                        }
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 34)
+                        .background(Palette.pill, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("moneyEditCounting")
+                }
             } else {
                 Text("没有订单").foregroundStyle(Palette.ink2)
             }
@@ -649,6 +699,176 @@ enum RevenuePeriod: String, CaseIterable {
         case .today: Text("昨天 \(money)")
         case .week: Text("前 7 天 \(money)")
         case .month: Text("前 30 天 \(money)")
+        }
+    }
+}
+
+/// Empty-tab onboarding for 收入: a compact sample preview above direct-connect rows ordered PostHog → RevenueCat →
+/// Stripe. Already-connected sources switch on in one tap without a sheet, preferring any detected PostHog revenue
+/// event when available.
+private struct MoneyEmptyView: View {
+    var projects: [Project]
+    var target: Project?
+    var pick: (UUID) -> Void
+    var enable: (Project, MetricSettings.Revenue) -> Void
+    var connect: (ConnectorID, Project?) -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(\.accent) private var accent
+    @State private var detectedEvent: RevenueEvent?
+
+    private static let sampleBars: [CGFloat] = [12, 8, 18, 7, 23, 15, 28, 11, 19, 25, 16, 30, 21, 36]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            preview
+            VStack(alignment: .leading, spacing: 8) {
+                EmptyTabTargetRow(
+                    projects: projects,
+                    selected: target,
+                    emptyLabel: String(localized: "连上你的收入来源"),
+                    identifier: "moneyEmptyTarget",
+                    pick: pick
+                )
+                CardGroup {
+                    posthogRow
+                    RowDivider()
+                    revenueCatRow
+                    RowDivider()
+                    stripeRow
+                }
+            }
+        }
+        .task(id: target?.id) {
+            detectedEvent = nil
+            guard let target, target.posthog != nil else { return }
+            detectedEvent = (try? await model.revenueEvents(for: target)).flatMap(RevenueEvent.best)
+        }
+    }
+
+    private var preview: some View {
+        EmptyTabPreviewCard(
+            title: "每天进账多少，一刷新就看到",
+            accessibilitySummary: "示例：收入总额、每日柱状图与订单明细预览"
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(verbatim: Format.money(1280))
+                        .font(Typeface.number(32))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(verbatim: Format.delta(money: 89))
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(Palette.onAccent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(accent, in: Capsule())
+                        .fixedSize()
+                    Spacer(minLength: 4)
+                    (Text("\(14) 笔", comment: "Number of sales, after the revenue amount.")
+                        + Text(verbatim: " · ")
+                        + Text("前 7 天")
+                        + Text(verbatim: " ▲").fontWeight(.heavy).foregroundStyle(Palette.up))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.ink2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(Array(Self.sampleBars.enumerated()), id: \.offset) { index, height in
+                        let isToday = index == Self.sampleBars.count - 1
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(isToday ? accent : Palette.ink)
+                            .opacity(index < 7 ? 0.22 : 1)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: height)
+                    }
+                }
+                .frame(height: 36, alignment: .bottom)
+                .padding(.bottom, 4)
+                .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
+                HStack(spacing: 8) {
+                    Text(verbatim: "🇺🇸")
+                        .font(.system(size: 12))
+                        .frame(width: 22, height: 22)
+                        .background(Palette.card, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    Text("年付 Pro")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                    Text("新购")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Palette.up)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Palette.upSoft, in: Capsule())
+                        .fixedSize()
+                    Spacer(minLength: 4)
+                    Text(verbatim: Format.money(49))
+                        .font(Typeface.number(17))
+                        .foregroundStyle(Palette.ink)
+                        .fixedSize()
+                }
+            }
+            .padding(12)
+            .background(Palette.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private var posthogRow: some View {
+        let linked = target?.posthog != nil
+        return EmptyConnectRow(
+            platform: .posthog,
+            title: String(localized: "PostHog 付费事件"),
+            tag: linked ? "已连接" : nil,
+            subtitle: linked ? "一点直接按 purchase 事件算收入" : "连上 PostHog 后按付费事件统计",
+            actionLabel: linked ? "开启" : "连接",
+            primary: linked,
+            identifier: "moneyEmpty-posthog"
+        ) {
+            if let target, linked {
+                enable(target, detectedEvent?.revenue ?? .posthogEvent(event: "purchase", valueProperty: "value"))
+            } else {
+                connect(.posthog, target)
+            }
+        }
+    }
+
+    private var revenueCatRow: some View {
+        let linked = target?.revenueCat != nil
+        return EmptyConnectRow(
+            platform: .revenueCat,
+            title: ConnectorID.revenueCat.displayName,
+            tag: linked ? "已连接" : nil,
+            subtitle: linked ? "已连 RevenueCat，一点开启统计" : "App 内购、订单明细与 MRR",
+            actionLabel: linked ? "开启" : "连接",
+            primary: linked,
+            identifier: "moneyEmpty-revenueCat"
+        ) {
+            if let target, linked {
+                enable(target, .revenueCat)
+            } else {
+                connect(.revenueCat, target)
+            }
+        }
+    }
+
+    private var stripeRow: some View {
+        let linked = target?.stripe != nil
+        return EmptyConnectRow(
+            platform: .stripe,
+            title: ConnectorID.stripe.displayName,
+            tag: linked ? "已连接" : "一键登录",
+            subtitle: linked ? "已连 Stripe，一点开启统计" : "账户收入、订单与订阅数",
+            actionLabel: linked ? "开启" : "连接",
+            primary: linked,
+            identifier: "moneyEmpty-stripe"
+        ) {
+            if let target, linked {
+                enable(target, .stripe)
+            } else {
+                connect(.stripe, target)
+            }
         }
     }
 }

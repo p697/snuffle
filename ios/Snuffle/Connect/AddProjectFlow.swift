@@ -45,15 +45,18 @@ struct AddProjectFlow: View {
     /// The first project from the welcome screen also offers sample data instead.
     let offersDemo: Bool
     let locked: Bool
+    /// Connecting PostHog from the empty 收入 tab turns on its default purchase event automatically.
+    let enablePostHogRevenue: Bool
     @State private var session: ConnectSession
     @State private var path: [HubRoute]
     @State private var connecting: SourceSetup?
     /// The service just connected to the target, marked on its tile for a moment.
     @State private var justAdded: ConnectorID?
 
-    init(model: AppModel, offersDemo: Bool = false, target: ConnectTarget = .recent, locked: Bool = false, opening: ConnectRoute? = nil) {
+    init(model: AppModel, offersDemo: Bool = false, target: ConnectTarget = .recent, locked: Bool = false, opening: ConnectRoute? = nil, enablePostHogRevenue: Bool = false) {
         self.offersDemo = offersDemo
         self.locked = locked
+        self.enablePostHogRevenue = enablePostHogRevenue
         let session = Self.session(for: target, in: model)
         _session = State(initialValue: session)
         if case .source(let platform) = opening {
@@ -171,6 +174,9 @@ struct AddProjectFlow: View {
 
     /// A source linked: a new project goes on to its summary, a saved one keeps it now and is read again.
     private func linked(added: ConnectorID) {
+        if enablePostHogRevenue, added == .posthog, session.project.posthog != nil, session.project.metrics.revenue == .none {
+            session.project.metrics.revenue = .posthogEvent(event: "purchase", valueProperty: "value")
+        }
         guard let original = session.original else { return showConnected() }
         let saved = session.finished
         model.save(project: saved)
@@ -635,6 +641,36 @@ struct ReconnectSheet: View {
         ConnectSourceSheet(platform: platform, project: Binding(get: { draft }, set: { draft = $0; finished = true }), signsInAgain: true)
             .onDisappear {
                 guard finished else { return }
+                model.save(project: draft)
+                Task { await model.reread([draft]) }
+            }
+    }
+}
+
+/// Connects a missing source directly to a saved project in a single compact sheet, reusing saved accounts when
+/// offered. Optionally turns on PostHog's default purchase event once PostHog links.
+struct DirectConnectSheet: View {
+    var project: Project
+    var platform: ConnectorID
+    var enablePostHogRevenue = false
+    @Environment(AppModel.self) private var model
+    @State private var draft: Project
+    @State private var finished = false
+
+    init(project: Project, platform: ConnectorID, enablePostHogRevenue: Bool = false) {
+        self.project = project
+        self.platform = platform
+        self.enablePostHogRevenue = enablePostHogRevenue
+        _draft = State(initialValue: project)
+    }
+
+    var body: some View {
+        ConnectSourceSheet(platform: platform, project: Binding(get: { draft }, set: { draft = $0; finished = true }), signsInAgain: false)
+            .onDisappear {
+                guard finished else { return }
+                if enablePostHogRevenue, draft.posthog != nil, draft.metrics.revenue == .none {
+                    draft.metrics.revenue = .posthogEvent(event: "purchase", valueProperty: "value")
+                }
                 model.save(project: draft)
                 Task { await model.reread([draft]) }
             }
