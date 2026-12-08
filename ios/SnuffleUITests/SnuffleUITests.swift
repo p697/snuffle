@@ -523,7 +523,7 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
-    /// A PostHog order shows its person, then their year and most used events once read; in long German words and
+    /// A PostHog order shows its person, then their year, surfaces and most used events once read; in long German words and
     /// right-to-left Arabic nothing runs off the screen.
     func testPostHogPayer() {
         for (language, title) in [("zh-Hans", "付款人"), ("de", "Bezahlt von"), ("ar", "الدافع")] {
@@ -541,6 +541,7 @@ final class SnuffleUITests: XCTestCase {
             let features = app.descendants(matching: .any)["payerFeatures"]
             XCTAssertTrue(features.waitForExistence(timeout: 10), language)
             XCTAssertTrue(app.frame.contains(features.frame), language)
+            XCTAssertTrue(app.descendants(matching: .any)["payerSurfaces"].exists, language)
             attach(app, name: "posthog-payer-\(language)")
             app.terminate()
         }

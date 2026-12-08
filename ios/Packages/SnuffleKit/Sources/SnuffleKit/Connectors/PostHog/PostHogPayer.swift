@@ -68,9 +68,19 @@ extension PostHogParsing {
     /// The `PostHogQueries.payerActivity` row; nil for a person with no event in the year.
     public static func payerActivity(_ rows: [[JSONValue]], in project: Project) -> PayerActivity? {
         guard let row = rows.first, row.count >= 8, let events = row[2].int, events > 0 else { return nil }
-        let surfaces = tallies(row[6])
-            .filter { $0.name != PostHogQueries.unclaimed && project.metrics.surfaces?[id: $0.name]?.shown != false }
-            .map { AskOutput.platformName($0.name, in: project) }
+        let surfaces = tallies(row[6]).compactMap { tally -> PayerActivity.Use? in
+            guard tally.name != PostHogQueries.unclaimed else { return nil }
+            if let surface = project.metrics.surfaces?[id: tally.name] {
+                return surface.shown ? PayerActivity.Use(title: surface.title, icon: surface.shownIcon, count: tally.count) : nil
+            }
+            // A project whose surfaces were never found is split as `PostHogQueries.anySurface`.
+            let icon: SurfaceIcon = switch tally.name {
+            case "web": .web
+            case "ios", "android": .phone
+            default: .other
+            }
+            return PayerActivity.Use(title: AskOutput.platformName(tally.name, in: project), icon: icon, count: tally.count)
+        }
         return PayerActivity(
             firstSeen: text(row[0]).flatMap(ISO8601.parse), lastSeen: text(row[1]).flatMap(ISO8601.parse), events: events,
             sessions: row[3].int ?? 0, activeDays: row[4].int ?? 0, recentDays: row[5].int ?? 0, surfaces: surfaces,

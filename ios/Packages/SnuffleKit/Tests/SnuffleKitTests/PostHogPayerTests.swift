@@ -61,9 +61,19 @@ struct PostHogPayerTests {
         ]
         let activity = try #require(PostHogParsing.payerActivity([row], in: project))
         #expect(activity.events == 5747 && activity.sessions == 623 && activity.activeDays == 236 && activity.recentDays == 27)
-        #expect(activity.surfaces == ["Web app"], "hidden surfaces and unclaimed events are left out")
+        #expect(activity.surfaces == [PayerActivity.Use(title: "Web app", icon: .web, count: 5700)], "hidden surfaces and unclaimed events are left out")
         #expect(activity.top.map(\.name) == ["skill_use_success", "button_click", "a", "b", "c"])
         #expect(activity.lastSeen == ISO8601.parse("2026-12-07T15:22:43.026Z"))
+    }
+
+    @Test func aProjectWithoutFoundSurfacesNamesThePlatforms() throws {
+        var project = DemoWorld.projects.first { $0.id == DemoWorld.lumenId }!
+        project.metrics.surfaces = nil
+        let row: [JSONValue] = [.null, .null, .number(3), .number(1), .number(1), .number(1),
+                                .array([.array([.string("ios"), .string("web")]), .array([.number(1), .number(2)])]), .array([.array([]), .array([])])]
+        let activity = try #require(PostHogParsing.payerActivity([row], in: project))
+        #expect(activity.surfaces.map(\.icon) == [.web, .phone])
+        #expect(activity.surfaces.map(\.title).last == "iOS")
     }
 
     @Test func aYearWithoutEventsIsNoActivity() {
