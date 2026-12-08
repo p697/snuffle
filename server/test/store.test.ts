@@ -165,7 +165,7 @@ describe("runs", () => {
     expect(await claim(bobs, { runId, accountId: bob })).toBe("state");
   });
 
-  it("go on after failing or stopping, never after answering", async () => {
+  it("go on after failing or stopping, once after answering, never after a second answer", async () => {
     const wallet = await open();
     const runId = nextId();
     const first = await claim(wallet, { runId });
@@ -177,6 +177,11 @@ describe("runs", () => {
     const third = await claim(wallet, { runId });
     if (typeof third === "string") throw new Error(third);
     await store.recordCall(third.run, record(3), t0, { status: "answered" });
+    // The app asks once more for an answer that showed nothing.
+    const fourth = await claim(wallet, { runId });
+    if (typeof fourth === "string") throw new Error(fourth);
+    expect(fourth).toMatchObject({ call: 4, run: { status: "running" } });
+    await store.recordCall(fourth.run, record(4), t0, { status: "answered" });
     expect(await claim(wallet, { runId })).toBe("state");
   });
 
