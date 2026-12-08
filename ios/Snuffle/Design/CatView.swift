@@ -190,6 +190,7 @@ struct CatHead: View {
     @Environment(AppModel.self) private var model: AppModel?
     @State private var sniffStart = Date()
     @State private var reactionStart = Date()
+    @State private var thinkStart = Date()
     /// What it is doing of its own (`CatLife`), while it lasts.
     @State private var act: Played?
 
@@ -205,7 +206,7 @@ struct CatHead: View {
         let unit = width / CatGeometry.size.width
         let dozing = dozes
         // The clock runs only while something moves: a cat at rest draws nothing per frame.
-        let moving = state.sniffing || state.reaction == .look || state.reading || state.watching || state.petted || act != nil
+        let moving = state.sniffing || state.thinking || state.reaction == .look || state.reading || state.watching || state.petted || act != nil
         TimelineView(.animation(paused: !moving || reduceMotion)) { context in
             let sniff = sniffPhase(at: context.date)
             let pose = pose(at: context.date, sniff: sniff, dozing: dozing)
@@ -239,6 +240,12 @@ struct CatHead: View {
         }
         .onChange(of: state.nudge) { play(.perk) }
         .onChange(of: state.notice) { play(.notice) }
+        .onChange(of: state.found) { old, new in
+            guard new > old else { return }
+            play(.nod)
+            model?.feedback.found()
+        }
+        .onChange(of: state.thinking) { _, thinking in if thinking { thinkStart = .now } }
         .onChange(of: dozing) { _, dozing in play(dozing ? .doze : .wake) }
         .task(id: act) { await playOut() }
         .task(id: life) { await live(life) }
@@ -269,7 +276,7 @@ struct CatHead: View {
             on: scenePhase == .active && !reduceMotion && !state.ducking,
             down: !state.out,
             restless: ready,
-            idle: state.reaction == nil && !state.sniffing && !state.reading && !state.listening && state.gaze == nil && !state.petted
+            idle: state.reaction == nil && !state.sniffing && !state.thinking && !state.reading && !state.listening && state.gaze == nil && !state.petted
         )
     }
 
@@ -322,7 +329,7 @@ struct CatHead: View {
 
     /// Nothing touched for a while, nothing to watch: it dozes where it sits (`CatDirector.dozing`).
     private var dozes: Bool {
-        director?.dozing == true && state.reaction == nil && !state.sniffing && !state.reading && !state.listening
+        director?.dozing == true && state.reaction == nil && !state.sniffing && !state.thinking && !state.reading && !state.listening
             && state.gaze == nil && !state.petted && !state.peeking && act?.act != .purr
     }
 
@@ -416,6 +423,11 @@ struct CatHead: View {
         }
 
         var moves: [CatLife.Move] = []
+        if state.thinking {
+            let t = reduceMotion ? 10 : date.timeIntervalSince(thinkStart)
+            moves.append(CatLife.thinking(t))
+            if !reduceMotion { pose.thought = t }
+        }
         // Dozing, once its eyes have shut; they shut and open again as acts.
         if dozing, act?.act != .doze {
             moves.append(CatLife.dozing)

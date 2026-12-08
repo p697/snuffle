@@ -630,23 +630,30 @@ struct CatSlot: View {
     var turn: UUID
     /// Still looking for the answer, before any words: it sniffs, and glances at the line as each step starts.
     var sniffing = false
+    /// Waiting on the model with nothing to look up: head tipped, thoughts rising.
+    var thinking = false
+    /// Waiting on the person below it: it looks down at what waits for them.
+    var waiting = false
     var status: String?
     /// A web search runs: its ears are up.
     var searching = false
     /// The answer is being written below: its eyes run over the words.
     var reading = false
+    /// How many places it looked have come back: it nods at each.
+    var found = 0
     @Environment(CatDirector.self) private var director
     @State private var reported = false
     @State private var steps = 0
 
-    static let width: CGFloat = 26
+    static let width: CGFloat = 32
 
     var body: some View {
         let seat = CatSeat.answer(turn)
         let room = director.expected(at: seat)
         CatCatch(token: director.landingToken(at: seat), direction: director.lastDirection) { motion in
             if director.sitting(at: seat) {
-                let cat = CatState(out: true, sniffing: sniffing, listening: searching, reading: reading, notice: steps)
+                let cat = CatState(out: true, sniffing: sniffing, listening: searching, reading: reading,
+                                   gaze: waiting ? CGPoint(x: 0.3, y: 0.8) : nil, notice: steps, thinking: thinking, found: found)
                 CatHead(state: director.face(cat, at: seat), width: Self.width, motion: motion, touchable: true)
                     .opacity(director.faded ? 0 : 1)
             }

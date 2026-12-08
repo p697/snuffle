@@ -130,6 +130,9 @@ nonisolated enum CatGeometry {
         return p
     }()
 
+    /// Where a thinking cat's three dots rest over its right ear, smallest first (`CatFace.thought`).
+    static let thoughts: [(x: CGFloat, y: CGFloat, r: CGFloat)] = [(105, 18, 3.4), (114, 7, 4.4), (124, -5, 5.4)]
+
     /// A happy eye: an arch, stroked.
     static func happyEye(_ center: CGPoint) -> CGPath {
         let p = CGMutablePath()

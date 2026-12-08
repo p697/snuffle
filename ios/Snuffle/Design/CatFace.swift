@@ -24,6 +24,8 @@ nonisolated struct CatPose: Equatable {
     var lift: CGFloat = 0
     /// Fast asleep: two z's float over its right ear, above any edge it sleeps behind.
     var asleep = false
+    /// Thinking, this many seconds in: three dots rise over its right ear in turn.
+    var thought: Double?
 }
 
 /// The colours a cat is drawn in: its fur, its eyes and nose (the accent), and its pupils.
@@ -54,6 +56,14 @@ struct CatFace: View, nonisolated Equatable {
             draw(&canvas)
         }
         .frame(width: (CatGeometry.size.width + 2 * Self.margin) * unit, height: (CatGeometry.size.height + 2 * Self.margin) * unit)
+    }
+
+    /// One of a thinking cat's dots, `t` seconds into its 1.8 s round: how far it has risen on the grid and how
+    /// strongly it shows. It fades in rising, then fades out still rising.
+    static func thought(_ t: Double) -> (rise: CGFloat, strength: Double) {
+        guard t > 0 else { return (0, 0) }
+        let p = t.truncatingRemainder(dividingBy: 1.8) / 1.8
+        return (CGFloat(-5 + 14 * p), p < 0.35 ? p / 0.35 : 1 - (p - 0.35) / 0.65)
     }
 
     private func draw(_ canvas: inout GraphicsContext) {
@@ -130,6 +140,15 @@ struct CatFace: View, nonisolated Equatable {
             let nose = Path(CatGeometry.nose)
             layer.fill(nose, with: eye)
             layer.stroke(nose, with: eye, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+        }
+
+        if let thought = pose.thought {
+            for (index, dot) in CatGeometry.thoughts.enumerated() {
+                let (rise, strength) = Self.thought(thought - 0.35 * Double(index))
+                let r = dot.r
+                canvas.fill(Path(ellipseIn: CGRect(x: dot.x - r, y: dot.y - r - rise, width: 2 * r, height: 2 * r)),
+                            with: .color(colors.cat.opacity(strength)))
+            }
         }
 
         if pose.asleep {

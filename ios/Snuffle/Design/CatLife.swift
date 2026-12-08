@@ -23,6 +23,8 @@ nonisolated enum CatLife {
         case perk
         /// It glances at what changed beside it, flicking an ear: a new step.
         case notice
+        /// A quick dip of the head: something it went to look at came back.
+        case nod
         /// Poked: a blink, ears back.
         case poke
         /// Held: happy eyes and a purr's shiver.
@@ -38,6 +40,7 @@ nonisolated enum CatLife {
             case .doubleBlink: 0.44
             case .flick: 0.22
             case .glance, .notice: 0.95
+            case .nod: 0.5
             case .tilt: 1.2
             case .perk: 0.3
             case .poke: 0.5
@@ -99,6 +102,12 @@ nonisolated enum CatLife {
             let k = hold(t, rise: 0.18, stay: 0.52, fall: 0.25)
             move.look = CGPoint(x: k, y: 0.2 * k)
             move.rightEar = flick(t)
+        case .nod:
+            let k = pulse(t, rise: 0.1, fall: 0.38)
+            move.lift = -7 * k
+            move.tilt = 3 * k
+            move.leftEar = 5 * k
+            move.rightEar = 5 * k
         case .poke:
             move.lid = blink(t)
             move.leftEar = 14 * pulse(t, rise: 0.06, fall: 0.4)
@@ -180,6 +189,12 @@ nonisolated enum CatLife {
         let phase = t.truncatingRemainder(dividingBy: 1.6) / 1.6
         let x = phase < 0.85 ? -0.7 + 1.5 * ease(phase / 0.85) : 0.8 - 1.5 * ease((phase - 0.85) / 0.15)
         return CGPoint(x: x, y: 0.55)
+    }
+
+    /// Thinking's pose, `t` seconds in, eased in: head tipped, eyes up and aside.
+    static func thinking(_ t: Double) -> Move {
+        let k = ease(t / 0.3)
+        return Move(look: CGPoint(x: 0.5 * k, y: -0.8 * k), leftEar: -3 * k, tilt: -7 * k)
     }
 
     /// Watching, `t` seconds on the clock: every 3.2 s a glance right and down, toward 问问 from the button or at the

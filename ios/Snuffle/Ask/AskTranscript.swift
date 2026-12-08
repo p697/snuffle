@@ -335,7 +335,7 @@ private struct AskTurnView: View, Equatable {
                     AskAnswerView(turn: turn, stepsOpen: $stepsOpen, showCard: showCard)
                 }
             case .failed, .stopped:
-                if !turn.steps.isEmpty { AskTrace(turn: turn, open: $stepsOpen) }
+                if !turn.steps.isEmpty { AskStatusLine(turn: turn, open: $stepsOpen) }
                 let draft = AskParagraphs.streamed(turn.draft)
                 if !draft.isEmpty { AskProse(text: draft).opacity(0.55) }
                 AskTurnActions(turn: turn)
@@ -487,75 +487,106 @@ struct AskQuestionBubble: View {
     }
 }
 
-/// One line of what is happening, a light sweeping across it, and the cat sniffing beside it when it came to watch.
-private struct AskThinking: View {
-    var turn: UUID
-    var status: String
-    var searching = false
-    /// 问问 is not on screen: the light stops.
-    var paused = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: 0) {
-            CatSlot(turn: turn, sniffing: true, status: status, searching: searching)
-            Group {
-                if reduceMotion {
-                    Text(status).foregroundStyle(Palette.ink2)
-                } else {
-                    TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
-                        let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.8) / 2.8
-                        let center = -0.3 + 1.6 * t
-                        Text(status).foregroundStyle(LinearGradient(
-                            stops: [
-                                .init(color: Palette.mute, location: center - 0.18),
-                                .init(color: Palette.ink, location: center),
-                                .init(color: Palette.mute, location: center + 0.18)
-                            ],
-                            startPoint: .leading, endPoint: .trailing
-                        ))
-                    }
-                }
-            }
-            .font(.system(size: 14, weight: .semibold))
-            .lineLimit(1)
-            .id(status)
-            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 4)), removal: .opacity))
-        }
-        .frame(minHeight: 24, alignment: .leading)
-        .animation(.easeOut(duration: 0.2), value: status)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// "查了 3 处 · 6 秒" at the top of an answer, opening what it looked at.
-private struct AskTrace: View {
+/// The line atop an answer, one view from the first moment to done, so nothing jumps between them: the cat; a stamp
+/// for each place it looked, ticked as each comes back; and what it is doing until the words start, then how many
+/// places it looked, opening what it looked at.
+private struct AskStatusLine: View {
     var turn: AskTurn
+    /// No words yet: it says what it is doing.
+    var live = false
     @Binding var open: Bool
+    /// 问问 is not on screen: what moves stops.
+    var paused = false
+    /// How long it has been thinking since it last had something to do: 0 just now, 1 a moment on, 2 long.
+    @State private var mulled = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 0) {
-                CatSlot(turn: turn.id, reading: turn.status == .running)
-                if let summary { summaryButton(summary) }
+                CatSlot(turn: turn.id, sniffing: live && running != nil, thinking: live && running == nil && waiting == nil,
+                        waiting: live && waiting != nil, status: live ? status : nil, searching: running?.searching == true,
+                        reading: !live && turn.status == .running, found: turn.steps.count(where: \.done))
+                if live {
+                    HStack(spacing: 8) {
+                        if !turn.steps.isEmpty { AskStamps(steps: turn.steps, looking: true, paused: paused) }
+                        AskShimmer(text: status, paused: paused)
+                    }
+                    .accessibilityElement(children: .combine)
+                } else if summary != nil || !turn.steps.isEmpty {
+                    summaryButton
+                }
             }
+            .frame(minHeight: 30, alignment: .leading)
             if open, !turn.steps.isEmpty {
                 AskTimeline(steps: turn.steps)
                     .transition(.opacity.combined(with: .offset(y: -4)))
             }
         }
-        .padding(.top, -6)
+        .padding(.top, -4)
+        .task(id: live && running == nil && waiting == nil ? turn.steps.count : -1) {
+            mulled = 0
+            do {
+                try await Task.sleep(for: .seconds(1.2))
+                mulled = 1
+                try await Task.sleep(for: .seconds(6.8))
+                mulled = 2
+            } catch {}
+        }
     }
 
-    private func summaryButton(_ summary: String) -> some View {
+    /// The newest step still under way.
+    private var running: AskStep? { turn.steps.last(where: { !$0.done }) }
+
+    private var waiting: String? {
+        if turn.changes?.contains(where: { $0.status == .pending }) == true { return String(localized: "等你点头…") }
+        if turn.offers?.contains(where: { $0.status == .waiting }) == true { return String(localized: "等你操作…") }
+        return nil
+    }
+
+    private var status: String {
+        if let waiting { return waiting }
+        if let step = running {
+            guard step.searching else { return step.title }
+            guard let query = step.detail, !query.isEmpty else { return String(localized: "正在上网搜…") }
+            return String(localized: "搜「\(query)」", comment: "A web search under way, with the words searched for.")
+        }
+        return thought
+    }
+
+    /// What the cat says while it thinks with nothing to look up. Before it has looked anywhere, one of a few openers,
+    /// the same all through the turn; just after something came back, that it found a scent; then that it is putting
+    /// what it found together; and once it has taken long, that it is nearly there.
+    private var thought: String {
+        if mulled == 2 { return String(localized: "有点绕，再等我一下", comment: "The cat, thinking for a long while.") }
+        let pick = Int(turn.id.uuid.0)
+        guard let last = turn.steps.last else {
+            return [
+                String(localized: "让我嗅嗅", comment: "The cat, starting to think about a question."),
+                String(localized: "琢磨一下", comment: "The cat, starting to think about a question."),
+                String(localized: "我来看看", comment: "The cat, starting to think about a question.")
+            ][pick % 3]
+        }
+        if mulled == 0, last.failure == nil { return String(localized: "嗅到了！", comment: "The cat, just as something it looked up came back.") }
+        return pick % 2 == 0
+            ? String(localized: "线索齐了，理一理", comment: "The cat, putting together what it looked up.")
+            : String(localized: "对一对数字", comment: "The cat, putting together what it looked up.")
+    }
+
+    private var summaryButton: some View {
         Button {
             withAnimation(.snappy(duration: 0.25)) { open.toggle() }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(turn.status == .done ? Palette.ink : Palette.faint)
-                    .symbolEffect(.bounce, value: turn.status == .done)
-                Text(summary)
+                if !turn.steps.isEmpty {
+                    AskStamps(steps: turn.steps, stacked: turn.status != .running, looking: turn.status == .running, paused: paused)
+                        .padding(.trailing, 2)
+                }
+                if let summary {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(turn.status == .done ? Palette.ink : Palette.faint)
+                        .symbolEffect(.bounce, value: turn.status == .done)
+                    Text(summary)
+                }
                 if !turn.steps.isEmpty {
                     Image(systemName: "chevron.forward")
                         .font(.metaIcon)
@@ -587,6 +618,139 @@ private struct AskTrace: View {
     }
 }
 
+/// What is happening, in one line with a light sweeping across it; held still with Reduce Motion.
+private struct AskShimmer: View {
+    var text: String
+    var paused = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                Text(text).foregroundStyle(Palette.ink2)
+            } else {
+                TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
+                    let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.8) / 2.8
+                    let center = -0.3 + 1.6 * t
+                    Text(text).foregroundStyle(LinearGradient(
+                        stops: [
+                            .init(color: Palette.mute, location: center - 0.18),
+                            .init(color: Palette.ink, location: center),
+                            .init(color: Palette.mute, location: center + 0.18)
+                        ],
+                        startPoint: .leading, endPoint: .trailing
+                    ))
+                }
+            }
+        }
+        .font(.system(size: 14, weight: .semibold))
+        .lineLimit(1)
+        .id(text)
+        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 4)), removal: .opacity))
+        .animation(.easeOut(duration: 0.2), value: text)
+    }
+}
+
+/// A stamp for each place an answer looked, in order: its source's mark, a ring going out on the cat's sniff while it
+/// is read, ticked as it comes back, amber where it needs the person. Only the newest few show while it looks; once
+/// done they gather into a small stack, one for each kind of place.
+private struct AskStamps: View {
+    var steps: [AskStep]
+    var stacked = false
+    /// Still looking: a step not back yet pulses. One left behind by a stopped answer does not.
+    var looking = false
+    var paused = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let size: CGFloat = 20
+    /// The most shown side by side; the rest are counted before them.
+    static let shown = 5
+
+    var body: some View {
+        let items = stacked ? Array(Self.kinds(steps).prefix(3)) : Array(steps.suffix(Self.shown))
+        let hidden = stacked ? 0 : steps.count - items.count
+        HStack(spacing: stacked ? -7 : 5) {
+            if hidden > 0 {
+                Text(verbatim: Format.delta(users: hidden))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Palette.mute)
+                    .padding(.trailing, 1)
+            }
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, step in
+                stamp(step)
+                    .zIndex(Double(items.count - index))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+            }
+        }
+        .fixedSize()
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.58), value: steps.map(\.done))
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.58), value: steps.count)
+        .animation(.snappy(duration: 0.3), value: stacked)
+        .accessibilityHidden(true)
+    }
+
+    private func stamp(_ step: AskStep) -> some View {
+        AskStepIcon(step: step, size: Self.size)
+            .overlay { if looking, !step.done, !stacked { ring } }
+            .overlay(alignment: .bottomTrailing) {
+                if !stacked, let badge = badge(step) {
+                    StateGlyph(kind: badge, size: 11)
+                        .padding(1.5)
+                        .background(Palette.paper, in: Circle())
+                        .offset(x: 5, y: 5)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.2).combined(with: .opacity))
+                }
+            }
+            // Paper around each, so a stack reads as separate stamps.
+            .padding(1.5)
+            .background(Palette.paper, in: RoundedRectangle(cornerRadius: (Self.size + 3) * 0.27, style: .continuous))
+    }
+
+    private func badge(_ step: AskStep) -> StateGlyph.Kind? {
+        if step.failure != nil { return .attention }
+        return step.done ? .done : nil
+    }
+
+    /// A ring going out from the stamp with each of the cat's sniffs.
+    private var ring: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused || reduceMotion)) { context in
+            let t = max(0, context.date.timeIntervalSince(SniffClock.origin))
+            let k = reduceMotion ? 0.3 : t.truncatingRemainder(dividingBy: SniffClock.period) / SniffClock.period
+            RoundedRectangle(cornerRadius: Self.size * 0.3, style: .continuous)
+                .strokeBorder(Palette.ink.opacity(0.35 * (1 - k) * (1 - k)), lineWidth: 1.5)
+                .scaleEffect(1.12 + 0.5 * k)
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// One step for each kind of place, in the order first looked.
+    private static func kinds(_ steps: [AskStep]) -> [AskStep] {
+        var seen = Set<String>()
+        return steps.filter { step in
+            let kind = step.source?.rawValue ?? (step.searching ? "web" : "own")
+            return seen.insert(kind).inserted
+        }
+    }
+}
+
+/// A step's mark: its source's logo, or the web's or 问问's own sign.
+struct AskStepIcon: View {
+    var step: AskStep
+    var size: CGFloat = 18
+
+    var body: some View {
+        if let source = step.source {
+            PlatformLogo(platform: source, size: size)
+        } else {
+            Image(systemName: step.searching ? "globe" : "clock.arrow.circlepath")
+                .font(.system(size: size * 0.55, weight: .bold))
+                .foregroundStyle(Palette.ink)
+                .frame(width: size, height: size)
+                .background(Palette.pill, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+        }
+    }
+}
+
 /// What an answer looked at, along a thin line: each source by its mark, ticked off as it returns, amber where it
 /// needs the person.
 struct AskTimeline: View {
@@ -596,7 +760,7 @@ struct AskTimeline: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(steps) { step in
                 HStack(alignment: .top, spacing: 9) {
-                    icon(step).frame(width: 18, height: 18)
+                    AskStepIcon(step: step)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(step.title).font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.ink)
                         if let failure = step.failure {
@@ -625,19 +789,6 @@ struct AskTimeline: View {
         .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 1.5) }
         .padding(.leading, 13)
     }
-
-    @ViewBuilder
-    private func icon(_ step: AskStep) -> some View {
-        if let source = step.source {
-            PlatformLogo(platform: source, size: 18)
-        } else {
-            Image(systemName: step.searching ? "globe" : "clock.arrow.circlepath")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .frame(width: 18, height: 18)
-                .background(Palette.pill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-        }
-    }
 }
 
 /// A question's answer, one view from its first words to done so nothing jumps when it finishes: what it is doing
@@ -664,13 +815,8 @@ private struct AskAnswerView: View {
     var body: some View {
         let text = answer?.answer ?? shown ?? AskParagraphs.streamed(turn.draft)
         VStack(alignment: .leading, spacing: 12) {
-            if text.isEmpty, answer == nil {
-                AskThinking(turn: turn.id, status: status, searching: searching, paused: !ask.isVisible)
-                    .transition(.opacity)
-            } else {
-                // Shown before any step too, so nothing moves down when the answer is done.
-                AskTrace(turn: turn, open: $stepsOpen)
-            }
+            // Shown before any step too, so nothing moves down when the answer is done.
+            AskStatusLine(turn: turn, live: text.isEmpty && answer == nil, open: $stepsOpen, paused: !ask.isVisible)
             VStack(alignment: .leading, spacing: 14) {
                 if !text.isEmpty { prose(text) }
                 // A change waits here for the person's go-ahead, and a button for them to act, and stay as they are
@@ -848,19 +994,6 @@ private struct AskAnswerView: View {
             }
         }
         return nil
-    }
-
-    // MARK: While it is written
-
-    private var searching: Bool { turn.steps.last(where: { !$0.done })?.searching == true }
-
-    private var status: String {
-        if turn.changes?.contains(where: { $0.status == .pending }) == true { return String(localized: "等你点头…") }
-        if turn.offers?.contains(where: { $0.status == .waiting }) == true { return String(localized: "等你操作…") }
-        if let step = turn.steps.last(where: { !$0.done }) {
-            return step.searching ? String(localized: "正在上网搜…") : step.title
-        }
-        return String(localized: "正在想…")
     }
 
     // MARK: Once done
