@@ -50,6 +50,12 @@ final class Feedback {
         soft.impactOccurred(intensity: 0.4)
     }
 
+    /// A paw pressed down like a stamp.
+    func stamp() {
+        guard hapticsOn else { return }
+        medium.impactOccurred(intensity: 0.8)
+    }
+
     /// The cat poked.
     func poke() {
         guard hapticsOn else { return }

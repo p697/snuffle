@@ -14,6 +14,8 @@ final class ReviewAsker {
     /// Set by `AppModel`.
     var demoMode: () -> Bool = { false }
     var refreshing: () -> Bool = { false }
+    /// The streak's three paws beside the refresh button, just before it asks (`StreakPaws`).
+    var stampStreak: () -> Void = {}
 
     static let settleWindow: Duration = .seconds(15)
     static let sessionGap: TimeInterval = 30 * 60
@@ -124,7 +126,9 @@ final class ReviewAsker {
         }
         let touchesBefore = touches
         let streak = source == .refresh
-        try? await Task.sleep(for: streak ? .milliseconds(600) : .milliseconds(1500))
+        // The streak asks half a second after its third paw lands.
+        if streak { stampStreak() }
+        try? await Task.sleep(for: streak ? StreakPaws.length + .milliseconds(500) : .milliseconds(1500))
         guard !Task.isCancelled, settled, allowed, streak || touches == touchesBefore, let scene = Self.scene else { return }
         tried = true
         prompt.asked(at: .now, version: Self.version)
