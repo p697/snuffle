@@ -9,7 +9,16 @@
     "sub": "One tap refreshes every project. When a number moves, it tells you why."
   },
   "download": {
-    "soon": "Coming soon"
+    "soon": "Coming soon",
+    "beta": "iPhone beta",
+    "scan": "Scan with your iPhone camera to join",
+    "how": "New to TestFlight? 3 steps"
+  },
+  "join": {
+    "get": ["Get TestFlight", "Apple’s free app for betas", "Open App Store"],
+    "open": ["Open the invite", "Scan this with your iPhone camera", "Right here on this iPhone", "Open invite"],
+    "install": ["Accept, then Install", "Two taps, and the cat moves onto your Home Screen.", "Accept", "Install"],
+    "note": "Needs iOS 18 or later. Android is on the way."
   },
   "trust": ["Open source", "Direct connection", "Keys on device"],
   "data": {
@@ -79,6 +88,10 @@
       {
         "q": "What is Snuffle?",
         "a": "Snuffle is a phone app that puts the new users, revenue and store reviews of every project you run in one place. One tap refreshes them all, and when a number moves you can ask it why. It is made for indie developers, product managers and founders who run more than one app, website or service."
+      },
+      {
+        "q": "How do I join the beta?",
+        "a": "Snuffle is in public beta on TestFlight, free to join. Open the invite on this page on your iPhone (or scan the code from a computer), get Apple’s TestFlight app, then tap Accept and Install. Needs iOS 18 or later."
       },
       {
         "q": "Which services does it work with?",
