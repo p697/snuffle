@@ -68,7 +68,7 @@ extension LiveProviderTests {
             Self.query: (200, #"{"results":[["2026-11-09",40,null],["2026-11-09",0,40],["2026-11-09",1,12],["2026-11-16",0,9]]}"#)
         ])
         let retention = await ask("retention", #"{"weeks":4}"#)
-        #expect(retention.query?.contains("toStartOfWeek(toTimeZone(timestamp, \(PostHogQueries.literal(TimeZone(identifier: "UTC")!.identifier))), 1)") == true, "Monday weeks")
+        #expect(retention.query?.contains("toStartOfWeek(d0, 1)") == true, "Monday weeks")
         let object = try AskToolsTests.object(retention.output)
         #expect(object["currentWeek"] as? String == "2026-11-16")
         let rows = try #require(object["rows"] as? [[Any]])
@@ -81,6 +81,23 @@ extension LiveProviderTests {
         #expect(cohorts.rows[2].rates == [1, 0.3, nil, nil] && cohorts.rows[0].rates == [nil, nil, nil, nil])
         #expect(cohorts.mean == [1, nil, nil, nil], "this week's cell is partial")
         #expect(cohorts.rows.map(\.partial) == [3, 2, 1, nil])
+
+        // By day: each day N over the cohort's people whose day N is over, pooled across cohorts.
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/": (200, #"{"timezone":"UTC","week_start_day":1}"#),
+            Self.query: (200, #"{"results":[["2026-11-02",0,50,0],["2026-11-02",1,50,10],["2026-11-02",7,50,5],["2026-11-09",0,40,0],["2026-11-09",1,40,6],["2026-11-09",7,20,1]]}"#)
+        ])
+        let daily = await ask("retention", #"{"weeks":4,"period":"day","platform":"ios"}"#)
+        let byDay = try AskToolsTests.object(daily.output)
+        #expect(byDay["columns"] as? [String] == ["cohort", "new", "day1", "day3", "day7", "day14", "day30"])
+        let dayRows = try #require(byDay["rows"] as? [[Any]])
+        #expect(dayRows.count == 2 && dayRows[0][1] as? Int == 50 && dayRows[0][2] as? Double == 20 && dayRows[0][3] is NSNull)
+        let averages = try #require(byDay["averagePercent"] as? [String: Any])
+        #expect(averages["day1"] as? Double == 17.8 && averages["day7"] as? Double == 8.6, "16 of 90, 6 of 70")
+        #expect((byDay["definition"] as? String)?.contains("only what was sent on iOS") == true)
+        let days = try #require(daily.visual?.retention)
+        #expect(days.period == "Day" && days.rows.count == 2 && days.rows[1].rates[1] == 0.15 && days.rows[1].rates[7] == 0.05)
+        #expect(days.rows[1].partial == 2 && days.rows[1].rates[2] == nil, "nobody's day 2 is over yet")
 
         StubProtocol.reset([
             "us.posthog.com/api/projects/42/": (200, #"{"week_start_day":0}"#),

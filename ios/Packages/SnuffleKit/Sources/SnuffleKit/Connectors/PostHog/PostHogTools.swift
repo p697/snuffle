@@ -5,7 +5,7 @@ extension PostHogConnector: ProvidesTools {
     public var tools: [ToolSpec] {
         [
             ToolSpec(EventsTool()), ToolSpec(EventPropertiesTool()), ToolSpec(MetricDailyTool()), ToolSpec(MetricWindowTool()),
-            ToolSpec(PropertyStatsTool()), ToolSpec(RetentionTool()), ToolSpec(FunnelTool()), ToolSpec(TrafficSourcesTool()),
+            ToolSpec(PropertyStatsTool()), ToolSpec(RetentionTool()), ToolSpec(EngagementTool()), ToolSpec(FunnelTool()), ToolSpec(TrafficSourcesTool()),
             ToolSpec(DashboardsTool()), ToolSpec(InsightTool()), ToolSpec(ChartTool()), ToolSpec(SQLTool()), ToolSpec(PostHogReadTool())
         ] + changeTools
     }
@@ -244,31 +244,104 @@ struct MetricWindowTool: PostHogTool {
 struct RetentionTool: PostHogTool {
     struct Arguments: Equatable, Sendable {
         var weeks: Int
+        /// Day N (came back exactly N days after their first day) instead of calendar weeks.
+        var byDay = false
+        var platform: String?
+        /// The event that puts someone in a cohort, the first time they send it; nil: the project's new users.
+        var start: String?
+        /// The event that counts as coming back; nil: any counted activity.
+        var returning: String?
     }
 
+    private enum Period: String, CaseIterable { case week, day }
+
     let name = "retention"
-    let summary = "Weekly cohorts of new people and how many came back in each later week; the current week is partial."
-    let parameters = [ToolParameter("weeks", ToolParameter.integer("4–12, default 8."))]
+    let summary = "Cohorts by the week people joined and how many came back: in each later calendar week, or on day 1, 3, 7, 14 and 30 after their first day (period day, the usual app benchmark). Can keep one platform and take the event that starts a cohort (e.g. an install or signup event) and the event that counts as coming back."
+    let parameters = [
+        ToolParameter("weeks", ToolParameter.integer("Weeks of cohorts: 4–12, default 8.")),
+        ToolParameter("period", ToolParameter.string("week (default): back in a later calendar week. day: back on exactly day N after the first day.", values: Period.allCases.map(\.rawValue))),
+        MetricArguments.platform,
+        ToolParameter("start", ToolParameter.string("Event whose first send puts someone in a cohort; default the project's new users.")),
+        ToolParameter("returning", ToolParameter.string("Event that counts as coming back; default any activity the project counts."))
+    ]
     let shapes: [ToolResultShape] = [.retention]
     let doc = ToolDoc(
-        arguments: "`project`, `weeks` (4–12, default 8)",
-        result: "Weekly cohorts of new people (as the project counts new users) and how many came back in each later week; the current week is partial, weeks not yet come are null. Weeks start on the PostHog project's first weekday."
+        arguments: "`project`, `weeks` (4–12, default 8), `period` (`week` or `day`), `platform`, `start`, `returning` (event names)",
+        result: "Cohorts by the week people joined (the project's new users, or the first send of `start`) and how many came back (any activity, or `returning`): in each later calendar week, or on day 1–30 after their first day. Only periods that are over count. Weeks start on the PostHog project's first weekday."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
-        Arguments(weeks: try read.int("weeks", in: 4...12, default: 8))
+        Arguments(
+            weeks: try read.int("weeks", in: 4...12, default: 8),
+            byDay: try read.choice("period", Period.self, default: .week) == .day,
+            platform: try read.text("platform"),
+            start: try read.text("start"),
+            returning: try read.text("returning")
+        )
     }
 
     func title(_ arguments: Arguments, project: Project?) -> String {
-        String(localized: "近 \(arguments.weeks) 周的留存", bundle: .module)
+        let label = arguments.byDay
+            ? String(localized: "近 \(arguments.weeks) 周的每日留存", bundle: .module)
+            : String(localized: "近 \(arguments.weeks) 周的留存", bundle: .module)
+        return MetricTitle.on(arguments.platform, project: project, label)
     }
 
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
-        try await provider.askRetention(arguments.weeks, project: project, now: provider.now())
+        try await provider.askRetention(arguments, project: project, now: provider.now())
     }
 
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
-        world.retention(arguments.weeks, project: project)
+        try world.retention(arguments, project: project)
+    }
+}
+
+struct EngagementTool: PostHogTool {
+    struct Arguments: Equatable, Sendable {
+        var range: AskRange
+        var platform: String?
+    }
+
+    /// The longest range it reads: two scans of every event with a session.
+    static let maxDays = 31
+
+    let name = "engagement"
+    let summary = "How much people use the product over whole days (default the 7 before today), per platform and in total: active people, average daily active, daily over window active (DAU/MAU for 28–31 days), active days per person, sessions and minutes per person per active day (mean, median, 90th percentile, share under a minute). Minutes are estimated from sessions."
+    let parameters = [
+        MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day (default yesterday)"),
+        MetricArguments.platform
+    ]
+    let shapes: [ToolResultShape] = [.split]
+    let doc = ToolDoc(
+        arguments: "`project`, `from`, `to` (whole days, default the 7 before today, at most 31), `platform`",
+        result: "Per platform and in total: active people, average daily active, daily over window active, active days per person, sessions and minutes per person per active day (mean, median, 90th percentile, share under a minute), from each session's first to last event."
+    )
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        Arguments(range: try read.range(), platform: try read.text("platform"))
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        MetricTitle.on(arguments.platform, project: project, String(localized: "使用时长与粘性", bundle: .module))
+    }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        try await provider.askEngagement(arguments, project: project, now: provider.now())
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        try world.engagement(arguments, project: project)
+    }
+
+    /// Whole days: `to` defaults to yesterday, today is never read.
+    static func span(_ range: AskRange, now: Date, zone: TimeZone) throws(ToolInvalid) -> AskSpan {
+        let yesterday = AskDay(now, in: zone).adding(days: -1, in: zone)
+        var range = range
+        range.to = min(range.to ?? yesterday, yesterday)
+        if let from = range.from, from > yesterday { throw ToolInvalid(detail: "\"from\" must be before today: engagement reads whole days.") }
+        let span = try AskSpan.resolve(range, defaultDays: 7, now: now, zone: zone)
+        guard span.days <= maxDays else { throw ToolInvalid(detail: "The range is \(span.days) days; engagement reads at most \(maxDays).") }
+        return span
     }
 }
 

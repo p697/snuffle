@@ -296,19 +296,77 @@ enum AskOutput {
 
     // MARK: retention
 
-    /// Each cohort's size and how many came back each later week (index 1 on), by cohort week start.
+    /// Weekly: each cohort's size and how many came back each later week (index 1 on), by cohort week start. By day:
+    /// each cohort's people whose day N is over and how many of them came back on it (day 0: the cohort's size).
     struct Retention: Sendable {
         var cohorts: [AskDay: [Int: Int]] = [:]
+        var days: [AskDay: [Int: (eligible: Int, back: Int)]] = [:]
     }
 
-    static func retention(_ read: Retention, project: Project, weeks: [AskDay], mondays: Bool, query: String?) -> AskOutcome {
-        let settings = project.metrics
-        let cohort = switch settings.newUsers {
-        case .event(let name): "people (person_id) who first sent \(quoted(name)) that week"
-        case .firstSeen: "\(settings.unit == .install ? "installations (distinct_id)" : "people (person_id)") first seen that week (nothing counted in the \(PostHogQueries.firstSeenLookbackDays) days before)"
+    /// The days `retention` by day writes out, of `AskQueries.retentionDays`; the chart shows each of the first two weeks.
+    static let retentionShown = [1, 3, 7, 14, 30]
+
+    static func retention(_ read: Retention, _ arguments: RetentionTool.Arguments, project: Project, weeks: [AskDay], mondays: Bool, query: String?) -> AskOutcome {
+        let settings = AskQueries.counting(project.metrics, platform: arguments.platform)
+        let cohort: String
+        switch (arguments.start, settings.newUsers) {
+        case (let start?, _): cohort = "people (person_id) who first sent \(quoted(start)) that week"
+        case (nil, .event(let name)): cohort = "people (person_id) who first sent \(quoted(name)) that week"
+        case (nil, .firstSeen):
+            cohort = "\(settings.unit == .install ? "installations (distinct_id)" : "people (person_id)") first seen that week (nothing counted in the \(PostHogQueries.firstSeenLookbackDays) days before)"
         }
-        let activity = settings.activityEvent.map { "sending \(quoted($0))" } ?? "any event"
-        let definition = "cohorts: \(cohort); returning: active in a later week (\(activity) \(surfaceText(settings))\(conditionText(settings))); weeks start on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)"
+        let activity = arguments.returning.map { "sending \(quoted($0))" }
+            ?? "\(settings.activityEvent.map { "sending \(quoted($0))" } ?? "any event") \(surfaceText(settings))\(conditionText(settings))"
+        let returning = arguments.byDay ? "back on exactly day N after their first day (\(activity))" : "active in a later week (\(activity))"
+        let platform = arguments.platform.map { "; only what was sent on \(platformName($0, in: project))" } ?? ""
+        let definition = "cohorts: \(cohort); returning: \(returning)\(platform); weeks start on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)"
+        return arguments.byDay
+            ? retentionByDay(read, definition: definition, project: project, weeks: weeks, query: query)
+            : retentionByWeek(read, definition: definition, project: project, weeks: weeks, query: query)
+    }
+
+    private static func retentionByDay(_ read: Retention, definition: String, project: Project, weeks: [AskDay], query: String?) -> AskOutcome {
+        var rows: [AskJSON] = []
+        var drawn: [InsightResult.Retention.Row] = []
+        var eligible: [Int: Int] = [:], back: [Int: Int] = [:]
+        func rate(_ cell: (eligible: Int, back: Int)?) -> Double? {
+            guard let cell, cell.eligible > 0 else { return nil }
+            return Double(cell.back) / Double(cell.eligible)
+        }
+        for week in weeks {
+            let cells = read.days[week] ?? [:]
+            let size = cells[0]?.eligible ?? 0
+            guard size > 0 else { continue }
+            rows.append(.array([.string(week.description), .int(size)] + retentionShown.map { rate(cells[$0]).map(AskJSON.percent) ?? .null }))
+            for (day, cell) in cells where day > 0 {
+                eligible[day, default: 0] += cell.eligible
+                back[day, default: 0] += cell.back
+            }
+            // A day some of the cohort have not reached yet is still filling up.
+            let partial = (1...14).first { (cells[$0]?.eligible ?? 0) < size }
+            drawn.append(InsightResult.Retention.Row(date: InsightResult.day(week.description), size: Double(size), rates: [1] + (1...14).map { rate(cells[$0]) }, partial: partial))
+        }
+        let pooled = { (day: Int) -> Double? in
+            guard let people = eligible[day], people > 0 else { return nil }
+            return Double(back[day] ?? 0) / Double(people)
+        }
+        let averages = retentionShown.compactMap { day in pooled(day).map { AskJSON.Field(key: "day\(day)", value: .percent($0)) } }
+        let bases = retentionShown.compactMap { day in eligible[day].flatMap { $0 > 0 ? AskJSON.Field(key: "day\(day)", value: .int($0)) : nil } }
+        let fields: [AskJSON.Field] = [
+            AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
+            AskJSON.Field(key: "definition", value: .string(definition)),
+            AskJSON.Field(key: "columns", value: .array((["cohort", "new"] + retentionShown.map { "day\($0)" }).map { .string($0) })),
+            AskJSON.Field(key: "rows", value: .array(rows)),
+            AskJSON.Field(key: "averagePercent", value: .object(averages)),
+            AskJSON.Field(key: "averageOverPeople", value: .object(bases)),
+            AskJSON.Field(key: "note", value: "Each percent is over the cohort's people whose day N is over; null: nobody's is yet. averagePercent pools every cohort.")
+        ]
+        let detail = pooled(1).map { String(localized: "次日留存 \(Format.percent($0))", bundle: .module) }
+        let visual = AskVisual.retention(InsightResult.Retention(period: "Day", rows: drawn, mean: [1] + (1...14).map(pooled)))
+        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: visual)
+    }
+
+    private static func retentionByWeek(_ read: Retention, definition: String, project: Project, weeks: [AskDay], query: String?) -> AskOutcome {
         let current = weeks.count - 1
         var rows: [AskJSON] = []
         var drawn: [InsightResult.Retention.Row] = []
@@ -356,6 +414,73 @@ enum AskOutput {
         }
         let visual = AskVisual.retention(InsightResult.Retention(period: "Week", rows: drawn, mean: mean))
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: visual)
+    }
+
+    // MARK: engagement
+
+    /// One platform's use over a range, or everyone's (empty platform): `AskQueries.engagement`'s row.
+    struct Engagement: Sendable, Equatable {
+        var platform: String
+        var personDays: Int
+        var people: Int
+        var sessions: Int
+        var mean: Double
+        var median: Double
+        var p90: Double
+        /// Person-days under a minute.
+        var short: Int
+
+        init(platform: String, personDays: Int, people: Int, sessions: Int, mean: Double, median: Double, p90: Double, short: Int) {
+            (self.platform, self.personDays, self.people, self.sessions) = (platform, personDays, people, sessions)
+            (self.mean, self.median, self.p90, self.short) = (mean, median, p90, short)
+        }
+
+        init?(_ row: [JSONValue]) {
+            // The total's platform is empty, which reads as no string.
+            guard row.count >= 8, let personDays = row[1].int, personDays > 0 else { return nil }
+            self.init(platform: row[0].string ?? "", personDays: personDays, people: row[2].int ?? 0, sessions: row[3].int ?? 0,
+                      mean: row[4].double ?? 0, median: row[5].double ?? 0, p90: row[6].double ?? 0, short: row[7].int ?? 0)
+        }
+    }
+
+    static func engagement(_ rows: [Engagement], project: Project, span: AskSpan, platform: String?, query: String?) -> AskOutcome {
+        let settings = AskQueries.counting(project.metrics, platform: platform)
+        let days = Double(span.days)
+        let who = settings.unit == .install ? "installations (distinct_id)" : "people (person_id)"
+        let on = platform.map { " on \(platformName($0, in: project))" } ?? " \(surfaceText(settings))"
+        let definition = "active: \(who) who sent any counted event with a session\(on)\(conditionText(settings)), \(span.first) through \(span.last) "
+            + "(\(span.days) whole days, \(zone(project).identifier)); minutes per active day: each session that started that day, first to last event, "
+            + "added up per person (time after the last event is not seen, so this runs low); dailyOverWindowPercent: average daily active over "
+            + "people active in the range (DAU/MAU for a month, DAU/WAU for a week)"
+        let total = rows.first { $0.platform.isEmpty } ?? (rows.count == 1 ? rows.first : nil)
+        let parts = rows.filter { !$0.platform.isEmpty }
+        func line(_ row: Engagement, name: String) -> AskJSON {
+            let daily = Double(row.personDays) / days
+            let people = Double(max(1, row.people))
+            return .array([
+                .string(name), .int(row.people), .number(daily, digits: 0), .percent(daily / people),
+                .number(Double(row.personDays) / people, digits: 1), .number(Double(row.sessions) / Double(row.personDays), digits: 1),
+                .number(row.mean, digits: 1), .number(row.median, digits: 1), .number(row.p90, digits: 1),
+                .percent(Double(row.short) / Double(row.personDays))
+            ])
+        }
+        var lines: [AskJSON] = []
+        if platform == nil, let total { lines.append(line(total, name: "all")) }
+        lines += (platform == nil ? parts : rows).map { line($0, name: $0.platform.isEmpty ? (platform ?? "all") : $0.platform) }
+        let fields: [AskJSON.Field] = [
+            AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
+            AskJSON.Field(key: "definition", value: .string(definition)),
+            AskJSON.Field(key: "columns", value: .array(["platform", "activePeople", "dailyActiveAvg", "dailyOverWindowPercent", "activeDaysPerPerson",
+                                                        "sessionsPerActiveDay", "minutesMean", "minutesMedian", "minutesP90", "underAMinutePercent"].map { .string($0) })),
+            AskJSON.Field(key: "rows", value: .array(lines))
+        ]
+        let detail = total.map { row in
+            String(localized: "日均 \(Format.compact(Int((Double(row.personDays) / days).rounded()))) 人 · 每人每天 \(Format.decimal(row.mean, digits: 1)) 分钟", bundle: .module)
+        }
+        let bars = parts.count >= 2
+            ? AskVisual.bars(parts.map { AskVisual.Point(label: platformName($0.platform, in: project), value: ($0.mean * 10).rounded() / 10) }, money: false)
+            : nil
+        return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query, visual: bars)
     }
 
     // MARK: funnel

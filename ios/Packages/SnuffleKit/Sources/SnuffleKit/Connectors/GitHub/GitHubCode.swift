@@ -1,0 +1,299 @@
+import Foundation
+
+/// A place in the code a search found: the file and the lines around what matched.
+struct CodeHit: Hashable, Sendable {
+    var repository: String
+    var path: String
+    var lines: [String]
+    var url: URL?
+}
+
+/// One file, or a folder's entries, as the code tool reads it.
+enum CodeFile: Hashable, Sendable {
+    case file(repository: String, path: String, text: String, url: URL?)
+    case folder(repository: String, path: String, entries: [String], url: URL?)
+}
+
+/// The product's own code, read from its GitHub repositories when 问问 asks (`CodeTool`): code search takes 10
+/// requests a minute, a file one point of the 5,000 an hour.
+extension GitHubClient {
+    /// Files in `repositories` where all of `words` appear, best match first, with the lines that matched.
+    func codeSearch(_ words: [String], repositories: [String]) async throws -> (total: Int, hits: [CodeHit]) {
+        guard !repositories.isEmpty, !words.isEmpty else { return (0, []) }
+        let query = (words.map(CodeTool.quoted) + repositories.map { "repo:\($0)" }).joined(separator: " ")
+        var request = rest("search/code", ["q": query, "per_page": "\(CodeTool.maxResults)"])
+        request.setValue("application/vnd.github.text-match+json", forHTTPHeaderField: "Accept")
+        struct Page: Decodable {
+            struct Item: Decodable {
+                struct Repository: Decodable { let full_name: String }
+                struct Match: Decodable { let fragment: String? }
+                let path: String
+                let html_url: String?
+                let repository: Repository
+                let text_matches: [Match]?
+            }
+            let total_count: Int
+            let items: [Item]
+        }
+        let page = try await http.decode(Page.self, request, connector: .github)
+        let hits = page.items.map { item in
+            CodeHit(
+                repository: item.repository.full_name, path: item.path,
+                lines: (item.text_matches ?? []).compactMap(\.fragment),
+                url: item.html_url.flatMap(URL.init(string:))
+            )
+        }
+        return (page.total_count, hits)
+    }
+
+    /// The file or folder at `path` on the default branch of `repository`; nil when there is none.
+    func codeFile(_ path: String, repository: String) async throws -> CodeFile? {
+        let encoded = path.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/")
+        let data: Data
+        do {
+            data = try await http.send(rest("repos/\(repository)/contents/\(encoded)"), connector: .github)
+        } catch SourceError.http(.github, 404, _) {
+            return nil
+        }
+        let json = try JSONDecoder().decode(JSONValue.self, from: data)
+        if let entries = json.items {
+            let names = entries.compactMap { entry -> String? in
+                guard let name = entry["name"]?.string else { return nil }
+                return entry["type"]?.string == "dir" ? name + "/" : name
+            }
+            return .folder(repository: repository, path: path, entries: names, url: CodeTool.webURL(repository, path))
+        }
+        guard json["type"]?.string == "file" else { return nil }
+        let url = json["html_url"]?.string.flatMap(URL.init(string:))
+        guard let content = json["content"]?.string,
+              let bytes = Data(base64Encoded: content.replacingOccurrences(of: "\n", with: "")) else {
+            // Past 1 MB GitHub sends no content.
+            return .file(repository: repository, path: path, text: "", url: url)
+        }
+        return .file(repository: repository, path: path, text: String(decoding: bytes, as: UTF8.self), url: url)
+    }
+}
+
+/// `code`: what the product's code says, for what an event means and when it is sent, how a feature works or is
+/// gated, and what a screen offers. Reads the default branch of the project's repositories; nothing names a person.
+struct CodeTool: SourceTool {
+    struct Arguments: Equatable, Sendable {
+        var words: [String]
+        var path: String?
+        var repository: String?
+        var around: String?
+    }
+
+    static let maxResults = 10
+    /// Characters of one search hit's lines, and of a file read at once.
+    static let hitCharacters = 700
+    static let fileCharacters = 14_000
+    /// Lines kept before and after each place `around` names, and how many places.
+    static let context = 40
+    static let places = 3
+
+    let name = "code"
+    let summary = "The product's own code in its GitHub repositories (default branch). search: files where all its words appear, such as an event name (\"purchase_succeeded\"), a screen, a feature or a setting, with the lines that matched (up to 10 files). path: one file with numbered lines, or a folder's entries; around keeps the lines near a word. For what an event means and when it is sent, how a feature works or is gated, what a screen offers: read it before guessing from a name or saying the data cannot tell."
+    let parameters = [
+        ToolParameter("search", ToolParameter.string("Words or a name all of which a file must contain, as written in code (often English): \"paywall_shown\", \"onboarding step\". At most five words.")),
+        ToolParameter("path", ToolParameter.string("A file or folder from a search result or a pull request, e.g. \"apps/mobile/src/services/analytics/events.ts\"; \"\" is the repository's top folder.")),
+        ToolParameter("repository", ToolParameter.string("owner/repo, for path when the project has several repositories, or to search one.")),
+        ToolParameter("around", ToolParameter.string("With path: only the lines near this word (each of its first \(CodeTool.places) places, \(CodeTool.context) lines either side)."))
+    ]
+    let shapes: [ToolResultShape] = []
+    let doc = ToolDoc(
+        arguments: "`project`, `search` (words a file must all contain) or `path` (a file or folder) with `repository` (owner/repo, when the project has several) and `around` (a word to read near)",
+        result: "search: the files where the words appear (≤ \(CodeTool.maxResults), best first; GitHub's code search over the default branch), each with its repository, path, URL and the lines that matched (≤ \(CodeTool.hitCharacters) characters). path: a file's numbered lines (≤ \(CodeTool.fileCharacters / 1_000),000 characters; with `around`, the \(CodeTool.context) lines either side of each of its first \(CodeTool.places) places), or a folder's entries. Never an author."
+    )
+
+    func offered(to project: Project) -> Bool { !project.links(.github).isEmpty }
+
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
+        let words = Self.words(try read.text("search"))
+        let path = read.values["path"]?.string.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) }
+        let around = try read.text("around")
+        guard words.isEmpty != (path == nil) else { throw ToolInvalid(detail: "Give either \"search\" (words) or \"path\" (a file or folder).") }
+        if let path, path.contains("..") { throw ToolInvalid(detail: "\"path\" must be a path in the repository.") }
+        if around != nil, path == nil { throw ToolInvalid(detail: "\"around\" goes with \"path\".") }
+        return Arguments(words: words, path: path, repository: try read.text("repository"), around: around)
+    }
+
+    func title(_ arguments: Arguments, project: Project?) -> String {
+        if let path = arguments.path {
+            let name = path.split(separator: "/").last.map(String.init) ?? (arguments.repository ?? path)
+            return String(localized: "读代码：\(name)", bundle: .module)
+        }
+        return String(localized: "在代码里找「\(arguments.words.joined(separator: " "))」", bundle: .module)
+    }
+
+    func source(_ arguments: Arguments, project: Project?) -> ConnectorID? { .github }
+
+    func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        let links = try Self.repositories(arguments, project: project)
+        guard let connectionId = links.first?.connectionId else { return AskRun.notAvailable(.github, "This project has no GitHub connected.") }
+        do {
+            return try await provider.tokens.withGitHub(connectionId, http: provider.http) { client in
+                let names = try await client.names(of: links.map(\.resourceId))
+                if let path = arguments.path {
+                    guard let repository = names.first else { return AskWork.notFound(path, .github) }
+                    let file = try await client.codeFile(path, repository: repository)
+                    return Self.read(file, arguments: arguments, project: project)
+                }
+                let found = try await client.codeSearch(arguments.words, repositories: names)
+                return Self.found(found.hits, total: found.total, arguments: arguments, project: project, read: names)
+            }
+        } catch {
+            return AskRun.failed(.github, error)
+        }
+    }
+
+    func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        let links = try Self.repositories(arguments, project: project)
+        let files = DemoCode.files.filter { file in links.contains { $0.name == file.repository } }
+        if let path = arguments.path {
+            guard let repository = links.first?.name else { return AskWork.notFound(path, .github) }
+            let inside = files.filter { $0.repository == repository }
+            if let file = inside.first(where: { $0.path == path }) {
+                return Self.read(.file(repository: repository, path: path, text: file.text, url: nil), arguments: arguments, project: project)
+            }
+            let prefix = path.isEmpty ? "" : path + "/"
+            let entries = Set(inside.filter { $0.path.hasPrefix(prefix) }.compactMap { file -> String? in
+                let rest = file.path.dropFirst(prefix.count)
+                guard let first = rest.split(separator: "/").first else { return nil }
+                return rest.contains("/") ? first + "/" : String(first)
+            })
+            guard !entries.isEmpty else { return Self.read(nil, arguments: arguments, project: project) }
+            return Self.read(.folder(repository: repository, path: path, entries: entries.sorted(), url: nil), arguments: arguments, project: project)
+        }
+        let hits = files.compactMap { file -> CodeHit? in
+            let lines = file.text.components(separatedBy: "\n")
+            guard arguments.words.allSatisfy({ word in file.text.localizedCaseInsensitiveContains(word) || file.path.localizedCaseInsensitiveContains(word) }) else { return nil }
+            let at = lines.firstIndex { line in arguments.words.contains { line.localizedCaseInsensitiveContains($0) } } ?? 0
+            let fragment = lines[max(0, at - 2)..<min(lines.count, at + 4)].joined(separator: "\n")
+            return CodeHit(repository: file.repository, path: file.path, lines: [fragment], url: nil)
+        }
+        return Self.found(hits, total: hits.count, arguments: arguments, project: project, read: links.map(\.name))
+    }
+
+    // MARK: Output
+
+    /// The search's files as the model reads them.
+    static func found(_ hits: [CodeHit], total: Int, arguments: Arguments, project: Project, read: [String]) -> AskOutcome {
+        let results: [AskJSON] = hits.prefix(maxResults).map { hit in
+            let lines = hit.lines.joined(separator: "\n…\n")
+            return .obj([
+                "repository": .string(hit.repository),
+                "path": .string(hit.path),
+                "url": hit.url.map { .string($0.absoluteString) },
+                "lines": .string(lines.count > hitCharacters ? String(lines.prefix(hitCharacters)) + "…" : lines)
+            ])
+        }
+        let fields: [AskJSON.Field] = [
+            AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
+            AskJSON.Field(key: "search", value: .array(arguments.words.map { .string($0) })),
+            AskJSON.Field(key: "read", value: .array(read.map { .string($0) })),
+            AskJSON.Field(key: "files", value: .int(total)),
+            total == 0 ? AskJSON.Field(key: "note", value: "No file has all these words: try fewer, or the name as code writes it (snake_case, camelCase).") : nil,
+            total > hits.count ? AskJSON.Field(key: "more", value: "More files match: add a word or search one repository.") : nil,
+            AskJSON.Field(key: "results", value: .array(results))
+        ].compactMap { $0 }
+        return AskOutcome(json: .object(fields), detail: String(localized: "\(total) 个文件", bundle: .module), source: .github)
+    }
+
+    /// A file's lines, numbered, or a folder's entries; a path that is neither says so.
+    static func read(_ file: CodeFile?, arguments: Arguments, project: Project) -> AskOutcome {
+        switch file {
+        case nil:
+            return AskWork.notFound(arguments.path ?? "", .github)
+        case .folder(let repository, let path, let entries, let url)?:
+            return AskOutcome(json: .obj([
+                "project": .string(AskRun.id(of: project)),
+                "repository": .string(repository),
+                "path": .string(path),
+                "url": url.map { .string($0.absoluteString) },
+                "entries": .array(entries.prefix(200).map { .string($0) })
+            ]), detail: String(localized: "\(entries.count) 项", bundle: .module), source: .github)
+        case .file(let repository, let path, let text, let url)?:
+            let lines = text.components(separatedBy: "\n")
+            let (shown, note) = excerpt(lines, around: arguments.around)
+            return AskOutcome(json: .obj([
+                "project": .string(AskRun.id(of: project)),
+                "repository": .string(repository),
+                "path": .string(path),
+                "url": url.map { .string($0.absoluteString) },
+                "lineCount": .int(lines.count),
+                "note": note.map { .string($0) },
+                "text": .string(shown)
+            ]), detail: String(localized: "\(lines.count) 行", bundle: .module), source: .github)
+        }
+    }
+
+    /// The lines to show, numbered: near each of `around`'s first places, else from the top; cut to
+    /// `fileCharacters`, with a note on what was left out.
+    static func excerpt(_ lines: [String], around: String?) -> (String, String?) {
+        func numbered(_ range: Range<Int>) -> String { range.map { "\($0 + 1)\t\(lines[$0])" }.joined(separator: "\n") }
+        var note: String?
+        var text: String
+        if let around {
+            let places = lines.indices.filter { lines[$0].localizedCaseInsensitiveContains(around) }
+            guard !places.isEmpty else { return ("", "\"\(around)\" is not in this file.") }
+            var ranges: [Range<Int>] = []
+            for place in places {
+                let range = max(0, place - context)..<min(lines.count, place + context + 1)
+                if let last = ranges.last, last.upperBound >= range.lowerBound {
+                    ranges[ranges.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+                } else if ranges.count < Self.places {
+                    ranges.append(range)
+                }
+            }
+            text = ranges.map(numbered).joined(separator: "\n…\n")
+            if places.count > ranges.map({ range in places.filter(range.contains).count }).reduce(0, +) {
+                note = "\"\(around)\" appears \(places.count) times; the first places are shown."
+            }
+        } else {
+            text = numbered(0..<lines.count)
+        }
+        if text.count > fileCharacters {
+            text = String(text.prefix(fileCharacters))
+            if let cut = text.lastIndex(of: "\n") { text = String(text[..<cut]) }
+            let last = text.split(separator: "\n").last.flatMap { $0.split(separator: "\t").first }.map(String.init) ?? "?"
+            note = [note, "Cut after line \(last) of \(lines.count): read on with around."].compactMap { $0 }.joined(separator: " ")
+        }
+        return (text, note)
+    }
+
+    // MARK: Arguments
+
+    /// The repositories a call reads: the one named, or every one the project has; a path needs exactly one.
+    static func repositories(_ arguments: Arguments, project: Project) throws(ToolInvalid) -> [SourceLink] {
+        let links = project.links(.github)
+        if let name = arguments.repository {
+            guard let link = links.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+                throw ToolInvalid(detail: "\(name) is not one of this project's repositories: \(links.map(\.name).joined(separator: ", ")).")
+            }
+            return [link]
+        }
+        if arguments.path != nil, links.count > 1 {
+            throw ToolInvalid(detail: "Say which repository the path is in: \(links.map(\.name).joined(separator: ", ")).")
+        }
+        return links
+    }
+
+    /// Up to five words, without what GitHub's search reads as a qualifier or operator.
+    static func words(_ text: String?) -> [String] {
+        guard let text else { return [] }
+        let words = text.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == "，" }).map { word in
+            String(word.unicodeScalars.filter { !"\":()[]{}\\".unicodeScalars.contains($0) }.map(Character.init))
+        }
+        return Array(words.filter { !$0.isEmpty && !["AND", "OR", "NOT"].contains($0) }.prefix(5).map { String($0.prefix(60)) })
+    }
+
+    /// A word as code search takes it: quoted when it holds anything but letters and digits.
+    static func quoted(_ word: String) -> String {
+        word.unicodeScalars.allSatisfy(CharacterSet.alphanumerics.contains) ? word : "\"\(word)\""
+    }
+
+    static func webURL(_ repository: String, _ path: String) -> URL? {
+        URL(string: "https://github.com/\(repository)/tree/HEAD/\(path)")
+    }
+}

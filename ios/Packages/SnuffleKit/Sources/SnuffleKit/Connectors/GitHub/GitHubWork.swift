@@ -2,7 +2,7 @@ import Foundation
 
 /// 问问 reads what a product's repositories hold (`AskWork`).
 extension GitHubConnector: ProvidesTools {
-    public var tools: [ToolSpec] { AskWork.tools }
+    public var tools: [ToolSpec] { AskWork.tools + [ToolSpec(CodeTool())] }
 }
 
 /// What 问问 reads of a product's repositories, on demand: each costs GitHub a point or a few of its 5,000 an hour.
@@ -73,7 +73,7 @@ extension GitHubClient {
     }
 
     /// Issues and pull requests in `ids` with any of `words`, the latest first.
-    func issues(repositories ids: [String], qualified: Bool, words: [String], state: WorkState, limit: Int, scope: IssueScope = .project, allRepositories: Bool = false) async throws -> WorkRead {
+    func issues(repositories ids: [String], qualified: Bool, words: [String], state: WorkState, limit: Int, scope: IssueScope = .project, allRepositories: Bool = false, label: String? = nil) async throws -> WorkRead {
         let names = allRepositories ? [] : try await names(of: ids)
         guard allRepositories || !names.isEmpty else { return WorkRead(source: .github, items: []) }
         let filter = switch state {
@@ -86,7 +86,8 @@ extension GitHubClient {
         case .mine, .mineInProject: "is:issue assignee:@me " + filter
         case .reviewRequested: "is:pr is:open archived:false review-requested:@me"
         }
-        let search = try await graphql(Self.issuesQuery, variables: ["q": Self.search(qualifier, names: names, words: words), "first": limit])["search"]
+        let labeled = label.map { qualifier + " label:\"\($0)\"" } ?? qualifier
+        let search = try await graphql(Self.issuesQuery, variables: ["q": Self.search(labeled, names: names, words: words), "first": limit])["search"]
         guard let nodes = search?["nodes"]?.items, let total = search?["issueCount"]?.int else { throw SourceError.invalidResponse(.github, "Missing search results") }
         let items = nodes.compactMap { Self.item($0, qualified: qualified) }
         return WorkRead(source: .github, items: items, more: total > items.count, issueCount: total)
