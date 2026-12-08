@@ -9,10 +9,9 @@ struct SnuffleApp: App {
     @State private var ask: AskStore
     @State private var translator = ReviewTranslator()
     @State private var tasks: TaskStore
-    @State private var notifications = TaskNotificationDelegate()
+    @State private var notifications: TaskNotificationDelegate
 
     init() {
-        Analytics.start()
         let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String
         let group = prefix.map { $0 + SharedContainer.keychainGroupSuffix }
         let model = AppModel(
@@ -43,6 +42,12 @@ struct SnuffleApp: App {
                 .environment(\.accent, model.settings.accent.color)
                 .preferredColorScheme(model.settings.theme.colorScheme)
                 .tint(Palette.ink)
+                .task {
+                    // Defer PostHog SDK setup past the first frame so cold launch stays fast.
+                    Analytics.start()
+                    Analytics.setWorkspace(demoMode: model.settings.demoMode, projectCount: model.workspace.projects.count)
+                    Analytics.setPro(model.pro.isPro)
+                }
         }
     }
 }

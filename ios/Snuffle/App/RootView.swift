@@ -16,9 +16,12 @@ struct RootView: View {
     @State private var tab = Self.launchTab
     @State private var visitedTabs: Set<Tab> = [Self.launchTab]
     @State private var sheets = RootSheets(paywall: Self.launchPaywall)
-    @State private var barHeight: CGFloat = 0
+    /// Start at the standard bar height so frame 1 avoids a scroll-margin jump; `.onGeometryChange` refines it.
+    @State private var barHeight: CGFloat = 86
     /// The keyboard is up (`tabs`).
     @State private var typing = false
+    /// Avoid running `refreshOnOpenIfNeeded` twice at cold launch (both `.onChange(of: scenePhase)` and `.task`).
+    @State private var initialOpenHandled = false
     /// A connect flow opened by a key file from Files or AirDrop.
     @State private var keyFlow = false
     /// An answer that came back while 问问 was not in front, offered above the tab bar for a few seconds.
@@ -58,10 +61,13 @@ struct RootView: View {
         Group {
             if model.needsOnboarding {
                 WelcomeView()
+                    .transition(.opacity)
             } else {
                 tabs
+                    .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: model.needsOnboarding)
         .onOpenURL { url in
             guard let file = KeyFile(opened: url) else { return }
             model.openedKeyFile = file
@@ -71,24 +77,17 @@ struct RootView: View {
                 Analytics.addProjectOpened(.keyFile)
             }
         }
-        .sheet(isPresented: $keyFlow) { AddProjectFlow(model: model, opening: .connect(.appStore)) }
-        .sheet(item: $sheets.paywall) { reason in PaywallView(reason: reason) }
-        .sheet(item: $sheets.sources) { request in
-            AddProjectFlow(model: model, target: .project(request.projectId), locked: true, opening: request.opening)
-        }
-        .sheet(item: $sheets.signIn) { request in ReconnectSheet(project: request.project, platform: request.platform) }
-        .sheet(item: $sheets.share) { request in ShareSheet(request: request) }
-        .sheet(isPresented: Binding(get: { tasks.listShown }, set: { shown in
-            tasks.listShown = shown
-            if !shown { tasks.editing = nil }
-        })) { TasksView() }
-        .sheet(isPresented: Binding(get: { ask.memory.listShown }, set: { ask.memory.listShown = $0 })) {
-            MemoryView().presentationDetents([.medium, .large])
-        }
+        .modifier(RootSheetHost(keyFlow: $keyFlow))
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                SharedContainer.flushWrites()
+                return
+            }
             guard phase == .active else { return }
             model.updateCatDay()
-            Task { await model.refreshOnOpenIfNeeded() }
+            if initialOpenHandled {
+                Task { await model.refreshOnOpenIfNeeded() }
+            }
             Task { await model.pro.refreshOnOpen() }
             ask.resumeInterrupted()
             tasks.catchUp()
@@ -124,6 +123,7 @@ struct RootView: View {
             if unseen { model.markReviewsSeen() }
         }
         .task {
+            initialOpenHandled = true
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-refreshAfterLaunch") {
                 try? await Task.sleep(for: .seconds(2))
@@ -162,45 +162,19 @@ struct RootView: View {
             // the cat on its button.
             Group { if !typing {
                 TabBar(tab: $tab)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        if abs(barHeight - height) > 0.5 { barHeight = height }
+                    }
                     .transition(.move(edge: .bottom))
-                // Clear of the cat's ears at rest; it only comes out further while a refresh runs.
-                // Dictating at a conversation's foot, AskView places this above the live draft and its stop button.
-                if tab != .ask || ask.dictation.phase == .idle || ask.openId == nil {
-                    RefreshNoticeBar()
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, barHeight + 16)
-                }
-                if let landed {
-                    AnswerLandedBar(landed: landed) {
-                        tab = .ask
-                        ask.open(landed.conversationId)
-                        self.landed = nil
-                    }
-                    .padding(.horizontal, 16)
-                    // Above a refresh's note when both are out.
-                    .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                if screenshot != nil, landed == nil {
-                    ScreenshotOffer {
-                        screenshot = nil
-                        ScreenshotOffer.Patience.reset()
-                        sheets.openShare(.today(project: nil), from: .screenshot)
-                    } close: {
-                        screenshot = nil
-                        ScreenshotOffer.Patience.ignored()
-                        Analytics.shareOffered(.screenshot, dismissed: true)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+                FloatingOverlays(
+                    tab: $tab,
+                    barHeight: barHeight,
+                    landed: $landed,
+                    screenshot: $screenshot
+                )
             } }
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
-        .animation(.snappy(duration: 0.3), value: landed)
-        .animation(.snappy(duration: 0.3), value: screenshot)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in offerCard() }
         .background { CatCues(tab: tab, typing: typing, landedShown: landed != nil && !landedLeaving) }
         // Any touch wakes the cat from a doze, and drops a rating request still waiting to ask.
@@ -215,14 +189,21 @@ struct RootView: View {
         // Over that, the cat at play: the dot it chases and what it brought.
         .overlay { CatPlayLayer(tab: $tab) }
         .coordinateSpace(.named(CatPlay.space))
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            typing = true
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            // Ignore keyboards opened inside presented sheets so the TabBar and RefreshButton underneath stay steady.
+            guard !Self.hasPresentedModal() else { return }
+            let duration = Self.keyboardDuration(note)
+            withAnimation(.interpolatingSpring(duration: duration, bounce: 0)) { typing = true }
             director.keyboardPresented = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
             director.keyboardPresented = false
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+            guard typing else { return }
+            let duration = Self.keyboardDuration(note)
+            withAnimation(.interpolatingSpring(duration: duration, bounce: 0)) { typing = false }
+        }
         // Kept for six seconds; going to 问问 by hand makes it moot.
         .onChange(of: ask.landed) { _, value in
             guard let value, tab != .ask else { return }
@@ -257,6 +238,21 @@ struct RootView: View {
         }
     }
 
+    private static func keyboardDuration(_ note: Notification) -> Double {
+        let raw = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        return raw > 0 ? raw : 0.25
+    }
+
+    private static func hasPresentedModal() -> Bool {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows where window.isKeyWindow {
+                if window.rootViewController?.presentedViewController != nil { return true }
+            }
+        }
+        return false
+    }
+
     @ViewBuilder
     private func page(_ value: Tab, @ViewBuilder content: () -> some View) -> some View {
         if tab == value || visitedTabs.contains(value) {
@@ -267,6 +263,85 @@ struct RootView: View {
                 .allowsHitTesting(tab == value)
                 .accessibilityHidden(tab != value)
         }
+    }
+}
+
+/// Hosts root-level sheets in a separate modifier so sheet presentation changes never re-evaluate `RootView.pages`.
+private struct RootSheetHost: ViewModifier {
+    @Binding var keyFlow: Bool
+    @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+    @Environment(TaskStore.self) private var tasks
+    @Environment(RootSheets.self) private var sheets
+
+    func body(content: Content) -> some View {
+        @Bindable var sheets = sheets
+        content
+            .sheet(isPresented: $keyFlow) { AddProjectFlow(model: model, opening: .connect(.appStore)) }
+            .sheet(item: $sheets.paywall) { reason in PaywallView(reason: reason) }
+            .sheet(item: $sheets.sources) { request in
+                AddProjectFlow(model: model, target: .project(request.projectId), locked: true, opening: request.opening)
+            }
+            .sheet(item: $sheets.signIn) { request in ReconnectSheet(project: request.project, platform: request.platform) }
+            .sheet(item: $sheets.share) { request in ShareSheet(request: request) }
+            .sheet(isPresented: Binding(get: { tasks.listShown }, set: { shown in
+                tasks.listShown = shown
+                if !shown { tasks.editing = nil }
+            })) { TasksView() }
+            .sheet(isPresented: Binding(get: { ask.memory.listShown }, set: { ask.memory.listShown = $0 })) {
+                MemoryView().presentationDetents([.medium, .large])
+            }
+    }
+}
+
+/// Floating banners above the tab bar, isolated so `model.notice`, `ask.dictation`, and `ask.openId` do not invalidate `RootView.pages`.
+private struct FloatingOverlays: View {
+    @Binding var tab: Tab
+    var barHeight: CGFloat
+    @Binding var landed: AskStore.Landed?
+    @Binding var screenshot: UUID?
+    @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+    @Environment(RootSheets.self) private var sheets
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            // Clear of the cat's ears at rest; it only comes out further while a refresh runs.
+            // Dictating at a conversation's foot, AskView places this above the live draft and its stop button.
+            if tab != .ask || ask.dictation.phase == .idle || ask.openId == nil {
+                RefreshNoticeBar()
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, barHeight + 16)
+            }
+            if let landed {
+                AnswerLandedBar(landed: landed) {
+                    tab = .ask
+                    ask.open(landed.conversationId)
+                    self.landed = nil
+                }
+                .padding(.horizontal, 16)
+                // Above a refresh's note when both are out.
+                .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+            if screenshot != nil, landed == nil {
+                ScreenshotOffer {
+                    screenshot = nil
+                    ScreenshotOffer.Patience.reset()
+                    sheets.openShare(.today(project: nil), from: .screenshot)
+                } close: {
+                    screenshot = nil
+                    ScreenshotOffer.Patience.ignored()
+                    Analytics.shareOffered(.screenshot, dismissed: true)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.18) : .snappy(duration: 0.3), value: landed)
+        .animation(reduceMotion ? .easeOut(duration: 0.18) : .snappy(duration: 0.3), value: screenshot)
     }
 }
 

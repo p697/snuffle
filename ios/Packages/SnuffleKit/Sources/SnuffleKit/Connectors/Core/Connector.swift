@@ -74,11 +74,12 @@ public enum Connectors {
 
     public static subscript(id: ConnectorID) -> (any Connector)? { byId[id] }
 
-    public static var ids: [ConnectorID] { all.map(\.id) }
+    public static let ids: [ConnectorID] = all.map(\.id)
+
+    private static let rankById: [ConnectorID: Int] = Dictionary(uniqueKeysWithValues: all.enumerated().map { ($0.element.id, $0.offset) })
 
     /// `ids` in registry order, unknown ones last.
     public static func ordered(_ ids: some Sequence<ConnectorID>) -> [ConnectorID] {
-        let rank = Dictionary(uniqueKeysWithValues: all.enumerated().map { ($0.element.id, $0.offset) })
-        return Set(ids).sorted { (rank[$0] ?? .max, $0.rawValue) < (rank[$1] ?? .max, $1.rawValue) }
+        Set(ids).sorted { (rankById[$0] ?? .max, $0.rawValue) < (rankById[$1] ?? .max, $1.rawValue) }
     }
 }

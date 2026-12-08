@@ -195,23 +195,25 @@ public struct LiveProvider: DataProvider {
     /// reviews are read without a key too (hourly, `ProjectSnapshot.needsPublicReviewsRead`). `lookUp` are older Google
     /// Play reviews to look up again by id. Returns the project as counted: with its surfaces when this read found them.
     private func read(_ project: Project, wanted: Set<Metric>, clock: ProjectClock, readHourly: Bool, readMonth: Bool, reviews: Bool, publicReviews: Bool, lookUp: [Review], tally: UserTally?) async -> ([Part], Project) {
-        // A project whose surfaces were never found looks at its events once, before anything is counted by them.
-        var project = project
-        var tally = tally
-        if project.posthog != nil, project.metrics.surfaces == nil, let found = try? await detectSurfaces(for: project) {
-            project.metrics.surfaces = found
-            // A tally read before the surfaces were found counts other people.
-            tally = nil
-        }
-        let scope = PeopleScope(project.metrics)
-        let parts = await withTaskGroup(of: [Part].self) { [project, tally] group in
-            if let link = project.posthog {
-                group.addTask { await self.posthogPart(project, link: link, wanted: wanted, clock: clock, scope: scope, tally: tally) }
-                let bySurface = (!project.surfaceRows.isEmpty && project.card.perSurface == .activeMonth) || wanted.contains { $0.isSurface(.month) }
-                if readMonth, wanted.contains(.activeMonth) || bySurface {
-                    group.addTask { await self.posthogMonth(link: link, clock: clock, scope: scope, bySurface: bySurface) }
-                }
+        // Run PostHog (including one-time surface detection) concurrently with Stripe, RevenueCat and the stores.
+        async let posthogOutcome: ([Part], Project) = {
+            guard let link = project.posthog else { return ([], project) }
+            var counted = project
+            var activeTally = tally
+            if counted.metrics.surfaces == nil, let found = try? await self.detectSurfaces(for: counted) {
+                counted.metrics.surfaces = found
+                // A tally read before the surfaces were found counts other people.
+                activeTally = nil
             }
+            let scope = PeopleScope(counted.metrics)
+            let bySurface = (!counted.surfaceRows.isEmpty && counted.card.perSurface == .activeMonth) || wanted.contains { $0.isSurface(.month) }
+            async let main = self.posthogPart(counted, link: link, wanted: wanted, clock: clock, scope: scope, tally: activeTally)
+            async let month: [Part] = (readMonth && (wanted.contains(.activeMonth) || bySurface))
+                ? await self.posthogMonth(link: link, clock: clock, scope: scope, bySurface: bySurface)
+                : []
+            return (await main + month, counted)
+        }()
+        let otherParts = await withTaskGroup(of: [Part].self) { group in
             if project.metrics.revenue == .stripe, !wanted.isDisjoint(with: Metric.sales) {
                 group.addTask {
                     do {
@@ -289,7 +291,8 @@ public struct LiveProvider: DataProvider {
             for await batch in group { all += batch }
             return all
         }
-        return (parts, project)
+        let (phParts, counted) = await posthogOutcome
+        return (phParts + otherParts, counted)
     }
 
     /// The card's numbers and surface rows taken from dashboard charts, each chart run once. A chart that fails
@@ -610,8 +613,7 @@ public struct LiveProvider: DataProvider {
         let settings = project.metrics
         let scope = PeopleScope(settings)
         return try await withPostHog(link.connectionId) { client in
-            let weekStartsMonday = (try? await client.settings(projectId: link.projectId))?.weekStartsMonday ?? false
-            let firstWeek = Self.weekStart(of: clock.todayStart.addingTimeInterval(-11 * 7 * 86_400), mondays: weekStartsMonday, zone: clock.timeZone)
+            async let projectSettings = try? client.settings(projectId: link.projectId)
             async let active = client.query(projectId: link.projectId, PostHogQueries.boardActive(scope, clock: clock, days: days), name: "snuffle_board_active")
             async let firstSeen = client.query(projectId: link.projectId, PostHogQueries.boardFirstSeen(scope, clock: clock, days: days), name: "snuffle_board_first_seen")
             async let signups: [[JSONValue]]? = {
@@ -622,6 +624,8 @@ public struct LiveProvider: DataProvider {
                 guard case .posthogEvent(let event, let property) = settings.revenue else { return nil }
                 return try await client.query(projectId: link.projectId, PostHogQueries.boardRevenue(event: event, valueProperty: property, clock: clock, days: days), name: "snuffle_board_revenue")
             }()
+            let weekStartsMonday = await projectSettings?.weekStartsMonday ?? false
+            let firstWeek = Self.weekStart(of: clock.todayStart.addingTimeInterval(-11 * 7 * 86_400), mondays: weekStartsMonday, zone: clock.timeZone)
             async let weeks = client.query(projectId: link.projectId, PostHogQueries.weeks(scope, clock: clock, firstWeek: firstWeek, mode: weekStartsMonday ? 1 : 0), name: "snuffle_board_weeks")
 
             let activeByDay = PostHogParsing.dailyByPlatform(try await active)

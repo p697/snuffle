@@ -1,13 +1,42 @@
 import Foundation
+import Synchronization
 
 /// Numbers, money, times and place names for the app and its widgets, in the person's language and with their
 /// separators. Digits stay Latin: the odometer rolls and the condensed number face draws 0–9.
 public enum Format {
+    private static let latinCache = Mutex<[String: Locale]>([:])
+    private static let placeCache = Mutex<(locale: String, values: [String: String])>(("", [:]))
+    private static let languageCache = Mutex<(locale: String, values: [String: String?])>(("", [:]))
+
+    private final class Formatters: @unchecked Sendable {
+        var relative = RelativeDateTimeFormatter()
+        var relativeLocale = ""
+        var span = DateComponentsFormatter()
+        var spanKey = ""
+
+        init() {
+            relative.dateTimeStyle = .named
+            relative.unitsStyle = .full
+            span.allowedUnits = [.year, .month, .day]
+            span.maximumUnitCount = 1
+            span.unitsStyle = .full
+        }
+    }
+
+    private static let formatters = Mutex(Formatters())
+
     /// The person's locale with Latin digits.
     static func latin(_ base: Locale = .current) -> Locale {
-        var components = Locale.Components(locale: base)
-        components.numberingSystem = Locale.NumberingSystem("latn")
-        return Locale(components: components)
+        let id = base.identifier
+        return latinCache.withLock { cache in
+            if let hit = cache[id] { return hit }
+            var components = Locale.Components(locale: base)
+            components.numberingSystem = Locale.NumberingSystem("latn")
+            let built = Locale(components: components)
+            if cache.count >= 32 { cache.removeAll(keepingCapacity: true) }
+            cache[id] = built
+            return built
+        }
     }
 
     public static func number(_ value: Int) -> String { number(value, locale: .current) }
@@ -35,7 +64,10 @@ public enum Format {
     }
 
     static func moneyDigits(_ currency: String) -> Int {
-        ["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"].contains(currency) ? 3 : 2
+        switch currency {
+        case "BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND": 3
+        default: 2
+        }
     }
 
     /// "2M", "200万", "1.5K": a number shortened for a chart's axis or a crowded line. Small numbers stay whole.
@@ -127,14 +159,19 @@ public enum Format {
     public static func span(from start: Date, to end: Date) -> String { span(from: start, to: end, locale: .current) }
 
     static func span(from start: Date, to end: Date, locale: Locale) -> String {
-        let formatter = DateComponentsFormatter()
-        var calendar = Calendar.current
-        calendar.locale = latin(locale)
-        formatter.calendar = calendar
-        formatter.allowedUnits = [.year, .month, .day]
-        formatter.maximumUnitCount = 1
-        formatter.unitsStyle = .full
-        return formatter.string(from: start, to: max(start, end)) ?? "–"
+        let latinLocale = latin(locale)
+        let current = Calendar.current
+        let key = "\(current.identifier)|\(current.timeZone.identifier)|\(latinLocale.identifier)"
+        let clampedEnd = max(start, end)
+        return formatters.withLock { box in
+            if box.spanKey != key {
+                var calendar = current
+                calendar.locale = latinLocale
+                box.span.calendar = calendar
+                box.spanKey = key
+            }
+            return box.span.string(from: start, to: clampedEnd) ?? "–"
+        }
     }
 
     /// A chart's period: "13:00" for an hour, "13:05" for a minute, "11/26" for a day or a week, "Nov" for a month;
@@ -145,11 +182,18 @@ public enum Format {
     }
 
     static func period(_ date: Date, interval: String, long: Bool, locale: Locale) -> String {
-        var style = Date.FormatStyle(locale: latin(locale), timeZone: TimeZone(identifier: "UTC")!)
-        switch interval.lowercased() {
-        case "hour", "minute": style = long ? style.month(.defaultDigits).day().hour().minute() : style.hour().minute()
-        case "month": style = long ? style.year().month(.abbreviated) : style.month(.abbreviated)
-        default: style = style.month(.defaultDigits).day()
+        var style = Date.FormatStyle(locale: latin(locale), timeZone: .gmt)
+        switch interval {
+        case "hour", "minute", "HOUR", "MINUTE":
+            style = long ? style.month(.defaultDigits).day().hour().minute() : style.hour().minute()
+        case "month", "MONTH":
+            style = long ? style.year().month(.abbreviated) : style.month(.abbreviated)
+        default:
+            switch interval.lowercased() {
+            case "hour", "minute": style = long ? style.month(.defaultDigits).day().hour().minute() : style.hour().minute()
+            case "month": style = long ? style.year().month(.abbreviated) : style.month(.abbreviated)
+            default: style = style.month(.defaultDigits).day()
+            }
         }
         return date.formatted(style)
     }
@@ -177,11 +221,16 @@ public enum Format {
     /// counted too: "12 秒前".
     public static func ago(_ date: Date, now: Date = .now, seconds: Bool = false) -> String {
         if !seconds, now.timeIntervalSince(date) < 60 { return String(localized: "刚刚", bundle: .module) }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = latin()
-        formatter.dateTimeStyle = .named
-        formatter.unitsStyle = .full
-        return formatter.localizedString(for: min(date, now.addingTimeInterval(-1)), relativeTo: now)
+        let latinLocale = latin()
+        let key = latinLocale.identifier
+        let target = min(date, now.addingTimeInterval(-1))
+        return formatters.withLock { box in
+            if box.relativeLocale != key {
+                box.relative.locale = latinLocale
+                box.relativeLocale = key
+            }
+            return box.relative.localizedString(for: target, relativeTo: now)
+        }
     }
 
     /// A day in words: "12月4日", "Dec 4"; with the year when it is not this year's.
@@ -221,14 +270,36 @@ public enum Format {
     /// A country or territory name from an ISO alpha-2 or alpha-3 code.
     public static func place(_ code: String?) -> String? {
         guard let code, !code.isEmpty else { return nil }
-        let alpha2 = code.count == 3 ? (Territory.alpha2(fromAlpha3: code) ?? code) : code.uppercased()
-        return Locale.current.localizedString(forRegionCode: alpha2) ?? code
+        let locale = Locale.current
+        let localeId = locale.identifier
+        return placeCache.withLock { cache in
+            if cache.locale != localeId {
+                cache = (localeId, [:])
+            }
+            if let hit = cache.values[code] { return hit }
+            let alpha2 = code.count == 3 ? (Territory.alpha2(fromAlpha3: code) ?? code) : code.uppercased()
+            let resolved = locale.localizedString(forRegionCode: alpha2) ?? code
+            if cache.values.count >= 256 { cache.values.removeAll(keepingCapacity: true) }
+            cache.values[code] = resolved
+            return resolved
+        }
     }
 
     /// A language name from a code like "uk_UA".
     public static func language(_ code: String?) -> String? {
         guard let code else { return nil }
-        let base = String(code.split(whereSeparator: { $0 == "_" || $0 == "-" }).first ?? "")
-        return Locale.current.localizedString(forLanguageCode: base)
+        let locale = Locale.current
+        let localeId = locale.identifier
+        return languageCache.withLock { cache in
+            if cache.locale != localeId {
+                cache = (localeId, [:])
+            }
+            if let hit = cache.values[code] { return hit }
+            let base = String(code.split(whereSeparator: { $0 == "_" || $0 == "-" }).first ?? "")
+            let resolved = locale.localizedString(forLanguageCode: base)
+            if cache.values.count >= 128 { cache.values.removeAll(keepingCapacity: true) }
+            cache.values[code] = resolved
+            return resolved
+        }
     }
 }

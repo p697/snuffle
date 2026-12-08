@@ -86,19 +86,28 @@ public enum StorePageParsing {
         if let match = data.firstMatch(of: #/\["[\d,.]+\+",\d+,\d+,"([^"]{1,12})"\]/#) {
             listing.installs = String(match.1)
         }
-        if let match = html.firstMatch(of: #/>Updated on</div><div[^>]*>([A-Z][a-z]{2}) (\d{1,2}), (\d{4})</div>/#) {
+        if let anchor = html.range(of: ">Updated on</div>"),
+           let match = html[anchor.lowerBound...].prefix(120).firstMatch(of: #/>Updated on</div><div[^>]*>([A-Z][a-z]{2}) (\d{1,2}), (\d{4})</div>/#) {
             listing.updated = playDate(month: String(match.1), day: Int(match.2), year: Int(match.3))
         }
         return listing
     }
 
-    /// "Oct 7, 2026" as Google writes it on an English page; its days are Pacific time.
-    static func playDate(month: String, day: Int?, year: Int?) -> Date? {
-        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        guard let index = months.firstIndex(of: month), let day, let year else { return nil }
+    private static let monthNumbers: [String: Int] = [
+        "Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+        "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12
+    ]
+
+    private static let pacificCalendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Los_Angeles") ?? .gmt
-        return calendar.date(from: DateComponents(year: year, month: index + 1, day: day))
+        return calendar
+    }()
+
+    /// "Oct 7, 2026" as Google writes it on an English page; its days are Pacific time.
+    static func playDate(month: String, day: Int?, year: Int?) -> Date? {
+        guard let monthNumber = monthNumbers[month], let day, let year else { return nil }
+        return pacificCalendar.date(from: DateComponents(year: year, month: monthNumber, day: day))
     }
 
     /// The page's data callback for `key` up to the next one; the whole page when it is not found.

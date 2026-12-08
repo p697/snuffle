@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Reads PostHog's dashboard JSON into tiles, and works out from them how the dashboard counts people.
 public enum DashboardReading {
@@ -420,9 +421,18 @@ struct HogQLScan {
         groups(pattern, in: text).map { $0[0] }
     }
 
+    private static let regexCache = Mutex<[String: NSRegularExpression]>([:])
+
     /// Every match's capture groups, in order.
     static func groups(_ pattern: String, in text: String) -> [[String]] {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        let regex: NSRegularExpression? = regexCache.withLock { cache in
+            if let hit = cache[pattern] { return hit }
+            guard let compiled = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+            if cache.count >= 64 { cache.removeAll(keepingCapacity: true) }
+            cache[pattern] = compiled
+            return compiled
+        }
+        guard let regex else { return [] }
         return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
             let found = (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
             return found.count == match.numberOfRanges - 1 ? found : nil

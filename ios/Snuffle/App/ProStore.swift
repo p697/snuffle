@@ -17,10 +17,12 @@ final class ProStore {
     /// The widget extension reads this to decide whether to draw numbers or the upgrade note.
     static let sharedFlag = "isPro"
 
+    private static let sharedDefaults = UserDefaults(suiteName: SharedContainer.appGroup)
+
     private(set) var products: [Product] = []
     /// Until StoreKit answers, what it said last time (`sharedFlag`), so a Pro person's projects never show locked
     /// while the app starts, and a refresh reads them without waiting for StoreKit.
-    private(set) var isPro = UserDefaults(suiteName: SharedContainer.appGroup)?.bool(forKey: sharedFlag) ?? false
+    private(set) var isPro = ProStore.sharedDefaults?.bool(forKey: sharedFlag) ?? false
     /// Lifetime when it was bought, even on top of a subscription; otherwise the subscription.
     private(set) var activeProductId: String?
     /// The subscription among the purchases, and whether it renews: someone who bought lifetime on top of one keeps
@@ -38,6 +40,8 @@ final class ProStore {
     private(set) var trialEligible = false
 
     @ObservationIgnored private var entitlementRead: Task<Transaction?, Never>?
+    @ObservationIgnored private var productLoad: Task<Void, Never>?
+    @ObservationIgnored private var lastEntitlementAt: Date?
     private var hasReadEntitlements = false
     private var entitlementExpiresAt: Date?
     private var updates: Task<Void, Never>?
@@ -58,9 +62,13 @@ final class ProStore {
                 self?.onPurchasesChanged?()
             }
         }
-        // Entitlements come from StoreKit's local cache; prices need the network, so they do not hold them up.
+        // Entitlements come from StoreKit's local cache; prices need the network, so they wait past the first frame.
         Task { await refreshEntitlements() }
-        Task { await loadProducts() }
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            await loadProducts()
+        }
     }
 
     func product(_ id: String) -> Product? { products.first { $0.id == id } }
@@ -101,14 +109,23 @@ final class ProStore {
     }
 
     func loadProducts() async {
-        loadError = nil
-        do {
-            products = try await Product.products(for: Self.productIds + [Self.askPack])
-            loadError = products.allSatisfy({ $0.id == Self.askPack }) ? String(localized: "暂时拿不到价格，请稍后再试") : nil
-        } catch {
-            loadError = String(localized: "暂时拿不到价格：\(error.localizedDescription)")
+        if let productLoad {
+            await productLoad.value
+            return
         }
-        await refreshTrialEligibility()
+        let task = Task {
+            defer { productLoad = nil }
+            loadError = nil
+            do {
+                products = try await Product.products(for: Self.productIds + [Self.askPack])
+                loadError = products.allSatisfy({ $0.id == Self.askPack }) ? String(localized: "暂时拿不到价格，请稍后再试") : nil
+            } catch {
+                loadError = String(localized: "暂时拿不到价格：\(error.localizedDescription)")
+            }
+            await refreshTrialEligibility()
+        }
+        productLoad = task
+        await task.value
     }
 
     private func refreshTrialEligibility() async {
@@ -182,6 +199,7 @@ final class ProStore {
     /// Back on screen. A plan that lapsed while the app was away sends no `Transaction.updates`, so StoreKit is read
     /// again; 问问 hears about it only when the plan changed.
     func refreshOnOpen() async {
+        if let lastEntitlementAt, Date.now.timeIntervalSince(lastEntitlementAt) < 2 { return }
         let plan = activeProductId
         await refreshEntitlements()
         if activeProductId != plan { onPurchasesChanged?() }
@@ -233,11 +251,12 @@ final class ProStore {
         if !hasReadEntitlements || flipped {
             isPro = active != nil
             Analytics.setPro(isPro)
-            UserDefaults(suiteName: SharedContainer.appGroup)?.set(isPro, forKey: Self.sharedFlag)
+            Self.sharedDefaults?.set(isPro, forKey: Self.sharedFlag)
             // Widgets draw numbers or the upgrade note from `sharedFlag`.
             if flipped { WidgetCenter.shared.reloadAllTimelines() }
         }
         hasReadEntitlements = true
+        lastEntitlementAt = .now
         return subscription?.transaction
     }
 

@@ -79,15 +79,21 @@ public enum Metric: Hashable, Sendable, Identifiable {
         }
     }
 
-    private static func chartJSON(_ number: ChartNumber) -> String {
+    private static let chartEncoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        return (try? encoder.encode(number)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        return encoder
+    }()
+    private static let chartDecoder = JSONDecoder()
+    private static let fixedById: [String: Metric] = Dictionary(uniqueKeysWithValues: fixed.map { ($0.id, $0) })
+
+    private static func chartJSON(_ number: ChartNumber) -> String {
+        (try? chartEncoder.encode(number)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 
     public init?(id: String) {
         if let json = id.dropPrefix("chart:") {
-            guard let number = try? JSONDecoder().decode(ChartNumber.self, from: Data(json.utf8)) else { return nil }
+            guard let number = try? Self.chartDecoder.decode(ChartNumber.self, from: Data(json.utf8)) else { return nil }
             self = .chart(number)
             return
         }
@@ -103,7 +109,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
             self = .surface(String(rest[rest.index(after: colon)...]), number)
             return
         }
-        if let found = Metric.fixed.first(where: { $0.id == id }) {
+        if let found = Self.fixedById[id] {
             self = found
         } else if Connectors.number(id) != nil {
             self = .reading(id)
@@ -121,9 +127,7 @@ public enum Metric: Hashable, Sendable, Identifiable {
 
     /// Every number a card can show except per-project ones (events, charts, surfaces): Snuffle's own, then every
     /// connector's about a product.
-    public static var library: [Metric] {
-        fixed + Connectors.numbers.filter { $0.owner == .product }.map { .reading($0.id) }
-    }
+    public static let library: [Metric] = fixed + Connectors.numbers.filter { $0.owner == .product }.map { .reading($0.id) }
 
     /// The numbers `connector` can put on a card, in library order: what a connection to it is for.
     public static func offered(by connector: ConnectorID) -> [Metric] {

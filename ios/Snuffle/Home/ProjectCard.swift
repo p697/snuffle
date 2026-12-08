@@ -28,13 +28,14 @@ struct ProjectCard: View {
             unchanged: change == SnapshotChange.none,
             locked: !isPreview && model.isLocked(project)
         )
+        .equatable()
         .marksSeen(.project(project.id), marked: change != nil, clock: fade)
     }
 }
 
 /// Observe shared dictionaries above this boundary. Only a change to this card's visible values should rebuild
 /// its numbers, charts and suggestions. Waiting for a turn looks exactly like resting.
-private struct CardContent: View {
+private struct CardContent: View, Equatable {
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
     /// Optional: the card also shows in sheets and previews that RootView does not present.
@@ -50,11 +51,23 @@ private struct CardContent: View {
     let unchanged: Bool
     let locked: Bool
 
-    private var layout: CardLayout { editing?.shown ?? project.card.visible(in: project) }
+    static func == (lhs: CardContent, rhs: CardContent) -> Bool {
+        // When editing is active, always let SwiftUI track mutations on the observable CardEditing object.
+        if lhs.editing != nil || rhs.editing != nil { return false }
+        return lhs.project == rhs.project
+            && lhs.isPreview == rhs.isPreview
+            && lhs.snapshot == rhs.snapshot
+            && lhs.loading == rhs.loading
+            && lhs.change == rhs.change
+            && lhs.fading == rhs.fading
+            && lhs.unchanged == rhs.unchanged
+            && lhs.locked == rhs.locked
+    }
+
     private var mark: SnapshotChange? { fading ? nil : change }
 
     /// The surfaces given a row each. The editor also shows the rows changed in it, before their numbers are read.
-    private var surfaceRows: [ProjectSurface] {
+    private func surfaceRows(for layout: CardLayout) -> [ProjectSurface] {
         guard layout.split else { return [] }
         guard let editing, !editing.touched.isEmpty else { return project.surfaceRows(in: snapshot) }
         let used = Set(project.surfaceRows(in: snapshot).map(\.id))
@@ -62,13 +75,26 @@ private struct CardContent: View {
         return rows.count >= 2 ? rows : []
     }
 
+    private func computeWhys(for layout: CardLayout) -> [Metric: AskSuggestions.Suggestion] {
+        guard !isPreview, ask != nil, !locked, !loading else { return [:] }
+        let read = layout.metrics.filter { snapshot?.staleNote(for: $0, in: project) == nil }
+        return Dictionary(
+            AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }.map { ($0.metric, $0.suggestion) },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
     var body: some View {
+        let layout = editing?.shown ?? project.card.visible(in: project)
+        let rows = surfaceRows(for: layout)
+        let whysByMetric = computeWhys(for: layout)
+        let whySuggestions = layout.metrics.compactMap { whysByMetric[$0] }
         VStack(alignment: .leading, spacing: 12) {
             header
-            heroRow
-            if !surfaceRows.isEmpty {
+            heroRow(layout: layout, whys: whysByMetric)
+            if !rows.isEmpty {
                 Rectangle().fill(Palette.line).frame(height: 1)
-                surfaces
+                surfaces(rows, layout: layout)
             }
             if let editing, let hidden = hiddenLine {
                 Button { editing.counting = true } label: {
@@ -84,7 +110,7 @@ private struct CardContent: View {
             }
             if !layout.small.isEmpty || editing != nil {
                 Rectangle().fill(Palette.line).frame(height: 1)
-                stats
+                stats(layout: layout, whys: whysByMetric)
             }
         }
         .padding(.horizontal, 16)
@@ -102,7 +128,7 @@ private struct CardContent: View {
             if !isPreview, !locked, let ask {
                 Button("问问") { ask.openHome(scope: project.id) }
             }
-            ForEach(whys.map { $0.suggestion }) { suggestion in
+            ForEach(whySuggestions) { suggestion in
                 Button(suggestion.text) { askWhy(suggestion) }
             }
         }
@@ -110,20 +136,12 @@ private struct CardContent: View {
 
     // MARK: 为什么？
 
-    /// The card's "为什么？", on 总览 only: beside the number read this time that fell furthest against what it is set
-    /// against and the one that rose furthest (`AskSuggestions.why(among:in:title:)`).
-    private var whys: [(metric: Metric, suggestion: AskSuggestions.Suggestion)] {
-        guard !isPreview, ask != nil, !locked, !loading else { return [] }
-        let read = layout.metrics.filter { snapshot?.staleNote(for: $0, in: project) == nil }
-        return AskSuggestions.why(among: read, in: snapshot) { $0.title(in: project) }
-    }
-
     private func askWhy(_ suggestion: AskSuggestions.Suggestion) {
         ask?.ask(suggestion.text, about: project.id, from: .why)
     }
 
-    private func whyChip(_ metric: Metric) -> some View {
-        whys.first { $0.metric == metric }.map { $0.suggestion }.map { suggestion in
+    private func whyChip(_ metric: Metric, in whys: [Metric: AskSuggestions.Suggestion]) -> some View {
+        whys[metric].map { suggestion in
             WhyChip { askWhy(suggestion) }
                 .accessibilityIdentifier("why-\(metric.id)")
         }
@@ -184,16 +202,16 @@ private struct CardContent: View {
     // MARK: Big numbers
 
     @ViewBuilder
-    private var heroRow: some View {
+    private func heroRow(layout: CardLayout, whys: [Metric: AskSuggestions.Suggestion]) -> some View {
         if layout.big.count > 1 {
             HStack(alignment: .bottom, spacing: editing == nil ? 12 : 8) {
                 ForEach(Array(layout.big.enumerated()), id: \.offset) { index, metric in
-                    slot(.big(index), metric: metric) { hero(metric, base: 44, paired: true) }
+                    slot(.big(index), metric: metric) { hero(metric, base: 44, paired: true, whys: whys) }
                 }
             }
         } else if let metric = layout.big.first {
             HStack(alignment: .bottom, spacing: 12) {
-                slot(.big(0), metric: metric) { hero(metric, base: 54, paired: false) }
+                slot(.big(0), metric: metric) { hero(metric, base: 54, paired: false, whys: whys) }
                 if layout.trend {
                     VStack(alignment: .trailing, spacing: 4) {
                         DayBars(values: snapshot?.dailyActive ?? [], hot: mark?[.activeToday] != nil)
@@ -223,7 +241,7 @@ private struct CardContent: View {
 
     /// One big number. Beside the 14 days its rise follows it; two side by side have no room for that, so each rise
     /// sits after its name, as on the small numbers.
-    private func hero(_ metric: Metric, base: CGFloat, paired: Bool) -> some View {
+    private func hero(_ metric: Metric, base: CGFloat, paired: Bool, whys: [Metric: AskSuggestions.Suggestion]) -> some View {
         let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
         let rise = mark?[metric]
         // Nothing new on the card: the same marks as a rise where the eye already is, in grey and ink, "+0".
@@ -232,7 +250,7 @@ private struct CardContent: View {
         let chip = DeltaChip(text: heroRise(metric), visible: rise != nil || zero, size: paired ? 11 : 14, flat: unchanged, collapses: true)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                caption(metric)
+                caption(metric, whys: whys)
                 if paired { chip }
             }
             .font(.system(size: 12))
@@ -252,7 +270,7 @@ private struct CardContent: View {
 
     /// "累计用户 · 今天 +6": the name, then what the number is set against, or when it stopped. Long languages drop
     /// the reference before cutting the name.
-    private func caption(_ metric: Metric) -> some View {
+    private func caption(_ metric: Metric, whys: [Metric: AskSuggestions.Suggestion]) -> some View {
         let reference = referenceText(metric)
         let stale = staleMark(metric)
         let title = metric.title(in: project)
@@ -266,12 +284,12 @@ private struct CardContent: View {
                     Text(verbatim: " · ").foregroundStyle(Palette.ink2)
                     Text(reference.text).fontWeight(.semibold).foregroundStyle(reference.tone.color)
                 }
-                whyChip(metric).padding(.leading, 6)
+                whyChip(metric, in: whys).padding(.leading, 6)
             }
             .fixedSize()
             HStack(spacing: 0) {
                 Text(verbatim: title).foregroundStyle(Palette.ink2).lineLimit(1)
-                if stale == nil { whyChip(metric).padding(.leading, 6) }
+                if stale == nil { whyChip(metric, in: whys).padding(.leading, 6) }
             }
             HStack(spacing: 0) {
                 Text(verbatim: title).foregroundStyle(Palette.ink2).lineLimit(1)
@@ -303,11 +321,11 @@ private struct CardContent: View {
     // MARK: Surfaces
 
     /// The users' surfaces, then those watched alone under their label.
-    private var surfaces: some View {
-        let users = surfaceRows.filter(\.counted)
-        let alone = surfaceRows.filter { !$0.counted }
+    private func surfaces(_ rows: [ProjectSurface], layout: CardLayout) -> some View {
+        let users = rows.filter(\.counted)
+        let alone = rows.filter { !$0.counted }
         return VStack(spacing: 0) {
-            ForEach(users) { surfaceRow($0) }
+            ForEach(users) { surfaceRow($0, layout: layout) }
             if !alone.isEmpty {
                 HStack(spacing: 8) {
                     Text("单独看")
@@ -317,13 +335,13 @@ private struct CardContent: View {
                 }
                 .frame(height: 22)
                 .accessibilityHidden(true)
-                ForEach(alone) { surfaceRow($0) }
+                ForEach(alone) { surfaceRow($0, layout: layout) }
             }
         }
     }
 
     @ViewBuilder
-    private func surfaceRow(_ surface: ProjectSurface) -> some View {
+    private func surfaceRow(_ surface: ProjectSurface, layout: CardLayout) -> some View {
         let own = (snapshot?.surfaces ?? []).filter { $0.id == surface.id }
         let row = SurfaceRow(
             surface: surface,
@@ -356,13 +374,14 @@ private struct CardContent: View {
     // MARK: Small numbers
 
     @ViewBuilder
-    private var stats: some View {
+    private func stats(layout: CardLayout, whys: [Metric: AskSuggestions.Suggestion]) -> some View {
+        let rows = layout.rows
         if let editing {
             VStack(spacing: 10) {
                 Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 10) {
-                    ForEach(Array(layout.rows.enumerated()), id: \.offset) { row, metrics in
+                    ForEach(Array(rows.enumerated()), id: \.offset) { row, metrics in
                         GridRow {
-                            statSlots(row, metrics: metrics)
+                            statSlots(row, metrics: metrics, whys: whys)
                             if metrics.count < CardLayout.perRow {
                                 Opening(slot: .add(row: row), editing: editing, wide: false)
                             }
@@ -372,15 +391,15 @@ private struct CardContent: View {
                         }
                     }
                 }
-                if layout.rows.count < CardLayout.maxRows {
-                    Opening(slot: .add(row: layout.rows.count), editing: editing, wide: true)
+                if rows.count < CardLayout.maxRows {
+                    Opening(slot: .add(row: rows.count), editing: editing, wide: true)
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: 14) {
-                ForEach(Array(layout.rows.enumerated()), id: \.offset) { row, metrics in
+                ForEach(Array(rows.enumerated()), id: \.offset) { row, metrics in
                     HStack(alignment: .top, spacing: 8) {
-                        statSlots(row, metrics: metrics)
+                        statSlots(row, metrics: metrics, whys: whys)
                         // Keep three equal columns even when a row is only partly filled.
                         ForEach(0..<(CardLayout.perRow - metrics.count), id: \.self) { _ in
                             Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
@@ -391,13 +410,13 @@ private struct CardContent: View {
         }
     }
 
-    private func statSlots(_ row: Int, metrics: [Metric]) -> some View {
+    private func statSlots(_ row: Int, metrics: [Metric], whys: [Metric: AskSuggestions.Suggestion]) -> some View {
         ForEach(Array(metrics.enumerated()), id: \.offset) { index, metric in
-            slot(.small(row: row, index: index), metric: metric) { stat(metric) }
+            slot(.small(row: row, index: index), metric: metric) { stat(metric, whys: whys) }
         }
     }
 
-    private func stat(_ metric: Metric) -> some View {
+    private func stat(_ metric: Metric, whys: [Metric: AskSuggestions.Suggestion]) -> some View {
         let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
         let rise = mark?[metric]
         let reference = referenceText(metric, compact: true)
@@ -427,7 +446,7 @@ private struct CardContent: View {
                         .foregroundStyle(reference?.tone.color ?? Palette.ink2)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    whyChip(metric)
+                    whyChip(metric, in: whys)
                 }
                 .frame(height: 16, alignment: .leading)
             }
@@ -610,6 +629,7 @@ private struct DragTile: View {
 }
 
 /// People active on each of the last 14 days; today, the last, in ink, or in the accent when it just went up.
+/// Drawn in a single `Canvas` to avoid 14 rounded-rect views + a GeometryReader per sparkline on Home.
 struct DayBars: View {
     var values: [Int]
     var hot = false
@@ -619,21 +639,76 @@ struct DayBars: View {
     var body: some View {
         let slots = PostHogQueries.recentDays
         let shown = Array(values.suffix(slots))
-        let peak = max(1, shown.max() ?? 1)
-        GeometryReader { geometry in
-            HStack(alignment: .bottom, spacing: spacing) {
-                ForEach(0..<slots, id: \.self) { index in
-                    let offset = index - (slots - shown.count)
-                    let value = offset >= 0 ? shown[offset] : 0
-                    let isToday = index == slots - 1
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(isToday ? (hot ? accent : Palette.ink) : Palette.faint)
-                        .frame(height: max(2, geometry.size.height * CGFloat(value) / CGFloat(peak)))
-                }
-            }
-            .frame(maxHeight: .infinity, alignment: .bottom)
+        let peak = CGFloat(max(1, shown.max() ?? 1))
+        var ratios = Array(repeating: CGFloat(0), count: slots)
+        let pad = slots - shown.count
+        for index in shown.indices {
+            ratios[pad + index] = CGFloat(shown[index]) / peak
         }
-        .animation(.timingCurve(0.2, 0.9, 0.25, 1, duration: 0.7), value: shown)
+        return DayBarsCanvas(ratios: ratios, spacing: spacing, todayColor: hot ? accent : Palette.ink)
+            .animation(.timingCurve(0.2, 0.9, 0.25, 1, duration: 0.7), value: ratios)
+    }
+}
+
+private struct DayBarsCanvas: View, Animatable {
+    var ratios: [CGFloat]
+    var spacing: CGFloat
+    var todayColor: Color
+
+    var animatableData: AnimatableRatios {
+        get { AnimatableRatios(ratios) }
+        set { ratios = newValue.values }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let count = ratios.count
+            guard count > 0, size.width > 0, size.height > 0 else { return }
+            let barWidth = max(1, (size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+            let muted = GraphicsContext.Shading.color(Palette.faint)
+            let last = GraphicsContext.Shading.color(todayColor)
+            for index in 0..<count {
+                let height = max(2, size.height * max(0, min(1, ratios[index])))
+                let rect = CGRect(
+                    x: CGFloat(index) * (barWidth + spacing),
+                    y: size.height - height,
+                    width: barWidth,
+                    height: height
+                )
+                context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: index == count - 1 ? last : muted)
+            }
+        }
+    }
+}
+
+private struct AnimatableRatios: VectorArithmetic {
+    var values: [CGFloat]
+
+    init(_ values: [CGFloat]) { self.values = values }
+
+    static var zero: Self { Self([]) }
+
+    var magnitudeSquared: Double {
+        values.reduce(0) { $0 + Double($1 * $1) }
+    }
+
+    mutating func scale(by rhs: Double) {
+        let factor = CGFloat(rhs)
+        for index in values.indices { values[index] *= factor }
+    }
+
+    static func + (lhs: Self, rhs: Self) -> Self {
+        let count = max(lhs.values.count, rhs.values.count)
+        return Self((0..<count).map { (i: Int) in
+            (i < lhs.values.count ? lhs.values[i] : 0) + (i < rhs.values.count ? rhs.values[i] : 0)
+        })
+    }
+
+    static func - (lhs: Self, rhs: Self) -> Self {
+        let count = max(lhs.values.count, rhs.values.count)
+        return Self((0..<count).map { (i: Int) in
+            (i < lhs.values.count ? lhs.values[i] : 0) - (i < rhs.values.count ? rhs.values[i] : 0)
+        })
     }
 }
 

@@ -10,6 +10,9 @@ public protocol CredentialStore: Sendable {
 }
 
 public struct KeychainCredentialStore: CredentialStore {
+    private static let encoder = JSONEncoder()
+    private static let decoder = JSONDecoder()
+
     public var service: String
     public var accessGroup: String?
 
@@ -36,10 +39,10 @@ public struct KeychainCredentialStore: CredentialStore {
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = item as? Data else { throw KeychainError(status: status) }
-        let credential = try JSONDecoder().decode(Credential.self, from: data)
+        let decoded = try Self.decoder.decode(Credential.Decoded.self, from: data)
         // Saved by a build before connectors: kept in today's shape from now on (`LegacyCredential`).
-        if Credential.isLegacy(data) { try? save(credential, for: connectionId) }
-        return credential
+        if decoded.isLegacy { try? save(decoded.credential, for: connectionId) }
+        return decoded.credential
     }
 
     // A rotation must not resurrect a deleted account or replace a newer sign-in.
@@ -52,7 +55,7 @@ public struct KeychainCredentialStore: CredentialStore {
     func replaceStripeGrant(_ previous: Credential, with next: Credential, for id: UUID) throws -> Credential {
         var match = query(id)
         match[kSecAttrGeneric as String] = version(previous)
-        let update = [kSecValueData as String: try JSONEncoder().encode(next), kSecAttrGeneric as String: version(next)]
+        let update = [kSecValueData as String: try Self.encoder.encode(next), kSecAttrGeneric as String: version(next)]
         let status = SecItemUpdate(match as CFDictionary, update as CFDictionary)
         if status == errSecItemNotFound {
             guard let current = try credential(for: id) else { throw SourceError.missingCredential(.stripe) }
@@ -63,7 +66,7 @@ public struct KeychainCredentialStore: CredentialStore {
     }
 
     public func save(_ credential: Credential, for connectionId: UUID) throws {
-        let data = try JSONEncoder().encode(credential)
+        let data = try Self.encoder.encode(credential)
         let tag = version(credential)
         let update: [String: Any] = [kSecValueData as String: data, kSecAttrGeneric as String: tag]
         let status = SecItemUpdate(query(connectionId) as CFDictionary, update as CFDictionary)

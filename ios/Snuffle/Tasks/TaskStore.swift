@@ -19,6 +19,7 @@ final class TaskStore {
 
     @ObservationIgnored private var demo: Bool
     @ObservationIgnored private var store: FileStore<[ScheduledTask]>
+    @ObservationIgnored private var rescheduleTask: Task<Void, Never>?
 
     init(model: AppModel, ask: AskStore) {
         self.model = model
@@ -111,15 +112,29 @@ final class TaskStore {
         return outcome
     }
 
-    private func changed() {
-        store.save(tasks)
-        reschedule()
+    private func changed(debounceSchedule: Bool = false) {
+        store.saveInBackground(tasks)
+        reschedule(debounced: debounceSchedule)
     }
 
-    private func reschedule() {
+    private func reschedule(debounced: Bool = false) {
+        rescheduleTask?.cancel()
         let tasks = tasks
-        let accent = model.settings.accent.color
-        Task { await TaskNotifications.schedule(tasks, accent: accent) }
+        let accent = model.settings.accent
+        rescheduleTask = Task {
+            if debounced {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+            }
+            await TaskNotifications.schedule(tasks, accent: accent)
+        }
+    }
+
+    /// Saves text edits without re-building notifications on every keystroke.
+    func saveDebounced(_ task: ScheduledTask) {
+        guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { return }
+        tasks[index] = task
+        changed(debounceSchedule: true)
     }
 
     // MARK: Running
@@ -199,7 +214,7 @@ final class TaskStore {
     private func record(_ run: TaskRun, for id: UUID, replacing: Bool = false) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         if replacing, tasks[index].runs.first?.id == run.id { tasks[index].runs[0] = run } else { tasks[index].record(run) }
-        store.save(tasks)
+        store.saveInBackground(tasks)
     }
 
     /// A run's question in its conversation: "早报 · 12/2", the day the numbers are for.
@@ -227,11 +242,22 @@ enum TaskNotifications {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
-    static func schedule(_ tasks: [ScheduledTask], accent: Color, now: Date = .now) async {
-        let center = UNUserNotificationCenter.current()
-        let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
-        center.removePendingNotificationRequests(withIdentifiers: pending)
+    private struct ScheduleSignature: Equatable {
+        struct Entry: Equatable {
+            let taskId: UUID
+            let title: String
+            let body: String
+            let epoch: Int
+        }
+        let accent: AppSettings.Accent
+        let timeZone: String
+        let entries: [Entry]
+    }
 
+    @MainActor private static var lastSignature: ScheduleSignature?
+    @MainActor private static var pictureCache: [AppSettings.Accent: Data] = [:]
+
+    static func schedule(_ tasks: [ScheduledTask], accent: AppSettings.Accent, now: Date = .now) async {
         var upcoming: [(task: ScheduledTask, date: Date)] = []
         for task in tasks {
             var cursor = now
@@ -242,17 +268,34 @@ enum TaskNotifications {
             }
         }
         upcoming.sort { $0.date < $1.date }
-        let picture = upcoming.isEmpty ? nil : self.picture(accent: accent)
-        for (task, date) in upcoming.prefix(maxPending) {
+        let limited = Array(upcoming.prefix(maxPending))
+        let signature = ScheduleSignature(
+            accent: accent,
+            timeZone: TimeZone.current.identifier,
+            entries: limited.map {
+                .init(taskId: $0.task.id, title: TaskText.name($0.task), body: body($0.task), epoch: Int($0.date.timeIntervalSince1970))
+            }
+        )
+        // Skip tearing down and re-writing up to 60 notifications + PNGs when nothing on the schedule changed.
+        if lastSignature == signature { return }
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
+        guard !Task.isCancelled else { return }
+        center.removePendingNotificationRequests(withIdentifiers: pending)
+
+        let picture = limited.isEmpty ? nil : self.picture(accent: accent)
+        let calendar = Calendar.current
+        for (task, date) in limited {
+            guard !Task.isCancelled else { return }
             let content = UNMutableNotificationContent()
             content.title = TaskText.name(task)
             content.body = body(task)
             content.sound = .default
             content.threadIdentifier = task.id.uuidString
             content.userInfo = ["taskId": task.id.uuidString, "scheduled": date.timeIntervalSince1970]
-            if let picture { content.attachments = attachment(picture).map { [$0] } ?? [] }
+            if let picture { content.attachments = await attachment(picture).map { [$0] } ?? [] }
             // Without a time zone the components are the phone's local time when they fire.
-            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
             let request = UNNotificationRequest(
                 identifier: "\(prefix)\(task.id.uuidString).\(Int(date.timeIntervalSince1970))",
                 content: content,
@@ -260,21 +303,33 @@ enum TaskNotifications {
             )
             try? await center.add(request)
         }
+        if !Task.isCancelled { lastSignature = signature }
     }
 
-    /// The picture beside a task's notification, as PNG: the cat peeking up over the bottom of an accent square, as it
-    /// does when it has brought something. It is set before anything is read, so it is always this one.
-    private static func picture(accent: Color) -> Data? {
-        let renderer = ImageRenderer(content: NotificationCat(accent: accent))
+    /// The picture beside a task's notification, as PNG: cached per accent so foreground resumes never re-render it.
+    @MainActor
+    private static func picture(accent: AppSettings.Accent) -> Data? {
+        if let cached = pictureCache[accent] { return cached }
+        let renderer = ImageRenderer(content: NotificationCat(accent: accent.color))
         renderer.scale = 2
-        return renderer.uiImage?.pngData()
+        guard let data = renderer.uiImage?.pngData() else { return nil }
+        pictureCache[accent] = data
+        return data
     }
 
     /// Each notification takes its own copy: the system moves the file into its store when the request is added.
-    private static func attachment(_ picture: Data) -> UNNotificationAttachment? {
-        let url = FileManager.default.temporaryDirectory.appending(path: "cat-\(UUID().uuidString).png")
-        guard (try? picture.write(to: url)) != nil else { return nil }
-        return try? UNNotificationAttachment(identifier: "cat", url: url)
+    private static func attachment(_ picture: Data) async -> UNNotificationAttachment? {
+        let url: URL? = await Task.detached(priority: .utility) {
+            let url = FileManager.default.temporaryDirectory.appending(path: "cat-\(UUID().uuidString).png")
+            guard (try? picture.write(to: url, options: .atomic)) != nil else { return nil }
+            return url
+        }.value
+        guard let url else { return nil }
+        if let attachment = try? UNNotificationAttachment(identifier: "cat", url: url) {
+            return attachment
+        }
+        try? FileManager.default.removeItem(at: url)
+        return nil
     }
 
     private static func body(_ task: ScheduledTask) -> String {

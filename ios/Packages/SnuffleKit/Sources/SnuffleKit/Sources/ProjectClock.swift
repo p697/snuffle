@@ -8,6 +8,8 @@ public struct ProjectClock: Sendable, Equatable {
     public var yesterdayStart: Date
     /// `now` minus one calendar day, so "昨天此时" stays right across daylight-saving changes.
     public var sameTimeYesterday: Date
+    /// Gregorian in this zone.
+    public let calendar: Calendar
 
     public init(now: Date, timeZoneIdentifier: String?) {
         let zone = timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
@@ -15,6 +17,7 @@ public struct ProjectClock: Sendable, Equatable {
         calendar.timeZone = zone
         self.now = now
         self.timeZone = zone
+        self.calendar = calendar
         todayStart = calendar.startOfDay(for: now)
         yesterdayStart = calendar.date(byAdding: .day, value: -1, to: todayStart)!
         sameTimeYesterday = calendar.date(byAdding: .day, value: -1, to: now)!
@@ -23,13 +26,6 @@ public struct ProjectClock: Sendable, Equatable {
     /// Start of the day `days - 1` days before today, for an N-day history that ends today.
     public func historyStart(days: Int) -> Date {
         return calendar.date(byAdding: .day, value: -(days - 1), to: todayStart)!
-    }
-
-    /// Gregorian in this zone.
-    public var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        return calendar
     }
 
     /// Hours elapsed today, counting the current partial hour.
