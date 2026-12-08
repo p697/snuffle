@@ -124,7 +124,13 @@ public struct HTTPClient: Sendable {
         case 401:
             throw SourceError.unauthorized(connector)
         case 403:
+            if connector == .posthog, PostHogOAuth.authenticationFailed(data) {
+                throw SourceError.unauthorized(connector)
+            }
             throw SourceError.forbidden(connector, connector == .stripe ? HTTPURLResponse.localizedString(forStatusCode: 403) : Self.detail(from: data))
+        case 400 where connector == .posthog && request.url?.lastPathComponent == "token"
+                && JSONValue.parse(data)?["error"]?.string == "invalid_grant":
+            throw SourceError.unauthorized(connector)
         case 429:
             throw SourceError.rateLimited(connector)
         default:

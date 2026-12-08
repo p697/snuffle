@@ -46,6 +46,10 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let name = Self.queryName(request)
         let match = Self.lock.withLock { () -> (Int, String)? in
             Self.seen.append(request)
+            // A resource may refuse one bearer and accept its replacement at the same URL.
+            if let bearer = request.value(forHTTPHeaderField: "Authorization"), let response = Self.routes[bearer] {
+                return response
+            }
             // "host/path#name" answers only the query sent with that name; "host/path" answers the rest, the longest
             // matching route first.
             let named = Self.routes.first { route in
@@ -236,6 +240,45 @@ struct LiveProviderTests {
             posthogAccount: .token(APIToken(host: "https://us.posthog.com", value: "phx_test")),
             revenueCatAccount: .token(APIToken(value: "sk_test"))
         ])
+    }
+
+    @Test func postHogAuthentication403RenewsOnceAndKeepsPermissionRefusals() async throws {
+        let grant = OAuthToken(host: "https://us.posthog.com", clientId: PostHogOAuth.clientId,
+                               accessToken: "old", refreshToken: "refresh", expiresAt: .distantFuture)
+        let store = MemoryCredentialStore([posthogAccount: .oauth(grant)])
+        let live = provider(store: store)
+        let invalid = (403, #"{"type":"authentication_error","code":"authentication_failed","detail":"Invalid access token."}"#)
+        let tokenEndpoint = "us.posthog.com/oauth/token"
+        let query = "us.posthog.com/api/projects/42/query"
+        let tokenResponse = (200, #"{"access_token":"new","refresh_token":"rotated","expires_in":3600}"#)
+        StubProtocol.reset(["Bearer old": invalid, tokenEndpoint: tokenResponse, query: (200, #"{"results":[[1]]}"#)])
+        try await live.withPostHog(posthogAccount) { client in
+            let rows = try await client.query(projectId: 42, "SELECT 1", name: "diagnostic")
+            #expect(rows == [[.number(1)]])
+            _ = try await client.runQuery(projectId: 42, ["kind": "HogQLQuery", "query": "SELECT 1"], name: "second")
+        }
+        #expect(StubProtocol.seen.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer old", nil, "Bearer new", "Bearer new"])
+        guard case .oauth(let saved) = try store.credential(for: posthogAccount) else { Issue.record("Missing grant"); return }
+        #expect(saved.refreshToken == "rotated")
+
+        StubProtocol.reset([query: (403, #"{"type":"permission_denied","code":"permission_denied","detail":"Missing scope"}"#)])
+        await #expect(throws: SourceError.forbidden(.posthog, "Missing scope")) {
+            try await live.withPostHog(posthogAccount) { try await $0.query(projectId: 42, "SELECT 1", name: "forbidden") }
+        }
+        #expect(StubProtocol.seen.count == 1)
+
+        StubProtocol.reset(["Bearer new": invalid, tokenEndpoint: (400, #"{"error":"invalid_grant","error_description":"Revoked"}"#)])
+        await #expect(throws: SourceError.unauthorized(.posthog)) {
+            try await live.withPostHog(posthogAccount) { try await $0.get("api/projects/42/") }
+        }
+        #expect(StubProtocol.seen.count == 2)
+
+        try store.save(.token(APIToken(host: grant.host, value: "old")), for: posthogAccount)
+        StubProtocol.reset(["Bearer old": invalid])
+        await #expect(throws: SourceError.unauthorized(.posthog)) {
+            try await live.withPostHog(posthogAccount) { try await $0.get("api/projects/42/") }
+        }
+        #expect(StubProtocol.seen.count == 1)
     }
 
     @Test func listsProjectsFromEveryOrganization() async throws {

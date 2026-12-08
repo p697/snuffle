@@ -292,8 +292,8 @@ struct PostHogSignIn: View {
         error = nil
         defer { busyAccount = nil }
         do {
-            let (host, token) = try await model.tokens.posthogToken(account.id)
-            session.postHogProjects = try await PostHogClient(host: host) { token }.account().projects
+            let client = try await model.tokens.posthogClient(account.id)
+            session.postHogProjects = try await client.account().projects
             session.postHogConnection = account
             session.track(.posthog, .saved, .succeeded)
             await signedIn()
@@ -398,8 +398,7 @@ enum PostHogLinker {
         // Signing in again to the project it already reads keeps how it counts.
         guard session.original?.posthog?.projectId != item.id else { return }
         // Keep the standard defaults if the checks fail.
-        guard let (host, token) = try? await model.tokens.posthogToken(account.id) else { return }
-        let client = PostHogClient(host: host, token: { token })
+        guard let client = try? await model.tokens.posthogClient(account.id) else { return }
         let query = PostHogQueries.eventsSeen([MetricSettings.signupEvent], since: Date().addingTimeInterval(-30 * 86_400))
         async let rows = try? client.query(projectId: item.id, query, name: "snuffle-defaults")
         // Revenue counts from the event that carries money until a billing service is connected.

@@ -27,6 +27,7 @@ public struct PostHogProject: Codable, Hashable, Sendable, Identifiable {
 public struct PostHogClient: Sendable {
     public var host: URL
     public var token: @Sendable () async throws -> String
+    var renewAccess: (@Sendable (String) async throws -> String)?
     public var http: HTTPClient
 
     public init(host: URL, http: HTTPClient = HTTPClient(), token: @escaping @Sendable () async throws -> String) {
@@ -41,13 +42,13 @@ public struct PostHogClient: Sendable {
     /// `/api/users/@me/` lists projects only for the current organization; the others are read one by one, and an
     /// organization the credential may not open is skipped rather than failing the whole list.
     public func account() async throws -> (email: String?, projects: [PostHogProject]) {
-        let me: Me = try await http.decode(Me.self, try await request("api/users/@me/"), connector: .posthog)
+        let me: Me = try await decode(Me.self, try await request("api/users/@me/"))
         var organizations = [me.organization].compactMap { $0 }
         let others = (me.organizations ?? []).filter { other in !organizations.contains { $0.id == other.id } }
         organizations += await withTaskGroup(of: (Int, Me.Organization?).self) { group in
             for (index, other) in others.enumerated() {
                 group.addTask {
-                    let detail = try? await http.decode(Me.Organization.self, try await request("api/organizations/\(other.id)/"), connector: .posthog)
+                    let detail = try? await decode(Me.Organization.self, try await request("api/organizations/\(other.id)/"))
                     return (index, detail)
                 }
             }
@@ -70,7 +71,7 @@ public struct PostHogClient: Sendable {
             // Older accounts: fall back to the project list of the current organization.
             struct Page: Decodable { let results: [Row] }
             struct Row: Decodable { let id: Int; let name: String; let timezone: String? }
-            let page: Page = try await http.decode(Page.self, try await request("api/projects/"), connector: .posthog)
+            let page: Page = try await decode(Page.self, try await request("api/projects/"))
             result = page.results.map { PostHogProject(id: $0.id, name: $0.name, timezone: $0.timezone, organizationName: nil) }
         }
         return (me.email, result)
@@ -94,7 +95,7 @@ public struct PostHogClient: Sendable {
     /// in case they were changed in PostHog.
     public func settings(projectId: Int) async throws -> (timeZone: String?, weekStartsMonday: Bool, primaryDashboard: Int?, appURLs: [String], baseCurrency: String?) {
         struct Row: Decodable { let timezone: String?; let week_start_day: Int?; let primary_dashboard: Int?; let app_urls: [String?]?; let base_currency: String? }
-        let row: Row = try await http.decode(Row.self, try await request("api/projects/\(projectId)/"), connector: .posthog)
+        let row: Row = try await decode(Row.self, try await request("api/projects/\(projectId)/"))
         return (row.timezone, row.week_start_day == 1, row.primary_dashboard, (row.app_urls ?? []).compactMap { $0 }, row.base_currency)
     }
 
@@ -109,7 +110,7 @@ public struct PostHogClient: Sendable {
             }
             let revenue_analytics_config: Config?
         }
-        async let config = try? http.decode(Row.self, try await request("api/projects/\(projectId)/"), connector: .posthog)
+        async let config = try? decode(Row.self, try await request("api/projects/\(projectId)/"))
         let since = now.addingTimeInterval(-Double(RevenueEvent.days) * 86_400)
         var events = PostHogParsing.revenueEvents(try await query(projectId: projectId, PostHogQueries.revenueEvents(since: since, surfaces: surfaces), name: "snuffle_revenue_events"))
         if let named = await config?.revenue_analytics_config?.events?.first, let event = named.eventName, let property = named.revenueProperty {
@@ -134,7 +135,7 @@ public struct PostHogClient: Sendable {
     /// The project's dashboards, pinned ones first, its home dashboard marked. Needs `dashboard:read`.
     public func dashboards(projectId: Int) async throws -> [DashboardSummary] {
         async let primary = try? settings(projectId: projectId).primaryDashboard
-        let list = try await http.decode(JSONValue.self, try await request("api/projects/\(projectId)/dashboards/?limit=200"), connector: .posthog)
+        let list = try await decode(JSONValue.self, try await request("api/projects/\(projectId)/dashboards/?limit=200"))
         return DashboardReading.summaries(list, primary: await primary ?? nil)
     }
 
@@ -143,7 +144,7 @@ public struct PostHogClient: Sendable {
     /// Needs `dashboard:read` and `insight:read`.
     public func dashboard(projectId: Int, ref: DashboardRef) async throws -> DashboardDetail {
         let path = "api/projects/\(projectId)/dashboards/\(ref.id)/?refresh=force_cache"
-        return DashboardReading.detail(try await http.decode(JSONValue.self, try await request(path), connector: .posthog), ref: ref)
+        return DashboardReading.detail(try await decode(JSONValue.self, try await request(path)), ref: ref)
     }
 
     /// The counting the project's own dashboards use, to count that way from the start. The project's home dashboard
@@ -192,7 +193,7 @@ public struct PostHogClient: Sendable {
         encoder.outputFormatting = .sortedKeys
         request.httpBody = try encoder.encode(Body(query: query, name: "snuffle_insight", refresh: fresh ? "force_blocking" : nil))
         let kind = InsightTile.Kind(query: query["kind"]?.string)
-        return InsightResult.parse(try await http.decode(JSONValue.self, request, connector: .posthog), kind: kind, at: now)
+        return InsightResult.parse(try await decode(JSONValue.self, request), kind: kind, at: now)
     }
 
     // MARK: Query
@@ -210,10 +211,29 @@ public struct PostHogClient: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         request.httpBody = try encoder.encode(Body(query: .init(query: hogql), name: name))
-        let response: Response = try await http.decode(Response.self, request, connector: .posthog)
+        let response: Response = try await decode(Response.self, request)
         // A query without its own LIMIT gets 100 rows and `hasMore`: a part read as the whole would be a wrong number.
         if response.hasMore == true { throw SourceError.invalidResponse(.posthog, "\(name) returned only part of its rows") }
         return response.results ?? []
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ request: URLRequest) async throws -> T {
+        try await withRenewal(request) { try await http.decode(type, $0, connector: .posthog) }
+    }
+
+    /// Retry only the rejected request. Replaying a multi-step change could repeat a successful write.
+    func withRenewal<T>(_ request: URLRequest, _ send: (URLRequest) async throws -> T) async throws -> T {
+        do {
+            return try await send(request)
+        } catch SourceError.unauthorized(.posthog) {
+            guard let renewAccess, let bearer = request.value(forHTTPHeaderField: "Authorization"),
+                  request.url?.scheme == host.scheme, request.url?.host == host.host, request.url?.port == host.port else {
+                throw SourceError.unauthorized(.posthog)
+            }
+            var retry = request
+            retry.setValue("Bearer \(try await renewAccess(bearer))", forHTTPHeaderField: "Authorization")
+            return try await send(retry)
+        }
     }
 
     private func request(_ path: String) async throws -> URLRequest {
