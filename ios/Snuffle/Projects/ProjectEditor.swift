@@ -8,7 +8,13 @@ struct ProjectEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Project
     @State private var confirmDelete = false
-    @State private var managingSources = false
+    /// The 添加 step opened from a source tile.
+    @State private var opening: Opening?
+
+    private struct Opening: Identifiable {
+        let id = UUID()
+        var route: ConnectRoute
+    }
 
     init(project: Project) {
         _draft = State(initialValue: project)
@@ -51,44 +57,31 @@ struct ProjectEditor: View {
             Text("只删除 Snuffle 里的这个项目，你在各平台的数据不受影响。登录过的账号会保留。")
         }
         // Sources connected or let go there are saved at once: the draft takes them, keeping what was typed here.
-        .sheet(isPresented: $managingSources, onDismiss: takeSources) {
-            AddProjectFlow(model: model, target: .project(draft.id), locked: true)
+        .sheet(item: $opening, onDismiss: takeSources) { opening in
+            AddProjectFlow(model: model, target: .project(draft.id), locked: true, opening: opening.route)
         }
     }
 
-    /// The connected sources' logos, opening 添加 for this project.
+    /// Every source as a tile, as on the project page: a connected one opens it, a missing one connects it.
     private var sources: some View {
-        Button {
-            managingSources = true
-            Analytics.addProjectOpened(.project)
-        } label: {
-            HStack(spacing: 8) {
-                ForEach(draft.connectors) { PlatformLogo(platform: $0, size: 30) }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)
-            }
-            .padding(.horizontal, 18)
-            .frame(minHeight: 60)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("数据来源"))
-        .accessibilityValue(Text(verbatim: ListFormatter.localizedString(byJoining: draft.connectors.map(\.displayName))))
+        SourceSlots(
+            project: draft,
+            failed: Set(model.snapshot(draft.id)?.failures.map(\.connector) ?? []),
+            open: { open(.source($0)) },
+            connect: { open(.connect($0)) }
+        )
         .accessibilityIdentifier("projectSources")
+    }
+
+    private func open(_ route: ConnectRoute) {
+        opening = Opening(route: route)
+        Analytics.addProjectOpened(.project)
     }
 
     /// What connecting or letting go changes; the counting chosen here stays unless PostHog itself changed.
     private func takeSources() {
         guard let saved = model.workspace.projects.first(where: { $0.id == draft.id }) else { return dismiss() }
-        if saved.posthog != draft.posthog { draft.metrics = saved.metrics }
-        if saved.stripe != draft.stripe || saved.revenueCat != draft.revenueCat { draft.metrics.revenue = saved.metrics.revenue }
-        draft.links = saved.links
-        draft.card = saved.card
-        draft.cardCharts = saved.cardCharts
-        draft.boards = saved.boards
-        draft.dashboardChecked = saved.dashboardChecked
-        draft.storesLeftOut = saved.storesLeftOut
+        draft.takeSources(from: saved)
     }
 
     private var header: some View {

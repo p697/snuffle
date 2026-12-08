@@ -297,6 +297,18 @@ public enum PostHogQueries {
         return "SELECT DISTINCT event FROM events WHERE timestamp >= fromUnixTimestamp(\(seconds(since))) AND event IN (\(list))"
     }
 
+    /// Events with a positive amount under one of `RevenueEvent.amountProperties` since `since`, one row per event and
+    /// property: how many, their sum, how many carry a currency and, given `surfaces`, which of them each came from.
+    /// Only events carrying such a property are summed, so it costs about one scan of the days asked.
+    public static func revenueEvents(since: Date, surfaces: [ProjectSurface]?) -> String {
+        let keys = RevenueEvent.amountProperties.map(literal).joined(separator: ", ")
+        let amount = "toFloat(replaceAll(JSONExtractRaw(properties, k), '\"', ''))"
+        let reach = surfaces.map { ", groupUniqArray(20)(\(surface($0))) AS sf" } ?? ""
+        return "SELECT event, k, count() AS n, sum(\(amount)) AS s, countIf(JSONHas(properties, 'currency')) AS c\(reach) "
+            + "FROM events ARRAY JOIN [\(keys)] AS k WHERE timestamp >= \(at(since)) AND NOT startsWith(event, '$') "
+            + "AND JSONHas(properties, k) AND \(amount) > 0 GROUP BY event, k ORDER BY n DESC LIMIT 100"
+    }
+
     /// Today's people in one scan from yesterday's start: active today and yesterday by now, online in the last
     /// minute and page views today. Online and page views count any event of the product, actives only its activity
     /// event.
@@ -485,6 +497,23 @@ public enum PostHogParsing {
             if case .string(let name)? = row.first { return name }
             return nil
         })
+    }
+
+    /// The rows of `PostHogQueries.revenueEvents`, one event each under the property most of its events carry (the
+    /// earlier in `RevenueEvent.amountProperties` on a tie), ordered by `RevenueEvent.ordered`.
+    public static func revenueEvents(_ rows: [[JSONValue]]) -> [RevenueEvent] {
+        let rank = { (name: String) in RevenueEvent.amountProperties.firstIndex(of: name) ?? .max }
+        var best: [String: RevenueEvent] = [:]
+        for row in rows {
+            guard row.count >= 5, let event = row[0].string, let property = row[1].string, let count = row[2].int, count > 0 else { continue }
+            var surfaces: [String] = []
+            if row.count > 5, case .array(let list) = row[5] { surfaces = list.compactMap(\.string).filter { $0 != PostHogQueries.unclaimed } }
+            let found = RevenueEvent(event: event, property: property, hasCurrency: (row[4].int ?? 0) * 2 > count, count: count,
+                                     sum: row[3].double ?? 0, surfaces: surfaces)
+            if let kept = best[event], (found.count, -rank(found.property)) <= (kept.count, -rank(kept.property)) { continue }
+            best[event] = found
+        }
+        return RevenueEvent.ordered(Array(best.values))
     }
 
     public struct Counts: Equatable, Sendable {

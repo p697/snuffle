@@ -101,7 +101,7 @@ struct StripeConnectPage: View {
                                                   credential: credential)
             link.connectionId = saved.id
             session.project.setLink(.stripe, link)
-            if session.project.metrics.revenue == .none { session.project.metrics.revenue = .stripe }
+            session.project.countRevenue(from: .stripe)
             if session.project.name.isEmpty { session.project.name = link.name }
             session.track(.stripe, method, .succeeded)
             key = ""
