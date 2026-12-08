@@ -199,9 +199,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   way to Pro.
   Demo questions, including follow-ups, retries and scheduled questions, get a fixed localized reply on the phone.
   They use no model, search, or Ask credits and need no AI sharing consent. Switching modes stops the previous
-  mode's in-flight questions and returns to Ask's home. 问问 (`Ask/`) opens on a home that is one line from the cat over the input, which sits a little above the middle
-  (`AskHome`, the same input as every conversation's, springing to the foot as one opens), and up to three short
-  questions under it; a capsule over it leads back to a conversation still going or not read. The top-left button, or
+  mode's in-flight questions and returns to Ask's home. 问问 (`Ask/`) opens on a home with a neutral prompt over the input, which sits a little above the middle
+  (`AskHome`, the same input as every conversation's, springing to the foot as one opens), a compact row of quick-action
+  pills (@ charts/dashboards, project scope, and the morning brief until a task exists) right below it, and up to three
+  suggested questions under a contextual header; a capsule over it leads back to a conversation still going or not read. The top-left button, or
   a swipe to the right, pulls out the drawer of every conversation kept on the phone (`AskDrawer`), today's first,
   each marked by its task, a photo sent in it or the projects its answers read, searched by question or answer and
   deleted by holding. Each conversation opens over the page it came from, with a back button and the left-edge swipe; 问问's
