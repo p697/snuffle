@@ -308,18 +308,20 @@ enum AskOutput {
 
     static func retention(_ read: Retention, _ arguments: RetentionTool.Arguments, project: Project, weeks: [AskDay], mondays: Bool, query: String?) -> AskOutcome {
         let settings = AskQueries.counting(project.metrics, platform: arguments.platform)
+        let who = settings.unit == .install ? "installations (distinct_id)" : "people (person_id)"
+        let platform = arguments.platform.map { platformName($0, in: project) }
         let cohort: String
         switch (arguments.start, settings.newUsers) {
         case (let start?, _): cohort = "people (person_id) who first sent \(quoted(start)) that week"
-        case (nil, .event(let name)): cohort = "people (person_id) who first sent \(quoted(name)) that week"
-        case (nil, .firstSeen):
-            cohort = "\(settings.unit == .install ? "installations (distinct_id)" : "people (person_id)") first seen that week (nothing counted in the \(PostHogQueries.firstSeenLookbackDays) days before)"
+        case (nil, .event(let name)) where platform == nil: cohort = "people (person_id) who first sent \(quoted(name)) that week"
+        case (nil, _):
+            cohort = "\(who) first seen\(platform.map { " on \($0)" } ?? "") that week (nothing counted there in the \(PostHogQueries.firstSeenLookbackDays) days before)"
         }
         let activity = arguments.returning.map { "sending \(quoted($0))" }
-            ?? "\(settings.activityEvent.map { "sending \(quoted($0))" } ?? "any event") \(surfaceText(settings))\(conditionText(settings))"
+            ?? "\(settings.activityEvent.map { "sending \(quoted($0))" } ?? "any event") \(platform.map { "on \($0)" } ?? surfaceText(settings))\(conditionText(settings))"
         let returning = arguments.byDay ? "back on exactly day N after their first day (\(activity))" : "active in a later week (\(activity))"
-        let platform = arguments.platform.map { "; only what was sent on \(platformName($0, in: project))" } ?? ""
-        let definition = "cohorts: \(cohort); returning: \(returning)\(platform); weeks start on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)"
+        let only = platform.map { "; both counted on \($0) only" } ?? ""
+        let definition = "cohorts: \(cohort); returning: \(returning)\(only); weeks start on \(mondays ? "Monday" : "Sunday") in \(zone(project).identifier)"
         return arguments.byDay
             ? retentionByDay(read, definition: definition, project: project, weeks: weeks, query: query)
             : retentionByWeek(read, definition: definition, project: project, weeks: weeks, query: query)

@@ -94,7 +94,7 @@ extension LiveProviderTests {
         #expect(dayRows.count == 2 && dayRows[0][1] as? Int == 50 && dayRows[0][2] as? Double == 20 && dayRows[0][3] is NSNull)
         let averages = try #require(byDay["averagePercent"] as? [String: Any])
         #expect(averages["day1"] as? Double == 17.8 && averages["day7"] as? Double == 8.6, "16 of 90, 6 of 70")
-        #expect((byDay["definition"] as? String)?.contains("only what was sent on iOS") == true)
+        #expect((byDay["definition"] as? String)?.contains("first seen on iOS that week") == true && (byDay["definition"] as? String)?.contains("both counted on iOS only") == true)
         let days = try #require(daily.visual?.retention)
         #expect(days.period == "Day" && days.rows.count == 2 && days.rows[1].rates[1] == 0.15 && days.rows[1].rates[7] == 0.05)
         #expect(days.rows[1].partial == 2 && days.rows[1].rates[2] == nil, "nobody's day 2 is over yet")

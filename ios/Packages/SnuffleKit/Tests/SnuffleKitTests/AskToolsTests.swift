@@ -249,6 +249,8 @@ struct AskToolsTests {
         #expect(firstSeen.contains("toStartOfWeek(d0, 0)") && firstSeen.contains("SELECT person_id AS u"))
         let lookback = PeopleScope(MetricSettings(newUsers: .firstSeen, revenue: .none)).lookback(from: firstWeek)
         #expect(firstSeen.contains("WHERE timestamp >= \(PostHogQueries.at(lookback))"), "unseen in the lookback before")
+        let onPlatform = AskQueries.retention(settings: Self.settings, firstWeek: firstWeek, mode: 1, clock: Self.clock, platform: "ios")
+        #expect(!onPlatform.contains("user_signed_up") && onPlatform.contains(" = 'ios'"), "new to the platform, not a signup sent from a server")
         // By day, one platform, an install event and a returning event.
         let byDay = AskQueries.retention(settings: Self.settings, firstWeek: firstWeek, mode: 1, clock: Self.clock, byDay: true,
                                          platform: "ios", start: "Application Installed", returning: "Application Opened")

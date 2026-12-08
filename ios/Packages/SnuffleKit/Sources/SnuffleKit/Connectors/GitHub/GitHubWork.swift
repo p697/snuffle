@@ -14,10 +14,23 @@ extension GitHubClient {
     func changes(repositories ids: [String], qualified: Bool, span: DateInterval, words: [String]) async throws -> WorkRead {
         guard !ids.isEmpty else { return WorkRead(source: .github, items: []) }
         let iso = ISO8601DateFormatter()
-        let repositories = try await graphql(Self.landedQuery, variables: [
-            "ids": ids, "since": iso.string(from: span.start), "until": iso.string(from: span.end)
-        ])["nodes"]?.items ?? []
-        let names = repositories.compactMap { $0["nameWithOwner"]?.string }
+        let (since, until) = (iso.string(from: span.start), iso.string(from: span.end))
+        // Each repository's pushes and releases on its own: a busy one's history alone can take GitHub's ten seconds,
+        // and then only its direct pushes go unread, not every repository's merged pull requests with it.
+        let reads = await withTaskGroup(of: (Int, JSONValue?).self) { group in
+            for (index, id) in ids.enumerated() {
+                group.addTask {
+                    (index, try? await self.graphql(Self.landedQuery, variables: ["ids": [id], "since": since, "until": until])["nodes"]?.items?.first)
+                }
+            }
+            var reads = [JSONValue?](repeating: nil, count: ids.count)
+            for await (index, read) in group { reads[index] = read }
+            return reads
+        }
+        let repositories = reads.compactMap { $0 }.filter { $0 != .null }
+        let unread = reads.contains { $0 == nil }
+        // A failed read names no repository; the light lookup does, and fails as the source does (signed out).
+        let names = unread ? try await self.names(of: ids) : repositories.compactMap { $0["nameWithOwner"]?.string }
         guard !names.isEmpty else { return WorkRead(source: .github, items: []) }
         let landed = Self.landed(repositories)
         let items = landed.items.filter { $0.matches(words) }
@@ -37,7 +50,7 @@ extension GitHubClient {
             guard search?["pageInfo"]?["hasNextPage"] == .bool(true), let cursor = search?["pageInfo"]?["endCursor"]?.string else { break }
             after = cursor
         }
-        return WorkRead(source: .github, items: items + merged, more: landed.more || total > merged.count, counted: ["merged": total])
+        return WorkRead(source: .github, items: items + merged, more: landed.more || unread || total > merged.count, counted: ["merged": total])
     }
 
     /// The commits pushed straight to each default branch and the releases, from `landedQuery`'s repositories; `more`

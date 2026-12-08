@@ -456,8 +456,18 @@ struct ChangesTool: SourceTool {
 
     func source(_ arguments: Arguments, project: Project?) -> ConnectorID? { AskWork.source(project) }
 
+    /// The days read: a `from` further back than one read reaches is held at the earliest it does, which the result's
+    /// `from` shows, rather than refused.
+    static func span(_ range: AskRange, now: Date, zone: TimeZone) throws(ToolInvalid) -> AskSpan {
+        var range = range
+        let today = AskDay(now, in: zone)
+        let earliest = min(range.to ?? today, today).adding(days: -(AskSpan.maxDays - 1), in: zone)
+        if let from = range.from, from < earliest { range.from = earliest }
+        return try AskSpan.resolve(range, defaultDays: defaultDays, now: now, zone: zone)
+    }
+
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
-        let span = try AskSpan.resolve(arguments.range, defaultDays: Self.defaultDays, now: provider.now(), zone: AskOutput.zone(project))
+        let span = try Self.span(arguments.range, now: provider.now(), zone: AskOutput.zone(project))
         let words = arguments.words, several = project.links(.github).count > 1
         let interval = DateInterval(start: span.start, end: span.end)
         let (reads, failures) = await provider.readWork(project) { client, links in
@@ -469,7 +479,7 @@ struct ChangesTool: SourceTool {
     }
 
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
-        let span = try AskSpan.resolve(arguments.range, defaultDays: Self.defaultDays, now: world.now, zone: AskOutput.zone(project))
+        let span = try Self.span(arguments.range, now: world.now, zone: AskOutput.zone(project))
         let reads = world.work(project).map { read in
             WorkRead(source: read.source, items: read.items.filter { $0.event(in: span) != nil && $0.matches(arguments.words) })
         }

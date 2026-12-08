@@ -232,9 +232,10 @@ public enum AskQueries {
     public static let retentionDays = Array(0...14) + [30]
 
     /// `retention`: cohorts by the week of each person's first day since `firstWeek`, and who came back. Cohorts are
-    /// people who first sent `start` then, or else new users as the project counts them: people who first sent its
-    /// new-user event, or people first seen (nothing counted in the lookback before). Coming back is sending
-    /// `returning`, or else any counted activity. With `platform`, both are kept to that platform.
+    /// people who first sent `start` then; else, on one platform, people first seen there (nothing counted there in
+    /// the lookback before); else new users as the project counts them: people who first sent its new-user event, or
+    /// people first seen. Coming back is sending `returning`, or else any counted activity. With `platform`, both are
+    /// kept to that platform.
     /// Weekly: rows of cohort, weeks after (0 is the cohort itself) and people, by calendar week, starting on Sunday
     /// (`mode` 0) or Monday (1) as the PostHog project says. By day: rows of cohort, day N after each person's first day
     /// (`retentionDays`), the people whose day N is over, and how many of them came back on it. One scan, one row per
@@ -252,8 +253,9 @@ public enum AskQueries {
         var from = firstWeek
         switch (start, settings.newUsers) {
         case (let start?, _): entry = "event = \(PostHogQueries.literal(start))"
-        case (nil, .event(let name)): entry = "event = \(PostHogQueries.literal(name))"
-        case (nil, .firstSeen):
+        case (nil, .event(let name)) where platform == nil: entry = "event = \(PostHogQueries.literal(name))"
+        // New to the platform (first counted event there): a new-user event is often sent from a server, on no platform.
+        case (nil, _):
             entry = active
             unit = scope.unit
             from = scope.lookback(from: firstWeek)
