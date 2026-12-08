@@ -1582,8 +1582,9 @@ final class AskStore {
         var answer: AskAnswer
     }
 
-    /// Plays the first answer back the way a question runs, to look over an answer while it is written: its steps
-    /// one by one, its text a few characters at a time, then the answer.
+    /// Plays the first answer back the way a question runs, to look over an answer while it is written: a while
+    /// thinking, its steps each starting before the one before comes back, a while thinking again, its text a few
+    /// characters at a time, then the answer.
     private func replay(_ path: String) {
         guard let data = FileManager.default.contents(atPath: path), let replays = try? JSONDecoder().decode([Replay].self, from: data),
               let first = replays.first else { return }
@@ -1601,17 +1602,19 @@ final class AskStore {
         Task { @MainActor [weak self] in
             // From when 问问 is on screen, so it can be watched from the start.
             while self?.isVisible == false { try? await Task.sleep(for: .milliseconds(200)) }
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: .seconds(2.5))
             for step in first.steps {
                 self?.update(turn.id) { turn in
-                    for index in turn.steps.indices { turn.steps[index].done = true }
+                    // The one before comes back once this has started.
+                    if let last = turn.steps.indices.last { turn.steps[last].done = true }
                     var step = step
                     step.done = false
                     turn.steps.append(step)
                 }
-                try? await Task.sleep(for: .seconds(0.6))
+                try? await Task.sleep(for: .seconds(1.6))
             }
             self?.update(turn.id) { turn in for index in turn.steps.indices { turn.steps[index].done = true } }
+            try? await Task.sleep(for: .seconds(2))
             var at = first.draft.startIndex
             while at < first.draft.endIndex {
                 let next = first.draft.index(at, offsetBy: Int.random(in: 2...6), limitedBy: first.draft.endIndex) ?? first.draft.endIndex

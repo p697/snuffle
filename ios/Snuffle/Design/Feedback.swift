@@ -44,6 +44,12 @@ final class Feedback {
         }
     }
 
+    /// Something 问问 went to look at came back: the cat nods.
+    func found() {
+        guard hapticsOn else { return }
+        soft.impactOccurred(intensity: 0.4)
+    }
+
     /// The cat poked.
     func poke() {
         guard hapticsOn else { return }

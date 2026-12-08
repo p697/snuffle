@@ -61,6 +61,10 @@ struct CatState: Equatable {
     var peeking = false
     /// Being petted: eyes shut happily, ears relaxed, a purr's shiver for as long as it lasts.
     var petted = false
+    /// Thinking with nothing to look up yet: head tipped, eyes up, thoughts rising over its ear.
+    var thinking = false
+    /// Changes to make it nod: something it went to look at came back.
+    var found = 0
 }
 
 /// App-wide state and the refresh choreography. Views read it; only its methods change it.
