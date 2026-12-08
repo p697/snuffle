@@ -47,10 +47,13 @@ struct InsightCard: View {
     /// Under an answer: the chart as that answer drew it, which the @ in its corner attaches to the next follow-up.
     var fromAnswer: AskAttachment?
     @Environment(AppModel.self) private var model
-    @Environment(AskStore.self) private var ask
+    /// None in a picture (`ShareCardView.image`), where nothing is tapped.
+    @Environment(AskStore.self) private var ask: AskStore?
     @Environment(\.pageTab) private var pageTab
     @Environment(\.openURL) private var openURL
+    @Environment(\.stillFigures) private var still
     @State private var pinning = false
+    static let corner: CGFloat = 20
 
     /// A chart PostHog keeps; one 问问 drew without saving has no id, nothing to pin or open.
     private var saved: Bool { tile.id > 0 }
@@ -90,12 +93,12 @@ struct InsightCard: View {
             HStack(alignment: .top, spacing: 8) {
                 Text(verbatim: name ?? tile.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                if fromAnswer != nil {
+                if fromAnswer != nil, !still {
                     AskAttachButton(attached: isAttached) { askAbout() }
                         .padding(.top, -10)
                         .padding(.trailing, saved ? -14 : -10)
                 }
-                if saved {
+                if saved, !still {
                     Menu {
                         menuItems
                     } label: {
@@ -109,7 +112,7 @@ struct InsightCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
         .sheet(isPresented: $pinning) {
             PinSheet(project: project, tile: tile, name: pinName, choices: choices, days: days)
         }
@@ -126,14 +129,14 @@ struct InsightCard: View {
         }
     }
 
-    private var isAttached: Bool { fromAnswer.map { item in ask.attached.contains { $0.id == item.id } } ?? false }
+    private var isAttached: Bool { fromAnswer.map { item in ask?.attached.contains { $0.id == item.id } ?? false } ?? false }
 
     /// Takes the chart to 问问 as the person sees it: under an answer, to the next follow-up; from a dashboard, to a
     /// new question, or to the one being typed when 问问 is where it is shown.
     private func askAbout() {
-        if let fromAnswer { return ask.attachHere(fromAnswer, from: .answer) }
+        if let fromAnswer { return ask?.attachHere(fromAnswer, from: .answer) ?? () }
         let item = AskAttachment.dashboardChart(tile, name: name ?? tile.name, result: result, project: project.id)
-        ask.take(item, suggestions: suggestions, from: .chartMenu, onAsk: pageTab == .ask)
+        ask?.take(item, suggestions: suggestions, from: .chartMenu, onAsk: pageTab == .ask)
     }
 
     /// Ways in to a chart: why its line moved, how it is counted, a filter, a split.

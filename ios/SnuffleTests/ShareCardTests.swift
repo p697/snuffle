@@ -67,7 +67,7 @@ final class ShareCardTests: XCTestCase {
         XCTAssertEqual(ShareMoment(sale), .sales(project: id))
         XCTAssertEqual(ShareMoment(sale).name, "sales")
         XCTAssertTrue(ShareMoment.order(Order(id: "o", projectId: id, date: .now, amount: 5, product: nil, country: nil)).hasMoney)
-        XCTAssertFalse(ShareMoment.answer(question: "Q", answer: "A").hasMoney)
+        XCTAssertFalse(ShareMoment.answer(AskTurn(question: "Q")).hasMoney)
     }
 
     func testTheCardSavesAt1080By1350() throws {
@@ -82,5 +82,29 @@ final class ShareCardTests: XCTestCase {
             }
         }
         XCTAssertNotNil(ShareCardView.image(ShareContent(body: .refreshes(7), refreshes: 7, date: .now, wear: CatWear(hat: true)), background: .ink, accent: .yellow))
+    }
+
+    private func answer(paragraphs: Int) -> ShareContent {
+        var turn = AskTurn(question: "Q")
+        turn.status = .done
+        turn.answer = AskAnswer(answer: (1...paragraphs).map { "- \($0): " + String(repeating: "word ", count: 40) }.joined(separator: "\n"))
+        return ShareContent(body: .answer(turn), refreshes: 0, date: .now)
+    }
+
+    /// An answer is shared whole: a short one on the usual card, a long one on a taller one, the longest at a lower
+    /// scale rather than cut.
+    func testAnAnswerIsSharedWhole() throws {
+        let short = try XCTUnwrap(ShareCardView.image(answer(paragraphs: 1), background: .accent, accent: .yellow))
+        XCTAssertEqual(short.size.width * short.scale, 1080)
+        XCTAssertEqual(short.size.height * short.scale, 1350)
+
+        let long = try XCTUnwrap(ShareCardView.image(answer(paragraphs: 12), background: .paper, accent: .yellow))
+        XCTAssertEqual(long.size.width * long.scale, 1080)
+        XCTAssertGreaterThan(long.size.height * long.scale, 2 * 1350)
+
+        let longest = try XCTUnwrap(ShareCardView.image(answer(paragraphs: 120), background: .ink, accent: .yellow))
+        XCTAssertLessThanOrEqual(longest.size.height * longest.scale, ShareCardView.tallest * 1.01, "text lays out a little taller drawn smaller")
+        XCTAssertLessThan(longest.scale, ShareCardView.scale)
+        XCTAssertGreaterThan(longest.size.height, long.size.height * 5, "laid out whole, only drawn smaller")
     }
 }

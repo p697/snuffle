@@ -15,7 +15,8 @@ enum ShareMoment: Hashable {
     case sales(project: UUID)
     case order(Order)
     case review(Review)
-    case answer(question: String, answer: String)
+    /// A question to 问问 and its whole answer, figures included.
+    case answer(AskTurn)
 
     /// The moment's name for analytics.
     var name: String {
@@ -203,7 +204,8 @@ struct ShareContent: Equatable {
         case sales(Project, count: Int, revenue: String?)
         case order(Project, title: String, tag: String?, amount: String?)
         case review(Project, rating: Int, title: String?, body: String, place: String?)
-        case answer(question: String, answer: String)
+        /// The whole answer, as long as it is: the card grows to fit it (`grows`).
+        case answer(AskTurn)
     }
 
     var body: Body
@@ -212,6 +214,12 @@ struct ShareContent: Equatable {
     var date: Date
     /// What the app's cat wears today, so the card's cat matches it.
     var wear = CatWear()
+
+    /// As tall as its content rather than 4:5: an answer is shared whole, however long.
+    var grows: Bool {
+        if case .answer = body { return true }
+        return false
+    }
 
     var mood: ShareMood {
         switch body {

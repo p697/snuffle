@@ -405,6 +405,24 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
     }
 
+    /// An answer is shared whole, the panel scrolling through the card (charts on it: `ShareCardTests`).
+    func testShareWholeAnswer() {
+        let app = launch(["-askConsented", "-askFollowUpFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        let share = app.buttons["askShare"]
+        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        share.tap()
+        let save = app.buttons["shareSave"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        attach(app, name: "share-answer")
+        app.descendants(matching: .any)["sharePreview"].firstMatch.swipeUp()
+        attach(app, name: "share-answer-end")
+        app.buttons["shareCopy"].tap()
+        XCTAssertTrue(app.staticTexts["已复制"].waitForExistence(timeout: 5))
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+    }
+
     /// The panel from a project card's menu, in a long language and right to left.
     func testShareCardLayout_de() { checkSharePanel("de") }
     func testShareCardLayout_ar() { checkSharePanel("ar") }

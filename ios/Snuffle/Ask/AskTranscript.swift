@@ -998,7 +998,7 @@ private struct AskAnswerView: View {
             }
             .accessibilityIdentifier("askCopy")
             button("square.and.arrow.up", label: String(localized: "分享")) {
-                sheets.openShare(.answer(question: turn.question, answer: AskText.plain(answer.answer)), from: .answer)
+                sheets.openShare(.answer(turn), from: .answer)
             }
             .accessibilityIdentifier("askShare")
             if turn.ownKey != true, turn.byRules != true {

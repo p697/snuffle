@@ -84,6 +84,9 @@ extension ProjectTint {
 /// The accent the person picked, available to every view.
 extension EnvironmentValues {
     @Entry var accent: Color = Color(hex: 0xFFDD33)
+    /// Figures drawn into a picture (a share card): fully grown, without buttons, and laid flat where they would
+    /// scroll, since a picture neither moves nor scrolls.
+    @Entry var stillFigures = false
 }
 
 enum Typeface {

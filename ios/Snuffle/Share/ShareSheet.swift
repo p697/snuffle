@@ -24,6 +24,8 @@ struct ShareSheet: View {
     @State private var saved: Saved?
     @State private var message: String?
     @State private var permissionDenied = false
+    /// A growing card's height before it is scaled to fit.
+    @State private var tallHeight = ShareCardView.size.height
 
     /// The choices kept for next time.
     enum Keys {
@@ -110,7 +112,27 @@ struct ShareSheet: View {
         }
     }
 
+    @ViewBuilder
     private var cards: some View {
+        let single = content(.big)
+        if single.grows { tall(single) } else { pages }
+    }
+
+    /// A card as tall as an answer, scrolled through at the width it fits.
+    private func tall(_ content: ShareContent) -> some View {
+        GeometryReader { proxy in
+            let scale = min((proxy.size.width - 48) / ShareCardView.size.width, 1)
+            ScrollView {
+                card(content, scale: scale, height: tallHeight)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .scrollIndicators(.visible)
+        }
+        .frame(minHeight: 300)
+    }
+
+    private var pages: some View {
         GeometryReader { proxy in
             let scale = min((proxy.size.width - 48) / ShareCardView.size.width, proxy.size.height / ShareCardView.size.height, 1)
             Group {
@@ -142,12 +164,16 @@ struct ShareSheet: View {
         .accessibilityHidden(true)
     }
 
-    private func card(_ content: ShareContent, scale: CGFloat) -> some View {
+    /// `height` is the card's own when it grows (`tallHeight`).
+    private func card(_ content: ShareContent, scale: CGFloat, height: CGFloat = ShareCardView.size.height) -> some View {
         ShareCardView(content: content, background: background)
             .environment(\.colorScheme, background == .ink ? .dark : .light)
+            .environment(\.stillFigures, true)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if content.grows { tallHeight = $0 } }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .scaleEffect(scale)
-            .frame(width: ShareCardView.size.width * scale, height: ShareCardView.size.height * scale)
+            .frame(width: ShareCardView.size.width * scale, height: height * scale)
             .shadow(color: Palette.shadow.opacity(0.14), radius: 18, y: 8)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("sharePreview")
@@ -230,7 +256,7 @@ struct ShareSheet: View {
             for project in content.projects {
                 if let version = project.iconVersion { _ = await ProjectIcons.load(ProjectIcons.Key(projectId: project.id, version: version)) }
             }
-            guard let image = ShareCardView.image(content, background: background, accent: accent, direction: direction), let png = image.pngData() else {
+            guard let image = ShareCardView.image(content, background: background, accent: accent, model: model, direction: direction), let png = image.pngData() else {
                 message = String(localized: "无法生成图片")
                 return
             }
@@ -395,8 +421,8 @@ struct ShareComposer {
             guard let found = projects.first(where: { $0.id == review.projectId }) else { return wrap(.refreshes(refreshes)) }
             let place = review.territory.map { [MoneyText.flag($0), Format.place($0)].compactMap(\.self).joined(separator: " ") }
             return wrap(.review(found, rating: review.rating, title: review.title, body: review.body, place: place))
-        case .answer(let question, let answer):
-            return wrap(.answer(question: question, answer: answer))
+        case .answer(let turn):
+            return wrap(.answer(turn))
         }
     }
 }
