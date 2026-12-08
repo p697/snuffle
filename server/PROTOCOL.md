@@ -294,7 +294,7 @@ tool call. It holds only the projects in scope (one, or all when the person asks
     "currency": "USD",
     "sources": ["posthog", "googlePlay"],
     "notConnected": ["revenueCat", "appStore"],
-    "counting": { "people": "person", "active": "any event", "newUsers": "first seen", "revenue": "none", "platforms": ["ios", "android"], "watchedAlone": ["site"] },
+    "counting": { "people": "person", "active": "any event", "newUsers": "first seen", "revenue": "no billing source: payments only in its PostHog events", "platforms": ["ios", "android"], "watchedAlone": ["site"] },
     "refreshedAt": "2026-12-02T07:58:00Z",
     "numbers": [
       { "metric": "new_users_7d", "label": "7 日新增", "value": 58, "previous": 94, "against": "previous 7 days" },

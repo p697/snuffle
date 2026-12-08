@@ -98,7 +98,9 @@ public enum AskContext {
         case .posthogEvent(let event, let property): fields["revenue"] = .string("PostHog event \(event), property \(property)")
         case .stripe: fields["revenue"] = .string("Stripe captured payments less refunds, by UTC day")
         case .revenueCat: fields["revenue"] = .string("RevenueCat")
-        case .none: fields["revenue"] = .string("none")
+        case .none:
+            // "none" alone read as "no payments to see": models answered without looking at the events.
+            fields["revenue"] = .string(project.posthog == nil ? "none" : "no billing source: payments only in its PostHog events")
         }
         return .object(fields)
     }
