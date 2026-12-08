@@ -9,6 +9,7 @@ struct DashboardBoard: View {
     var run: DashboardRun
     @Binding var skim: Bool
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
     @State private var opened: InsightTile?
 
     /// Dashboards with more charts than this open in 速览.
@@ -89,6 +90,7 @@ struct DashboardBoard: View {
                     HStack(alignment: .top, spacing: 8) {
                         ForEach(tiles) { tile in
                             NumberCell(name: run.name(of: tile), shape: run.shapes[tile.id], state: run.state(of: tile)) { opened = tile }
+                                .contextMenu { tileMenu(tile) }
                                 .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
                         }
                         // Keep each number a third wide in a short last row.
@@ -129,6 +131,7 @@ struct DashboardBoard: View {
                         GlanceRow(name: run.name(of: tile), glance: run.shapes[tile.id]?.glance(zone: project.zone), state: run.state(of: tile), canDraw: tile.canDraw)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { tileMenu(tile) }
                     .task(id: run.generation) { await run.need(tile, project: project, provider: model.provider) }
                 }
             }
@@ -143,6 +146,19 @@ struct DashboardBoard: View {
         guard let line = text?.split(whereSeparator: \.isNewline).first else { return nil }
         let plain = line.trimmingCharacters(in: CharacterSet(charactersIn: "#*_> ").union(.whitespaces))
         return plain.isEmpty ? nil : plain
+    }
+
+    @ViewBuilder
+    private func tileMenu(_ tile: InsightTile) -> some View {
+        AskThisButton(
+            title: "问问这张图",
+            entry: .chartMenu,
+            item: { AskAttachment.dashboardChart(tile, name: run.name(of: tile), result: run.results[tile.id], project: project.id) },
+            suggestions: { InsightCard.suggestions(for: run.shapes[tile.id]) }
+        )
+        if let url = model.posthogURL(tile, in: project) {
+            Button("在 PostHog 打开", systemImage: "safari") { openURL(url) }
+        }
     }
 }
 
@@ -385,15 +401,28 @@ private struct TileSheet: View {
     var name: String
     var run: DashboardRun
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+    @Environment(\.pageTab) private var pageTab
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                InsightCard(project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id], name: name, result: run.results[tile.id])
-                    .padding(16)
+                InsightCard(
+                    project: project, tile: tile, shape: run.shapes[tile.id], failure: run.failures[tile.id],
+                    name: name, result: run.results[tile.id], showsAskCorner: false, onAsk: { dismiss() }
+                )
+                .padding(16)
             }
             .background(Palette.paper)
+            .safeAreaInset(edge: .bottom) {
+                AskSheetButton(title: "问问这张图", identifier: "askTile") {
+                    let item = AskAttachment.dashboardChart(tile, name: name, result: run.results[tile.id], project: project.id)
+                    let ways = InsightCard.suggestions(for: run.shapes[tile.id])
+                    dismiss()
+                    ask.take(item, suggestions: ways, from: .tileSheet, onAsk: pageTab == .ask)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("关闭", systemImage: "xmark") { dismiss() } }
             }

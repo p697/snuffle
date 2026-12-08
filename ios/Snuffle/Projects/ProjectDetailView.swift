@@ -9,6 +9,7 @@ import SwiftUI
 struct ProjectDetailView: View {
     var project: Project
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var askStore
     @Environment(RootSheets.self) private var sheets
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accent) private var accent
@@ -64,7 +65,22 @@ struct ProjectDetailView: View {
         .background(Palette.paper)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !demo { menu }
+            if pageTab != nil, !model.isLocked(current) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        askStore.openHome(scope: current.id)
+                    } label: {
+                        HStack(spacing: 5) {
+                            AskIcon(size: 16)
+                            Text("问问").font(.system(size: 14, weight: .bold))
+                        }
+                    }
+                    .accessibilityIdentifier("projectAsk")
+                }
+            }
+            if !demo {
+                ToolbarItem(placement: .topBarTrailing) { menu }
+            }
         }
         // Every project, like the button, with this one first; the pull lets go once it has landed. On a dashboard, the
         // pull computes its charts afresh instead.
@@ -240,7 +256,7 @@ struct ProjectDetailView: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             ForEach(heroMetrics, id: \.self) { metric in
                 Button { sheetMetric = metric } label: {
-                    NumberTile(project: current, metric: metric, snapshot: snapshot, rise: mark?[metric], menu: true)
+                    NumberTile(project: current, metric: metric, snapshot: snapshot, rise: mark?[metric], menu: !model.isLocked(current))
                         .refreshLift(model.stage(project.id), cornerRadius: 20)
                 }
                     .buttonStyle(.plain)
@@ -248,13 +264,16 @@ struct ProjectDetailView: View {
                     .accessibilityIdentifier("tile-\(metric.id)")
                     .contextMenu { NumberMenuItems(project: current, metric: metric) { sheetMetric = metric } }
                     .overlay(alignment: .topTrailing) {
-                        Menu {
-                            NumberMenuItems(project: current, metric: metric) { sheetMetric = metric }
-                        } label: {
-                            MenuGlyph().padding(.top, 10).padding(.trailing, 12)
+                        if !model.isLocked(current) {
+                            AskItemButton(
+                                title: "问问这个数",
+                                identifier: "tileMenu-\(metric.id)",
+                                item: { metricAttachment(metric) },
+                                suggestions: { metricSuggestions(metric) }
+                            )
+                            .padding(.top, 10)
+                            .padding(.trailing, 10)
                         }
-                        .accessibilityLabel(Text("更多"))
-                        .accessibilityIdentifier("tileMenu-\(metric.id)")
                     }
             }
         }
@@ -395,12 +414,24 @@ struct ProjectDetailView: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     ForEach(otherMetrics, id: \.self) { metric in
                         Button { sheetMetric = metric } label: {
-                            NumberTile(project: current, metric: metric, snapshot: snapshot, compact: true)
+                            NumberTile(project: current, metric: metric, snapshot: snapshot, compact: true, menu: !model.isLocked(current))
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint("看这个数怎么算")
                         .accessibilityIdentifier("tile-\(metric.id)")
                         .contextMenu { NumberMenuItems(project: current, metric: metric) { sheetMetric = metric } }
+                        .overlay(alignment: .topTrailing) {
+                            if !model.isLocked(current) {
+                                AskItemButton(
+                                    title: "问问这个数",
+                                    identifier: "tileMenu-\(metric.id)",
+                                    item: { metricAttachment(metric) },
+                                    suggestions: { metricSuggestions(metric) }
+                                )
+                                .padding(.top, 10)
+                                .padding(.trailing, 10)
+                            }
+                        }
                     }
                 }
             }
@@ -420,6 +451,15 @@ struct ProjectDetailView: View {
             )
         }
         .padding(.top, thin ? 0 : 8)
+    }
+
+    private func metricAttachment(_ metric: Metric) -> AskAttachment? {
+        guard let snapshot else { return nil }
+        return .cardNumber(metric, label: metric.title(in: current), text: metric.text(snapshot[metric], currency: current.revenueCurrency), project: current, snapshot: snapshot)
+    }
+
+    private func metricSuggestions(_ metric: Metric) -> [String] {
+        metricAttachment(metric).map { AskWays.number($0, in: current, snapshot: snapshot) } ?? AskWays.number
     }
 }
 
@@ -487,7 +527,7 @@ struct NumberTile: View {
         let text = metric.text(snapshot?[metric], currency: project.revenueCurrency)
         VStack(alignment: .leading, spacing: 4) {
             Text(metric.title(in: project)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(1)
-                .padding(.trailing, menu ? 22 : 0)
+                .padding(.trailing, menu ? 28 : 0)
             HStack(spacing: 6) {
                 Odometer(text: text, size: NumberSize.fit(text, base: compact ? 30 : 40))
                 DeltaChip(text: rise.map { metric.delta($0, currency: project.revenueCurrency) }, visible: rise != nil, size: 13)
@@ -543,11 +583,13 @@ private struct PlatformCard: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            AskMenu(identifier: "platformMenu", item: { .platforms(of: project, platforms, readAt: readAt) }, suggestions: { [String(localized: "哪个平台涨得最快？"), String(localized: "这张图是怎么算的？")] }) {
-                if let edit { Button("分端", systemImage: "square.split.2x1", action: edit) }
-            }
-            .padding(.top, 16)
-            .padding(.trailing, 16)
+            AskItemButton(identifier: "platformMenu", item: { .platforms(of: project, platforms, readAt: readAt) }, suggestions: { [String(localized: "哪个平台涨得最快？"), String(localized: "这张图是怎么算的？")] })
+                .padding(.top, 14)
+                .padding(.trailing, 14)
+        }
+        .contextMenu {
+            AskThisButton(title: "问问这张图", item: { .platforms(of: project, platforms, readAt: readAt) }, suggestions: { [String(localized: "哪个平台涨得最快？"), String(localized: "这张图是怎么算的？")] })
+            if let edit { Button("分端", systemImage: "square.split.2x1", action: edit) }
         }
     }
 
@@ -675,7 +717,7 @@ struct StackedChart: View {
                     }
                     if let ask {
                         Spacer(minLength: 0)
-                        AskMenu(identifier: "chartMenu-\(ask.id)", item: { attachment(ask) }, suggestions: {
+                        AskItemButton(identifier: "chartMenu-\(ask.id)", item: { attachment(ask) }, suggestions: {
                             AskWays.days(bars.map { Double($0.total) }, split: ask.split && keys.count > 1)
                         })
                     }

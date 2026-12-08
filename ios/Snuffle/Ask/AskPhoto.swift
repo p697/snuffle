@@ -74,7 +74,7 @@ struct AskAttachmentMenu: View {
             Button("从相册选", image: .attachPhotoLibrary) { library = true }
                 .disabled(!canAddPhotos)
                 .accessibilityIdentifier("askPhotoLibrary")
-            Button("附上图表或数字", image: .attachMention, action: attachData)
+            Button("附上图表或数字", image: .attachChart, action: attachData)
                 .disabled(!canAttachData)
                 .accessibilityIdentifier("askAttach")
         } label: {

@@ -25,11 +25,11 @@ struct ListingPair: View {
                         stars: $stars
                     )
                     .overlay(alignment: .topTrailing) {
-                        AskMenu(title: "问问这个评分", identifier: "ratingMenu-\(platform.rawValue)", item: { .rating(of: project, platform, listing: listing, region: region) }, suggestions: {
+                        AskItemButton(title: "问问这个评分", identifier: "ratingMenu-\(platform.rawValue)", item: { .rating(of: project, platform, listing: listing, region: region) }, suggestions: {
                             [String(localized: "评分为什么变了？"), String(localized: "差评都在说什么？"), String(localized: "哪些国家评分最低？")]
                         })
-                        .padding(.top, 14)
-                        .padding(.trailing, 14)
+                        .padding(.top, 12)
+                        .padding(.trailing, 12)
                     }
                     .marksSeen(.rating(project.id, platform), marked: region == nil && model.ratingMarks[project.id]?[platform] != nil)
                 } else {
@@ -277,15 +277,21 @@ struct StoreOverview: View {
     var projects: [Project]
     var pick: (Project) -> Void
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
 
     var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 8) {
+                AskPillButton(label: "问问", accessibilityLabel: "问问商店", pullCorner: false) {
+                    ask.ask(String(localized: "最近各个项目的商店评分和差评怎么样？"), about: nil, from: .store)
+                }
+                .padding(.vertical, -8)
+                .accessibilityIdentifier("askStoreOverview")
                 Spacer(minLength: 0)
                 header(.appStore)
                 header(.googlePlay)
             }
-            .frame(minHeight: 24)
+            .frame(minHeight: 28)
             ForEach(projects) { project in
                 Button { pick(project) } label: {
                     HStack(spacing: 8) {
@@ -303,6 +309,13 @@ struct StoreOverview: View {
                     .refreshLift(model.stage(project.id), cornerRadius: 14, bleed: 8)
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    if !model.isLocked(project) {
+                        Button("问问这个项目", image: .askBubble) {
+                            ask.openHome(scope: project.id)
+                        }
+                    }
+                }
                 .accessibilityIdentifier("storeRow-\(project.name)")
             }
         }
@@ -351,50 +364,101 @@ struct StoreOverview: View {
 struct StoreTiles: View {
     var project: Project
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
 
     var body: some View {
         let listings = model.listings(project.id)
         let tiles = tiles(listings)
         if !tiles.isEmpty {
             HStack(spacing: 8) {
-                ForEach(tiles, id: \.title) { tile in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 5) {
-                            PlatformLogo(platform: tile.platform, size: 14)
-                            Text(verbatim: tile.title).font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.ink2).lineLimit(1)
+                ForEach(tiles, id: \.id) { tile in
+                    Button {
+                        guard !model.isLocked(project) else { return }
+                        ask.attach(tile.attachment, suggestions: tile.suggestions, from: .pageMenu)
+                    } label: {
+                        HStack(alignment: .center, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 5) {
+                                    PlatformLogo(platform: tile.platform, size: 14)
+                                    Text(verbatim: tile.title).font(.system(size: 12, weight: .bold)).foregroundStyle(tile.bad ? Palette.bad : Palette.ink2).lineLimit(1)
+                                }
+                                Text(verbatim: tile.value)
+                                    .font(tile.isNumber ? Typeface.number(26) : .system(size: 15, weight: .heavy))
+                                    .foregroundStyle(tile.bad ? Palette.bad : Palette.ink)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                            }
+                            Spacer(minLength: 4)
+                            if !model.isLocked(project) {
+                                AskIcon(size: 15)
+                                    .foregroundStyle(tile.bad ? Palette.bad : Palette.ink)
+                                    .frame(width: 28, height: 28)
+                                    .background(tile.bad ? Palette.card.opacity(0.85) : Palette.pill, in: Circle())
+                            }
                         }
-                        Text(verbatim: tile.value)
-                            .font(tile.isNumber ? Typeface.number(26) : .system(size: 15, weight: .heavy))
-                            .foregroundStyle(tile.bad ? Palette.bad : Palette.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(tile.bad ? Palette.badSoft : Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(tile.bad ? Palette.badSoft : Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .buttonStyle(.plain)
+                    .disabled(model.isLocked(project))
+                    .contextMenu {
+                        if !model.isLocked(project) {
+                            AskThisButton(title: "问问这个状态", item: { tile.attachment }, suggestions: { tile.suggestions })
+                        }
+                    }
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("storeTile-\(tile.id)")
                 }
             }
         }
     }
 
     private struct Tile {
+        var id: String
         var platform: ConnectorID
         var title: String
         var value: String
         var isNumber = false
         var bad = false
+        var attachment: AskAttachment
+        var suggestions: [String]
     }
 
     private func tiles(_ listings: StoreListings?) -> [Tile] {
         var tiles: [Tile] = []
+        let projectKey = AskContext.id(project)
         if let release = listings?.appStore?.release, project.appStore != nil {
-            tiles.append(Tile(platform: .appStore, title: String(localized: "审核"), value: release.version + " " + release.state.title, bad: release.state == .rejected))
+            let value = release.version + " " + release.state.title
+            let item = AskAttachment.screenChart(
+                id: "release-\(projectKey)", title: String(localized: "审核") + " · " + value,
+                about: "The newest App Store version and its review state on the Store tab.",
+                values: .object(["store": .string(ConnectorID.appStore.rawValue), "version": .string(release.version), "state": .string(release.state.rawValue)]),
+                visual: nil, project: project.id, readAt: listings?.appStore?.readAt ?? .now
+            )
+            let ways = release.state == .rejected
+                ? [String(localized: "最近有哪些改动可能影响审核？"), String(localized: "最近差评里提到什么问题？")]
+                : [String(localized: "这个版本上线后评论怎么样？"), String(localized: "最近评分有变化吗？")]
+            tiles.append(Tile(id: "release", platform: .appStore, title: String(localized: "审核"), value: value, bad: release.state == .rejected, attachment: item, suggestions: ways))
         }
         if let play = listings?.googlePlay, project.googlePlay != nil {
             for (metric, value) in [(Metric.crashRate, play.crashRate), (.anrRate, play.anrRate)] {
                 guard let value else { continue }
-                tiles.append(Tile(platform: .googlePlay, title: metric.title, value: Format.rate(value), isNumber: true, bad: value > (metric.threshold ?? 1)))
+                let formatted = Format.rate(value)
+                let item = model.snapshot(project.id).flatMap { snapshot in
+                    AskAttachment.cardNumber(metric, label: metric.title, text: formatted, project: project, snapshot: snapshot)
+                } ?? AskAttachment.screenChart(
+                    id: "vital-\(metric.id)-\(projectKey)", title: metric.title,
+                    about: "Google Play 28-day user-perceived \(metric.id) on the Store tab.",
+                    values: .object(["store": .string(ConnectorID.googlePlay.rawValue), "metric": .string(metric.id), "rate": .number((value * 10_000).rounded() / 10_000)]),
+                    visual: nil, project: project.id, readAt: play.readAt ?? .now
+                )
+                let ways = [
+                    String(localized: "\(metric.title)为什么这么高？"),
+                    String(localized: "最近差评里有人提到闪退或卡顿吗？")
+                ]
+                tiles.append(Tile(id: metric.id, platform: .googlePlay, title: metric.title, value: formatted, isNumber: true, bad: value > (metric.threshold ?? 1), attachment: item, suggestions: ways))
             }
         }
         return tiles

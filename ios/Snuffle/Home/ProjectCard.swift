@@ -99,6 +99,9 @@ private struct CardContent: View {
         .accessibilityIdentifier("card-\(project.name)")
         .modifier(SourcesAction(available: !isPreview && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id, opening: failedSource(of: nil)) })
         .accessibilityActions {
+            if !isPreview, !locked, let ask {
+                Button("问问") { ask.openHome(scope: project.id) }
+            }
             ForEach(whys.map { $0.suggestion }) { suggestion in
                 Button(suggestion.text) { askWhy(suggestion) }
             }
@@ -158,6 +161,14 @@ private struct CardContent: View {
             }
             Spacer(minLength: 8)
             stateLabel
+            if !isPreview, !locked, let ask {
+                AskPillButton(accessibilityLabel: "问问", pullCorner: false) {
+                    ask.openHome(scope: project.id)
+                }
+                .padding(.vertical, -8)
+                .padding(.trailing, -7)
+                .accessibilityIdentifier("askCard-\(project.name)")
+            }
         }
         .frame(height: 28)
     }

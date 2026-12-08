@@ -79,10 +79,9 @@ struct MoneyView: View {
                     allOrders = false
                 })
                 .accessibilityIdentifier("revenuePeriod")
-                AskMenu(identifier: "revenueMenu", item: { page.attachment(period: period, picked: day) }, suggestions: {
+                AskItemButton(identifier: "revenueMenu", pullCorner: false, item: { page.attachment(period: period, picked: day) }, suggestions: {
                     [String(localized: "收入为什么变了？"), String(localized: "钱主要从哪来？"), String(localized: "和上个月比怎么样？")]
                 })
-                .padding(.top, 10)
                 .disabled(!page.complete)
             }
             if let day { dayChip(day) }
@@ -316,12 +315,15 @@ struct MoneyView: View {
             let parts = page.parts(by: way)
             VStack(alignment: .leading, spacing: 10) {
                 MoneyHeading(title: String(localized: "钱从哪来")) {
-                    AskMenu(identifier: "breakdownMenu", item: { page.attachment(by: way, parts: parts, period: period, picked: day) }, suggestions: {
+                    AskItemButton(label: "问问", identifier: "breakdownMenu", surface: .paper, pullCorner: false, item: {
+                        page.attachment(by: way, parts: parts, period: period, picked: day)
+                    }, suggestions: {
                         [String(localized: "哪部分涨得最多？"), String(localized: "和前一段时间比有什么变化？")]
                     })
-                    .padding(.top, 10)
                 }
-                Breakdown(ways: ways, way: Binding { way } set: { split = $0 }, parts: parts, currency: page.currency ?? "USD")
+                Breakdown(ways: ways, way: Binding { way } set: { split = $0 }, parts: parts, currency: page.currency ?? "USD") { part in
+                    page.attachment(by: way, parts: parts, period: period, picked: day)
+                }
             }
         }
     }
@@ -334,9 +336,11 @@ struct MoneyView: View {
             if let counts = page.details[project.id]?.stripeSubscriptions {
                 VStack(alignment: .leading, spacing: 10) {
                     MoneyHeading(title: String(localized: "订阅")) {
-                        Text(verbatim: [project.name, "Stripe"].joined(separator: " · "))
-                        AskMenu(identifier: "stripeSubscriptionsMenu", item: { counts.attachment(of: project) },
-                                suggestions: { [String(localized: "试用转化怎么样？")] })
+                        HStack(spacing: 6) {
+                            Text(verbatim: [project.name, "Stripe"].joined(separator: " · "))
+                            AskItemButton(identifier: "stripeSubscriptionsMenu", pullCorner: false, item: { counts.attachment(of: project) },
+                                          suggestions: { [String(localized: "试用转化怎么样？")] })
+                        }
                     }
                     LabeledContent(String(localized: "有效订阅数"), value: StripeSubscriptions.text(counts.active))
                     LabeledContent(String(localized: "试用中"), value: StripeSubscriptions.text(counts.trialing))
@@ -365,11 +369,11 @@ struct MoneyView: View {
                         rangeLabel: label
                     )
                     .overlay(alignment: .topTrailing) {
-                        AskMenu(identifier: "subscriptionsMenu", item: { subscriptions.attachment(of: project, range: page.range, label: label) }, suggestions: {
+                        AskItemButton(identifier: "subscriptionsMenu", item: { subscriptions.attachment(of: project, range: page.range, label: label) }, suggestions: {
                             [String(localized: "为什么有人退订？"), String(localized: "MRR 最近怎么变的？"), String(localized: "试用转化怎么样？")]
                         })
-                        .padding(.top, 16)
-                        .padding(.trailing, 16)
+                        .padding(.top, 14)
+                        .padding(.trailing, 14)
                     }
                 }
             }

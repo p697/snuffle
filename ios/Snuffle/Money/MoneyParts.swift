@@ -195,6 +195,7 @@ struct Breakdown: View {
     @Binding var way: RevenueDetail.Split
     var parts: [Part]
     var currency = "USD"
+    var attachment: ((Part) -> AskAttachment)?
 
     var body: some View {
         let peak = max(0.01, parts.map(\.revenue).max() ?? 0)
@@ -255,6 +256,14 @@ struct Breakdown: View {
                     .accessibilityHidden(true)
                 }
                 .padding(.vertical, 8)
+                .contentShape(Rectangle())
+                .contextMenu {
+                    if let attachment, part.id != Breakdown.rest {
+                        AskThisButton(title: "问问这项", item: { attachment(part) }, suggestions: {
+                            [String(localized: "\(part.label)最近收入变化怎么样？"), String(localized: "和前一段时间比有什么变化？")]
+                        })
+                    }
+                }
                 .accessibilityElement(children: .combine)
             }
         }
@@ -433,7 +442,7 @@ struct MoneyHeading<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center) {
             Text(verbatim: title)
                 .font(.system(size: 15, weight: .heavy))
                 .foregroundStyle(Palette.ink)

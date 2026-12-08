@@ -2473,29 +2473,27 @@ final class SnuffleUITests: XCTestCase {
             app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "askAttachment-\(prefix)")).firstMatch
         }
 
-        // A number's ⋯.
+        // A number's corner ask pill opens 问问 directly.
         let tileMenu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tileMenu-'")).firstMatch
         XCTAssertTrue(tileMenu.waitForExistence(timeout: 10))
         attach(app, name: "project-menus")
         tileMenu.tap()
-        tapMenuItem(app, "问问这个数")
         XCTAssertTrue(chip("metric-").waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["askAttachedSuggestion-0"].exists, "ways in to the number wait in the input")
         attach(app, name: "number-attached")
 
-        // A chart's ⋯ on the same page.
+        // A chart's corner ask pill on the same page.
         leaveAsk(app, to: "tab-today")
         let chartMenu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chartMenu-new-'")).firstMatch
         XCTAssertTrue(chartMenu.waitForExistence(timeout: 10))
-        // Slow drags in the page margin, until the ⋯ is in the upper half, clear of the floating tab bar: a swipe can
-        // stop with it just under the bar, where it counts as hittable but a tap lands on the bar.
+        // Slow drags in the page margin, until the pill is in the upper half, clear of the floating tab bar: a swipe
+        // can stop with it just under the bar, where it counts as hittable but a tap lands on the bar.
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.76))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.44))
         for _ in 0..<12 where !(chartMenu.isHittable && chartMenu.frame.midY < app.frame.midY) {
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         chartMenu.tap()
-        tapMenuItem(app, "问问这张图")
         XCTAssertTrue(chip("screen-new-").waitForExistence(timeout: 5))
         attach(app, name: "chart-attached")
 
@@ -2506,9 +2504,23 @@ final class SnuffleUITests: XCTestCase {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: revenue)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
         revenue.tap()
-        tapMenuItem(app, "问问这张图")
         XCTAssertTrue(chip("screen-revenue-").waitForExistence(timeout: 5))
         attach(app, name: "revenue-attached")
+
+        // Order sheet's bottom 问问这单 button dismisses the sheet and attaches the order.
+        leaveAsk(app, to: "tab-money")
+        let order = app.buttons["order"].firstMatch
+        XCTAssertTrue(order.waitForExistence(timeout: 10))
+        for _ in 0..<6 where !(order.isHittable && order.frame.midY < app.frame.height * 0.75) {
+            app.swipeUp()
+        }
+        order.tap()
+        let askOrder = app.buttons["askOrder"]
+        XCTAssertTrue(askOrder.waitForExistence(timeout: 5))
+        attach(app, name: "order-sheet-ask")
+        askOrder.tap()
+        XCTAssertTrue(chip("order-").waitForExistence(timeout: 5))
+        attach(app, name: "order-attached")
 
         // 问问讲讲 asks right away.
         leaveAsk(app, to: "tab-today")
@@ -2533,10 +2545,9 @@ final class SnuffleUITests: XCTestCase {
         let board = app.buttons["boardChip-101"]
         XCTAssertTrue(board.waitForExistence(timeout: 10))
         board.tap()
-        let menu = app.buttons["chartMenu-1011"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 10))
-        menu.tap()
-        app.buttons["问问这张图"].tap()
+        let askChart = app.buttons["chartAsk-1011"]
+        XCTAssertTrue(askChart.waitForExistence(timeout: 10))
+        askChart.tap()
 
         let chip = app.descendants(matching: .any)["askAttachment-chart-1011"].firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 5))

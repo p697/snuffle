@@ -44,8 +44,12 @@ struct InsightCard: View {
     var name: String?
     /// The result `shape` was drawn from, which a question about the chart carries.
     var result: InsightResult?
-    /// Under an answer: the chart as that answer drew it, which the @ in its corner attaches to the next follow-up.
+    /// Under an answer: the chart as that answer drew it, which the bubble in its corner attaches to the next follow-up.
     var fromAnswer: AskAttachment?
+    /// Hide the corner ask pill inside `TileSheet`, which shows a bottom-pinned ask button instead.
+    var showsAskCorner = true
+    /// Called before taking the chart to 问问, e.g. to dismiss a sheet hosting the card.
+    var onAsk: (() -> Void)?
     @Environment(AppModel.self) private var model
     /// None in a picture (`ShareCardView.image`), where nothing is tapped.
     @Environment(AskStore.self) private var ask: AskStore?
@@ -96,7 +100,12 @@ struct InsightCard: View {
                 if fromAnswer != nil, !still {
                     AskAttachButton(attached: isAttached) { askAbout() }
                         .padding(.top, -10)
-                        .padding(.trailing, saved ? -14 : -10)
+                        .padding(.trailing, saved ? -10 : -10)
+                } else if saved, !still, showsAskCorner {
+                    AskPillButton(accessibilityLabel: "问问这张图", pullCorner: false) { askAbout() }
+                        .padding(.top, -10)
+                        .padding(.trailing, -12)
+                        .accessibilityIdentifier("chartAsk-\(tile.id)")
                 }
                 if saved, !still {
                     Menu {
@@ -113,6 +122,9 @@ struct InsightCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
+        .contextMenu {
+            if saved, !still, fromAnswer == nil { menuItems }
+        }
         .sheet(isPresented: $pinning) {
             PinSheet(project: project, tile: tile, name: pinName, choices: choices, days: days)
         }
@@ -120,7 +132,7 @@ struct InsightCard: View {
 
     @ViewBuilder
     private var menuItems: some View {
-        Button("问问这张图", systemImage: "at") { askAbout() }
+        Button("问问这张图", image: .askBubble) { askAbout() }
         if saved, !choices.isEmpty || days != nil {
             Button("放到总览", systemImage: "rectangle.stack.badge.plus") { pinning = true }
         }
@@ -134,13 +146,14 @@ struct InsightCard: View {
     /// Takes the chart to 问问 as the person sees it: under an answer, to the next follow-up; from a dashboard, to a
     /// new question, or to the one being typed when 问问 is where it is shown.
     private func askAbout() {
+        onAsk?()
         if let fromAnswer { return ask?.attachHere(fromAnswer, from: .answer) ?? () }
         let item = AskAttachment.dashboardChart(tile, name: name ?? tile.name, result: result, project: project.id)
-        ask?.take(item, suggestions: suggestions, from: .chartMenu, onAsk: pageTab == .ask)
+        ask?.take(item, suggestions: Self.suggestions(for: shape), from: .chartMenu, onAsk: pageTab == .ask)
     }
 
     /// Ways in to a chart: why its line moved, how it is counted, a filter, a split.
-    private var suggestions: [String] {
+    static func suggestions(for shape: InsightResult.Shape?) -> [String] {
         guard case .chart(let chart)? = shape, case .dates = chart.axis, let lead = chart.series.first?.values, lead.count >= 4 else {
             return [String(localized: "这张图是怎么算的？"), String(localized: "去掉模拟器和测试账号"), String(localized: "按平台拆开看")]
         }

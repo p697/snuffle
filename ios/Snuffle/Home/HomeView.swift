@@ -9,6 +9,7 @@ struct HomeView: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
     @Environment(RootSheets.self) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var settingsSheet: SettingsSheet?
@@ -105,6 +106,9 @@ struct HomeView: View {
     /// 待你处理's menu: what it holds, where it sits, or off 总览 (back from 设置 › 项目).
     @ViewBuilder
     private func toDoMenu(canReorder: Bool, isLast: Bool) -> some View {
+        Button("问问待办", image: .askBubble) {
+            ask.ask(String(localized: "帮我看看现在待处理的事情，哪些最急？"), about: nil, from: .todo)
+        }
         Button("编辑卡片", systemImage: "rectangle.on.rectangle") { editingToDos = true }
         if canReorder { reorderButton }
         if !isLast {
@@ -443,7 +447,7 @@ private struct AskNumberMenu: View {
     var body: some View {
         let numbers = AskAttachment.cardNumbers(project, model: model)
         if !numbers.isEmpty {
-            Menu("问问这个数", systemImage: "at") {
+            Menu("问问这个数", image: .askBubble) {
                 ForEach(numbers) { item in
                     Button("\(item.title) \(item.subtitle)") {
                         ask.attach(item, suggestions: AskWays.number(item, in: project, snapshot: model.snapshot(project.id)), from: .cardMenu)

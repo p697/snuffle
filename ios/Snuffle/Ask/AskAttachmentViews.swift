@@ -259,7 +259,8 @@ private struct AskAttachmentSheet: View {
     }
 }
 
-/// The @ on a chart under an answer: attaches it to the next follow-up, and shows a tick while it is attached.
+/// The bubble button on a chart under an answer: attaches it to the next follow-up, and shows a tick while it is
+/// attached.
 struct AskAttachButton: View {
     var attached: Bool
     var action: () -> Void
@@ -267,14 +268,20 @@ struct AskAttachButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: attached ? "checkmark" : "at")
-                .font(.rowIcon)
-                .foregroundStyle(attached ? Palette.onAccent : Palette.ink2)
-                .frame(width: 26, height: 26)
-                .background(attached ? accent : .clear, in: Circle())
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            Group {
+                if attached {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Palette.onAccent)
+                } else {
+                    AskIcon(size: 16)
+                        .foregroundStyle(Palette.ink)
+                }
+            }
+            .frame(width: 30, height: 30)
+            .background(attached ? accent : Palette.pill, in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(attached)
