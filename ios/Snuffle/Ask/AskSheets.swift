@@ -8,6 +8,7 @@ struct AskCardSheet: View {
     var number: Int
     var step: AskStep?
     var links: [AskLink]
+    var onFollowUp: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -70,6 +71,14 @@ struct AskCardSheet: View {
             .padding(16)
         }
         .background(Palette.paper.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom) {
+            if let onFollowUp {
+                AskSheetButton(title: "追问这个数", identifier: "askCardFollowUp") {
+                    dismiss()
+                    onFollowUp()
+                }
+            }
+        }
         .presentationDetents([.medium, .large])
     }
 

@@ -12,6 +12,7 @@ struct ToDoCard: View {
     var reads = ToDoReads()
     var preview = false
     @Environment(RootSheets.self) private var sheets
+    @Environment(AskStore.self) private var ask: AskStore?
     @Environment(\.openURL) private var openURL
     @Environment(\.accent) private var accent
 
@@ -28,10 +29,20 @@ struct ToDoCard: View {
         let columns = Self.columns(for: todos.count)
         let rows = stride(from: 0, to: todos.count, by: columns).map { Array(todos[$0..<min($0 + columns, todos.count)]) }
         VStack(alignment: .leading, spacing: 0) {
-            Text("待你处理")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                Text("待你处理")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if !preview, let ask {
+                    AskPillButton(label: "问问", accessibilityLabel: "问问待办", pullCorner: false) {
+                        ask.ask(String(localized: "帮我看看现在待处理的事情，哪些最急？"), about: nil, from: .todo)
+                    }
+                    .padding(.vertical, -8)
+                    .accessibilityIdentifier("askToDo")
+                }
+            }
             if todos.count == 1, let todo = todos.first {
                 line(todo)
             } else {

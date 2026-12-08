@@ -7,6 +7,7 @@ struct ReplyView: View {
     /// 问问's draft, already in the reviewer's language: it fills the editor, and goes as typed.
     var draft: String?
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var sending = false
@@ -126,7 +127,33 @@ struct ReplyView: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(String(localized: "你的回复"))
+            HStack(spacing: 8) {
+                SectionLabel(String(localized: "你的回复"))
+                Spacer(minLength: 8)
+                if draft == nil {
+                    Button {
+                        let title = review.title.flatMap { $0.isEmpty ? nil : $0 } ?? String(review.body.prefix(40))
+                        let item = AskAttachment.review(review, title: title)
+                        dismiss()
+                        ask.ask(String(localized: "帮我起草一条回复"), about: item, from: .replySheet)
+                    } label: {
+                        HStack(spacing: 5) {
+                            AskIcon(size: 14)
+                            Text("让问问起草")
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .foregroundStyle(Palette.paper)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(Palette.ink, in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -7)
+                    .accessibilityIdentifier("replyAskDraft")
+                }
+            }
             TextEditor(text: $text)
                 .font(.system(size: 15))
                 .scrollContentBackground(.hidden)

@@ -16,6 +16,7 @@ struct ReviewCard: View {
     @Environment(ReviewTranslator.self) private var translator
     @Environment(AppModel.self) private var model
     @Environment(RootSheets.self) private var sheets
+    @Environment(\.pageTab) private var pageTab
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The draft in the reader's language, while the review is shown translated; it is published as written.
     @State private var draftShown: (original: String, translation: String)?
@@ -53,6 +54,18 @@ struct ReviewCard: View {
                     .buttonStyle(.plain)
                     .padding(.vertical, -8)
                     .accessibilityIdentifier("shareReview-\(review.storeId)")
+                }
+                if pageTab != .ask {
+                    AskItemButton(
+                        title: "问问这条",
+                        identifier: "askReview-\(review.storeId)",
+                        pullCorner: false,
+                        entry: .record,
+                        item: { attachment },
+                        suggestions: { reviewSuggestions }
+                    )
+                    .padding(.vertical, -8)
+                    .padding(.horizontal, -7)
                 }
                 Text(review.platform.displayName)
                     .font(.system(size: 12, weight: .semibold))
@@ -112,9 +125,7 @@ struct ReviewCard: View {
         .padding(16)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .contextMenu {
-            AskThisButton(title: "问问这条", entry: .record, item: { attachment }, suggestions: {
-                [String(localized: "这个问题团队在修吗？"), String(localized: "还有多少人在说这个？"), String(localized: "帮我起草一条回复")]
-            })
+            AskThisButton(title: "问问这条", entry: .record, item: { attachment }, suggestions: { reviewSuggestions })
             if review.reply == nil, review.canReply {
                 AskThisButton(title: "让问问起草回复", systemImage: "pencil.line", question: String(localized: "帮我起草一条回复"), entry: .record, item: { attachment })
             }
@@ -141,6 +152,10 @@ struct ReviewCard: View {
     private var attachment: AskAttachment {
         let title = review.title.flatMap { $0.isEmpty ? nil : $0 } ?? String(review.body.prefix(40))
         return .review(review, title: title)
+    }
+
+    private var reviewSuggestions: [String] {
+        [String(localized: "这个问题团队在修吗？"), String(localized: "还有多少人在说这个？"), String(localized: "帮我起草一条回复")]
     }
 
     /// 不用回: a recent review the person will not answer stops waiting for a reply, on 商店 and in 待你处理; taken back the

@@ -185,7 +185,28 @@ struct AskTranscript: View {
         }
         .sheet(item: $shownCard) { shown in
             if let turn = conversation.turns.first(where: { $0.id == shown.turnId }), let cards = turn.answer?.cards, cards.indices.contains(shown.index - 1) {
-                AskCardSheet(card: cards[shown.index - 1], number: shown.index, step: turn.step(for: cards[shown.index - 1]), links: (turn.answer?.links ?? []).filter(\.isWeb))
+                let card = cards[shown.index - 1]
+                let step = turn.step(for: card)
+                AskCardSheet(card: card, number: shown.index, step: step, links: (turn.answer?.links ?? []).filter(\.isWeb)) {
+                    var values: [String: JSONValue] = [
+                        "value": .number(card.value),
+                        "text": .string(card.text(card.value))
+                    ]
+                    if let previous = card.previous { values["previous"] = .number(previous) }
+                    if let previousLabel = card.previousLabel { values["previousLabel"] = .string(previousLabel) }
+                    if let note = card.note { values["note"] = .string(note) }
+                    if let query = step?.query { values["query"] = .string(String(query.prefix(1_000))) }
+                    let item = AskAttachment.screenChart(
+                        id: "cited-\(turn.id.uuidString.prefix(8))-\(shown.index)",
+                        title: card.label,
+                        about: "A cited number [\(shown.index)] from an earlier answer in this conversation: \(card.label) = \(card.text(card.value)).",
+                        values: .object(values),
+                        visual: nil,
+                        project: step?.projectId ?? conversation.projectId,
+                        readAt: turn.askedAt
+                    )
+                    ask.attachHere(item, from: .cardSheet)
+                }
             }
         }
     }

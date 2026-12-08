@@ -423,6 +423,8 @@ enum Analytics {
         /// Asked by itself once the person did what a button under an answer offered without waiting (connected a
         /// service, signed in, started a project, got Pro), so the answer catches up.
         case offer
+        /// 待你处理 on 总览.
+        case todo
     }
 
     static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool, hasPhoto: Bool, attachments: [AskAttachment]) {
@@ -434,20 +436,28 @@ enum Analytics {
 
     /// Where something was attached to a question from.
     enum AttachEntry: String {
-        /// 「问问这张图」 in a dashboard chart's menu.
+        /// 「问问这张图」 on a dashboard chart.
         case chartMenu = "chart_menu"
         /// 「问问这个数」 in a project card's menu.
         case cardMenu = "card_menu"
-        /// The input's @ list.
+        /// The input's + menu or typed @ list.
         case picker
-        /// Held down on a chart under an answer.
+        /// The ask button on a chart under an answer.
         case answer
-        /// The ⋯ of a chart or number on a project's page, 收入 or 商店, or the same held down.
+        /// The ask button on a chart, number or tile of a project, 收入 or 商店, or the same held down.
         case pageMenu = "page_menu"
-        /// An order or review held down.
+        /// An order or review held down or asked from its card.
         case record
         /// 问问讲讲 or 让问问改 on a number's 口径 page.
         case metricSheet = "metric_sheet"
+        /// 问问这单 on an order's detail sheet.
+        case orderSheet = "order_sheet"
+        /// 问问这张图 on a dashboard tile's detail sheet.
+        case tileSheet = "tile_sheet"
+        /// 让问问起草 on the review reply sheet.
+        case replySheet = "reply_sheet"
+        /// 追问这个数 on a cited number's detail sheet in an answer.
+        case cardSheet = "card_sheet"
     }
 
     /// The person attached a chart or a number to their next question. Never what it is or shows.

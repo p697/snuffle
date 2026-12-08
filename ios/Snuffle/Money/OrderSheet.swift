@@ -7,6 +7,7 @@ struct OrderSheet: View {
     var project: Project
     var order: Order
     @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
     @Environment(\.dismiss) private var dismiss
     @State private var state: LookupState = .looking
     @State private var attempt = 0
@@ -33,6 +34,15 @@ struct OrderSheet: View {
                 .padding(16)
             }
             .background(Palette.paper)
+            .safeAreaInset(edge: .bottom) {
+                if platform != .stripe {
+                    AskSheetButton(title: "问问这单", identifier: "askOrder") {
+                        let item = order.attachment(in: project)
+                        dismiss()
+                        ask.attach(item, suggestions: AskWays.order, from: .orderSheet)
+                    }
+                }
+            }
             .toolbar {
                 if !order.isRefund {
                     ToolbarItem(placement: .topBarLeading) {

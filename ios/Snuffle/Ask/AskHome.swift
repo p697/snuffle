@@ -107,7 +107,7 @@ struct AskHome: View {
             if showsAttachAction {
                 Button(action: attach) {
                     HStack(spacing: 5) {
-                        Image(.attachMention)
+                        Image(.attachChart)
                             .resizable()
                             .scaledToFit()
                             .frame(width: 14, height: 14)

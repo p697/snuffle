@@ -74,7 +74,10 @@ struct MetricSheet: View {
                     dismiss()
                     ask.explain(attachment, counting: project.metrics.inEffect)
                 } label: {
-                    Label("问问讲讲", systemImage: "text.bubble")
+                    HStack(spacing: 7) {
+                        AskIcon(size: 18)
+                        Text("问问讲讲")
+                    }
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("metricSheetExplain")
