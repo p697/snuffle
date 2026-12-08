@@ -282,10 +282,11 @@ private struct PayerCard: View {
                     }
                 }
             }
-            if let top = year?.top, !top.isEmpty {
-                features(top)
+            if let year {
+                if !year.surfaces.isEmpty { bars("用过的端", rows: uses(year.surfaces), identifier: "payerSurfaces") }
+                if !year.top.isEmpty { bars("常用功能", rows: features(year.top), identifier: "payerFeatures") }
             } else if loading {
-                features((1...3).map { PayerActivity.Tally(name: "feature_name", count: 40 / $0) })
+                bars("常用功能", rows: features((1...3).map { PayerActivity.Tally(name: "feature_name", count: 40 / $0) }), identifier: "")
                     .redacted(reason: .placeholder)
                     .accessibilityHidden(true)
             }
@@ -346,17 +347,9 @@ private struct PayerCard: View {
 
     private var platform: String? { MoneyText.platform(payer.platform, version: payer.appVersion) }
 
-    /// "iOS · 2.4.1", or "网页 · iOS · 来自 google.com".
+    /// RevenueCat's "iOS · 2.4.1" under a name or email, or where a PostHog person first came from: "来自 google.com".
     private var origin: String? {
-        let parts: [String?] = activity == nil
-            ? [payer.name != nil || payer.email != nil ? platform : nil]
-            : (year?.surfaces ?? []) + [source]
-        let shown = parts.compactMap { $0 }
-        return shown.isEmpty ? nil : shown.joined(separator: " · ")
-    }
-
-    /// Where a PostHog person first came from.
-    private var source: String? {
+        guard activity != nil else { return payer.name != nil || payer.email != nil ? platform : nil }
         guard let source = payer.source else { return nil }
         return source == "$direct" ? String(localized: "直接访问") : String(localized: "来自 \(source)", comment: "Where the customer first came from: a website or a campaign.")
     }
@@ -376,14 +369,43 @@ private struct PayerCard: View {
 
     private var loading: Bool { activity == .looking }
 
-    /// The person's most sent events, each a bar against the first.
-    private func features(_ top: [PayerActivity.Tally]) -> some View {
+    /// A row of `bars`: an optional picture, a name, a bar from 0 to 1 and its value.
+    private struct Bar: Identifiable {
+        var icon: String?
+        var name: String
+        var fraction: Double
+        var value: String
+        var id: String { name }
+    }
+
+    /// The surfaces the person used, each with its share of their events: one bar, all of it, for one surface only.
+    private func uses(_ uses: [PayerActivity.Use]) -> [Bar] {
+        let total = Double(max(1, uses.reduce(0) { $0 + $1.count }))
+        return uses.map { use in
+            let share = Double(use.count) / total
+            return Bar(icon: use.icon.symbol, name: use.title, fraction: share, value: share < 0.001 ? "<" + Format.percent(0.001) : Format.percent(share))
+        }
+    }
+
+    /// The person's most sent events, each against the first.
+    private func features(_ top: [PayerActivity.Tally]) -> [Bar] {
+        let most = Double(max(1, top.map(\.count).max() ?? 1))
+        return top.map { Bar(name: $0.name, fraction: Double($0.count) / most, value: Format.number($0.count)) }
+    }
+
+    private func bars(_ title: LocalizedStringKey, rows: [Bar], identifier: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("常用功能").font(.system(size: 12)).foregroundStyle(Palette.mute)
-            let most = Double(top.map(\.count).max() ?? 1)
-            ForEach(top, id: \.name) { item in
+            Text(title).font(.system(size: 12)).foregroundStyle(Palette.mute)
+            ForEach(rows) { row in
                 HStack(spacing: 10) {
-                    Text(verbatim: item.name)
+                    if let icon = row.icon {
+                        Image(systemName: icon)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.ink2)
+                            .frame(width: 18)
+                            .accessibilityHidden(true)
+                    }
+                    Text(verbatim: row.name)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
@@ -391,10 +413,10 @@ private struct PayerCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Capsule()
                         .fill(accent)
-                        .frame(width: max(4, 72 * Double(item.count) / max(most, 1)), height: 6)
+                        .frame(width: max(4, 72 * row.fraction), height: 6)
                         .frame(width: 72, alignment: .leading)
                         .accessibilityHidden(true)
-                    Text(verbatim: Format.number(item.count))
+                    Text(verbatim: row.value)
                         .font(.system(size: 13, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Palette.ink2)
                         .frame(minWidth: 40, alignment: .trailing)
@@ -403,7 +425,7 @@ private struct PayerCard: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("payerFeatures")
+        .accessibilityIdentifier(identifier)
     }
 
     // MARK: Payments

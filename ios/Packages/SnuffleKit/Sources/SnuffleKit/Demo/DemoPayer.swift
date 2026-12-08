@@ -42,13 +42,17 @@ extension DemoWorld {
             left -= Double(count)
             return PayerActivity.Tally(name: name, count: count)
         }
-        let surfaces = (project.metrics.surfaces ?? surfaces(project.id)).filter(\.counted).map(\.title)
+        var share = 0.97
+        let surfaces = (project.metrics.surfaces ?? surfaces(project.id)).filter(\.counted).prefix(.random(in: 1...2, using: &random)).map { surface in
+            defer { share = 1 - share }
+            return PayerActivity.Use(title: surface.title, icon: surface.shownIcon, count: Int(Double(events) * share))
+        }
         return PayerActivity(
             firstSeen: max(payer.firstSeen, now.addingTimeInterval(-Double(PayerActivity.days) * 86_400)),
             lastSeen: now.addingTimeInterval(-.random(in: 120...(30 * 3600), using: &random)), events: events,
             sessions: days * .random(in: 1...3, using: &random), activeDays: days,
             recentDays: min(days, PayerActivity.recentDays, .random(in: 4...28, using: &random)),
-            surfaces: Array(surfaces.prefix(.random(in: 1...2, using: &random))), top: top.sorted { $0.count > $1.count }
+            surfaces: Array(surfaces), top: top.sorted { $0.count > $1.count }
         )
     }
 

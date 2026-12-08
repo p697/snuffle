@@ -128,8 +128,8 @@ public struct PayerActivity: Hashable, Sendable {
     /// Days with an event in the project's zone, in the year and in the last `recentDays`.
     public var activeDays: Int
     public var recentDays: Int
-    /// The project's surfaces the person used (their titles), most events first.
-    public var surfaces: [String]
+    /// The project's surfaces the person used and their events on each, most first.
+    public var surfaces: [Use]
     /// The person's own events (PostHog's `$` events left out), most sent first.
     public var top: [Tally]
 
@@ -143,7 +143,20 @@ public struct PayerActivity: Hashable, Sendable {
         }
     }
 
-    public init(firstSeen: Date?, lastSeen: Date?, events: Int, sessions: Int, activeDays: Int, recentDays: Int, surfaces: [String], top: [Tally]) {
+    /// A surface the person used: its title and picture as the project's card shows them, and their events there.
+    public struct Use: Hashable, Sendable {
+        public var title: String
+        public var icon: SurfaceIcon
+        public var count: Int
+
+        public init(title: String, icon: SurfaceIcon, count: Int) {
+            self.title = title
+            self.icon = icon
+            self.count = count
+        }
+    }
+
+    public init(firstSeen: Date?, lastSeen: Date?, events: Int, sessions: Int, activeDays: Int, recentDays: Int, surfaces: [Use], top: [Tally]) {
         self.firstSeen = firstSeen
         self.lastSeen = lastSeen
         self.events = events
