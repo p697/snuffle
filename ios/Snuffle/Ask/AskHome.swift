@@ -317,6 +317,25 @@ enum AskHomeLine: Equatable {
     }
 }
 
+/// Keeps the home slot's height matched to the input card whenever the input rests on the home. While typing,
+/// dictating, or pushed into a conversation, it holds its last resting height so the input grows downward without
+/// shifting the slot.
+enum AskHomeSlot {
+    static let initial: CGFloat = 52
+
+    static func height(
+        current: CGFloat,
+        cardHeight: CGFloat,
+        centered: Bool,
+        focused: Bool,
+        keyboardShown: Bool,
+        dictating: Bool
+    ) -> CGFloat {
+        guard centered, !focused, !keyboardShown, !dictating, cardHeight > 0 else { return current }
+        return cardHeight
+    }
+}
+
 /// The line, the input's slot and the actions/questions, in that order. The slot sits a little above the middle,
 /// whatever the line and questions hold, so the input is always found in the same place and stays clear of the keys
 /// on a small phone; the line goes over it and the quick actions + questions under it.
