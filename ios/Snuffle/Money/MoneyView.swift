@@ -26,7 +26,9 @@ struct MoneyView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    ScreenTitle(title: String(localized: "收入"))
+                    ScreenTitle(title: String(localized: "收入")) {
+                        if !page.capable.isEmpty { RevenueSourcePill(project: page.sourceProject) }
+                    }
                     if page.earning.count > 1 {
                         ProjectPicker(projects: page.earning, picked: page.scope, identifier: "moneyScope", includesAll: page.canCombine) { id in
                             picked = id
@@ -34,12 +36,7 @@ struct MoneyView: View {
                         }
                     }
                     if page.earning.isEmpty {
-                        Text("还没有项目连接收入来源，可以在项目设置里选择 PostHog 付费事件、RevenueCat 或 Stripe。")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Palette.ink2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(18)
-                            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        noRevenue(page)
                     } else {
                         hero(page)
                         orders(page)
@@ -56,12 +53,46 @@ struct MoneyView: View {
             .background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
             // The detail costs several reads per project: only while the tab is in front, and again after a refresh.
-            .task(id: shown ? model.lastRefresh ?? .distantPast : nil) {
+            .task(id: shown ? DetailRead(refresh: model.lastRefresh, sources: model.moneyProjects.map(\.metrics.revenue)) : nil) {
                 guard shown else { return }
                 await model.readRevenueDetails()
             }
             .refreshable { await model.refreshAll() }
             .sheet(item: $opened) { row in OrderSheet(project: row.project, order: row.order) }
+        }
+    }
+
+    /// What the detail is read again for: a refresh, or a project counting revenue another way.
+    private struct DetailRead: Equatable {
+        var refresh: Date?
+        var sources: [MetricSettings.Revenue]
+    }
+
+    @ViewBuilder
+    private func noRevenue(_ page: MoneyPage) -> some View {
+        if page.capable.isEmpty {
+            Text("还没有项目连接收入来源，可以在项目设置里选择 PostHog 付费事件、RevenueCat 或 Stripe。")
+                .font(.system(size: 15))
+                .foregroundStyle(Palette.ink2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(18)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        } else {
+            VStack(spacing: 14) {
+                Text("还没在算收入").font(.system(size: 17, weight: .bold)).foregroundStyle(Palette.ink)
+                RevenueSourceButton(project: page.sourceProject) {
+                    Text("选收入来源")
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundStyle(Palette.onAccent)
+                        .padding(.horizontal, 22)
+                        .frame(minHeight: 46)
+                        .background(accent, in: Capsule())
+                }
+                .accessibilityIdentifier("chooseRevenueSource")
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 28)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
     }
 
@@ -382,6 +413,8 @@ struct MoneyView: View {
 struct MoneyPage {
     /// Projects that take revenue; `shown` is them all, or the one picked (`scope`).
     let earning: [Project]
+    /// Projects whose revenue can be counted at all (`AppModel.revenueCapable`).
+    let capable: [Project]
     let scope: UUID?
     let shown: [Project]
     /// Days on the chart (0 is today) the page adds up.
@@ -401,6 +434,7 @@ struct MoneyPage {
         self.period = period
         self.day = day
         earning = model.moneyProjects.filter { $0.metrics.revenue != .none }
+        capable = model.revenueCapable
         canCombine = Set(earning.map(\.revenueCurrency)).count <= 1
         let scope = earning.contains { $0.id == picked } ? picked : canCombine ? nil : earning.first?.id
         self.scope = scope
@@ -413,6 +447,12 @@ struct MoneyPage {
             if let detail = model.revenueDetails[project.id] { sum.add(detail.total(range)) }
         }
         self.sum = sum
+    }
+
+    /// The project 收入从哪来 opens on: the one shown alone, or the only one that can count revenue; nil lists them.
+    var sourceProject: Project? {
+        if capable.count == 1 { return capable[0] }
+        return scope.flatMap { id in capable.first { $0.id == id } }
     }
 
     /// The days' money: the refresh's own total for a period, the detail's for a picked day.

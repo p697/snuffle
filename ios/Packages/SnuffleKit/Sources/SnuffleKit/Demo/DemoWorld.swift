@@ -472,6 +472,20 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         }.sorted { $0.people > $1.people }
     }
 
+    /// The demo's events that carry a number: a project's `purchase`, at about the price of a month of Pro, and
+    /// `review_finished` with the cards reviewed, a number that is not money.
+    public func revenueEvents(for project: Project) -> [RevenueEvent] {
+        guard project.posthog != nil else { return [] }
+        let sent = DemoWorld.events[project.id] ?? []
+        let surfaces = project.metrics.surfaces?.shown.map(\.id) ?? []
+        let found: [(name: String, property: String, money: Bool, each: Double)] = [("purchase", "value", true, 9.99), ("review_finished", "total", false, 24)]
+        return RevenueEvent.ordered(found.compactMap { event in
+            guard let perDay = sent.first(where: { $0.name == event.name })?.perDay else { return nil }
+            let count = Int(perDay * Double(RevenueEvent.days))
+            return RevenueEvent(event: event.name, property: event.property, hasCurrency: event.money, count: count, sum: Double(count) * event.each, surfaces: surfaces)
+        })
+    }
+
     public mutating func markReplied(_ reviewId: String, text: String, at date: Date) {
         guard let index = reviews.firstIndex(where: { $0.id == reviewId }) else { return }
         reviews[index].reply = ReviewReply(text: text, date: date, pending: reviews[index].platform == .appStore)

@@ -98,6 +98,31 @@ public struct PostHogClient: Sendable {
         return (row.timezone, row.week_start_day == 1, row.primary_dashboard, (row.app_urls ?? []).compactMap { $0 }, row.base_currency)
     }
 
+    /// The events that carry money, the counted one first (`RevenueEvent.best`): the event PostHog's own revenue
+    /// settings name, and those the last 7 days sent with an amount (`PostHogQueries.revenueEvents`). `surfaces` tells
+    /// which of them each came from.
+    public func revenueEvents(projectId: Int, surfaces: [ProjectSurface]?, now: Date = Date()) async throws -> [RevenueEvent] {
+        struct Row: Decodable {
+            struct Config: Decodable {
+                struct Event: Decodable { let eventName: String?; let revenueProperty: String? }
+                let events: [Event]?
+            }
+            let revenue_analytics_config: Config?
+        }
+        async let config = try? http.decode(Row.self, try await request("api/projects/\(projectId)/"), connector: .posthog)
+        let since = now.addingTimeInterval(-Double(RevenueEvent.days) * 86_400)
+        var events = PostHogParsing.revenueEvents(try await query(projectId: projectId, PostHogQueries.revenueEvents(since: since, surfaces: surfaces), name: "snuffle_revenue_events"))
+        if let named = await config?.revenue_analytics_config?.events?.first, let event = named.eventName, let property = named.revenueProperty {
+            if let index = events.firstIndex(where: { $0.event == event }) {
+                events[index].configured = true
+                events[index].property = property
+            } else {
+                events.append(RevenueEvent(event: event, property: property, configured: true, hasCurrency: true, count: 0, sum: 0))
+            }
+        }
+        return RevenueEvent.ordered(events)
+    }
+
     // MARK: Dashboards
 
     /// The project's dashboards, pinned ones first, its home dashboard marked. Needs `dashboard:read`.
