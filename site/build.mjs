@@ -231,14 +231,17 @@ function join(copy) {
   const { get, open, install, note } = copy.join;
   const link = (href, label) => `<a class="step-link" href="${esc(href)}">${esc(label)}${icons.arrow}</a>`;
   const step = (index, [name, what], extra = "") => `<li class="step"><span class="step-n">${index}</span><b>${esc(name)}</b>${what}${extra}</li>`;
-  return `<ol class="join">
+  return `<div class="join-wrap" id="join">
+    <h3 class="join-title">${esc(copy.join.title)}</h3>
+    <ol class="join">
       ${step(1, [get[0], `<span class="step-note">${esc(get[1])}</span>`], link(beta.testFlight, get[2]))}
       ${step(2, [open[0], `<span class="step-note on-desk">${esc(open[1])}</span><span class="step-note on-phone">${esc(open[2])}</span>`],
         `${qr("on-desk")}<span class="on-phone">${link(beta.invite, open[3])}</span>`)}
       ${step(3, [install[0], `<span class="step-note">${esc(install[1])}</span>`],
         `<span class="taps" aria-hidden="true"><span>${esc(install[2])}</span>${icons.next}<span>${esc(install[3])}</span></span>`)}
     </ol>
-    <p class="join-note">${esc(note)}</p>`;
+    <p class="join-note">${esc(note)}</p>
+    </div>`;
 }
 
 const brand = (href, label = "Snuffle") =>
@@ -491,7 +494,7 @@ function home(language) {
   </div>
 </section>
 
-<section class="band yellow final" id="join">
+<section class="band yellow final">
   <div class="wrap center">
     ${title("h2", copy.final.title, language, "t-final")}
     <div class="get">${badges(copy)}</div>
