@@ -631,10 +631,11 @@ enum MoneyText {
         }
     }
 
-    /// "14:05 · 2 笔 · App Store · 到手 $5.08": each part only when it is known.
-    static func meta(of order: Order, currency: String = "USD") -> String? {
+    /// "14:05 · 2 笔 · App Store · 到手 $5.08": each part only when it is known; without the time where it is shown
+    /// already.
+    static func meta(of order: Order, currency: String = "USD", clock: Bool = true) -> String? {
         var parts: [String] = []
-        if order.dayOnly != true { parts.append(Format.clock(order.date)) }
+        if clock, order.dayOnly != true { parts.append(Format.clock(order.date)) }
         if let count = order.count, order.country != nil { parts.append(String(localized: "\(count) 笔", comment: "Number of sales, after the revenue amount.")) }
         if let id = order.store { parts.append(store(id)) }
         if let proceeds = order.proceeds, !order.isRefund { parts.append(String(localized: "到手 \(Format.money(proceeds, currency: currency))")) }

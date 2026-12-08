@@ -583,12 +583,14 @@ enum Analytics {
 
     /// What opening an order came to: who paid it found, or why not.
     enum PayerOutcome: String {
+        /// The PostHog person whose event the order is.
+        case person
         case possibleMatch = "possible_match"
         case notAllowed = "not_allowed"
         case tooMany = "too_many"
         case notFound = "not_found"
         case failed
-        /// An order whose source cannot tell (PostHog), or a row of orders that could not be told apart.
+        /// An order whose source cannot tell (Stripe), or a row of orders that could not be told apart.
         case none
     }
 
