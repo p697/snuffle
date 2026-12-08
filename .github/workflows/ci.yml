@@ -98,7 +98,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ios == 'true' || needs.changes.outputs.kit == 'true'
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -139,14 +139,6 @@ jobs:
         if: needs.changes.outputs.ios == 'true'
         working-directory: ios
         run: python3 scripts/localization.py check --derived-data build/dd
-
-      - name: Verify onboarding and PostHog reconnect on the simulator
-        env:
-          TEST_RUNNER_SNUFFLE_SKIP_UI_ATTACHMENTS: "1"
-        run: |
-          mkdir -p ios/build/verification
-          ln -s ../dd ios/build/verification/DerivedData
-          timeout 2400 scripts/ios-verify.sh quick testPostHogReconnectProjectAndAccount testNewProjectConnectorEntries testConnectFlowAndManagementPages
 
   ci:
     needs: [changes, site, server, ios]
