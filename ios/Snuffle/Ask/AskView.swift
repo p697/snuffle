@@ -163,8 +163,16 @@ struct AskView: View {
                 ask.wantsTyping = false
             }
             // Nothing goes to snuffle.ai before the person agreed to ask.
-            .task(id: shown && ask.consented && scenePhase == .active) {
-                if shown, ask.consented, scenePhase == .active { await ask.refreshAccount() }
+            .task(id: shown && !model.settings.demoMode && ask.consented && scenePhase == .active) {
+                if shown, !model.settings.demoMode, ask.consented, scenePhase == .active { await ask.refreshAccount() }
+            }
+            .onChange(of: model.settings.demoMode) {
+                dictation.cancel()
+                text = ""
+                photos.removeAll()
+                loadingPhoto = false
+                accepted = nil
+                focused = false
             }
             .onChange(of: shown) {
                 if !shown {
@@ -435,12 +443,12 @@ struct AskView: View {
     /// The newest answer's questions to go on with, at its foot in the conversation. Not while something attached
     /// waits to be asked about, nor when no question can be asked.
     private var followUps: [String] {
-        guard ask.attached.isEmpty, ask.consented, !ask.isOut, let last = conversation?.turns.last, last.status == .done else { return [] }
+        guard ask.attached.isEmpty, ask.canSend, !ask.isOut, let last = conversation?.turns.last, last.status == .done else { return [] }
         return last.answer?.followUps ?? []
     }
 
     private func resumeAcceptedQuestion() {
-        guard let pending = accepted else { return }
+        guard !model.settings.demoMode, let pending = accepted else { return }
         accepted = nil
         switch pending.request {
         case .retry(let turn):
@@ -701,7 +709,7 @@ struct AskInput: View {
 
     /// Ways into what was brought here, inside the input until something is typed.
     private var suggestions: [String] {
-        guard photos.isEmpty, !loadingPhoto, text.isEmpty, ask.consented, !ask.isOut else { return [] }
+        guard photos.isEmpty, !loadingPhoto, text.isEmpty, ask.canSend, !ask.isOut else { return [] }
         return ask.attachedSuggestions
     }
 
@@ -783,6 +791,7 @@ struct AskInput: View {
                     AskAttachmentMenu(photos: $photos, loading: $loadingPhoto,
                                       canAttachData: attachments.count < AskAttachment.limit, attachData: attach)
                         .id(ask.openId)
+                        .id(ask.model.settings.demoMode)
                         .disabled(running || disabled)
                 }
                 TextField(voicePlaceholder, text: Binding(get: { text }, set: { value in

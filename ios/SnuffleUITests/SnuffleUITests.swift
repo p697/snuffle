@@ -17,6 +17,12 @@ final class SnuffleUITests: XCTestCase {
         return app
     }
 
+    private func launchLive(_ arguments: [String]) -> XCUIApplication {
+        let app = makeApp(["-resetState", "-sampleWorkspace"] + arguments)
+        app.launch()
+        return app
+    }
+
     /// The flows below look for Chinese labels, the source language, whatever the simulator's language is.
     private func makeApp(_ arguments: [String], language: String = "zh-Hans") -> XCUIApplication {
         let app = XCUIApplication()
@@ -1400,7 +1406,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     func testDownvoteOffersOptionalFeedback() {
-        let app = launch(["-feedbackFixture", "-askServer", "http://127.0.0.1:1"])
+        let app = launchLive(["-feedbackFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         let up = app.buttons["askRateUp"]
         let down = app.buttons["askRateDown"]
@@ -1437,7 +1443,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     func testOwnKeyAnswerOffersFeedbackOnLongPress() {
-        let app = launch(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:1"])
+        let app = launchLive(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         let answer = app.descendants(matching: .any)["askAnswer"].firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 5))
@@ -1471,7 +1477,7 @@ final class SnuffleUITests: XCTestCase {
         defer { listener.cancel(); replies.continuation.finish() }
         await fulfillment(of: [ready], timeout: 5)
         let port = try XCTUnwrap(listener.port)
-        let app = launch(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:\(port.rawValue)"])
+        let app = launchLive(["-feedbackFixture", "-ownKeyFixture", "-askServer", "http://127.0.0.1:\(port.rawValue)"])
         app.buttons["tab-ask"].tap()
         app.descendants(matching: .any)["askAnswer"].firstMatch.press(forDuration: 1)
         app.buttons["反馈这条回答"].tap()
@@ -1531,7 +1537,7 @@ final class SnuffleUITests: XCTestCase {
     func testAttachedChartAndAllowanceSitInsideTheInput() throws {
         let session = try startFreeStoreKitSession()
         defer { session.clearTransactions() }
-        let app = launch(["-askConsented", "-askAttachFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
+        let app = launchLive(["-askConsented", "-askAttachFixture", "-askQuotaFixture", "low", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         let suggestion = app.buttons["askAttachedSuggestion-0"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
@@ -1560,7 +1566,7 @@ final class SnuffleUITests: XCTestCase {
         defer { session.clearTransactions() }
         _ = try await session.buyProduct(identifier: "ai.snuffle.pro.monthly", options: [])
 
-        let app = launch(["-askConsented", "-askQuotaFixture", "out", "-askServer", "http://127.0.0.1:1", "-paywall", "ask"])
+        let app = launchLive(["-askConsented", "-askQuotaFixture", "out", "-askServer", "http://127.0.0.1:1", "-paywall", "ask"])
         let monthly = app.buttons["plan-ai.snuffle.pro.monthly"]
         XCTAssertTrue(monthly.waitForExistence(timeout: 10))
         let current = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: monthly)
@@ -1808,7 +1814,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     func testDictatedSendIncludesFinalWordsAndRespectsConsent() {
-        let app = launch(["-dictationFixture"])
+        let app = launchLive(["-dictationFixture"])
         app.buttons["tab-ask"].tap()
         app.buttons["askMic"].tap()
         app.buttons["askSend"].tap()
@@ -1998,7 +2004,7 @@ final class SnuffleUITests: XCTestCase {
         input.tap()
         input.typeText("新增最近怎么样？")
         app.buttons["askSend"].tap()
-        XCTAssertTrue(app.buttons["askRetry"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["askAnswer"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["askQuestionFold"].exists)
         input.tap()
         input.typeText(String(repeating: "新增用户为什么下降了？是商店排名掉了，还是投放停了？", count: 8))
@@ -2032,8 +2038,68 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-ask"].isSelected)
     }
 
+    func testDemoAskAnswersLocallyAndKeepsLiveConsentSeparate() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        let ready = expectation(description: "Ask listener ready")
+        let calledRelay = expectation(description: "Demo contacted the Ask relay")
+        calledRelay.isInverted = true
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            calledRelay.fulfill()
+            connection.cancel()
+        }
+        listener.start(queue: DispatchQueue(label: "demo-ask-test"))
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = try XCTUnwrap(listener.port)
+        let app = launch(["-sampleWorkspace", "-askServer", "http://127.0.0.1:\(port.rawValue)"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askSuggestion-0"].tap()
+        let answer = app.staticTexts["你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["askConsent"].exists)
+        XCTAssertFalse(app.buttons["askRateDown"].exists)
+        XCTAssertFalse(app.staticTexts["正在回答…"].exists)
+        let input = askField(in: app)
+        input.tap()
+        input.typeText("Follow-up question")
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.staticTexts["Follow-up question"].waitForExistence(timeout: 5))
+        let replies = app.staticTexts.matching(identifier: "你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。")
+        let twoReplies = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: replies)
+        XCTAssertEqual(XCTWaiter.wait(for: [twoReplies], timeout: 5), .completed)
+        attach(app, name: "ask-demo-local")
+        app.buttons["tab-today"].tap()
+        app.buttons["leaveDemo"].tap()
+        app.buttons["tab-ask"].tap()
+        XCTAssertFalse(app.buttons["askAll"].exists, "demo history belongs to demo mode")
+        XCTAssertFalse(answer.exists)
+        app.buttons["askSuggestion-0"].tap()
+        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5), "live questions still need consent")
+        await fulfillment(of: [calledRelay], timeout: 1)
+    }
+
+    func testDemoAskReplyInGermanAndArabic() {
+        let replies = [
+            ("de", "Du siehst gerade Beispieldaten. Sobald du dein eigenes Projekt verbindest, kann ich dessen Daten für dich abfragen."),
+            ("ar", "البيانات التي تراها الآن تجريبية. بعد ربط مشروعك، يمكنني مساعدتك في البحث في بياناته.")
+        ]
+        for (language, reply) in replies {
+            let app = makeApp(["-resetState", "-demo", "-askConsented", "-askQuotaFixture", "out",
+                               "-tab", "ask", "-askServer", "http://127.0.0.1:1"], language: language)
+            app.launch()
+            app.buttons["askSuggestion-0"].tap()
+            XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 5), language)
+            XCTAssertFalse(app.buttons["askConsent"].exists)
+            attach(app, name: "ask-demo-" + language)
+            app.terminate()
+        }
+    }
+
     func testAskWaitsForConsent() {
-        let app = launch(["-askServer", "http://127.0.0.1:1"])
+        let app = launchLive(["-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         let allow = app.buttons["askConsent"]
         let suggestion = app.buttons["askSuggestion-0"]
@@ -2054,7 +2120,7 @@ final class SnuffleUITests: XCTestCase {
     }
 
     func testAskConsentWithdrawalPersistsAndGatesRetry() {
-        let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1", "-tab", "ask"])
+        let app = launchLive(["-askConsented", "-askServer", "http://127.0.0.1:1", "-tab", "ask"])
         app.buttons["askSuggestion-0"].tap()
         XCTAssertTrue(app.buttons["askRetry"].waitForExistence(timeout: 15))
         app.buttons["askBack"].tap()
@@ -2068,7 +2134,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(revoke.waitForNonExistence(timeout: 5))
 
         app.terminate()
-        let reopened = makeApp(["-demo", "-askServer", "http://127.0.0.1:1", "-tab", "ask"])
+        let reopened = makeApp(["-sampleWorkspace", "-askServer", "http://127.0.0.1:1", "-tab", "ask"])
         reopened.launch()
         reopened.buttons["askAll"].tap()
         reopened.buttons["askRecent-0"].tap()
@@ -2135,7 +2201,7 @@ final class SnuffleUITests: XCTestCase {
 
     /// Runs with a seeded simulator library. The photo is held at the consent gate, so no account is needed.
     func testAskSelectRemoveAndSendPhotoWithoutText() throws {
-        let app = launch(["-askServer", "http://127.0.0.1:1"])
+        let app = launchLive(["-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         let add = app.buttons["askAddAttachment"]
         func selectPhotos(_ count: Int) throws {
@@ -2151,7 +2217,10 @@ final class SnuffleUITests: XCTestCase {
                 let frame = assets.element(boundBy: i).frame
                 app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
             }
-            let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["添加", "Add", "完成", "Done", "确定", "好"])).firstMatch
+            let done = app.buttons.matching(NSPredicate(
+                format: "identifier != %@ AND label MATCHES[c] %@",
+                "homeAddProject", "(添加|Add|完成|Done|确定|好)([ (（].*)?"
+            )).firstMatch
             XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
             done.tap()
         }
@@ -2275,7 +2344,7 @@ final class SnuffleUITests: XCTestCase {
 
     /// The deck and viewer keep the same order, including unavailable pictures.
     func testAskAnswerShowsPictures() {
-        let app = launch(["-askConsented", "-askImageFixture"])
+        let app = launchLive(["-askConsented", "-askImageFixture", "-askServer", "http://127.0.0.1:1"])
         app.buttons["tab-ask"].tap()
         app.buttons["askAll"].tap()
         let recent = app.buttons["askRecent-0"]

@@ -802,8 +802,10 @@ private struct AskAnswerView: View {
     var body: some View {
         let text = answer?.answer ?? shown ?? AskParagraphs.streamed(turn.draft)
         VStack(alignment: .leading, spacing: 12) {
-            // Shown before any step too, so nothing moves down when the answer is done.
-            AskStatusLine(turn: turn, live: text.isEmpty && answer == nil, open: $stepsOpen, paused: !ask.isVisible)
+            // Demo replies appear immediately and have no progress to show.
+            if turn.byRules != true || turn.seconds != nil {
+                AskStatusLine(turn: turn, live: text.isEmpty && answer == nil, open: $stepsOpen, paused: !ask.isVisible)
+            }
             VStack(alignment: .leading, spacing: 14) {
                 if !text.isEmpty { prose(text) }
                 // A change waits here for the person's go-ahead, and a button for them to act, and stay as they are
@@ -838,7 +840,7 @@ private struct AskAnswerView: View {
                         streaming: answer == nil, paused: !ask.isVisible, figures: figures) { shown in
             self.figures(shown)
         } menu: {
-            if answer != nil, turn.ownKey == true, turn.byRules != true {
+            if !model.settings.demoMode, answer != nil, turn.ownKey == true, turn.byRules != true {
                 Button { ask.feedbackTurn = turn } label: {
                     Label(turn.reported == true ? String(localized: "已反馈") : String(localized: "反馈这条回答"), systemImage: "flag")
                 }
@@ -1001,7 +1003,7 @@ private struct AskAnswerView: View {
                 sheets.openShare(.answer(turn), from: .answer)
             }
             .accessibilityIdentifier("askShare")
-            if turn.ownKey != true, turn.byRules != true {
+            if !model.settings.demoMode, turn.ownKey != true, turn.byRules != true {
                 rate(1, systemImage: "hand.thumbsup", label: String(localized: "有用"))
                 rate(-1, systemImage: "hand.thumbsdown", label: String(localized: "没用"))
             }

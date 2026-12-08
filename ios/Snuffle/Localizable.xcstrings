@@ -25268,6 +25268,118 @@
         }
       }
     },
+    "你现在看到的是示例数据。连接你的真实项目后，我就能帮你查询项目数据。" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البيانات التي تراها الآن تجريبية. بعد ربط مشروعك، يمكنني مساعدتك في البحث في بياناته."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du siehst gerade Beispieldaten. Sobald du dein eigenes Projekt verbindest, kann ich dessen Daten für dich abfragen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’re viewing sample data. Connect your own project and I can look up its data for you."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estás viendo datos de ejemplo. Si conectas tu propio proyecto, podré consultar sus datos por ti."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estás viendo datos de ejemplo. Cuando conectes tu propio proyecto, podré ayudarte a consultar sus datos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu consultes des données d’exemple. Une fois ton projet connecté, je pourrai consulter ses données pour toi."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अभी आप नमूना डेटा देख रहे हैं। अपना प्रोजेक्ट कनेक्ट करें ताकि मैं उसका डेटा ढूँढने में आपकी मदद कर सकूँ।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stai visualizzando dati di esempio. Collega il tuo progetto e potrò consultarne i dati per te."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在表示しているのはサンプルデータです。ご自身のプロジェクトを接続すると、そのデータを調べられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 보고 있는 것은 샘플 데이터예요. 내 프로젝트를 연결하면 해당 프로젝트의 데이터를 찾아드릴게요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você está vendo dados de exemplo. Conecte seu próprio projeto e eu poderei consultar os dados dele para você."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estás a ver dados de exemplo. Liga o teu projeto e poderei consultar os respetivos dados por ti."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сейчас показаны примеры данных. Подключи свой проект, и я смогу найти для тебя нужные данные по нему."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ตอนนี้คุณกำลังดูข้อมูลตัวอย่าง เมื่อเชื่อมต่อโปรเจ็กต์ของคุณแล้ว ฉันจะช่วยค้นหาข้อมูลในโปรเจ็กต์ให้คุณได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şu anda örnek verileri görüyorsun. Kendi projeni bağladığında projendeki verileri bulmana yardımcı olabilirim."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зараз ти бачиш приклад даних. Підключи свій проєкт, і я зможу знайти потрібні дані в ньому."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn đang xem dữ liệu mẫu. Khi bạn kết nối dự án của mình, mình có thể tra cứu dữ liệu của dự án giúp bạn."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你現在看到的是範例資料。連接你自己的專案後，我就能幫你查詢專案資料。"
+          }
+        }
+      }
+    },
     "你的 Key 额度用完了，或请求太频繁" : {
       "localizations" : {
         "ar" : {

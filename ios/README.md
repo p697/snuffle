@@ -197,7 +197,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   问问 makes, changes and deletes tasks from what the person asks (`TaskTools`); a task's own question may not. A
   task the plan does not allow gets what the plan can do instead (a reminder at that time) and, under the answer, the
   way to Pro.
-  问问 (`Ask/`) opens on a home that is one line from the cat over the input, which sits a little above the middle
+  Demo questions, including follow-ups, retries and scheduled questions, get a fixed localized reply on the phone.
+  They use no model, search, or Ask credits and need no AI sharing consent. Switching modes stops the previous
+  mode's in-flight questions and returns to Ask's home. 问问 (`Ask/`) opens on a home that is one line from the cat over the input, which sits a little above the middle
   (`AskHome`, the same input as every conversation's, springing to the foot as one opens), and up to three short
   questions under it; a capsule over it leads back to a conversation still going or not read. The top-left button, or
   a swipe to the right, pulls out the drawer of every conversation kept on the phone (`AskDrawer`), today's first,
@@ -225,7 +227,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   (`StateGlyph`) and three button sizes. A change it asks about shows what moves; once made it folds into a receipt
   with 撤销, and a change to the app is drawn as it looks (`AppEditDiff.swift`: a theme's paper, a colour, a switch)
   there and in 改动记录. 问问 keeps in mind what the person tells it to and lasting facts they mention (`MemoryStore`, on the phone
-  only, demo mode apart): every question carries the notes (`<memory>`), an answer keeps and drops them once it is
+  only, demo mode apart): each question sent to the model carries the notes (`<memory>`), an answer keeps and drops them once it is
   done (`remember`, `forget`; shown under it with an undo), and 问问记得的事 on its home and in 问问设置 lists them.
   The + beside the input is a system menu: 拍照, or 从相册选 in the system's picker (no library permission), up to ten
   pictures in one go. An inline library in a sheet was tried and dropped: once loaded, the embedded picker lays

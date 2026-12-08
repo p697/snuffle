@@ -95,8 +95,10 @@ struct RootView: View {
             // Back on screen, maybe on another network: reviews Google missed try again.
             translator.resume()
         }
-        // Demo mode keeps its own tasks and memory.
+        // Each mode keeps its own conversations, tasks and memory.
         .onChange(of: model.settings.demoMode) {
+            ask.followMode()
+            landed = nil
             tasks.followMode()
             ask.memory.followMode()
         }
