@@ -654,6 +654,63 @@ struct AskEngineTests {
         #expect(!progress.contains("answer") && thread.steps.map(\.name) == ["metric_window"])
     }
 
+    @Test func anAnswerThatShowsNothingIsAskedForOnceMore() async throws {
+        let written = String(repeating: "下个迭代先做留存，再做付费墙。", count: 20)
+        let model = ScriptedModel([
+            Messages.toolUse(id: "toolu_1", name: "metric_window", json: ["{}"]),
+            Messages.answerTool(id: "toolu_2", json: #"{"answer":"placeholder","cards":[],"followUps":[]}"#, aside: written, beside: "toolu_3"),
+            Messages.answerTool(id: "toolu_4", json: #"{"answer":"先做留存。","cards":[],"followUps":[]}"#)
+        ])
+        var thread = AskThread(api: .messages, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
+        var callings = 0
+        let answer = try await engine(model).answer(&thread) { if case .calling = $0 { callings += 1 } }
+        #expect(answer.answer == "先做留存。" && thread.calls == 3 && model.requests.count == 3 && thread.retold == true)
+        #expect(callings >= 3, "what streamed of the placeholder goes")
+        // The answer tool's result says why, the call beside it did not run, and the conversation before it is sent as it was.
+        let results = try #require(thread.items[4]["content"]?.items)
+        #expect(results.map { $0["tool_use_id"]?.text } == ["toolu_3", "toolu_2"])
+        #expect(results[0]["content"] == "Not run." && results[1]["content"]?.text == AskEngine.retell)
+        let sent = try #require(model.requests[2]["messages"]?.items)
+        #expect(Array(sent.prefix(4)) == Array(thread.items.prefix(4)))
+        #expect(AskDialect.answers(.messages, thread.items.last))
+        #expect(thread.steps.map(\.name) == ["metric_window"])
+    }
+
+    @Test func anAnswerIsAskedForAgainAtMostOnce() async throws {
+        let model = ScriptedModel([
+            Responses.answer([#"{"answer":"","cards":[]}"#]),
+            Responses.answer([#"{"answer":"placeholder","cards":[]}"#]),
+            Responses.answer([#"{"answer":"third","cards":[]}"#])
+        ])
+        var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
+        let answer = try await engine(model).answer(&thread) { _ in }
+        #expect(answer.answer == "placeholder" && model.requests.count == 2)
+        // Answered as text, it is asked for again in a message of its own.
+        #expect(thread.items[thread.items.count - 2]["role"] == "user")
+        #expect(Self.text(thread.items[thread.items.count - 2]) == AskEngine.retell)
+    }
+
+    @Test func aShortAnswerOrOneWithARemarkIsShown() async throws {
+        let model = ScriptedModel([
+            Messages.answerTool(id: "toolu_1", json: #"{"answer":"晚安，喵。","cards":[]}"#, aside: "Writing it up.")
+        ])
+        var thread = AskThread(api: .messages, model: "official", question: "晚安", context: "{}", history: [], tools: AskTools.all, locale: nil, timeZone: nil)
+        let answer = try await engine(model).answer(&thread) { _ in }
+        #expect(answer.answer == "晚安，喵。" && model.requests.count == 1 && thread.retold == nil)
+    }
+
+    @Test func whatShowsNothing() {
+        let long = String(repeating: "整段回答写在了工具外面。", count: 20)
+        #expect(AskEngine.unshown(nil, aside: ""))
+        #expect(AskEngine.unshown(AskAnswer(answer: "Placeholder."), aside: ""))
+        #expect(AskEngine.unshown(AskAnswer(answer: "见上"), aside: ""))
+        #expect(AskEngine.unshown(AskAnswer(answer: "…"), aside: ""))
+        #expect(AskEngine.unshown(AskAnswer(answer: "详见上面的分析。"), aside: long))
+        #expect(!AskEngine.unshown(AskAnswer(answer: "不客气，喵。有新的数字想看，随时叫我。"), aside: ""))
+        #expect(!AskEngine.unshown(AskAnswer(answer: "不客气，喵。"), aside: "Writing it up."))
+        #expect(!AskEngine.unshown(AskAnswer(answer: String(repeating: "留存在降。", count: 20)), aside: long))
+    }
+
     @Test func aSearchPastTheLimitTellsTheModel() async {
         let result = await AskEngine.searched(AskToolCall(id: "s", name: "web_search", arguments: ["query": "x benchmarks"]), search: { _ in
             throw AskSearchLimit("No more web searches for this question.")
@@ -940,6 +997,32 @@ private enum Messages {
             event(["type": "content_block_start", "index": 1, "content_block": ["type": "tool_use", "id": .string(id), "name": .string(name), "input": [:]]])
         ] + json.map { event(["type": "content_block_delta", "index": 1, "delta": ["type": "input_json_delta", "partial_json": .string($0)]]) } + [
             event(["type": "content_block_stop", "index": 1]),
+            event(["type": "message_delta", "delta": ["stop_reason": "tool_use"]]),
+            event(["type": "message_stop"])
+        ]
+    }
+
+    /// The answer tool called with `json`, after `aside` written as text and beside a call `beside` would make.
+    static func answerTool(id: String, json: String, aside: String? = nil, beside: String? = nil) -> [AskEvent] {
+        var events: [AskEvent] = []
+        if let aside {
+            events += [
+                event(["type": "content_block_start", "index": 0, "content_block": ["type": "text", "text": ""]]),
+                event(["type": "content_block_delta", "index": 0, "delta": ["type": "text_delta", "text": .string(aside)]]),
+                event(["type": "content_block_stop", "index": 0])
+            ]
+        }
+        if let beside {
+            events += [
+                event(["type": "content_block_start", "index": 1, "content_block": ["type": "tool_use", "id": .string(beside), "name": "events", "input": [:]]]),
+                event(["type": "content_block_delta", "index": 1, "delta": ["type": "input_json_delta", "partial_json": "{}"]]),
+                event(["type": "content_block_stop", "index": 1])
+            ]
+        }
+        return events + [
+            event(["type": "content_block_start", "index": 2, "content_block": ["type": "tool_use", "id": .string(id), "name": "answer", "input": [:]]]),
+            event(["type": "content_block_delta", "index": 2, "delta": ["type": "input_json_delta", "partial_json": .string(json)]]),
+            event(["type": "content_block_stop", "index": 2]),
             event(["type": "message_delta", "delta": ["stop_reason": "tool_use"]]),
             event(["type": "message_stop"])
         ]

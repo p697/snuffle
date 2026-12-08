@@ -314,7 +314,8 @@ export class Store {
 
   /**
    * Claims a model call, or says why not. A run that exists goes on (unless it answered, is another account's or
-   * used its calls), whatever is left: a run under way finishes. A new run needs credits left, the account's runs of
+   * used its calls), whatever is left: a run under way finishes. An answered run takes one more call, for the app to
+   * ask again for an answer that showed nothing (`AskEngine.unshown`), and none after a second answer. A new run needs credits left, the account's runs of
    * the day and its pool's spend of the day under their limits.
    */
   async claimCall(input: {
@@ -344,7 +345,8 @@ export class Store {
     statements.push(
       this.db.prepare(
         `UPDATE runs SET calls = calls + 1, status = 'running', active_at = ?3, error = NULL, finished_at = NULL
-          WHERE id = ?1 AND account_id = ?2 AND status <> 'answered' AND calls < ?4
+          WHERE id = ?1 AND account_id = ?2 AND calls < ?4
+            AND (status <> 'answered' OR (SELECT count(*) FROM calls WHERE run_id = ?1 AND kind = 'model' AND outcome = 'answered') < 2)
          RETURNING ${RUN_COLUMNS}`,
       ).bind(input.runId, input.accountId, now.toISOString(), input.callsMax),
       this.db.prepare(

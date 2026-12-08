@@ -23,6 +23,8 @@ public struct AskReply: Sendable {
     public var items: [JSONValue]
     public var calls: [AskToolCall]
     public var message: String
+    /// Text written beside Anthropic's `answer` tool, which is never shown.
+    public var aside = ""
 }
 
 /// Reads one call's stream: `read` returns the final message's text as it arrives, `reply` what the call produced
@@ -131,6 +133,14 @@ public enum AskDialect {
         case .responses, .chat:
             return outputs(api, open) + [opening]
         }
+    }
+
+    /// What goes after an answer that cannot be shown (`AskEngine.unshown`) to have it given again: `note` as the
+    /// answer tool's result, with any call beside it not run, or as a message when it answered as text.
+    static func retelling(_ api: AskAPI, _ items: [JSONValue], note: String) -> [JSONValue] {
+        let open = items.flatMap { calls(api, in: $0) }
+        guard open.contains(where: { $0.name == answerTool }) else { return following(api, items, opening: asking(api, [note])) }
+        return outputs(api, open.map { (id: $0.id, output: $0.name == answerTool ? note : "Not run.") })
     }
 
     /// The user message that now begins a conversation whose older turns went: without results for calls that went
@@ -418,7 +428,8 @@ struct MessagesReader: AskReader {
         }
         // Answered through the tool: its input is the message, and any call beside it is not run.
         if let answer {
-            return AskReply(items: [["role": "assistant", "content": .array(content)]], calls: [], message: json[answer] ?? "")
+            let aside = content.filter { $0["type"]?.text == "text" }.compactMap { $0["text"]?.text }.joined()
+            return AskReply(items: [["role": "assistant", "content": .array(content)]], calls: [], message: json[answer] ?? "", aside: aside)
         }
         let calls = content.filter { $0["type"]?.text == "tool_use" }.map { block in
             AskToolCall(

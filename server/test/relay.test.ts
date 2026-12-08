@@ -367,6 +367,18 @@ describe("Messages", () => {
     expect(await calls(runId)).toMatchObject([{ n: 1, outcome: "answered", tools: null }]);
   });
 
+  it("takes one more call after an answer, to ask for it again, and none after a second", async () => {
+    const h = harness(() => sse(messagesEvents({ tools: [{ id: "t1", name: "answer", input: { answer: "placeholder" } }] })));
+    const runId = nextId();
+    expect((await asked(h, runId, messagesRequest(), { protocol: "messages" }))[1].outcome).toBe("answered");
+    expect((await asked(h, runId, messagesRequest(), { protocol: "messages" }))[1].outcome).toBe("answered");
+    expect(await run(runId)).toMatchObject({ status: "answered", calls: 2 });
+    expect(await calls(runId)).toMatchObject([{ n: 1, outcome: "answered" }, { n: 2, outcome: "answered" }]);
+    const third = await ask(h, runId, messagesRequest(), { protocol: "messages" });
+    expect(third.status).toBe(409);
+    expect(await third.json()).toMatchObject({ code: "state" });
+  });
+
   it("goes on after tool use, forces the last call to answer, and fails what was cut short", async () => {
     const h = harness((sent) =>
       sse(sent.body.tool_choice.type === "none"
