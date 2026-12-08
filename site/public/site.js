@@ -6,7 +6,7 @@
 //
 // State, in one place:
 //   place   where it is or is going: {seat}, {point} (a spot in the page) or {edge: true} (peeking up from the window's
-//           bottom, only where no seat shows at all)
+//           bottom, only where no seat shows at all, the footer's included)
 //   flight  the hop in progress: from a fixed point on screen to a place, re-aimed every frame so scrolling during a
 //           hop still lands on the seat
 //   pin     a seat picked by pointing, tapping or the moods tour; it holds until the page scrolls on or it leaves
@@ -253,9 +253,10 @@
   //    and waits for the stop
   //  - stopped: it stays while its seat sits clear of the window's top and bottom tenths; otherwise it hops to the
   //    seat nearest the reading line, coming up there if it had ridden off screen
-  // Only where no seat shows at all does it peek up from the window's bottom edge. A pinned seat wins while it shows
-  // and the page has not scrolled half a window. At the bottom of the page: the closing headline (to toss the badges),
-  // then the footer.
+  // With no seat clear of the edges, it climbs onto the footer once that shows (as where the hero's link lands, on the
+  // join steps just short of the bottom); only where no seat shows at all does it peek up from the window's bottom
+  // edge. A pinned seat wins while it shows and the page has not scrolled half a window. At the bottom of the page:
+  // the closing headline (to toss the badges), then the footer.
 
   var lastScroll = 0, velocity = 0, lastY = scrollY, settleTimer, SETTLE = 200, SLOW = 1200;
   var scrolling = function () { return now() - lastScroll < SETTLE; };
@@ -300,6 +301,7 @@
     if (place && place.seat && curShows) return;
     var top = best(NEAR) || (place && place.seat && shows(cur, 0) ? null : best(0));
     if (top) return go({ seat: top.seat });
+    if (footSeat && shows(where({ seat: footSeat }))) return same(place, { seat: footSeat }) || go({ seat: footSeat });
     if (!place || !(place.edge || (place.seat && shows(cur, 0)))) go({ edge: true });
   }
   var queued = false;
