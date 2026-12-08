@@ -37,7 +37,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     static func queryName(_ request: URLRequest) -> String? {
         guard let body = request.httpBodyStream.map(Data.init(reading:)) ?? request.httpBody,
               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return nil }
-        return json["name"] as? String
+        return json["name"] as? String ?? (json["variables"] as? [String: Any])?["q"] as? String
     }
 
     override func startLoading() {
@@ -83,6 +83,50 @@ struct LiveProviderTests {
         configuration.protocolClasses = [StubProtocol.self]
         let http = HTTPClient(session: URLSession(configuration: configuration))
         return LiveProvider(tokens: TokenBroker(store: store, http: http), http: http, home: "ua") { ISO8601.parse("2026-11-20T01:30:00Z")! }
+    }
+
+    @Test func subscriptionHealthReadsOneChartAndPreservesMissingMeasures() async throws {
+        let live = provider(store: MemoryCredentialStore([revenueCatAccount: .token(APIToken(value: "test"))]))
+        let path = "api.revenuecat.com/v2/projects/proj1/charts/subscription_status"
+        StubProtocol.reset([path: (200, #"{"measures":[{"display_name":"active subscriptions set to cancel"}],"values":[{"measure":0,"value":0}]}"#)])
+        let result = try await SubscriptionHealthTool().live(nil, project: project, provider: live, cache: RefreshCache())
+        let json = try #require(JSONValue.parse(result.json.text))
+        #expect(json["cancelling"] == 0 && json["billingIssue"] == .null)
+        #expect(StubProtocol.seen.count == 1)
+    }
+
+    @Test func githubReviewRequestsReadTheViewerInOneSearch() async throws {
+        let route = "api.github.com/graphql#is:pr is:open archived:false review-requested:@me sort:updated-desc"
+        StubProtocol.reset([route: (200, #"{"data":{"search":{"issueCount":9,"nodes":[{"__typename":"PullRequest","number":22,"title":"Fix","state":"OPEN","repository":{"nameWithOwner":"new/app"}}]}}}"#)])
+        let client = GitHubClient(http: provider(store: MemoryCredentialStore()).http, token: "test")
+        let read = try await client.issues(repositories: ["example"], qualified: true, words: [], state: .open, limit: 1, scope: .reviewRequested, allRepositories: true)
+        #expect(read.items.map(\.ref) == ["new/app#22"])
+        #expect(read.more && read.issueCount == 9 && StubProtocol.seen.count == 1)
+    }
+
+    @Test func stripeSearchReadsOnlyRequestedStatus() async throws {
+        StubProtocol.reset(["api.stripe.com/v1/subscriptions/search": (200, #"{"total_count":3}"#)])
+        let client = StripeClient(key: "test", http: provider(store: MemoryCredentialStore()).http)
+        #expect(try await client.subscriptionCount(.pastDue) == 3)
+        let url = try #require(StubProtocol.seen.first?.url)
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(query.contains(.init(name: "query", value: "status:'past_due'")))
+        #expect(query.contains(.init(name: "limit", value: "1")) && StubProtocol.seen.count == 1)
+    }
+
+    @Test func appReviewStateUsesOnlyFreshAuthenticatedData() async throws {
+        let project = AskToolsTests.project(appStore: true)
+        let live = provider(store: MemoryCredentialStore())
+        let release = AppRelease(version: "2.5", state: .inReview)
+        var listing = StoreListing(version: "2.4", release: release, releaseReadAt: live.now())
+        func read() async throws -> AskOutcome {
+            try await AppReleaseTool().live((), project: project, provider: live, cache: RefreshCache(listings: [project.id: StoreListings(appStore: listing)]))
+        }
+        StubProtocol.reset([:])
+        let fresh = try await read()
+        #expect(fresh.json["state"] == "inReview" && fresh.json["version"] == "2.5" && StubProtocol.seen.isEmpty)
+        listing.releaseReadAt = nil
+        #expect(try await read().failure != nil, "An older cache without a release timestamp requires a live read")
     }
 
     @Test func personalLinearIssuesOnlyReadTheViewer() async throws {

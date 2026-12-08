@@ -73,17 +73,23 @@ extension GitHubClient {
     }
 
     /// Issues and pull requests in `ids` with any of `words`, the latest first.
-    func issues(repositories ids: [String], qualified: Bool, words: [String], state: WorkState, limit: Int, mine: Bool = false) async throws -> WorkRead {
-        let names = try await names(of: ids)
-        guard !names.isEmpty else { return WorkRead(source: .github, items: []) }
+    func issues(repositories ids: [String], qualified: Bool, words: [String], state: WorkState, limit: Int, scope: IssueScope = .project, allRepositories: Bool = false) async throws -> WorkRead {
+        let names = allRepositories ? [] : try await names(of: ids)
+        guard allRepositories || !names.isEmpty else { return WorkRead(source: .github, items: []) }
         let filter = switch state {
         case .open: "is:open"
         case .closed: "is:closed"
         case .all: ""
         }
-        let search = try await graphql(Self.issuesQuery, variables: ["q": Self.search(mine ? "is:issue assignee:@me " + filter : filter, names: names, words: words), "first": limit])["search"]
-        let items = (search?["nodes"]?.items ?? []).compactMap { Self.item($0, qualified: qualified) }
-        return WorkRead(source: .github, items: items, more: (search?["issueCount"]?.int ?? 0) > items.count)
+        let qualifier = switch scope {
+        case .project: filter
+        case .mine, .mineInProject: "is:issue assignee:@me " + filter
+        case .reviewRequested: "is:pr is:open archived:false review-requested:@me"
+        }
+        let search = try await graphql(Self.issuesQuery, variables: ["q": Self.search(qualifier, names: names, words: words), "first": limit])["search"]
+        guard let nodes = search?["nodes"]?.items, let total = search?["issueCount"]?.int else { throw SourceError.invalidResponse(.github, "Missing search results") }
+        let items = nodes.compactMap { Self.item($0, qualified: qualified) }
+        return WorkRead(source: .github, items: items, more: total > items.count, issueCount: total)
     }
 
     /// Pull request or issue `number` of repository `id`, with its comments, links and, for a pull request, its commits

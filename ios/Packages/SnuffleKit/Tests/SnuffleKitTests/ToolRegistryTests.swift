@@ -17,7 +17,7 @@ struct ToolRegistryTests {
 
     @Test func listsEveryToolOnceInConnectorOrder() {
         #expect(AskTools.all.map(\.name) == Self.posthogReads + Self.posthogChanges + [
-            "revenue", "revenue_breakdown", "stripe_revenue", "stripe_subscriptions", "reviews", "changes", "issues", "change_detail"
+            "revenue", "revenue_breakdown", "subscription_health", "stripe_revenue", "stripe_subscriptions", "reviews", "app_store_release", "changes", "issues", "change_detail"
         ] + Self.ownWithPostHog, "a tool's place keeps the cached prefix of every request with it")
         for connector in Connectors.all {
             for tool in (connector as? any ProvidesTools)?.tools ?? [] {
@@ -33,13 +33,13 @@ struct ToolRegistryTests {
         }
         let posthog = Self.posthogReads + Self.posthogChanges
         #expect(Self.offered([project()]) == posthog + Self.ownWithPostHog)
-        #expect(Self.offered([project(posthog: false, appStore: true)]) == ["reviews"] + Self.own)
+        #expect(Self.offered([project(posthog: false, appStore: true)]) == ["reviews", "app_store_release"] + Self.own)
         let revenueCat = project(posthog: false, revenueCat: true, metrics: MetricSettings(newUsers: .firstSeen, revenue: .revenueCat))
-        #expect(Self.offered([revenueCat]) == ["revenue", "revenue_breakdown"] + Self.own)
+        #expect(Self.offered([revenueCat]) == ["revenue", "revenue_breakdown", "subscription_health"] + Self.own)
         let event = project(metrics: MetricSettings(newUsers: .firstSeen, revenue: .posthogEvent(event: "purchase", valueProperty: "value")))
         #expect(Self.offered([event]) == posthog + ["revenue_breakdown"] + Self.ownWithPostHog, "a PostHog revenue event breaks down too")
         #expect(Self.offered([project(posthog: false)]) == Self.own)
-        #expect(Self.offered([project(posthog: false, googlePlay: true), revenueCat]) == ["revenue", "revenue_breakdown", "reviews"] + Self.own, "in registry order")
+        #expect(Self.offered([project(posthog: false, googlePlay: true), revenueCat]) == ["revenue", "revenue_breakdown", "subscription_health", "reviews"] + Self.own, "in registry order")
         let work = ["changes", "issues", "change_detail"]
         for connector in [ConnectorID.github, .linear] {
             var built = project(posthog: false)

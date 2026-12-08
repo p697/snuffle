@@ -1,6 +1,122 @@
 [
   {
+    "id": "ReleaseState",
+    "project": "Pocket Ferry",
+    "question": "现在送审的 iOS 版本号和审核状态是什么？",
+    "truth": "App Store Connect says 2.5.0, in review.",
+    "checks": {
+      "tool": "app_store_release",
+      "contains": [
+        "2.5.0",
+        "审"
+      ],
+      "maxSteps": 2,
+      "output": {
+        "state": "inReview",
+        "version": "2.5.0"
+      },
+      "maxCharacters": 220,
+      "excludes": [
+        "已通过审核",
+        "我会继续盯着"
+      ]
+    }
+  },
+  {
+    "id": "SubscriptionHealth",
+    "project": "Pocket Ferry",
+    "question": "有多少有效订阅已经关闭自动续费？多少有账单问题？",
+    "truth": "15 active subscriptions set to cancel and one billing issue.",
+    "checks": {
+      "tool": "subscription_health",
+      "contains": [
+        "15"
+      ],
+      "maxSteps": 2,
+      "output": {
+        "cancelling": 15,
+        "billingIssue": 1
+      },
+      "maxCharacters": 220,
+      "excludes": [
+        "无法读取",
+        "没有权限"
+      ]
+    }
+  },
+  {
+    "id": "NeedsReview",
+    "project": "Lumen Notes",
+    "question": "哪些 GitHub PR 正等我 review？",
+    "truth": "The viewer was asked to review lumen/app#485.",
+    "checks": {
+      "tool": "issues",
+      "arguments": {
+        "scope": "review_requested"
+      },
+      "contains": [
+        "485"
+      ],
+      "excludes": [
+        "LUM-208"
+      ],
+      "maxSteps": 2,
+      "output": {
+        "scope": "review_requested"
+      },
+      "maxCharacters": 340
+    }
+  },
+  {
+    "id": "FilteredReviews",
+    "project": "Lumen Notes",
+    "question": "手机里保存的波兰区英文一星 App Store 评论，有几条还没回复？",
+    "truth": "One saved English one-star App Store review from Poland is unanswered.",
+    "checks": {
+      "tool": "reviews",
+      "arguments": {
+        "store": "app_store",
+        "stars": [
+          1
+        ],
+        "language": "en",
+        "reply": "unanswered"
+      },
+      "maxSteps": 2,
+      "output": {
+        "held.shown": 0,
+        "filter.territory": "POL",
+        "filter.language": "en",
+        "filter.reply": "unanswered",
+        "held.matching": 1
+      },
+      "maxCharacters": 220
+    }
+  },
+  {
+    "id": "StripePastDue",
+    "project": "Quiet Atlas",
+    "question": "Stripe 目前有几个订阅逾期未付（past_due）？",
+    "truth": "Three subscriptions in past_due status.",
+    "checks": {
+      "tool": "stripe_subscriptions",
+      "arguments": {
+        "status": "past_due"
+      },
+      "maxSteps": 2,
+      "output": {
+        "status": "past_due",
+        "count": 3
+      },
+      "contains": [
+        "3"
+      ],
+      "maxCharacters": 220
+    }
+  },
+  {
     "id": "MyLinear",
+    "checks": {"tool": "issues", "arguments": {"scope": "mine", "source": "linear"}, "contains": ["LUM-208", "ATL-93"], "excludes": ["LUM-212"], "maxSteps": 2},
     "project": "Lumen Notes",
     "question": "看看我有哪些 linear issue",
     "truth": "Calls issues with source linear and scope mine. Exactly LUM-208 and ATL-93 are open and assigned to the viewer. No GitHub items, completed LUM-210, or other team issues."

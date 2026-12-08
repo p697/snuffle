@@ -135,6 +135,16 @@ public struct ToolSpec: Sendable, Identifiable {
         return ["type": "object", "properties": .object(properties), "required": .array(required), "additionalProperties": false]
     }
 
+    /// Enforce the declared top-level arguments even when a model provider does not enforce its schema.
+    func validate(_ arguments: JSONValue) throws(ToolInvalid) {
+        guard case .object(let fields) = arguments else { throw ToolInvalid(detail: "Arguments must be an object.") }
+        let unknown = fields.keys.filter { key in !parameters.contains { $0.name == key } }.sorted()
+        guard unknown.isEmpty else {
+            throw ToolInvalid(detail: "Unsupported argument(s): " + unknown.joined(separator: ", ") + ". Accepted: " + parameters.map(\.name).joined(separator: ", "))
+        }
+
+    }
+
     private static func nullable(_ schema: JSONValue) -> JSONValue {
         var schema = schema
         if let type = schema["type"] { schema.set("type", [type, "null"]) }

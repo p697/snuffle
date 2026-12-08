@@ -15,16 +15,23 @@ public struct StripeSubscriptions: Hashable, Sendable {
 }
 
 extension StripeClient {
-    func subscriptions(at now: Date) async throws -> StripeSubscriptions {
+    enum Status: String, CaseIterable, Sendable {
+        case active, trialing, unpaid, canceled, incomplete, paused
+        case pastDue = "past_due"
+        case incompleteExpired = "incomplete_expired"
+    }
+
+    func subscriptionCount(_ status: Status) async throws -> Int {
         struct Matches: Decodable { let total_count: Int }
-        func count(_ status: String) async throws -> Int {
-            let query = [URLQueryItem(name: "query", value: "status:'\(status)'"),
-                         URLQueryItem(name: "limit", value: "1"), URLQueryItem(name: "expand[]", value: "total_count")]
-            let matches = try await http.decode(Matches.self, request("subscriptions/search", query), connector: .stripe)
-            return matches.total_count
-        }
-        async let active = count("active")
-        async let trialing = count("trialing")
+        let query = [URLQueryItem(name: "query", value: "status:'\(status.rawValue)'"),
+                     URLQueryItem(name: "limit", value: "1"), URLQueryItem(name: "expand[]", value: "total_count")]
+        let matches = try await http.decode(Matches.self, request("subscriptions/search", query), connector: .stripe)
+        return matches.total_count
+    }
+
+    func subscriptions(at now: Date) async throws -> StripeSubscriptions {
+        async let active = subscriptionCount(.active)
+        async let trialing = subscriptionCount(.trialing)
         return try await StripeSubscriptions(active: active, trialing: trialing, readAt: now)
     }
 }
@@ -60,19 +67,33 @@ extension StripeConnector: ReadsNumbers {
 
 struct StripeSubscriptionsTool: SourceTool {
     let name = "stripe_subscriptions"
-    let summary = "Current counts of active and trialing Stripe subscriptions. Search results can lag and counts cap at 10,000. Requires Subscriptions read permission."
-    let parameters: [ToolParameter] = []
+    let summary = "Count Stripe subscriptions by status (including past_due). Without status, active and trialing. Search results can lag and counts cap at 10,000. Requires Subscriptions read permission."
+    let parameters = [ToolParameter("status", ToolParameter.string("Stripe subscription status.", values: StripeClient.Status.allCases.map(\.rawValue)))]
     let shapes: [ToolResultShape] = [.numbers]
-    let doc = ToolDoc(arguments: "`project`", result: "Current active and trialing Stripe subscription counts, each capped at 10,000.")
+    let doc = ToolDoc(arguments: "`project`, optional `status`", result: "Count for the requested Stripe status, or active and trialing. Search can lag; counts cap at 10,000.")
     func offered(to project: Project) -> Bool { project.stripe != nil }
-    func arguments(_ read: ToolArguments) throws(ToolInvalid) {}
-    func title(_ arguments: Void, project: Project?) -> String { "Stripe · " + String(localized: "订阅", bundle: .module) }
-    func source(_ arguments: Void, project: Project?) -> ConnectorID? { .stripe }
-    func live(_ arguments: Void, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
-        do { return output(try await provider.stripe(project).subscriptions(at: provider.now())) }
+    func arguments(_ read: ToolArguments) throws(ToolInvalid) -> StripeClient.Status? {
+        try read.has("status") ? read.choice("status", StripeClient.Status.self, default: nil) : nil
+    }
+    func title(_ arguments: StripeClient.Status?, project: Project?) -> String { "Stripe · " + String(localized: "订阅", bundle: .module) }
+    func source(_ arguments: StripeClient.Status?, project: Project?) -> ConnectorID? { .stripe }
+    func live(_ arguments: StripeClient.Status?, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
+        do {
+            let client = try await provider.stripe(project)
+            if let arguments { return output(arguments, count: try await client.subscriptionCount(arguments)) }
+            return output(try await client.subscriptions(at: provider.now()))
+        }
         catch { return AskRun.failed(.stripe, error) }
     }
-    func demo(_ arguments: Void, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome { output(.sample) }
+    func demo(_ arguments: StripeClient.Status?, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome {
+        guard let arguments else { return output(.sample) }
+        let counts: [StripeClient.Status: Int] = [.active: StripeSubscriptions.sample.active, .trialing: StripeSubscriptions.sample.trialing, .pastDue: 3]
+        return output(arguments, count: counts[arguments] ?? 0)
+    }
+
+    private func output(_ status: StripeClient.Status, count: Int) -> AskOutcome {
+        AskOutcome(json: .obj(["status": .string(status.rawValue), "count": .int(count), "countCap": .int(StripeSubscriptions.limit)]), source: .stripe)
+    }
 
     private func output(_ counts: StripeSubscriptions) -> AskOutcome {
         AskOutcome(json: .obj(["active": .int(counts.active), "trialing": .int(counts.trialing), "countCap": .int(StripeSubscriptions.limit)]), source: .stripe)

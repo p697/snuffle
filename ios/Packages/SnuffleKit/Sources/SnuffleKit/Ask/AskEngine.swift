@@ -434,10 +434,13 @@ public struct AskEngine {
                     guard let tool = given[call.name] else {
                         return AskToolResult(callId: call.id, output: AskRun.invalid("Unknown tool \"\(call.name)\". Tools: \(names).").text, title: call.name)
                     }
+                    do throws(ToolInvalid) { try tool.validate(call.arguments) } catch {
+                        return AskToolResult(callId: call.id, output: AskRun.invalid(error.detail).text, title: call.name)
+                    }
                     guard !tool.isThink else { return AskToolResult(callId: call.id, output: "{}", title: call.name) }
                     guard !repeats.contains(call.id) else { return AskToolResult(callId: call.id, output: Self.repeated, title: call.name) }
                     var result = tool.isSearch ? await Self.searched(call, search: search) : await run(call)
-                    if result.output.count > tool.outputCap { result.output = String(result.output.prefix(tool.outputCap)) }
+                    if result.output.count > tool.outputCap { result.output = #"{"error":"too_large","detail":"Narrow the request; the result exceeded the output limit."}"# }
                     return result
                 }
             }

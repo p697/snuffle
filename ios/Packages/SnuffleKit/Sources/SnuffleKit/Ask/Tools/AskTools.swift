@@ -35,6 +35,7 @@ public enum AskTools {
         guard let spec = self[call.name], case .source(let source) = spec.runner else {
             throw ToolInvalid(detail: "Unknown tool \"\(call.name)\". Tools: \(sources.map(\.name).joined(separator: ", ")).")
         }
+        try spec.validate(call.arguments)
         return try source.check(call)
     }
 
