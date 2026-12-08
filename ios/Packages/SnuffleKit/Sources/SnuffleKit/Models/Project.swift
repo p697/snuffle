@@ -21,6 +21,9 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     /// Whether its PostHog dashboards were looked at for a counting to follow, once (when it was added, or the first
     /// refresh after an update, as soon as the dashboards could be read).
     public var dashboardChecked: Bool
+    /// Whether its PostHog events were looked at once for one that carries money (`RevenueEvent.best`), counted as
+    /// revenue while nothing else is: when PostHog was connected, or the first refresh after an update.
+    public var revenueChecked: Bool
     /// Set when the person picked a picture for the project; bumped on every change. The picture lives only on this
     /// phone (`SharedContainer.projectIcon`), so it is lost with the app, like the rest of the local data.
     public var iconVersion: Int?
@@ -50,6 +53,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         self.storesLeftOut = storesLeftOut
         self.cardCharts = cardCharts
         self.dashboardChecked = dashboardChecked
+        revenueChecked = false
         self.card = CardLayout(big: [])
         self.card = card ?? CardLayout.standard(for: self)
     }
@@ -80,7 +84,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, tint, includeInRefresh, links, metrics, card, cardCharts, boards, dashboardChecked, iconVersion, storesLeftOut
+        case id, name, tint, includeInRefresh, links, metrics, card, cardCharts, boards, dashboardChecked, revenueChecked, iconVersion, storesLeftOut
     }
 
     public init(from decoder: Decoder) throws {
@@ -97,6 +101,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         cardCharts = try container.decodeIfPresent([InsightTile].self, forKey: .cardCharts) ?? []
         boards = try container.decodeIfPresent([DashboardRef].self, forKey: .boards)
         dashboardChecked = try container.decodeIfPresent(Bool.self, forKey: .dashboardChecked) ?? false
+        revenueChecked = try container.decodeIfPresent(Bool.self, forKey: .revenueChecked) ?? false
         storesLeftOut = try container.decodeIfPresent(Set<ConnectorID>.self, forKey: .storesLeftOut) ?? []
         card = CardLayout(big: [])
         // Cards from before the dashboard redesign (TestFlight builds before November 26, 2026) start over with the
@@ -121,6 +126,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         try container.encode(cardCharts, forKey: .cardCharts)
         try container.encodeIfPresent(boards, forKey: .boards)
         try container.encode(dashboardChecked, forKey: .dashboardChecked)
+        try container.encode(revenueChecked, forKey: .revenueChecked)
         try container.encodeIfPresent(iconVersion, forKey: .iconVersion)
         try container.encode(storesLeftOut, forKey: .storesLeftOut)
     }
@@ -170,6 +176,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
             merged.cardCharts = other.cardCharts
             merged.boards = other.boards
             merged.dashboardChecked = other.dashboardChecked
+            merged.revenueChecked = other.revenueChecked
         }
         if merged.revenueCat == nil, let link = other.revenueCat {
             merged.revenueCat = link
@@ -396,6 +403,25 @@ private struct SavedRoles: Decodable {
 extension Project {
     /// Counting defaults from the events the project actually sends: without signups new users are first-seen
     /// people, so nothing sits at zero forever.
+    /// Counts revenue by the best of `events` (`RevenueEvent.best`) while nothing else counts it, and notes the events
+    /// were looked at. True when revenue changed.
+    @discardableResult
+    public mutating func adoptRevenue(_ events: [RevenueEvent]) -> Bool {
+        revenueChecked = true
+        guard metrics.revenue == .none, let best = RevenueEvent.best(events) else { return false }
+        metrics.revenue = best.revenue
+        return true
+    }
+
+    /// Revenue from `source` once it is connected: money a billing service received is counted over events the app
+    /// sends, so it replaces a PostHog event or nothing, never the other service.
+    public mutating func countRevenue(from source: MetricSettings.Revenue) {
+        switch metrics.revenue {
+        case .none, .posthogEvent: metrics.revenue = source
+        case .stripe, .revenueCat: break
+        }
+    }
+
     public mutating func adoptDefaults(seenEvents: Set<String>) {
         metrics.newUsers = seenEvents.contains(MetricSettings.signupEvent) ? .event(MetricSettings.signupEvent) : .firstSeen
         card = CardLayout.standard(for: self)
