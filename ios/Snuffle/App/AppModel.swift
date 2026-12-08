@@ -125,6 +125,8 @@ final class AppModel {
     /// Bumped once a refresh the person started has gone through and the cat is back in: the moment to offer a share
     /// card (`CatPlay.offerAfterRefresh`).
     private(set) var shareOffers = 0
+    /// Bumped when the refresh streak is about to ask for a rating: three paws beside the button (`CatPlay.stampStreak`).
+    private(set) var streakStamps = 0
     /// Every card of the running refresh has landed: only its end (the cat's reaction) is left, which a tap cuts short.
     private(set) var cardsLanded = false
     /// What 待你处理 is still reading; account numbers can outlast the refresh's cards.
@@ -197,6 +199,7 @@ final class AppModel {
         applyLaunchArguments()
         reviews.demoMode = { [unowned self] in settings.demoMode }
         reviews.refreshing = { [unowned self] in isRefreshing }
+        reviews.stampStreak = { [unowned self] in streakStamps += 1 }
         syncAnalytics()
         updateCatDay()
     }

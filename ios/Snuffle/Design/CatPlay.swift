@@ -82,6 +82,8 @@ final class CatPlay {
     var certificate: Award?
     /// The share button beside the refresh button, after a manual refresh with no gift to bring.
     private(set) var badge = false
+    /// Three paws on the other side of the button: the third day in a row (`StreakPaws`).
+    private(set) var paws = false
     /// The laser dot, in `space`.
     private(set) var dot: CGPoint?
     private(set) var chaser: Chaser?
@@ -108,6 +110,7 @@ final class CatPlay {
     @ObservationIgnored private var cardTimer: Task<Void, Never>?
     @ObservationIgnored private var awardTimer: Task<Void, Never>?
     @ObservationIgnored private var badgeTimer: Task<Void, Never>?
+    @ObservationIgnored private var pawsTimer: Task<Void, Never>?
     @ObservationIgnored private var stillAt: CGPoint?
     @ObservationIgnored private var reactions = 0
     @ObservationIgnored private var chased = false
@@ -390,6 +393,21 @@ final class CatPlay {
         badge = false
     }
 
+    /// A refresh on the third day in a row is about to ask for a rating: a paw for each day stamps in beside the
+    /// button, clear of the numbers, and goes once the question has had its moment. Not over a card or the chase.
+    func stampStreak() {
+        guard chaser == nil, card == nil, award == nil, certificate == nil else { return }
+        paws = true
+        pawsTimer?.cancel()
+        pawsTimer = Task { [weak self] in
+            try? await Task.sleep(for: StreakPaws.length + .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            self?.paws = false
+        }
+    }
+
+    func stamped() { model?.feedback.stamp() }
+
     /// VoiceOver's 「摸摸 Snuffle」: a moment's petting, then the gift.
     func petForAccessibility(free: Bool) {
         guard free, phase == .idle || phase == .after else { return }
@@ -603,6 +621,13 @@ struct CatPlayLayer: View {
                         .frame(width: 280, height: 240, alignment: .bottom)
                         .position(x: play.button.midX - origin.x, y: CatPlace.button.perch(in: play.button).head.minY - 14 - 120 - origin.y)
                 }
+                if play.paws {
+                    StreakPaws(reduceMotion: reduceMotion, stamp: play.stamped)
+                        .transition(.opacity)
+                        // Mirroring the share button, on the other side of the cat's head.
+                        .position(x: play.button.midX - 62 - origin.x, y: play.button.minY - 14 - origin.y)
+                        .allowsHitTesting(false)
+                }
                 if play.badge {
                     ShareBadge {
                         sheets.openShare(.today(project: nil), from: .refresh)
@@ -616,6 +641,7 @@ struct CatPlayLayer: View {
             .animation(.spring(response: 0.35, dampingFraction: 0.7), value: play.card?.id)
             .animation(.spring(response: 0.4, dampingFraction: 0.62), value: play.award?.id)
             .animation(.spring(response: 0.4, dampingFraction: 0.6), value: play.badge)
+            .animation(.easeOut(duration: 0.35), value: play.paws)
             .animation(.easeOut(duration: 0.15), value: play.dot == nil)
         }
         .onAppear {
@@ -630,6 +656,7 @@ struct CatPlayLayer: View {
             }
         }
         .onChange(of: model.shareOffers) { play.offerAfterRefresh() }
+        .onChange(of: model.streakStamps) { play.stampStreak() }
         // A scroll anywhere puts the share button away.
         .background { if play.badge { ScrollWatch { play.dismissBadge() } } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { play.abort() } }
