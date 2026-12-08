@@ -225,12 +225,7 @@ struct CatHead: View {
                 SpringKeyframe(0, duration: 0.3, spring: .bouncy)
             }
         }
-        .onChange(of: state.sniffing) { _, sniffing in
-            guard sniffing else { return }
-            sniffStart = .now
-            // Scent lines waiting elsewhere sniff on its beat.
-            SniffClock.origin = sniffStart
-        }
+        .onChange(of: state.sniffing) { _, sniffing in if sniffing { sniffStart = .now } }
         .onChange(of: Cue(reaction: state.reaction, token: state.reactionToken)) {
             reactionStart = .now
             // A reaction that plays out over time (`CatLife.reaction`): the clock runs meanwhile.
@@ -375,12 +370,13 @@ struct CatHead: View {
         var puff: Double = 0
     }
 
-    /// Two quick sniffs every 1.2 s (`SniffClock`).
+    /// Two quick sniffs every 1.2 s, as in the prototype's keyframes (8% and 24% peaks).
     private func sniffPhase(at date: Date) -> Sniff {
         guard state.sniffing, !reduceMotion else { return Sniff() }
-        let t = date.timeIntervalSince(sniffStart)
-        let p = SniffClock.sniff(t)
-        return Sniff(bob: -3 * p, nose: 1 + 0.45 * p, puff: SniffClock.puff(t) * 1.2)
+        let t = date.timeIntervalSince(sniffStart).truncatingRemainder(dividingBy: 1.2) / 1.2
+        func pulse(_ center: Double) -> Double { max(0, 1 - abs(t - center) / 0.08) }
+        let p = max(pulse(0.08), pulse(0.24))
+        return Sniff(bob: -3 * p, nose: 1 + 0.45 * p, puff: max(pulse(0.09), pulse(0.25)) * 1.2)
     }
 
     private func pose(at date: Date, sniff: Sniff, dozing: Bool) -> CatPose {

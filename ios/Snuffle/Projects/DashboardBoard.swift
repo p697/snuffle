@@ -21,7 +21,7 @@ struct DashboardBoard: View {
                 if let error = run.loadError {
                     ErrorText(text: error)
                 } else {
-                    ScentLoader().controlSize(.large).frame(maxWidth: .infinity, minHeight: 200)
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                 }
             } else if run.chartCount == 0 {
                 Text("这个看板还没有图")

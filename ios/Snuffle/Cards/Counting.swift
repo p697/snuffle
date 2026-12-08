@@ -145,7 +145,7 @@ struct CountingChoices: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if option != .noRevenue {
                     if loading && values[option] == nil {
-                        ScentLoader().controlSize(.small)
+                        ProgressView().controlSize(.small)
                     } else {
                         let metric: Metric = kind == .newUsers ? .newUsers : .revenue
                         Text(verbatim: metric.text(values[option], currency: option == .stripe ? project.stripe?.details["currency"]?.string ?? "USD" : option == .posthogRevenue ? project.posthog?.baseCurrency ?? "USD" : "USD"))
@@ -305,7 +305,7 @@ struct EventPicker: View {
                 .frame(minHeight: 46)
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 if loading {
-                    ScentLoader().controlSize(.large).frame(maxWidth: .infinity, minHeight: 120)
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 }
                 ErrorText(text: error)
                 if !typed.isEmpty, !events.contains(where: { $0.name == typed }) {

@@ -128,7 +128,7 @@ struct AskModelView: View {
             EmptyView()
         case .checking:
             HStack(spacing: 8) {
-                ScentLoader()
+                ProgressView()
                 Text("在连接…").font(.system(size: 13)).foregroundStyle(Palette.ink2)
             }
         case .ok:

@@ -157,7 +157,7 @@ struct ReplyView: View {
             if let outgoing {
                 Text(verbatim: outgoing).font(.system(size: 15)).foregroundStyle(Palette.stripText).textSelection(.enabled)
             } else {
-                ScentLoader().foregroundStyle(Palette.stripText)
+                ProgressView().tint(Palette.stripText)
             }
         }
         .padding(14)

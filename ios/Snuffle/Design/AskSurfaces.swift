@@ -55,7 +55,7 @@ struct StateGlyph: View {
                 Circle().fill(accent.opacity(0.4)).frame(width: size * 0.7, height: size * 0.7)
                 Circle().fill(accent).frame(width: size * 0.42, height: size * 0.42)
             case .running:
-                ScentLoader().controlSize(.small)
+                ProgressView().controlSize(.small)
             case .done:
                 Circle().fill(Palette.ink)
                 Image(systemName: "checkmark").font(.system(size: size * 0.48, weight: .heavy)).foregroundStyle(Palette.card)

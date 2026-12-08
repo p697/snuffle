@@ -160,7 +160,7 @@ struct InsightCard: View {
         } else if let failure {
             ErrorText(text: failure)
         } else {
-            ScentLoader().frame(maxWidth: .infinity, minHeight: 80)
+            ProgressView().frame(maxWidth: .infinity, minHeight: 80)
         }
     }
 

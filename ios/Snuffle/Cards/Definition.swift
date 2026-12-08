@@ -232,7 +232,7 @@ struct CountingForm<Header: View>: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     if measuring && values[metric] == nil {
-                        ScentLoader().controlSize(.small).frame(height: 30)
+                        ProgressView().controlSize(.small).frame(height: 30)
                     } else {
                         Text(verbatim: metric.text(values[metric], currency: project.revenueCurrency))
                             .font(Typeface.number(26))
@@ -300,7 +300,7 @@ struct CountingForm<Header: View>: View {
                         if surfacesFailed {
                             Text("没读到这个项目的端。").font(.system(size: 14)).foregroundStyle(Palette.ink2)
                         } else {
-                            ScentLoader().controlSize(.small)
+                            ProgressView().controlSize(.small)
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 60)
@@ -575,7 +575,7 @@ private struct DashboardRow: View {
                             .foregroundStyle(Palette.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if reading {
-                            ScentLoader().controlSize(.small)
+                            ProgressView().controlSize(.small)
                         } else {
                             Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.ink2)
                         }
@@ -761,7 +761,7 @@ struct ConditionSheet: View {
                             Task { await check() }
                         } label: {
                             HStack(spacing: 6) {
-                                if checking { ScentLoader().controlSize(.small) }
+                                if checking { ProgressView().controlSize(.small) }
                                 Text("试一下")
                             }
                         }

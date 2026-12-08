@@ -36,7 +36,7 @@ struct StripeConnectPage: View {
                     OutLink(title: String(localized: "打开 Stripe"), url: URL(string: "https://dashboard.stripe.com/apikeys")!)
                 }
             } else {
-                ScentLoader()
+                ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .background(Palette.card, in: Capsule())
                 ConnectionLink(title: "使用密钥连接", symbol: "key") { useKey = true }

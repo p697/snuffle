@@ -48,7 +48,7 @@ struct ChoiceRow: View {
                 }
                 Spacer(minLength: 8)
                 if busy {
-                    ScentLoader()
+                    ProgressView()
                 } else if addedAs != nil {
                     Text("已添加")
                         .font(.system(size: 11, weight: .bold))
@@ -318,7 +318,7 @@ private struct SavedAccountsInline: View {
             } label: {
                 HStack(spacing: 8) {
                     Text("用 \(account.title) 继续").lineLimit(1)
-                    if busyId == account.id { ScentLoader().controlSize(.small) }
+                    if busyId == account.id { ProgressView().controlSize(.small) }
                 }
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Palette.ink)
@@ -686,7 +686,7 @@ struct AppStoreConnectPage: View {
                     .accessibilityIdentifier("ascSearch")
                     .focused($searchFocused)
                     .onAppear { if term.isEmpty { searchFocused = true } }
-                if searching { ScentLoader() }
+                if searching { ProgressView() }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 6)
@@ -1038,7 +1038,7 @@ struct GooglePlayConnectPage: View {
             ConnectionDetail(platform: .googlePlay, title: String(localized: "选一个 App"), subtitle: account.title,
                              back: goBack, change: reset) {
                 if loadingApps {
-                    ScentLoader().frame(maxWidth: .infinity, minHeight: 80)
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 80)
                 } else if manualEntry {
                     manual
                 } else {

@@ -107,7 +107,7 @@ struct OrderSheet: View {
         switch state {
         case .looking:
             HStack(spacing: 10) {
-                ScentLoader()
+                ProgressView()
                 VStack(alignment: .leading, spacing: 2) {
                     Text("正在找付款人")
                     switch step {
