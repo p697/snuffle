@@ -48,6 +48,37 @@ struct CatFace: View, nonisolated Equatable {
     var wear = CatWear()
 
     private static let margin: CGFloat = 26
+    // Pre-built SwiftUI paths reused across every 120 Hz draw call.
+    private static let facePath = Path(CatGeometry.face)
+    private static let leftEarPath = Path(CatGeometry.leftEar)
+    private static let rightEarPath = Path(CatGeometry.rightEar)
+    private static let nosePath = Path(CatGeometry.nose)
+    private static let hatPath = Path(CatGeometry.hat)
+    private static let hatStripesPath = Path(CatGeometry.hatStripes)
+    private static let pompomPath = Path(ellipseIn: CGRect(x: CatGeometry.pompom.x - 4.5, y: CatGeometry.pompom.y - 4.5, width: 9, height: 9))
+    private static let sleepPath = Path(CatGeometry.sleep)
+    private static let happyEyePaths = CatGeometry.eyes.map { Path(CatGeometry.happyEye($0)) }
+    private static let eyePillPaths = CatGeometry.eyes.map { center -> Path in
+        let rect = CatGeometry.eyeRect(center)
+        return Path(roundedRect: rect, cornerRadius: rect.width / 2)
+    }
+    private static let puffPath: Path = {
+        let y: CGFloat = 58
+        var puffs = Path()
+        let lines: [(x: CGFloat, bow: CGFloat, reach: CGFloat)] = [(2, -4, 5), (-5, -6, 9), (118, 4, 5), (125, 6, 9)]
+        for (x, bow, reach) in lines {
+            puffs.move(to: CGPoint(x: x, y: y - reach))
+            puffs.addQuadCurve(to: CGPoint(x: x, y: y + reach), control: CGPoint(x: x + bow, y: y))
+        }
+        return puffs
+    }()
+    private static let earStyle = StrokeStyle(lineWidth: CatGeometry.earStroke, lineJoin: .round)
+    private static let faceStyle = StrokeStyle(lineWidth: CatGeometry.faceStroke, lineJoin: .round)
+    private static let hatOutlineStyle = StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
+    private static let happyEyeStyle = StrokeStyle(lineWidth: CatGeometry.happyEyeStroke, lineCap: .round)
+    private static let noseStyle = StrokeStyle(lineWidth: 1.6, lineJoin: .round)
+    private static let sleepStyle = StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round)
+    private static let puffStyle = StrokeStyle(lineWidth: 3, lineCap: .round)
 
     var body: some View {
         Canvas { canvas, _ in
@@ -77,53 +108,42 @@ struct CatFace: View, nonisolated Equatable {
 
         // Scent lines either side of the cheeks while sniffing.
         if pose.puff > 0 {
-            let y: CGFloat = 58
-            var puffs = Path()
-            let lines: [(x: CGFloat, bow: CGFloat, reach: CGFloat)] = [(2, -4, 5), (-5, -6, 9), (118, 4, 5), (125, 6, 9)]
-            for (x, bow, reach) in lines {
-                puffs.move(to: CGPoint(x: x, y: y - reach))
-                puffs.addQuadCurve(to: CGPoint(x: x, y: y + reach), control: CGPoint(x: x + bow, y: y))
-            }
-            canvas.stroke(puffs, with: .color(colors.cat.opacity(min(1, pose.puff))), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            canvas.stroke(Self.puffPath, with: .color(colors.cat.opacity(min(1, pose.puff))), style: Self.puffStyle)
         }
 
-        // Ears turn about their bases: outward when positive.
+        // Ears turn about their bases: outward when positive. Value-copy context avoids offscreen drawLayer passes.
         let pivot = CatGeometry.earPivot
-        for (ear, x, angle) in [(CatGeometry.leftEar, pivot.x, -pose.leftEar), (CatGeometry.rightEar, CatGeometry.size.width - pivot.x, pose.rightEar)] {
-            canvas.drawLayer { layer in
-                layer.translateBy(x: x, y: pivot.y)
-                layer.rotate(by: .degrees(angle))
-                layer.translateBy(x: -x, y: -pivot.y)
-                let path = Path(ear)
-                layer.fill(path, with: cat)
-                layer.stroke(path, with: cat, style: StrokeStyle(lineWidth: CatGeometry.earStroke, lineJoin: .round))
-            }
+        for (ear, x, angle) in [(Self.leftEarPath, pivot.x, -pose.leftEar), (Self.rightEarPath, CatGeometry.size.width - pivot.x, pose.rightEar)] {
+            var layer = canvas
+            layer.translateBy(x: x, y: pivot.y)
+            layer.rotate(by: .degrees(angle))
+            layer.translateBy(x: -x, y: -pivot.y)
+            layer.fill(ear, with: cat)
+            layer.stroke(ear, with: cat, style: Self.earStyle)
         }
 
-        let face = Path(CatGeometry.face)
-        canvas.fill(face, with: cat)
-        canvas.stroke(face, with: cat, style: StrokeStyle(lineWidth: CatGeometry.faceStroke, lineJoin: .round))
+        canvas.fill(Self.facePath, with: cat)
+        canvas.stroke(Self.facePath, with: cat, style: Self.faceStyle)
 
         // What it wears sits on its crown, outlined in its own colour so it reads on paper too.
-        let outline = StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
         if wear.hat {
-            let hat = Path(CatGeometry.hat)
-            canvas.fill(hat, with: eye)
-            canvas.stroke(hat, with: cat, style: outline)
-            canvas.stroke(Path(CatGeometry.hatStripes), with: cat, style: outline)
-            let pompom = Path(ellipseIn: CGRect(x: CatGeometry.pompom.x - 4.5, y: CatGeometry.pompom.y - 4.5, width: 9, height: 9))
-            canvas.fill(pompom, with: eye)
-            canvas.stroke(pompom, with: cat, style: outline)
+            canvas.fill(Self.hatPath, with: eye)
+            canvas.stroke(Self.hatPath, with: cat, style: Self.hatOutlineStyle)
+            canvas.stroke(Self.hatStripesPath, with: cat, style: Self.hatOutlineStyle)
+            canvas.fill(Self.pompomPath, with: eye)
+            canvas.stroke(Self.pompomPath, with: cat, style: Self.hatOutlineStyle)
         }
 
-        for center in CatGeometry.eyes {
+        let pupilShading = GraphicsContext.Shading.color(colors.pupil)
+        for index in CatGeometry.eyes.indices {
             if pose.happy {
-                canvas.stroke(Path(CatGeometry.happyEye(center)), with: eye, style: StrokeStyle(lineWidth: CatGeometry.happyEyeStroke, lineCap: .round))
+                canvas.stroke(Self.happyEyePaths[index], with: eye, style: Self.happyEyeStyle)
                 continue
             }
+            let center = CatGeometry.eyes[index]
             let rect = CatGeometry.eyeRect(center)
-            canvas.fill(Path(roundedRect: rect, cornerRadius: rect.width / 2), with: eye)
-            canvas.fill(Path(ellipseIn: CatGeometry.pupilRect(center, look: pose.look)), with: .color(colors.pupil))
+            canvas.fill(Self.eyePillPaths[index], with: eye)
+            canvas.fill(Path(ellipseIn: CatGeometry.pupilRect(center, look: pose.look)), with: pupilShading)
             if pose.lid > 0.01 {
                 // The lid comes down from above in the cat's own colour.
                 let height = (rect.height + 3) * min(1, pose.lid)
@@ -131,15 +151,15 @@ struct CatFace: View, nonisolated Equatable {
             }
         }
 
-        // Nose, scaled about its centre while sniffing.
-        canvas.drawLayer { layer in
+        // Nose, scaled about its centre while sniffing. Value-copy context avoids an offscreen transparency layer.
+        do {
+            var layer = canvas
             let c = CatGeometry.noseCenter
             layer.translateBy(x: c.x, y: c.y)
             layer.scaleBy(x: pose.nose, y: pose.nose)
             layer.translateBy(x: -c.x, y: -c.y)
-            let nose = Path(CatGeometry.nose)
-            layer.fill(nose, with: eye)
-            layer.stroke(nose, with: eye, style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+            layer.fill(Self.nosePath, with: eye)
+            layer.stroke(Self.nosePath, with: eye, style: Self.noseStyle)
         }
 
         if let thought = pose.thought {
@@ -152,7 +172,7 @@ struct CatFace: View, nonisolated Equatable {
         }
 
         if pose.asleep {
-            canvas.stroke(Path(CatGeometry.sleep), with: cat, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
+            canvas.stroke(Self.sleepPath, with: cat, style: Self.sleepStyle)
         }
 
         if pose.mouth > 0.02 {

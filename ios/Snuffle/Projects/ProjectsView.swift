@@ -23,6 +23,7 @@ struct ProjectsView: View {
         .scrollIndicators(.hidden)
         .background(Palette.paper)
         .toolbar(.hidden, for: .navigationBar)
+        .swipesBack()
         .sheet(isPresented: $adding) { AddProjectFlow(model: model, target: .newProject) }
         .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout) }
     }

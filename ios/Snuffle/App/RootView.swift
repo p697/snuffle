@@ -357,7 +357,7 @@ private struct TabBar: View {
             .animation(.easeOut(duration: 0.15), value: selected)
             .animation(.easeOut(duration: 0.2), value: thinking)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.94, dim: 0.9))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("tab-\(String(describing: value))")
     }
@@ -384,7 +384,7 @@ private struct AnswerLandedBar: View {
             .contentShape(Capsule())
             .catPerch(.landed, width: 36, x: 44, cat: CatState(out: true, watching: true), touchable: false)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CardPressStyle())
         .accessibilityIdentifier("askLanded")
     }
 }
@@ -479,16 +479,19 @@ struct PrimaryButtonStyle: ButtonStyle {
         var configuration: Configuration
         var filled: Bool
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
+            let pressed = configuration.isPressed
             configuration.label
                 .font(.system(size: 17, weight: .heavy))
                 .foregroundStyle(filled ? Palette.paper : Palette.ink)
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .background(filled ? Palette.ink : Palette.card, in: Capsule())
                 .overlay(Capsule().strokeBorder(filled ? .clear : Palette.line))
-                .opacity(!isEnabled ? 0.35 : configuration.isPressed ? 0.8 : 1)
-                .scaleEffect(configuration.isPressed ? 0.98 : 1)
+                .opacity(!isEnabled ? 0.35 : pressed ? 0.84 : 1)
+                .scaleEffect(pressed && !reduceMotion ? 0.975 : 1)
+                .animation(pressed ? .easeOut(duration: 0.08) : .spring(response: 0.28, dampingFraction: 0.72), value: pressed)
         }
     }
 }

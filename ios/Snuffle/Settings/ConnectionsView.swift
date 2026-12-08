@@ -32,6 +32,7 @@ struct ConnectionsView: View {
         }
         .background(Palette.paper)
         .toolbar(.hidden, for: .navigationBar)
+        .swipesBack()
     }
 
     private func row(_ connection: Connection) -> some View {
@@ -108,6 +109,7 @@ struct ConnectionView: View {
         }
         .background(Palette.paper)
         .toolbar(.hidden, for: .navigationBar)
+        .swipesBack()
         .confirmationDialog("移除这个连接？", isPresented: $removing, titleVisibility: .visible) {
             Button("移除 \(connection.title)", role: .destructive) {
                 model.remove(connection: connection)

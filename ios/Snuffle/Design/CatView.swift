@@ -15,6 +15,7 @@ struct PeekingCat: View {
     /// A tap pokes it, a hold makes it purr; otherwise touches go through to what is behind.
     var touchable = false
     @Environment(AppModel.self) private var model: AppModel?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         CatHead(state: state, ready: ready, width: width, hopLimit: hopLimit, motion: motion, touchable: touchable)
@@ -23,13 +24,13 @@ struct PeekingCat: View {
                 if state.reaction == .look {
                     NothingBubble(width: width * 0.46)
                         .offset(x: width * 0.34, y: -width * 0.04)
-                        .transition(.scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity))
                 }
             }
-            .animation(state.reaction == .look ? .spring(response: 0.3, dampingFraction: 0.6).delay(0.4) : .easeIn(duration: 0.15), value: state.reaction == .look)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : (state.reaction == .look ? .spring(response: 0.3, dampingFraction: 0.6).delay(0.4) : .easeIn(duration: 0.15)), value: state.reaction == .look)
             .offset(y: -width / CatGeometry.size.width * rimLine)
-            .animation(.spring(response: 0.38, dampingFraction: state.ducking ? 1 : 0.62), value: state.out)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: state.peeking)
+            .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.38, dampingFraction: state.ducking ? 1 : 0.62), value: state.out)
+            .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.3, dampingFraction: 0.7), value: state.peeking)
             .animation(.easeOut(duration: 0.1), value: state.ducking)
             .frame(width: width, alignment: .top)
             .allowsHitTesting(touchable)
@@ -92,8 +93,9 @@ struct CatPaws: View {
                     .offset(y: paw * 0.19 * press.right)
             }
         }
-        .scaleEffect(out ? 1 : 0, anchor: .bottom)
-        .animation(.spring(response: 0.25, dampingFraction: 0.55).delay(out ? 0.12 : 0), value: out)
+        .scaleEffect(out ? 1 : (reduceMotion ? 1 : 0), anchor: .bottom)
+        .opacity(out ? 1 : 0)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.25, dampingFraction: 0.55).delay(out ? 0.12 : 0), value: out)
         .frame(width: width, alignment: .top)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -322,7 +324,8 @@ struct CatHead: View {
                 if Task.isCancelled { return }
             }
         } else {
-            try? await Task.sleep(for: .seconds(played.act.duration))
+            let duration = played.act == .react ? CatLife.reactionDuration(state.reaction) : played.act.duration
+            try? await Task.sleep(for: .seconds(duration))
         }
         if !Task.isCancelled, act == played { act = nil }
     }
@@ -369,7 +372,8 @@ struct CatHead: View {
 
     /// Hops on glee and cheer; the token makes repeated reactions hop again.
     private var hopTrigger: Int {
-        (state.reaction == .glee || state.reaction == .cheer) ? state.reactionToken : -1
+        guard !reduceMotion else { return -1 }
+        return (state.reaction == .glee || state.reaction == .cheer) ? state.reactionToken : -1
     }
 
     struct Sniff {
@@ -478,9 +482,13 @@ private struct CatTouch: ViewModifier {
     func body(content: Content) -> some View {
         if enabled {
             content
-                .contentShape(Rectangle())
-                .onTapGesture(perform: poke)
-                .onLongPressGesture(minimumDuration: 0.35, perform: purr)
+                .overlay {
+                    Color.clear
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: poke)
+                        .onLongPressGesture(minimumDuration: 0.35, perform: purr)
+                }
         } else {
             content
         }

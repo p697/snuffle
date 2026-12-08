@@ -11,6 +11,7 @@ struct ToDoCard: View {
     var todos: [ToDo]
     var reads = ToDoReads()
     var preview = false
+    @Environment(AppModel.self) private var model: AppModel?
     @Environment(RootSheets.self) private var sheets
     @Environment(\.openURL) private var openURL
     @Environment(\.accent) private var accent
@@ -112,10 +113,13 @@ struct ToDoCard: View {
     }
 
     private func button(_ todo: ToDo, @ViewBuilder content: () -> some View) -> some View {
-        Button { open(todo) } label: {
+        Button {
+            model?.feedback.tap()
+            open(todo)
+        } label: {
             content().contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.97, dim: 0.85))
         // A count that leads nowhere is still read in full, not dimmed as a disabled button would be.
         .allowsHitTesting(opens(todo))
         .accessibilityElement(children: .ignore)

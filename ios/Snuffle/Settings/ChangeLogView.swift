@@ -41,6 +41,7 @@ struct ChangeLogView: View {
         }
         .background(Palette.paper)
         .toolbar(.hidden, for: .navigationBar)
+        .swipesBack()
         .accessibilityIdentifier("changeLog")
     }
 
