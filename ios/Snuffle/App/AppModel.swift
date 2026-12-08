@@ -1048,6 +1048,10 @@ final class AppModel {
         try await provider.payers(of: order, in: project)
     }
 
+    func payerActivity(of order: Order, in project: Project) async throws -> PayerActivity? {
+        try await provider.payerActivity(of: order, in: project)
+    }
+
     private func forgetRevenueDetails() {
         revenueDetailRound += 1
         revenueDetailTask = nil
