@@ -135,6 +135,7 @@ struct KeyActions<Help: View>: View {
 struct PostHogSignIn: View {
     @Environment(ConnectSession.self) private var session
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.webAuthenticationSession) private var webAuth
     /// Awaited, so the button keeps saying it is busy while the flow links an obvious project.
     var signedIn: () async -> Void
@@ -149,12 +150,16 @@ struct PostHogSignIn: View {
 
     var body: some View {
         if standalone {
-            ConnectionEntry(platform: .posthog, subtitle: String(localized: "查看新增、活跃用户和看板"),
-                            access: useKey ? .key : .edit, back: backToLogin,
-                            busy: busy || busyAccount != nil, error: error, reuse: { saved in Task { await reuse(saved) } }) {
-                regionMenu
-                controls
-                if !useKey { ConnectionLink(title: "使用密钥连接", symbol: "key", action: switchMethod) }
+            Group {
+                if let reconnectProject {
+                    reconnectEntry(reconnectProject)
+                } else {
+                    ConnectionEntry(platform: .posthog, subtitle: String(localized: "查看新增、活跃用户和看板"),
+                                    access: useKey ? .key : .edit, back: backToLogin,
+                                    busy: busy || busyAccount != nil, error: error, reuse: { saved in Task { await reuse(saved) } }) {
+                        standaloneActions
+                    }
+                }
             }
             .onAppear {
                 guard !restoredRegion, let id = session.original?.posthog?.connectionId else { return }
@@ -189,6 +194,64 @@ struct PostHogSignIn: View {
         }
     }
 
+    private var reconnectProject: Project? {
+        guard standalone, session.signsInAgain, let project = session.original, project.posthog != nil else { return nil }
+        return project
+    }
+
+    @ViewBuilder private var standaloneActions: some View {
+        regionMenu
+        controls
+        if !useKey { ConnectionLink(title: "使用密钥连接", symbol: "key", action: switchMethod) }
+    }
+
+    private func reconnectEntry(_ project: Project) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    RoundIconButton(systemName: "chevron.backward", label: String(localized: "返回")) {
+                        if useKey { switchMethod() } else { dismiss() }
+                    }
+                    .disabled(busy)
+                    .accessibilityIdentifier("connectionBack")
+                    Spacer(minLength: 0)
+                    Text("重连 PostHog")
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    PermissionsButton(platform: .posthog, access: useKey ? .key : .edit)
+                }
+                HStack(spacing: 14) {
+                    ProjectBadge(project: project, size: 54)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: project.name)
+                            .font(.title3.weight(.semibold))
+                            .accessibilityIdentifier("reconnectProject")
+                        if let id = project.posthog?.connectionId, let title = model.workspace.connection(id)?.title, title.contains("@") {
+                            Text("上次使用：\(title)").font(.subheadline).foregroundStyle(Palette.ink2)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 26)
+                Divider()
+                VStack(spacing: 8) {
+                    standaloneActions
+                    ErrorText(text: error)
+                }
+                .disabled(busy)
+                .padding(.top, 12)
+            }
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 18)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .sheetPage()
+        .onAppear { session.expandedSource = nil }
+    }
+
     private var backToLogin: (() -> Void)? {
         if useKey { return { switchMethod() } }
         return nil
@@ -209,9 +272,14 @@ struct PostHogSignIn: View {
                 OutLink(title: region.label, url: region.host.appendingPathComponent("settings/user-api-keys"))
             }
         } else {
-            Button(busy ? "等待授权…" : "用 PostHog 账号登录") { Task { await signIn() } }
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("posthogSignIn")
+            Button { Task { await signIn() } } label: {
+                HStack(spacing: 8) {
+                    if reconnectProject != nil { PlatformLogo(platform: .posthog, size: 24) }
+                    Text(busy ? String(localized: "等待授权…") : String(localized: "用 PostHog 账号登录"))
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .accessibilityIdentifier("posthogSignIn")
         }
     }
 
@@ -223,7 +291,12 @@ struct PostHogSignIn: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "globe")
-                Text("数据在")
+                if reconnectProject != nil {
+                    Text("数据区域")
+                    Spacer()
+                } else {
+                    Text("数据在")
+                }
                 Text(region.label).bold()
                 Image(systemName: "chevron.down").font(.caption)
             }
