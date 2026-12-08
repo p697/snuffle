@@ -195,9 +195,11 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   Historical purchases can be missed when a customer's latest purchase changes. A PostHog order's payer is certain:
   the person of its event (`PostHogPayer.swift`). Two queries run side by side, each finding the person by the
   event's uuid within a day of its time: their payment events with their properties (email, name, city, first
-  source), and their last year in one row (active days, events, sessions, surfaces, most sent events). The second
-  scans the project's year of events, as `person_id` is not in PostHog's sort key: about a second warm and up to
-  ten cold on a hundred million events, so the payer shows first. Closing the sheet discards its results.
+  source), and their last year in one row (first and last event, events, the days with one, events per surface,
+  most sent events). The second scans the project's year of events, as `person_id` is not in PostHog's sort key:
+  about a second warm and up to ten cold on a hundred million events, so the payer shows first. `PersonCard` shows
+  the year as a calendar of used and paid days or as a timeline from the first visit to now (the choice is kept),
+  with every shown surface, unused ones at 0. Closing the sheet discards its results.
   定时 (`Tasks/`, and `Tasks/` in SnuffleKit) keeps scheduled tasks on the phone (`TaskStore`, a file of its own in
   demo mode): a morning brief, a question asked again, or a reminder. Each task's next times are one-off
   notifications (`TaskNotifications`: 8 per task, 60 in all, redone when tasks change and when the app comes back).

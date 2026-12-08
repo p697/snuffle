@@ -124,14 +124,31 @@ public struct PayerActivity: Hashable, Sendable {
     public var firstSeen: Date?
     public var lastSeen: Date?
     public var events: Int
-    public var sessions: Int
-    /// Days with an event in the project's zone, in the year and in the last `recentDays`.
-    public var activeDays: Int
-    public var recentDays: Int
-    /// The project's surfaces the person used and their events on each, most first.
+    /// The days with an event, each as days before today in the project's zone (0 is today, at most `days - 1`).
+    public var used: Set<Int>
+    /// Gregorian in the project's zone, and the start of today there: what `used` counts from.
+    public var calendar: Calendar
+    public var today: Date
+    /// The project's shown surfaces and the person's events on each, most first: those they never used last, at 0
+    /// (only for a project whose surfaces were found).
     public var surfaces: [Use]
     /// The person's own events (PostHog's `$` events left out), most sent first.
     public var top: [Tally]
+
+    public var activeDays: Int { used.count }
+    public var recentDays: Int { used.count { $0 < Self.recentDays } }
+
+    /// Days from `date`'s day to today in the project's zone.
+    public func daysAgo(_ date: Date) -> Int {
+        calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day ?? 0
+    }
+
+    /// Days with an event after `start`'s day up to and including `end`'s; nil when `start` is before the year read.
+    public func used(after start: Date, through end: Date) -> Int? {
+        let from = daysAgo(start), to = daysAgo(end)
+        guard from < Self.days else { return nil }
+        return used.count { $0 < from && $0 >= to }
+    }
 
     public struct Tally: Hashable, Sendable {
         public var name: String
@@ -143,7 +160,7 @@ public struct PayerActivity: Hashable, Sendable {
         }
     }
 
-    /// A surface the person used: its title and picture as the project's card shows them, and their events there.
+    /// A surface of the project: its title and picture as the project's card shows them, and the person's events there.
     public struct Use: Hashable, Sendable {
         public var title: String
         public var icon: SurfaceIcon
@@ -156,13 +173,15 @@ public struct PayerActivity: Hashable, Sendable {
         }
     }
 
-    public init(firstSeen: Date?, lastSeen: Date?, events: Int, sessions: Int, activeDays: Int, recentDays: Int, surfaces: [Use], top: [Tally]) {
+    public init(
+        firstSeen: Date?, lastSeen: Date?, events: Int, used: Set<Int>, calendar: Calendar, today: Date, surfaces: [Use], top: [Tally]
+    ) {
         self.firstSeen = firstSeen
         self.lastSeen = lastSeen
         self.events = events
-        self.sessions = sessions
-        self.activeDays = activeDays
-        self.recentDays = recentDays
+        self.used = used
+        self.calendar = calendar
+        self.today = today
         self.surfaces = surfaces
         self.top = top
     }

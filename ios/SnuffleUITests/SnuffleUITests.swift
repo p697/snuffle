@@ -523,10 +523,10 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
-    /// A PostHog order shows its person, then their year, surfaces and most used events once read; in long German words and
-    /// right-to-left Arabic nothing runs off the screen.
+    /// A PostHog order shows its person, their surfaces and their year as a calendar, then as a timeline, and their most
+    /// used events; in long German words and right-to-left Arabic nothing runs off the screen.
     func testPostHogPayer() {
-        for (language, title) in [("zh-Hans", "付款人"), ("de", "Bezahlt von"), ("ar", "الدافع")] {
+        for (language, timeline) in [("zh-Hans", "时间线"), ("de", "Zeitleiste"), ("ar", "الخط الزمني")] {
             let app = makeApp(["-resetState", "-demo"], language: language)
             app.launch()
             app.buttons["tab-money"].tap()
@@ -534,15 +534,25 @@ final class SnuffleUITests: XCTestCase {
             let order = app.buttons.matching(identifier: "order").firstMatch
             XCTAssertTrue(order.waitForExistence(timeout: 8))
             order.tap()
-            let heading = app.staticTexts[title]
-            XCTAssertTrue(heading.waitForExistence(timeout: 10), language)
-            XCTAssertTrue(app.frame.contains(heading.frame), language)
+            let surfaces = app.descendants(matching: .any)["payerSurfaces"]
+            XCTAssertTrue(surfaces.waitForExistence(timeout: 10), language)
+            attach(app, name: "posthog-payer-\(language)")
+            app.swipeUp()
+            XCTAssertTrue(app.frame.contains(surfaces.frame), language)
+            let calendar = app.descendants(matching: .any)["payerCalendar"]
+            XCTAssertTrue(calendar.waitForExistence(timeout: 5), language)
+            XCTAssertTrue(app.frame.contains(calendar.frame), language)
+            attach(app, name: "posthog-payer-calendar-\(language)")
+            app.buttons[timeline].tap()
+            let story = app.descendants(matching: .any)["payerTimeline"]
+            XCTAssertTrue(story.waitForExistence(timeout: 5), language)
+            XCTAssertTrue(story.frame.minX >= app.frame.minX && story.frame.maxX <= app.frame.maxX, language)
+            attach(app, name: "posthog-payer-timeline-\(language)")
             app.swipeUp()
             let features = app.descendants(matching: .any)["payerFeatures"]
             XCTAssertTrue(features.waitForExistence(timeout: 10), language)
             XCTAssertTrue(app.frame.contains(features.frame), language)
-            XCTAssertTrue(app.descendants(matching: .any)["payerSurfaces"].exists, language)
-            attach(app, name: "posthog-payer-\(language)")
+            attach(app, name: "posthog-payer-end-\(language)")
             app.terminate()
         }
     }
