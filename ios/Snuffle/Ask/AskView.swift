@@ -33,7 +33,7 @@ struct AskView: View {
     /// The input's card and what rides on it, without the room under it.
     @State private var composerHeight: CGFloat = 0
     /// The input's top edge on screen: it rides up with the keyboard, which a conversation stays behind.
-    @State private var composerTop: CGFloat = 0
+    @State private var composerEdge = AskComposerEdge()
     /// The input sits in the home's slot rather than at the foot: springs over as the pages change.
     @State private var centered = true
     /// The top of the home's slot for the input, down its page (`AskHome.page`), and the input's height at rest that
@@ -64,7 +64,7 @@ struct AskView: View {
     /// On a small phone the keys push the input up over the line above it.
     private var lifted: Bool {
         guard centered, keyboardShown, let slotTop else { return false }
-        return composerTop - spotTop + lead < slotTop - 1
+        return composerEdge.top - spotTop + lead < slotTop - 1
     }
     private var canOpenDrawer: Bool { shown && path.isEmpty && !ask.conversations.isEmpty }
 
@@ -313,7 +313,7 @@ struct AskView: View {
         VStack(spacing: 0) {
             if let conversation = ask.conversation(id) {
                 conversationHeader(conversation)
-                AskTranscript(conversation: conversation, composerTop: composerTop,
+                AskTranscript(conversation: conversation, composer: composerEdge,
                               followUps: id == ask.openId ? followUps : []) {
                     send($0, from: .followUp)
                 }
@@ -414,7 +414,7 @@ struct AskView: View {
         // pixels, as the home's slot is: the two place each other, and rounding noise between them would never settle.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).onPixels(scale) } action: { frame in
             composerHeight = frame.height
-            composerTop = frame.minY
+            composerEdge.top = frame.minY
         }
     }
 
@@ -547,6 +547,15 @@ private struct AskBackButton: View {
             .accessibilityValue(unread ? Text("有新回答") : Text(verbatim: ""))
             .accessibilityIdentifier("askBack")
     }
+}
+
+/// The one input's top edge on screen, for the conversation it floats over. Observed rather than handed down as a
+/// value: a page pushed onto the stack keeps the values it was pushed with, and would keep room for the input where it
+/// stood on the home, well up the screen.
+@MainActor
+@Observable
+final class AskComposerEdge {
+    var top: CGFloat = 0
 }
 
 /// A question on its way from the input to its place at the top of the conversation: two springs, across in
