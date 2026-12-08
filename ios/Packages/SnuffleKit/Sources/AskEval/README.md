@@ -55,6 +55,19 @@ Grade the answers blind against the truth notes and the tool outputs. Check four
 it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
 format.
 
+## A shorter prompt, 2026-12-08
+
+The instructions had grown from about 470 words on 12-03 to about 3,800, a rule added for each failure found. They
+are now about 2,400: what a tool already says is left to the tool, how to use one tool (time in the app and
+platforms in `sql`, an unsaved answer chart in `insight_save`, crash rates in `reviews`) moved into that tool, and
+persona and answer rules were merged. Every question of both models ran before and after (103 each, follow-ups
+included), plus the real multi-platform project's 19, and each pair was graded blind: 158 of 200 tied, 24 went to
+before and 18 to after. The losses that repeated in three reruns had one cause each. The Google Play crash rate went
+unread once nothing pointed at `reviews` (fixed in its summary), and Sonnet split an app platform by `$os`, counting
+the website on phones (fixed in `sql`). After the fixes the reruns match or beat before. Sonnet's mean cost fell from
+$0.0246 to $0.0221 and its first words from 9.3 s to 8.1 s; Markdown slipped into 1 of 340 answers before and 2 of
+390 after.
+
 ## A real multi-platform project, 2026-12-08
 
 `--live` on a large product with a website, a browser extension, an older React Native app and a new native iOS app
