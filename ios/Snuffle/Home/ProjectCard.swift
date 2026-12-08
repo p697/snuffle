@@ -240,8 +240,6 @@ private struct CardContent: View {
                     .background(alignment: .bottomLeading) {
                         Highlighter(on: rise != nil || zero, fading: fading, height: base * 0.36, flat: unchanged)
                     }
-                    // Its first read: scent lines where the number will be, instead of a spinner.
-                    .sniffing(loading && snapshot == nil)
                 if !paired { chip }
             }
             .frame(height: base, alignment: .leading)

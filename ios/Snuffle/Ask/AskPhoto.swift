@@ -79,7 +79,7 @@ struct AskAttachmentMenu: View {
                 .accessibilityIdentifier("askAttach")
         } label: {
             Group {
-                if loading { ScentLoader().controlSize(.small) }
+                if loading { ProgressView() }
                 else { Image(systemName: "plus").font(.navIcon) }
             }
             .foregroundStyle(Palette.ink)

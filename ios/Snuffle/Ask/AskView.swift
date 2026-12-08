@@ -922,7 +922,7 @@ struct AskInput: View {
         } label: {
             Group {
                 switch dictation.phase {
-                case .preparing, .finishing: ScentLoader().controlSize(.small)
+                case .preparing, .finishing: ProgressView().controlSize(.small)
                 case .listening: VoiceStop(voice: dictation)
                 case .idle: Image(systemName: "mic").font(primary ? .primaryIcon : .navIcon)
                 }
