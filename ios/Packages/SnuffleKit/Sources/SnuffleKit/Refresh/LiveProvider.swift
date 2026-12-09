@@ -1142,23 +1142,25 @@ public struct LiveProvider: DataProvider {
             let settings = project.metrics
             let scope = PeopleScope(settings)
             let bySurface = !project.surfaceRows.isEmpty
+            let days = PostHogTraffic.monthReadDays
             return try await withPostHog(link.connectionId) { client in
                 async let dayRows = client.query(projectId: link.projectId, PostHogTraffic.monthDays(scope, clock: clock, bySurface: bySurface), name: "snuffle_traffic_month_days")
                 async let totalRows = client.query(projectId: link.projectId, PostHogTraffic.monthTotals(scope, clock: clock, bySurface: bySurface), name: "snuffle_traffic_month_totals")
                 async let newUsers: PostHogTraffic.NewUsers = {
                     if case .event(let name) = settings.newUsers {
-                        let sql = PostHogTraffic.signUps(event: name, surface: bySurface ? scope.surface : nil, clock: clock, days: 30)
-                        return PostHogTraffic.parseSignUps(try await client.query(projectId: link.projectId, sql, name: "snuffle_traffic_month_sign_ups"), clock: clock, days: 30)
+                        let sql = PostHogTraffic.signUps(event: name, surface: bySurface ? scope.surface : nil, clock: clock, days: days)
+                        return PostHogTraffic.parseSignUps(try await client.query(projectId: link.projectId, sql, name: "snuffle_traffic_month_sign_ups"), clock: clock, days: days)
                     }
                     let rows = try await client.query(projectId: link.projectId, PostHogTraffic.monthFirstSeen(scope, clock: clock), name: "snuffle_traffic_month_new")
-                    return PostHogTraffic.parseFirstSeenDays(rows, clock: clock, days: 30)
+                    return PostHogTraffic.parseFirstSeenDays(rows, clock: clock, days: days)
                 }()
                 return PostHogTraffic.parseMonth(
                     dayRows: try await dayRows,
                     totalRows: try await totalRows,
                     newUsers: try await newUsers,
                     clock: clock,
-                    countedAs: settings.inEffect
+                    countedAs: settings.inEffect,
+                    compares: settings.since.map { $0 <= clock.historyStart(days: days) } ?? true
                 )
             }
         }

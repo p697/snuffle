@@ -139911,114 +139911,114 @@
         }
       }
     },
-    "近 30 天走势" : {
+    "近 30 天走势 · 虚线前 30 天" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "اتجاه آخر 30 يومًا"
+            "value" : "آخر 30 يومًا · المتقطع السابق"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verlauf · 30 Tage"
+            "value" : "Letzte 30T · gestrichelt vorher"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Last 30 days"
+            "value" : "Last 30d · dashed prior 30d"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tendencia de 30 días"
+            "value" : "Últimos 30d · discontinua prev."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tendencia de 30 días"
+            "value" : "Últimos 30d · punteada prev."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tendance · 30 jours"
+            "value" : "30 derniers j. · pointillés préc."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "पिछले 30 दिनों का रुझान"
+            "value" : "पिछले 30 दिन · डैश्ड पहले 30 दिन"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Andamento · 30 giorni"
+            "value" : "Ultimi 30g · tratteggiata prec."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "過去 30 日間の推移"
+            "value" : "過去 30 日・破線は前 30 日"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "최근 30일 추이"
+            "value" : "최근 30일 · 점선 이전 30일"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tendência · 30 dias"
+            "value" : "Últimos 30d · tracejado ant."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tendência · 30 dias"
+            "value" : "Últimos 30d · tracejado ant."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Динамика за 30 дней"
+            "value" : "30 дней · пунктир пред. 30 дн."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "แนวโน้ม 30 วันที่ผ่านมา"
+            "value" : "30 วันล่าสุด · เส้นประ 30 วันก่อน"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Son 30 gün eğilimi"
+            "value" : "Son 30g · kesikli önceki 30g"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Динаміка за 30 днів"
+            "value" : "30 днів · пунктир попер. 30 дн."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Xu hướng 30 ngày qua"
+            "value" : "30 ngày qua · nét đứt 30 ngày trước"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "近 30 天走勢"
+            "value" : "近 30 天走勢 · 虛線前 30 天"
           }
         }
       }

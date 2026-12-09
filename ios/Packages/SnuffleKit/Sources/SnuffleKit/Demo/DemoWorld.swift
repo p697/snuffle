@@ -502,39 +502,41 @@ public struct DemoWorld: Codable, Sendable, Equatable {
         )
     }
 
-    /// On-demand 30-day traffic curve for demo mode.
+    /// On-demand 30-day traffic curve for demo mode, with the 30 days before drawn from the same board as live reads do.
     public func trafficMonth(for project: Project) -> TrafficMonth? {
         guard project.posthog != nil, let snap = snapshot(for: project) else { return nil }
         let surfaces = project.metrics.surfaces ?? DemoWorld.surfaces(project.id)
         let scale = DemoWorld.scale(project.id, counting: project.metrics.surfaces)
-        let days30 = board(for: project.id, days: 30, total: nil).days
+        let days60 = board(for: project.id, days: 60, total: nil).days
         let todayUV = Int((snap.values[.activeToday] ?? 0).rounded())
         let todayPV = Int((snap.values[.pageviews] ?? Double(todayUV) * 3.4).rounded())
         let todayNew = Int((snap.values[.newUsers] ?? 0).rounded())
         let pvRatio = todayUV > 0 ? max(1.5, Double(todayPV) / Double(todayUV)) : 3.2
 
-        let uvPts = Array(days30.map { Int((Double($0.active.values.reduce(0, +)) * scale).rounded()) }.dropLast()) + [todayUV]
-        let newPts = Array(days30.map { Int((Double($0.new.values.reduce(0, +)) * scale).rounded()) }.dropLast()) + [todayNew]
-        let pvPts = uvPts.enumerated().map { idx, u in
-            idx == uvPts.count - 1 ? todayPV : Int((Double(u) * pvRatio * (0.93 + Double(idx % 5) * 0.03)).rounded())
+        let uvAll = Array(days60.map { Int((Double($0.active.values.reduce(0, +)) * scale).rounded()) }.dropLast()) + [todayUV]
+        let newAll = Array(days60.map { Int((Double($0.new.values.reduce(0, +)) * scale).rounded()) }.dropLast()) + [todayNew]
+        let pvAll = uvAll.enumerated().map { idx, u in
+            idx == uvAll.count - 1 ? todayPV : Int((Double(u) * pvRatio * (0.93 + Double(idx % 5) * 0.03)).rounded())
         }
-        let monthUVTotal = Int((snap.values[.activeMonth] ?? Double(uvPts.reduce(0, +)) * 0.4).rounded())
-        let total = TrafficBundle(
-            uv: TrafficSeries(total: monthUVTotal, previousTotal: Int((Double(monthUVTotal) * 0.84).rounded()), points: uvPts),
-            pv: TrafficSeries(total: pvPts.reduce(0, +), previousTotal: Int((Double(pvPts.reduce(0, +)) * 0.82).rounded()), points: pvPts),
-            newUsers: TrafficSeries(total: newPts.reduce(0, +), previousTotal: Int((Double(newPts.reduce(0, +)) * 0.86).rounded()), points: newPts)
-        )
+        let uvNow = Double(uvAll.suffix(30).reduce(0, +))
+        let uvBefore = Double(uvAll.prefix(uvAll.count - 30).reduce(0, +))
+        let monthUVTotal = Int((snap.values[.activeMonth] ?? uvNow * 0.4).rounded())
+        /// Like a live read: the last 30 days, the 30 before for the dashed curve, and exact UV kept in step with them.
+        func series(_ all: [Int], share: Double = 1, total uv: Int? = nil) -> TrafficSeries {
+            let scaled = all.map { Int((Double($0) * share).rounded()) }
+            let points = Array(scaled.suffix(30))
+            let before = Array(scaled.prefix(scaled.count - 30))
+            let previous = uv.map { uvNow > 0 ? Int((Double($0) * uvBefore / uvNow).rounded()) : 0 } ?? before.reduce(0, +)
+            return TrafficSeries(total: uv ?? points.reduce(0, +), previousTotal: previous, points: points, previousPoints: before)
+        }
+        let total = TrafficBundle(uv: series(uvAll, total: monthUVTotal), pv: series(pvAll), newUsers: series(newAll))
         var bySurface: [String: TrafficBundle] = [:]
         for surface in project.surfaceRows {
             let share = DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)
-            let sUV = uvPts.map { Int((Double($0) * share).rounded()) }
-            let sPV = pvPts.map { Int((Double($0) * share * (surface.counted ? 1.0 : 0.65)).rounded()) }
-            let sNew = newPts.map { Int((Double($0) * share).rounded()) }
-            let sUVTotal = Int((Double(monthUVTotal) * share).rounded())
             bySurface[surface.id] = TrafficBundle(
-                uv: TrafficSeries(total: sUVTotal, previousTotal: Int((Double(sUVTotal) * 0.84).rounded()), points: sUV),
-                pv: TrafficSeries(total: sPV.reduce(0, +), previousTotal: Int((Double(sPV.reduce(0, +)) * 0.82).rounded()), points: sPV),
-                newUsers: TrafficSeries(total: sNew.reduce(0, +), previousTotal: Int((Double(sNew.reduce(0, +)) * 0.86).rounded()), points: sNew)
+                uv: series(uvAll, share: share, total: Int((Double(monthUVTotal) * share).rounded())),
+                pv: series(pvAll, share: share * (surface.counted ? 1.0 : 0.65)),
+                newUsers: series(newAll, share: share)
             )
         }
         return TrafficMonth(readAt: simulatedNow, countedAs: project.metrics.inEffect, total: total, surfaces: bySurface)

@@ -110,37 +110,69 @@ struct TrafficCurveTests {
         #expect(rolling.last == 39)
     }
 
-    @Test func monthParsingUsesExactTotalsAndFirstSeenNewUsers() {
-        let starts = Self.clock.dayStarts(days: 30)
-        let lastDay = Self.clock.dayKey(starts[29])
-        let prevDay = Self.clock.dayKey(starts[28])
+    @Test func monthQueriesReadTheThirtyDaysBeforeInOneScanEach() {
+        let scope = PeopleScope(MetricSettings(newUsers: .firstSeen, revenue: .none, surfaces: Self.surfaces))
+        let split = Int(Self.clock.historyStart(days: 30).timeIntervalSince1970)
+        let start = Int(Self.clock.historyStart(days: 60).timeIntervalSince1970)
+        let totals = PostHogTraffic.monthTotals(scope, clock: Self.clock, bySurface: true)
+        #expect(totals.contains("uniqExactIf(person_id, timestamp >= fromUnixTimestamp(\(split))), uniqExactIf(person_id, timestamp < fromUnixTimestamp(\(split)))"))
+        #expect(totals.contains("FROM events WHERE timestamp >= fromUnixTimestamp(\(start))"))
+        #expect(PostHogTraffic.monthDays(scope, clock: Self.clock, bySurface: true).contains("WHERE timestamp >= fromUnixTimestamp(\(start))"))
+        #expect(PostHogTraffic.monthFirstSeen(scope, clock: Self.clock).contains("WHERE first >= fromUnixTimestamp(\(start))"))
+        // An activity event narrows both windows' people, as it does every UV.
+        let active = PeopleScope(MetricSettings(newUsers: .firstSeen, revenue: .none, activityEvent: "app_opened"))
+        #expect(PostHogTraffic.monthTotals(active, clock: Self.clock, bySurface: false).contains("uniqExactIf(person_id, event = 'app_opened' AND timestamp < fromUnixTimestamp(\(split)))"))
+    }
+
+    @Test func monthParsingUsesExactTotalsAndComparesTheThirtyDaysBefore() {
+        let starts = Self.clock.dayStarts(days: 60)
+        let lastDay = Self.clock.dayKey(starts[59])
+        let prevDay = Self.clock.dayKey(starts[58])
+        let earlier = Self.clock.dayKey(starts[10])
         let dayRows: [[JSONValue]] = [
+            [.string(earlier), .string(""), .string("u"), .number(90), .number(300)],
             [.string(prevDay), .string(""), .string("u"), .number(100), .number(400)],
             [.string(lastDay), .string(""), .string("u"), .number(120), .number(500)],
             [.string(lastDay), .string("web"), .string("u"), .number(80), .number(350)],
             [.string(lastDay), .string("visitors"), .string("a"), .number(300), .number(600)]
         ]
         let totalRows: [[JSONValue]] = [
-            [.string(""), .string("u"), .number(185)],
-            [.string("web"), .string("u"), .number(125)],
-            [.string("visitors"), .string("a"), .number(490)]
+            [.string(""), .string("u"), .number(185), .number(160)],
+            [.string("web"), .string("u"), .number(125), .number(0)],
+            [.string("visitors"), .string("a"), .number(490), .number(400)]
         ]
         let firstSeenRows: [[JSONValue]] = [
+            [.string(earlier), .string("web"), .number(8)],
             [.string(prevDay), .string("web"), .number(10)],
             [.string(lastDay), .string("web"), .number(14)],
             [.string(lastDay), .string("ios"), .number(6)]
         ]
-        let newUsers = PostHogTraffic.parseFirstSeenDays(firstSeenRows, clock: Self.clock, days: 30)
+        let newUsers = PostHogTraffic.parseFirstSeenDays(firstSeenRows, clock: Self.clock, days: 60)
         let month = PostHogTraffic.parseMonth(dayRows: dayRows, totalRows: totalRows, newUsers: newUsers, clock: Self.clock, countedAs: nil)
         #expect(month.total.uv.total == 185)
+        #expect(month.total.uv.previousTotal == 160)
         #expect(month.total.uv.points.count == 30)
         #expect(month.total.uv.points[29] == 120)
+        #expect(month.total.uv.previousPoints.count == 30)
+        #expect(month.total.uv.previousPoints[10] == 90)
         #expect(month.total.pv.total == 900)
+        #expect(month.total.pv.previousTotal == 300)
         #expect(month.total.newUsers.total == 30)
+        #expect(month.total.newUsers.previousTotal == 8)
         #expect(month.total.newUsers.points[29] == 20)
+        // Nothing in the 30 days before: no change and no dashed curve rather than "▲ ∞".
         #expect(month.surfaces["web"]?.uv.total == 125)
+        #expect(month.surfaces["web"]?.uv.previousTotal == nil)
+        #expect(month.surfaces["web"]?.uv.previousPoints.isEmpty == true)
         #expect(month.surfaces["visitors"]?.uv.total == 490)
+        #expect(month.surfaces["visitors"]?.uv.previousTotal == 400)
         #expect(month.surfaces["visitors"]?.pv.points[29] == 600)
+
+        // Counting that starts inside the 30 days before compares nothing.
+        let partial = PostHogTraffic.parseMonth(dayRows: dayRows, totalRows: totalRows, newUsers: newUsers, clock: Self.clock, countedAs: nil, compares: false)
+        #expect(partial.total.uv.total == 185)
+        #expect(partial.total.uv.previousTotal == nil)
+        #expect(partial.total.pv.previousPoints.isEmpty)
     }
 
     @Test func barBucketsCompressLongSeriesAndKeepShortSeries() {
@@ -232,5 +264,7 @@ struct TrafficCurveTests {
         #expect(month.total.pv.points.count == 30)
         #expect(month.total.newUsers.points.count == 30)
         #expect(month.surfaces["visitors"]?.uv.points.count == 30)
+        #expect(month.total.uv.previousPoints.count == 30)
+        #expect(month.total.uv.previousTotal.map { $0 > 0 && $0 < month.total.uv.total } == true)
     }
 }
