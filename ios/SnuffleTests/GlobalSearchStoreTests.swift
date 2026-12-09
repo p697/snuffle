@@ -33,9 +33,9 @@ final class GlobalSearchStoreTests: XCTestCase {
 
         let items = store.groups(model: model).flatMap(\.items)
         XCTAssertTrue(items.contains {
-            if case .work(let work, _) = $0.payload { return work.source == .github && work.ref.contains("#485") }
+            if case .work(let work, _) = $0.payload { return work.source == .github && work.ref.contains("#470") }
             return false
-        }, "Expected GitHub PR #485")
+        }, "Expected GitHub PR #470")
         XCTAssertTrue(items.contains {
             if case .work(let work, _) = $0.payload { return work.source == .linear && work.ref == "LUM-212" }
             return false

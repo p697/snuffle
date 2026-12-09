@@ -116,7 +116,7 @@ struct GlobalSearchTests {
         #expect(retentionHits.contains { $0.tile.name == "Web · Daily retention" })
 
         let work = await provider.searchWork(terms: SearchTerms("sync"), for: lumen, limit: 12)
-        #expect(work.items.contains { $0.source == .github && $0.ref.contains("#485") })
+        #expect(work.items.contains { $0.source == .github && $0.ref.contains("#470") })
         #expect(work.items.contains { $0.source == .linear && $0.ref == "LUM-212" })
 
         let exactWork = await provider.searchWork(terms: SearchTerms("LUM-212"), for: lumen, limit: 12)
