@@ -83,12 +83,16 @@ struct CategoryChart<Marks: ChartContent>: View {
 }
 
 /// Reject vertical gestures before recognition so the surrounding transcript or dashboard can scroll.
-private struct ChartPan: UIGestureRecognizerRepresentable {
+struct ChartPan: UIGestureRecognizerRepresentable {
+    var isEnabled = true
+    var end: () -> Void = {}
     var inspect: (CGPoint) -> Void
 
     final class Direction: NSObject, UIGestureRecognizerDelegate {
+        var isEnabled = true
+
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            guard isEnabled, let pan = recognizer as? UIPanGestureRecognizer else { return false }
             let velocity = pan.velocity(in: pan.view)
             return abs(velocity.x) > abs(velocity.y)
         }
@@ -103,9 +107,18 @@ private struct ChartPan: UIGestureRecognizerRepresentable {
         return pan
     }
 
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.isEnabled = isEnabled
+    }
+
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        if recognizer.state == .began || recognizer.state == .changed {
+        switch recognizer.state {
+        case .began where isEnabled, .changed where isEnabled:
             inspect(context.converter.location(in: .local))
+        case .ended, .cancelled:
+            end()
+        default:
+            break
         }
     }
 }

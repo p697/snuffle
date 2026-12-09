@@ -393,7 +393,12 @@ struct TrafficCurveSection: View {
                             }
                         }
                         .contentShape(Rectangle())
-                        .simultaneousGesture(scrubGesture(width: proxy.size.width, pointCount: series.points.count), isEnabled: !isEditing && !isMonthLoading && !series.points.isEmpty)
+                        .gesture(ChartPan(
+                            isEnabled: !isEditing && !isMonthLoading && !series.points.isEmpty,
+                            end: { scrubIndex = nil }
+                        ) { location in
+                            scrub(at: location.x, width: proxy.size.width, pointCount: series.points.count)
+                        })
                     }
                     .frame(height: plotHeight)
 
@@ -405,23 +410,15 @@ struct TrafficCurveSection: View {
         }
     }
 
-    private func scrubGesture(width: CGFloat, pointCount: Int) -> some Gesture {
-        DragGesture(minimumDistance: 6)
-            .onChanged { value in
-                // Yield predominantly vertical gestures to the parent ScrollView unless already scrubbing.
-                guard abs(value.translation.width) >= abs(value.translation.height) || scrubIndex != nil else { return }
-                let usable = max(1, width - 6)
-                let ratio = min(1, max(0, (value.location.x - 2) / usable))
-                let raw = Int((ratio * CGFloat(max(1, totalSlots - 1))).rounded())
-                let clamped = min(max(0, pointCount - 1), max(0, raw))
-                if scrubIndex != clamped {
-                    scrubIndex = clamped
-                    model?.feedback.select()
-                }
-            }
-            .onEnded { _ in
-                scrubIndex = nil
-            }
+    private func scrub(at x: CGFloat, width: CGFloat, pointCount: Int) {
+        let usable = max(1, width - 6)
+        let ratio = min(1, max(0, (x - 2) / usable))
+        let raw = Int((ratio * CGFloat(max(1, totalSlots - 1))).rounded())
+        let clamped = min(max(0, pointCount - 1), max(0, raw))
+        if scrubIndex != clamped {
+            scrubIndex = clamped
+            model?.feedback.select()
+        }
     }
 
     private var axisLabels: some View {
