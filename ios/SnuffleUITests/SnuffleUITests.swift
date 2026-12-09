@@ -1495,6 +1495,12 @@ final class SnuffleUITests: XCTestCase {
         range7d.tap()
         XCTAssertTrue(range7d.isSelected)
 
+        // A proactive nudge can cover the surface rows after the test workspace refreshes.
+        let dismissNudge = app.buttons["catNudgeDismiss"]
+        if dismissNudge.exists {
+            dismissNudge.tap()
+            XCTAssertTrue(dismissNudge.waitForNonExistence(timeout: 5))
+        }
         let visitors = app.buttons["trafficSurface-visitors"].firstMatch
         XCTAssertTrue(visitors.waitForExistence(timeout: 5))
         visitors.tap()
