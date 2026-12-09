@@ -450,6 +450,8 @@ enum Analytics {
         case todo
         /// Global search on 总览.
         case search
+        /// Proactive cat speech bubble above the refresh button.
+        case catNudge = "cat_nudge"
     }
 
     static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool, hasPhoto: Bool, attachments: [AskAttachment]) {
@@ -677,6 +679,20 @@ enum Analytics {
     /// Explicit on-demand GitHub code search triggered from global search.
     static func searchCodeTriggered() {
         capture("search_code_triggered")
+    }
+
+    enum CatNudgeAction: String {
+        case shown, tapped, dismissed
+    }
+
+    /// Proactive cat speech bubble shown, tapped, or dismissed. Never captures project names, counts or prompt text.
+    static func catNudge(_ action: CatNudgeAction, kind: CatNudge.Kind) {
+        capture("cat_nudge", ["action": action.rawValue, "kind": kind.rawValue])
+    }
+
+    /// The person changed how often the cat peeks up with proactive questions in 设置.
+    static func catNudgeFrequencyChanged(_ frequency: AppSettings.CatNudgeFrequency) {
+        capture("cat_nudge_setting_changed", ["frequency": frequency.rawValue])
     }
 }
 

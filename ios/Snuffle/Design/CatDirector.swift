@@ -72,6 +72,8 @@ final class CatDirector {
     private(set) var reactionToken = 0
     /// Nothing touched for `CatLife.doze` seconds: it dozes where it sits until the next touch.
     private(set) var dozing = false
+    /// Active proactive nudge mood while the cat peeks up behind the refresh button.
+    var nudgeMood: CatNudge.Mood?
 
     /// Seats on screen now, from the stage.
     @ObservationIgnored var onStage: Set<CatSeat> = []
@@ -382,7 +384,13 @@ final class CatDirector {
         if poppedOut { state.out = true }
         guard refresh == CatState() else { return state }
         state = face(state, at: .home)
-        if state.reaction != nil { state.out = true }
+        if state.reaction != nil {
+            state.out = true
+        } else if let nudgeMood, seat == .home, !inputs.thinking {
+            state.out = true
+            state.gaze = CGPoint(x: 0, y: -0.35)
+            if nudgeMood == .curious { state.listening = true }
+        }
         return state
     }
 
@@ -634,12 +642,16 @@ struct CatSlot: View {
     var found = 0
     /// How many places it looked failed: its ears flatten briefly at each.
     var failed = 0
+    /// Rendered head width: enlarged while thinking/waiting, slightly calmer while reading streamed text.
+    var width: CGFloat = Self.workingWidth
     @Environment(CatDirector.self) private var director
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reported = false
     @State private var steps = 0
 
-    static let width: CGFloat = 32
+    static let workingWidth: CGFloat = 48
+    static let readingWidth: CGFloat = 42
+    static let width: CGFloat = workingWidth
 
     var body: some View {
         let seat = CatSeat.answer(turn)
@@ -650,12 +662,12 @@ struct CatSlot: View {
                 let cat = CatState(out: true, sniffing: sniffing, listening: searching, reading: reading,
                                    gaze: waiting ? CGPoint(x: 0.3, y: 0.8) : nil, notice: steps, thinking: thinking,
                                    found: found, failed: failed)
-                CatHead(state: director.face(cat, at: seat), width: Self.width, motion: motion, touchable: true)
+                CatHead(state: director.face(cat, at: seat), width: width, motion: motion, touchable: true)
                     .opacity(director.faded ? 0 : 1)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
             }
         }
-        .frame(width: Self.width, height: Self.width * CatGeometry.size.height / CatGeometry.size.width)
+        .frame(width: width, height: width * CatGeometry.size.height / CatGeometry.size.width)
         .catSpot(seat, .free, active: spotActive)
         // Half of it within the scroll view, reported from when it first shows.
         .onGeometryChange(for: Bool.self) { proxy in
@@ -668,8 +680,8 @@ struct CatSlot: View {
         }
         .onChange(of: status) { steps += 1 }
         // Closed, the head's place stays at the line's start; the parent row animates `room` so siblings glide with it.
-        .frame(width: room ? Self.width : 0, alignment: .leading)
-        .padding(.trailing, room ? 8 : 0)
+        .frame(width: room ? width : 0, alignment: .leading)
+        .padding(.trailing, room ? 10 : 0)
     }
 }
 

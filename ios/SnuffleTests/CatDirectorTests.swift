@@ -386,4 +386,26 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertLessThan(top, end.chin.y)
         XCTAssertLessThanOrEqual(jump.duration, 0.78)
     }
+
+    func testHomeStatePeeksUpForActiveNudge() {
+        let director = CatDirector()
+        XCTAssertFalse(director.homeState(CatState()).out)
+
+        director.nudgeMood = .curious
+        let curious = director.homeState(CatState())
+        XCTAssertTrue(curious.out)
+        XCTAssertNotNil(curious.gaze)
+        XCTAssertFalse(curious.watching)
+        XCTAssertTrue(curious.listening)
+
+        director.nudgeMood = .concerned
+        let concerned = director.homeState(CatState())
+        XCTAssertTrue(concerned.out)
+        XCTAssertNotNil(concerned.gaze)
+        XCTAssertFalse(concerned.watching)
+        XCTAssertFalse(concerned.listening)
+
+        director.nudgeMood = nil
+        XCTAssertFalse(director.homeState(CatState()).out)
+    }
 }

@@ -34,6 +34,8 @@ struct RootView: View {
     @State private var director = CatDirector()
     /// Play with the cat by holding the refresh button.
     @State private var play = CatPlay()
+    /// Proactive contextual speech bubbles offered by the cat behind the refresh button.
+    @State private var nudges = CatNudgeCoordinator()
     /// Every conversation, pulled out from the left of 问问's home over the tabs.
     @State private var drawer = AskDrawer()
 
@@ -98,6 +100,7 @@ struct RootView: View {
         .onChange(of: model.settings.demoMode) {
             ask.followMode()
             landed = nil
+            nudges.resetForModeChange()
             tasks.followMode()
             ask.memory.followMode()
         }
@@ -137,6 +140,7 @@ struct RootView: View {
         .environment(sheets)
         .environment(director)
         .environment(play)
+        .environment(nudges)
         .environment(drawer)
     }
 
@@ -178,6 +182,15 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in offerCard() }
         .background { CatCues(tab: tab, typing: typing, landedShown: landed != nil && !landedLeaving) }
+        .background {
+            CatNudgeWatcher(
+                tab: tab,
+                typing: typing,
+                keyFlow: keyFlow,
+                landedShown: landed != nil,
+                screenshotShown: screenshot != nil
+            )
+        }
         // Any touch wakes the cat from a doze, and drops a rating request still waiting to ask.
         .background {
             TouchWatch {
@@ -285,6 +298,7 @@ private struct FloatingOverlays: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(RootSheets.self) private var sheets
+    @Environment(CatNudgeCoordinator.self) private var nudges
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -321,9 +335,125 @@ private struct FloatingOverlays: View {
                 .padding(.bottom, barHeight + 16 + (model.notice == nil ? 0 : 68))
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
+            if let nudge = nudges.current, landed == nil, screenshot == nil, model.notice == nil {
+                CatNudgeBubble(nudge: nudge) {
+                    guard let chosen = nudges.tap() else { return }
+                    model.feedback.tap()
+                    switch chosen.action {
+                    case .ask(let prompt, let projectId):
+                        _ = ask.ask(prompt, about: projectId, from: .catNudge)
+                    case .refresh:
+                        model.tapRefresh(first: model.openProjects[tab])
+                    }
+                } dismiss: {
+                    model.feedback.tap()
+                    nudges.dismiss()
+                }
+                .padding(.horizontal, 16)
+                // Sits cleanly above the peeking cat's head & tall headwear without covering top cards.
+                .padding(.bottom, barHeight + 52)
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
+            }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.18) : .snappy(duration: 0.3), value: landed)
         .animation(reduceMotion ? .easeOut(duration: 0.18) : .snappy(duration: 0.3), value: screenshot)
+        .animation(reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.36, dampingFraction: 0.78), value: nudges.current?.id)
+    }
+}
+
+/// Watches app state in isolation to schedule or suppress proactive cat bubbles and mirror the cat's peek mood.
+private struct CatNudgeWatcher: View {
+    var tab: Tab
+    var typing: Bool
+    var keyFlow: Bool
+    var landedShown: Bool
+    var screenshotShown: Bool
+    @Environment(AppModel.self) private var model
+    @Environment(AskStore.self) private var ask
+    @Environment(TaskStore.self) private var tasks
+    @Environment(RootSheets.self) private var sheets
+    @Environment(CatDirector.self) private var director
+    @Environment(CatPlay.self) private var play
+    @Environment(CatNudgeCoordinator.self) private var nudges
+    @Environment(\.scenePhase) private var scenePhase
+
+    private struct Trigger: Equatable {
+        var tab: Tab
+        var openProjectId: UUID?
+        var blocked: Bool
+        var lastRefresh: Date?
+        var frequency: AppSettings.CatNudgeFrequency
+        var demoMode: Bool
+        var active: Bool
+    }
+
+    var body: some View {
+        let openProject = model.openProjects[tab]
+        let blocked = tab == .ask
+            || scenePhase != .active
+            || typing
+            || keyFlow
+            || sheets.homeSearching
+            || model.isRefreshing
+            || model.cat.out
+            || model.notice != nil
+            || landedShown
+            || screenshotShown
+            || sheets.paywall != nil
+            || sheets.share != nil
+            || sheets.sources != nil
+            || sheets.signIn != nil
+            || play.phase != .idle
+            || play.certificate != nil
+            || tasks.listShown
+            || ask.memory.listShown
+            || director.panels > 0
+            || ask.isAnswering
+
+        let trigger = Trigger(
+            tab: tab,
+            openProjectId: openProject,
+            blocked: blocked,
+            lastRefresh: model.lastRefresh,
+            frequency: model.settings.catNudges,
+            demoMode: model.settings.demoMode,
+            active: scenePhase == .active
+        )
+
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: trigger, initial: true) { _, next in
+                guard let surface = next.tab.nudgeSurface else {
+                    nudges.suppress()
+                    return
+                }
+                let context = CatNudgeEngine.Context(
+                    surface: surface,
+                    openProjectId: next.openProjectId,
+                    projects: model.projects.filter { !model.isLocked($0) },
+                    todos: model.allToDos,
+                    cache: model.cache,
+                    now: Date(),
+                    calendar: .current,
+                    frequency: next.frequency
+                )
+                nudges.evaluate(context: context, blocked: next.blocked) { $0.title(in: $1) }
+            }
+            .onChange(of: nudges.current?.mood, initial: true) { _, mood in
+                director.nudgeMood = mood
+            }
+    }
+}
+
+private extension Tab {
+    var nudgeSurface: CatNudgeEngine.Surface? {
+        switch self {
+        case .today: .today
+        case .money: .money
+        case .store: .store
+        case .ask: nil
+        }
     }
 }
 

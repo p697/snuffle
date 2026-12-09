@@ -235,6 +235,40 @@ struct SettingsView: View {
             toggleRow("触感反馈", icon: "iphone.radiowaves.left.and.right", isOn: setting(\.haptics))
             insetDivider
             toggleRow("提示音", icon: "speaker.wave.2", isOn: setting(\.sound))
+            insetDivider
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    RowIcon(symbol: "bubble.left.and.text.bubble.right")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("猫猫主动冒泡")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                        Text("发现异动或待办时，从底部探头提醒你")
+                            .font(.footnote)
+                            .foregroundStyle(Palette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                ChoiceBar(
+                    options: [
+                        (.natural, "自然"),
+                        (.importantOnly, "仅异动"),
+                        (.off, "关闭")
+                    ],
+                    selection: Binding<AppSettings.CatNudgeFrequency>(
+                        get: { model.settings.catNudges },
+                        set: { value in
+                            guard model.settings.catNudges != value else { return }
+                            model.feedback.select()
+                            model.update { $0.catNudges = value }
+                            Analytics.catNudgeFrequencyChanged(value)
+                        }
+                    )
+                )
+                .accessibilityLabel("猫猫主动冒泡")
+                .accessibilityIdentifier("settingsCatNudges")
+            }
+            .padding(.vertical, 10)
         }
     }
 

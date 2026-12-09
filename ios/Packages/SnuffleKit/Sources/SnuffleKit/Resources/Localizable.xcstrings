@@ -574,6 +574,125 @@
         }
       }
     },
+    "%@ 刚来一条 %@ 星差评，要不要我先帮你看看？" : {
+      "comment" : "Proactive cat bubble for a single recent low-star review on one of several projects.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وصلت مراجعة %2$@ نجوم لـ %1$@، هل تريد أن أتفقدها لك؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat eine neue %@-Sterne-Bewertung – soll ich nachsehen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ just got a %@-star review—want me to check it?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recibió una reseña de %@ estrellas, ¿quieres que la revise?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recibió una reseña de %@ estrellas, ¿quieres que la revise?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ vient de recevoir un avis %@ étoile, je jette un œil ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ पर अभी %@ स्टार की समीक्षा आई है, क्या मैं देखूँ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ha appena ricevuto una recensione da %@ stelle: ci do un'occhiata?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に %@ つ星の低評価が来ました。先に見ておきましょうか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 별 %@개 리뷰가 새로 왔어요. 먼저 살펴볼까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ acabou de receber uma avaliação de %@ estrela. Quer que eu veja?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recebeu uma avaliação de %@ estrela. Queres que eu veja?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У %@ новый отзыв на %@ ★ — посмотреть, что там?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ เพิ่งได้รีวิว %@ ดาว อยากให้ฉันช่วยดูก่อนไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için yeni bir %@ yıldızlı yorum geldi, bakalım mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У %@ новий відгук на %@ ★ — глянути, що там?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ vừa có đánh giá %@ sao, bạn muốn mình xem trước không?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ 刚来一条 %2$@ 星差评，要不要我先帮你看看？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 剛來一條 %@ 星負評，要不要我先幫你看看？"
+          }
+        }
+      }
+    },
     "%@ 到 %@ 的转化" : {
       "localizations" : {
         "ar" : {
@@ -2651,6 +2770,363 @@
         }
       }
     },
+    "%@ 的%@少了 %@，想不想查一下原因？" : {
+      "comment" : "Proactive cat bubble for a multi-project revenue drop.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انخفض %2$@ في %1$@ بنسبة %3$@، هل نتحقق من السبب؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ ist um %@ gesunken – Ursache prüfen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ is down %@—want to check why?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ bajó un %@, ¿investigamos por qué?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ bajó un %@, ¿vemos por qué?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ : %@ a baissé de %@, on regarde pourquoi ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ का %@ %@ कम हुआ है, क्या कारण पता करें?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ è sceso del %@, vuoi scoprire perché?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の%@が %@ 減っています。原因を調べますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 %@이(가) %@ 줄었어요. 원인을 찾아볼까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ caiu %@. Quer investigar o motivo?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ desceu %@. Queres ver porquê?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У %@ %@ снизилась на %@ — узнать почему?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ของ %@ ลดลง %@ อยากลองหาสาเหตุไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için %@ %@ düştü, nedenine bakalım mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У %@ %@ знизилася на %@ — перевірити чому?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ có %@ giảm %@, bạn muốn tìm nguyên nhân không?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ 的%2$@少了 %3$@，想不想查一下原因？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的%@少了 %@，想不想查一下原因？"
+          }
+        }
+      }
+    },
+    "%@ 的%@涨了 %@，想不想查查从哪来的？" : {
+      "comment" : "Proactive cat bubble for a multi-project metric spike.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ارتفع %2$@ في %1$@ بنسبة %3$@، هل نعرف مصدره؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ ist um %@ gestiegen – woher kommt das?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ jumped %@—want to see where it came from?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ subió un %@, ¿vemos de dónde vino?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ subió un %@, ¿vemos de dónde viene?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ : %@ a grimpé de %@, on cherche d'où ça vient ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ का %@ %@ बढ़ा है, क्या जानें यह कहाँ से आया?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ è salito del %@, vediamo da dove arriva?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の%@が %@ 増えました。どこから来たか調べますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 %@이(가) %@ 올랐어요. 어디서 늘었는지 볼까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ subiu %@. Quer ver de onde veio?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ subiu %@. Queres ver de onde veio?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У %@ %@ вырос на %@ — посмотреть источник?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ของ %@ เพิ่มขึ้น %@ อยากรู้ไหมว่ามาจากไหน?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için %@ %@ arttı, nereden geldiğine bakalım mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У %@ %@ зріс на %@ — глянути звідки?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ có %@ tăng %@, bạn muốn xem đến từ đâu không?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ 的%2$@涨了 %3$@，想不想查查从哪来的？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的%@漲了 %@，想不想查查從哪來的？"
+          }
+        }
+      }
+    },
+    "%@ 的%@跌了 %@，想不想看看怎么回事？" : {
+      "comment" : "Proactive cat bubble for a multi-project metric drop.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تراجع %2$@ في %1$@ بنسبة %3$@، هل نلقي نظرة؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ fiel um %@ – wollen wir nachsehen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ dropped %@—want to look into it?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ cayó un %@, ¿vemos qué pasó?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ bajó un %@, ¿vemos qué pasó?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ : %@ a chuté de %@, on jette un œil ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ का %@ %@ गिरा है, क्या देखें क्या हुआ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ è calato del %@, vediamo cosa succede?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の%@が %@ 下がっています。何があったか見ますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 %@이(가) %@ 떨어졌어요. 무슨 일인지 볼까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ caiu %@. Quer ver o que houve?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@ caiu %@. Queres ver o que se passa?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У %@ %@ упал на %@ — разобраться, что случилось?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ของ %@ ลดลง %@ อยากดูไหมว่าเกิดอะไรขึ้น?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için %@ %@ düştü, ne olduğuna bakalım mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У %@ %@ впав на %@ — розібратися, що сталося?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ có %@ giảm %@, bạn muốn xem chuyện gì xảy ra không?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ 的%2$@跌了 %3$@，想不想看看怎么回事？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的%@跌了 %@，想不想看看怎麼回事？"
+          }
+        }
+      }
+    },
     "%@ 的属性" : {
       "localizations" : {
         "ar" : {
@@ -4500,6 +4976,125 @@
         }
       }
     },
+    "%@ 这周有 %@ 条差评，要不要我帮你理一理？" : {
+      "comment" : "Proactive cat bubble for several recent low-star reviews on one of several projects.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لدى %1$@ %2$@ مراجعات منخفضة هذا الأسبوع، هل ألخصها لك؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat diese Woche %@ schlechte Bewertungen – kurz zusammenfassen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ has %@ low reviews this week—want a quick rundown?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tiene %@ reseñas bajas esta semana, ¿te las resumo?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tiene %@ reseñas bajas esta semana, ¿te las resumo?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a %@ avis négatifs cette semaine, je te fais un résumé ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ पर इस सप्ताह %@ कम स्टार समीक्षाएँ हैं, क्या मैं सार बनाऊँ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ha %@ recensioni negative questa settimana: le riassumo?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は今週 %@ 件の低評価があります。まとめましょうか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 이번 주 낮은 리뷰가 %@건 있어요. 정리해 드릴까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ teve %@ avaliações baixas esta semana. Quer um resumo?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ teve %@ avaliações baixas esta semana. Queres um resumo?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У %@ за неделю %@ плохих отзывов — разобрать их?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ มีรีวิวคะแนนต่ำ %@ รายการสัปดาห์นี้ ให้ฉันช่วยสรุปไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ için bu hafta %@ düşük puanlı yorum var, özetleyeyim mi?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У %@ за тиждень %@ поганих відгуків — розібрати їх?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tuần này có %@ đánh giá thấp, để mình tóm tắt nhé?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ 这周有 %2$@ 条差评，要不要我帮你理一理？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 這週有 %@ 條負評，要不要我幫你理一理？"
+          }
+        }
+      }
+    },
     "%@–%@ %@" : {
       "localizations" : {
         "ar" : {
@@ -4854,6 +5449,244 @@
         }
       }
     },
+    "%@为什么跌了 %@？帮我查查原因" : {
+      "comment" : "Question sent to Ask when tapping a proactive drop bubble.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لماذا انخفض %1$@ بنسبة %2$@؟ ساعدني في معرفة السبب."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warum ist %@ um %@ gesunken? Hilf mir bei der Ursachensuche."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Why did %@ drop by %@? Help me look into it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Por qué bajó %@ un %@? Ayúdame a revisar la causa."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Por qué bajó %@ un %@? Ayúdame a ver la causa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pourquoi %@ a-t-il baissé de %@ ? Aide-moi à trouver la cause."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ में %@ की गिरावट क्यों आई? कारण पता करने में मदद करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perché %@ è sceso del %@? Aiutami a capire il motivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@が %@ 下がった理由は？原因を調べてください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) %@ 떨어진 이유가 뭔가요? 원인을 찾아줘"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Por que %@ caiu %@? Me ajude a investigar o motivo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porque é que %@ desceu %@? Ajuda-me a perceber a causa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Почему %@ упал на %@? Помоги разобраться в причине."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ทำไม %@ ถึงลดลง %@? ช่วยหาสาเหตุให้หน่อย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ neden %@ düştü? Nedenini araştırmama yardım et."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чому %@ впав на %@? Допоможи з’ясувати причину."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tại sao %@ lại giảm %@? Giúp mình tìm nguyên nhân nhé."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@为什么跌了 %2$@？帮我查查原因"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@為什麼跌了 %@？幫我查查原因"
+          }
+        }
+      }
+    },
+    "%@少了 %@，想不想查一下原因？" : {
+      "comment" : "Proactive cat bubble for a revenue drop.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انخفض %1$@ بنسبة %2$@، هل نتحقق من السبب؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist um %@ gesunken – Ursache prüfen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is down %@—want to check why?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ bajó un %@, ¿investigamos por qué?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ bajó un %@, ¿vemos por qué?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a baissé de %@, on regarde pourquoi ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ कम हुआ है, क्या कारण पता करें?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ è sceso del %@, vuoi scoprire perché?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@が %@ 減っています。原因を調べますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) %@ 줄었어요. 원인을 찾아볼까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ caiu %@. Quer investigar o motivo?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ desceu %@. Queres ver porquê?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ снизилась на %@ — узнать почему?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ลดลง %@ อยากลองหาสาเหตุไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ düştü, nedenine bakalım mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ знизилася на %@ — перевірити чому?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ giảm %@, bạn muốn tìm nguyên nhân không?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@少了 %2$@，想不想查一下原因？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@少了 %@，想不想查一下原因？"
+          }
+        }
+      }
+    },
     "%@涨了 %@" : {
       "comment" : "A short tag for a suggested question: a number that rose by this share.",
       "localizations" : {
@@ -5091,6 +5924,244 @@
         }
       }
     },
+    "%@涨了 %@，帮我查查这波是从哪来的" : {
+      "comment" : "Question sent to Ask when tapping a proactive rise bubble.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ارتفع %1$@ بنسبة %2$@، ساعدني في معرفة مصدر هذا الارتفاع."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist um %@ gestiegen – hilf mir herauszufinden, woher dieser Anstieg kommt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is up %@—help me find out where this surge came from."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ subió un %@; ayúdame a averiguar de dónde vino este impulso."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ subió un %@; ayúdame a ver de dónde vino este aumento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a augmenté de %@ : aide-moi à voir d'où vient cette hausse."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ में %@ की बढ़ोतरी हुई है, पता लगाएँ यह उछाल कहाँ से आया।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ è salito del %@: aiutami a capire da dove arriva questa crescita."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@が %@ 増えました。この伸びがどこから来たか調べてください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) %@ 올랐어요. 이 상승이 어디서 왔는지 찾아줘"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ subiu %@. Me ajude a descobrir de onde veio essa alta."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ subiu %@. Ajuda-me a descobrir de onde veio esta subida."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ вырос на %@ — помоги выяснить, откуда этот рост."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ เพิ่มขึ้น %@ ช่วยหาทีว่าการเติบโตนี้มาจากไหน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ arttı; bu artışın nereden geldiğini bulmama yardım et."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ зріс на %@ — допоможи з’ясувати, звідки це зростання."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tăng %@, giúp mình xem đợt tăng này đến từ đâu nhé."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@涨了 %2$@，帮我查查这波是从哪来的"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@漲了 %@，幫我查查這波是從哪來的"
+          }
+        }
+      }
+    },
+    "%@涨了 %@，想不想查查从哪来的？" : {
+      "comment" : "Proactive cat bubble for a metric spike.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ارتفع %1$@ بنسبة %2$@، هل نعرف مصدره؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist um %@ gestiegen – woher kommt das?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ jumped %@—want to see where it came from?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ subió un %@, ¿vemos de dónde vino?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ subió un %@, ¿vemos de dónde viene?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a grimpé de %@, on cherche d'où ça vient ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ बढ़ा है, क्या जानें यह कहाँ से आया?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ è salito del %@, vediamo da dove arriva?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@が %@ 増えました。どこから来たか調べますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) %@ 올랐어요. 어디서 늘었는지 볼까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ subiu %@. Quer ver de onde veio?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ subiu %@. Queres ver de onde veio?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ вырос на %@ — посмотреть источник?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ เพิ่มขึ้น %@ อยากรู้ไหมว่ามาจากไหน?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ arttı, nereden geldiğine bakalım mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ зріс на %@ — глянути звідки?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tăng %@, bạn muốn xem đến từ đâu không?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@涨了 %2$@，想不想查查从哪来的？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@漲了 %@，想不想查查從哪來的？"
+          }
+        }
+      }
+    },
     "%@跌了 %@" : {
       "comment" : "A short tag for a suggested question: a number that fell by this share.",
       "localizations" : {
@@ -5206,6 +6277,125 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@跌了 %@"
+          }
+        }
+      }
+    },
+    "%@跌了 %@，想不想看看怎么回事？" : {
+      "comment" : "Proactive cat bubble for a metric drop.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تراجع %1$@ بنسبة %2$@، هل نلقي نظرة؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ fiel um %@ – wollen wir nachsehen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ dropped %@—want to look into it?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cayó un %@, ¿vemos qué pasó?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ bajó un %@, ¿vemos qué pasó?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a chuté de %@, on jette un œil ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ गिरा है, क्या देखें क्या हुआ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ è calato del %@, vediamo cosa succede?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@が %@ 下がっています。何があったか見ますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) %@ 떨어졌어요. 무슨 일인지 볼까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ caiu %@. Quer ver o que houve?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ caiu %@. Queres ver o que se passa?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ упал на %@ — разобраться, что случилось?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ลดลง %@ อยากดูไหมว่าเกิดอะไรขึ้น?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ düştü, ne olduğuna bakalım mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ впав на %@ — розібратися, що сталося?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ giảm %@, bạn muốn xem chuyện gì xảy ra không?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@跌了 %2$@，想不想看看怎么回事？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@跌了 %@，想不想看看怎麼回事？"
           }
         }
       }
@@ -14532,6 +15722,119 @@
         }
       }
     },
+    "GitHub 有 %@ 个 PR 等你 review，要不要我先帮你过一遍？" : {
+      "comment" : "Proactive cat bubble for GitHub pull requests waiting for review.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هناك %@ طلبات دمج على GitHub بانتظار مراجعتك، هل أتفقدها أولاً؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ GitHub-PRs warten auf dein Review – soll ich sie kurz vorsortieren?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ GitHub PRs await your review—want me to triage them first?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tienes %@ PR de GitHub por revisar, ¿quieres que les eche un vistazo primero?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tienes %@ PR en GitHub por revisar, ¿les echo un vistazo primero?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ PR GitHub attendent ta revue, je les passe en revue d'abord ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub पर %@ PR आपकी समीक्षा के लिए इंतज़ार में हैं, क्या मैं पहले देख लूँ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ci sono %@ PR su GitHub da revisionare: ci do prima un'occhiata?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub で %@ 件の PR がレビュー待ちです。先に目を通しましょうか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 리뷰를 기다리는 PR이 %@개 있어요. 먼저 훑어볼까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Há %@ PRs no GitHub esperando sua revisão. Quer que eu dê uma olhada antes?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Há %@ PRs no GitHub à espera da tua revisão. Queres que os veja primeiro?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На GitHub %@ PR ждут твоего ревью — просмотреть их сначала?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "มี PR บน GitHub รอคุณรีวิว %@ รายการ อยากให้ฉันช่วยดูก่อนไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub'da incelemeni bekleyen %@ PR var, önce bir göz atayım mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На GitHub %@ PR чекають на твоє рев’ю — переглянути їх спершу?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Có %@ PR trên GitHub chờ bạn review, để mình xem qua trước nhé?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 有 %@ 個 PR 等你 review，要不要我先幫你過一遍？"
+          }
+        }
+      }
+    },
     "Google Play · 近 28 天使用时遇到崩溃的人占比" : {
       "localizations" : {
         "ar" : {
@@ -18118,6 +19421,119 @@
         }
       }
     },
+    "今天还没嗅过数据，要不要先刷一遍看看？" : {
+      "comment" : "Daytime proactive cat bubble offering the first refresh of the day.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم نتفقد أرقام اليوم بعد، هل نحدّثها الآن؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute noch nicht geschnüffelt – Zahlen jetzt aktualisieren?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haven't sniffed today's numbers yet—want to refresh now?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hemos olfateado los datos de hoy, ¿actualizamos?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía no revisamos los datos de hoy, ¿actualizamos?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On n'a pas encore flairé les chiffres du jour, on actualise ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आज के आंकड़े अभी तक नहीं देखे हैं, क्या अभी रिफ्रेश करें?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non abbiamo ancora fiutato i numeri di oggi: aggiorniamo?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日はまだ数字をクンクンしていません。更新してみますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 데이터를 아직 안 맡아봤어요. 한 번 새로고침할까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda não farejamos os números de hoje. Quer atualizar?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda não farejámos os números de hoje. Queres atualizar?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сегодня ещё не обнюхивали цифры — обновить сейчас?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "วันนี้ยังไม่ได้ดมข้อมูลเลย ลองรีเฟรชดูสักรอบไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bugünün sayılarına henüz bakmadık, şimdi yenileyelim mi?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сьогодні ще не перевіряли цифри — оновити зараз?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hôm nay chưa ngó số liệu lần nào, làm mới xem thử nhé?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天還沒嗅過數據，要不要先刷一遍看看？"
+          }
+        }
+      }
+    },
     "今日%@" : {
       "localizations" : {
         "ar" : {
@@ -20022,6 +21438,119 @@
         }
       }
     },
+    "刚来一条 %@ 星差评，要不要我先帮你看看？" : {
+      "comment" : "Proactive cat bubble for a single recent low-star review.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وصلت للتو مراجعة %@ نجوم، هل تريد أن أتفقدها لك؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerade kam eine %@-Sterne-Bewertung rein – soll ich nachsehen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A new %@-star review just came in—want me to check it?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acaba de llegar una reseña de %@ estrellas, ¿la reviso por ti?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recién llegó una reseña de %@ estrellas, ¿la reviso por ti?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un nouvel avis %@ étoile vient d'arriver, je jette un œil ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अभी %@ स्टार की एक नई समीक्षा आई है, क्या मैं देखूँ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È appena arrivata una recensione da %@ stelle: ci do un'occhiata?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ つ星の低評価が届きました。先に見ておきましょうか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "별 %@개 리뷰가 방금 왔어요. 먼저 살펴볼까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chegou uma avaliação de %@ estrela agora. Quer que eu veja?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chegou agora uma avaliação de %@ estrela. Queres que eu veja?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Только что пришёл отзыв на %@ ★ — посмотреть его?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เพิ่งมีรีวิว %@ ดาวเข้ามา อยากให้ฉันช่วยดูก่อนไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az önce %@ yıldızlı yeni bir yorum geldi, bakalım mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Щойно прийшов відгук на %@ ★ — переглянути його?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vừa có một đánh giá %@ sao mới, để mình xem trước nhé?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剛來一條 %@ 星負評，要不要我先幫你看看？"
+          }
+        }
+      }
+    },
     "删定时任务" : {
       "comment" : "A step of an answer: a scheduled task was deleted.",
       "localizations" : {
@@ -20583,6 +22112,119 @@
         }
       }
     },
+    "刷一遍" : {
+      "comment" : "Short CTA on a proactive cat bubble to trigger a refresh.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحديث"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizar"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiser"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "रिफ्रेश करें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新する"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새로고침"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizar"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновить"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รีเฟรช"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yenile"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оновити"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Làm mới"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷一遍"
+          }
+        }
+      }
+    },
     "加条件" : {
       "localizations" : {
         "ar" : {
@@ -21027,6 +22669,232 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "去掉條件"
+          }
+        }
+      }
+    },
+    "去查查" : {
+      "comment" : "Short CTA on a proactive cat bubble to investigate an anomaly.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحقق"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check why"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Investigar"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Investigar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifier"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जाँचें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scopri"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "調べる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인하기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver motivo"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver motivo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверить"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไปเช็ก"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İncele"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перевірити"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tìm hiểu"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去查查"
+          }
+        }
+      }
+    },
+    "去看看" : {
+      "comment" : "Short CTA on a proactive cat bubble to inspect reviews or messages.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عرض"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansehen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take a look"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voir"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "देखें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "見てみる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "살펴보기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dar uma olhada"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Посмотреть"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไปดู"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Göz at"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подивитися"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xem ngay"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去看看"
           }
         }
       }
@@ -22603,6 +24471,345 @@
         }
       }
     },
+    "帮我总结一下 GitHub 上等我 review 的 PR，看看哪些最急" : {
+      "comment" : "Question sent to Ask when tapping the proactive GitHub PR bubble.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لخّص طلبات الدمج على GitHub التي تنتظر مراجعتي وحدد أكثرها إلحاحاً."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fasse die GitHub-PRs zusammen, die auf mein Review warten, und hebe die dringendsten hervor."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Summarize the GitHub PRs waiting for my review and highlight the most urgent ones."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume los PR de GitHub pendientes de mi revisión y destaca los más urgentes."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume los PR de GitHub pendientes de mi revisión y destaca los más urgentes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résume les PR GitHub en attente de ma revue et signale les plus urgentes."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub पर मेरी समीक्षा के लिए प्रतीक्षारत PR का सार दें और सबसे ज़रूरी बताएँ।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riassumi le PR di GitHub in attesa della mia revisione ed evidenzia le più urgenti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub でレビュー待ちの PR を要約して、急ぎのものを教えてください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에서 내 리뷰를 기다리는 PR을 요약하고 급한 것부터 알려줘"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resuma os PRs do GitHub aguardando minha revisão e destaque os mais urgentes."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume os PRs do GitHub à espera da minha revisão e destaca os mais urgentes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Суммируй PR на GitHub, ожидающие моего ревью, и выдели самые срочные."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ช่วยสรุป PR บน GitHub ที่รอฉันรีวิว และบอกว่าอันไหนด่วนที่สุด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub'da incelememi bekleyen PR'ları özetle ve en acil olanları öne çıkar."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підсумуй PR на GitHub, що чекають на моє рев’ю, та виділи найтерміновіші."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tóm tắt các PR trên GitHub đang chờ mình review và chỉ ra những PR gấp nhất."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "幫我總結一下 GitHub 上等我 review 的 PR，看看哪些最急"
+          }
+        }
+      }
+    },
+    "帮我看" : {
+      "comment" : "Short CTA on a proactive cat bubble asking the cat to check inbox or PRs.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحقق لي"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachsehen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for me"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revísalo"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revísalo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regarde"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "मेरे लिए देखें"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "見てきて"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "봐줘"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver pra mim"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vê por mim"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Глянь"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ช่วยดูหน่อย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benim için bak"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Глянь"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xem giúp"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "幫我看"
+          }
+        }
+      }
+    },
+    "帮我看看 Linear 里未读和最近分配给我的任务，按紧急程度理一理" : {
+      "comment" : "Question sent to Ask when tapping the proactive Linear unread bubble.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحقق من رسائلي غير المقروءة والمهام المسندة إليّ في Linear ورتبها حسب الأولوية."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sieh dir meine ungelesenen Linear-Nachrichten und zugewiesenen Aufgaben an und sortiere sie nach Dringlichkeit."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check my unread Linear messages and assigned issues, and sort them by urgency."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa mis mensajes sin leer y tareas asignadas en Linear y ordénalos por urgencia."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa mis mensajes sin leer y tareas asignadas en Linear y ordénalos por urgencia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regarde mes messages non lus et tâches assignées dans Linear, puis trie-les par urgence."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linear में मेरे अपठित संदेश और मुझे सौंपे गए कार्य देखें और उन्हें प्राथमिकता के अनुसार क्रमबद्ध करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla i miei messaggi non letti e le attività assegnate su Linear e ordinali per urgenza."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linear の未読メッセージと自分に割り当てられた課題を、緊急度順に整理してください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linear의 읽지 않은 메시지와 내게 배정된 이슈를 긴급도 순으로 정리해 줘"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veja minhas mensagens não lidas e tarefas atribuídas no Linear, ordenadas por urgência."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vê as minhas mensagens não lidas e tarefas atribuídas no Linear, por ordem de urgência."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Посмотри мои непрочитанные сообщения и назначенные задачи в Linear и отсортируй их по срочности."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ช่วยดูข้อความที่ยังไม่ได้อ่านและงานที่ได้รับมอบหมายใน Linear แล้วเรียงตามความเร่งด่วนที"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linear'daki okunmamış mesajlarıma ve bana atanan görevlere bakıp aciliyetine göre sırala."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перевір мої непрочитані повідомлення та призначені задачі в Linear і впорядкуй їх за терміновістю."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Xem giúp mình các tin chưa đọc và việc được giao trên Linear, sắp xếp theo mức độ gấp."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "幫我看看 Linear 裡未讀和最近分配給我的任務，按緊急程度理一理"
+          }
+        }
+      }
+    },
     "平台按" : {
       "localizations" : {
         "ar" : {
@@ -23278,6 +25485,232 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "怎麼數人"
+          }
+        }
+      }
+    },
+    "总结一下" : {
+      "comment" : "Short CTA on the late-night proactive cat bubble.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لخّص"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zusammenfassen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Summarize"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resumir"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resumir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résumer"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सार बताएँ"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riassumi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まとめる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요약해 줘"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resumir"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resumir"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Итоги"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "สรุปให้หน่อย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özetle"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підсумок"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tóm tắt"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "總結一下"
+          }
+        }
+      }
+    },
+    "想不想我帮你看看未读的 Linear 消息是什么？" : {
+      "comment" : "Proactive cat bubble asking whether to check unread Linear messages.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد أن أتفقد محتوى رسائلك غير المقروءة في Linear؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soll ich kurz nachsehen, was in deinen ungelesenen Linear-Nachrichten steht?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Want me to check what's in your unread Linear messages?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quieres que vea qué dicen tus mensajes sin leer de Linear?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quieres que vea qué hay en tus mensajes sin leer de Linear?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu veux que je regarde ce qu'il y a dans tes messages Linear non lus ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "क्या मैं आपके अपठित Linear संदेश देख लूँ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuoi che dia un'occhiata ai tuoi messaggi non letti su Linear?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linear の未読メッセージが何か、先に見てきましょうか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linear에 안 읽은 메시지가 뭔지 내가 먼저 확인해 볼까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quer que eu veja o que tem nas suas mensagens não lidas do Linear?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queres que eu veja o que há nas tuas mensagens não lidas do Linear?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хочешь, посмотрю, что пришло в непрочитанных в Linear?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "อยากให้ฉันช่วยดูไหมว่าข้อความ Linear ที่ยังไม่ได้อ่านมีอะไรบ้าง?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Okunmamış Linear mesajlarında ne olduğuna bakalım mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хочеш, подивлюся, що в непрочитаних повідомленнях Linear?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn muốn mình xem giúp tin nhắn chưa đọc trên Linear là gì không?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想不想我幫你看看未讀的 Linear 訊息是什麼？"
           }
         }
       }
@@ -27661,6 +30094,119 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "日期"
+          }
+        }
+      }
+    },
+    "早呀，今天还没嗅过数据，要不要先刷一遍？" : {
+      "comment" : "Morning proactive cat bubble offering the first refresh of the day.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "صباح الخير! لم نتفقد أرقام اليوم بعد، هل نحدّثها؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guten Morgen! Heute noch nicht geschnüffelt – jetzt aktualisieren?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Morning! Haven't sniffed today's numbers yet—refresh now?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¡Buenos días! Aún no miramos los datos de hoy, ¿actualizamos?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¡Buen día! Todavía no revisamos los datos de hoy, ¿actualizamos?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bonjour ! On n'a pas encore flairé les chiffres du jour, on actualise ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सुप्रभात! आज के आंकड़े अभी तक नहीं देखे, क्या रिफ्रेश करें?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buongiorno! Non abbiamo ancora visto i numeri di oggi: aggiorniamo?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "おはよう！今日はまだ数字をクンクンしていないよ、更新する？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좋은 아침! 오늘 데이터를 아직 안 봤어요. 먼저 새로고침할까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bom dia! Ainda não farejamos os números de hoje. Vamos atualizar?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bom dia! Ainda não farejámos os números de hoje. Vamos atualizar?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доброе утро! Сегодня ещё не смотрели цифры — обновим?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "อรุณสวัสดิ์! วันนี้ยังไม่ได้ดมข้อมูลเลย รีเฟรชก่อนไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Günaydın! Bugünün sayılarına henüz bakmadık, yenileyelim mi?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доброго ранку! Сьогодні ще не дивилися цифри — оновимо?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chào buổi sáng! Hôm nay chưa xem số liệu, làm mới trước nhé?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "早呀，今天還沒嗅過數據，要不要先刷一遍？"
           }
         }
       }
@@ -32833,6 +35379,119 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用 SQL 查"
+          }
+        }
+      }
+    },
+    "用三句话帮我总结一下今天所有项目的重点，看完好早点休息" : {
+      "comment" : "Question sent to Ask when tapping the late-night summary bubble.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لخّص أهم أحداث اليوم في جميع مشاريعي في ثلاث جمل حتى أخلد للراحة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fasse die heutigen Highlights aller Projekte in drei Sätzen zusammen, damit ich schlafen gehen kann."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Summarize today's highlights across all my projects in three sentences so I can call it a night."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resúmeme en tres frases lo más importante de hoy en todos mis proyectos para irme a descansar."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resúmeme en tres frases lo más importante de hoy en todos mis proyectos para ir a descansar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résume en trois phrases l'essentiel d'aujourd'hui pour tous mes projets avant que j'aille dormir."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आज के सभी प्रोजेक्ट्स की मुख्य बातें तीन वाक्यों में बता दें ताकि मैं आराम कर सकूँ।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riassumi in tre frasi i punti salienti di oggi per tutti i progetti così vado a riposare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日の全プロジェクトの要点を3文でまとめて。見たら早く寝るよ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 모든 프로젝트 핵심을 세 문장으로 요약해 줘. 보고 일찍 자려고"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resuma em três frases os destaques de hoje de todos os meus projetos para eu descansar."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume em três frases os destaques de hoje de todos os meus projetos para eu descansar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подведи итог сегодняшнего дня по всем проектам в трёх предложениях, чтобы я мог пойти спать."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ช่วยสรุปประเด็นสำคัญวันนี้ของทุกโปรเจกต์ใน 3 ประโยคที ดูจบจะได้รีบนอน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm projelerimdeki bugünün öne çıkanlarını üç cümlede özetle de uyuyayım."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підсумуй головне за сьогодні по всіх проєктах у трьох реченнях, щоб я міг піти відпочивати."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tóm tắt điểm nổi bật hôm nay của tất cả dự án trong ba câu để mình đi ngủ sớm nhé."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用三句話幫我總結一下今天所有專案的重點，看完好早點休息"
           }
         }
       }
@@ -40887,6 +43546,119 @@
         }
       }
     },
+    "这么晚还在看数呀，要不要我帮你总结一句今天的重点？" : {
+      "comment" : "Warm late-night proactive cat bubble offering a quick summary.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ما زلت تتابع الأرقام متأخراً؟ هل ألخص لك أهم ما حدث اليوم؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch so spät bei den Zahlen? Soll ich dir heute kurz zusammenfassen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still checking numbers late? Want a quick summary of today's highlights?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Aún mirando cifras tan tarde? ¿Quieres un resumen rápido de hoy?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Aún viendo números tan tarde? ¿Te hago un resumen rápido de hoy?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore sur les chiffres à cette heure ? Tu veux un rapide résumé du jour ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इतनी रात में भी आंकड़े देख रहे हैं? क्या आज का छोटा सा सार बताऊँ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancora sui numeri a quest'ora? Vuoi un breve riassunto di oggi?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "夜遅くまでお疲れさま。今日の要点だけさっとまとめようか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "늦은 밤까지 보고 있네요. 오늘 핵심만 짧게 정리해 드릴까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda olhando números tão tarde? Quer um resumo rápido de hoje?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda a ver números tão tarde? Queres um resumo rápido de hoje?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё ещё смотришь цифры так поздно? Сделать короткую сводку за день?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ดึกแล้วยังดูตัวเลขอยู่เลย ให้ฉันสรุปไฮไลต์วันนี้สั้นๆ ไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu saatte hâlâ sayılara mı bakıyorsun? Bugünü kısaca özetleyeyim mi?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ще дивишся цифри так пізно? Зробити короткий підсумок дня?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khuya rồi vẫn xem số liệu à, để mình tóm tắt nhanh điểm chính hôm nay nhé?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這麼晚還在看數呀，要不要我幫你總結一句今天的重點？"
+          }
+        }
+      }
+    },
     "这周" : {
       "localizations" : {
         "ar" : {
@@ -41219,6 +43991,232 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這週哪個專案最值得看？"
+          }
+        }
+      }
+    },
+    "这周有 %@ 条差评，要不要我帮你理一理？" : {
+      "comment" : "Proactive cat bubble for several recent low-star reviews.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هناك %@ مراجعات منخفضة هذا الأسبوع، هل ألخصها لك؟"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Woche gab es %@ schlechte Bewertungen – kurz zusammenfassen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are %@ low reviews this week—want a quick rundown?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay %@ reseñas bajas esta semana, ¿te las resumo?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay %@ reseñas bajas esta semana, ¿te las resumo?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il y a %@ avis négatifs cette semaine, je te fais un résumé ?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस सप्ताह %@ कम स्टार समीक्षाएँ हैं, क्या मैं सार बनाऊँ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ci sono %@ recensioni negative questa settimana: le riassumo?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今週は %@ 件の低評価があります。まとめましょうか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번 주 낮은 리뷰가 %@건 있어요. 정리해 드릴까요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Houve %@ avaliações baixas esta semana. Quer um resumo?"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Houve %@ avaliações baixas esta semana. Queres um resumo?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "За эту неделю %@ плохих отзывов — разобрать их?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "สัปดาห์นี้มีรีวิวคะแนนต่ำ %@ รายการ ให้ฉันช่วยสรุปไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu hafta %@ düşük puanlı yorum var, özetleyeyim mi?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "За цей тиждень %@ поганих відгуків — розібрати їх?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tuần này có %@ đánh giá thấp, để mình tóm tắt nhé?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這週有 %@ 條負評，要不要我幫你理一理？"
+          }
+        }
+      }
+    },
+    "这周那 %@ 条差评都在说什么？顺便帮我起草回复建议" : {
+      "comment" : "Question sent to Ask when tapping a proactive low-review bubble.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عمّ تتحدث المراجعات المنخفضة الـ %@ هذا الأسبوع؟ واقترح عليّ مسودات للرد."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worum geht es in den %@ schlechten Bewertungen dieser Woche? Entwirf mir auch passende Antworten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What are the %@ low reviews from this week saying? Also draft reply suggestions for me."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué dicen las %@ reseñas bajas de esta semana? Redacta también borradores de respuesta."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué dicen las %@ reseñas bajas de esta semana? Redacta también borradores de respuesta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que disent les %@ avis négatifs de cette semaine ? Prépare-moi aussi des brouillons de réponse."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस सप्ताह की %@ कम स्टार समीक्षाओं में क्या कहा गया है? साथ ही जवाब के सुझाव भी तैयार करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cosa dicono le %@ recensioni negative di questa settimana? Prepara anche delle bozze di risposta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今週の %@ 件の低評価は何について書かれていますか？返信案も作ってください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번 주 낮은 리뷰 %@건의 내용을 알려주고 답글 초안도 써 줘"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que dizem as %@ avaliações baixas desta semana? Também rascunhe sugestões de resposta."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que dizem as %@ avaliações baixas desta semana? Faz também rascunhos de resposta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "О чём пишут в %@ плохих отзывах за эту неделю? Заодно набросай варианты ответов."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รีวิวคะแนนต่ำ %@ รายการสัปดาห์นี้พูดถึงอะไรบ้าง? ช่วยร่างคำตอบแนะนำให้ด้วยนะ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu haftaki %@ düşük puanlı yorumda neler söyleniyor? Yanıt taslakları da hazırla."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Про що пишуть у %@ поганих відгуках за цей тиждень? Заодно підготуй варіанти відповідей."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đánh giá thấp tuần này nói về điều gì? Soạn giúp mình gợi ý phản hồi luôn nhé."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這週那 %@ 條負評都在說什麼？順便幫我起草回覆建議"
           }
         }
       }
