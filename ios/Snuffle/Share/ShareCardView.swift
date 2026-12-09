@@ -109,11 +109,11 @@ struct ShareCardView: View {
             .padding(.horizontal, 14)
         // The cat behind the panel's top trailing corner, only its face above the edge, paws over it.
         .background(alignment: .topTrailing) {
-            CatStill(pose: pose, wear: content.wear, width: 92)
+            CatStill(pose: pose, wear: content.wear, look: content.look, width: 92)
                 .padding(.trailing, 34)
         }
         .overlay(alignment: .topTrailing) {
-            CatPaws(out: true, width: 92)
+            CatPaws(out: true, width: 92, coat: content.look.coat)
                 .offset(y: -92 * CatPaws.flatDrop)
                 .padding(.trailing, 34)
         }
@@ -200,28 +200,17 @@ struct ShareCardView: View {
 private struct CatStill: View {
     var pose: CatPose
     var wear: CatWear
+    var look: CatLook
     var width: CGFloat
     @Environment(\.accent) private var accent
+    @Environment(AppModel.self) private var model: AppModel?
 
     var body: some View {
         let unit = width / CatGeometry.size.width
-        CatFace(pose: pose, unit: unit, colors: CatColors(cat: Palette.cat, eye: accent, pupil: Palette.onAccent), wear: wear)
+        let resolvedAccent = model?.settings.accent ?? .lemon
+        let colors = CatColors.resolved(cat: Palette.cat, accent: resolvedAccent, accentColor: accent, pupil: Palette.onAccent, look: look)
+        CatFace(pose: pose, unit: unit, colors: colors, wear: wear, look: look)
             .frame(width: width, height: CatGeometry.size.height * unit)
-            .overlay {
-                // Asleep, its shut eyes show as two lines.
-                if pose.lid >= 1 {
-                    Canvas { canvas, _ in
-                        canvas.scaleBy(x: unit, y: unit)
-                        for center in CatGeometry.eyes {
-                            let eye = CatGeometry.eyeRect(center)
-                            var line = Path()
-                            line.move(to: CGPoint(x: eye.minX - 1, y: eye.midY + 2))
-                            line.addQuadCurve(to: CGPoint(x: eye.maxX + 1, y: eye.midY + 2), control: CGPoint(x: eye.midX, y: eye.midY + 5))
-                            canvas.stroke(line, with: .color(accent), style: StrokeStyle(lineWidth: CatGeometry.happyEyeStroke, lineCap: .round))
-                        }
-                    }
-                }
-            }
             .offset(y: -unit * CatGeometry.Rim.out)
             .accessibilityHidden(true)
     }

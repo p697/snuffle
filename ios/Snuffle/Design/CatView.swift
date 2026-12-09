@@ -14,11 +14,13 @@ struct PeekingCat: View {
     var motion = CatMotion()
     /// A tap pokes it, a hold makes it purr; otherwise touches go through to what is behind.
     var touchable = false
+    /// Optional look override (used by the wardrobe preview and award certificate).
+    var look: CatLook? = nil
     @Environment(AppModel.self) private var model: AppModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        CatHead(state: state, ready: ready, width: width, hopLimit: hopLimit, motion: motion, touchable: touchable)
+        CatHead(state: state, ready: ready, width: width, hopLimit: hopLimit, motion: motion, touchable: touchable, look: look)
             .overlay(alignment: .topTrailing) {
                 // Nothing new: after a look to the left, a bubble with nothing in it.
                 if state.reaction == .look {
@@ -38,8 +40,12 @@ struct PeekingCat: View {
 
     /// Where the edge crosses the head, on its grid.
     private var rimLine: CGFloat {
-        // A hat rises above its ears: ducking takes it down with them.
-        if state.ducking { return CatGeometry.Rim.ducked - (model?.catWear.hat == true ? CatGeometry.hatRise : 0) }
+        // Tall headwear and Maine Coon lynx tips rise above classic ear tips: ducking takes them down cleanly.
+        if state.ducking {
+            let resolvedLook = look ?? model?.catLook ?? .standard
+            let resolvedWear = model?.catWear ?? CatWear()
+            return CatGeometry.Rim.ducked - CatCoatStyle.duckRise(for: resolvedLook, wear: resolvedWear)
+        }
         if state.out { return CatGeometry.Rim.out }
         return state.peeking ? CatGeometry.Rim.peek : CatGeometry.Rim.rest
     }
@@ -74,6 +80,9 @@ struct CatPaws: View {
     var kneading = false
     /// Distance each paw sits from the middle; nil follows the head's own `CatGeometry.pawSpread`.
     var spread: CGFloat? = nil
+    /// Optional coat override (for wardrobe previews and share cards); nil follows the app's cat.
+    var coat: CatCoat? = nil
+    @Environment(AppModel.self) private var model: AppModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// One paw's press, every `kneadStep` seconds the other one.
@@ -82,13 +91,16 @@ struct CatPaws: View {
     var body: some View {
         let paw = width * 0.192
         let spread = self.spread ?? (CatGeometry.pawSpread * width / CatGeometry.size.width)
+        let style = CatCoatStyle.style(for: coat ?? model?.catLook.coat ?? .classicBlack, classicFur: Palette.cat)
+        let borderColor = style.hasInkOutline ? CatCoatStyle.ink : Palette.paper
+        let toeColor = style.hasInkOutline ? CatCoatStyle.ink.opacity(0.45) : Palette.paper.opacity(0.5)
         TimelineView(.animation(paused: !kneading || reduceMotion)) { context in
             let press = kneading && !reduceMotion ? Self.press(at: context.date.timeIntervalSinceReferenceDate) : (left: 0, right: 0)
             HStack(spacing: max(0, 2 * spread - paw)) {
-                Paw(size: paw).rotationEffect(.degrees(-14), anchor: .bottom)
+                Paw(size: paw, fill: style.leftPaw, border: borderColor, toe: toeColor).rotationEffect(.degrees(-14), anchor: .bottom)
                     .scaleEffect(x: 1, y: 1 - 0.14 * press.left, anchor: .bottom)
                     .offset(y: paw * 0.19 * press.left)
-                Paw(size: paw).rotationEffect(.degrees(14), anchor: .bottom)
+                Paw(size: paw, fill: style.rightPaw, border: borderColor, toe: toeColor).rotationEffect(.degrees(14), anchor: .bottom)
                     .scaleEffect(x: 1, y: 1 - 0.14 * press.right, anchor: .bottom)
                     .offset(y: paw * 0.19 * press.right)
             }
@@ -110,21 +122,25 @@ struct CatPaws: View {
 
     private struct Paw: View {
         var size: CGFloat
+        var fill: Color
+        var border: Color
+        var toe: Color
 
         var body: some View {
-            UnevenRoundedRectangle(topLeadingRadius: size / 2, bottomLeadingRadius: size * 0.42, bottomTrailingRadius: size * 0.42, topTrailingRadius: size / 2)
-                .fill(Palette.cat)
+            let shape = UnevenRoundedRectangle(topLeadingRadius: size / 2, bottomLeadingRadius: size * 0.42, bottomTrailingRadius: size * 0.42, topTrailingRadius: size / 2)
+            shape
+                .fill(fill)
                 .overlay(alignment: .top) {
                     // Two toe lines.
                     HStack(spacing: size * 0.24) {
                         Capsule().frame(width: 1.4, height: size * 0.28)
                         Capsule().frame(width: 1.4, height: size * 0.28)
                     }
-                    .foregroundStyle(Palette.paper.opacity(0.5))
+                    .foregroundStyle(toe)
                     .padding(.top, 1)
                 }
                 .frame(width: size, height: size * 0.67)
-                .background(UnevenRoundedRectangle(topLeadingRadius: size / 2, bottomLeadingRadius: size * 0.42, bottomTrailingRadius: size * 0.42, topTrailingRadius: size / 2).stroke(Palette.paper, lineWidth: min(4, max(2, size * 0.35))))
+                .background(shape.stroke(border, lineWidth: min(4, max(2, size * 0.35))))
         }
     }
 }
@@ -187,6 +203,8 @@ struct CatHead: View {
     var motion = CatMotion()
     /// A tap pokes it, a hold makes it purr.
     var touchable = false
+    /// Optional look override (for live previews in the wardrobe or award certificate).
+    var look: CatLook? = nil
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -209,10 +227,13 @@ struct CatHead: View {
         let dozing = dozes
         // The clock runs only while something moves: a cat at rest draws nothing per frame.
         let moving = state.sniffing || state.thinking || state.rummaging > 0 || state.reaction == .look || state.reading || state.watching || state.petted || act != nil
+        let resolvedLook = look ?? model?.catLook ?? .standard
+        let resolvedAccent = model?.settings.accent ?? .lemon
+        let resolvedColors = CatColors.resolved(cat: Palette.cat, accent: resolvedAccent, accentColor: accent, pupil: Palette.onAccent, look: resolvedLook)
         TimelineView(.animation(paused: !moving || reduceMotion)) { context in
             let sniff = sniffPhase(at: context.date)
             let pose = pose(at: context.date, sniff: sniff, dozing: dozing)
-            CatFace(pose: pose, unit: unit, bob: sniff.bob, squash: motion.squash, colors: CatColors(cat: Palette.cat, eye: accent, pupil: Palette.onAccent), wear: wear)
+            CatFace(pose: pose, unit: unit, bob: sniff.bob, squash: motion.squash, colors: resolvedColors, wear: wear, look: resolvedLook)
                 .equatable()
         }
         .frame(width: width, height: CatGeometry.size.height * unit)

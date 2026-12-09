@@ -92,6 +92,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var refreshOnOpen: Bool
     /// Sources the person asked not to be told about when they fail: the numbers read from them are still marked.
     public var mutedSources: Set<ConnectorID>
+    /// The cat's breed, coat, eye colours and accessories, shared with widgets and share cards.
+    public var catLook: CatLook
 
     public init(
         demoMode: Bool = false,
@@ -100,7 +102,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         haptics: Bool = true,
         sound: Bool = false,
         refreshOnOpen: Bool = false,
-        mutedSources: Set<ConnectorID> = []
+        mutedSources: Set<ConnectorID> = [],
+        catLook: CatLook = .standard
     ) {
         self.demoMode = demoMode
         self.theme = theme
@@ -109,10 +112,11 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.sound = sound
         self.refreshOnOpen = refreshOnOpen
         self.mutedSources = mutedSources
+        self.catLook = catLook
     }
 
     enum CodingKeys: String, CodingKey {
-        case demoMode, theme, accent, haptics, sound, mutedSources
+        case demoMode, theme, accent, haptics, sound, mutedSources, catLook
         /// A new key: the setting used to be on by default and was saved either way, so the old `refreshOnOpen` cannot
         /// tell a choice from the old default. Every install starts from manual again.
         case refreshOnOpen = "autoRefreshOnOpen"
@@ -129,6 +133,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         sound = try container.decodeIfPresent(Bool.self, forKey: .sound) ?? standard.sound
         refreshOnOpen = try container.decodeIfPresent(Bool.self, forKey: .refreshOnOpen) ?? standard.refreshOnOpen
         mutedSources = Set(try container.decodeIfPresent([String].self, forKey: .mutedSources)?.map(ConnectorID.init(rawValue:)) ?? [])
+        catLook = (try? container.decodeIfPresent(CatLook.self, forKey: .catLook)) ?? standard.catLook
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -140,6 +145,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         try container.encode(sound, forKey: .sound)
         try container.encode(refreshOnOpen, forKey: .refreshOnOpen)
         try container.encode(mutedSources.map(\.rawValue).sorted(), forKey: .mutedSources)
+        try container.encode(catLook, forKey: .catLook)
     }
 }
 

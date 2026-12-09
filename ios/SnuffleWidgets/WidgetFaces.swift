@@ -29,6 +29,7 @@ nonisolated struct TodayEntry: TimelineEntry {
     /// How the cat in the corner looks, and what it wears today.
     var cat = WidgetCatMood.plain
     var wear = CatWear()
+    var look = CatLook()
 
     /// `metric` added up over the rows that have it; nil when none does.
     func total(_ metric: Metric) -> Double? {
@@ -65,7 +66,8 @@ nonisolated struct TodayEntry: TimelineEntry {
             demo: settings.demoMode && !SharedContainer.hidesDemoMarks, accent: settings.accent,
             primary: primary, secondary: secondary, projectName: chosen?.name,
             cat: .after(rows.map { (cache.overviewMarks[$0.id], $0.failed) }, lastRefresh: settings.demoMode ? nil : cache.lastRefresh, now: now),
-            wear: .today(memory: memory, now: now)
+            wear: .today(memory: memory, now: now),
+            look: settings.catLook
         )
     }
 
@@ -118,10 +120,13 @@ struct WidgetCat: View {
 
     var body: some View {
         let unit = width / CatGeometry.size.width
+        let accentColor = WidgetPalette.accent(entry.accent)
+        let colors = CatColors.resolved(cat: WidgetPalette.cat, accent: entry.accent, accentColor: accentColor, pupil: WidgetPalette.onAccent, look: entry.look)
         CatFace(
             pose: entry.cat.pose, unit: unit,
-            colors: CatColors(cat: WidgetPalette.cat, eye: WidgetPalette.accent(entry.accent), pupil: WidgetPalette.onAccent),
-            wear: entry.wear
+            colors: colors,
+            wear: entry.wear,
+            look: entry.look
         )
         .frame(width: width, height: CatGeometry.size.height * unit)
         .accessibilityHidden(true)

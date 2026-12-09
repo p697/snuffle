@@ -207,8 +207,9 @@ struct ShareContent: Equatable {
     /// Today's refreshes and the time, at the foot.
     var refreshes: Int
     var date: Date
-    /// What the app's cat wears today, so the card's cat matches it.
+    /// What the app's cat wears today and how it looks, so the card's cat matches it.
     var wear = CatWear()
+    var look = CatLook()
 
     /// As tall as its content rather than 4:5: an answer is shared whole, however long.
     var grows: Bool {

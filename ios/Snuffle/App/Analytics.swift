@@ -323,6 +323,18 @@ enum Analytics {
         capture("cat_played", properties)
     }
 
+    /// The person changed the cat's breed/coat, eye colours or accessories (from 设置 › 猫猫的样子 or an award).
+    static func catLookSaved(_ look: CatLook, accent: AppSettings.Accent) {
+        capture("cat_look_saved", [
+            "coat": look.coat.rawValue,
+            "breed": look.coat.breed.rawValue,
+            "odd_eyes": look.isOddEyes(accent: accent),
+            "custom_eyes": look.usesCustomEyes,
+            "headwear": look.headwear.rawValue,
+            "eyewear": look.eyewear.rawValue,
+        ])
+    }
+
     /// The cat brought an award at the end of a refresh. Only its kind, never its number or product.
     static func awardBrought(_ kind: Award.Kind) {
         capture("award_brought", ["kind": kind.name])

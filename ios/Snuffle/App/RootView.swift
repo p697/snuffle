@@ -498,7 +498,7 @@ struct SignInRequest: Identifiable {
 }
 
 enum PaywallReason: String, Identifiable {
-    case projects, history, widgets, ask, tasks, general
+    case projects, history, widgets, ask, tasks, cat, general
     var id: String { rawValue }
 }
 
