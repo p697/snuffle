@@ -130,6 +130,7 @@ struct AskAttachPicker: View {
                     searching = true
                     searchFocused = true
                 }
+                .accessibilityIdentifier("askAttachSearch")
             }
         }
         .padding(.horizontal, 16)
@@ -683,6 +684,8 @@ private struct AskAttachSearch: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
     @State private var reading = 0
+    @State private var remoteInsights: [UUID: [InsightSearchHit]] = [:]
+    @State private var remoteLoading = false
 
     /// Rows listed at most, so a short word on many dashboards stays quick.
     static let limit = 60
@@ -725,11 +728,18 @@ private struct AskAttachSearch: View {
                     Text("还在读 \(reading) 个看板").font(.system(size: 14)).foregroundStyle(Palette.mute)
                 }
                 .padding(.vertical, 8)
+            } else if remoteLoading {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("正在搜索…").font(.system(size: 14)).foregroundStyle(Palette.mute)
+                }
+                .padding(.vertical, 8)
             } else if !words.isEmpty, groups.isEmpty {
                 Text("没有找到").font(.system(size: 15)).foregroundStyle(Palette.mute).frame(maxWidth: .infinity, minHeight: 120)
             }
         }
         .task { await readShelves() }
+        .task(id: words) { await searchRemote(words) }
     }
 
     private func resultRow(_ row: Found) -> some View {
@@ -800,41 +810,89 @@ private struct AskAttachSearch: View {
     }
 
     private func found(_ words: String) -> [(title: String, project: Project?, rows: [Found], boards: [DashboardSummary])] {
-        func matches(_ text: String?) -> Bool { text?.localizedStandardContains(words) ?? false }
+        let terms = SearchTerms(words)
+        func matches(_ primary: [String], secondary: [String] = []) -> Bool {
+            SearchMatch.evaluate(terms, primary: primary, secondary: secondary.map { ($0, false) }) != nil
+        }
         var left = Self.limit
         var groups: [(title: String, project: Project?, rows: [Found], boards: [DashboardSummary])] = []
-        let conversation = answerCharts.filter { matches($0.title) }.prefix(left)
+        let conversation = answerCharts.filter { matches([$0.title], secondary: [$0.subtitle]) }.prefix(left)
         if !conversation.isEmpty {
             groups.append((String(localized: "这次对话"), nil, conversation.map { Found(item: $0, place: $0.subtitle, thumb: $0.thumb(in: model)) }, []))
             left -= conversation.count
         }
         for project in projects where left > 0 {
             var rows: [Found] = []
-            for item in AskAttachment.cardNumbers(project, model: model) where matches(item.title) {
+            for item in AskAttachment.cardNumbers(project, model: model) where matches([item.title]) {
                 rows.append(Found(item: item, place: String(localized: "卡片上的数"), thumb: item.thumb(in: model)))
             }
-            for item in AskAttachment.pageCharts(project, model: model) where matches(item.title) {
+            for item in AskAttachment.pageCharts(project, model: model) where matches([item.title], secondary: [item.about ?? ""]) {
                 rows.append(Found(item: item, place: "Snuffle", thumb: item.thumb(in: model)))
             }
             let boards = project.posthog == nil ? [] : (model.shelf(for: project) ?? []) + (opened[project.id] ?? [])
-            var seen = Set<Int>()
-            for ref in boards where seen.insert(ref.id).inserted {
+            var seenBoards = Set<Int>()
+            var seenTiles = Set<Int>()
+            for ref in boards where seenBoards.insert(ref.id).inserted {
                 let run = model.dashboardRun(for: project, ref)
-                for tile in run.tiles where rows.count < left && tile.kind != .text && (matches(run.name(of: tile)) || matches(ref.name)) {
-                    let item = AskAttachment.dashboardChart(tile, name: run.name(of: tile), result: run.results[tile.id], project: project.id)
+                for tile in run.tiles where rows.count < left && tile.kind != .text {
+                    let display = run.name(of: tile)
+                    let secondary = [tile.detail ?? "", tile.tags.joined(separator: " "), ref.name, SearchTerms.kindKeywords(for: tile.kind).joined(separator: " ")]
+                    guard matches([display, tile.name], secondary: secondary), seenTiles.insert(tile.id).inserted else { continue }
+                    let item = AskAttachment.dashboardChart(tile, name: display, result: run.results[tile.id], project: project.id)
                     rows.append(Found(item: item, place: ref.name, thumb: run.shapes[tile.id].map { AskThumb($0, zone: project.zone) }, tile: (tile, run, project)))
+                }
+            }
+            if project.posthog != nil {
+                let byId = Dictionary((model.dashboardLists[project.id] ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                for hit in remoteInsights[project.id] ?? [] where rows.count < left && hit.tile.kind != .text && seenTiles.insert(hit.id).inserted {
+                    let tile = hit.tile
+                    let boardName = tile.dashboards.compactMap { byId[$0]?.name }.first ?? (tile.dashboard.id > 0 ? tile.dashboard.name : nil)
+                    let item = AskAttachment.dashboardChart(tile, name: tile.name, result: hit.cachedResult, project: project.id)
+                    let thumb = hit.cachedResult.map { AskThumb($0.shape(for: tile, currency: project.posthog?.baseCurrency), zone: project.zone) }
+                    rows.append(Found(item: item, place: boardName ?? String(localized: "独立图表"), thumb: thumb))
                 }
             }
             rows = Array(rows.prefix(left))
             left -= rows.count
-            // Dashboards by name, generated ones last: what is opened most often comes first.
-            let named = project.posthog == nil ? [] : (model.dashboardLists[project.id] ?? []).filter { matches($0.name) }
+            // Dashboards by name, description and tags, generated ones last: what is opened most often comes first.
+            let named = project.posthog == nil ? [] : (model.dashboardLists[project.id] ?? []).filter {
+                matches([$0.name], secondary: [$0.description ?? "", $0.tags.joined(separator: " ")])
+            }
                 .sorted { ($0.generated ? 1 : 0, $1.lastSeen ?? .distantPast) < ($1.generated ? 1 : 0, $0.lastSeen ?? .distantPast) }
                 .prefix(left)
             left -= named.count
             if !rows.isEmpty || !named.isEmpty { groups.append((project.name, project, rows, Array(named))) }
         }
         return groups
+    }
+
+    private func searchRemote(_ words: String) async {
+        let terms = SearchTerms(words)
+        guard terms.allowsRemote else {
+            remoteInsights = [:]
+            remoteLoading = false
+            return
+        }
+        remoteLoading = true
+        try? await Task.sleep(for: .milliseconds(280))
+        guard !Task.isCancelled else { return }
+        let posthogProjects = projects.filter { $0.posthog != nil }
+        let provider = model.provider
+        var found: [UUID: [InsightSearchHit]] = [:]
+        await withTaskGroup(of: (UUID, [InsightSearchHit]).self) { group in
+            for project in posthogProjects {
+                group.addTask {
+                    let hits = (try? await provider.searchInsights(terms: terms, for: project, limit: 15)) ?? []
+                    return (project.id, hits)
+                }
+            }
+            for await (id, hits) in group {
+                if !hits.isEmpty { found[id] = hits }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        remoteInsights = found
+        remoteLoading = false
     }
 
     /// Reads each shelf's dashboards not read yet: their charts' names and what PostHog last computed, nothing run.

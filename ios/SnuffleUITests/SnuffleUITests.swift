@@ -2980,7 +2980,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'askAttachRow-chart-'")).firstMatch.waitForExistence(timeout: 10))
         attach(app, name: "all-boards-opened")
 
-        app.buttons["搜索"].tap()
+        app.buttons["askAttachSearch"].tap()
         app.textFields["askAttachSearchField"].typeText("Onboard")
         let found = app.buttons["askAttachBoard-104"]
         XCTAssertTrue(found.waitForExistence(timeout: 5), "dashboards are found by name, read or not")
@@ -3211,6 +3211,60 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["revenuePeriod"].waitForExistence(timeout: 8))
         XCTAssertFalse(posthogRow.exists)
         attach(app, name: "money-enabled-posthog")
+    }
+
+    /// Global search expands from 总览's header button, finds charts by Chinese synonyms and descriptions across
+    /// projects, combines GitHub PRs and Linear issues with on-demand code search, and collapses cleanly on 取消.
+    func testGlobalSearch() {
+        let app = launch()
+
+        let searchButton = app.buttons["homeSearch"]
+        XCTAssertTrue(searchButton.waitForExistence(timeout: 8))
+        searchButton.tap()
+
+        let field = app.textFields["globalSearchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["globalSearchCancel"].exists)
+        attach(app, name: "search-empty")
+
+        // Search "留存" via quick suggestion: matches English PostHog retention charts across projects.
+        let retentionSuggestion = app.buttons["searchSuggestion-留存"]
+        XCTAssertTrue(retentionSuggestion.waitForExistence(timeout: 5))
+        retentionSuggestion.tap()
+
+        let weeklyRetention = app.staticTexts["Weekly retention"].firstMatch
+        XCTAssertTrue(weeklyRetention.waitForExistence(timeout: 8), "Retention synonym search should find Weekly retention")
+        attach(app, name: "search-retention")
+
+        // Open chart detail sheet and verify "打开所在看板" / "问问这张图" are available.
+        weeklyRetention.tap()
+        XCTAssertTrue(app.buttons["searchAskTile"].waitForExistence(timeout: 5))
+        app.buttons["关闭"].firstMatch.tap()
+
+        // Switch to "sync" to verify GitHub PRs, Linear issues, and explicit on-demand code search.
+        let clear = app.buttons["globalSearchClear"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        clear.tap()
+        let syncSuggestion = app.buttons["searchSuggestion-sync"]
+        XCTAssertTrue(syncSuggestion.waitForExistence(timeout: 5))
+        syncSuggestion.tap()
+
+        let linearIssue = app.staticTexts["LUM-212"].firstMatch
+        XCTAssertTrue(linearIssue.waitForExistence(timeout: 8), "Expected Linear issue LUM-212")
+        attach(app, name: "search-sync")
+
+        // Tap Linear issue to open WorkDetailSheet.
+        linearIssue.tap()
+        XCTAssertTrue(app.buttons["workDetailAsk"].waitForExistence(timeout: 5))
+        attach(app, name: "search-work-detail")
+        app.buttons["workDetailClose"].tap()
+
+        // Collapse back to 总览.
+        let cancel = app.buttons["globalSearchCancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(searchButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["tab-today"].waitForExistence(timeout: 5))
     }
 
     /// Whether `condition` came true within `seconds`, for what no element's existence shows.

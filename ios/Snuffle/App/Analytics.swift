@@ -427,6 +427,8 @@ enum Analytics {
         case offer
         /// 待你处理 on 总览.
         case todo
+        /// Global search on 总览.
+        case search
     }
 
     static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool, hasPhoto: Bool, attachments: [AskAttachment]) {
@@ -458,6 +460,8 @@ enum Analytics {
         case tileSheet = "tile_sheet"
         /// 让问问起草 on the review reply sheet.
         case replySheet = "reply_sheet"
+        /// A metric, chart or item opened from global search on 总览.
+        case search
         /// 追问这个数 on a cited number's detail sheet in an answer.
         case cardSheet = "card_sheet"
     }
@@ -632,6 +636,26 @@ enum Analytics {
 
     static func orderOpened(_ platform: ConnectorID, payer: PayerOutcome) {
         capture("order_opened", ["platform": platform.analyticsName, "payer": payer.rawValue])
+    }
+
+    enum SearchResultKind: String {
+        case project, metric, chart, board, github, linear, review, code
+        case askFallback = "ask_fallback"
+    }
+
+    /// Global search expanded from 总览's header. Never captures the query.
+    static func searchOpened() {
+        capture("search_opened")
+    }
+
+    /// One result tapped in global search. Never captures the query, item name or value.
+    static func searchResultOpened(kind: SearchResultKind, remote: Bool) {
+        capture("search_result_opened", ["kind": kind.rawValue, "source": remote ? "remote" : "local"])
+    }
+
+    /// Explicit on-demand GitHub code search triggered from global search.
+    static func searchCodeTriggered() {
+        capture("search_code_triggered")
     }
 }
 

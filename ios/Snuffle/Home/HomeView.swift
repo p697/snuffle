@@ -18,6 +18,9 @@ struct HomeView: View {
     @State private var editingToDos = false
     /// The project pages open on top of the overview.
     @State private var path: [UUID] = []
+    @State private var searchStore = GlobalSearchStore()
+    @Namespace private var searchMorph
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         // 待你处理 where the person put it, while it has something to show (`ToDoLayout.shows`).
@@ -26,38 +29,59 @@ struct HomeView: View {
         let cards = model.homeCards(toDos: showsToDos)
         let canReorder = cards.count > 1
         let projects = Dictionary(uniqueKeysWithValues: model.projects.map { ($0.id, $0) })
+        let searching = sheets.homeSearching
         NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    HomeHeader { settingsSheet = .settings }
-                    ForEach(cards, id: \.self) { card in
-                        switch card {
-                        case .toDos:
-                            HomeToDoRow(todos: todos)
-                                .contextMenu {
-                                    if !model.settings.demoMode {
-                                        toDoMenu(canReorder: canReorder, isLast: cards.last == .toDos)
-                                    }
+            Group {
+                if searching {
+                    VStack(spacing: 0) {
+                        expandedSearchHeader
+                        GlobalSearchView(
+                            store: searchStore,
+                            openProject: { project, board in
+                                closeSearch()
+                                model.openBoards[project.id] = board
+                                path = [project.id]
+                            },
+                            dismissSearch: closeSearch
+                        )
+                        .transition(.opacity.combined(with: .offset(y: 10)))
+                    }
+                    .background(Palette.paper)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 12) {
+                            HomeHeader(searchMorph: searchMorph, openSearch: openSearch) { settingsSheet = .settings }
+                            ForEach(cards, id: \.self) { card in
+                                switch card {
+                                case .toDos:
+                                    HomeToDoRow(todos: todos)
+                                        .contextMenu {
+                                            if !model.settings.demoMode {
+                                                toDoMenu(canReorder: canReorder, isLast: cards.last == .toDos)
+                                            }
+                                        }
+                                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                                case .project(let id):
+                                    if let project = projects[id] { projectCard(project, canReorder: canReorder) }
                                 }
-                                .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
-                        case .project(let id):
-                            if let project = projects[id] { projectCard(project, canReorder: canReorder) }
+                            }
+                            if model.projects.isEmpty {
+                                EmptyProjects()
+                            }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        // Leave a gap above the floating refresh button at the end of the overview.
+                        .padding(.bottom, 24)
+                        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: showsToDos)
                     }
-                    if model.projects.isEmpty {
-                        EmptyProjects()
-                    }
+                    .scrollIndicators(.hidden)
+                    .clearsTabBar()
+                    .background(Palette.paper)
+                    .refreshable { await model.refreshAll() }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                // Leave a gap above the floating refresh button at the end of the overview.
-                .padding(.bottom, 24)
-                .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: showsToDos)
             }
-            .scrollIndicators(.hidden)
-            .clearsTabBar()
-            .background(Palette.paper)
-            .refreshable { await model.refreshAll() }
+            .animation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy(duration: 0.34, extraBounce: 0), value: searching)
             .navigationDestination(for: UUID.self) { id in
                 if let project = model.projects.first(where: { $0.id == id }) {
                     ProjectDetailView(project: project)
@@ -70,6 +94,10 @@ struct HomeView: View {
             .sheet(item: $editingCounting) { project in CountingEditor(project: project) }
             .sheet(isPresented: $editingToDos) { ToDoEditor(layout: model.toDoLayout) }
             .toolbar(.hidden, for: .navigationBar)
+            .onChange(of: model.settings.demoMode) {
+                searchStore.resetForModeChange()
+                if sheets.homeSearching { sheets.homeSearching = false }
+            }
         }
         #if DEBUG
         // `-openProject "Lumen Notes"` opens that project's page: the site's screenshots use it.
@@ -79,6 +107,81 @@ struct HomeView: View {
             if let project = model.projects.first(where: { $0.name == name }) { path = [project.id] }
         }
         #endif
+    }
+
+    private func openSearch() {
+        model.feedback.tap()
+        Analytics.searchOpened()
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy(duration: 0.34, extraBounce: 0)) {
+            sheets.homeSearching = true
+        }
+        searchFocused = true
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        searchStore.clearSession()
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.18) : .snappy(duration: 0.3, extraBounce: 0)) {
+            sheets.homeSearching = false
+        }
+    }
+
+    /// The top header expanded into the full-width search bar, morphing directly from `HomeHeader`'s search button.
+    private var expandedSearchHeader: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.navIcon)
+                    .foregroundStyle(Palette.ink)
+                    .matchedGeometryEffect(id: "homeSearchIcon", in: searchMorph)
+                TextField("搜索图表、数值、PR、Issue…", text: Binding(
+                    get: { searchStore.query },
+                    set: { searchStore.search($0, model: model) }
+                ))
+                .font(.system(size: 16))
+                .foregroundStyle(Palette.ink)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .onSubmit {
+                    searchStore.recordRecent(searchStore.query)
+                    searchStore.search(searchStore.query, model: model, immediate: true)
+                }
+                .accessibilityIdentifier("globalSearchField")
+                if !searchStore.query.isEmpty {
+                    Button {
+                        searchStore.search("", model: model)
+                        searchFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Palette.mute)
+                            .frame(width: 28, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清除")
+                    .accessibilityIdentifier("globalSearchClear")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background {
+                Capsule()
+                    .fill(Palette.card)
+                    .matchedGeometryEffect(id: "homeSearchPill", in: searchMorph)
+            }
+            .overlay { Capsule().strokeBorder(Palette.ink, lineWidth: 2) }
+
+            Button("取消", action: closeSearch)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .frame(height: 44)
+                .accessibilityIdentifier("globalSearchCancel")
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
     }
 
     private func projectCard(_ project: Project, canReorder: Bool) -> some View {
@@ -145,6 +248,8 @@ private struct HomeToDoRow: View {
 private struct HomeHeader: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var searchMorph: Namespace.ID
+    var openSearch: () -> Void
     var openSettings: () -> Void
 
     /// 总览, the way out of demo mode, then a short muted line with when the last refresh was. While a refresh runs
@@ -197,6 +302,25 @@ private struct HomeHeader: View {
                 }
             }
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86), value: model.isRefreshing)
+            if !model.projects.isEmpty {
+                Button(action: openSearch) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.navIcon)
+                        .foregroundStyle(Palette.ink)
+                        .matchedGeometryEffect(id: "homeSearchIcon", in: searchMorph)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                        .glassBackground(in: Circle())
+                        .background {
+                            Capsule()
+                                .fill(.clear)
+                                .matchedGeometryEffect(id: "homeSearchPill", in: searchMorph)
+                        }
+                }
+                .buttonStyle(TactilePressStyle(scale: 0.92, dim: 0.92))
+                .accessibilityLabel("搜索")
+                .accessibilityIdentifier("homeSearch")
+            }
             // Demo projects are fixed; the way out is the 示例 button.
             if !model.settings.demoMode {
                 HomeAddButton()
@@ -321,7 +445,9 @@ private struct HomeTitle: View {
         Text("总览")
             .font(Typeface.title(40))
             .foregroundStyle(Palette.ink)
-            .fixedSize()
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     var body: some View {
