@@ -217,6 +217,25 @@ public struct PostHogClient: Sendable {
         return response.results ?? []
     }
 
+    /// The properties `event`'s newest 100 sends of the last 30 days carry, PostHog's own (`$…`) included; none when it
+    /// was not sent. PostHog reads them (`EventTaxonomyQuery`): HogQL may not compute on the whole properties column.
+    public func propertyNames(projectId: Int, event: String) async throws -> [String] {
+        struct Body: Encodable {
+            struct Query: Encodable { let kind = "EventTaxonomyQuery"; let event: String; let maxPropertyValues = 1 }
+            let query: Query
+            let name = "snuffle_ask_property_names"
+        }
+        struct Response: Decodable {
+            struct Row: Decodable { let property: String }
+            let results: [Row]?
+        }
+        var request = try await request("api/projects/\(projectId)/query/")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(Body(query: .init(event: event)))
+        return (try await decode(Response.self, request).results ?? []).map(\.property)
+    }
+
     private func decode<T: Decodable>(_ type: T.Type, _ request: URLRequest) async throws -> T {
         try await withRenewal(request) { try await http.decode(type, $0, connector: .posthog) }
     }
