@@ -198,6 +198,79 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(welcome)
     }
 
+    /// Settings › 猫猫的样子: pick flagship breeds (BSH blue-white, orange tabby), apply lemon × lilac odd-eyes,
+    /// preview a Pro coat with the try-on banner leading to Paywall, and reset back to default.
+    func testCatWardrobeBreedsOddEyesAndProTryOn() throws {
+        if let session = try? SKTestSession(configurationFileNamed: "Products") {
+            session.resetToDefaultState()
+            session.disableDialogs = true
+            session.clearTransactions()
+        }
+        let app = launch()
+        app.buttons["settings"].tap()
+        let catRow = app.buttons["settingsCat"]
+        XCTAssertTrue(catRow.waitForExistence(timeout: 5))
+        catRow.tap()
+
+        XCTAssertTrue(app.buttons["catBreed_bsh"].waitForExistence(timeout: 5))
+        app.buttons["catBreed_bsh"].tap()
+        let bshBlueWhite = app.buttons["catCoat_bsh_blue_white"]
+        XCTAssertTrue(bshBlueWhite.waitForExistence(timeout: 3))
+        bshBlueWhite.tap()
+        attach(app, name: "cat-wardrobe-bsh-blue-white")
+
+        // Switch to orange tabby (free flagship).
+        app.buttons["catBreed_orange"].tap()
+        let orangeTabby = app.buttons["catCoat_orange_tabby"]
+        XCTAssertTrue(orangeTabby.waitForExistence(timeout: 3))
+        orangeTabby.tap()
+        attach(app, name: "cat-wardrobe-orange-tabby")
+
+        // Switch to Eyes tab and pick lemon × lilac odd-eyes.
+        let eyesTab = app.buttons["眼睛"]
+        XCTAssertTrue(eyesTab.waitForExistence(timeout: 3))
+        eyesTab.tap()
+        let oddPreset = app.buttons["catEyePreset_lemon-lilac"]
+        XCTAssertTrue(oddPreset.waitForExistence(timeout: 3))
+        oddPreset.tap()
+        attach(app, name: "cat-wardrobe-odd-eyes")
+
+        // Switch back to Breed tab and preview a Pro coat -> try-on banner opens Paywall.
+        app.buttons["品种"].tap()
+        app.buttons["catBreed_bsh"].tap()
+        let golden = app.buttons["catCoat_bsh_golden"]
+        XCTAssertTrue(golden.waitForExistence(timeout: 3))
+        golden.tap()
+        let upgrade = app.buttons["catWardrobeUpgradePro"]
+        XCTAssertTrue(upgrade.waitForExistence(timeout: 5), "locked Pro coat shows try-on banner with upgrade CTA")
+        attach(app, name: "cat-wardrobe-pro-tryon")
+        upgrade.tap()
+        XCTAssertTrue(app.buttons["closePaywall"].waitForExistence(timeout: 5))
+        attach(app, name: "cat-wardrobe-paywall")
+        app.buttons["closePaywall"].tap()
+
+        // Reset back to default.
+        let reset = app.buttons["catWardrobeReset"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 3))
+        reset.tap()
+    }
+
+    func testCatWardrobeLayout_de() { openCatWardrobeLayout("de") }
+    func testCatWardrobeLayout_ar() { openCatWardrobeLayout("ar") }
+
+    private func openCatWardrobeLayout(_ language: String) {
+        let app = makeApp(["-resetState", "-demo"], language: language)
+        app.launch()
+        app.buttons["settings"].tap()
+        let catRow = app.buttons["settingsCat"]
+        XCTAssertTrue(catRow.waitForExistence(timeout: 5))
+        catRow.tap()
+        XCTAssertTrue(app.buttons["catBreed_bsh"].waitForExistence(timeout: 5))
+        app.buttons["catBreed_bsh"].tap()
+        app.buttons["catCoat_bsh_blue_white"].tap()
+        attach(app, name: "cat-wardrobe-\(language)")
+    }
+
     /// Reviews in another language read translated, with the original a tap away; where translating fails the card
     /// offers the system's sheet; a reply goes out in the reviewer's language. `-fakeTranslation` stands in for Google.
     func testReviewTranslation() {
@@ -699,7 +772,7 @@ final class SnuffleUITests: XCTestCase {
         let trial = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '免费试用 7 天'"), object: purchase)
         XCTAssertEqual(XCTWaiter.wait(for: [trial], timeout: 10), .completed, "button says \(purchase.label)")
         XCTAssertTrue(app.staticTexts["先免费 7 天"].exists)
-        for perk in ["ask", "tasks", "projects", "history", "widgets"] {
+        for perk in ["ask", "tasks", "projects", "history", "widgets", "cat"] {
             let row = app.descendants(matching: .any)["perk-\(perk)"]
             XCTAssertTrue(row.exists, perk)
             XCTAssertFalse(row.isSelected, perk)

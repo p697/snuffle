@@ -37,6 +37,13 @@ public struct CatMemory: Codable, Sendable, Equatable {
         return years > 0 ? years : nil
     }
 
+    /// True once at least one full year has passed since the cat first read the person's own numbers.
+    public func hasReachedAnniversary(now: Date = .now, calendar: Calendar = .current) -> Bool {
+        guard let metOn else { return false }
+        let years = calendar.dateComponents([.year], from: calendar.startOfDay(for: metOn), to: calendar.startOfDay(for: now)).year ?? 0
+        return years >= 1
+    }
+
     /// Nothing refreshed for this many days, the cat has fallen asleep: it sleeps on the widgets, and yawns awake at the
     /// next refresh.
     public static let awayDays: Double = 3

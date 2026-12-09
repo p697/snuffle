@@ -2,7 +2,7 @@ import SnuffleKit
 import SwiftUI
 
 /// Pages pushed inside 设置.
-enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), changes, awards }
+enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), changes, awards, cat }
 
 /// 设置: Pro, the projects, the connections, 问问's model and memory, app language, how the app looks and refreshes, and demo mode.
 struct SettingsView: View {
@@ -42,6 +42,8 @@ struct SettingsView: View {
                         ChangeLogView()
                     case .awards:
                         AwardsView()
+                    case .cat:
+                        CatWardrobeView()
                     }
                 }
         }
@@ -312,9 +314,48 @@ struct SettingsView: View {
                     .accessibilityAddTraits(model.settings.accent == item ? .isSelected : [])
                 }
             }
+            RowDivider()
+            NavigationLink(value: SettingsRoute.cat) {
+                HStack(spacing: 12) {
+                    catPreviewThumbnail
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("猫猫的样子")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                        Text(model.settings.catLook.summary(accent: model.settings.accent))
+                            .font(.footnote)
+                            .foregroundStyle(Palette.ink2)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
+                }
+                .padding(.vertical, 2)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsCat")
         }
         .padding(18)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var catPreviewThumbnail: some View {
+        let width: CGFloat = 40
+        let unit = width / CatGeometry.size.width
+        let look = model.settings.catLook
+        let colors = CatColors.resolved(
+            cat: Palette.cat,
+            accent: model.settings.accent,
+            accentColor: accent,
+            pupil: Palette.onAccent,
+            look: look
+        )
+        return CatFace(pose: CatPose(), unit: unit, colors: colors, wear: model.catWear, look: look)
+            .frame(width: width, height: CatGeometry.size.height * unit)
+            .frame(width: 44, height: 40)
+            .accessibilityHidden(true)
     }
 
     private var demo: some View {

@@ -121,12 +121,13 @@ final class TaskStore {
         rescheduleTask?.cancel()
         let tasks = tasks
         let accent = model.settings.accent
+        let look = model.catLook
         rescheduleTask = Task {
             if debounced {
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled else { return }
             }
-            await TaskNotifications.schedule(tasks, accent: accent)
+            await TaskNotifications.schedule(tasks, accent: accent, look: look)
         }
     }
 
@@ -250,14 +251,20 @@ enum TaskNotifications {
             let epoch: Int
         }
         let accent: AppSettings.Accent
+        let look: CatLook
         let timeZone: String
         let entries: [Entry]
     }
 
-    @MainActor private static var lastSignature: ScheduleSignature?
-    @MainActor private static var pictureCache: [AppSettings.Accent: Data] = [:]
+    private struct PictureKey: Hashable {
+        let accent: AppSettings.Accent
+        let look: CatLook
+    }
 
-    static func schedule(_ tasks: [ScheduledTask], accent: AppSettings.Accent, now: Date = .now) async {
+    @MainActor private static var lastSignature: ScheduleSignature?
+    @MainActor private static var pictureCache: [PictureKey: Data] = [:]
+
+    static func schedule(_ tasks: [ScheduledTask], accent: AppSettings.Accent, look: CatLook = .standard, now: Date = .now) async {
         var upcoming: [(task: ScheduledTask, date: Date)] = []
         for task in tasks {
             var cursor = now
@@ -271,6 +278,7 @@ enum TaskNotifications {
         let limited = Array(upcoming.prefix(maxPending))
         let signature = ScheduleSignature(
             accent: accent,
+            look: look,
             timeZone: TimeZone.current.identifier,
             entries: limited.map {
                 .init(taskId: $0.task.id, title: TaskText.name($0.task), body: body($0.task), epoch: Int($0.date.timeIntervalSince1970))
@@ -283,7 +291,7 @@ enum TaskNotifications {
         guard !Task.isCancelled else { return }
         center.removePendingNotificationRequests(withIdentifiers: pending)
 
-        let picture = limited.isEmpty ? nil : self.picture(accent: accent)
+        let picture = limited.isEmpty ? nil : self.picture(accent: accent, look: look)
         let calendar = Calendar.current
         for (task, date) in limited {
             guard !Task.isCancelled else { return }
@@ -306,14 +314,15 @@ enum TaskNotifications {
         if !Task.isCancelled { lastSignature = signature }
     }
 
-    /// The picture beside a task's notification, as PNG: cached per accent so foreground resumes never re-render it.
+    /// The picture beside a task's notification, as PNG: cached per accent & look so foreground resumes never re-render it.
     @MainActor
-    private static func picture(accent: AppSettings.Accent) -> Data? {
-        if let cached = pictureCache[accent] { return cached }
-        let renderer = ImageRenderer(content: NotificationCat(accent: accent.color))
+    private static func picture(accent: AppSettings.Accent, look: CatLook) -> Data? {
+        let key = PictureKey(accent: accent, look: look)
+        if let cached = pictureCache[key] { return cached }
+        let renderer = ImageRenderer(content: NotificationCat(accent: accent, look: look))
         renderer.scale = 2
         guard let data = renderer.uiImage?.pngData() else { return nil }
-        pictureCache[accent] = data
+        pictureCache[key] = data
         return data
     }
 
@@ -344,16 +353,19 @@ enum TaskNotifications {
 /// The cat for a notification's picture, on a square 120 pt wide: its head nearly as wide, up to its nose over the
 /// bottom edge, looking up.
 private struct NotificationCat: View {
-    var accent: Color
+    var accent: AppSettings.Accent
+    var look: CatLook
     private static let side: CGFloat = 120
     private static let width: CGFloat = 112
 
     var body: some View {
         let unit = Self.width / CatGeometry.size.width
-        accent
+        let accentColor = accent.color
+        let colors = CatColors.resolved(cat: Palette.onAccent, accent: accent, accentColor: accentColor, pupil: Palette.onAccent, look: look)
+        accentColor
             .frame(width: Self.side, height: Self.side)
             .overlay(alignment: .bottom) {
-                CatFace(pose: CatPose(look: CGPoint(x: 0, y: -0.9)), unit: unit, colors: CatColors(cat: Palette.onAccent, eye: accent, pupil: Palette.onAccent))
+                CatFace(pose: CatPose(look: CGPoint(x: 0, y: -0.9)), unit: unit, colors: colors, look: look)
                     .frame(width: Self.width, height: CatGeometry.size.height * unit)
                     .offset(y: (CatGeometry.size.height - CatGeometry.Rim.out) * unit)
             }

@@ -221,6 +221,9 @@ final class AppModel {
     /// What the cat wears today: a hat on the person's anniversary or New Year.
     var catWear: CatWear { CatWear(hat: !Self.storeShots && catHat) }
 
+    /// The cat's breed, coat, eye colours and accessories; App Store captures keep the original look.
+    var catLook: CatLook { Self.storeShots ? .standard : settings.catLook }
+
     /// The person has been away long enough for the cat to have fallen asleep behind the button (`CatMemory.away`;
     /// not in demo mode, whose numbers are not theirs): the next refresh wakes it with a stretch, a yawn and a slow
     /// blink before it sniffs.

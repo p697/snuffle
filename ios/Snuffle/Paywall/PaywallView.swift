@@ -408,7 +408,7 @@ struct ProTerms: Equatable {
 
 /// What Pro adds, one poster row each.
 enum ProPerk: String, CaseIterable {
-    case ask, tasks, projects, history, widgets
+    case ask, tasks, projects, history, widgets, cat
 
     init?(_ reason: PaywallReason) {
         switch reason {
@@ -417,6 +417,7 @@ enum ProPerk: String, CaseIterable {
         case .projects: self = .projects
         case .history: self = .history
         case .widgets: self = .widgets
+        case .cat: self = .cat
         case .general: return nil
         }
     }
@@ -436,6 +437,7 @@ enum ProPerk: String, CaseIterable {
         case .history: "30"
         // The widget families in SnuffleWidgets.swift: two on the home screen, two on the lock screen.
         case .widgets: "4"
+        case .cat: "20+"
         }
     }
 
@@ -446,6 +448,7 @@ enum ProPerk: String, CaseIterable {
         case .projects: String(localized: "个项目", comment: "Paywall row after an infinity sign: unlimited projects.")
         case .history: String(localized: "天走势", comment: "Paywall row after a big 30: 30 days of history charts.")
         case .widgets: String(localized: "款小组件", comment: "Paywall row after a big 4: four widgets.")
+        case .cat: String(localized: "种猫猫与装扮", comment: "Paywall row after a big 20+: twenty-plus cat breeds, coats, rare eye colours and accessories.")
         }
     }
 
@@ -457,6 +460,7 @@ enum ProPerk: String, CaseIterable {
         case .projects: String(localized: "免费版最多 \(AppModel.freeProjectLimit) 个", comment: "Projects in the free version.")
         case .history: String(localized: "免费版看 7 天")
         case .widgets: String(localized: "桌面、锁屏各 2 款，免费版没有")
+        case .cat: String(localized: "金渐层、布偶、缅因、稀有瞳色与配饰")
         }
     }
 
@@ -467,6 +471,7 @@ enum ProPerk: String, CaseIterable {
         case .projects: String(localized: "项目不限")
         case .history: String(localized: "30 天走势")
         case .widgets: String(localized: "4 款小组件")
+        case .cat: String(localized: "20 种以上猫猫与装扮")
         }
     }
 }

@@ -122,9 +122,20 @@ struct AwardCertificate: View {
     @Environment(CatDirector.self) private var director: CatDirector?
     @State private var shown = false
     @State private var share: ShareRequest?
+    @State private var woreKeepsake = false
 
     private static let ink = Color(hex: 0x121210)
     private static let catWidth: CGFloat = 112
+
+    private var keepsake: CatKeepsake? { award.kind.keepsake }
+
+    private var previewLook: CatLook {
+        var look = model.catLook
+        if let keepsake, woreKeepsake || keepsake.isWorn(in: look) {
+            keepsake.apply(to: &look)
+        }
+        return look
+    }
 
     var body: some View {
         let text = AwardText(award)
@@ -196,26 +207,69 @@ struct AwardCertificate: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Palette.mute)
                 .padding(.top, 10)
+            if let keepsake {
+                keepsakeStrip(keepsake)
+                    .padding(.top, 12)
+            }
         }
         .foregroundStyle(Self.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 22)
         .padding(.top, 24)
         .padding(.bottom, 20)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(text.spoken))
+        .accessibilityElement(children: .contain)
         .background(alignment: .top) {
             // The cat behind the top edge, its chin on it.
             ZStack(alignment: .top) {
-                PeekingCat(state: CatState(out: true, petted: !reduceMotion), width: Self.catWidth)
+                PeekingCat(state: CatState(out: true, petted: !reduceMotion), width: Self.catWidth, look: previewLook)
                     .overlay(alignment: .topTrailing) { RisingHeart(still: reduceMotion).offset(x: 14, y: -Self.catWidth * 0.62) }
                 RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white)
             }
         }
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Self.ink, lineWidth: 3))
         .overlay(alignment: .top) {
-            CatPaws(out: true, width: Self.catWidth, kneading: !reduceMotion)
+            CatPaws(out: true, width: Self.catWidth, kneading: !reduceMotion, coat: previewLook.coat)
                 .offset(y: -Self.catWidth * CatPaws.flatDrop)
+        }
+    }
+
+    private func keepsakeStrip(_ keepsake: CatKeepsake) -> some View {
+        let wearing = woreKeepsake || keepsake.isWorn(in: model.settings.catLook)
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(keepsake.headline)
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(Self.ink)
+                Text("已放进「猫猫的样子」")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.mute)
+            }
+            Spacer(minLength: 6)
+            if wearing {
+                Text("已戴上")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Palette.mute)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+            } else {
+                Button("马上戴上") {
+                    woreKeepsake = true
+                    model.feedback.cheer()
+                    model.update { keepsake.apply(to: &$0.catLook) }
+                    Analytics.catLookSaved(model.settings.catLook, accent: model.settings.accent)
+                }
+                .font(.system(size: 12, weight: .heavy))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 34)
+                .background(Self.ink, in: Capsule())
+                .buttonStyle(TactilePressStyle(scale: 0.94))
+                .accessibilityIdentifier("awardWearKeepsake")
+            }
+        }
+        .padding(.top, 12)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color(hex: 0xE4E4DE)).frame(height: 1)
         }
     }
 }
