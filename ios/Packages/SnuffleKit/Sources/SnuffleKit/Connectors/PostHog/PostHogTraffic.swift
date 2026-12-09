@@ -25,6 +25,16 @@ public enum PostHogTraffic {
         scope.activity.map { "uniqExactIf(\(scope.unit), \($0))" } ?? "uniqExact(\(scope.unit))"
     }
 
+    /// People counted by `uvExpression` among the events that also meet `condition`.
+    static func uvExpression(_ scope: PeopleScope, where condition: String) -> String {
+        "uniqExactIf(\(scope.unit), \([scope.activity, condition].compactMap { $0 }.joined(separator: " AND ")))"
+    }
+
+    /// Days the on-demand month curve reads: its 30 and the 30 before, for the change and the dashed curve. Only that
+    /// read scans them (when 30 天 is chosen, cached hourly), never a refresh.
+    static let monthLength = 30
+    static let monthReadDays = 2 * monthLength
+
     // MARK: Queries
 
     /// Hourly UV and PV from `yesterdayStart` to now (a 24–48 hour scan). `GROUP BY ROLLUP(h, g, s)` gives the users'
@@ -41,11 +51,11 @@ public enum PostHogTraffic {
             + "\(PostHogQueries.and(scope.filter)) GROUP BY h\(PostHogQueries.manyRows)"
     }
 
-    /// Daily UV and PV over the last 30 days for the on-demand month curve, total and per shown surface.
+    /// Daily UV and PV over the last 30 days and the 30 before for the on-demand month curve, total and per shown surface.
     public static func monthDays(_ scope: PeopleScope, clock: ProjectClock, bySurface: Bool) -> String {
         let day = PostHogQueries.day("timestamp", clock: clock)
         let metrics = "\(uvExpression(scope)), countIf(\(pageviewCondition))"
-        let start = PostHogQueries.at(clock.historyStart(days: 30))
+        let start = PostHogQueries.at(clock.historyStart(days: monthReadDays))
         if bySurface, let sg = surfaceAndGroup(scope) {
             return "SELECT \(day) AS d, \(sg.surface) AS s, \(sg.group) AS g, \(metrics) FROM events WHERE timestamp >= \(start)"
                 + "\(PostHogQueries.and(scope.shown)) GROUP BY ROLLUP(d, g, s)\(PostHogQueries.manyRows)"
@@ -54,14 +64,17 @@ public enum PostHogTraffic {
             + "\(PostHogQueries.and(scope.filter)) GROUP BY d\(PostHogQueries.manyRows)"
     }
 
-    /// Exact deduplicated 30-day UV for the project total and each shown surface.
+    /// Exact deduplicated UV of the last 30 days and of the 30 before, for the project total and each shown surface, in
+    /// one scan.
     public static func monthTotals(_ scope: PeopleScope, clock: ProjectClock, bySurface: Bool) -> String {
-        let start = PostHogQueries.at(clock.historyStart(days: 30))
+        let split = PostHogQueries.at(clock.historyStart(days: monthLength))
+        let start = PostHogQueries.at(clock.historyStart(days: monthReadDays))
+        let metrics = "\(uvExpression(scope, where: "timestamp >= \(split)")), \(uvExpression(scope, where: "timestamp < \(split)"))"
         if bySurface, let sg = surfaceAndGroup(scope) {
-            return "SELECT \(sg.surface) AS s, \(sg.group) AS g, \(uvExpression(scope)) FROM events WHERE timestamp >= \(start)"
+            return "SELECT \(sg.surface) AS s, \(sg.group) AS g, \(metrics) FROM events WHERE timestamp >= \(start)"
                 + "\(PostHogQueries.and(scope.shown)) GROUP BY ROLLUP(g, s)\(PostHogQueries.manyRows)"
         }
-        return "SELECT '' AS s, 'u' AS g, \(uvExpression(scope)) FROM events WHERE timestamp >= \(start)\(PostHogQueries.and(scope.filter))"
+        return "SELECT '' AS s, 'u' AS g, \(metrics) FROM events WHERE timestamp >= \(start)\(PostHogQueries.and(scope.filter))"
     }
 
     /// Sign-ups (event-based new users) by day over the last `days` days and by hour since yesterday (`h` is -1 before),
@@ -75,9 +88,10 @@ public enum PostHogTraffic {
             + "GROUP BY d, h, s\(PostHogQueries.manyRows)"
     }
 
-    /// 30-day daily first-seen new users by surface/platform when `newUsers == .firstSeen`.
+    /// Daily first-seen new users over the last 30 days and the 30 before, by surface/platform, when
+    /// `newUsers == .firstSeen`.
     public static func monthFirstSeen(_ scope: PeopleScope, clock: ProjectClock) -> String {
-        let start = clock.historyStart(days: 30)
+        let start = clock.historyStart(days: monthReadDays)
         return "SELECT \(PostHogQueries.day("first", clock: clock)) AS d, p, count() "
             + "FROM \(PostHogQueries.firstUse(scope, from: start)) WHERE first >= \(PostHogQueries.at(start)) GROUP BY d, p\(PostHogQueries.manyRows)"
     }
@@ -181,9 +195,11 @@ public enum PostHogTraffic {
         return slice.count < 24 ? Array(repeating: 0, count: 24 - slice.count) + slice : slice
     }
 
-    /// Parses `monthDays` and `monthTotals`, with the month's new users by day, into a `TrafficMonth`.
-    public static func parseMonth(dayRows: [[JSONValue]], totalRows: [[JSONValue]], newUsers: NewUsers, clock: ProjectClock, countedAs: MetricSettings?) -> TrafficMonth {
-        let days = 30
+    /// Parses `monthDays` and `monthTotals`, with new users by day over the same 60 days, into a `TrafficMonth`: the
+    /// last 30 days are the curve, the 30 before its change and dashed curve. `compares` is false when the counting
+    /// starts inside those 30 days before, so a part of a month is not set against a whole one.
+    public static func parseMonth(dayRows: [[JSONValue]], totalRows: [[JSONValue]], newUsers: NewUsers, clock: ProjectClock, countedAs: MetricSettings?, compares: Bool = true) -> TrafficMonth {
+        let days = monthReadDays
         let index = dayIndex(clock: clock, days: days)
         let zeros = Array(repeating: 0, count: days)
         var totalUV = zeros
@@ -205,11 +221,12 @@ public enum PostHogTraffic {
             }
         }
 
-        var exactTotalUV: Int?
-        var exactSurfUV: [String: Int] = [:]
+        typealias Exact = (now: Int, before: Int?)
+        var exactTotalUV: Exact?
+        var exactSurfUV: [String: Exact] = [:]
         for row in totalRows where row.count >= 3 {
             let surface = row[0].string ?? ""
-            let uv = row[2].int ?? 0
+            let uv: Exact = (row[2].int ?? 0, row.count >= 4 ? row[3].int ?? 0 : nil)
             if surface.isEmpty {
                 if row[1].string == "u" { exactTotalUV = uv }
             } else if surface != PostHogQueries.unclaimed {
@@ -217,14 +234,21 @@ public enum PostHogTraffic {
             }
         }
 
-        func series(_ points: [Int], total: Int? = nil) -> TrafficSeries {
-            TrafficSeries(total: total ?? points.reduce(0, +), points: points)
+        /// The last `monthLength` of 60 days, with the days before as the comparison unless there is none.
+        func series(_ all: [Int], exact: Exact? = nil) -> TrafficSeries {
+            let points = Array(all.suffix(monthLength))
+            let before = Array(all.prefix(all.count - points.count))
+            let previous = exact.map { $0.before } ?? before.reduce(0, +)
+            guard compares, let previous, previous > 0 else {
+                return TrafficSeries(total: exact?.now ?? points.reduce(0, +), points: points)
+            }
+            return TrafficSeries(total: exact?.now ?? points.reduce(0, +), previousTotal: previous, points: points, previousPoints: before)
         }
-        let total = TrafficBundle(uv: series(totalUV, total: exactTotalUV), pv: series(totalPV), newUsers: series(newUsers.daily))
+        let total = TrafficBundle(uv: series(totalUV, exact: exactTotalUV), pv: series(totalPV), newUsers: series(newUsers.daily))
         var surfaces: [String: TrafficBundle] = [:]
         for id in Set(surfUV.keys).union(surfPV.keys).union(exactSurfUV.keys) {
             surfaces[id] = TrafficBundle(
-                uv: series(surfUV[id] ?? zeros, total: exactSurfUV[id]),
+                uv: series(surfUV[id] ?? zeros, exact: exactSurfUV[id]),
                 pv: series(surfPV[id] ?? zeros),
                 newUsers: series(newUsers.dailyBySurface[id] ?? zeros)
             )

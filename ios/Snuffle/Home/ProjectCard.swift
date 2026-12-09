@@ -167,8 +167,9 @@ private struct CardContent: View, Equatable {
         }
         .modifier(CardDropArea(editing: editing))
         .onChange(of: snapshot?.fetchedAt) { oldValue, newValue in
+            // A refresh rereads the 60-day scan only once its hourly cache is stale: 30 days barely move within an hour.
             guard !isPreview, oldValue != newValue, trafficRange == .month, canSeeMonth else { return }
-            model?.loadTrafficMonth(for: project, force: true)
+            model?.loadTrafficMonth(for: project)
         }
         .onChange(of: canSeeMonth) { _, allowed in
             if !allowed, trafficRange == .month { trafficRange = .today }
