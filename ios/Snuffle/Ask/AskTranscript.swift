@@ -601,14 +601,15 @@ private struct AskStatusLine: View {
                         waiting: live && waiting != nil, status: live ? status : nil, searching: running?.searching == true,
                         reading: !live && !peeking && turn.status == .running,
                         found: turn.steps.count(where: { $0.done && $0.failure == nil }),
-                        failed: turn.steps.count(where: { $0.done && $0.failure != nil }))
+                        failed: turn.steps.count(where: { $0.done && $0.failure != nil }),
+                        width: live ? CatSlot.workingWidth : CatSlot.readingWidth)
                 if hasContent {
                     statusButton(summary: summaryText, phase: phase)
                         .transition(.opacity)
                 }
             }
-            .padding(.top, peeking ? 12 : 0)
-            .frame(minHeight: 36, alignment: .leading)
+            .padding(.top, peeking ? 26 : 0)
+            .frame(minHeight: live || peeking ? 48 : 36, alignment: .leading)
             .animation(slotAnimation(open: slotOpen, launchingAway: launchingAway, peeking: peeking), value: slotOpen)
             .animation(peekingAnimation, value: peeking)
             .animation(contentAnimation, value: hasContent)
@@ -690,6 +691,11 @@ private struct AskStatusLine: View {
             : String(localized: "对一对数字", comment: "The cat, putting together what it looked up.")
     }
 
+    private var runningSubtitle: String? {
+        guard waiting == nil, let step = running, !step.searching, let detail = step.detail, !detail.isEmpty else { return nil }
+        return detail
+    }
+
     private func statusButton(summary: String?, phase: ContentPhase) -> some View {
         let canOpen = !live && !turn.steps.isEmpty
         return Button {
@@ -698,7 +704,7 @@ private struct AskStatusLine: View {
                 open.toggle()
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: live ? 10 : 6) {
                 if !turn.steps.isEmpty {
                     AskStamps(turn: turn.id, steps: turn.steps, stacked: !live && turn.status != .running,
                               looking: live || turn.status == .running, paused: paused)
@@ -706,7 +712,7 @@ private struct AskStatusLine: View {
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.82, anchor: .leading).combined(with: .opacity))
                 }
                 if live {
-                    AskShimmer(text: status, paused: paused)
+                    AskShimmer(text: status, subtitle: runningSubtitle, paused: paused)
                         .transition(reduceMotion ? .opacity : .asymmetric(
                             insertion: .opacity.combined(with: .offset(y: 4)),
                             removal: .opacity.combined(with: .offset(y: -3))
@@ -729,9 +735,9 @@ private struct AskStatusLine: View {
                     }
                 }
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 13.5, weight: .semibold))
             .foregroundStyle(Palette.ink2)
-            .frame(minHeight: 36)
+            .frame(minHeight: live || peekingInBox ? 48 : 36)
             .contentShape(Rectangle())
             .animation(contentAnimation, value: phase)
         }
@@ -755,24 +761,34 @@ private struct AskStatusLine: View {
     }
 }
 
-/// What is happening, in one line with a light sweeping across it; held still with Reduce Motion.
+/// What is happening, with a light sweeping across it; held still with Reduce Motion.
 private struct AskShimmer: View {
     var text: String
+    var subtitle: String? = nil
     var paused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            label
-                .font(.system(size: 14, weight: .semibold))
-                .lineLimit(1)
-                .id(text)
-                .transition(reduceMotion ? .opacity : .asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: 5)),
-                    removal: .opacity.combined(with: .offset(y: -4))
-                ))
+        VStack(alignment: .leading, spacing: 2) {
+            ZStack(alignment: .leading) {
+                label
+                    .font(.system(size: 16, weight: .bold))
+                    .lineLimit(1)
+                    .id(text)
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: 5)),
+                        removal: .opacity.combined(with: .offset(y: -4))
+                    ))
+            }
+            .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.86), value: text)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Palette.mute)
+                    .lineLimit(1)
+                    .transition(.opacity)
+            }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.86), value: text)
     }
 
     @ViewBuilder
@@ -809,6 +825,7 @@ private struct AskStamps: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let size: CGFloat = 20
+    static let activeSize: CGFloat = 24
     /// The most shown side by side; the rest are counted before them.
     static let shown = 5
 
@@ -821,8 +838,9 @@ private struct AskStamps: View {
             return Array(pool.suffix(limit))
         }()
         let hidden = stacked ? 0 : max(0, steps.count - settled.count - active.count)
+        let stampSize = stacked || !looking ? Self.size : Self.activeSize
 
-        HStack(spacing: stacked ? -7 : 5) {
+        HStack(spacing: stacked ? -7 : (looking ? 7 : 5)) {
             if hidden > 0 {
                 Text(verbatim: Format.delta(users: hidden))
                     .font(.system(size: 12, weight: .bold))
@@ -833,14 +851,14 @@ private struct AskStamps: View {
                     .accessibilityHidden(true)
             }
             ForEach(Array(settled.enumerated()), id: \.element.id) { index, step in
-                stamp(step)
+                stamp(step, size: stampSize)
                     .zIndex(Double(settled.count - index))
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
                     .accessibilityHidden(true)
             }
             if !active.isEmpty {
                 AskPeekBox(turn: turn, steps: active, paused: paused)
-                    .padding(.leading, settled.isEmpty ? 0 : 2)
+                    .padding(.leading, settled.isEmpty ? 0 : 3)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
             }
         }
@@ -850,11 +868,11 @@ private struct AskStamps: View {
         .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.84), value: stacked)
     }
 
-    private func stamp(_ step: AskStep) -> some View {
-        AskStepIcon(step: step, size: Self.size)
+    private func stamp(_ step: AskStep, size: CGFloat) -> some View {
+        AskStepIcon(step: step, size: size)
             .overlay(alignment: .bottomTrailing) {
                 if !stacked, let badge = badge(step) {
-                    StateGlyph(kind: badge, size: 11)
+                    StateGlyph(kind: badge, size: looking ? 12 : 11)
                         .padding(1.5)
                         .background(Palette.paper, in: Circle())
                         .offset(x: 5, y: 5)
@@ -863,7 +881,7 @@ private struct AskStamps: View {
             }
             // Paper around each, so a stack reads as separate stamps.
             .padding(1.5)
-            .background(Palette.paper, in: RoundedRectangle(cornerRadius: (Self.size + 3) * 0.27, style: .continuous))
+            .background(Palette.paper, in: RoundedRectangle(cornerRadius: (size + 3) * 0.27, style: .continuous))
     }
 
     private func badge(_ step: AskStep) -> StateGlyph.Kind? {
@@ -892,11 +910,11 @@ private struct AskPeekBox: View {
     /// Pop-up rise when the cat moves into a brand-new tool box.
     @State private var popOffset: CGFloat = 0
 
-    static let tile: CGFloat = 26
-    static let gap: CGFloat = 4
+    static let tile: CGFloat = 38
+    static let gap: CGFloat = 5
 
     private var dual: Bool { steps.count > 1 }
-    private var catWidth: CGFloat { dual ? 32 : 30 }
+    private var catWidth: CGFloat { dual ? 54 : 48 }
     private var boxWidth: CGFloat {
         let one = Self.tile + 3
         return dual ? one * 2 + Self.gap : one
@@ -931,8 +949,8 @@ private struct AskPeekBox: View {
             // Clip cleanly just behind the box's top edge so the head never peeks out the bottom corners while diving.
             .mask(alignment: .top) {
                 Rectangle()
-                    .frame(width: catWidth + 44, height: 62)
-                    .offset(y: -60)
+                    .frame(width: catWidth + 56, height: 96)
+                    .offset(y: -94)
             }
         }
         .overlay(alignment: .top) {
@@ -953,7 +971,7 @@ private struct AskPeekBox: View {
     }
 
     private func springUp() {
-        popOffset = 18
+        popOffset = 24
         withAnimation(.spring(response: 0.38, dampingFraction: 0.62)) {
             popOffset = 0
         }

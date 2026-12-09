@@ -82,6 +82,11 @@ public struct Workspace: Codable, Sendable, Equatable {
 public struct AppSettings: Codable, Sendable, Equatable {
     public enum Theme: String, Codable, CaseIterable, Sendable { case system, light, dark }
     public enum Accent: String, Codable, CaseIterable, Sendable { case lemon, mint, peach, lilac }
+    public enum CatNudgeFrequency: String, Codable, CaseIterable, Sendable {
+        case natural
+        case importantOnly = "important_only"
+        case off
+    }
 
     public var demoMode: Bool
     public var theme: Theme
@@ -94,6 +99,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var mutedSources: Set<ConnectorID>
     /// The cat's breed, coat, eye colours and accessories, shared with widgets and share cards.
     public var catLook: CatLook
+    /// How often the cat peeks up with proactive contextual questions.
+    public var catNudges: CatNudgeFrequency
 
     public init(
         demoMode: Bool = false,
@@ -103,7 +110,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         sound: Bool = false,
         refreshOnOpen: Bool = false,
         mutedSources: Set<ConnectorID> = [],
-        catLook: CatLook = .standard
+        catLook: CatLook = .standard,
+        catNudges: CatNudgeFrequency = .natural
     ) {
         self.demoMode = demoMode
         self.theme = theme
@@ -113,10 +121,11 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.refreshOnOpen = refreshOnOpen
         self.mutedSources = mutedSources
         self.catLook = catLook
+        self.catNudges = catNudges
     }
 
     enum CodingKeys: String, CodingKey {
-        case demoMode, theme, accent, haptics, sound, mutedSources, catLook
+        case demoMode, theme, accent, haptics, sound, mutedSources, catLook, catNudges
         /// A new key: the setting used to be on by default and was saved either way, so the old `refreshOnOpen` cannot
         /// tell a choice from the old default. Every install starts from manual again.
         case refreshOnOpen = "autoRefreshOnOpen"
@@ -134,6 +143,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         refreshOnOpen = try container.decodeIfPresent(Bool.self, forKey: .refreshOnOpen) ?? standard.refreshOnOpen
         mutedSources = Set(try container.decodeIfPresent([String].self, forKey: .mutedSources)?.map(ConnectorID.init(rawValue:)) ?? [])
         catLook = (try? container.decodeIfPresent(CatLook.self, forKey: .catLook)) ?? standard.catLook
+        catNudges = (try? container.decodeIfPresent(CatNudgeFrequency.self, forKey: .catNudges)) ?? standard.catNudges
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -146,6 +156,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         try container.encode(refreshOnOpen, forKey: .refreshOnOpen)
         try container.encode(mutedSources.map(\.rawValue).sorted(), forKey: .mutedSources)
         try container.encode(catLook, forKey: .catLook)
+        try container.encode(catNudges, forKey: .catNudges)
     }
 }
 

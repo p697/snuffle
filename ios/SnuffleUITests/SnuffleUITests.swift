@@ -3407,6 +3407,53 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["tab-today"].waitForExistence(timeout: 5))
     }
 
+    func testProactiveCatNudgeAndSettings() {
+        let app = makeApp(["-resetState", "-demo", "-catNudgeNow"])
+        app.launch()
+
+        let action = app.buttons["catNudgeAction"]
+        let dismiss = app.buttons["catNudgeDismiss"]
+        XCTAssertTrue(action.waitForExistence(timeout: 8), "Proactive cat nudge bubble should appear on demo launch with -catNudgeNow")
+        XCTAssertTrue(dismiss.exists)
+        attach(app, name: "cat-nudge-bubble")
+
+        // Tap the proactive bubble CTA: jumps into 问问 and sends the question (or refreshes on morning nudge).
+        action.tap()
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 5), "Bubble should close after tapping its CTA")
+        attach(app, name: "cat-nudge-after-tap")
+
+        // Open Settings and verify the frequency control is reachable and switchable.
+        app.buttons["tab-today"].tap()
+        let settingsButton = app.buttons["settings"]
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
+        settingsButton.tap()
+
+        let frequencyControl = app.descendants(matching: .any)["settingsCatNudges"].firstMatch
+        for _ in 0..<4 where !frequencyControl.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(frequencyControl.waitForExistence(timeout: 5), "Settings should expose cat nudge frequency control")
+        attach(app, name: "cat-nudge-settings")
+    }
+
+    func testProactiveCatNudgeGermanAndArabicLayouts() {
+        for language in ["de", "ar"] {
+            let app = makeApp(["-resetState", "-demo", "-catNudgeNow"], language: language)
+            app.launch()
+
+            let action = app.buttons["catNudgeAction"]
+            let dismiss = app.buttons["catNudgeDismiss"]
+            XCTAssertTrue(action.waitForExistence(timeout: 8), "Proactive cat nudge bubble should appear in \(language)")
+            XCTAssertTrue(dismiss.exists)
+            XCTAssertLessThanOrEqual(action.frame.maxX, app.frame.maxX + 1, "Bubble action should stay inside screen in \(language)")
+            XCTAssertGreaterThanOrEqual(action.frame.minX, -1, "Bubble action should stay inside screen in \(language)")
+            attach(app, name: "cat-nudge-\(language)")
+
+            dismiss.tap()
+            XCTAssertTrue(dismiss.waitForNonExistence(timeout: 5))
+        }
+    }
+
     /// Whether `condition` came true within `seconds`, for what no element's existence shows.
     private func waitUntil(_ seconds: Double, _ condition: () -> Bool) -> Bool {
         let deadline = Date.now.addingTimeInterval(seconds)
