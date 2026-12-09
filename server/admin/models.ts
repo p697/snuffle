@@ -49,7 +49,7 @@ export async function modelPage(db: D1Database, url: URL, now: Date) {
         <label>新模型与推理档位<select name="target" required><option value="" selected disabled>请选择模型与档位</option>
           ${models.map(m => html`<optgroup label="${nameOf(m.id)}">${m.efforts.split(",").filter(e => m.id !== arm.model || e !== arm.effort)
             .map(e => html`<option value="${m.id}/${e}">${nameOf(m.id)} · ${e}</option>`)}</optgroup>`)}</select></label>
-        <p class="muted">发布后，此分组新开始的运行使用所选模型。进行中的运行继续使用原模型。</p>
+        <p class="muted">发布后，此分组的新提问和已有对话中的追问都使用所选模型。正在回答的问题会继续用原模型答完。</p>
         <div class="editor-actions"><button>发布模型变更</button><a href="/models">取消</a></div>
       </form>`}</section>
       <h2>比较单价</h2><p class="muted">美元 / 百万 token</p>
