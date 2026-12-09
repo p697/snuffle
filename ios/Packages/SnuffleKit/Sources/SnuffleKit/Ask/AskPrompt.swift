@@ -165,7 +165,7 @@ public enum AskPrompt {
         "type": "object",
         "properties": [
             "answer": ["type": "string", "description": "What you say to them, as a person talks in a chat: plain text in short paragraphs, first sentence the answer. Each chart, review or picture by its marker ([[r2]]) on its own line right after the paragraph about it; always a chart for a day-by-day trend, a split, a ranking, a funnel, retention or ratings."],
-            "cards": ["type": "array", "items": card, "description": "The numbers the conclusion rests on: usually 2–4, up to 6."],
+            "cards": ["type": "array", "items": card, "description": "The headline numbers the answer rests on, each cited with [n] where the text gives it: usually one to three, up to 6."],
             "reviews": [
                 "type": "array",
                 "description": "Each review the answer shows by its marker ([[r3.2]]), with a reply draft when it is unanswered.",
