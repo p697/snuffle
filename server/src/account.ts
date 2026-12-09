@@ -52,11 +52,15 @@ export interface Account {
   redeemed: string[];
 }
 
-/** Test evidence wins if the app and its active entitlement disagree. */
-export function reportingEnvironment(app: string, purchase = app) {
-  if (app === "Xcode" || purchase === "Xcode") return "Xcode";
-  if (app === "Sandbox" || purchase === "Sandbox") return "Sandbox";
-  return app === "Production" && purchase === "Production" ? "Production" : "Unknown";
+function reportingEnvironment(value: string) {
+  return value === "Production" || value === "Sandbox" || value === "Xcode" ? value : "Unknown";
+}
+
+type PurchaseOwner = Pick<Asker, "accountId" | "environment">;
+
+function belongsTo(transaction: SignedTransaction, owner: PurchaseOwner) {
+  return owner.environment !== "Unknown" && transaction.environment === owner.environment &&
+    transaction.appTransactionId === owner.accountId;
 }
 
 export interface Asker {
@@ -69,8 +73,15 @@ export interface Asker {
 
 /** The account and plan of a request. Throws 403 `account` when it has no usable AppTransaction. */
 export async function identify(signed: Signed, caller: Caller, deps: Deps): Promise<Asker> {
-  const [app, pro] = await Promise.all([accountOfRequest(signed.appTransaction, caller, deps), resolvePlan(signed.entitlement, deps)]);
-  return { accountId: app.appTransactionId, environment: reportingEnvironment(app.environment, pro.transaction?.environment), ...pro };
+  const [app, transaction] = await Promise.all([
+    accountOfRequest(signed.appTransaction, caller, deps), readEntitlement(signed.entitlement, deps),
+  ]);
+  const owner: PurchaseOwner = { accountId: app.appTransactionId, environment: reportingEnvironment(app.environment) };
+  if (transaction && belongsTo(transaction, owner) && grantsPro(transaction, deps.now()) && !await deps.store.isRevoked(transaction)) {
+    const plan = transaction.productId === "ai.snuffle.pro.lifetime" ? "lifetime" : transaction.trial ? "trial" : "pro";
+    return { ...owner, plan, transaction };
+  }
+  return { ...owner, plan: "free", transaction: null };
 }
 
 async function accountOfRequest(jws: string | null, caller: Caller, deps: Deps) {
@@ -85,36 +96,26 @@ async function accountOfRequest(jws: string | null, caller: Caller, deps: Deps) 
   throw new ApiError("account", "a valid appTransaction is required");
 }
 
-/**
- * The plan the entitlement proves. A missing, invalid or expired purchase is the free plan rather than an error,
- * so the app always gets an account to show.
- */
-async function resolvePlan(jws: string | null, deps: Deps): Promise<{ plan: PlanName; transaction: SignedTransaction | null }> {
-  const free = { plan: "free" as const, transaction: null };
-  if (!jws) return free;
-  const now = deps.now();
-  let transaction: SignedTransaction;
+async function readEntitlement(jws: string | null, deps: Deps): Promise<SignedTransaction | null> {
+  if (!jws) return null;
   try {
-    transaction = await verifySignedTransaction(jws, deps.storeKit(now));
+    return await verifySignedTransaction(jws, deps.storeKit(deps.now()));
   } catch (error) {
     deps.log({ event: "entitlement", result: "invalid", reason: reason(error) });
-    return free;
+    return null;
   }
-  if (!grantsPro(transaction, now)) return free;
-  const plan = transaction.productId === "ai.snuffle.pro.lifetime" ? "lifetime" : transaction.trial ? "trial" : "pro";
-  return { plan, transaction };
 }
 
 const reason = (error: unknown) => error instanceof InvalidTransaction ? error.message : "error";
 
 /** Verified pack transactions among those the app sent; others are skipped (and stay unfinished in the app). */
-async function verifyPacks(packs: string[], deps: Deps): Promise<SignedTransaction[]> {
+async function verifyPacks(packs: string[], owner: PurchaseOwner, deps: Deps): Promise<SignedTransaction[]> {
   const now = deps.now();
   const verified: SignedTransaction[] = [];
   for (const jws of packs) {
     try {
       const transaction = await verifySignedTransaction(jws, deps.storeKit(now));
-      if (transaction.productId === PACK_PRODUCT && transaction.transactionId) verified.push(transaction);
+      if (transaction.productId === PACK_PRODUCT && belongsTo(transaction, owner)) verified.push(transaction);
     } catch {
       deps.log({ event: "pack", result: "invalid" });
     }
@@ -199,7 +200,7 @@ export function accountOf(asker: Asker, wallet: Wallet, config: Config, redeemed
     freeTasks: policy.plans.free.tasks,
     proTasks: policy.plans.pro.tasks,
     byok: plan.byok,
-    testPacks: config.test_packs_per_month > 0 ? { left: Math.max(0, config.test_packs_per_month - state.testPacks) } : null,
+    testPacks: offersTestPacks(asker, config) ? { left: Math.max(0, config.test_packs_per_month - state.testPacks) } : null,
     redeemed,
   };
 }
@@ -214,13 +215,17 @@ export async function currentAccount(asker: Asker, signed: Signed, config: Confi
 /** POST /api/v1/ask/account: note the Pro purchase, redeem the packs the app sent, then the account as it stands. */
 export async function handleAccount(caller: Caller, request: AccountRequest, config: Config, deps: Deps) {
   const asker = await identify(request, caller, deps);
-  if (asker.transaction) await deps.store.savePurchase(asker.transaction, asker.accountId);
+  if (asker.transaction) await deps.store.savePurchase(asker.transaction);
   const wallet = await openWallet(asker, request, config, deps);
   await settle(wallet, asker, deps);
-  const packs = await verifyPacks(request.packs, deps);
+  const packs = await verifyPacks(request.packs, asker, deps);
   if (packs.length === 0) return accountOf(asker, wallet, config);
   const redeemed = await deps.store.redeemPacks(asker.accountId, wallet.state.walletId, packs, config.policy.pack, deps.now());
   return currentAccount(asker, request, config, deps, redeemed);
+}
+
+function offersTestPacks(asker: Asker, config: Config) {
+  return config.test_packs_per_month > 0 && (asker.environment === "Sandbox" || asker.environment === "Xcode");
 }
 
 /**
@@ -228,8 +233,8 @@ export async function handleAccount(caller: Caller, request: AccountRequest, con
  * The app offers it only outside App Store builds; the limit and the pools bound what it can cost.
  */
 export async function handleTestPack(caller: Caller, request: Signed, config: Config, deps: Deps) {
-  if (!(config.test_packs_per_month > 0)) throw new ApiError("not_found", "test packs are off");
   const asker = await identify(request, caller, deps);
+  if (!offersTestPacks(asker, config)) throw new ApiError("not_found", "test packs are off");
   const wallet = await openWallet(asker, request, config, deps);
   const granted = await deps.store.grantTestPack(
     asker.accountId,

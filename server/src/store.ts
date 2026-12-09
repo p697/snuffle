@@ -2,7 +2,7 @@
 // below is a single conditional write: parallel requests cannot both slip under a limit. Credits and dollars are booked
 // by triggers (migrations/0003_credits.sql) from the rows written here.
 import { parsePolicy, type PlanName, type Policy } from "./policy.ts";
-import type { SignedTransaction } from "./storekit.ts";
+import { PACK_PRODUCT, type SignedTransaction } from "./storekit.ts";
 
 /** A row of `models`: a model official runs may use, what it costs (USD per million tokens) and its multiplier. */
 export interface ModelRow {
@@ -587,49 +587,82 @@ export class Store {
   // ------------------------------------------------------------------------------------------------------------
   // Purchases and packs
 
-  /** Records a verified Pro purchase for the admin's view, with the account that presented it last. */
-  async savePurchase(transaction: SignedTransaction, accountId: string): Promise<void> {
+  /** Records a verified Pro purchase for the admin's view, with its verified Apple Account. */
+  async savePurchase(transaction: SignedTransaction): Promise<void> {
     await this.db.prepare(
       `INSERT INTO purchases (original_transaction_id, product_id, environment, purchase_date, expires_at, revoked_at,
                               account_id)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+       VALUES (?1, ?2, ?3, ?4, ?5, (SELECT revoked_at FROM storekit_refunds WHERE transaction_id = ?6
+                                      AND environment = ?3 AND account_id = ?7), ?7)
        ON CONFLICT (original_transaction_id) DO UPDATE
           SET environment = excluded.environment, product_id = excluded.product_id, purchase_date = excluded.purchase_date,
               expires_at = excluded.expires_at, revoked_at = excluded.revoked_at, account_id = excluded.account_id,
-              last_verified_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+              last_verified_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE excluded.purchase_date >= purchases.purchase_date`,
     ).bind(
       transaction.originalTransactionId,
       transaction.productId,
       transaction.environment,
       transaction.purchaseDate.toISOString(),
       transaction.expiresDate?.toISOString() ?? null,
-      transaction.revocationDate?.toISOString() ?? null,
-      accountId,
+      transaction.transactionId,
+      transaction.appTransactionId,
     ).run();
   }
 
-  /**
-   * Credits pack transactions once each, `points` credits apiece, to the wallet of the account that sends them first;
-   * a refunded one takes its credits back. Returns the transaction ids now on record, so the app can finish them.
-   */
+  private refundState(tx: SignedTransaction, eventMs: number) {
+    return this.db.prepare(
+      `INSERT INTO storekit_refunds (environment, transaction_id, account_id, event_ms, revoked_at, refund_milli)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+       ON CONFLICT (environment, transaction_id) DO UPDATE SET event_ms = excluded.event_ms,
+         revoked_at = excluded.revoked_at, refund_milli = excluded.refund_milli
+       WHERE excluded.event_ms > event_ms AND excluded.account_id = account_id`,
+    ).bind(tx.environment, tx.transactionId, tx.appTransactionId, eventMs, tx.revocationDate?.toISOString() ?? null, tx.refundMilli);
+  }
+
+  async recordRefund(tx: SignedTransaction, eventMs: number) {
+    const update = tx.productId === PACK_PRODUCT
+      ? this.db.prepare(
+        `UPDATE packs SET revoked_at = f.revoked_at, refund_milli = f.refund_milli
+           FROM storekit_refunds f
+          WHERE packs.transaction_id = ?1 AND f.transaction_id = ?1 AND f.environment = ?2
+            AND packs.environment = f.environment AND packs.account_id = f.account_id AND f.event_ms = ?3`,
+      ).bind(tx.transactionId, tx.environment, eventMs)
+      : this.db.prepare(
+        `UPDATE purchases SET revoked_at = f.revoked_at FROM storekit_refunds f
+          WHERE original_transaction_id = ?4 AND purchase_date = ?5 AND purchases.account_id = f.account_id
+            AND purchases.environment = ?2 AND f.environment = ?2 AND f.transaction_id = ?1 AND f.event_ms = ?3`,
+      ).bind(tx.transactionId, tx.environment, eventMs, tx.originalTransactionId, tx.purchaseDate.toISOString());
+    await this.db.batch([this.refundState(tx, eventMs), update]);
+  }
+
+  async isRevoked(tx: SignedTransaction) {
+    return !!await this.db.prepare(
+      "SELECT 1 FROM storekit_refunds WHERE environment = ?1 AND transaction_id = ?2 AND account_id = ?3 AND revoked_at IS NOT NULL",
+    ).bind(tx.environment, tx.transactionId, tx.appTransactionId).first();
+  }
+
+  /** Acknowledge only the signed owner's recorded packs. A prior refund also applies on first redemption. */
   async redeemPacks(accountId: string, walletId: string, packs: SignedTransaction[], points: number, now: Date): Promise<string[]> {
-    if (packs.length === 0) return [];
-    await this.db.batch(packs.map((pack) =>
-      this.db.prepare(
-        `INSERT INTO packs (transaction_id, wallet_id, account_id, environment, points, revoked_at, redeemed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT (transaction_id) DO UPDATE SET revoked_at = coalesce(packs.revoked_at, excluded.revoked_at)`,
-      ).bind(
-        pack.transactionId,
-        walletId,
-        accountId,
-        pack.environment,
-        points,
-        pack.revocationDate?.toISOString() ?? null,
-        now.toISOString(),
-      )
-    ));
-    return [...new Set(packs.map((pack) => pack.transactionId))];
+    const statements: D1PreparedStatement[] = [];
+    for (const tx of packs) {
+      if (tx.appTransactionId !== accountId) continue;
+      if (tx.revocationDate) statements.push(this.refundState(tx, tx.revocationDate.getTime()));
+      statements.push(this.db.prepare(
+        `INSERT INTO packs (transaction_id, wallet_id, account_id, environment, points, redeemed_at, revoked_at, refund_milli)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, f.revoked_at, f.refund_milli FROM (SELECT 1)
+           LEFT JOIN storekit_refunds f ON f.transaction_id = ?1 AND f.environment = ?4 AND f.account_id = ?3
+          WHERE true
+         ON CONFLICT (transaction_id) DO UPDATE SET
+           revoked_at = CASE WHEN excluded.refund_milli IS NULL THEN packs.revoked_at ELSE excluded.revoked_at END,
+           refund_milli = coalesce(excluded.refund_milli, packs.refund_milli)
+         WHERE packs.account_id = excluded.account_id AND packs.environment = excluded.environment
+         RETURNING transaction_id`,
+      ).bind(tx.transactionId, walletId, accountId, tx.environment, points, now.toISOString()));
+    }
+    if (!statements.length) return [];
+    const results = await this.db.batch<{ transaction_id: string }>(statements);
+    return [...new Set(results.flatMap(({ results }) => results.map((row) => row.transaction_id)))];
   }
 
   /** Credits a free test pack unless the account took this month's. Returns whether it did. */

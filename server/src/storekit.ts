@@ -9,6 +9,7 @@ const INTERMEDIATE_MARKER = "1.2.840.113635.100.6.2.1";
 const LEAF_MARKER = "1.2.840.113635.100.6.11.1";
 
 export interface SignedTransaction {
+  appTransactionId: string;
   originalTransactionId: string;
   transactionId: string;
   productId: string;
@@ -17,6 +18,7 @@ export interface SignedTransaction {
   purchaseDate: Date;
   expiresDate: Date | null;
   revocationDate: Date | null;
+  refundMilli: number;
   /** A subscription's free trial: an introductory offer (offerType 1) that is free. */
   trial: boolean;
 }
@@ -42,7 +44,7 @@ export interface AppTransaction {
   environment: string;
 }
 
-/** Checks the JWS's chain and signature and that it is for this app; returns its payload. */
+/** Checks the JWS's chain and signature and returns its payload. The caller checks the bundle in the object it expects. */
 async function verifiedPayload(jws: string, options: VerifyOptions): Promise<any> {
   const parts = jws.split(".");
   if (parts.length !== 3) throw new InvalidTransaction("not a JWS");
@@ -94,12 +96,12 @@ async function verifiedPayload(jws: string, options: VerifyOptions): Promise<any
   const valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, fromBase64(parts[2]), signed);
   if (!valid) throw new InvalidTransaction("bad signature");
 
-  if (payload.bundleId !== options.bundleId) throw new InvalidTransaction("transaction is for another app");
   return payload;
 }
 
 export async function verifyAppTransaction(jws: string, options: VerifyOptions): Promise<AppTransaction> {
   const payload = await verifiedPayload(jws, options);
+  if (payload.bundleId !== options.bundleId) throw new InvalidTransaction("transaction is for another app");
   // Transactions carry the buyer's appTransactionId too; only the AppTransaction has a receiptType.
   if (typeof payload.appTransactionId !== "string" || !payload.appTransactionId || typeof payload.receiptType !== "string") {
     throw new InvalidTransaction("not an app transaction");
@@ -109,18 +111,29 @@ export async function verifyAppTransaction(jws: string, options: VerifyOptions):
 
 export async function verifySignedTransaction(jws: string, options: VerifyOptions): Promise<SignedTransaction> {
   const payload = await verifiedPayload(jws, options);
-  if (typeof payload.originalTransactionId !== "string" || typeof payload.productId !== "string") {
+  if (payload.bundleId !== options.bundleId) throw new InvalidTransaction("transaction is for another app");
+  if (typeof payload.appTransactionId !== "string" || !payload.appTransactionId ||
+      typeof payload.transactionId !== "string" || !payload.transactionId ||
+      typeof payload.originalTransactionId !== "string" || !payload.originalTransactionId || typeof payload.productId !== "string") {
     throw new InvalidTransaction("transaction is missing fields");
   }
+  const revocationDate = payload.revocationDate == null ? null : new Date(payload.revocationDate);
+  const refundMilli = revocationDate ? payload.revocationPercentage ?? 100_000 : 0;
+  if ((revocationDate && !Number.isFinite(revocationDate.getTime())) ||
+      !Number.isInteger(refundMilli) || refundMilli < 0 || refundMilli > 100_000) {
+    throw new InvalidTransaction("invalid revocation");
+  }
   return {
+    appTransactionId: payload.appTransactionId,
     originalTransactionId: payload.originalTransactionId,
-    transactionId: String(payload.transactionId ?? ""),
+    transactionId: payload.transactionId,
     productId: payload.productId,
     bundleId: payload.bundleId,
     environment: String(payload.environment ?? ""),
     purchaseDate: new Date(Number(payload.purchaseDate ?? 0)),
     expiresDate: payload.expiresDate ? new Date(Number(payload.expiresDate)) : null,
-    revocationDate: payload.revocationDate ? new Date(Number(payload.revocationDate)) : null,
+    revocationDate,
+    refundMilli,
     // offerDiscountType names the kind of introductory offer (iOS 17.2+); older payloads only say the price was 0.
     trial: Number(payload.offerType) === 1
       && (payload.offerDiscountType === "FREE_TRIAL" || (payload.offerDiscountType === undefined && Number(payload.price) === 0)),
@@ -137,4 +150,25 @@ export function grantsPro(transaction: SignedTransaction, now: Date): boolean {
   if (!PRO_PRODUCTS.has(transaction.productId) || transaction.revocationDate) return false;
   if (transaction.productId === "ai.snuffle.pro.lifetime") return true;
   return transaction.expiresDate !== null && transaction.expiresDate.getTime() > now.getTime();
+}
+
+/** Only a verified Apple notification may undo a refund. Other notification types need no bookkeeping. */
+export async function verifyRefundNotice(jws: string, options: VerifyOptions) {
+  const strict = { ...options, allowXcode: false };
+  const payload = await verifiedPayload(jws, strict);
+  if (payload.version !== "2.0" || typeof payload.notificationType !== "string") throw new InvalidTransaction("not a V2 notice");
+  const data = payload.data;
+  if (data && (data.bundleId !== options.bundleId || !["Production", "Sandbox"].includes(data.environment))) {
+    throw new InvalidTransaction("invalid notification destination");
+  }
+  if (!["REFUND", "REFUND_REVERSED", "REVOKE"].includes(payload.notificationType)) return null;
+  if (typeof data?.signedTransactionInfo !== "string" || !Number.isSafeInteger(payload.signedDate) || payload.signedDate <= 0) {
+    throw new InvalidTransaction("missing notification data");
+  }
+  const transaction = await verifySignedTransaction(data.signedTransactionInfo, strict);
+  if (transaction.environment !== data.environment ||
+      (transaction.revocationDate === null) !== (payload.notificationType === "REFUND_REVERSED")) {
+    throw new InvalidTransaction("inconsistent refund");
+  }
+  return { transaction, eventMs: Number(payload.signedDate) };
 }
