@@ -2916,7 +2916,7 @@ final class SnuffleUITests: XCTestCase {
         let app = launch(["-askConsented", "-askServer", "http://127.0.0.1:1"])
         refresh(app)
         app.buttons["tab-ask"].tap()
-        let at = app.buttons["附上图表或数字"]
+        let at = app.buttons["askAttach"]
         XCTAssertFalse(at.exists)
         app.buttons["askAddAttachment"].tap()
         XCTAssertTrue(at.waitForExistence(timeout: 5))
@@ -2963,7 +2963,7 @@ final class SnuffleUITests: XCTestCase {
         refresh(app)
         app.buttons["tab-ask"].tap()
         app.buttons["askAddAttachment"].tap()
-        let at = app.buttons["附上图表或数字"]
+        let at = app.buttons["askAttach"]
         XCTAssertTrue(at.waitForExistence(timeout: 5))
         at.tap()
         app.buttons["askAttachProject-Lumen Notes"].tap()
@@ -2992,6 +2992,29 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(onboarding.isSelected)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'askAttachTab' AND label == 'Growth'")).firstMatch.exists,
                       "dashboards opened stay as tabs while the list is open")
+    }
+
+    /// Table and multi-shape tiles in the attach picker stay readable and clear of the selection ring in Chinese, German and Arabic.
+    func testAttachPickerTablePreviewLayouts() {
+        for language in ["zh-Hans", "de", "ar"] {
+            let app = makeApp(["-resetState", "-demo", "-askConsented", "-askServer", "http://127.0.0.1:1"], language: language)
+            app.launch()
+            app.buttons["tab-ask"].tap()
+            let quickAttach = app.buttons["askQuickAttach"]
+            XCTAssertTrue(quickAttach.waitForExistence(timeout: 5))
+            quickAttach.tap()
+            let project = app.buttons["askAttachProject-Lumen Notes"]
+            XCTAssertTrue(project.waitForExistence(timeout: 5))
+            project.tap()
+            let table = app.buttons["askAttachRow-chart-10111"]
+            for _ in 0..<5 where !table.exists || !table.isHittable { app.swipeUp() }
+            XCTAssertTrue(table.waitForExistence(timeout: 10), "table tile should load in \(language)")
+            attach(app, name: "at-table-\(language)")
+            table.tap()
+            XCTAssertTrue(table.isSelected)
+            app.buttons["askAttachClose"].tap()
+            app.terminate()
+        }
     }
 
     /// A question with a chart attached shows the chart above it, and the chart opens as it was.
