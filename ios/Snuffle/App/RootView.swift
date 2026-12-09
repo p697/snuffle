@@ -342,8 +342,6 @@ private struct FloatingOverlays: View {
                     switch chosen.action {
                     case .ask(let prompt, let projectId):
                         _ = ask.ask(prompt, about: projectId, from: .catNudge)
-                    case .refresh:
-                        model.tapRefresh(first: model.openProjects[tab])
                     }
                 } dismiss: {
                     model.feedback.tap()

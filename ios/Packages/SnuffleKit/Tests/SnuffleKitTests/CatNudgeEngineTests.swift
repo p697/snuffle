@@ -9,8 +9,8 @@ struct CatNudgeEngineTests {
         return calendar
     }
 
-    private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int) -> Date {
-        gmtCalendar().date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
+    private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        gmtCalendar().date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
     }
 
     private func makeProject(name: String = "Lumen") -> Project {
@@ -25,25 +25,37 @@ struct CatNudgeEngineTests {
         )
     }
 
-    @Test func revenueDropWinsOnMoneyAndRespectsCooldown() {
+    @Test func revenueDropWinsOnMoneyAndSmallMovesStayQuiet() {
         let project = makeProject()
         let now = date(2026, 12, 9, 14)
+
+        // Small fluctuations (<25% drop, <40% rise) should stay completely silent.
+        var quietCache = RefreshCache(lastRefresh: now)
+        quietCache.snapshots[project.id] = ProjectSnapshot(
+            projectId: project.id,
+            fetchedAt: now,
+            dayStart: now,
+            values: [.revenueWeek: 480, .newWeek: 130],
+            previous: [.revenueWeek: 600, .newWeek: 100]
+        )
+        let quietCtx = CatNudgeEngine.Context(
+            surface: .money, projects: [project], todos: [], cache: quietCache,
+            now: now, calendar: gmtCalendar(), frequency: .natural
+        )
+        #expect(CatNudgeEngine.best(for: quietCtx) == nil)
+
+        // Significant drop (>=25%) and standout rise (>=40%) both qualify.
         var cache = RefreshCache(lastRefresh: now)
         cache.snapshots[project.id] = ProjectSnapshot(
             projectId: project.id,
             fetchedAt: now,
             dayStart: now,
-            values: [.revenueWeek: 400, .newWeek: 160],
+            values: [.revenueWeek: 400, .newWeek: 150],
             previous: [.revenueWeek: 600, .newWeek: 100]
         )
         let ctx = CatNudgeEngine.Context(
-            surface: .money,
-            projects: [project],
-            todos: [],
-            cache: cache,
-            now: now,
-            calendar: gmtCalendar(),
-            frequency: .natural
+            surface: .money, projects: [project], todos: [], cache: cache,
+            now: now, calendar: gmtCalendar(), frequency: .natural
         )
 
         let first = CatNudgeEngine.best(for: ctx)
@@ -56,105 +68,115 @@ struct CatNudgeEngineTests {
             Issue.record("Expected ask action for revenue drop")
         }
 
-        // Cooling down the revenue drop falls back to the spike.
+        // Cooling down the revenue drop falls back to the >=40% spike.
         let second = CatNudgeEngine.best(for: ctx, cooldownKeys: Set([first!.dedupeKey]))
         #expect(second?.kind == .metricRise)
         #expect(second?.important == false)
     }
 
-    @Test func linearUnreadAndGitHubReviewsProduceActionableNudges() {
+    @Test func staleWorkItemsStayQuietWhileNewOrLargeBacklogsTrigger() {
         let project = makeProject()
         let now = date(2026, 12, 9, 15)
         let cache = RefreshCache(lastRefresh: now)
         let linearId = UUID()
         let githubId = UUID()
-        let todos = [
-            ToDo(kind: .number(id: LinearConnector.unreadInbox, connection: linearId), title: "收件箱未读", connectors: [.linear], count: 4, new: 2),
+
+        // 1 stale Linear unread and 2 stale GitHub PRs with no new arrivals stay quiet.
+        let staleTodos = [
+            ToDo(kind: .number(id: LinearConnector.unreadInbox, connection: linearId), title: "收件箱未读", connectors: [.linear], count: 1, new: 0),
             ToDo(kind: .number(id: GitHubConnector.reviewRequests, connection: githubId), title: "等你 review", connectors: [.github], count: 2, new: 0)
         ]
-
-        let ctx = CatNudgeEngine.Context(
-            surface: .today,
-            projects: [project],
-            todos: todos,
-            cache: cache,
-            now: now,
-            calendar: gmtCalendar(),
-            frequency: .importantOnly
+        let staleCtx = CatNudgeEngine.Context(
+            surface: .today, projects: [project], todos: staleTodos, cache: cache,
+            now: now, calendar: gmtCalendar(), frequency: .natural
         )
+        #expect(CatNudgeEngine.best(for: staleCtx) == nil)
 
-        let best = CatNudgeEngine.best(for: ctx)
-        #expect(best?.kind == .linearUnread)
-        #expect(best?.important == true)
-        // GitHub with new == 0 is filtered out under importantOnly.
-        let all = CatNudgeEngine.candidates(for: ctx)
-        #expect(all.map(\.kind) == [.linearUnread])
+        // Newly arrived Linear unread triggers under both `.natural` and `.importantOnly`;
+        // >=3 backlog without new delta only triggers under `.natural`.
+        let activeTodos = [
+            ToDo(kind: .number(id: LinearConnector.unreadInbox, connection: linearId), title: "收件箱未读", connectors: [.linear], count: 4, new: 2),
+            ToDo(kind: .number(id: GitHubConnector.reviewRequests, connection: githubId), title: "等你 review", connectors: [.github], count: 3, new: 0)
+        ]
+        let importantCtx = CatNudgeEngine.Context(
+            surface: .today, projects: [project], todos: activeTodos, cache: cache,
+            now: now, calendar: gmtCalendar(), frequency: .importantOnly
+        )
+        #expect(CatNudgeEngine.candidates(for: importantCtx).map(\.kind) == [.linearUnread])
+
+        let naturalCtx = CatNudgeEngine.Context(
+            surface: .today, projects: [project], todos: activeTodos, cache: cache,
+            now: now, calendar: gmtCalendar(), frequency: .natural
+        )
+        #expect(CatNudgeEngine.candidates(for: naturalCtx).map(\.kind) == [.linearUnread, .githubReviews])
     }
 
-    @Test func storeTabPrioritizesRecentLowReviews() {
+    @Test func onlyFreshUnseenUnansweredLowReviewsTrigger() {
         let project = makeProject()
         let now = date(2026, 12, 9, 16)
+        let freshUnseen = Review(storeId: "r1", platform: .appStore, projectId: project.id, rating: 1, title: "Crash", body: "Broken", author: "A", createdAt: now.addingTimeInterval(-3600))
+        let alreadyReplied = Review(storeId: "r2", platform: .appStore, projectId: project.id, rating: 1, title: "Fixed", body: "Broken", author: "B", createdAt: now.addingTimeInterval(-3600), reply: ReviewReply(text: "Sorry!", date: now, pending: false))
+        let tooOld = Review(storeId: "r3", platform: .appStore, projectId: project.id, rating: 1, title: "Old", body: "Old", author: "C", createdAt: now.addingTimeInterval(-5 * 86_400))
+
+        // Replied and >3-day-old reviews should not nudge.
+        var filteredCache = RefreshCache(lastRefresh: now)
+        filteredCache.reviews[project.id] = [alreadyReplied, tooOld]
+        let filteredCtx = CatNudgeEngine.Context(
+            surface: .store, projects: [project], todos: [], cache: filteredCache,
+            now: now, calendar: gmtCalendar(), frequency: .natural
+        )
+        #expect(CatNudgeEngine.best(for: filteredCtx) == nil)
+
+        // Fresh unseen unanswered review wins on Store tab.
         var cache = RefreshCache(lastRefresh: now)
         cache.snapshots[project.id] = ProjectSnapshot(
-            projectId: project.id,
-            fetchedAt: now,
-            dayStart: now,
-            values: [.newWeek: 70],
-            previous: [.newWeek: 100]
+            projectId: project.id, fetchedAt: now, dayStart: now,
+            values: [.newWeek: 60], previous: [.newWeek: 100]
         )
-        cache.reviews[project.id] = [
-            Review(storeId: "r1", platform: .appStore, projectId: project.id, rating: 1, title: "Crash", body: "Broken", author: "A", createdAt: now.addingTimeInterval(-3600))
-        ]
-
+        cache.reviews[project.id] = [freshUnseen]
         let ctx = CatNudgeEngine.Context(
-            surface: .store,
-            projects: [project],
-            todos: [],
-            cache: cache,
-            now: now,
-            calendar: gmtCalendar(),
-            frequency: .natural
+            surface: .store, projects: [project], todos: [], cache: cache,
+            now: now, calendar: gmtCalendar(), frequency: .natural
         )
+        #expect(CatNudgeEngine.best(for: ctx)?.kind == .lowReviews)
 
-        let best = CatNudgeEngine.best(for: ctx)
-        #expect(best?.kind == .lowReviews)
+        // Once seen on the Store tab, it stops nudging.
+        cache.seenReviews.insert(freshUnseen.id)
+        let seenCtx = CatNudgeEngine.Context(
+            surface: .store, projects: [project], todos: [], cache: cache,
+            now: now, calendar: gmtCalendar(), frequency: .natural
+        )
+        #expect(CatNudgeEngine.best(for: seenCtx)?.kind == .metricDrop)
     }
 
-    @Test func dailyRefreshAndLateNightAndOffFrequency() {
+    @Test func ordinaryDayStaysQuietAndLateNightRequiresDeepNightAndFreshData() {
         let project = makeProject()
-        let morning = date(2026, 12, 9, 8)
-        let yesterday = date(2026, 12, 8, 20)
-        let staleCache = RefreshCache(lastRefresh: yesterday)
+        let morning = date(2026, 12, 9, 9, 0)
+        let yesterday = date(2026, 12, 8, 20, 0)
 
+        // Stale cache on an ordinary morning no longer nags to refresh.
         let morningCtx = CatNudgeEngine.Context(
-            surface: .today,
-            projects: [project],
-            todos: [],
-            cache: staleCache,
-            now: morning,
-            calendar: gmtCalendar(),
-            frequency: .natural
+            surface: .today, projects: [project], todos: [], cache: RefreshCache(lastRefresh: yesterday),
+            now: morning, calendar: gmtCalendar(), frequency: .natural
         )
-        let morningNudge = CatNudgeEngine.best(for: morningCtx)
-        #expect(morningNudge?.kind == .dailyRefresh)
-        #expect(morningNudge?.action == .refresh)
+        #expect(CatNudgeEngine.best(for: morningCtx) == nil)
 
-        // Late night after already refreshing today.
-        let night = date(2026, 12, 9, 23)
-        let freshCache = RefreshCache(lastRefresh: night.addingTimeInterval(-600))
-        let nightCtx = CatNudgeEngine.Context(
-            surface: .today,
-            projects: [project],
-            todos: [],
-            cache: freshCache,
-            now: night,
-            calendar: gmtCalendar(),
-            frequency: .natural
+        // 23:15 is not yet deep night; 23:40 with today's refresh qualifies.
+        let earlyNight = date(2026, 12, 9, 23, 15)
+        let earlyCtx = CatNudgeEngine.Context(
+            surface: .today, projects: [project], todos: [], cache: RefreshCache(lastRefresh: earlyNight.addingTimeInterval(-600)),
+            now: earlyNight, calendar: gmtCalendar(), frequency: .natural
         )
-        #expect(CatNudgeEngine.best(for: nightCtx)?.kind == .lateNight)
+        #expect(CatNudgeEngine.best(for: earlyCtx) == nil)
 
-        // Frequency off disables all nudges.
-        var offCtx = morningCtx
+        let deepNight = date(2026, 12, 9, 23, 40)
+        let deepCtx = CatNudgeEngine.Context(
+            surface: .today, projects: [project], todos: [], cache: RefreshCache(lastRefresh: deepNight.addingTimeInterval(-600)),
+            now: deepNight, calendar: gmtCalendar(), frequency: .natural
+        )
+        #expect(CatNudgeEngine.best(for: deepCtx)?.kind == .lateNight)
+
+        var offCtx = deepCtx
         offCtx.frequency = .off
         #expect(CatNudgeEngine.best(for: offCtx) == nil)
     }
