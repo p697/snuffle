@@ -437,7 +437,8 @@ enum AskEvalCommand {
     }
 
     /// Per configuration: answered, mean cost, median time and time to the answer's first words, mean model and tool
-    /// calls, web searches, and how much of a follow-up's first call the provider read from its cache.
+    /// calls, web searches, and how much of a follow-up's first call the provider read from its cache; then how its
+    /// answers are laid out (`Shape`).
     static func summary(_ results: [Result], configs: [Config]) -> String {
         func mean(_ values: [Double]) -> Double { values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count) }
         var lines = ["", "| Configuration | Answered | Checks passed | Mean cost | Median time | First words | Model calls | Tool calls | Web searches | Follow-ups cached |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
@@ -462,6 +463,10 @@ enum AskEvalCommand {
                 "\(searches)",
                 sent == 0 ? "–" : "\(read * 100 / sent)%"
             ].joined(separator: " | ").wrapped)
+        }
+        lines += ["", (["Configuration"] + Shape.headers).joined(separator: " | ").wrapped, Array(repeating: "---", count: Shape.headers.count + 1).joined(separator: " | ").wrapped]
+        for config in configs {
+            lines.append(([config.id] + Shape.columns(results.filter { $0.config == config.id }.compactMap(\.answer))).joined(separator: " | ").wrapped)
         }
         return lines.joined(separator: "\n") + "\n"
     }

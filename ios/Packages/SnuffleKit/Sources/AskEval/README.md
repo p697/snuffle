@@ -51,9 +51,14 @@ projects without some services (`["linear"]`), unlinked as the app does (revenue
 
 Questions can also declare `checks` for a successful tool call, its arguments, dotted output fields, tools it must not call (`avoid`, such as a button it should not offer), required or excluded answer text and a maximum step count. Failures are written to `results.json` and produce a nonzero exit status. `Answered` measures completion only.
 
+The summary ends with how the answers are laid out: "- " items and pseudo-headings (a short line a list follows,
+such as "爬虫的特征") per answer, the share with any list, the median length, figures placed in the text and shown after
+it, and answers that open with a label ("结论：").
+
 Grade the answers blind against the truth notes and the tool outputs. Check four things: every number matches where
-it came from; the answer finds the cause; it admits missing data instead of inventing it; it follows the answer
-format.
+it came from; the answer solves the question; it admits missing data instead of inventing it; it reads well on a phone.
+Graders that are language models favor lists, headings and length over what people prefer: tell them not to reward
+form for its own sake, put the two answers in random order, and use a model from another family when you can.
 
 ## An answer that shows nothing, 2026-12-09
 
