@@ -346,7 +346,7 @@ public struct LiveProvider: DataProvider {
             let yearAgo = clock.todayStart.addingTimeInterval(-Double(PostHogQueries.tallyLookbackDays) * 86_400)
             let tally = tally.flatMap { $0.before >= yearAgo && $0.before <= clock.todayStart ? $0 : nil }
             return try await withPostHog(link.connectionId) { client in
-                let countsQuery = PostHogQueries.counts(settings: settings, events: events, week: eventNewUsers && (wanted.contains(.newWeek) || wantsTraffic), dailyNew: eventNewUsers && wantsTraffic, clock: clock)
+                let countsQuery = PostHogQueries.counts(settings: settings, events: events, week: eventNewUsers && (wanted.contains(.newWeek) || wantsTraffic), clock: clock)
                 async let countsRows: [[JSONValue]] = {
                     guard let countsQuery else { return [] }
                     return try await client.query(projectId: link.projectId, countsQuery.sql, name: "snuffle_counts")
@@ -359,11 +359,17 @@ public struct LiveProvider: DataProvider {
                 async let daysRows = client.query(projectId: link.projectId, bySurface ?? PostHogQueries.peopleDays(scope, clock: clock), name: bySurface == nil ? "snuffle_people_days" : "snuffle_people_days_by_surface")
                 async let hourlyRows: [[JSONValue]]? = {
                     guard wantsTraffic else { return nil }
-                    return try? await client.query(
+                    return try await client.query(
                         projectId: link.projectId,
-                        PostHogTraffic.hourly(scope, newUsers: settings.newUsers, clock: clock, bySurface: readsSurfaces),
+                        PostHogTraffic.hourly(scope, clock: clock, bySurface: readsSurfaces),
                         name: "snuffle_traffic_hourly"
                     )
+                }()
+                // Sign-ups by hour and day for the curve's 新增; first-seen projects have them from `firstSeen`.
+                async let signUpRows: [[JSONValue]]? = {
+                    guard wantsTraffic, case .event(let name) = settings.newUsers else { return nil }
+                    let sql = PostHogTraffic.signUps(event: name, surface: readsSurfaces ? scope.surface : nil, clock: clock, days: PostHogQueries.recentDays)
+                    return try await client.query(projectId: link.projectId, sql, name: "snuffle_traffic_sign_ups")
                 }()
                 async let firstSeenRows: [[JSONValue]]? = {
                     guard needsFirstSeen else { return nil }
@@ -399,12 +405,13 @@ public struct LiveProvider: DataProvider {
                 let parsedFirstSeen = try await firstSeenRows.map(PostHogParsing.firstSeen)
                 if let parsedFirstSeen { parts.append(.firstSeen(parsedFirstSeen)) }
                 if wantsTraffic {
-                    let hourly = (await hourlyRows).map { PostHogTraffic.parseHourly($0, hoursToday: clock.hoursSoFar) }
+                    let hourly = try await hourlyRows.map { PostHogTraffic.parseHourly($0, hoursToday: clock.hoursSoFar) }
                     if let traffic = Self.buildTraffic(
                         people: people,
                         counts: parsedCounts,
                         firstSeen: parsedFirstSeen,
                         hourly: hourly,
+                        signUps: try await signUpRows.map { PostHogTraffic.parseSignUps($0, clock: clock, days: PostHogQueries.recentDays) },
                         surfaceRows: surfaceRows,
                         surfaceExtras: surfaceExtras,
                         newUsers: settings.newUsers,
@@ -971,6 +978,7 @@ public struct LiveProvider: DataProvider {
         counts: PostHogParsing.Counts?,
         firstSeen: PostHogParsing.FirstSeen?,
         hourly: PostHogTraffic.HourlyResult?,
+        signUps: PostHogTraffic.NewUsers?,
         surfaceRows: [SurfaceNumbers],
         surfaceExtras: [String: PostHogParsing.SurfaceTrafficExtras],
         newUsers: MetricSettings.NewUsers,
@@ -983,9 +991,7 @@ public struct LiveProvider: DataProvider {
         // Project-wide hourly arrays (24 yesterday + hoursToday today).
         let uvHourly = hourly?.total.uv ?? []
         let pvHourly = hourly?.total.pv ?? []
-        let newHourly: [Int] = isEventNew
-            ? (hourly?.total.newUsers ?? [])
-            : (firstSeen?.hourly ?? [])
+        let newHourly: [Int] = isEventNew ? (signUps?.hourly ?? []) : (firstSeen?.hourly ?? [])
 
         func splitHourly(_ all: [Int]) -> (today: [Int], yesterday: [Int], rolling: [Int]) {
             guard all.count >= 24 + hoursToday else { return ([], [], []) }
@@ -1021,7 +1027,7 @@ public struct LiveProvider: DataProvider {
         let prev7UV = people.daily.count >= 14 ? Array(people.daily.prefix(7)) : []
         let last7PV = Array(people.dailyPV.suffix(7))
         let prev7PV = people.dailyPV.count >= 14 ? Array(people.dailyPV.prefix(7)) : []
-        let rawDailyNew = isEventNew ? (counts?.dailyNew ?? []) : (firstSeen?.daily ?? [])
+        let rawDailyNew = isEventNew ? (signUps?.daily ?? []) : (firstSeen?.daily ?? [])
         let last7New = Array(rawDailyNew.suffix(7))
         let prev7New = rawDailyNew.count >= 14 ? Array(rawDailyNew.prefix(7)) : []
 
@@ -1067,9 +1073,7 @@ public struct LiveProvider: DataProvider {
             let hSlice = hourly?.surfaces[id]
             let sUVH = splitHourly(hSlice?.uv ?? [])
             let sPVH = splitHourly(hSlice?.pv ?? [])
-            let sNewHourlyRaw: [Int] = isEventNew
-                ? (hSlice?.newUsers ?? [])
-                : (firstSeen?.hourlyByPlatform[id] ?? [])
+            let sNewHourlyRaw: [Int] = isEventNew ? (signUps?.hourlyBySurface[id] ?? []) : (firstSeen?.hourlyByPlatform[id] ?? [])
             let sNewH = splitHourly(sNewHourlyRaw)
 
             let sTodayUV = row?.days.last ?? sUVH.today.reduce(0, +)
@@ -1093,7 +1097,7 @@ public struct LiveProvider: DataProvider {
             let sDailyPV = extra?.dailyPV ?? []
             let sLast7PV = Array(sDailyPV.suffix(7))
             let sPrev7PV = sDailyPV.count >= 14 ? Array(sDailyPV.prefix(7)) : []
-            let sDailyNew = isEventNew ? [] : (firstSeen?.dailyByPlatform[id] ?? [])
+            let sDailyNew = isEventNew ? (signUps?.dailyBySurface[id] ?? []) : (firstSeen?.dailyByPlatform[id] ?? [])
             let sLast7New = Array(sDailyNew.suffix(7))
             let sPrev7New = sDailyNew.count >= 14 ? Array(sDailyNew.prefix(7)) : []
 
@@ -1122,7 +1126,11 @@ public struct LiveProvider: DataProvider {
             week: weekBundle,
             surfacesToday: surfacesToday,
             surfaces24Hours: surfaces24Hours,
-            surfacesWeek: surfacesWeek
+            surfacesWeek: surfacesWeek,
+            newUsersBySurface: signUps.map { found in
+                // Sign-ups sent from a server belong to no surface: a surface's 0 would then be a guess.
+                found.daily.allSatisfy { $0 == 0 } || found.dailyBySurface.contains { allSurfaceIds.contains($0.key) && $0.value.contains { $0 > 0 } }
+            }
         )
     }
 
@@ -1133,30 +1141,21 @@ public struct LiveProvider: DataProvider {
             let settings = project.metrics
             let scope = PeopleScope(settings)
             let bySurface = !project.surfaceRows.isEmpty
-            let isFirstSeen = settings.newUsers == .firstSeen
             return try await withPostHog(link.connectionId) { client in
-                async let dayRows = client.query(
-                    projectId: link.projectId,
-                    PostHogTraffic.monthDays(scope, newUsers: settings.newUsers, clock: clock, bySurface: bySurface),
-                    name: "snuffle_traffic_month_days"
-                )
-                async let totalRows = client.query(
-                    projectId: link.projectId,
-                    PostHogTraffic.monthTotals(scope, newUsers: settings.newUsers, clock: clock, bySurface: bySurface),
-                    name: "snuffle_traffic_month_totals"
-                )
-                async let firstSeenRows: [[JSONValue]]? = {
-                    guard isFirstSeen else { return nil }
-                    return try await client.query(
-                        projectId: link.projectId,
-                        PostHogTraffic.monthFirstSeen(scope, clock: clock),
-                        name: "snuffle_traffic_month_new"
-                    )
+                async let dayRows = client.query(projectId: link.projectId, PostHogTraffic.monthDays(scope, clock: clock, bySurface: bySurface), name: "snuffle_traffic_month_days")
+                async let totalRows = client.query(projectId: link.projectId, PostHogTraffic.monthTotals(scope, clock: clock, bySurface: bySurface), name: "snuffle_traffic_month_totals")
+                async let newUsers: PostHogTraffic.NewUsers = {
+                    if case .event(let name) = settings.newUsers {
+                        let sql = PostHogTraffic.signUps(event: name, surface: bySurface ? scope.surface : nil, clock: clock, days: 30)
+                        return PostHogTraffic.parseSignUps(try await client.query(projectId: link.projectId, sql, name: "snuffle_traffic_month_sign_ups"), clock: clock, days: 30)
+                    }
+                    let rows = try await client.query(projectId: link.projectId, PostHogTraffic.monthFirstSeen(scope, clock: clock), name: "snuffle_traffic_month_new")
+                    return PostHogTraffic.parseFirstSeenDays(rows, clock: clock, days: 30)
                 }()
                 return PostHogTraffic.parseMonth(
                     dayRows: try await dayRows,
                     totalRows: try await totalRows,
-                    firstSeenRows: try await firstSeenRows,
+                    newUsers: try await newUsers,
                     clock: clock,
                     countedAs: settings.inEffect
                 )

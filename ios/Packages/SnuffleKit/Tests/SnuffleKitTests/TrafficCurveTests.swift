@@ -12,33 +12,62 @@ struct TrafficCurveTests {
         ProjectSurface(id: "visitors", rule: .web(hosts: ["example.com"], visitors: true), role: .alone)
     ]
 
-    @Test func hourlyQueryUsesRollupWithLimitAndParsesTotalAndAloneSurfaces() {
+    @Test func hourlyQueryUsesRollupWithLimitAndParsesTotalAndAloneSurfaces() throws {
         let settings = MetricSettings(newUsers: .event("user_signed_up"), revenue: .none, surfaces: Self.surfaces)
         let scope = PeopleScope(settings)
-        let sql = PostHogTraffic.hourly(scope, newUsers: settings.newUsers, clock: Self.clock, bySurface: true)
+        let sql = PostHogTraffic.hourly(scope, clock: Self.clock, bySurface: true)
 
         #expect(sql.contains("GROUP BY ROLLUP(h, g, s)"))
+        // HogQL resolves an alias only after its definition, and the group refers to the surface.
+        let defined = try #require(sql.range(of: " AS s,"))
+        let used = try #require(sql.range(of: "if(s IN ("))
+        #expect(defined.lowerBound < used.lowerBound)
         #expect(sql.hasSuffix("LIMIT 10000"))
         #expect(sql.contains("event IN ('$pageview', '$screen')"))
-        #expect(sql.contains("event = 'user_signed_up'"))
+        #expect(!sql.contains("user_signed_up"))
 
         let rows: [[JSONValue]] = [
-            [.number(24), .string("u"), .string(""), .number(40), .number(160), .number(6)],
-            [.number(24), .string("u"), .string("web"), .number(28), .number(110), .number(4)],
-            [.number(24), .string("u"), .string("ios"), .number(15), .number(50), .number(2)],
-            [.number(24), .string("a"), .string("visitors"), .number(95), .number(210), .number(0)],
-            [.number(23), .string("u"), .string(""), .number(32), .number(130), .number(5)]
+            [.number(24), .string(""), .string("u"), .number(40), .number(160)],
+            [.number(24), .string("web"), .string("u"), .number(28), .number(110)],
+            [.number(24), .string("ios"), .string("u"), .number(15), .number(50)],
+            [.number(24), .string("visitors"), .string("a"), .number(95), .number(210)],
+            [.number(23), .string(""), .string("u"), .number(32), .number(130)],
+            // ROLLUP's grand total: no group, so it is not the users' total.
+            [.number(0), .string(""), .string(""), .number(500), .number(900)]
         ]
         let parsed = PostHogTraffic.parseHourly(rows, hoursToday: 16)
-        #expect(parsed.hasEventNewUsers)
         #expect(parsed.total.uv.count == 40)
         #expect(parsed.total.uv[24] == 40)
         #expect(parsed.total.pv[24] == 160)
-        #expect(parsed.total.newUsers[24] == 6)
+        #expect(parsed.total.uv[0] == 0)
         #expect(parsed.total.uv[23] == 32)
         #expect(parsed.surfaces["web"]?.uv[24] == 28)
         #expect(parsed.surfaces["visitors"]?.uv[24] == 95)
         #expect(parsed.surfaces["visitors"]?.pv[24] == 210)
+    }
+
+    @Test func signUpsCountEverySurfaceInTheTotal() {
+        let sql = PostHogTraffic.signUps(event: "user_signed_up", surface: "multiIf(1, 'web', 'other')", clock: Self.clock, days: 14)
+        #expect(sql.contains("WHERE event = 'user_signed_up' AND timestamp >= "))
+        #expect(sql.contains("GROUP BY d, h, s"))
+        let days = Self.clock.dayStarts(days: 14)
+        let today = Self.clock.dayKey(days[13])
+        let earlier = Self.clock.dayKey(days[3])
+        let rows: [[JSONValue]] = [
+            [.string(earlier), .number(-1), .string("web"), .number(5)],
+            [.string(today), .number(30), .string("web"), .number(2)],
+            [.string(today), .number(30), .string("server"), .number(7)],
+            [.string(today), .number(31), .string("-"), .number(1)]
+        ]
+        let found = PostHogTraffic.parseSignUps(rows, clock: Self.clock, days: 14)
+        #expect(found.daily[3] == 5)
+        #expect(found.daily[13] == 10)
+        #expect(found.hourly.count == 24 + 16)
+        #expect(found.hourly[30] == 9)
+        #expect(found.hourly[31] == 1)
+        #expect(found.dailyBySurface["web"]?[13] == 2)
+        #expect(found.hourlyBySurface["web"]?[30] == 2)
+        #expect(found.dailyBySurface["-"] == nil)
     }
 
     @Test func rolling24ExtractsTrailingTwentyFourHours() {
@@ -54,22 +83,23 @@ struct TrafficCurveTests {
         let lastDay = Self.clock.dayKey(starts[29])
         let prevDay = Self.clock.dayKey(starts[28])
         let dayRows: [[JSONValue]] = [
-            [.string(prevDay), .string("u"), .string(""), .number(100), .number(400)],
-            [.string(lastDay), .string("u"), .string(""), .number(120), .number(500)],
-            [.string(lastDay), .string("u"), .string("web"), .number(80), .number(350)],
-            [.string(lastDay), .string("a"), .string("visitors"), .number(300), .number(600)]
+            [.string(prevDay), .string(""), .string("u"), .number(100), .number(400)],
+            [.string(lastDay), .string(""), .string("u"), .number(120), .number(500)],
+            [.string(lastDay), .string("web"), .string("u"), .number(80), .number(350)],
+            [.string(lastDay), .string("visitors"), .string("a"), .number(300), .number(600)]
         ]
         let totalRows: [[JSONValue]] = [
-            [.string("u"), .string(""), .number(185)],
-            [.string("u"), .string("web"), .number(125)],
-            [.string("a"), .string("visitors"), .number(490)]
+            [.string(""), .string("u"), .number(185)],
+            [.string("web"), .string("u"), .number(125)],
+            [.string("visitors"), .string("a"), .number(490)]
         ]
         let firstSeenRows: [[JSONValue]] = [
             [.string(prevDay), .string("web"), .number(10)],
             [.string(lastDay), .string("web"), .number(14)],
             [.string(lastDay), .string("ios"), .number(6)]
         ]
-        let month = PostHogTraffic.parseMonth(dayRows: dayRows, totalRows: totalRows, firstSeenRows: firstSeenRows, clock: Self.clock, countedAs: nil)
+        let newUsers = PostHogTraffic.parseFirstSeenDays(firstSeenRows, clock: Self.clock, days: 30)
+        let month = PostHogTraffic.parseMonth(dayRows: dayRows, totalRows: totalRows, newUsers: newUsers, clock: Self.clock, countedAs: nil)
         #expect(month.total.uv.total == 185)
         #expect(month.total.uv.points.count == 30)
         #expect(month.total.uv.points[29] == 120)
