@@ -1838,7 +1838,7 @@ final class AppModel {
             UserDefaults.standard.removeObject(forKey: RevenuePeriod.storageKey)
             UserDefaults.standard.removeObject(forKey: "dismissedDashboardOffers")
             UserDefaults.standard.removeObject(forKey: PersonCard.viewKey)
-            for key in ShareSheet.Keys.all + [ScreenshotOffer.Patience.key] { UserDefaults.standard.removeObject(forKey: key) }
+            for key in ShareSheet.Keys.all + [ScreenshotOffer.Patience.key, CatNudgeCoordinator.defaultStorageKey, CatNudgeCoordinator.legacyStorageKey] { UserDefaults.standard.removeObject(forKey: key) }
             dismissedDashboardOffers = []
             settings = AppSettings()
             workspace = Workspace()
