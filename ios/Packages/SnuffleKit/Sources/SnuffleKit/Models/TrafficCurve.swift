@@ -51,12 +51,6 @@ public struct TrafficSeries: Codable, Hashable, Sendable {
 
     public static let empty = TrafficSeries()
 
-    /// Relative change against `previousTotal`, or nil when there is no non-zero baseline.
-    public var changeRatio: Double? {
-        guard let previousTotal, previousTotal > 0 else { return nil }
-        return Double(total - previousTotal) / Double(previousTotal)
-    }
-
     /// Compresses `points` into `target` crisp vertical bars for a surface row's compact bar chart,
     /// preserving the rightmost bucket as the live bar.
     public func barBuckets(count target: Int) -> [Int] {
