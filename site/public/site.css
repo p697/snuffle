@@ -83,7 +83,8 @@ a { color: inherit; }
 .stores { display: flex; flex-wrap: wrap; gap: 12px; margin-top: clamp(26px, 3vw, 40px); }
 .store { display: inline-flex; align-items: center; gap: 12px; height: 66px; padding: 0 26px 0 16px; border-radius: 18px; background: var(--ink);
   color: var(--paper); text-decoration: none; }
-.store img { width: 34px; height: 34px; border-radius: 8px; }
+.store img, .store svg { width: 34px; height: 34px; flex: none; }
+.store img { border-radius: 8px; }
 .store span { display: flex; flex-direction: column; line-height: 1.12; }
 .store small { font-size: 14px; font-weight: 700; color: var(--yellow); }
 .store small:empty { display: none; }
@@ -604,7 +605,7 @@ body.doc { background: var(--paper); }
   .trust b { text-wrap: balance; }
   .stores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .store { justify-content: center; gap: 10px; height: 58px; padding-inline: 10px; border-radius: 16px; }
-  .store img { width: 28px; height: 28px; }
+  .store img, .store svg { width: 28px; height: 28px; }
   .store small { font-size: 12px; }
   .store b { font-size: 17px; white-space: nowrap; }
   .foot-links { gap: 8px 20px; }
