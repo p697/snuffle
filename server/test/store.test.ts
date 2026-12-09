@@ -69,6 +69,7 @@ async function answered(points: number, at = t0, account = alice): Promise<RunRo
 }
 
 const pack = (transactionId: string, overrides: Partial<SignedTransaction> = {}): SignedTransaction => ({
+  appTransactionId: alice,
   originalTransactionId: transactionId,
   transactionId,
   productId: "ai.snuffle.ask.pack",
@@ -77,6 +78,7 @@ const pack = (transactionId: string, overrides: Partial<SignedTransaction> = {})
   purchaseDate: t0,
   expiresDate: null,
   revocationDate: null,
+  refundMilli: overrides.revocationDate ? 100_000 : 0,
   trial: false,
   ...overrides,
 });
@@ -218,7 +220,7 @@ describe("runs", () => {
 });
 
 describe("packs", () => {
-  it("credit each once, to the account that sends it first, and take a refunded one back once", async () => {
+  it("credit each once, to its owner, and take a refunded one back once", async () => {
     await open();
     await open(t0, { accountId: bob });
     expect(await store.redeemPacks(alice, alice, [pack("4000000000000001"), pack("4000000000000001")], 1000, t0)).toEqual(["4000000000000001"]);

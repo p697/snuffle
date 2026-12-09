@@ -213,7 +213,7 @@ describe("web search", () => {
     const free = await post(h, "/api/v1/ask/search", { ...signed, query: "benchmarks", byok: true });
     expect(free.status).toBe(402);
     expect(await free.json()).toMatchObject({ code: "plan" });
-    const pro = await post(h, "/api/v1/ask/search", { appTransaction: null, entitlement: await proLifetime(), query: "benchmarks", byok: true });
+    const pro = await post(h, "/api/v1/ask/search", { appTransaction: await appTransaction(), entitlement: await proLifetime(), query: "benchmarks", byok: true });
     expect(pro.status).toBe(200);
     expect((await searches()).at(-1)).toMatchObject({ run_id: null, points: 1, pool: "paid" });
   });

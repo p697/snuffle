@@ -61,6 +61,7 @@ it("Xcode test transactions only pass where explicitly allowed", async () => {
 
 it("revoked or unknown products never grant Pro", () => {
   const base = {
+    appTransactionId: "1",
     originalTransactionId: "1",
     transactionId: "1",
     bundleId: "ai.snuffle.app",
@@ -68,6 +69,7 @@ it("revoked or unknown products never grant Pro", () => {
     purchaseDate: now,
     expiresDate: null,
     revocationDate: null,
+    refundMilli: 0,
     trial: false,
   };
   expect(grantsPro({ ...base, productId: "ai.snuffle.pro.lifetime" }, now)).toBe(true);
