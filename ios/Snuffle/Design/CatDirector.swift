@@ -350,8 +350,22 @@ final class CatDirector {
     /// This seat draws the cat now.
     func sitting(at seat: CatSeat) -> Bool { flight == nil && self.seat == seat && !(seat == .home && (panels > 0 || playing)) }
 
-    /// The seat keeps room for the cat: it is there, on its way, or just leaving.
+    /// The seat reports its perch to the stage: the cat is there, on its way, or leaving from it.
     func expected(at seat: CatSeat) -> Bool { target == seat || self.seat == seat }
+
+    /// The seat holds visible room in its layout: while the cat sits there (not yet airborne), or while it is in the
+    /// air heading there. A row opens as the cat launches toward it and closes once it launches away, instead of
+    /// leaving an empty gap during flight or snapping after landing.
+    func holdsRoom(at seat: CatSeat) -> Bool {
+        if let flight { return flight.to == seat }
+        return self.seat == seat
+    }
+
+    /// The cat is jumping away from this seat right now (crouching for `CatJump.crouch`, then airborne).
+    func launching(from seat: CatSeat) -> Bool {
+        guard let flight else { return false }
+        return flight.from == seat && flight.to != seat
+    }
 
     /// Changes each time it lands on this seat, for the seat's catch.
     func landingToken(at seat: CatSeat) -> Int { flight == nil && self.seat == seat ? landings : 0 }
@@ -621,6 +635,7 @@ struct CatSlot: View {
     /// How many places it looked failed: its ears flatten briefly at each.
     var failed = 0
     @Environment(CatDirector.self) private var director
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reported = false
     @State private var steps = 0
 
@@ -628,7 +643,8 @@ struct CatSlot: View {
 
     var body: some View {
         let seat = CatSeat.answer(turn)
-        let room = active && director.expected(at: seat)
+        let spotActive = active && director.expected(at: seat)
+        let room = active && director.holdsRoom(at: seat)
         CatCatch(token: director.landingToken(at: seat), direction: director.lastDirection) { motion in
             if active, director.sitting(at: seat) {
                 let cat = CatState(out: true, sniffing: sniffing, listening: searching, reading: reading,
@@ -636,10 +652,11 @@ struct CatSlot: View {
                                    found: found, failed: failed)
                 CatHead(state: director.face(cat, at: seat), width: Self.width, motion: motion, touchable: true)
                     .opacity(director.faded ? 0 : 1)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
             }
         }
         .frame(width: Self.width, height: Self.width * CatGeometry.size.height / CatGeometry.size.width)
-        .catSpot(seat, .free, active: room)
+        .catSpot(seat, .free, active: spotActive)
         // Half of it within the scroll view, reported from when it first shows.
         .onGeometryChange(for: Bool.self) { proxy in
             guard let clip = proxy.bounds(of: .scrollView) else { return true }
@@ -650,10 +667,9 @@ struct CatSlot: View {
             reported = true
         }
         .onChange(of: status) { steps += 1 }
-        // Closed, the head's place stays at the line's start.
+        // Closed, the head's place stays at the line's start; the parent row animates `room` so siblings glide with it.
         .frame(width: room ? Self.width : 0, alignment: .leading)
         .padding(.trailing, room ? 8 : 0)
-        .animation(.snappy(duration: 0.25), value: room)
     }
 }
 
