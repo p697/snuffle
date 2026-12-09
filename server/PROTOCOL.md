@@ -496,13 +496,17 @@ whole object:
 ```
 
 - `answer`: plain text in the person's language (for photos alone, the conversation's or their locale's). An answer
-  about their work is short, conclusion first, in short paragraphs or `- ` bullets; a chat is a friend's reply of a
-  few sentences. No headings or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
+  about their work opens with the answer itself, then a few short paragraphs, the deciding numbers in the sentences
+  and the rest left to figures and cards; `- ` items only for a few alike things to scan. A chat is a friend's reply
+  of a few sentences. No headings, section labels or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
   a short unit, "21 人[1]"; the app cites the number with its unit). Markdown links and bold are removed.
 - `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number` (a count or number with a `currency`
   becomes `money`); `source` is `posthog`, `revenuecat`, `stripe`, `app_store`, `google_play`, `web` or `context`; `callId` is
   the tool call the number came from (null for `context` and `web`). The app keeps a card only when its `value`
-  appears in that call's output (or in the context), and drops its `[n]` marker otherwise.
+  appears in that call's output (or in the context), and drops its `[n]` marker otherwise. A kept card shows after
+  the paragraph, or the list, that first cites it (its place held while the answer streams), with the days behind it
+  when its value is the total, average or latest day of that call's trend; a card the text does not cite shows after
+  the text.
 - Figures: `[[name]]` on its own line in `answer` shows a figure there, after the paragraph or item that speaks of
   it. The app draws each from what the phone read, so none of its numbers come from the model, and shows it in place
   as soon as the line before it is whole, while the answer streams; once the answer is done it renames the markers
