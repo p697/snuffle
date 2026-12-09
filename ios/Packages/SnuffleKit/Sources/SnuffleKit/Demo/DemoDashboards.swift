@@ -8,15 +8,15 @@ enum DemoDashboards {
         func daysAgo(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
         return switch projectId {
         case DemoWorld.lumenId: [
-            DashboardSummary(id: 101, name: "Product health", pinned: true, primary: true, tags: ["product"], lastSeen: daysAgo(0)),
-            DashboardSummary(id: 102, name: "Growth", tags: ["growth"], lastSeen: daysAgo(1)),
-            DashboardSummary(id: 103, name: "Lumen Notes Web", pinned: true, tags: ["growth", "web"], lastSeen: daysAgo(3)),
-            DashboardSummary(id: 104, name: "Onboarding", tags: ["growth"], lastSeen: daysAgo(9)),
-            DashboardSummary(id: 105, name: "Paywall", pinned: true, tags: ["revenue"], lastSeen: daysAgo(20)),
+            DashboardSummary(id: 101, name: "Product health", description: "Core activity, retention and revenue health", pinned: true, primary: true, tags: ["product"], lastSeen: daysAgo(0)),
+            DashboardSummary(id: 102, name: "Growth", description: "Acquisition and signup growth trends", tags: ["growth"], lastSeen: daysAgo(1)),
+            DashboardSummary(id: 103, name: "Lumen Notes Web", description: "Marketing site traffic and web conversion", pinned: true, tags: ["growth", "web"], lastSeen: daysAgo(3)),
+            DashboardSummary(id: 104, name: "Onboarding", description: "First-run setup funnel and activation", tags: ["growth"], lastSeen: daysAgo(9)),
+            DashboardSummary(id: 105, name: "Paywall", description: "Subscription paywall views and conversion", pinned: true, tags: ["revenue"], lastSeen: daysAgo(20)),
             DashboardSummary(id: 106, name: "Generated Dashboard: new-editor Usage", generated: true, lastSeen: daysAgo(40)),
             DashboardSummary(id: 107, name: "Generated Dashboard: ai-summary Usage", generated: true, lastSeen: daysAgo(45))
         ]
-        case DemoWorld.ferryId: [DashboardSummary(id: 201, name: "Launch & Business", pinned: true, primary: true, lastSeen: daysAgo(0))]
+        case DemoWorld.ferryId: [DashboardSummary(id: 201, name: "Launch & Business", description: "Daily active users, retention and subscription revenue", pinned: true, primary: true, lastSeen: daysAgo(0))]
         default: []
         }
     }
@@ -30,13 +30,13 @@ enum DemoDashboards {
                 trends(ref.id * 10 + 2, "New users today", display: "BoldNumber", event: MetricSettings.signupEvent, math: "total", compare: true, in: ref),
                 trends(ref.id * 10 + 3, "Weekly active", display: "ActionsLineGraph", event: "app_opened", math: "weekly_active", compare: true, in: ref),
                 trends(ref.id * 10 + 4, "Installs by platform", display: "ActionsPie", event: "app_installed", math: "total", breakdown: "$os", in: ref),
-                tile(ref.id * 10 + 5, "Signup funnel", .funnel, display: "steps", query: """
+                tile(ref.id * 10 + 5, "Signup funnel", detail: "Install to onboarding, signup and subscription conversion", .funnel, display: "steps", query: """
                     {"kind": "FunnelsQuery", "series": [{"kind": "EventsNode", "event": "app_installed"}, {"kind": "EventsNode", "event": "onboarding_finished"},
                      {"kind": "EventsNode", "event": "\(MetricSettings.signupEvent)"}, {"kind": "EventsNode", "event": "subscribed"}],
                      "funnelsFilter": {"funnelVizType": "steps", "funnelWindowInterval": 14, "funnelWindowIntervalUnit": "day"}}
                     """, in: ref),
                 text(ref.id * 100 + 2, "## Habits\nWho comes back, and how often.", in: ref),
-                tile(ref.id * 100 + 3, "Weekly retention", .retention, query: """
+                tile(ref.id * 100 + 3, "Weekly retention", detail: "8-week cohort retention after first app_opened", .retention, query: """
                     {"kind": "RetentionQuery", "retentionFilter": {"period": "Week", "totalIntervals": 8, "retentionType": "retention_first_time",
                      "targetEntity": {"id": "app_opened", "type": "events"}, "returningEntity": {"id": "app_opened", "type": "events"}}}
                     """, in: ref),
@@ -83,7 +83,7 @@ enum DemoDashboards {
                         {"kind": "FunnelsQuery", "series": [{"kind": "EventsNode", "event": "$pageview"}, {"kind": "EventsNode", "event": "\(MetricSettings.signupEvent)"}],
                          "funnelsFilter": {"funnelVizType": "steps", "funnelWindowInterval": 7, "funnelWindowIntervalUnit": "day"}}
                         """, in: ref),
-                    tile(10334, "Web · Daily retention", .retention, query: """
+                    tile(10334, "Web · Daily retention", detail: "Daily returning visitors after first web pageview", .retention, query: """
                         {"kind": "RetentionQuery", "retentionFilter": {"period": "Day", "totalIntervals": 8, "retentionType": "retention_first_time",
                          "targetEntity": {"id": "$pageview", "type": "events"}, "returningEntity": {"id": "$pageview", "type": "events"}}}
                         """, in: ref),
@@ -117,8 +117,8 @@ enum DemoDashboards {
         return InsightTile(id: id, name: name, kind: .trends, display: display, query: .object(source), dashboard: ref)
     }
 
-    private static func tile(_ id: Int, _ name: String, _ kind: InsightTile.Kind, display: String? = nil, query: String, in ref: DashboardRef) -> InsightTile {
-        InsightTile(id: id, name: name, kind: kind, display: display, query: json(query), dashboard: ref)
+    private static func tile(_ id: Int, _ name: String, detail: String? = nil, _ kind: InsightTile.Kind, display: String? = nil, query: String, in ref: DashboardRef) -> InsightTile {
+        InsightTile(id: id, name: name, detail: detail, kind: kind, display: display, query: json(query), dashboard: ref, dashboards: ref.id > 0 ? [ref.id] : [])
     }
 
     private static func hogQL(_ id: Int, _ name: String, display: String, sql: String, settings: String?, in ref: DashboardRef) -> InsightTile {

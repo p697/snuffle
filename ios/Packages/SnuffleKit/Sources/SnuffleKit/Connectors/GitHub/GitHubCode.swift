@@ -1,11 +1,20 @@
 import Foundation
 
 /// A place in the code a search found: the file and the lines around what matched.
-struct CodeHit: Hashable, Sendable {
-    var repository: String
-    var path: String
-    var lines: [String]
-    var url: URL?
+public struct CodeHit: Hashable, Sendable, Identifiable {
+    public var repository: String
+    public var path: String
+    public var lines: [String]
+    public var url: URL?
+
+    public var id: String { "\(repository):\(path)" }
+
+    public init(repository: String, path: String, lines: [String], url: URL? = nil) {
+        self.repository = repository
+        self.path = path
+        self.lines = lines
+        self.url = url
+    }
 }
 
 /// One file, or a folder's entries, as the code tool reads it.

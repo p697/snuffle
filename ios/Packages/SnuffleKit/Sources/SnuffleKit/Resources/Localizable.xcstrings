@@ -8459,18 +8459,6 @@
         "ar" : {
           "variations" : {
             "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld ملفات"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld ملفًا"
-                }
-              },
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -8480,19 +8468,13 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld ملف"
+                  "value" : "%lld ملفات"
                 }
               },
               "two" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "ملفان"
-                }
-              },
-              "zero" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "لا ملفات"
                 }
               }
             }
@@ -8589,21 +8571,9 @@
           }
         },
         "hi" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld फ़ाइल"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld फ़ाइलें"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld फ़ाइलें"
           }
         },
         "it" : {
@@ -8627,7 +8597,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 件のファイル"
+            "value" : "%lld件のファイル"
           }
         },
         "ko" : {
@@ -8681,12 +8651,6 @@
                   "value" : "%lld файла"
                 }
               },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld файлов"
-                }
-              },
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -8696,7 +8660,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld файла"
+                  "value" : "%lld файлов"
                 }
               }
             }
@@ -8723,12 +8687,6 @@
                   "value" : "%lld файли"
                 }
               },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld файлів"
-                }
-              },
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -8738,7 +8696,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld файлу"
+                  "value" : "%lld файлів"
                 }
               }
             }

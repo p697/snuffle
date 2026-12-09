@@ -213,40 +213,64 @@ enum AskWork {
 }
 
 /// A pull request, issue, commit or release as 问问 reads it, from GitHub or Linear.
-struct WorkItem: Sendable, Equatable {
-    enum Kind: String, Sendable {
+public struct WorkItem: Sendable, Hashable, Identifiable {
+    public enum Kind: String, Sendable {
         case pullRequest = "pr", issue, commit, release
     }
 
-    var source: ConnectorID
-    var kind: Kind
+    public var source: ConnectorID
+    public var kind: Kind
     /// The repository ("lumen/app") or the Linear team.
-    var place: String
+    public var place: String
     /// How the team names it: "#482" (with its repository when the project reads several: "lumen/app#482"),
     /// "LUM-212", "v3.2.0", or a commit's short hash.
-    var ref: String
-    var title: String
+    public var ref: String
+    public var title: String
     /// Its description, release notes or commit message, as read.
-    var text: String?
+    public var text: String?
     /// GitHub's open, draft, merged or closed, or the Linear workflow state ("In Progress").
-    var state: String?
-    var labels: [String] = []
+    public var state: String?
+    public var labels: [String] = []
     /// Linear's: 1 urgent, 2 high, 3 medium, 4 low; nil for none.
-    var priority: Int?
-    var created: Date?
-    var updated: Date?
+    public var priority: Int?
+    public var created: Date?
+    public var updated: Date?
     /// When it was merged, pushed, released, completed or closed.
-    var closed: Date?
+    public var closed: Date?
     /// A Linear issue closed without being done.
-    var canceled = false
+    public var canceled = false
     /// The branch a pull request went into, when it is not the default one.
-    var into: String?
-    var url: URL?
+    public var into: String?
+    public var url: URL?
 
-    static let priorities = [1: "urgent", 2: "high", 3: "medium", 4: "low"]
+    public var id: String { "\(source.rawValue):\(place):\(ref)" }
+
+    public init(
+        source: ConnectorID, kind: Kind, place: String, ref: String, title: String, text: String? = nil,
+        state: String? = nil, labels: [String] = [], priority: Int? = nil, created: Date? = nil,
+        updated: Date? = nil, closed: Date? = nil, canceled: Bool = false, into: String? = nil, url: URL? = nil
+    ) {
+        self.source = source
+        self.kind = kind
+        self.place = place
+        self.ref = ref
+        self.title = title
+        self.text = text
+        self.state = state
+        self.labels = labels
+        self.priority = priority
+        self.created = created
+        self.updated = updated
+        self.closed = closed
+        self.canceled = canceled
+        self.into = into
+        self.url = url
+    }
+
+    public static let priorities = [1: "urgent", 2: "high", 3: "medium", 4: "low"]
 
     /// Urgent first, no priority last.
-    var urgency: Int { priority.flatMap { (1...4).contains($0) ? $0 : nil } ?? 5 }
+    public var urgency: Int { priority.flatMap { (1...4).contains($0) ? $0 : nil } ?? 5 }
 
     /// Whether any of `words` is in its title, text, labels or ref.
     func matches(_ words: [String]) -> Bool {
@@ -348,35 +372,63 @@ enum WorkState: String, Sendable, CaseIterable {
     case open, closed, all
 }
 
-/// One pull request or issue in full, for `change_detail`.
-struct WorkDetail: Sendable, Equatable {
-    var item: WorkItem
-    var comments: [Comment] = []
+/// One pull request or issue in full, for `change_detail` and global search.
+public struct WorkDetail: Sendable, Equatable {
+    public var item: WorkItem
+    public var comments: [Comment] = []
     /// Linked issues and pull requests, a parent or sub-issues: "LUM-210 Turn off the launch-week promo (Done)".
-    var related: [String] = []
+    public var related: [String] = []
     /// A pull request's commit messages, oldest first.
-    var commits: [String] = []
-    var files: Files?
+    public var commits: [String] = []
+    public var files: Files?
 
-    struct Comment: Sendable, Equatable {
-        var date: Date?
-        var text: String
+    public init(item: WorkItem, comments: [Comment] = [], related: [String] = [], commits: [String] = [], files: Files? = nil) {
+        self.item = item
+        self.comments = comments
+        self.related = related
+        self.commits = commits
+        self.files = files
     }
 
-    struct Files: Sendable, Equatable {
-        var changed: Int
-        var added: Int
-        var removed: Int
-        var list: [File]
+    public struct Comment: Sendable, Equatable {
+        public var date: Date?
+        public var text: String
+
+        public init(date: Date? = nil, text: String) {
+            self.date = date
+            self.text = text
+        }
     }
 
-    struct File: Sendable, Equatable {
-        var path: String
+    public struct Files: Sendable, Equatable {
+        public var changed: Int
+        public var added: Int
+        public var removed: Int
+        public var list: [File]
+
+        public init(changed: Int, added: Int, removed: Int, list: [File]) {
+            self.changed = changed
+            self.added = added
+            self.removed = removed
+            self.list = list
+        }
+    }
+
+    public struct File: Sendable, Equatable {
+        public var path: String
         /// added, modified, removed or renamed.
-        var status: String
-        var added: Int
-        var removed: Int
-        var patch: String?
+        public var status: String
+        public var added: Int
+        public var removed: Int
+        public var patch: String?
+
+        public init(path: String, status: String, added: Int, removed: Int, patch: String? = nil) {
+            self.path = path
+            self.status = status
+            self.added = added
+            self.removed = removed
+            self.patch = patch
+        }
 
         /// Lock files and generated projects, whose diffs say nothing.
         static func generated(_ path: String) -> Bool {
@@ -387,14 +439,14 @@ struct WorkDetail: Sendable, Equatable {
     }
 }
 
-/// A pull request or issue as the model names it.
-enum WorkRef: Equatable, Sendable {
+/// A pull request or issue as the model or search names it.
+public enum WorkRef: Hashable, Sendable {
     /// A number in a repository, which may be left out when the project reads one.
     case github(repository: String?, number: Int)
     /// A Linear identifier: "LUM-212".
     case linear(String)
 
-    init?(_ text: String) {
+    public init?(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespaces)
         if let url = URL(string: text), let host = url.host()?.lowercased() {
             let parts = url.pathComponents.filter { $0 != "/" }
@@ -417,7 +469,7 @@ enum WorkRef: Equatable, Sendable {
         }
     }
 
-    var description: String {
+    public var description: String {
         switch self {
         case .github(let repository, let number): "\(repository ?? "")#\(number)"
         case .linear(let identifier): identifier

@@ -176,4 +176,75 @@ public actor DemoProvider: DataProvider {
         world.markReplied(review.id, text: text, at: Date())
         persist(world)
     }
+
+    public func searchInsights(terms: SearchTerms, for project: Project, limit: Int) async throws -> [InsightSearchHit] {
+        guard project.posthog != nil, !terms.isEmpty else { return [] }
+        try? await Task.sleep(for: latency)
+        let now = Date()
+        let board = world.board(for: project.id, days: 7, total: nil)
+        let snapshot = world.snapshot(for: project)
+        var hits: [InsightSearchHit] = []
+        var seen = Set<Int>()
+        for summary in DemoDashboards.list(for: project.id, now: now) {
+            let detail = DemoDashboards.detail(summary.ref)
+            for tile in detail.tiles where tile.kind != .text && seen.insert(tile.id).inserted {
+                let kindWords = SearchTerms.kindKeywords(for: tile.kind).joined(separator: " ")
+                let secondary: [(String, Bool)] = [
+                    (tile.detail ?? "", true),
+                    (tile.tags.joined(separator: " "), false),
+                    (summary.name, false),
+                    (kindWords, false)
+                ]
+                guard SearchMatch.evaluate(terms, primary: [tile.name], secondary: secondary) != nil else { continue }
+                let cached = DemoDashboards.result(tile, board: board, snapshot: snapshot, now: now.addingTimeInterval(-25 * 60))
+                hits.append(InsightSearchHit(tile: tile, cachedResult: cached))
+                if hits.count >= limit { return hits }
+            }
+        }
+        return hits
+    }
+
+    public func searchWork(terms: SearchTerms, for project: Project, limit: Int) async -> WorkSearchResult {
+        guard !AskWork.sources(project).isEmpty, !terms.isEmpty else { return WorkSearchResult() }
+        try? await Task.sleep(for: latency)
+        let now = Date()
+        let reads = DemoWork.reads(for: project.id, today: world.dayStart, now: now)
+        var matched: [WorkItem] = []
+        for item in reads.flatMap(\.items) {
+            let exact = terms.exactRef.map { wanted in
+                WorkRef(item.ref).map { ChangeDetailTool.same($0, wanted, project: project) } ?? false
+            } ?? false
+            let secondary: [(String, Bool)] = [
+                (item.text ?? "", true),
+                (item.labels.joined(separator: " "), false),
+                (item.place, false),
+                (item.state ?? "", false)
+            ]
+            if SearchMatch.evaluate(terms, primary: [item.ref, item.title], secondary: secondary, exactRefMatch: exact) != nil {
+                matched.append(item)
+            }
+        }
+        return WorkSearchResult(items: Array(matched.prefix(limit)))
+    }
+
+    public func workDetail(for item: WorkItem, in project: Project) async throws -> WorkDetail? {
+        try? await Task.sleep(for: latency)
+        return DemoWork.detail(for: project.id, today: world.dayStart, now: Date()) { $0.ref == item.ref && $0.place == item.place }
+    }
+
+    public func searchCode(words: [String], for project: Project) async throws -> CodeSearchResult {
+        let links = project.links(.github)
+        let cleanWords = CodeTool.words(words.joined(separator: " "))
+        guard !links.isEmpty, !cleanWords.isEmpty else { return CodeSearchResult() }
+        try? await Task.sleep(for: latency)
+        let files = DemoCode.files.filter { file in links.contains { $0.name == file.repository } }
+        let hits = files.compactMap { file -> CodeHit? in
+            let lines = file.text.components(separatedBy: "\n")
+            guard cleanWords.allSatisfy({ word in file.text.localizedCaseInsensitiveContains(word) || file.path.localizedCaseInsensitiveContains(word) }) else { return nil }
+            let at = lines.firstIndex { line in cleanWords.contains { line.localizedCaseInsensitiveContains($0) } } ?? 0
+            let fragment = lines[max(0, at - 1)..<min(lines.count, at + 3)].joined(separator: "\n")
+            return CodeHit(repository: file.repository, path: file.path, lines: [fragment], url: nil)
+        }
+        return CodeSearchResult(total: hits.count, hits: hits)
+    }
 }

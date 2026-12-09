@@ -106,7 +106,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   and a currency. Projects added before look once on a refresh (`Project.revenueChecked`). An event sent from only
   some surfaces is marked (只含网页); other events with an amount can be picked by hand.
   The + on 总览 opens 添加 (`Connect/AddProjectFlow.swift`): the projects in a row (the one opened last picked, 新项目
-  last) over the services as tiles (`SourceSlots`). A missing one is connected there and lands in the picked project at
+  last) over the services as tiles (`SourceSlots`). Beside it in the header, the search button expands the top bar in place into cross-project search (`Search/GlobalSearchView.swift`, `GlobalSearchStore.swift`): instant local matching over projects, card and board numbers (names and explanations), Snuffle charts, cached dashboards and store reviews, plus debounced metadata searches across PostHog saved insights (`GET /insights/?search=…`), GitHub PRs/issues and Linear issues (`SearchTerms` adds bilingual analytics synonyms and exact ticket ref lookup, and GitHub code search runs only on explicit tap to respect its 10/min rate limit). A missing one is connected there and lands in the picked project at
   once. Service entrances use a compact sheet with paired icons, permissions and one primary action.
   Credential help is on demand. App and project pickers expand, as do multi-select repository and team lists.
   The new-project hub keeps inline PostHog login. Public App Store listings can enable replies with
