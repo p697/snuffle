@@ -375,7 +375,14 @@ public struct AskEngine {
                 return answer.verified(outputs: thread.citable, context: thread.readable, charts: thread.charts, reviews: thread.listed(.review), images: thread.listed(.image))
             }
             let repeats = Self.repeats(reply.calls, after: thread.steps, offered: offered)
-            let shown = reply.calls.filter { call in !repeats.contains(call.id) && !offered.contains { $0.name == call.name && $0.isThink } }
+            let given = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0) })
+            let shown = reply.calls.enumerated().compactMap { index, call -> AskToolCall? in
+                guard index < Self.maxToolCalls, !repeats.contains(call.id),
+                      let tool = given[call.name], !tool.isThink,
+                      (try? tool.validate(call.arguments)) != nil
+                else { return nil }
+                return call
+            }
             if !shown.isEmpty { progress(.tools(shown)) }
             // Every call gets its result into the thread before a stop is heeded: a thread kept with a call and no
             // result is one no model takes up again (`resumeInterrupted`).
@@ -445,8 +452,13 @@ public struct AskEngine {
         let resultNames = Dictionary(zip(calls.map(\.id), names), uniquingKeysWith: { first, _ in first })
         let given = Dictionary(uniqueKeysWithValues: offered.map { ($0.name, $0) })
         let names = offered.map(\.name).joined(separator: ", ")
-        // A thought or a repeat is no step the person sees.
-        let unseen = repeats.union(calls.filter { given[$0.name]?.isThink == true }.map(\.id))
+        // A thought, a repeat, or a rejected/over-cap call is no step the person sees.
+        let unseen = repeats.union(calls.enumerated().compactMap { index, call in
+            guard index < Self.maxToolCalls, let tool = given[call.name], !tool.isThink,
+                  (try? tool.validate(call.arguments)) != nil
+            else { return call.id }
+            return nil
+        })
         let run = run
         let search = search
         var results: [String: AskToolResult] = [:]

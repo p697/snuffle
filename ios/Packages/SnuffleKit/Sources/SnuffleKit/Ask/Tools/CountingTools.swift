@@ -5,9 +5,11 @@ import Foundation
 // a PostHog one; the app keeps it (`AppModel.saveEdits`) and reads the project again.
 
 struct CountingTool: SourceTool {
+    static let toolName = "counting"
+
     struct Arguments: Equatable, Sendable {}
 
-    let name = "counting"
+    let name = CountingTool.toolName
     let summary = "How Snuffle counts the project in full: who counts as a user (unit, surfaces and their roles, conditions), what counts as using it (activity event), new users, revenue, the day counts start, its time zone, each card number's definition and the HogQL it runs; and the PostHog project's own settings (time zone, week start, test-account filters). Read it to explain a number or before counting_update or project_settings_update."
     let parameters: [ToolParameter] = []
     let shapes: [ToolResultShape] = []

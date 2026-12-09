@@ -14,6 +14,17 @@ public struct AskToolCall: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// The visual category of a tool call for 问问's step stamps and timeline, so built-in tools
+/// (counting, benchmarks, tasks, app arrangement) each have their own icon instead of falling back to one sign.
+public enum AskToolKind: String, Codable, Hashable, Sendable {
+    case source
+    case web
+    case counting
+    case benchmarks
+    case task
+    case app
+}
+
 /// What running an `AskToolCall` produced: the JSON the model reads, and what the app shows for the step and for a
 /// data card that cites it.
 public struct AskToolResult: Codable, Hashable, Sendable {
@@ -24,8 +35,10 @@ public struct AskToolResult: Codable, Hashable, Sendable {
     public var title: String
     /// The numbers it found, short: "58，上 7 天 94". Nil when it found nothing worth a line.
     public var detail: String?
-    /// The source it read; nil for the app's own last refresh.
+    /// The single source it read; nil when multiple sources or a built-in tool ran.
     public var source: ConnectorID?
+    /// All sources it read, in registry order (e.g. GitHub + Linear, or App Store + Google Play).
+    public var sources: [ConnectorID]?
     public var projectId: UUID?
     /// What was run, for the card's 口径 page: the HogQL, or the API request without credentials.
     public var query: String?
@@ -42,12 +55,24 @@ public struct AskToolResult: Codable, Hashable, Sendable {
 
     public static let maxOutput = 24_000
 
-    public init(callId: String, output: String, title: String, detail: String? = nil, source: ConnectorID? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, items: AskItems? = nil, addsTools: [String]? = nil) {
+    /// Every source read by this result, falling back to `source` for single-source or persisted results.
+    public var resolvedSources: [ConnectorID] {
+        if let sources, !sources.isEmpty { return sources }
+        return source.map { [$0] } ?? []
+    }
+
+    /// Whether the tool rejected the model's arguments (`AskRun.invalid`) so the model can retry; internal self-correction, not a user-facing lookup.
+    public var isInvalid: Bool {
+        output.hasPrefix(#"{"error":"invalid""#)
+    }
+
+    public init(callId: String, output: String, title: String, detail: String? = nil, source: ConnectorID? = nil, sources: [ConnectorID]? = nil, projectId: UUID? = nil, query: String? = nil, failure: SourceFailure? = nil, visual: AskVisual? = nil, items: AskItems? = nil, addsTools: [String]? = nil) {
         self.callId = callId
         self.output = output
         self.title = title
         self.detail = detail
         self.source = source
+        self.sources = sources
         self.projectId = projectId
         self.query = query
         self.failure = failure

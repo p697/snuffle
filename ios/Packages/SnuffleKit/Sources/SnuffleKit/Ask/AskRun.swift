@@ -5,6 +5,7 @@ struct AskOutcome: Sendable {
     var json: AskJSON
     var detail: String?
     var source: ConnectorID?
+    var sources: [ConnectorID]?
     var query: String?
     var failure: SourceFailure?
     /// What the app may draw of it in the answer.
@@ -47,9 +48,11 @@ enum AskRun {
             return AskToolResult(callId: call.id, output: invalid(detail, projects: ids).text, title: title)
         }
         let outcome = await run(checked, project)
+        let resolvedSources = outcome.sources ?? outcome.source.map { [$0] } ?? checked.sources(project)
         return AskToolResult(
             callId: call.id, output: outcome.json.fitted(to: AskTools[call.name]?.outputCap ?? AskToolResult.maxOutput), title: title,
-            detail: outcome.detail, source: outcome.source ?? checked.source(project), projectId: project.id, query: outcome.query,
+            detail: outcome.detail, source: outcome.source ?? checked.source(project), sources: resolvedSources.isEmpty ? nil : resolvedSources,
+            projectId: project.id, query: outcome.query,
             failure: outcome.failure, visual: outcome.visual, items: outcome.items
         )
     }

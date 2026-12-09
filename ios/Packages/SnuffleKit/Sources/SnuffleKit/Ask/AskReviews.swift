@@ -53,12 +53,17 @@ struct ReviewsTool: SourceTool {
 
     /// The store asked for, or the only one the project has.
     func source(_ arguments: Arguments, project: Project?) -> ConnectorID? {
+        let list = sources(arguments, project: project)
+        return list.count == 1 ? list[0] : nil
+    }
+
+    /// All stores this call reads, in registry order.
+    func sources(_ arguments: Arguments, project: Project?) -> [ConnectorID] {
         switch arguments.store {
-        case .appStore: return .appStore
-        case .googlePlay: return .googlePlay
+        case .appStore: return [.appStore]
+        case .googlePlay: return [.googlePlay]
         case .all:
-            let stores = [project?.appStore != nil ? ConnectorID.appStore : nil, project?.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
-            return stores.count == 1 ? stores[0] : nil
+            return [project?.appStore != nil ? ConnectorID.appStore : nil, project?.googlePlay != nil ? .googlePlay : nil].compactMap { $0 }
         }
     }
 
@@ -191,6 +196,7 @@ enum AskReviews {
             listings?[platform].map { AskVisual.Rating(platform: platform, shown: ShownRating($0, platform: platform, region: nil)) }
         }
         return AskOutcome(json: .object(fields), detail: String(localized: "\(matching.count) 条评论", bundle: .module), source: source,
+                          sources: wanted.isEmpty ? nil : wanted,
                           visual: limit == 0 ? nil : AskVisual.ratings(drawn), items: limit == 0 ? nil : AskItems(.review, ids: shown.map(\.id)))
     }
 

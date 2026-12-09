@@ -592,8 +592,9 @@ private struct AskStatusLine: View {
         let slotOpen = !peeking && director.holdsRoom(at: seat)
         let launchingAway = !peeking && director.launching(from: seat)
         let summaryText = summary
-        let hasContent = live || summaryText != nil || !turn.steps.isEmpty
-        let phase = ContentPhase(live: live, hasSteps: !turn.steps.isEmpty, summary: summaryText, done: turn.status == .done)
+        let hasStamps = peeking || turn.steps.contains { $0.own != true }
+        let hasContent = live || summaryText != nil || hasStamps
+        let phase = ContentPhase(live: live, hasSteps: hasStamps, summary: summaryText, done: turn.status == .done)
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 0) {
@@ -697,7 +698,11 @@ private struct AskStatusLine: View {
     }
 
     private func statusButton(summary: String?, phase: ContentPhase) -> some View {
-        let canOpen = !live && !turn.steps.isEmpty
+        let peeking = peekingInBox
+        let stacked = !live && !peeking
+        let looking = live || peeking
+        let hasStamps = peeking || turn.steps.contains { $0.own != true }
+        let canOpen = !live && !turn.steps.isEmpty && (summary != nil || hasStamps)
         return Button {
             guard canOpen else { return }
             withAnimation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.84)) {
@@ -705,9 +710,9 @@ private struct AskStatusLine: View {
             }
         } label: {
             HStack(spacing: live ? 10 : 6) {
-                if !turn.steps.isEmpty {
-                    AskStamps(turn: turn.id, steps: turn.steps, stacked: !live && turn.status != .running,
-                              looking: live || turn.status == .running, paused: paused)
+                if hasStamps {
+                    AskStamps(turn: turn.id, steps: turn.steps, stacked: stacked,
+                              looking: looking, showDoneBadges: live, paused: paused)
                         .padding(.trailing, 2)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.82, anchor: .leading).combined(with: .opacity))
                 }
@@ -727,7 +732,7 @@ private struct AskStatusLine: View {
                             .contentTransition(.numericText())
                             .transition(.opacity)
                     }
-                    if !turn.steps.isEmpty {
+                    if canOpen {
                         Image(systemName: "chevron.forward")
                             .font(.metaIcon)
                             .rotationEffect(.degrees(open ? 90 : 0))
@@ -737,7 +742,7 @@ private struct AskStatusLine: View {
             }
             .font(.system(size: 13.5, weight: .semibold))
             .foregroundStyle(Palette.ink2)
-            .frame(minHeight: live || peekingInBox ? 48 : 36)
+            .frame(minHeight: live || peeking ? 48 : 36)
             .contentShape(Rectangle())
             .animation(contentAnimation, value: phase)
         }
@@ -812,37 +817,146 @@ private struct AskShimmer: View {
     }
 }
 
-/// A stamp for each place an answer looked, in order: ticked as each comes back, amber where it needs the person.
-/// While a tool runs, the active step(s) become a slightly larger box with the cat peeking over its top edge (`AskPeekBox`).
-/// Once done, completed stamps gather into a small stack, one for each kind of place.
+/// One visual tile inside `AskStamps`, `AskPeekBox`, or `AskTimeline`: a connected platform logo or one of 问问's
+/// minimalist built-in marks on a crisp white tile.
+enum AskStepMark: Hashable {
+    case platform(ConnectorID)
+    case web
+    case counting
+    case benchmarks
+    case task
+    case app
+    case fallback
+
+    var key: String {
+        switch self {
+        case .platform(let id): "p:\(id.rawValue)"
+        case .web: "web"
+        case .counting: "counting"
+        case .benchmarks: "benchmarks"
+        case .task: "task"
+        case .app: "app"
+        case .fallback: "fallback"
+        }
+    }
+}
+
+extension AskStep {
+    /// Visual tiles for this step. Multi-source reads (e.g. GitHub + Linear, App Store + Google Play) split into two
+    /// separate platform tiles so every source stays legible.
+    var marks: [AskStepMark] {
+        let platforms = resolvedSources
+        if !platforms.isEmpty { return platforms.map(AskStepMark.platform) }
+        if searching { return [.web] }
+        switch kind {
+        case .web: return [.web]
+        case .counting: return [.counting]
+        case .benchmarks: return [.benchmarks]
+        case .task: return [.task]
+        case .app: return [.app]
+        case .source, nil: return own == true ? [.task] : [.fallback]
+        }
+    }
+}
+
+/// Pure layout plan for `AskStamps` and `AskPeekBox`: separates active tiles under the peeking cat from settled tiles
+/// beside it, expands multi-source steps into individual platform tiles, and excludes `own` phone actions from the
+/// settled "查了 N 处" stamps.
+struct AskStampPlan: Equatable {
+    struct Tile: Equatable, Identifiable {
+        var id: String
+        var stepId: String
+        var mark: AskStepMark
+        var searching: Bool
+        var done: Bool
+        var failed: Bool
+    }
+
+    var settled: [Tile]
+    var active: [Tile]
+    var hidden: Int
+
+    /// Maximum tiles shown side by side while live; the rest are counted before them.
+    static let maxShown = 5
+    /// Maximum unique marks kept in the compact stacked summary.
+    static let maxStacked = 4
+
+    static func make(steps: [AskStep], stacked: Bool, looking: Bool) -> AskStampPlan {
+        let activeSteps = looking && !stacked ? steps.filter { !$0.done } : []
+        let activeTiles = Array(Self.expand(activeSteps).suffix(2))
+
+        // Phone-only steps (scheduled tasks, app edits) have their own cards below the answer and are excluded from
+        // "查了 N 处", so they stay out of the settled stamps while still hosting the peeking cat while running.
+        let lookupSteps = steps.filter { $0.own != true }
+
+        if stacked {
+            let stackedTiles = Array(Self.deduplicate(lookupSteps).prefix(Self.maxStacked))
+            return AskStampPlan(settled: stackedTiles, active: [], hidden: 0)
+        }
+
+        let poolSteps = activeSteps.isEmpty ? lookupSteps : lookupSteps.filter(\.done)
+        let expandedPool = Self.expand(poolSteps)
+        let limit = max(1, Self.maxShown - activeTiles.count)
+        let settled = Array(expandedPool.suffix(limit))
+        let hidden = max(0, expandedPool.count - settled.count)
+        return AskStampPlan(settled: settled, active: activeTiles, hidden: hidden)
+    }
+
+    private static func expand(_ steps: [AskStep]) -> [Tile] {
+        steps.flatMap { step in
+            let failed = step.failure != nil
+            return step.marks.enumerated().map { index, mark in
+                Tile(id: "\(step.id)-\(index)-\(mark.key)", stepId: step.id, mark: mark,
+                     searching: step.searching, done: step.done, failed: failed)
+            }
+        }
+    }
+
+    /// One tile per unique mark in the order first looked; carries `failed = true` if any step for that mark failed.
+    private static func deduplicate(_ steps: [AskStep]) -> [Tile] {
+        var order: [AskStepMark] = []
+        var byMark: [AskStepMark: Tile] = [:]
+        for step in steps {
+            let failed = step.failure != nil
+            for mark in step.marks {
+                if var existing = byMark[mark] {
+                    if failed { existing.failed = true }
+                    byMark[mark] = existing
+                } else {
+                    order.append(mark)
+                    byMark[mark] = Tile(id: "stack-\(mark.key)", stepId: step.id, mark: mark,
+                                        searching: step.searching, done: step.done, failed: failed)
+                }
+            }
+        }
+        return order.compactMap { byMark[$0] }
+    }
+}
+
+/// A stamp for each place an answer looked, in order: ticked as each comes back while live, amber where a source
+/// failed. While a tool runs, the active tile(s) become a slightly larger box with the cat peeking over its top edge
+/// (`AskPeekBox`). Once the answer starts writing, completed stamps gather into a compact stack, one per unique mark.
 private struct AskStamps: View {
     var turn: UUID
     var steps: [AskStep]
     var stacked = false
     /// Still looking: steps not back yet host the peeking cat box. One left behind by a stopped answer does not.
     var looking = false
+    /// Show per-step checkmarks only before text begins streaming, avoiding redundant checkmarks beside the summary.
+    var showDoneBadges = false
     var paused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let size: CGFloat = 20
     static let activeSize: CGFloat = 24
-    /// The most shown side by side; the rest are counted before them.
-    static let shown = 5
 
     var body: some View {
-        let active = looking && !stacked ? Array(steps.filter { !$0.done }.suffix(2)) : []
-        let settled: [AskStep] = {
-            if stacked { return Array(Self.kinds(steps).prefix(3)) }
-            let pool = active.isEmpty ? steps : steps.filter(\.done)
-            let limit = max(1, Self.shown - active.count)
-            return Array(pool.suffix(limit))
-        }()
-        let hidden = stacked ? 0 : max(0, steps.count - settled.count - active.count)
+        let plan = AskStampPlan.make(steps: steps, stacked: stacked, looking: looking)
         let stampSize = stacked || !looking ? Self.size : Self.activeSize
 
         HStack(spacing: stacked ? -7 : (looking ? 7 : 5)) {
-            if hidden > 0 {
-                Text(verbatim: Format.delta(users: hidden))
+            if plan.hidden > 0 {
+                Text(verbatim: Format.delta(users: plan.hidden))
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Palette.mute)
                     .contentTransition(.numericText())
@@ -850,15 +964,15 @@ private struct AskStamps: View {
                     .transition(.opacity)
                     .accessibilityHidden(true)
             }
-            ForEach(Array(settled.enumerated()), id: \.element.id) { index, step in
-                stamp(step, size: stampSize)
-                    .zIndex(Double(settled.count - index))
+            ForEach(Array(plan.settled.enumerated()), id: \.element.id) { index, tile in
+                stamp(tile, size: stampSize)
+                    .zIndex(Double(plan.settled.count - index))
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
                     .accessibilityHidden(true)
             }
-            if !active.isEmpty {
-                AskPeekBox(turn: turn, steps: active, paused: paused)
-                    .padding(.leading, settled.isEmpty ? 0 : 3)
+            if !plan.active.isEmpty {
+                AskPeekBox(turn: turn, tiles: plan.active, paused: paused)
+                    .padding(.leading, plan.settled.isEmpty ? 0 : 3)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
             }
         }
@@ -868,14 +982,14 @@ private struct AskStamps: View {
         .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.84), value: stacked)
     }
 
-    private func stamp(_ step: AskStep, size: CGFloat) -> some View {
-        AskStepIcon(step: step, size: size)
+    private func stamp(_ tile: AskStampPlan.Tile, size: CGFloat) -> some View {
+        AskMarkTile(mark: tile.mark, size: size)
             .overlay(alignment: .bottomTrailing) {
-                if !stacked, let badge = badge(step) {
-                    StateGlyph(kind: badge, size: looking ? 12 : 11)
+                if let badge = badge(tile) {
+                    StateGlyph(kind: badge, size: looking && !stacked ? 12 : 11)
                         .padding(1.5)
                         .background(Palette.paper, in: Circle())
-                        .offset(x: 5, y: 5)
+                        .offset(x: stacked ? 4 : 5, y: stacked ? 4 : 5)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.2).combined(with: .opacity))
                 }
             }
@@ -884,26 +998,17 @@ private struct AskStamps: View {
             .background(Palette.paper, in: RoundedRectangle(cornerRadius: (size + 3) * 0.27, style: .continuous))
     }
 
-    private func badge(_ step: AskStep) -> StateGlyph.Kind? {
-        if step.failure != nil { return .attention }
-        return step.done ? .done : nil
-    }
-
-    /// One step for each kind of place, in the order first looked.
-    private static func kinds(_ steps: [AskStep]) -> [AskStep] {
-        var seen = Set<String>()
-        return steps.filter { step in
-            let kind = step.source?.rawValue ?? (step.searching ? "web" : "own")
-            return seen.insert(kind).inserted
-        }
+    private func badge(_ tile: AskStampPlan.Tile) -> StateGlyph.Kind? {
+        if tile.failed { return .attention }
+        return !stacked && showDoneBadges && tile.done ? .done : nil
     }
 }
 
-/// One or two active tool icons styled as a little box that the cat peeks over, paws gripping the top edge while it
+/// One or two active tool tiles styled as a little box that the cat peeks over, paws gripping the top edge while it
 /// rummages inside. Owns `CatSeat.answer(turn)` while tools run so there is still only one cat in the app.
 private struct AskPeekBox: View {
     var turn: UUID
-    var steps: [AskStep]
+    var tiles: [AskStampPlan.Tile]
     var paused = false
     @Environment(CatDirector.self) private var director
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -913,24 +1018,24 @@ private struct AskPeekBox: View {
     static let tile: CGFloat = 38
     static let gap: CGFloat = 5
 
-    private var dual: Bool { steps.count > 1 }
+    private var dual: Bool { tiles.count > 1 }
     private var catWidth: CGFloat { dual ? 54 : 48 }
     private var boxWidth: CGFloat {
         let one = Self.tile + 3
         return dual ? one * 2 + Self.gap : one
     }
-    private var stepIds: [String] { steps.map(\.id) }
+    private var stepIds: [String] { tiles.map(\.stepId) }
 
     var body: some View {
         let seat = CatSeat.answer(turn)
         let sitting = director.sitting(at: seat)
         let room = director.expected(at: seat)
-        let searching = steps.contains(where: \.searching)
+        let searching = tiles.contains(where: \.searching)
         let pawSpread: CGFloat? = dual ? (Self.tile + 3 + Self.gap) / 2 : nil
 
         HStack(spacing: Self.gap) {
-            ForEach(steps) { step in
-                AskStepIcon(step: step, size: Self.tile)
+            ForEach(tiles) { tile in
+                AskMarkTile(mark: tile.mark, size: Self.tile)
                     .padding(1.5)
                     .background(Palette.paper, in: RoundedRectangle(cornerRadius: (Self.tile + 3) * 0.27, style: .continuous))
                     .accessibilityHidden(true)
@@ -939,7 +1044,7 @@ private struct AskPeekBox: View {
         .background(alignment: .top) {
             CatCatch(token: director.landingToken(at: seat), direction: director.lastDirection) { motion in
                 if sitting {
-                    let cat = CatState(out: true, listening: searching, rummaging: steps.count)
+                    let cat = CatState(out: true, listening: searching, rummaging: tiles.count)
                     PeekingCat(state: director.face(cat, at: seat), width: catWidth, motion: motion, touchable: true)
                         .offset(y: popOffset)
                         .opacity(director.faded ? 0 : 1)
@@ -978,28 +1083,69 @@ private struct AskPeekBox: View {
     }
 }
 
-/// A step's mark: its source's logo, a crisp flat ocean-blue globe on white for web search, or 问问's own sign.
+/// A step's mark(s) for `AskTimeline`: one crisp tile, or two overlapping platform tiles for multi-source reads.
 struct AskStepIcon: View {
     var step: AskStep
     var size: CGFloat = 18
 
     var body: some View {
+        let marks = step.marks
+        if marks.count > 1 {
+            HStack(spacing: -size * 0.34) {
+                ForEach(Array(marks.prefix(2).enumerated()), id: \.offset) { index, mark in
+                    AskMarkTile(mark: mark, size: size)
+                        .padding(1)
+                        .background(Palette.paper, in: RoundedRectangle(cornerRadius: (size + 2) * 0.27, style: .continuous))
+                        .zIndex(Double(marks.count - index))
+                }
+            }
+            .fixedSize()
+            .accessibilityHidden(true)
+        } else {
+            AskMarkTile(mark: marks.first ?? .fallback, size: size)
+        }
+    }
+}
+
+/// One visual tile: either a connector's official logo or a minimalist mark on the same white, line-bordered tile so
+/// every source and built-in step shares one visual weight in both light and dark modes.
+private struct AskMarkTile: View {
+    var mark: AskStepMark
+    var size: CGFloat
+
+    var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-        if let source = step.source {
+        if case .platform(let source) = mark {
             PlatformLogo(platform: source, size: size)
-        } else if step.searching {
-            WebSearchMark()
+        } else {
+            glyph
                 .frame(width: size, height: size)
                 .background(Color.white, in: shape)
                 .overlay { shape.strokeBorder(Palette.line) }
                 .clipShape(shape)
                 .accessibilityHidden(true)
-        } else {
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.system(size: size * 0.55, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .frame(width: size, height: size)
-                .background(Palette.pill, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+        }
+    }
+
+    @ViewBuilder
+    private var glyph: some View {
+        switch mark {
+        case .platform:
+            EmptyView()
+        case .web:
+            WebSearchMark()
+        case .counting:
+            CountingMark()
+        case .benchmarks:
+            BenchmarksMark()
+        case .task:
+            TaskClockMark()
+        case .app:
+            AppLayoutMark()
+        case .fallback:
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: size * 0.5, weight: .bold))
+                .foregroundStyle(Palette.onAccent)
         }
     }
 }
@@ -1025,6 +1171,117 @@ private struct WebSearchMark: View {
             equator.move(to: CGPoint(x: center.x - radius, y: center.y))
             equator.addLine(to: CGPoint(x: center.x + radius, y: center.y))
             canvas.stroke(equator, with: color, style: inner)
+        }
+    }
+}
+
+/// Minimal two-track sliders mark for project counting rules (`counting`, `counting_update`).
+private struct CountingMark: View {
+    var body: some View {
+        Canvas { canvas, size in
+            let s = min(size.width, size.height)
+            let ink = GraphicsContext.Shading.color(Palette.onAccent)
+            let fill = GraphicsContext.Shading.color(Color.white)
+            let stroke = StrokeStyle(lineWidth: max(1.15, s * 0.068), lineCap: .round, lineJoin: .round)
+            let left = s * 0.24
+            let right = s * 0.76
+            let topY = s * 0.37
+            let bottomY = s * 0.63
+            let knobR = s * 0.085
+
+            var tracks = Path()
+            tracks.move(to: CGPoint(x: left, y: topY))
+            tracks.addLine(to: CGPoint(x: right, y: topY))
+            tracks.move(to: CGPoint(x: left, y: bottomY))
+            tracks.addLine(to: CGPoint(x: right, y: bottomY))
+            canvas.stroke(tracks, with: ink, style: stroke)
+
+            for knobCenter in [CGPoint(x: s * 0.41, y: topY), CGPoint(x: s * 0.59, y: bottomY)] {
+                let rect = CGRect(x: knobCenter.x - knobR, y: knobCenter.y - knobR, width: knobR * 2, height: knobR * 2)
+                let path = Path(ellipseIn: rect)
+                canvas.fill(path, with: fill)
+                canvas.stroke(path, with: ink, style: stroke)
+            }
+        }
+    }
+}
+
+/// Minimal moss-green bar chart with a dashed horizontal benchmark reference line (`benchmarks`).
+private struct BenchmarksMark: View {
+    var body: some View {
+        Canvas { canvas, size in
+            let s = min(size.width, size.height)
+            let moss = ProjectTint.moss.color
+            let barW = s * 0.125
+            let baseY = s * 0.76
+            let bars: [(x: CGFloat, h: CGFloat, alpha: Double)] = [
+                (0.24, 0.23, 0.45),
+                (0.4375, 0.33, 1.0),
+                (0.635, 0.46, 0.72)
+            ]
+            let corner = max(1, s * 0.035)
+            for bar in bars {
+                let rect = CGRect(x: s * bar.x, y: baseY - s * bar.h, width: barW, height: s * bar.h)
+                canvas.fill(Path(roundedRect: rect, cornerRadius: corner), with: .color(moss.opacity(bar.alpha)))
+            }
+            var guide = Path()
+            guide.move(to: CGPoint(x: s * 0.2, y: s * 0.38))
+            guide.addLine(to: CGPoint(x: s * 0.8, y: s * 0.38))
+            let dash = StrokeStyle(lineWidth: max(1.0, s * 0.056), lineCap: .round, dash: [max(1.8, s * 0.09), max(1.5, s * 0.075)])
+            canvas.stroke(guide, with: .color(moss), style: dash)
+        }
+    }
+}
+
+/// Minimal coral forward alarm clock mark for scheduled task tools (`task_*`).
+private struct TaskClockMark: View {
+    var body: some View {
+        Canvas { canvas, size in
+            let s = min(size.width, size.height)
+            let center = CGPoint(x: size.width / 2, y: size.height * 0.53)
+            let radius = s * 0.25
+            let color = GraphicsContext.Shading.color(ProjectTint.coral.color)
+            let stroke = StrokeStyle(lineWidth: max(1.15, s * 0.068), lineCap: .round, lineJoin: .round)
+
+            let dial = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+            canvas.stroke(Path(ellipseIn: dial), with: color, style: stroke)
+
+            var hands = Path()
+            hands.move(to: CGPoint(x: center.x, y: center.y - radius * 0.5))
+            hands.addLine(to: center)
+            hands.addLine(to: CGPoint(x: center.x + radius * 0.42, y: center.y + radius * 0.24))
+            // Little alarm ears on top corners
+            hands.move(to: CGPoint(x: s * 0.26, y: s * 0.28))
+            hands.addLine(to: CGPoint(x: s * 0.35, y: s * 0.22))
+            hands.move(to: CGPoint(x: s * 0.74, y: s * 0.28))
+            hands.addLine(to: CGPoint(x: s * 0.65, y: s * 0.22))
+            canvas.stroke(hands, with: color, style: stroke)
+        }
+    }
+}
+
+/// Minimal three-card layout grid with a lemon highlight tile for app arrangement tools (`app_*`).
+private struct AppLayoutMark: View {
+    var body: some View {
+        Canvas { canvas, size in
+            let s = min(size.width, size.height)
+            let ink = GraphicsContext.Shading.color(Palette.onAccent)
+            let lemon = GraphicsContext.Shading.color(AppSettings.Accent.lemon.color)
+            let stroke = StrokeStyle(lineWidth: max(1.1, s * 0.064), lineCap: .round, lineJoin: .round)
+            let inset = s * 0.23
+            let gap = s * 0.08
+            let cell = (s - inset * 2 - gap) / 2
+            let corner = max(1.4, s * 0.06)
+
+            let topLeft = CGRect(x: inset, y: inset, width: cell, height: cell)
+            let topRight = CGRect(x: inset + cell + gap, y: inset, width: cell, height: cell)
+            let bottom = CGRect(x: inset, y: inset + cell + gap, width: cell * 2 + gap, height: cell)
+
+            let topRightPath = Path(roundedRect: topRight, cornerRadius: corner)
+            canvas.fill(topRightPath, with: lemon)
+            canvas.stroke(topRightPath, with: ink, style: stroke)
+            canvas.stroke(Path(roundedRect: topLeft, cornerRadius: corner), with: ink, style: stroke)
+            canvas.stroke(Path(roundedRect: bottom, cornerRadius: corner), with: ink, style: stroke)
         }
     }
 }

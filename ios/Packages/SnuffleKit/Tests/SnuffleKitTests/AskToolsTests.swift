@@ -645,4 +645,38 @@ struct AskToolsTests {
         let stripe = try Self.object(await Self.demo("metric_daily", #"{"metric":"orders"}"#, project: atlas).output)
         #expect(stripe["error"] as? String == "invalid" && (stripe["detail"] as? String)?.contains("stripe_revenue") == true, "Quiet Atlas counts revenue with Stripe")
     }
+
+    @Test func toolKindsAndMultiSourceReadsAreReported() async throws {
+        #expect(AskTools.kind(of: "web_search") == .web)
+        #expect(AskTools.kind(of: "counting") == .counting)
+        #expect(AskTools.kind(of: "counting_update") == .counting)
+        #expect(AskTools.kind(of: "benchmarks") == .benchmarks)
+        #expect(AskTools.kind(of: "task_create") == .task)
+        #expect(AskTools.kind(of: "app_change") == .app)
+        #expect(AskTools.kind(of: "metric_daily") == .source)
+
+        let lumen = DemoWorld.projects[0]
+        // Lumen has both App Store and Google Play, and both GitHub and Linear.
+        let reviewsCall = Self.call("reviews", "{}")
+        #expect(reviewsCall.source(in: [lumen]) == nil)
+        #expect(reviewsCall.sources(in: [lumen]) == [.appStore, .googlePlay])
+        let reviewsResult = await Self.demo("reviews", "{}", project: lumen)
+        #expect(reviewsResult.resolvedSources == [.appStore, .googlePlay])
+
+        let changesCall = Self.call("changes", "{}")
+        #expect(changesCall.source(in: [lumen]) == nil)
+        #expect(changesCall.sources(in: [lumen]) == [.github, .linear])
+        let changesResult = await Self.demo("changes", "{}", project: lumen)
+        #expect(changesResult.resolvedSources == [.github, .linear])
+
+        let issuesAll = Self.call("issues", #"{"scope":"project"}"#)
+        #expect(issuesAll.sources(in: [lumen]) == [.github, .linear])
+        let issuesGitHub = Self.call("issues", #"{"scope":"project","source":"github"}"#)
+        #expect(issuesGitHub.sources(in: [lumen]) == [.github])
+
+        let badCall = Self.call("metric_daily", #"{"metric":"not_a_metric"}"#)
+        #expect(!badCall.isValid(in: [lumen]))
+        let badResult = await Self.demo("metric_daily", #"{"metric":"not_a_metric"}"#, project: lumen)
+        #expect(badResult.isInvalid)
+    }
 }

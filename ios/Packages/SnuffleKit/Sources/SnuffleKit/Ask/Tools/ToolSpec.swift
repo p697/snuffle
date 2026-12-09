@@ -69,6 +69,7 @@ public struct ToolSpec: Sendable, Identifiable {
                 project: project,
                 title: { tool.title(arguments, project: $0) },
                 source: { tool.source(arguments, project: $0) },
+                sources: { tool.sources(arguments, project: $0) },
                 live: { project, provider, cache in
                     do throws(ToolInvalid) { return try await tool.live(arguments, project: project, provider: provider, cache: cache) } catch { return AskRun.invalid(error) }
                 },
@@ -237,8 +238,16 @@ protocol SourceTool: Sendable {
     func title(_ arguments: Arguments, project: Project?) -> String
     /// The source the step reads, for its line under the title.
     func source(_ arguments: Arguments, project: Project?) -> ConnectorID?
+    /// All sources the step reads in registry order; multi-source tools (work, reviews) override this.
+    func sources(_ arguments: Arguments, project: Project?) -> [ConnectorID]
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome
     func demo(_ arguments: Arguments, project: Project, world: AskDemo, cache: RefreshCache) throws(ToolInvalid) -> AskOutcome
+}
+
+extension SourceTool {
+    func sources(_ arguments: Arguments, project: Project?) -> [ConnectorID] {
+        source(arguments, project: project).map { [$0] } ?? []
+    }
 }
 
 /// A connector whose sources 问问 can read. Its tools join the registry in `Connectors.all` order; a tool two
@@ -253,6 +262,7 @@ struct CheckedCall: Sendable {
     var project: String?
     var title: @Sendable (Project?) -> String
     var source: @Sendable (Project?) -> ConnectorID?
+    var sources: @Sendable (Project?) -> [ConnectorID]
     var live: @Sendable (Project, LiveProvider, RefreshCache) async -> AskOutcome
     var demo: @Sendable (Project, AskDemo, RefreshCache) -> AskOutcome
 }
