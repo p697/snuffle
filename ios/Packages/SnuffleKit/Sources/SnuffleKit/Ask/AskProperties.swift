@@ -161,15 +161,13 @@ struct EventProperty: Equatable, Sendable {
         kind == .boolean || distinctValues <= Self.maxGroups && (distinctValues <= 5 || rare * 2 <= distinctValues)
     }
 
-    /// The kind of a property whose sends had these JSON types; nil for lists and objects, which no condition reads.
-    static func kind(_ types: [String]) -> Kind? {
-        let types = Set(types).subtracting(["Null"])
-        let numbers: Set = ["Int64", "UInt64", "Double"]
-        if types.isEmpty { return nil }
-        if types.isSubset(of: numbers) { return .number }
-        if types == ["Bool"] { return .boolean }
-        if types.isSubset(of: numbers.union(["String", "Bool"])) { return .text }
-        return nil
+    /// The kind of a property from its distinct values: how many read as numbers, as true or false, and as lists or
+    /// objects. Nil for lists and objects, which no condition reads.
+    static func kind(values: Int, numbers: Int, booleans: Int, nested: Int) -> Kind? {
+        if values == 0 || nested > 0 { return nil }
+        if numbers == values { return .number }
+        if booleans == values { return .boolean }
+        return .text
     }
 }
 
@@ -182,6 +180,8 @@ struct EventCatalog: Equatable, Sendable {
 
     static let days = 30
     static let sample = 10_000
+    /// The most property names read: PostHog lists those of the newest 100 sends.
+    static let names = 100
     /// The most properties listed.
     static let limit = 40
 
@@ -246,20 +246,26 @@ struct EventCatalog: Equatable, Sendable {
         }
     }
 
-    /// The rows of `AskQueries.catalog`: property, JSON types, sends, distinct values, rare values, top values
-    /// ([value, sends, people]) and the sends read.
+    /// The rows of `AskQueries.catalog`: property, sends, distinct values, rare values, top values ([value, sends,
+    /// people]), the sends read, and how many of its distinct values are numbers, true or false, lists or objects;
+    /// or, for no names, the one row of the sends read.
     static func read(_ rows: [[JSONValue]], event: String) -> EventCatalog {
         var catalog = EventCatalog(event: event, sampled: 0, properties: [])
-        for row in rows where row.count >= 7 {
-            catalog.sampled = row[6].int ?? catalog.sampled
-            guard let name = row[0].string, let kind = EventProperty.kind((row[1].items ?? []).compactMap(\.string)) else { continue }
-            let top = (row[5].items ?? []).compactMap { item -> EventProperty.Value? in
+        for row in rows {
+            if row.count == 1 { catalog.sampled = row[0].int ?? 0 }
+            guard row.count >= 9 else { continue }
+            catalog.sampled = row[5].int ?? catalog.sampled
+            let values = row[2].int ?? 0
+            guard let name = row[0].string,
+                  let kind = EventProperty.kind(values: values, numbers: row[6].int ?? 0, booleans: row[7].int ?? 0, nested: row[8].int ?? 0)
+            else { continue }
+            let top = (row[4].items ?? []).compactMap { item -> EventProperty.Value? in
                 guard case .array(let parts) = item, parts.count >= 3, let value = parts[0].string ?? parts[0].double.map({ AskJSON.plain($0) }),
                       (parts[2].int ?? 0) >= 2 else { return nil }
                 return EventProperty.Value(value: value, sends: parts[1].int ?? 0)
             }
             catalog.properties.append(EventProperty(
-                name: name, kind: kind, sends: row[2].int ?? 0, distinctValues: row[3].int ?? 0, rare: row[4].int ?? 0,
+                name: name, kind: kind, sends: row[1].int ?? 0, distinctValues: values, rare: row[3].int ?? 0,
                 top: Array(top.prefix(EventCatalog.topValues))
             ))
         }
@@ -362,18 +368,24 @@ extension AskJSON {
 // MARK: Queries
 
 extension AskQueries {
-    /// `event_properties`: the properties of `event`'s newest `EventCatalog.sample` sends of the last 30 days, most
-    /// carried first, each with its JSON types, distinct values, values only one person sent and its most sent values
-    /// with their people. One query over at most that many rows.
-    static func catalog(event: String, clock: ProjectClock) -> String {
-        let sample = "SELECT person_id, properties FROM events WHERE event = \(PostHogQueries.literal(event)) "
-            + "AND timestamp >= \(PostHogQueries.at(clock.historyStart(days: EventCatalog.days))) ORDER BY timestamp DESC LIMIT \(EventCatalog.sample)"
-        let value = "substring(if(t = 'String', JSONExtractString(properties, k), JSONExtractRaw(properties, k)), 1, 60)"
-        let values = "SELECT k, JSONType(properties, k) AS t, \(value) AS v, count() AS n, uniqExact(person_id) AS p "
-            + "FROM (\(sample)) ARRAY JOIN JSONExtractKeys(properties) AS k WHERE NOT startsWith(k, '$') GROUP BY k, t, v"
+    /// `event_properties`: `names` (PostHog lists them, `PostHogClient.propertyNames`) over `event`'s newest
+    /// `EventCatalog.sample` sends of the last 30 days, most carried first, each with its distinct values, values only
+    /// one person sent, its most sent values with their people, and what its values read as. One query over at most
+    /// that many rows, each property read by name: PostHog refuses to compute on the whole properties column. With no
+    /// names, only the sends read.
+    static func catalog(event: String, names: [String], clock: ProjectClock) -> String {
+        let sends = "event = \(PostHogQueries.literal(event)) AND timestamp >= \(PostHogQueries.at(clock.historyStart(days: EventCatalog.days)))"
+        let sampled = "SELECT count() FROM (SELECT 1 FROM events WHERE \(sends) ORDER BY timestamp DESC LIMIT \(EventCatalog.sample))"
+        guard !names.isEmpty else { return sampled }
+        let pairs = names.map { "tuple(\(PostHogQueries.literal($0)), toString(\(PostHogQueries.property($0))))" }.joined(separator: ", ")
+        let sample = "SELECT person_id, [\(pairs)] AS pairs FROM events WHERE \(sends) ORDER BY timestamp DESC LIMIT \(EventCatalog.sample)"
+        let values = "SELECT tupleElement(kv, 1) AS k, substring(tupleElement(kv, 2), 1, 60) AS v, count() AS n, uniqExact(person_id) AS p "
+            + "FROM (\(sample)) ARRAY JOIN pairs AS kv WHERE tupleElement(kv, 2) IS NOT NULL GROUP BY k, v"
         let top = "arraySlice(arraySort(x -> -x.2, arrayFilter(x -> x.3 >= 2, groupArray((v, n, p)))), 1, \(EventCatalog.topValues))"
-        return "SELECT k, groupUniqArray(t) AS types, sum(n) AS sends, count() AS distinct_values, countIf(p < 2) AS rare, \(top) AS top, "
-            + "(SELECT count() FROM (\(sample))) AS sampled FROM (\(values)) GROUP BY k ORDER BY sends DESC, k LIMIT \(EventCatalog.limit)"
+        let kinds = "countIf(isNotNull(toFloat(v))) AS numbers, countIf(v IN ('true', 'false')) AS booleans, "
+            + "countIf(startsWith(v, '[') OR startsWith(v, '{')) AS nested"
+        return "SELECT k, sum(n) AS sends, count() AS distinct_values, countIf(p < 2) AS rare, \(top) AS top, (\(sampled)) AS sampled, \(kinds) "
+            + "FROM (\(values)) GROUP BY k ORDER BY sends DESC, k LIMIT \(EventCatalog.limit)"
     }
 
     /// A checked condition on an event's property.

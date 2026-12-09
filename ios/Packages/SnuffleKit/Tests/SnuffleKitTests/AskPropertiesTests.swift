@@ -4,14 +4,14 @@ import Testing
 
 @Suite("Event properties")
 struct AskPropertiesTests {
-    /// Rows as `AskQueries.catalog` returns them: property, JSON types, sends, distinct values, rare values, top
-    /// values ([value, sends, people]) and the sends read.
+    /// Rows as `AskQueries.catalog` returns them: property, sends, distinct values, rare values, top values ([value,
+    /// sends, people]), the sends read, and how many distinct values are numbers, true or false, lists or objects.
     static let rows: [[JSONValue]] = [
-        ["deck", ["String"], 400, 4, 0, [["Spanish", 160, 90], ["Kanji", 80, 40], ["Solo", 3, 1]], 400],
-        ["score", ["Int64", "Double"], 400, 37, 11, [[80, 60, 40], [90, 50, 30]], 400],
-        ["passed", ["Bool"], 400, 2, 0, [["true", 350, 120], ["false", 50, 30]], 400],
-        ["user_ref", ["String"], 400, 380, 370, [], 400],
-        ["answers", ["Array"], 400, 10, 0, [], 400]
+        ["deck", 400, 4, 0, [["Spanish", 160, 90], ["Kanji", 80, 40], ["Solo", 3, 1]], 400, 0, 0, 0],
+        ["score", 400, 37, 11, [["80", 60, 40], ["90", 50, 30]], 400, 37, 0, 0],
+        ["passed", 400, 2, 0, [["true", 350, 120], ["false", 50, 30]], 400, 0, 2, 0],
+        ["user_ref", 400, 380, 370, [], 400, 12, 0, 0],
+        ["answers", 400, 10, 0, [], 400, 0, 0, 10]
     ]
     static let catalog = EventCatalog.read(rows, event: "review_finished")
 
@@ -27,7 +27,8 @@ struct AskPropertiesTests {
         #expect(catalog["score"]?.top.first == EventProperty.Value(value: "80", sends: 60))
         #expect(catalog["deck"]?.splittable == true && catalog["passed"]?.splittable == true)
         #expect(catalog["user_ref"]?.splittable == false && catalog["score"]?.splittable == false, "ids and many numbers never split counts")
-        #expect(EventProperty.kind(["Bool", "String"]) == .text && EventProperty.kind(["Null"]) == nil)
+        #expect(EventProperty.kind(values: 3, numbers: 1, booleans: 2, nested: 0) == .text && EventProperty.kind(values: 0, numbers: 0, booleans: 0, nested: 0) == nil)
+        #expect(EventCatalog.read([[1234]], event: "opened") == EventCatalog(event: "opened", sampled: 1234, properties: []), "no names: only the sends read")
     }
 
     @Test func checksConditionsAgainstTheEvent() throws {
@@ -93,9 +94,13 @@ struct AskPropertiesTests {
     }
 
     @Test func boundsThePropertyQueries() throws {
-        let catalog = AskQueries.catalog(event: "review_finished", clock: AskToolsTests.clock)
+        let catalog = AskQueries.catalog(event: "review_finished", names: ["deck", "it's"], clock: AskToolsTests.clock)
         #expect(catalog.contains("ORDER BY timestamp DESC LIMIT \(EventCatalog.sample)") && catalog.hasSuffix("LIMIT \(EventCatalog.limit)"))
-        #expect(catalog.contains("NOT startsWith(k, '$')") && catalog.contains("x.3 >= 2"), "PostHog's own left out; values two people sent")
+        #expect(catalog.contains("x.3 >= 2"), "values two people sent")
+        #expect(catalog.contains(#"tuple('it\'s', toString(properties['it\'s']))"#) && !catalog.contains("JSONExtractKeys(properties)"),
+                "each property read by name: PostHog refuses to compute on the whole properties column")
+        let sendsOnly = AskQueries.catalog(event: "review_finished", names: [], clock: AskToolsTests.clock)
+        #expect(sendsOnly.hasPrefix("SELECT count() FROM") && sendsOnly.hasSuffix("LIMIT \(EventCatalog.sample))"))
         let span = try AskSpan.resolve(AskRange(), defaultDays: 30, now: AskToolsTests.now, zone: TimeZone(identifier: "UTC")!)
         let score = try #require(Self.catalog["score"]), passed = try #require(Self.catalog["passed"]), deck = try #require(Self.catalog["deck"])
         let filters = [AskFilter(property: "deck", op: .equals, value: .text("Kanji"))]

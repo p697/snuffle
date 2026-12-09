@@ -91,9 +91,17 @@
     [".answer .phone", "answer", function (el, r) { return { x: side(r, 0.3), y: r.top, s: clamp(r.width * 0.3, 56, 80), outline: "var(--bezel)", mood: "look" }; }],
     [".skills li", "skill", function (el, r) { return { x: side(r, 0.75), y: r.top, s: clamp(r.width * 0.36, 56, 72), outline: "var(--yellow)", mood: "look" }; }],
     [".cat .display mark", "mark", markSeat],
-    [".demo .phone", "demo", function (el, r) {
-      var push = $(".push", el).getBoundingClientRect();
-      return { x: push.left + push.width / 2, y: push.top + r.width * 0.1, s: r.width * 0.413, outline: "var(--ink)", mood: "duck", behind: true };
+    [".demo .phone", "demo", function (el) {
+      var push = $(".push", el), pr = push.getBoundingClientRect(), w = push.offsetWidth || pr.width;
+      return {
+        x: pr.left + pr.width / 2,
+        y: pr.top + (pr.height - w) / 2,
+        s: w,
+        outline: "var(--paper)",
+        mood: demoMoodForState(),
+        behind: true,
+        round: true,
+      };
     }],
     [".mood", "mood", function (el, r) { return { x: r.left + r.width / 2, y: r.top, s: clamp(r.width * 0.6, 60, 96), outline: "var(--ink)", mood: el.dataset.mood }; }],
     [".fact", "fact", function (el, r) {
@@ -163,6 +171,7 @@
     head.classList.toggle("behind", !!p.behind);
     head.classList.toggle("edge", !!p.fixed);
     front.classList.toggle("edge", !!p.fixed);
+    front.classList.toggle("round", !!p.round);
     front.style.setProperty("--outline", p.outline || "var(--ink)");
   }
   function setMood(next) { mood = next; head.dataset.mood = front.dataset.mood = next; }
@@ -367,7 +376,7 @@
 
   if (!still) (function idle() {
     later(3200 + Math.random() * 3200, function () {
-      if (!flight && !act && mood !== "nap" && mood !== "duck") {
+      if (!flight && !act && mood !== "nap" && mood !== "duck" && mood !== "rest" && mood !== "sniff") {
         var roll = Math.random();
         if (roll < 0.55) play("blink", 180);
         else if (roll < 0.85 && now() - moved > 2500) { look(Math.random() * 2 - 1, Math.random() * 1.4 - 0.4); play("glance", 1300); }
@@ -378,7 +387,7 @@
   })();
 
   face.addEventListener("click", function () {
-    if (mood === "duck") return;
+    if (mood === "duck" || mood === "rest") return;
     if (mood === "nap") setMood("look");
     play("purr", 1700);
   });
@@ -386,7 +395,7 @@
   // Pointing (a mouse that really moves, not the page scrolling under it) at a data card, an answer, a skill or a mood
   // brings the cat over after a moment.
   var hoverTimer, hovered = null;
-  var areas = [[".group", function (el) { return el; }], [".answer", function (el) { return $(".bubble", el); }], [".skills li", function (el) { return el; }], [".mood", function (el) { return el; }]];
+  var areas = [[".group", function (el) { return el; }], [".answer", function (el) { return $(".bubble", el); }], [".skills li", function (el) { return el; }], [".demo", function (el) { return $(".phone", el); }], [".mood", function (el) { return el; }]];
   addEventListener("pointermove", function (e) {
     pointer = { x: e.clientX, y: e.clientY };
     moved = now();
@@ -427,53 +436,422 @@
   }
 
   // ---------------------------------------------------------------------------------------------------------------
-  // The refresh demo: the cat waits behind the button, comes up sniffing when it is pressed, and is happy when the
-  // new numbers wipe in. Holding the button puts a laser dot under the finger; let it rest and the cat pounces.
+  // The refresh demo: mirrors the real iOS refresh sequence (AppModel + RefreshButton + RefreshLift + Odometer +
+  // Highlighter + DeltaChip + ToDoCard). Holding the button puts a laser dot under the finger for the cat to pounce.
 
-  var demo = $(".demo"), demoSeat = demo && seatOf($(".phone", demo)), demoTimer, ran = false;
+  var demo = $(".demo"), demoApp = demo && $(".demo-app", demo), demoSeat = demo && seatOf($(".phone", demo));
+  var demoTimers = [], demoRunId = 0, ran = false, demoPhase = "rest";
   var atDemo = function () { return !flight && place && place.seat === demoSeat; };
+  function demoMoodForState() {
+    if (demoPhase === "rest") return "rest";
+    if (demoPhase === "sniff") return "sniff";
+    if (demoPhase === "found") return "happy";
+    if (demoPhase === "settled") return "look";
+    if (demoPhase === "play") return "look";
+    return "happy";
+  }
   function demoMood() {
     if (!atDemo()) return;
-    var state = demo.dataset.state;
-    setMood(state === "rest" ? "duck" : state === "sniff" ? "sniff" : state === "play" ? "look" : "happy");
-    if (state === "found" && !still) play("hop", 900);
+    setMood(demoMoodForState());
   }
-  function run() {
-    clearTimeout(demoTimer);
-    demo.dataset.state = "rest";
-    void demo.offsetWidth;
-    demoMood();
-    demoTimer = later(ran ? 250 : 0, function () {
-      demo.dataset.state = "sniff"; demoMood();
-      demoTimer = later(still ? 0 : 1100, function () { demo.dataset.state = "found"; demoMood(); });
+  function demoAfter(ms, fn) {
+    var id = demoRunId;
+    var t = later(ms, function () { if (demoRunId === id) fn(); });
+    demoTimers.push(t);
+    return t;
+  }
+  function clearDemoTimers() {
+    demoRunId++;
+    demoTimers.forEach(clearTimeout);
+    demoTimers = [];
+  }
+
+  // Odometer: mirrors Odometer.swift — only changed digits roll forward (wrapping past 9), rightmost fastest.
+  var fmtNum = function (n) { return Math.round(n).toLocaleString("en-US"); };
+  var fmtMoney = function (n) { return "$" + fmtNum(n); };
+  function setOdoInstant(el, text) {
+    if (!el) return;
+    el.dataset.val = text;
+    el.textContent = text;
+  }
+  function rollOdo(el, nextText) {
+    if (!el) return;
+    var prevText = el.dataset.val || el.textContent;
+    el.dataset.val = nextText;
+    if (still || prevText === nextText) { el.textContent = nextText; return; }
+    var chars = Array.from(nextText);
+    var oldDigits = Array.from(prevText).filter(function (c) { return c >= "0" && c <= "9"; }).map(Number);
+    var digitCount = chars.filter(function (c) { return c >= "0" && c <= "9"; }).length;
+    var frag = document.createDocumentFragment(), colIdx = 0, maxMs = 0, anims = [];
+    chars.forEach(function (ch) {
+      if (ch >= "0" && ch <= "9") {
+        var newD = Number(ch);
+        var fromRight = digitCount - 1 - colIdx;
+        colIdx++;
+        var oldIdx = oldDigits.length - 1 - fromRight;
+        var oldD = oldIdx >= 0 ? oldDigits[oldIdx] : 0;
+        var col = document.createElement("span");
+        col.className = "odo-col";
+        if (oldD === newD) {
+          var s = document.createElement("span");
+          s.textContent = ch;
+          col.append(s);
+        } else {
+          var target = newD < oldD ? newD + 10 : newD;
+          var strip = document.createElement("span");
+          strip.className = "odo-strip";
+          for (var r = oldD; r <= target; r++) {
+            var row = document.createElement("span");
+            row.textContent = String(r % 10);
+            strip.append(row);
+          }
+          col.append(strip);
+          var ms = (0.6 + fromRight * 0.09) * 1000;
+          if (ms > maxMs) maxMs = ms;
+          anims.push({ strip: strip, steps: target - oldD, ms: ms });
+        }
+        frag.append(col);
+      } else {
+        var sep = document.createElement("span");
+        sep.className = "odo-sep";
+        sep.textContent = ch;
+        frag.append(sep);
+      }
     });
+    el.textContent = "";
+    el.append(frag);
+    if (!anims.length) { el.textContent = nextText; return; }
+    // Force initial frame then roll each column on Odometer.swift's timing curve.
+    void el.offsetHeight;
+    anims.forEach(function (a) {
+      a.strip.style.transition = "transform " + a.ms + "ms cubic-bezier(0.2, 0.9, 0.25, 1)";
+      a.strip.style.transform = "translateY(" + (-a.steps) + "em)";
+    });
+    var token = (Number(el.dataset.roll) || 0) + 1;
+    el.dataset.roll = String(token);
+    later(maxMs + 140, function () {
+      if (el.dataset.roll === String(token) && el.dataset.val === nextText) el.textContent = nextText;
+    });
+  }
+  function nudgeOdo(el) {
+    if (!el || still) return;
+    var text = el.dataset.val || el.textContent;
+    var chars = Array.from(text), lastDigit = -1;
+    for (var i = chars.length - 1; i >= 0; i--) { if (chars[i] >= "0" && chars[i] <= "9") { lastDigit = i; break; } }
+    if (lastDigit < 0) return;
+    var d = Number(chars[lastDigit]);
+    var frag = document.createDocumentFragment();
+    if (lastDigit > 0) {
+      var pre = document.createElement("span");
+      pre.className = "odo-sep";
+      pre.textContent = chars.slice(0, lastDigit).join("");
+      frag.append(pre);
+    }
+    var col = document.createElement("span");
+    col.className = "odo-col";
+    var strip = document.createElement("span");
+    strip.className = "odo-strip";
+    var r0 = document.createElement("span"); r0.textContent = String(d);
+    var r1 = document.createElement("span"); r1.textContent = String((d + 1) % 10);
+    strip.append(r0, r1);
+    col.append(strip);
+    frag.append(col);
+    if (lastDigit < chars.length - 1) {
+      var post = document.createElement("span");
+      post.className = "odo-sep";
+      post.textContent = chars.slice(lastDigit + 1).join("");
+      frag.append(post);
+    }
+    el.textContent = "";
+    el.append(frag);
+    var token = (Number(el.dataset.roll) || 0) + 1;
+    el.dataset.roll = String(token);
+    if (strip.animate) {
+      strip.animate([
+        { transform: "translateY(0)" },
+        { transform: "translateY(-0.32em)", offset: 0.28, easing: "cubic-bezier(0.3, 0, 0.2, 1)" },
+        { transform: "translateY(0.04em)", offset: 0.62, easing: "ease-out" },
+        { transform: "translateY(-0.015em)", offset: 0.82, easing: "ease-in-out" },
+        { transform: "translateY(0)" },
+      ], { duration: 560 });
+    }
+    later(600, function () {
+      if (el.dataset.roll === String(token) && el.dataset.val === text) el.textContent = text;
+    });
+  }
+
+  // Live metric state and realistic delta rounds (Round 1 matches after.webp; subsequent taps keep counting up!).
+  var metrics = {
+    count: 1, lumenTotal: 1076888, lumenToday: 5688, lumenOnline: 56,
+    web: 17804, ext: 3561, ios: 8546, android: 5697, visitors: 63825,
+    activeToday: 33592, active7d: 127337, revenue: 3392, sales: 19,
+    pocketTotal: 2365, pocketToday: 25, pocketOnline: 1,
+  };
+  var rounds = [
+    { lumenTotal: 52, web: 93, ext: 18, ios: 44, android: 30, visitors: 332, activeToday: 175, active7d: 70, revenue: 192, sales: 1, lumenOnline: 57, pocketTotal: 0, pocketOnline: 1 },
+    { lumenTotal: 38, web: 61, ext: 14, ios: 31, android: 22, visitors: 218, activeToday: 118, active7d: 54, revenue: 59, sales: 1, lumenOnline: 61, pocketTotal: 4, pocketOnline: 2 },
+    { lumenTotal: 34, web: 55, ext: 11, ios: 27, android: 19, visitors: 194, activeToday: 96, active7d: 42, revenue: 119, sales: 1, lumenOnline: 59, pocketTotal: 0, pocketOnline: 1 },
+  ];
+  var roundIdx = 0;
+
+  function odoEl(key) { return demoApp && $('[data-k="' + key + '"]', demoApp); }
+  function tpl(name, val) { return (demoApp.dataset["tpl" + name] || "{n}").replace("{n}", val); }
+  function setArc(val) {
+    var arc = $(".push-arc", demo);
+    if (arc) arc.style.setProperty("--arc", String(val));
+  }
+  function clearMarks(retract) {
+    if (!demoApp) return;
+    $$(".d-hl", demoApp).forEach(function (hl) {
+      if (retract && hl.classList.contains("on")) {
+        hl.classList.remove("on");
+        hl.classList.add("fading");
+      } else {
+        hl.classList.remove("on", "fading");
+      }
+    });
+    $$(".d-chip", demoApp).forEach(function (chip) { chip.classList.remove("on"); });
+    $$(".d-bars.hot", demoApp).forEach(function (b) { b.classList.remove("hot"); });
+  }
+  function showHighlight(key, flat) {
+    var hl = $('[data-hl="' + key + '"]', demoApp);
+    if (!hl) return;
+    hl.classList.remove("fading", "on");
+    hl.classList.toggle("flat", !!flat);
+    void hl.offsetWidth;
+    hl.classList.add("on");
+  }
+  function showChip(key, text, flat, delayMs) {
+    var chip = $('[data-chip="' + key + '"]', demoApp);
+    if (!chip) return;
+    chip.textContent = text;
+    chip.classList.remove("on");
+    chip.classList.toggle("flat", !!flat);
+    chip.style.setProperty("--cd", (delayMs || 0) + "ms");
+    void chip.offsetWidth;
+    chip.classList.add("on");
+  }
+
+  function run() {
+    if (!demo || !demoApp) return;
+    clearDemoTimers();
+    var delta = rounds[roundIdx % rounds.length];
+    roundIdx++;
+    var nextCount = metrics.count + 1;
+    var todoCard = $(".d-todo", demoApp);
+    var lumenCard = $('[data-card="lumen"]', demoApp);
+    var pocketCard = $('[data-card="pocket"]', demoApp);
+
+    // Clear previous marks smoothly (highlighters retract right-to-left, chips fade out).
+    clearMarks(ran);
+    lumenCard.classList.remove("loading");
+    pocketCard.classList.remove("loading");
+    todoCard.classList.remove("reading");
+
+    demoPhase = "sniff";
+    demo.dataset.state = "sniff";
+    demo.dataset.done = "0";
+    demo.dataset.spin = still ? "0" : "1";
+    demoApp.dataset.refreshing = "1";
+    demoApp.dataset.dot = "0";
+    setOdoInstant(odoEl("count"), String(metrics.count));
+    setArc(still ? 0 : -87.3);
+    demoMood();
+
+    if (still) {
+      // Reduced motion: apply all updates cleanly without waiting.
+      metrics.count = nextCount;
+      metrics.lumenTotal += delta.lumenTotal; metrics.lumenToday += delta.lumenTotal; metrics.lumenOnline = delta.lumenOnline;
+      metrics.web += delta.web; metrics.ext += delta.ext; metrics.ios += delta.ios; metrics.android += delta.android; metrics.visitors += delta.visitors;
+      metrics.activeToday += delta.activeToday; metrics.active7d += delta.active7d; metrics.revenue += delta.revenue; metrics.sales += delta.sales;
+      metrics.pocketTotal += delta.pocketTotal; metrics.pocketToday += delta.pocketTotal; metrics.pocketOnline = delta.pocketOnline;
+      setOdoInstant(odoEl("count"), String(metrics.count));
+      setOdoInstant(odoEl("lumenTotal"), fmtNum(metrics.lumenTotal));
+      setOdoInstant(odoEl("web"), fmtNum(metrics.web));
+      setOdoInstant(odoEl("ext"), fmtNum(metrics.ext));
+      setOdoInstant(odoEl("ios"), fmtNum(metrics.ios));
+      setOdoInstant(odoEl("android"), fmtNum(metrics.android));
+      setOdoInstant(odoEl("visitors"), fmtNum(metrics.visitors));
+      setOdoInstant(odoEl("activeToday"), fmtNum(metrics.activeToday));
+      setOdoInstant(odoEl("active7d"), fmtNum(metrics.active7d));
+      setOdoInstant(odoEl("revenue"), fmtMoney(metrics.revenue));
+      setOdoInstant(odoEl("pocketTotal"), fmtNum(metrics.pocketTotal));
+      $('[data-online="lumen"]', demoApp).textContent = tpl("Online", fmtNum(metrics.lumenOnline));
+      $('[data-today="lumen"]', demoApp).textContent = tpl("Today", fmtNum(metrics.lumenToday));
+      $('[data-sales="lumen"]', demoApp).textContent = tpl("Sales", fmtNum(metrics.sales));
+      $('[data-online="pocket"]', demoApp).textContent = tpl("Online", fmtNum(metrics.pocketOnline));
+      $('[data-today="pocket"]', demoApp).textContent = tpl("Today", fmtNum(metrics.pocketToday));
+      $("[data-sub-rest]", demoApp).textContent = tpl("Status", String(metrics.count));
+      showHighlight("lumenTotal", false); showChip("lumenTotal", "+" + fmtNum(delta.lumenTotal), false, 0);
+      showHighlight("activeToday", false); showChip("activeToday", "+" + fmtNum(delta.activeToday), false, 0);
+      showHighlight("active7d", false); showChip("active7d", "+" + fmtNum(delta.active7d), false, 0);
+      showHighlight("revenue", false); showChip("revenue", "+" + fmtMoney(delta.revenue), false, 0);
+      $('[data-bars="lumen"]', demoApp).classList.add("hot");
+      showHighlight("pocketTotal", delta.pocketTotal === 0);
+      showChip("pocketTotal", "+" + fmtNum(delta.pocketTotal), delta.pocketTotal === 0, 0);
+      if (delta.pocketTotal > 0) $('[data-bars="pocket"]', demoApp).classList.add("hot");
+      demoApp.dataset.refreshing = "0";
+      demoPhase = "found";
+      demo.dataset.state = "found";
+      demoMood();
+      ran = true;
+      return;
+    }
+
+    // 0 ms: ToDo shimmer begins, Card 1 (Lumen Notes) lifts with OutlineTrace.
+    todoCard.classList.add("reading");
+    lumenCard.classList.add("loading");
+
+    // 450 ms: Refresh count in header rolls on its odometer (HomeView.swift RisingCount).
+    demoAfter(450, function () {
+      metrics.count = nextCount;
+      rollOdo(odoEl("count"), String(metrics.count));
+      $("[data-sub-rest]", demoApp).textContent = tpl("Status", String(metrics.count));
+    });
+
+    // 700 ms: Card 1 (Lumen Notes) lands — odometers roll, highlighters sweep, yellow chips spring in, cat glee hops.
+    demoAfter(700, function () {
+      lumenCard.classList.remove("loading");
+      todoCard.classList.remove("reading");
+      ["todo0", "todo1", "todo2"].forEach(function (k) { nudgeOdo(odoEl(k)); });
+
+      metrics.lumenTotal += delta.lumenTotal;
+      metrics.lumenToday += delta.lumenTotal;
+      metrics.lumenOnline = delta.lumenOnline;
+      metrics.web += delta.web;
+      metrics.ext += delta.ext;
+      metrics.ios += delta.ios;
+      metrics.android += delta.android;
+      metrics.visitors += delta.visitors;
+      metrics.activeToday += delta.activeToday;
+      metrics.active7d += delta.active7d;
+      metrics.revenue += delta.revenue;
+      metrics.sales += delta.sales;
+
+      $('[data-online="lumen"]', demoApp).textContent = tpl("Online", fmtNum(metrics.lumenOnline));
+      $('[data-today="lumen"]', demoApp).textContent = tpl("Today", fmtNum(metrics.lumenToday));
+      $('[data-sales="lumen"]', demoApp).textContent = tpl("Sales", fmtNum(metrics.sales));
+
+      rollOdo(odoEl("lumenTotal"), fmtNum(metrics.lumenTotal));
+      rollOdo(odoEl("web"), fmtNum(metrics.web));
+      rollOdo(odoEl("ext"), fmtNum(metrics.ext));
+      rollOdo(odoEl("ios"), fmtNum(metrics.ios));
+      rollOdo(odoEl("android"), fmtNum(metrics.android));
+      rollOdo(odoEl("visitors"), fmtNum(metrics.visitors));
+      rollOdo(odoEl("activeToday"), fmtNum(metrics.activeToday));
+      rollOdo(odoEl("active7d"), fmtNum(metrics.active7d));
+      rollOdo(odoEl("revenue"), fmtMoney(metrics.revenue));
+
+      showHighlight("lumenTotal", false);
+      showHighlight("activeToday", false);
+      showHighlight("active7d", false);
+      showHighlight("revenue", false);
+
+      showChip("lumenTotal", "+" + fmtNum(delta.lumenTotal), false, 40);
+      showChip("activeToday", "+" + fmtNum(delta.activeToday), false, 95);
+      showChip("active7d", "+" + fmtNum(delta.active7d), false, 145);
+      showChip("revenue", "+" + fmtMoney(delta.revenue), false, 195);
+
+      $('[data-bars="lumen"]', demoApp).classList.add("hot");
+      setArc(-44);
+      if (atDemo()) play("hop", 520);
+    });
+
+    // 1150 ms: Card 2 (Pocket Ferry) lifts with OutlineTrace.
+    demoAfter(1150, function () {
+      pocketCard.classList.add("loading");
+    });
+
+    // 1800 ms: Card 2 (Pocket Ferry) lands — either rolls with yellow gain or nudges with grey highlighter & black +0.
+    demoAfter(1800, function () {
+      pocketCard.classList.remove("loading");
+      metrics.pocketTotal += delta.pocketTotal;
+      metrics.pocketToday += delta.pocketTotal;
+      metrics.pocketOnline = delta.pocketOnline;
+      $('[data-online="pocket"]', demoApp).textContent = tpl("Online", fmtNum(metrics.pocketOnline));
+      $('[data-today="pocket"]', demoApp).textContent = tpl("Today", fmtNum(metrics.pocketToday));
+
+      var flat = delta.pocketTotal === 0;
+      if (flat) {
+        nudgeOdo(odoEl("pocketTotal"));
+      } else {
+        rollOdo(odoEl("pocketTotal"), fmtNum(metrics.pocketTotal));
+        $('[data-bars="pocket"]', demoApp).classList.add("hot");
+      }
+      showHighlight("pocketTotal", flat);
+      showChip("pocketTotal", "+" + fmtNum(delta.pocketTotal), flat, 30);
+      setArc(0);
+    });
+
+    // 2100 ms: Finale — arrow morphs into RefreshTick, cat plays double-hop sale cheer.
+    demoAfter(2100, function () {
+      demoPhase = "found";
+      demo.dataset.state = "found";
+      demo.dataset.spin = "0";
+      demo.dataset.done = "1";
+      demoMood();
+      if (atDemo()) play("cheer", 980);
+    });
+
+    // 3900 ms: Tick morphs back to arrow, header fades back to 总览/Overview; cat stays happily perched above button.
+    demoAfter(3900, function () {
+      demo.dataset.done = "0";
+      demoApp.dataset.refreshing = "0";
+      demoAfter(1100, function () {
+        if (demoPhase === "found") {
+          demoPhase = "settled";
+          demoMood();
+        }
+      });
+    });
+
     ran = true;
   }
-  function demoLanded() { if (!ran) later(300, run); else demoMood(); }
+
+  function demoLanded() { if (!ran) demoAfter(320, run); else demoMood(); }
   if (demo) {
-    var button = $(".push", demo), holdTimer, restTimer, played = false, laser = document.createElement("span");
+    var button = $(".push", demo), holdTimer, restTimer, played = false, pressing = false, laser = document.createElement("span");
     laser.className = "laser";
     var dot = function (e) { laser.style.translate = e.clientX + "px " + e.clientY + "px"; };
     var stop = function () {
       clearTimeout(holdTimer); clearTimeout(restTimer);
+      button.classList.remove("pressing");
+      if (pressing) {
+        pressing = false;
+        if (!laser.isConnected && atDemo() && demoPhase !== "sniff") demoMood();
+      }
       if (!laser.isConnected) return;
       laser.remove();
       chasing = false;
       played = true;
+      demoPhase = ran ? "found" : "settled";
       demo.dataset.state = "found";
       pin = { seat: demoSeat, y: scrollY };
       if (atDemo()) demoMood(); else go({ seat: demoSeat });
     };
     button.addEventListener("click", function () {
       if (played) { played = false; return; }
-      if (place && place.seat === demoSeat) run(); else choose(demoSeat, function () { if (ran) run(); });
+      if (place && place.seat === demoSeat) run(); else choose(demoSeat, function () { run(); });
     });
     button.addEventListener("pointerdown", function (e) {
       clearTimeout(holdTimer);
+      pressing = true;
+      button.classList.add("pressing");
+      if (atDemo() && demoPhase !== "sniff") setMood("duck");
       holdTimer = later(450, function () {
-        clearTimeout(demoTimer);
+        clearDemoTimers();
+        if (demoApp) {
+          demoApp.dataset.refreshing = "0";
+          $$(".d-proj.loading", demoApp).forEach(function (c) { c.classList.remove("loading"); });
+          var td = $(".d-todo", demoApp); if (td) td.classList.remove("reading");
+        }
+        demo.dataset.spin = "0";
+        demo.dataset.done = "0";
+        button.classList.remove("pressing");
+        pressing = false;
         ran = true;
         chasing = true;
+        demoPhase = "play";
         demo.dataset.state = "play";
         if (!(place && place.seat === demoSeat)) { pin = { seat: demoSeat, y: scrollY }; go({ seat: demoSeat }, demoMood); } else demoMood();
         document.body.append(laser); dot(e);
