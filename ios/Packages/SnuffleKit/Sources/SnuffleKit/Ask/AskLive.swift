@@ -45,14 +45,25 @@ extension LiveProvider {
         let key = EventCatalogs.key(link, event: event)
         if let held = await EventCatalogs.shared.catalog(key, now: now) { return .success((held, nil)) }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
-        let sql = AskQueries.catalog(event: event, clock: clock)
-        switch await query(link, sql, name: "snuffle_ask_properties") {
-        case .failure(let failure): return .failure(failure)
-        case .success(let rows):
-            let catalog = EventCatalog.read(rows, event: event)
-            await EventCatalogs.shared.keep(catalog, key: key, now: now)
-            return .success((catalog, sql))
+        let names: [String]
+        do {
+            names = try await withPostHog(link.connectionId) { try await $0.propertyNames(projectId: link.projectId, event: event) }
+        } catch {
+            return .failure(AskFailure(outcome: AskRun.failed(.posthog, error, query: nil)))
         }
+        var catalog = EventCatalog(event: event, sampled: 0, properties: [])
+        var sql: String?
+        // No names at all: not sent in the last 30 days.
+        if !names.isEmpty {
+            let read = AskQueries.catalog(event: event, names: Array(names.filter { !$0.hasPrefix("$") }.prefix(EventCatalog.names)), clock: clock)
+            switch await query(link, read, name: "snuffle_ask_properties") {
+            case .failure(let failure): return .failure(failure)
+            case .success(let rows): catalog = EventCatalog.read(rows, event: event)
+            }
+            sql = read
+        }
+        await EventCatalogs.shared.keep(catalog, key: key, now: now)
+        return .success((catalog, sql))
     }
 
     /// `measure` with its conditions and split checked against its event's properties; as it is without either.
@@ -73,7 +84,9 @@ extension LiveProvider {
         switch await catalog(link, event: event, now: now) {
         case .failure(let failure): return failure.outcome
         case .success(let read):
-            return AskOutput.catalog(read.catalog, project: project, query: read.query ?? AskQueries.catalog(event: event, clock: ProjectClock(now: now, timeZoneIdentifier: link.timeZone)))
+            let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
+            return AskOutput.catalog(read.catalog, project: project, query: read.query
+                ?? AskQueries.catalog(event: event, names: read.catalog.properties.map(\.name), clock: clock))
         }
     }
 

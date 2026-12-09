@@ -147,7 +147,8 @@ extension AskDemo {
     func properties(_ event: String, project: Project) -> AskOutcome {
         guard project.posthog != nil else { return AskRun.noPostHog() }
         let clock = ProjectClock(now: now, timeZoneIdentifier: project.posthog?.timeZone)
-        return AskOutput.catalog(catalog(event, project: project), project: project, query: AskQueries.catalog(event: event, clock: clock))
+        let catalog = catalog(event, project: project)
+        return AskOutput.catalog(catalog, project: project, query: AskQueries.catalog(event: event, names: catalog.properties.map(\.name), clock: clock))
     }
 
     /// `measure` with its conditions and split checked against the demo event, as live checks them.
