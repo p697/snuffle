@@ -147,6 +147,22 @@ public struct PostHogClient: Sendable {
         return DashboardReading.detail(try await decode(JSONValue.self, try await request(path)), ref: ref)
     }
 
+    /// Searches saved insights across the project by name, description and tags without computing queries.
+    /// Needs `insight:read`.
+    public func searchInsights(projectId: Int, query: String, limit: Int = 20) async throws -> [InsightSearchHit] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        var components = URLComponents()
+        components.path = "api/projects/\(projectId)/insights/"
+        components.queryItems = [
+            URLQueryItem(name: "search", value: trimmed),
+            URLQueryItem(name: "saved", value: "true"),
+            URLQueryItem(name: "limit", value: String(limit))
+        ]
+        guard let path = components.string else { return [] }
+        return DashboardReading.searchHits(try await decode(JSONValue.self, try await request(path)))
+    }
+
     /// The counting the project's own dashboards use, to count that way from the start. The project's home dashboard
     /// says it best; without one, a project with a few dashboards takes the one with the most people charts. One with
     /// many (often one per feature or page) is left for the person to choose. Only a counting chosen on purpose is

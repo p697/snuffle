@@ -444,22 +444,22 @@ describe("the cycle", () => {
       rules.plans.free.allowance = 2;
     });
     const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
-    await post(h, "/api/v1/ask/account", { appTransaction: null, entitlement: null, packs: [await pack("4000000000000001")] });
+    await post(h, "/api/v1/ask/account", { appTransaction: await appTransaction(), entitlement: null, packs: [await pack("4000000000000001")] });
     const runId = nextId();
-    const done = await asked(h, runId, responsesRequest());
+    const done = await asked(h, runId, responsesRequest(), { appTransaction: await appTransaction() });
     expect(await run(runId)).toMatchObject({ points: ANSWER_POINTS, allowance: 2, bonus: expect.closeTo(ANSWER_POINTS - 2, 8) });
     expect(done[1].account).toMatchObject({ credits: { left: 0, bonus: 998 }, state: "ok" });
 
-    const pro = await asked(h, nextId(), responsesRequest(), { entitlement: await proYearly() });
+    const pro = await asked(h, nextId(), responsesRequest(), { appTransaction: await appTransaction(), entitlement: await proYearly() });
     expect(pro[1].account).toMatchObject({ plan: "pro", credits: { left: 1994, allowance: 2000 } });
     expect(await cycle()).toMatchObject({ plan: "pro", limit_points: 2000 });
-    const lifetime = await asked(h, nextId(), responsesRequest(), { entitlement: await proLifetime() });
+    const lifetime = await asked(h, nextId(), responsesRequest(), { appTransaction: await appTransaction(), entitlement: await proLifetime() });
     expect(lifetime[1].account.plan).toBe("lifetime");
   });
 
   it("counts a free trial as its own plan", async () => {
     const h = harness(() => sse(answerEvents('{"answer":"ok"}')));
-    const done = await asked(h, nextId(), responsesRequest(), { entitlement: await trialYearly() });
+    const done = await asked(h, nextId(), responsesRequest(), { appTransaction: await appTransaction(), entitlement: await trialYearly() });
     expect(done[1].account).toMatchObject({ plan: "trial", tasks: 10, byok: true });
   });
 
@@ -484,12 +484,12 @@ describe("routes and valves", () => {
     expect((await ask(h, nextId(), responsesRequest(), { feature: "nope" })).status).toBe(400);
 
     const runId = nextId();
-    await asked(h, runId, responsesRequest(), { feature: "task_ask", entitlement: await proYearly() });
+    await asked(h, runId, responsesRequest(), { feature: "task_ask", appTransaction: await appTransaction(), entitlement: await proYearly() });
     expect(await run(runId)).toMatchObject({ feature: "task_ask", route: "*/task_ask", points: ANSWER_POINTS });
     // A new multiplier prices the next call.
     await env.DB.prepare("UPDATE models SET multiplier = 0.5 WHERE id = 'gpt-6.1-terra'").run();
     const cheaper = nextId();
-    await asked(h, cheaper, responsesRequest(), { entitlement: await proYearly() });
+    await asked(h, cheaper, responsesRequest(), { appTransaction: await appTransaction(), entitlement: await proYearly() });
     expect((await run(cheaper)).points).toBe(pointsFor(0.00255, 0.5));
   });
 
@@ -538,7 +538,7 @@ describe("routes and valves", () => {
     const full = await ask(h, nextId(), responsesRequest());
     expect(full.status).toBe(503);
     expect(await full.json()).toMatchObject({ code: "paused" });
-    expect((await asked(h, nextId(), responsesRequest(), { entitlement: await proYearly() }))[0]).toBe("snuffle.done");
+    expect((await asked(h, nextId(), responsesRequest(), { appTransaction: await appTransaction(), entitlement: await proYearly() }))[0]).toBe("snuffle.done");
   });
 
   it("is unavailable without a key for the route's provider", async () => {

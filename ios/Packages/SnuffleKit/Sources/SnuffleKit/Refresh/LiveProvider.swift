@@ -732,6 +732,121 @@ public struct LiveProvider: DataProvider {
         return try await withPostHog(link.connectionId) { try await $0.run(projectId: link.projectId, query: query, fresh: fresh, now: date) }
     }
 
+    public func searchInsights(terms: SearchTerms, for project: Project, limit: Int) async throws -> [InsightSearchHit] {
+        guard let link = project.posthog else { return [] }
+        let queries = terms.remoteInsightQueries
+        guard !queries.isEmpty else { return [] }
+        return try await withPostHog(link.connectionId) { client in
+            var seen = Set<Int>()
+            var combined: [InsightSearchHit] = []
+            var firstError: Error?
+            for query in queries {
+                do {
+                    let hits = try await client.searchInsights(projectId: link.projectId, query: query, limit: limit)
+                    for hit in hits where seen.insert(hit.id).inserted {
+                        combined.append(hit)
+                    }
+                } catch {
+                    if Task.isCancelled || error is CancellationError { throw error }
+                    firstError = firstError ?? error
+                }
+            }
+            if combined.isEmpty, let firstError { throw firstError }
+            return combined
+        }
+    }
+
+    public func searchWork(terms: SearchTerms, for project: Project, limit: Int) async -> WorkSearchResult {
+        guard !AskWork.sources(project).isEmpty, (!terms.remoteWorkWords.isEmpty || terms.exactRef != nil) else {
+            return WorkSearchResult()
+        }
+        let words = terms.remoteWorkWords
+        let exactRef = terms.exactRef
+        let severalGitHub = project.links(.github).count > 1
+
+        let (reads, failures) = await readWork(project) { client, links in
+            var items: [WorkItem] = []
+            if case .github(let repo, let number)? = exactRef {
+                let targetLinks = repo.map { name in links.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame } } ?? links
+                for link in targetLinks {
+                    if let detail = try? await client.detail(repository: link.resourceId, number: number, qualified: severalGitHub) {
+                        items.append(detail.item)
+                    }
+                }
+            }
+            if !words.isEmpty {
+                let found = try await client.issues(repositories: links.map(\.resourceId), qualified: severalGitHub, words: words, state: .all, limit: limit)
+                items.append(contentsOf: found.items)
+            }
+            return WorkRead(source: .github, items: items)
+        } linear: { client, links in
+            var items: [WorkItem] = []
+            let teamIds = links.map(\.resourceId)
+            if case .linear(let identifier)? = exactRef {
+                if let found = try? await client.detail(identifier: identifier), teamIds.contains(found.team) {
+                    items.append(found.detail.item)
+                }
+            }
+            if !words.isEmpty {
+                let found = try await client.issues(teams: teamIds, words: words, state: .all, limit: limit)
+                items.append(contentsOf: found.items)
+            }
+            return WorkRead(source: .linear, items: items)
+        }
+
+        var seen = Set<String>()
+        let items = reads.flatMap(\.items).filter { seen.insert($0.id).inserted }
+        let failed = Array(Set(failures.map(\.source)))
+        return WorkSearchResult(items: items, failedSources: failed)
+    }
+
+    public func workDetail(for item: WorkItem, in project: Project) async throws -> WorkDetail? {
+        switch item.source {
+        case .github:
+            guard let ref = WorkRef(item.ref), case .github(let repo, let number) = ref else { return nil }
+            let links = project.links(.github)
+            let link = links.first { $0.name.caseInsensitiveCompare(repo ?? item.place) == .orderedSame } ?? links.first
+            guard let link, let connectionId = link.connectionId else { return nil }
+            let several = links.count > 1
+            return try await tokens.withGitHub(connectionId, http: http) { client in
+                try await client.detail(repository: link.resourceId, number: number, qualified: several)
+            }
+        case .linear:
+            let teams = project.links(.linear)
+            guard let connectionId = teams.first?.connectionId else { return nil }
+            let found = try await tokens.withLinear(connectionId, http: http) { client in
+                try await client.detail(identifier: item.ref)
+            }
+            guard let found, teams.contains(where: { $0.resourceId == found.team }) else { return nil }
+            return found.detail
+        default:
+            return nil
+        }
+    }
+
+    public func searchCode(words: [String], for project: Project) async throws -> CodeSearchResult {
+        let links = project.links(.github)
+        guard !links.isEmpty, !words.isEmpty else { return CodeSearchResult() }
+        let cleanWords = CodeTool.words(words.joined(separator: " "))
+        guard !cleanWords.isEmpty else { return CodeSearchResult() }
+        var connections: [UUID] = []
+        for link in links {
+            if let id = link.connectionId, !connections.contains(id) { connections.append(id) }
+        }
+        var total = 0
+        var hits: [CodeHit] = []
+        for connectionId in connections {
+            let ids = links.filter { $0.connectionId == connectionId }.map(\.resourceId)
+            let found = try await tokens.withGitHub(connectionId, http: http) { client in
+                let names = try await client.names(of: ids)
+                return try await client.codeSearch(cleanWords, repositories: names)
+            }
+            total += found.total
+            hits.append(contentsOf: found.hits)
+        }
+        return CodeSearchResult(total: total, hits: hits)
+    }
+
     public func check(condition: String, for project: Project) async throws -> (kept: Int, total: Int) {
         guard let link = project.posthog else { return (0, 0) }
         let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)

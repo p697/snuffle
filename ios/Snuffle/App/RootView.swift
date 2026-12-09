@@ -157,10 +157,10 @@ struct RootView: View {
             }
             .environment(\.tabBarClearance, barHeight)
             .environment(\.keyboardShown, typing)
-            // The bar stays down while the keyboard is up, so the field being typed in sits right above the keys. Pinned
-            // to the screen's foot, it leaves downward from where it was rather than from above the keys, and so does
-            // the cat on its button.
-            Group { if !typing {
+            // The bar stays down while the keyboard is up or global search is open, so the search results and input
+            // get the full screen. Pinned to the screen's foot, it leaves downward from where it was rather than from
+            // above the keys, and so does the cat on its button.
+            Group { if !typing && !(tab == .today && sheets.homeSearching) {
                 TabBar(tab: $tab)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         if abs(barHeight - height) > 0.5 { barHeight = height }
@@ -173,7 +173,7 @@ struct RootView: View {
                     screenshot: $screenshot
                 )
             } }
-            .animation(.easeOut(duration: 0.22), value: typing)
+            .animation(.easeOut(duration: 0.22), value: typing || (tab == .today && sheets.homeSearching))
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in offerCard() }
@@ -217,6 +217,7 @@ struct RootView: View {
         }
         .onChange(of: tab) { _, value in
             if value == .ask { landed = nil }
+            if value != .today, sheets.homeSearching { sheets.homeSearching = false }
         }
     }
 
@@ -460,6 +461,8 @@ final class RootSheets {
     var reviewsToAnswer: ReviewsRequest?
     /// The share panel (战报卡).
     var share: ShareRequest?
+    /// Global search expanded at the top of 总览; hides the floating tab bar while open.
+    var homeSearching = false
 
     init(paywall: PaywallReason? = nil) {
         self.paywall = paywall

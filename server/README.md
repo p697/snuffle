@@ -42,10 +42,20 @@ across devices. TestFlight and development builds carry a sandbox AppTransaction
 Store's, so they ask snuffle.ai as accounts of their own. Local runs set `ASK_INSTALL_ACCOUNTS` `"true"`, where a
 request without one counts its install as the account.
 
+### App Store Server Notifications V2
+
+Set the production and sandbox notification URLs in App Store Connect → App Information to
+`https://snuffle.ai/api/v1/storekit/notifications`, version 2. The Worker verifies Apple's signed envelope and
+transaction, then records the latest refund or reversal per environment and transaction. A finished pack's
+wallet is adjusted even if the app is closed. A refund that arrives before redemption applies when the pack is
+first presented. The Worker discards unrelated notifications and does not store notification bodies.
+For sandbox acceptance, buy and finish a pack, restore on the same Apple Account, request its refund in the
+StoreKit sandbox, then verify one corresponding credit adjustment. Clearing purchase history is not a refund.
+
 ## What is stored
 
 D1 holds App Attest public keys and counters, Pro purchases (original transaction id, product, dates, the account
-that presented it last), redeemed pack transactions, each account's wallet (its bonus credits and when its cycles start)
+that owns it), redeemed pack transactions, each account's wallet (its bonus credits and when its cycles start)
 and cycles (the limit, the credits used), one metadata row per official run (account, plan, feature, rules version,
 route and arm, status, calls, tool names, search count, tokens, cost, credits, latency, 👍 or 👎, error code), one row
 per model call and per web search (tokens, cost, credits, timing, outcome; never the query), credit adjustments
@@ -144,9 +154,7 @@ HTML without script, every value escaped, posts accepted only from its own origi
 account ID prefix across environments from the page header or within the selected environment from the account list.
 
 Overview, accounts and runs default to Production. The environment tabs also show Sandbox (including TestFlight),
-local tests (Xcode or install accounts), unknown and all environments. The verified AppTransaction and active
-entitlement determine the account's latest environment and each run's initial environment. Test evidence takes
-precedence. Cycle usage follows the wallet owner's latest environment. Migration 0006 classifies old records once
+local tests (Xcode or install accounts), unknown and all environments. The verified AppTransaction determines the account's latest environment and each run's initial environment. Cycle usage follows the wallet owner's latest environment. Migration 0006 classifies old records once
 from consistent purchase or pack evidence, leaving ambiguous records unknown. This changes reporting only.
 
 Purchase counts represent original transactions verified by Ask, grouped by their own StoreKit environment.

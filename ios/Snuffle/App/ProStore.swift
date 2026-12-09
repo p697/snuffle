@@ -97,7 +97,7 @@ final class ProStore {
     /// The trial this person would actually get: offered on the plan and not used before.
     var availableTrialDays: Int? { trialEligible ? trialDays : nil }
 
-    /// "$1.67" for $19.99 a year: the per-month figure shown in small print next to the yearly price.
+    /// The per-month equivalent displayed alongside the yearly price in the product’s currency.
     func monthlyEquivalent(of product: Product) -> String {
         (product.price / 12).formatted(product.priceFormatStyle)
     }

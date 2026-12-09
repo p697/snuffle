@@ -67,8 +67,8 @@ export async function overview(db: D1Database, url: URL, now: Date) {
          FROM purchases WHERE ${transactionsInScope(env)} GROUP BY environment, product_id ORDER BY environment, product_id`,
     ).bind(now.toISOString()),
     db.prepare(
-      `SELECT environment, count(*) AS n, sum(points) AS points, sum(redeemed_at >= ?1) AS recent
-         FROM packs WHERE revoked_at IS NULL AND ${transactionsInScope(env)} GROUP BY environment`,
+      `SELECT environment, count(*) AS n, sum(retained_points) AS points, sum(redeemed_at >= ?1) AS recent
+         FROM packs WHERE retained_points > 0 AND ${transactionsInScope(env)} GROUP BY environment`,
     ).bind(`${start}T00:00:00.000Z`),
   ]);
 

@@ -107,6 +107,14 @@ public protocol DataProvider: Sendable {
     /// Runs one dashboard chart's own query; `fresh` computes it now even when PostHog holds a result it considers
     /// fresh, for a pull on a dashboard.
     func run(_ tile: InsightTile, for project: Project, fresh: Bool) async throws -> InsightResult
+    /// Searches saved PostHog insights by metadata (name, description, tags) without computing queries.
+    func searchInsights(terms: SearchTerms, for project: Project, limit: Int) async throws -> [InsightSearchHit]
+    /// Searches GitHub PRs/issues and Linear issues for `project`.
+    func searchWork(terms: SearchTerms, for project: Project, limit: Int) async -> WorkSearchResult
+    /// Loads full details (comments, related items, PR files) for one GitHub or Linear item.
+    func workDetail(for item: WorkItem, in project: Project) async throws -> WorkDetail?
+    /// Explicit on-demand GitHub code search (rate-limited to 10 requests/min; never called automatically).
+    func searchCode(words: [String], for project: Project) async throws -> CodeSearchResult
     /// How many of the last day's events `condition` keeps, out of all of them: checks a hand-typed condition.
     func check(condition: String, for project: Project) async throws -> (kept: Int, total: Int)
     func reply(to review: Review, text: String, in project: Project) async throws
@@ -141,4 +149,9 @@ extension DataProvider {
     }
 
     public func undo(_ undo: AskUndo) async throws {}
+
+    public func searchInsights(terms: SearchTerms, for project: Project, limit: Int) async throws -> [InsightSearchHit] { [] }
+    public func searchWork(terms: SearchTerms, for project: Project, limit: Int) async -> WorkSearchResult { WorkSearchResult() }
+    public func workDetail(for item: WorkItem, in project: Project) async throws -> WorkDetail? { nil }
+    public func searchCode(words: [String], for project: Project) async throws -> CodeSearchResult { CodeSearchResult() }
 }
