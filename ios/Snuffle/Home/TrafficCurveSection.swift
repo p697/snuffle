@@ -162,7 +162,7 @@ struct TrafficCurveSection: View {
         case .today: "今日走势 · 虚线昨日"
         case .last24Hours: "近 24 小时走势"
         case .week: "近 7 天走势 · 虚线前 7 天"
-        case .month: "近 30 天走势"
+        case .month: "近 30 天走势 · 虚线前 30 天"
         }
     }
 
