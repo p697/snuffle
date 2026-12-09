@@ -115,7 +115,6 @@ private struct CardContent: View, Equatable {
             header
             heroRow(layout: layout, whys: whysByMetric, hasSurfaces: !rows.isEmpty)
             if showsTraffic {
-                Rectangle().fill(Palette.line).frame(height: 1)
                 TrafficCurveSection(
                     project: project,
                     traffic: effectiveTraffic,
@@ -138,7 +137,8 @@ private struct CardContent: View, Equatable {
                 )
             }
             if !rows.isEmpty {
-                Rectangle().fill(Palette.line).frame(height: 1)
+                // The curve's axis already closes it off; a rule would only add a line.
+                if !showsTraffic { Rectangle().fill(Palette.line).frame(height: 1) }
                 surfaces(rows, layout: layout, showsTraffic: showsTraffic, traffic: effectiveTraffic)
             }
             if let editing, let hidden = hiddenLine {
@@ -409,32 +409,33 @@ private struct CardContent: View, Equatable {
     @ViewBuilder
     private func surfaceRow(_ surface: ProjectSurface, layout: CardLayout, showsTraffic: Bool, traffic: TrafficSnapshot?) -> some View {
         let own = (snapshot?.surfaces ?? []).filter { $0.id == surface.id }
+        let numbers = own.first { $0.system.isEmpty }
+        // New users are the users' own: a surface watched alone has none, nor does any surface when sign-ups come from a
+        // server. Those show "–" rather than a 0 that reads as nobody.
+        let knowsNewUsers = surface.counted && (traffic?.showsSurfaceNewUsers ?? true)
         let trafficSeries: TrafficSeries? = {
-            guard showsTraffic else { return nil }
+            guard showsTraffic, trafficMetric != .newUsers || knowsNewUsers else { return nil }
             if trafficRange == .month { return trafficMonth?.bundle(surfaceId: surface.id)[trafficMetric] }
             return traffic?.bundle(for: trafficRange, surfaceId: surface.id)[trafficMetric]
         }()
+        // A refresh's rise is today's: it is marked on 今日 only, where the number it adds to is shown.
         let trafficRise: Double? = {
-            guard showsTraffic, !fading else { return nil }
+            guard showsTraffic, trafficRange == .today, !fading, trafficSeries != nil else { return nil }
             let raw = mark?.trafficSurfaces[surface.id]?[trafficMetric] ?? 0
             return raw > 0 ? Double(raw) : nil
         }()
         let barSlots = showsTraffic ? trafficRange.surfaceBarSlots : PostHogQueries.recentDays
-        let barValues: [Int] = {
-            if let trafficSeries, !trafficSeries.points.isEmpty {
-                return trafficSeries.barBuckets(count: barSlots)
-            }
-            return own.first { $0.system.isEmpty }?.days ?? []
-        }()
+        let barValues: [Int] = showsTraffic ? (trafficSeries?.barBuckets(count: barSlots) ?? []) : (numbers?.days ?? [])
+        // Each system's people are today's active people: shown beside the name only while the row shows those too.
+        let showsSystems = surface.splitBySystem && (!showsTraffic || (trafficRange == .today && trafficMetric == .uv))
         let isFocused = showsTraffic && editing == nil && selectedSurfaceId == surface.id
         let isDimmed = showsTraffic && trafficRange == .month && trafficMonthLoading
         let row = SurfaceRow(
             surface: surface,
-            numbers: own.first { $0.system.isEmpty },
-            systems: surface.splitBySystem ? own.filter { !$0.system.isEmpty } : [],
-            metric: layout.perSurface,
+            value: showsTraffic ? trafficSeries?.total : numbers?.value(layout.perSurface),
+            systems: showsSystems ? own.filter { !$0.system.isEmpty } : [],
+            metric: showsTraffic ? .activeToday : layout.perSurface,
             metricTitleOverride: showsTraffic ? "\(trafficRange.accessibilityTitle(locked: false)) \(trafficMetric.accessibilityName)" : nil,
-            overrideValue: showsTraffic ? trafficSeries?.total : nil,
             barValues: barValues,
             barSlots: barSlots,
             barSpacing: showsTraffic && trafficRange == .week ? 2 : 1,
@@ -833,11 +834,11 @@ nonisolated private struct Line: Shape {
 /// chart (following the card's traffic window when the traffic curve is shown, else the last 14 days), and its number.
 private struct SurfaceRow: View {
     var surface: ProjectSurface
-    var numbers: SurfaceNumbers?
+    /// The row's number; nil shows "–".
+    var value: Int?
     var systems: [SurfaceNumbers]
     var metric: Metric
     var metricTitleOverride: String?
-    var overrideValue: Int?
     var barValues: [Int]
     var barSlots: Int
     var barSpacing: CGFloat
@@ -848,7 +849,6 @@ private struct SurfaceRow: View {
     var compact: Bool
 
     var body: some View {
-        let value = overrideValue ?? numbers?.value(metric)
         let text = metric.text(value.map(Double.init))
         let detail = systems.compactMap { row in row.value(metric).map { "\(PlatformStyle.name(row.system)) \(Format.number($0))" } }.joined(separator: " · ")
         HStack(spacing: 10) {

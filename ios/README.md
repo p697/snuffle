@@ -95,9 +95,12 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   counting page, 口径 (`Cards/Definition.swift`), sorts and reorders them by role and adds one by a HogQL condition; a
   surface's own sheet (`Cards/Surfaces.swift`) renames it, changes its role showing what that does to the numbers, and
   merges it into another. With 流量曲线 on, the card shows an inline UV / PV / New UV curve across Today / 24h / 7d /
-  30d (30d is Pro-gated and loaded on demand). With 每端一行 on, the card shows a row for each users' and alone surface
-  that had people in the last 14 days, when two or more did, with a vertical bar chart synced to the active traffic
-  window and tapping a row focusing the curve on that surface in place. A people number can also be counted for one surface (`Metric.surface`), and
+  30d (30d is Pro-gated and loaded on demand). New UV follows the counting: first use, or the sign-up event read
+  across every surface, since sign-ups are often sent from a server; a surface row shows "–" for it when sign-ups name
+  no surface, and for surfaces watched alone. A refresh's rises are marked on Today only, the window they add to. With
+  每端一行 on, the card shows a row for each users' and alone surface that had people in the last 14 days, when two or
+  more did, with a vertical bar chart synced to the active traffic window and tapping a row focusing the curve on that
+  surface in place. A people number can also be counted for one surface (`Metric.surface`), and
   each number on the card can be renamed there (`CardLayout.names`). Weeks and months are whole days counting today, as PostHog's charts
   count them; the total reads the whole history once by platform and then adds each day's new people (`UserTally`).
   Revenue comes from one source per project (收入从哪来, `Money/RevenueSource.swift`), opened from project settings,

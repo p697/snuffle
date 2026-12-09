@@ -98,7 +98,7 @@ struct RefreshQueueTests {
         #expect(traffic.peak <= 8)
         #expect(traffic.queryPeak <= 3)
         #expect(traffic.vitals == count)
-        #expect(traffic.requests == 10 * count)
+        #expect(traffic.requests == 11 * count)
     }
 
     @Test func reusesReadsForDuplicatesAndStoreDetailsButNotAcrossRounds() async throws {
@@ -112,7 +112,7 @@ struct RefreshQueueTests {
                 if case .ready = event { finished += 1 }
             }
             #expect(finished == 4)
-            #expect(RefreshProtocol.traffic.withLock { $0.requests } == 10)
+            #expect(RefreshProtocol.traffic.withLock { $0.requests } == 11)
             // The listing also wants ANR. Only the missing metric needs another request.
             let client = GooglePlayClient(http: live.http) { "test" }
             _ = try await RefreshNetwork.$current.withValue(batch.network) {

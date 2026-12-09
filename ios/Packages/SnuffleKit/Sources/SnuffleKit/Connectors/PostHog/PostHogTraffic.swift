@@ -12,6 +12,7 @@ public enum PostHogTraffic {
         return "if(timestamp < fromUnixTimestamp(\(tStart)), intDiv(toUnixTimestamp(timestamp) - \(yStart), 3600), 24 + intDiv(toUnixTimestamp(timestamp) - \(tStart), 3600))"
     }
 
+    /// `s` must come first in the SELECT: HogQL resolves an alias only after it is defined, and `g` refers to `s`.
     static func surfaceAndGroup(_ scope: PeopleScope) -> (surface: String, group: String)? {
         guard let surface = scope.surface else { return nil }
         let group = scope.users.isEmpty
@@ -26,66 +27,52 @@ public enum PostHogTraffic {
 
     // MARK: Queries
 
-    /// Hourly UV, PV (and event-based New UV when configured) from `yesterdayStart` to `now` (24–48h scan).
-    /// Uses `GROUP BY ROLLUP(h, g, s)` so one scan yields both the users' total (`g = 'u', s = ''`) and each shown
-    /// surface (`s != ''`, including surfaces watched alone) for every hour.
-    public static func hourly(_ scope: PeopleScope, newUsers: MetricSettings.NewUsers, clock: ProjectClock, bySurface: Bool) -> String {
-        let bucket = hourBucket(clock: clock)
-        let uv = uvExpression(scope)
-        let pv = "countIf(\(pageviewCondition))"
-        let newCol: String? = {
-            guard case .event(let name) = newUsers else { return nil }
-            return "uniqExactIf(person_id, event = \(PostHogQueries.literal(name)))"
-        }()
-        let metrics = [uv, pv] + (newCol.map { [$0] } ?? [])
+    /// Hourly UV and PV from `yesterdayStart` to now (a 24–48 hour scan). `GROUP BY ROLLUP(h, g, s)` gives the users'
+    /// total (`g = 'u', s = ''`) and each shown surface (including those watched alone) for every hour in one scan.
+    public static func hourly(_ scope: PeopleScope, clock: ProjectClock, bySurface: Bool) -> String {
+        let metrics = "\(uvExpression(scope)), countIf(\(pageviewCondition))"
         let start = PostHogQueries.at(clock.yesterdayStart)
+        let bucket = hourBucket(clock: clock)
         if bySurface, let sg = surfaceAndGroup(scope) {
-            let filter = PostHogQueries.and(scope.shown)
-            return "SELECT \(bucket) AS h, \(sg.group) AS g, \(sg.surface) AS s, \(metrics.joined(separator: ", ")) "
-                + "FROM events WHERE timestamp >= \(start)\(filter) GROUP BY ROLLUP(h, g, s)\(PostHogQueries.manyRows)"
+            return "SELECT \(bucket) AS h, \(sg.surface) AS s, \(sg.group) AS g, \(metrics) FROM events WHERE timestamp >= \(start)"
+                + "\(PostHogQueries.and(scope.shown)) GROUP BY ROLLUP(h, g, s)\(PostHogQueries.manyRows)"
         }
-        let filter = PostHogQueries.and(scope.filter)
-        return "SELECT \(bucket) AS h, 'u' AS g, '' AS s, \(metrics.joined(separator: ", ")) "
-            + "FROM events WHERE timestamp >= \(start)\(filter) GROUP BY h\(PostHogQueries.manyRows)"
+        return "SELECT \(bucket) AS h, '' AS s, 'u' AS g, \(metrics) FROM events WHERE timestamp >= \(start)"
+            + "\(PostHogQueries.and(scope.filter)) GROUP BY h\(PostHogQueries.manyRows)"
     }
 
-    /// 30-day daily UV, PV (and event-based New UV) for on-demand `.month` curve, total and per shown surface.
-    public static func monthDays(_ scope: PeopleScope, newUsers: MetricSettings.NewUsers, clock: ProjectClock, bySurface: Bool) -> String {
+    /// Daily UV and PV over the last 30 days for the on-demand month curve, total and per shown surface.
+    public static func monthDays(_ scope: PeopleScope, clock: ProjectClock, bySurface: Bool) -> String {
         let day = PostHogQueries.day("timestamp", clock: clock)
-        let uv = uvExpression(scope)
-        let pv = "countIf(\(pageviewCondition))"
-        let newCol: String? = {
-            guard case .event(let name) = newUsers else { return nil }
-            return "uniqExactIf(person_id, event = \(PostHogQueries.literal(name)))"
-        }()
-        let metrics = [uv, pv] + (newCol.map { [$0] } ?? [])
+        let metrics = "\(uvExpression(scope)), countIf(\(pageviewCondition))"
         let start = PostHogQueries.at(clock.historyStart(days: 30))
         if bySurface, let sg = surfaceAndGroup(scope) {
-            let filter = PostHogQueries.and(scope.shown)
-            return "SELECT \(day) AS d, \(sg.group) AS g, \(sg.surface) AS s, \(metrics.joined(separator: ", ")) "
-                + "FROM events WHERE timestamp >= \(start)\(filter) GROUP BY ROLLUP(d, g, s)\(PostHogQueries.manyRows)"
+            return "SELECT \(day) AS d, \(sg.surface) AS s, \(sg.group) AS g, \(metrics) FROM events WHERE timestamp >= \(start)"
+                + "\(PostHogQueries.and(scope.shown)) GROUP BY ROLLUP(d, g, s)\(PostHogQueries.manyRows)"
         }
-        let filter = PostHogQueries.and(scope.filter)
-        return "SELECT \(day) AS d, 'u' AS g, '' AS s, \(metrics.joined(separator: ", ")) "
-            + "FROM events WHERE timestamp >= \(start)\(filter) GROUP BY d\(PostHogQueries.manyRows)"
+        return "SELECT \(day) AS d, '' AS s, 'u' AS g, \(metrics) FROM events WHERE timestamp >= \(start)"
+            + "\(PostHogQueries.and(scope.filter)) GROUP BY d\(PostHogQueries.manyRows)"
     }
 
-    /// Exact deduplicated 30-day UV (and event-based 30-day New UV) for the project total and each shown surface.
-    public static func monthTotals(_ scope: PeopleScope, newUsers: MetricSettings.NewUsers, clock: ProjectClock, bySurface: Bool) -> String {
-        let uv = uvExpression(scope)
-        let newCol: String? = {
-            guard case .event(let name) = newUsers else { return nil }
-            return "uniqExactIf(person_id, event = \(PostHogQueries.literal(name)))"
-        }()
-        let cols = [uv] + (newCol.map { [$0] } ?? [])
+    /// Exact deduplicated 30-day UV for the project total and each shown surface.
+    public static func monthTotals(_ scope: PeopleScope, clock: ProjectClock, bySurface: Bool) -> String {
         let start = PostHogQueries.at(clock.historyStart(days: 30))
         if bySurface, let sg = surfaceAndGroup(scope) {
-            let filter = PostHogQueries.and(scope.shown)
-            return "SELECT \(sg.group) AS g, \(sg.surface) AS s, \(cols.joined(separator: ", ")) "
-                + "FROM events WHERE timestamp >= \(start)\(filter) GROUP BY ROLLUP(g, s)\(PostHogQueries.manyRows)"
+            return "SELECT \(sg.surface) AS s, \(sg.group) AS g, \(uvExpression(scope)) FROM events WHERE timestamp >= \(start)"
+                + "\(PostHogQueries.and(scope.shown)) GROUP BY ROLLUP(g, s)\(PostHogQueries.manyRows)"
         }
-        let filter = PostHogQueries.and(scope.filter)
-        return "SELECT 'u' AS g, '' AS s, \(cols.joined(separator: ", ")) FROM events WHERE timestamp >= \(start)\(filter)"
+        return "SELECT '' AS s, 'u' AS g, \(uvExpression(scope)) FROM events WHERE timestamp >= \(start)\(PostHogQueries.and(scope.filter))"
+    }
+
+    /// Sign-ups (event-based new users) by day over the last `days` days and by hour since yesterday (`h` is -1 before),
+    /// for each surface: a scan of the sign-up event alone. Like `PostHogQueries.counts`, it is not limited to the shown
+    /// surfaces, since sign-ups are often sent from a server, which belongs to no surface the card shows.
+    public static func signUps(event: String, surface: String?, clock: ProjectClock, days: Int) -> String {
+        let day = PostHogQueries.day("timestamp", clock: clock)
+        let hour = "if(timestamp >= \(PostHogQueries.at(clock.yesterdayStart)), \(hourBucket(clock: clock)), -1)"
+        return "SELECT \(day) AS d, \(hour) AS h, \(surface ?? "''") AS s, uniqExact(person_id) FROM events "
+            + "WHERE event = \(PostHogQueries.literal(event)) AND timestamp >= \(PostHogQueries.at(clock.historyStart(days: days))) "
+            + "GROUP BY d, h, s\(PostHogQueries.manyRows)"
     }
 
     /// 30-day daily first-seen new users by surface/platform when `newUsers == .firstSeen`.
@@ -101,51 +88,88 @@ public enum PostHogTraffic {
         /// 24 hourly buckets of yesterday (`0..<24`), followed by `hoursToday` buckets of today.
         public var uv: [Int]
         public var pv: [Int]
-        public var newUsers: [Int]
 
         public init(slots: Int) {
             uv = Array(repeating: 0, count: slots)
             pv = Array(repeating: 0, count: slots)
-            newUsers = Array(repeating: 0, count: slots)
         }
     }
 
     public struct HourlyResult: Equatable, Sendable {
         public var total: HourlySlice
         public var surfaces: [String: HourlySlice]
-        public var hasEventNewUsers: Bool
     }
 
-    /// Parses rows from `hourly(_:newUsers:clock:bySurface:)`.
+    /// Parses rows from `hourly(_:clock:bySurface:)`.
     public static func parseHourly(_ rows: [[JSONValue]], hoursToday: Int) -> HourlyResult {
-        let clamped = max(1, min(24, hoursToday))
-        let slots = 24 + clamped
+        let slots = 24 + max(1, min(24, hoursToday))
         var total = HourlySlice(slots: slots)
         var surfaces: [String: HourlySlice] = [:]
-        var hasNew = false
         for row in rows where row.count >= 5 {
             guard let h = row[0].int, h >= 0, h < slots else { continue }
-            let group = row[1].string ?? ""
-            let surface = row[2].string ?? ""
+            let surface = row[1].string ?? ""
             let uv = row[3].int ?? 0
             let pv = row[4].int ?? 0
-            let newVal = row.count >= 6 ? row[5].int : nil
-            if newVal != nil { hasNew = true }
             if surface.isEmpty {
-                if group == "u" {
-                    total.uv[h] = uv
-                    total.pv[h] = pv
-                    if let newVal { total.newUsers[h] = newVal }
-                }
+                guard row[2].string == "u" else { continue }
+                total.uv[h] = uv
+                total.pv[h] = pv
             } else if surface != PostHogQueries.unclaimed {
                 var slice = surfaces[surface] ?? HourlySlice(slots: slots)
                 slice.uv[h] = uv
                 slice.pv[h] = pv
-                if let newVal { slice.newUsers[h] = newVal }
                 surfaces[surface] = slice
             }
         }
-        return HourlyResult(total: total, surfaces: surfaces, hasEventNewUsers: hasNew)
+        return HourlyResult(total: total, surfaces: surfaces)
+    }
+
+    /// New users by day (oldest first) and by hour (yesterday's 24, then today's), in total and by surface.
+    public struct NewUsers: Equatable, Sendable {
+        public var daily: [Int]
+        public var dailyBySurface: [String: [Int]] = [:]
+        public var hourly: [Int] = []
+        public var hourlyBySurface: [String: [Int]] = [:]
+    }
+
+    /// Parses `signUps`: every sign-up counts in the total; those of a surface count in its own too.
+    public static func parseSignUps(_ rows: [[JSONValue]], clock: ProjectClock, days: Int) -> NewUsers {
+        let index = dayIndex(clock: clock, days: days)
+        let slots = 24 + max(1, min(24, clock.hoursSoFar))
+        var result = NewUsers(daily: Array(repeating: 0, count: days), hourly: Array(repeating: 0, count: slots))
+        for row in rows where row.count >= 4 {
+            guard let day = row[0].string?.prefix(10), let at = index[String(day)] else { continue }
+            let hour = row[1].int ?? -1
+            let surface = row[2].string ?? ""
+            let count = row[3].int ?? 0
+            let named = !surface.isEmpty && surface != PostHogQueries.unclaimed
+            result.daily[at] += count
+            if named { result.dailyBySurface[surface, default: Array(repeating: 0, count: days)][at] += count }
+            guard hour >= 0, hour < slots else { continue }
+            result.hourly[hour] += count
+            if named { result.hourlyBySurface[surface, default: Array(repeating: 0, count: slots)][hour] += count }
+        }
+        return result
+    }
+
+    /// Parses `monthFirstSeen` (`d, p, count`) into new users by day.
+    public static func parseFirstSeenDays(_ rows: [[JSONValue]], clock: ProjectClock, days: Int) -> NewUsers {
+        let index = dayIndex(clock: clock, days: days)
+        var result = NewUsers(daily: Array(repeating: 0, count: days))
+        for row in rows where row.count >= 3 {
+            guard let day = row[0].string?.prefix(10), let at = index[String(day)] else { continue }
+            let platform = row[1].string ?? ""
+            let count = row[2].int ?? 0
+            result.daily[at] += count
+            if !platform.isEmpty && platform != PostHogQueries.unclaimed {
+                result.dailyBySurface[platform, default: Array(repeating: 0, count: days)][at] += count
+            }
+        }
+        return result
+    }
+
+    static func dayIndex(clock: ProjectClock, days: Int) -> [String: Int] {
+        Dictionary(uniqueKeysWithValues: clock.dayStarts(days: days).enumerated().map { (clock.dayKey($0.element), $0.offset) })
     }
 
     /// Extracts rolling 24h series from a `24 + hoursToday` hourly array (ending at the current hour).
@@ -157,98 +181,54 @@ public enum PostHogTraffic {
         return slice.count < 24 ? Array(repeating: 0, count: 24 - slice.count) + slice : slice
     }
 
-    /// Parses `monthDays`, `monthTotals` and optional `monthFirstSeen` into a `TrafficMonth`.
-    public static func parseMonth(
-        dayRows: [[JSONValue]],
-        totalRows: [[JSONValue]],
-        firstSeenRows: [[JSONValue]]?,
-        clock: ProjectClock,
-        countedAs: MetricSettings?
-    ) -> TrafficMonth {
-        let starts = clock.dayStarts(days: 30)
-        let keyToIndex = Dictionary(uniqueKeysWithValues: starts.enumerated().map { (clock.dayKey($0.element), $0.offset) })
-
-        var totalUV = Array(repeating: 0, count: 30)
-        var totalPV = Array(repeating: 0, count: 30)
-        var totalNew = Array(repeating: 0, count: 30)
+    /// Parses `monthDays` and `monthTotals`, with the month's new users by day, into a `TrafficMonth`.
+    public static func parseMonth(dayRows: [[JSONValue]], totalRows: [[JSONValue]], newUsers: NewUsers, clock: ProjectClock, countedAs: MetricSettings?) -> TrafficMonth {
+        let days = 30
+        let index = dayIndex(clock: clock, days: days)
+        let zeros = Array(repeating: 0, count: days)
+        var totalUV = zeros
+        var totalPV = zeros
         var surfUV: [String: [Int]] = [:]
         var surfPV: [String: [Int]] = [:]
-        var surfNew: [String: [Int]] = [:]
-        var hasEventNew = false
-
         for row in dayRows where row.count >= 5 {
-            guard let rawDay = row[0].string?.prefix(10), let idx = keyToIndex[String(rawDay)] else { continue }
-            let group = row[1].string ?? ""
-            let surface = row[2].string ?? ""
+            guard let day = row[0].string?.prefix(10), let at = index[String(day)] else { continue }
+            let surface = row[1].string ?? ""
             let uv = row[3].int ?? 0
             let pv = row[4].int ?? 0
-            let newVal = row.count >= 6 ? row[5].int : nil
-            if newVal != nil { hasEventNew = true }
             if surface.isEmpty {
-                if group == "u" {
-                    totalUV[idx] = uv
-                    totalPV[idx] = pv
-                    if let newVal { totalNew[idx] = newVal }
-                }
+                guard row[2].string == "u" else { continue }
+                totalUV[at] = uv
+                totalPV[at] = pv
             } else if surface != PostHogQueries.unclaimed {
-                surfUV[surface, default: Array(repeating: 0, count: 30)][idx] = uv
-                surfPV[surface, default: Array(repeating: 0, count: 30)][idx] = pv
-                if let newVal { surfNew[surface, default: Array(repeating: 0, count: 30)][idx] = newVal }
-            }
-        }
-
-        if !hasEventNew, let firstSeenRows {
-            for row in firstSeenRows where row.count >= 3 {
-                guard let rawDay = row[0].string?.prefix(10), let idx = keyToIndex[String(rawDay)] else { continue }
-                let platform = row[1].string ?? ""
-                let count = row[2].int ?? 0
-                totalNew[idx] += count
-                if !platform.isEmpty && platform != PostHogQueries.unclaimed {
-                    surfNew[platform, default: Array(repeating: 0, count: 30)][idx] += count
-                }
+                surfUV[surface, default: zeros][at] = uv
+                surfPV[surface, default: zeros][at] = pv
             }
         }
 
         var exactTotalUV: Int?
-        var exactTotalNew: Int?
         var exactSurfUV: [String: Int] = [:]
-        var exactSurfNew: [String: Int] = [:]
-
         for row in totalRows where row.count >= 3 {
-            let group = row[0].string ?? ""
-            let surface = row[1].string ?? ""
+            let surface = row[0].string ?? ""
             let uv = row[2].int ?? 0
-            let newVal = row.count >= 4 ? row[3].int : nil
             if surface.isEmpty {
-                if group == "u" {
-                    exactTotalUV = uv
-                    exactTotalNew = newVal
-                }
+                if row[1].string == "u" { exactTotalUV = uv }
             } else if surface != PostHogQueries.unclaimed {
                 exactSurfUV[surface] = uv
-                if let newVal { exactSurfNew[surface] = newVal }
             }
         }
 
-        let totalBundle = TrafficBundle(
-            uv: TrafficSeries(total: exactTotalUV ?? totalUV.reduce(0, +), points: totalUV),
-            pv: TrafficSeries(total: totalPV.reduce(0, +), points: totalPV),
-            newUsers: TrafficSeries(total: exactTotalNew ?? totalNew.reduce(0, +), points: totalNew)
-        )
-
-        let surfaceIds = Set(surfUV.keys).union(surfPV.keys).union(surfNew.keys).union(exactSurfUV.keys)
+        func series(_ points: [Int], total: Int? = nil) -> TrafficSeries {
+            TrafficSeries(total: total ?? points.reduce(0, +), points: points)
+        }
+        let total = TrafficBundle(uv: series(totalUV, total: exactTotalUV), pv: series(totalPV), newUsers: series(newUsers.daily))
         var surfaces: [String: TrafficBundle] = [:]
-        for id in surfaceIds {
-            let uvPts = surfUV[id] ?? Array(repeating: 0, count: 30)
-            let pvPts = surfPV[id] ?? Array(repeating: 0, count: 30)
-            let newPts = surfNew[id] ?? Array(repeating: 0, count: 30)
+        for id in Set(surfUV.keys).union(surfPV.keys).union(exactSurfUV.keys) {
             surfaces[id] = TrafficBundle(
-                uv: TrafficSeries(total: exactSurfUV[id] ?? uvPts.reduce(0, +), points: uvPts),
-                pv: TrafficSeries(total: pvPts.reduce(0, +), points: pvPts),
-                newUsers: TrafficSeries(total: exactSurfNew[id] ?? newPts.reduce(0, +), points: newPts)
+                uv: series(surfUV[id] ?? zeros, total: exactSurfUV[id]),
+                pv: series(surfPV[id] ?? zeros),
+                newUsers: series(newUsers.dailyBySurface[id] ?? zeros)
             )
         }
-
-        return TrafficMonth(readAt: clock.now, countedAs: countedAs, total: totalBundle, surfaces: surfaces)
+        return TrafficMonth(readAt: clock.now, countedAs: countedAs, total: total, surfaces: surfaces)
     }
 }

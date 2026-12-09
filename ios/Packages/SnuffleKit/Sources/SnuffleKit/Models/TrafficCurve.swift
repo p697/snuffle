@@ -120,6 +120,12 @@ public struct TrafficSnapshot: Codable, Hashable, Sendable {
     public var surfacesToday: [String: TrafficBundle]
     public var surfaces24Hours: [String: TrafficBundle]
     public var surfacesWeek: [String: TrafficBundle]
+    /// False when sign-ups belong to no shown surface (sent from a server), so a surface's 新增 is unknown rather than 0.
+    /// Nil in caches written before this was read.
+    public var newUsersBySurface: Bool?
+
+    /// Whether a surface's new users can be shown.
+    public var showsSurfaceNewUsers: Bool { newUsersBySurface ?? true }
 
     public init(
         hourStart: Date,
@@ -129,7 +135,8 @@ public struct TrafficSnapshot: Codable, Hashable, Sendable {
         week: TrafficBundle = .empty,
         surfacesToday: [String: TrafficBundle] = [:],
         surfaces24Hours: [String: TrafficBundle] = [:],
-        surfacesWeek: [String: TrafficBundle] = [:]
+        surfacesWeek: [String: TrafficBundle] = [:],
+        newUsersBySurface: Bool? = nil
     ) {
         self.hourStart = hourStart
         self.hoursToday = max(1, min(24, hoursToday))
@@ -139,6 +146,7 @@ public struct TrafficSnapshot: Codable, Hashable, Sendable {
         self.surfacesToday = surfacesToday
         self.surfaces24Hours = surfaces24Hours
         self.surfacesWeek = surfacesWeek
+        self.newUsersBySurface = newUsersBySurface
     }
 
     /// Bundle for `range` (except `.month`, which lives in `TrafficMonth`) and optional `surfaceId`.
@@ -209,7 +217,10 @@ public struct TrafficSurfaceDelta: Codable, Hashable, Sendable {
 
 extension ProjectSnapshot {
     /// Synthesizes a minimal `TrafficSnapshot` from legacy snapshot fields when a cached snapshot predates hourly
-    /// traffic reads, so upgraded installs never show a blank card before their first refresh.
+    /// traffic reads, so upgraded installs show their numbers before their first refresh. It has no hours: a curve of
+    /// one point would draw today's total at midnight.
+    /// Compatibility for caches written before the curve shipped (December 2026): remove once that release is a few
+    /// versions behind, since every refresh since writes `traffic`.
     public var fallbackTraffic: TrafficSnapshot? {
         if let traffic { return traffic }
         guard values[.activeToday] != nil || values[.pageviews] != nil || values[.newUsers] != nil || !dailyActive.isEmpty else {
@@ -234,21 +245,21 @@ extension ProjectSnapshot {
             let todayVal = row.days.last ?? 0
             let last7Surf = Array(row.days.suffix(7))
             let prev7Surf = row.days.count >= 14 ? Array(row.days.prefix(7)) : []
-            surfToday[row.id] = TrafficBundle(uv: TrafficSeries(total: todayVal, points: [todayVal]))
+            surfToday[row.id] = TrafficBundle(uv: TrafficSeries(total: todayVal))
             surfWeek[row.id] = TrafficBundle(uv: TrafficSeries(total: row.week, previousTotal: row.weekBefore, points: last7Surf, previousPoints: prev7Surf))
         }
         return TrafficSnapshot(
             hourStart: hourStart,
             hoursToday: elapsed,
             today: TrafficBundle(
-                uv: TrafficSeries(total: uvToday, previousTotal: uvPrev, points: uvToday > 0 ? [uvToday] : []),
-                pv: TrafficSeries(total: pvToday, points: pvToday > 0 ? [pvToday] : []),
-                newUsers: TrafficSeries(total: newToday, previousTotal: newPrev, points: newToday > 0 ? [newToday] : [])
+                uv: TrafficSeries(total: uvToday, previousTotal: uvPrev, points: []),
+                pv: TrafficSeries(total: pvToday, points: []),
+                newUsers: TrafficSeries(total: newToday, previousTotal: newPrev, points: [])
             ),
             last24Hours: TrafficBundle(
-                uv: TrafficSeries(total: uvToday, points: uvToday > 0 ? [uvToday] : []),
-                pv: TrafficSeries(total: pvToday, points: pvToday > 0 ? [pvToday] : []),
-                newUsers: TrafficSeries(total: newToday, points: newToday > 0 ? [newToday] : [])
+                uv: TrafficSeries(total: uvToday, points: []),
+                pv: TrafficSeries(total: pvToday, points: []),
+                newUsers: TrafficSeries(total: newToday, points: [])
             ),
             week: TrafficBundle(
                 uv: TrafficSeries(total: weekUV, previousTotal: weekUVPrev, points: last7, previousPoints: prev7),
