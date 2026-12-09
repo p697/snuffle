@@ -1796,6 +1796,29 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "ask-quote-typing")
     }
 
+    func testTopUpAddsToTheVisibleBalance() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
+        for (language, total, cycle, topUp) in [
+            ("zh-Hans", "合计可用", "本期剩余", "加油包（不过期）"),
+            ("de", "Insgesamt verfügbar", "Rest im Zeitraum", "Zusatzguthaben (unbefristet)"),
+            ("ar", "الإجمالي المتاح", "الرصيد المتبقي للدورة", "رصيد الشحن (لا تنتهي صلاحيته)")
+        ] {
+            let app = makeApp(["-resetState", "-sampleWorkspace", "-askConsented", "-tab", "ask",
+                               "-askQuotaFixture", "ok", "-askServer", "http://127.0.0.1:1"], language: language)
+            app.launch()
+            let badge = app.buttons["askQuota"]
+            XCTAssertTrue(badge.waitForExistence(timeout: 10))
+            XCTAssertTrue((badge.value as? String)?.contains("583") == true)
+            badge.tap()
+            for (title, amount) in [(total, "583"), (cycle, "83"), (topUp, "500")] {
+                let label = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, amount)
+                XCTAssertTrue(app.descendants(matching: .any).matching(label).firstMatch.waitForExistence(timeout: 5), title)
+            }
+            attach(app, name: "top-up-balance-\(language)")
+        }
+    }
+
     func testSubscriberCanTypeWithStaleFreeQuotaAndOfflineRelay() async throws {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         try XCTSkipIf(os.majorVersion == 26 && os.minorVersion == 5, "StoreKitTest is unavailable on iOS 26.5")

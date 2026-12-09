@@ -154,27 +154,28 @@ private struct AskPanelPage: View {
     private func gauge(_ account: AskAccount) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // The same figure as the quota button: the allowance left, or the packs once it is used up.
                 Text(verbatim: account.gaugeText)
                     .font(Typeface.number(60))
                     .foregroundStyle(account.gaugeColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .contentTransition(.numericText(value: account.gauge))
-                Text(account.onBonus ? String(localized: "加油包") : String(localized: "还剩"))
+                    .contentTransition(.numericText(value: account.available))
+                Text(account.credits.bonus > 0 ? String(localized: "合计可用") : String(localized: "还剩"))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Palette.ink2)
             }
-            .animation(.snappy, value: account.gauge)
+            .animation(.snappy, value: account.available)
             .accessibilityElement(children: .combine)
             AskLevelBar(account: account, height: 10)
+            if account.credits.bonus > 0 {
+                HStack(alignment: .top, spacing: 14) {
+                    metric(String(localized: "本期剩余"), AskQuota.share(account.left))
+                    metric(String(localized: "加油包（不过期）"), AskQuota.share(account.bonus))
+                }
+            }
             HStack(alignment: .top, spacing: 14) {
                 metric(String(localized: "今天用了"), AskQuota.share(account.today))
                 metric(String(localized: "恢复"), Format.weekday(account.resetsAt))
-                // Packs held, while the gauge still shows the allowance; they never expire.
-                if !account.onBonus, account.bonus >= AskQuota.sliver {
-                    metric(String(localized: "加油包"), "+" + AskQuota.share(account.bonus))
-                }
             }
         }
     }

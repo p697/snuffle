@@ -348,10 +348,15 @@ final class AskStore {
             all.append(conversation)
             openId = conversation.id
         }
-        // `-askQuotaFixture low` or `out`: the allowance as an account read would leave it.
+        // The quota sheet after a top-up (ok), or near or at exhaustion.
         if let state = UserDefaults.standard.string(forKey: "askQuotaFixture").flatMap(AskAccount.State.init) {
             confirmedBalance = true
-            lastAccount = AskAccount(plan: .free, credits: .init(left: state == .out ? 0 : 16, allowance: 200, today: 0, bonus: 0, pack: 500),
+            let credits: AskAccount.Credits = if state == .ok {
+                .init(left: 166, allowance: 200, today: 34, bonus: 1000, pack: 1000)
+            } else {
+                .init(left: state == .out ? 0 : 16, allowance: 200, today: 0, bonus: 0, pack: 500)
+            }
+            lastAccount = AskAccount(plan: .free, credits: credits,
                                  resetsAt: .now.addingTimeInterval(6 * 86_400), state: state, proMultiple: 10, features: [:], tasks: 0,
                                  byok: false)
         }
