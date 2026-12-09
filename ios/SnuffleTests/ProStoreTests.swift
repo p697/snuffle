@@ -30,14 +30,14 @@ final class ProStoreTests: XCTestCase {
         await store.loadProducts()
         XCTAssertEqual(Set(store.products.map(\.id)), Set(ProStore.productIds + [ProStore.askPack]))
         let yearly = try XCTUnwrap(store.product(ProStore.yearly))
-        XCTAssertEqual(yearly.displayPrice, "$19.99")
+        XCTAssertEqual(yearly.displayPrice, "$29.99")
         XCTAssertEqual(yearly.subscription?.introductoryOffer?.paymentMode, .freeTrial)
-        XCTAssertEqual(store.product(ProStore.monthly)?.displayPrice, "$1.99")
-        XCTAssertEqual(store.product(ProStore.lifetime)?.displayPrice, "$29.99")
+        XCTAssertEqual(store.product(ProStore.monthly)?.displayPrice, "$2.99")
+        XCTAssertEqual(store.product(ProStore.lifetime)?.displayPrice, "$49.90")
         XCTAssertEqual(store.trialDays, 7, "the trial length comes from the product, not the UI")
         XCTAssertTrue(store.trialEligible)
         XCTAssertEqual(store.availableTrialDays, 7)
-        XCTAssertEqual(store.monthlyEquivalent(of: yearly), "$1.67")
+        XCTAssertEqual(store.monthlyEquivalent(of: yearly), "$2.50")
 
         let outcome = try await store.purchase(yearly)
         XCTAssertEqual(outcome, .purchased)
@@ -87,6 +87,9 @@ final class ProStoreTests: XCTestCase {
         _ = try await session.buyProduct(identifier: ProStore.monthly, options: [])
         let store = ProStore()
         let model = AppModel(credentials: MemoryCredentialStore(), pro: store)
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = false }
         let defaults = UserDefaults.standard
         let saved = defaults.data(forKey: "askAccount")
         defer { defaults.set(saved, forKey: "askAccount") }
@@ -143,6 +146,13 @@ final class ProStoreTests: XCTestCase {
         XCTAssertTrue(store.isPro)
         XCTAssertEqual(store.activeProductId, ProStore.lifetime)
         XCTAssertNotNil(store.entitlement, "问问's server reads Pro from the signed transaction")
+
+        let original = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == ProStore.lifetime })
+        let restored = ProStore()
+        await restored.restore()
+        XCTAssertEqual(restored.activeProductId, ProStore.lifetime)
+        XCTAssertNotNil(restored.entitlement)
+        XCTAssertEqual(session.allTransactions().filter { $0.productIdentifier == ProStore.lifetime }.map(\.identifier), [original.identifier])
     }
 
     /// A subscriber who buys lifetime is on lifetime, for 问问's server too, even after the subscription renews.
