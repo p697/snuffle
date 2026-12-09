@@ -42,6 +42,33 @@ struct AskThumbFigure: View {
             area.closeSubpath()
             context.fill(area, with: .color(ink.opacity(0.08)))
             context.stroke(line, with: .color(ink), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        case .lines(let series):
+            let compact = height < 22
+            let shown = Array(series.prefix(compact ? 3 : AskThumb.seriesLimit))
+            let allValues = shown.flatMap(\.values)
+            guard !allValues.isEmpty else { return }
+            let low = allValues.min() ?? 0, high = allValues.max() ?? 0
+            let span = high > low ? high - low : 1
+            let colors = SeriesStyle.colors(shown.map(\.name))
+            // Draw secondary series first so the lead series stays crisp on top.
+            for index in shown.indices.reversed() {
+                let values = shown[index].values
+                guard values.count > 1 else { continue }
+                let points = values.indices.map { point in
+                    CGPoint(
+                        x: width * CGFloat(point) / CGFloat(values.count - 1),
+                        y: height - 2 - (height - 4) * CGFloat((values[point] - low) / span)
+                    )
+                }
+                var line = Path()
+                line.addLines(points)
+                let lineWidth: CGFloat = compact ? (index == 0 ? 1.4 : 1.1) : (index == 0 ? 2 : 1.4)
+                context.stroke(
+                    line,
+                    with: .color(colors[index].opacity(index == 0 ? 1 : 0.85)),
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+                )
+            }
         case .split(let parts):
             let total = max(parts.reduce(0) { $0 + $1.value }, 1)
             let colors = SeriesStyle.colors(parts.map(\.name))
@@ -113,7 +140,7 @@ struct AskThumbFigure: View {
             for (x, y, tall) in [(0.0, mid, height * 0.6), (width * 0.55 - 2, height * 0.2, height * 0.38), (width * 0.55 - 2, height * 0.82, height * 0.3), (width - 6, mid, height * 0.32)] {
                 context.fill(Path(roundedRect: CGRect(x: x, y: y - tall / 2, width: 6, height: tall), cornerRadius: 2), with: .color(ink))
             }
-        case .table(let columns):
+        case .table(let columns, _):
             let shown = max(1, min(columns, 3))
             let bar = min(5, (height - 10) / 3)
             let step = (height - bar * 3) / 2
@@ -151,6 +178,39 @@ struct AskThumbFigure: View {
             let rect = CGRect(x: CGFloat(index) * bar * (1 + gap), y: size.height - tall, width: bar, height: tall)
             context.fill(Path(roundedRect: rect, cornerRadius: min(1.5, bar / 2)), with: .color(color(index, value)))
         }
+    }
+}
+
+/// Compact live rows of a table, for the picker tile and sent attachment card.
+struct AskThumbTablePreview: View {
+    var rows: [AskThumb.TableRow]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1.5) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index > 0 {
+                    Rectangle().fill(Palette.line).frame(height: 0.5)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(verbatim: row.label)
+                        .font(.system(size: 10.5, weight: index == 0 ? .semibold : .regular))
+                        .foregroundStyle(index == 0 ? Palette.ink : Palette.ink2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let value = row.value {
+                        Spacer(minLength: 4)
+                        Text(verbatim: value)
+                            .font(.system(size: 10.5, weight: index == 0 ? .semibold : .medium).monospacedDigit())
+                            .foregroundStyle(index == 0 ? Palette.ink : Palette.ink2)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .layoutPriority(row.numeric ? 1 : 0)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -192,11 +252,15 @@ struct AskPickTile: View {
                 }
             } else {
                 head
-                    .frame(minHeight: compact ? 26 : 26, alignment: .leading)
+                    .frame(minHeight: compact ? 26 : (thumb?.value == nil && status == .ready ? 22 : 26), alignment: .leading)
                     .padding(.top, compact ? 18 : 0)
                     .padding(.trailing, compact ? 0 : 26)
                 if !compact, let figure = thumb?.figure, status == .ready {
-                    AskThumbFigure(figure: figure).frame(height: 30)
+                    if case .table(_, let rows) = figure, !rows.isEmpty {
+                        AskThumbTablePreview(rows: rows)
+                    } else {
+                        AskThumbFigure(figure: figure).frame(height: 30)
+                    }
                 } else if !compact, status == .computing {
                     RoundedRectangle(cornerRadius: 6).fill(Palette.track).frame(height: 30).modifier(Pulse())
                 }
@@ -210,7 +274,7 @@ struct AskPickTile: View {
             }
         }
         .padding(compact ? 10 : 12)
-        .frame(maxWidth: .infinity, minHeight: number ? 84 : compact ? 96 : 128, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: number ? 84 : compact ? 96 : 132, maxHeight: .infinity, alignment: .topLeading)
         .background {
             RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.card)
             if order != nil { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2) }
@@ -235,7 +299,17 @@ struct AskPickTile: View {
                         Text(verbatim: note).font(.system(size: 11)).foregroundStyle(Palette.mute).lineLimit(1)
                     }
                 }
-            } else if thumb?.figure == nil {
+            } else if let note = thumb?.note?.components(separatedBy: " · ").first, !compact {
+                Text(verbatim: note)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(1)
+            } else if thumb?.figure != nil {
+                // Keep the header slot non-empty so the figure never climbs behind the top-trailing selection ring.
+                Color.clear.frame(height: 1)
+            } else if thumb != nil {
+                Text(verbatim: "–").font(Typeface.number(26)).foregroundStyle(Palette.mute)
+            } else {
                 Image(systemName: "chart.xyaxis.line").font(.metaIcon).foregroundStyle(Palette.mute)
             }
         case .waiting:

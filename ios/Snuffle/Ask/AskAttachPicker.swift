@@ -314,6 +314,7 @@ private struct AskAttachProject: View {
                             AskPickItem(item: item, picking: picking).frame(width: 160)
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                 }
                 .scrollIndicators(.hidden)
@@ -493,11 +494,13 @@ private struct AskPickBoard: View {
                     HStack(alignment: .top, spacing: 8) {
                         ForEach(tiles) { tile in AskPickTileItem(project: project, run: run, tile: tile, compact: true, picking: picking) }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 case .charts(let tiles):
                     HStack(alignment: .top, spacing: 10) {
                         ForEach(tiles) { tile in AskPickTileItem(project: project, run: run, tile: tile, compact: false, picking: picking) }
                         if tiles.count == 1 { Color.clear.frame(maxWidth: .infinity) }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

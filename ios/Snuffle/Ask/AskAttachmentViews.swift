@@ -185,8 +185,16 @@ struct AskAttachedCard: View {
                             Text(verbatim: note).font(.system(size: 12)).foregroundStyle(Palette.ink2).lineLimit(1)
                         }
                     }
+                } else if let note = thumb.note {
+                    Text(verbatim: note).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(1)
                 }
-                if let figure = thumb.figure { AskThumbFigure(figure: figure).frame(height: 34) }
+                if let figure = thumb.figure {
+                    if case .table(_, let rows) = figure, !rows.isEmpty {
+                        AskThumbTablePreview(rows: rows)
+                    } else {
+                        AskThumbFigure(figure: figure).frame(height: 34)
+                    }
+                }
             }
         }
     }
