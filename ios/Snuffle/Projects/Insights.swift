@@ -189,7 +189,7 @@ struct InsightCard: View {
         case .chart(let chart): SeriesChartView(chart: chart, title: tile.name)
         case .table(let columns, let rows): TableView(columns: columns, rows: rows)
         case .funnel(let funnel): FunnelView(funnel: funnel)
-        case .retention(let retention): RetentionView(retention: retention)
+        case .retention(let retention): RetentionView(retention: retention, title: tile.name, id: tile.id)
         case .lifecycle(let lifecycle): LifecycleView(lifecycle: lifecycle, title: tile.name)
         case .paths(let paths): PathsView(paths: paths)
         case .empty: Text("这张图现在没有数据").font(.system(size: 13)).foregroundStyle(Palette.ink2)

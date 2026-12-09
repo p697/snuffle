@@ -40,6 +40,11 @@ enum DemoDashboards {
                     {"kind": "RetentionQuery", "retentionFilter": {"period": "Week", "totalIntervals": 8, "retentionType": "retention_first_time",
                      "targetEntity": {"id": "app_opened", "type": "events"}, "returningEntity": {"id": "app_opened", "type": "events"}}}
                     """, in: ref),
+                hogQL(ref.id * 100 + 12, "7-day retention: new users", display: "ActionsTable", sql: """
+                    SELECT cohort, count() AS cohort_users, round(100 * countIf(d1) / count(), 1) AS D1, \
+                    round(100 * countIf(d2) / count(), 1) AS D2, round(100 * countIf(d3) / count(), 1) AS D3 FROM new_user_days \
+                    GROUP BY cohort ORDER BY cohort DESC
+                    """, settings: nil, in: ref),
                 tile(ref.id * 100 + 4, "Lifecycle", .lifecycle, query: """
                     {"kind": "LifecycleQuery", "interval": "week", "series": [{"kind": "EventsNode", "event": "app_opened"}]}
                     """, in: ref),
@@ -252,8 +257,26 @@ enum DemoDashboards {
             }
             return InsightResult(columns: ["day", "plan", "revenue"], rows: rows, fetchedAt: now)
         }
+        if tile.query?["query"]?.string?.contains("cohort_users") == true {
+            return InsightResult(columns: ["cohort", "cohort_users"] + (1...7).map { "D\($0)" }, rows: dailyRetention(size: weekly * 0.12, now: now), fetchedAt: now)
+        }
         let screens: [(String, Double)] = [("Home", 3.1), ("Search", 1.4), ("Item", 1.2), ("Settings", 0.4), ("Paywall", 0.35), ("Share", 0.2), ("Onboarding", 0.18)]
         return InsightResult(columns: ["screen", "views"], rows: screens.map { [.string($0.0), .number(($0.1 * weekly).rounded())] }, fetchedAt: now)
+    }
+
+    /// A HogQL cohort table, newest first and in percent as such queries write it: ten daily cohorts, today's with
+    /// nobody back yet, about one in eight back the next day.
+    private static func dailyRetention(size: Double, now: Date) -> [[JSONValue]] {
+        let today = InsightResult.day(label(now)) ?? now
+        return (0..<10).map { age -> [JSONValue] in
+            let day = today.addingTimeInterval(-Double(age) * 86_400)
+            let people = (size * (1 + 0.12 * sin(Double(age) * 1.9))).rounded()
+            let shares = (1...7).map { period -> JSONValue in
+                guard period <= age else { return .null }
+                return .number((10 * 12.5 * pow(Double(period), -0.55) * (1 + 0.08 * sin(Double(age + period)))).rounded() / 10)
+            }
+            return [.string(label(day, in: .gmt)), .number(max(1, people))] + shares
+        }
     }
 
     /// Weekly cohorts, oldest first: about four in ten back the week after, fewer each week. Weeks still to come for

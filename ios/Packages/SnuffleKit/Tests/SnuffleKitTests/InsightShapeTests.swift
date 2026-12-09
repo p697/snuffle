@@ -485,6 +485,67 @@ struct InsightShapeTests {
         #expect(total.shape(for: tile(.table, display: "BoldNumber", settings: labelled)) == .numbers([.init(name: "Signups", value: 1234)], .number))
     }
 
+    /// A cohort table written in HogQL, newest first with percentages, draws as retention: oldest first, as shares,
+    /// today's cells still filling up and out of the size-weighted mean.
+    @Test func hogQLCohortTablesDrawAsRetention() {
+        let result = InsightResult.parse(json(#"""
+        {"columns":["cohort","cohort_users","D1","D2","D3"],"results":[
+          ["2026-12-09",419,null,null,null],
+          ["2026-12-08",508,11.6,null,null],
+          ["2026-12-07",486,10.5,4.5,null],
+          ["2026-12-06",530,12.6,6.4,3.2]
+        ]}
+        """#), kind: .table, at: now)
+        guard case .retention(let retention) = result.shape(for: tile(.table)) else {
+            Issue.record("expected retention")
+            return
+        }
+        #expect(retention.period == "Day")
+        #expect(retention.rows.map(\.date) == ["2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09"].map(InsightResult.day))
+        #expect(retention.rows.map(\.size) == [530, 486, 508, 419])
+        #expect(retention.rows[0].rates.map { $0.map { ($0 * 1000).rounded() / 1000 } } == [1, 0.126, 0.064, 0.032])
+        #expect(retention.rows[3].rates == [1, nil, nil, nil])
+        // The 9th is under way: the 8th's first day, the 7th's second and the 6th's third are still filling up.
+        #expect(retention.rows.map(\.partial) == [3, 2, 1, nil])
+        let mean = retention.mean.map { $0.map { ($0 * 10000).rounded() / 10000 } }
+        #expect(mean[0] == 1)
+        let weighted: Double = (0.126 * 530 + 0.105 * 486) / 1016
+        #expect(mean[1] == (weighted * 10000).rounded() / 10000)
+        #expect(mean[2] == 0.064)
+        #expect(mean[3] == nil)
+    }
+
+    @Test func hogQLRetentionReadsWeeksFractionsAndLeavesOtherTablesAlone() {
+        let weeks = InsightResult.parse(json(#"""
+        {"columns":["week_start","week_0","week_1","week_2"],"results":[
+          ["2026-11-23",1,0.2,0.1],["2026-11-30",1,0.25,null]
+        ]}
+        """#), kind: .table, at: now)
+        guard case .retention(let retention) = weeks.shape(for: tile(.table)) else {
+            Issue.record("expected retention")
+            return
+        }
+        #expect(retention.period == "Week")
+        #expect(retention.rows.map(\.size) == [0, 0], "no size column")
+        #expect(retention.rows[1].rates == [1, 0.25, nil])
+        #expect(retention.rows.map(\.partial) == [nil, nil], "the newest has a week back, so none is known to be under way")
+        #expect(retention.mean == [1, 0.225, 0.1], "a plain average without sizes")
+
+        #expect(InsightResult.retentionColumn("D7")! == ("day", 7))
+        #expect(InsightResult.retentionColumn("retention_w2")! == ("week", 2))
+        #expect(InsightResult.retentionColumn("Month 3")! == ("month", 3))
+        #expect(InsightResult.retentionColumn("cohort_users") == nil)
+        #expect(InsightResult.retentionColumn("id2") == nil)
+
+        // Gaps (D1, D7) and a chart the person chose keep their own drawing.
+        let gaps = InsightResult.parse(json(#"{"columns":["cohort","d1","d7"],"results":[["2026-11-23",20,5]]}"#), kind: .table, at: now)
+        if case .retention = gaps.shape(for: tile(.table)) { Issue.record("periods with gaps stay a table") }
+        let noDates = InsightResult.parse(json(#"{"columns":["plan","d1","d2"],"results":[["monthly",20,5],["yearly",30,9]]}"#), kind: .table, at: now)
+        if case .retention = noDates.shape(for: tile(.table)) { Issue.record("cohorts are dates") }
+        let lines = InsightResult.parse(json(#"{"columns":["cohort","d1","d2"],"results":[["2026-11-23",20,5],["2026-11-24",18,4]]}"#), kind: .table, at: now)
+        if case .retention = lines.shape(for: tile(.table, display: "ActionsLineGraph")) { Issue.record("a chart the person chose stays") }
+    }
+
     @Test func dateLabelsKnowTheirPeriod() {
         #expect(InsightResult.dateInterval(["2026-11-25", "2026-11-26"]) == "day")
         #expect(InsightResult.dateInterval(["2026-11-17", "2026-11-24", "2026-12-01"]) == "week")

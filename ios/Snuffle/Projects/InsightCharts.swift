@@ -372,52 +372,252 @@ struct FunnelView: View {
 
 // MARK: Retention
 
-/// Cohorts down the side, periods along the top, each cell shaded by the share who came back; the mean row on top. A
-/// period under way is outlined, not filled: its share is still growing.
+/// How many come back, period by period: a readout of the period touched (the first until then), the curve of every
+/// cohort together over each cohort's own faint line, and the grid PostHog draws, cohorts down the side and periods
+/// along the top, each cell shaded by its share. A breakdown draws one coloured line per value instead. A period under
+/// way is left off the curve and outlined, not filled, in the grid: its share is still growing.
 struct RetentionView: View {
     var retention: InsightResult.Retention
-    /// The newest cohorts; older ones are in PostHog.
+    var title: String = ""
+    /// The dashboard chart's id, which names its parts for UI tests; nil under an answer.
+    var id: Int?
+    /// The newest cohorts in the grid; older ones are in PostHog.
     static let rows = 10
     static let label: CGFloat = 52
     static let size: CGFloat = 40
     static let cell: CGFloat = 30
+    static let gap: CGFloat = 3
+    /// Breakdown values drawn as lines; the rest stay in the grid.
+    static let lines = 6
+    @State private var selected: String?
+    @State private var width: CGFloat = 0
 
     private var periods: Int { max(retention.mean.count, retention.rows.map(\.rates.count).max() ?? 0) }
+    /// Rows for a breakdown value each rather than a cohort each.
+    private var brokenDown: Bool { retention.rows.contains { !$0.label.isEmpty } }
+    /// The periods after the first, as the curve's labels.
+    private var labels: [String] { (1..<max(2, periods)).map(String.init) }
+
+    var body: some View {
+        let focus = selected.flatMap(Int.init) ?? 1
+        VStack(alignment: .leading, spacing: 14) {
+            readout(focus)
+            if curveWorthDrawing {
+                plot
+                    .frame(height: 140)
+                    .accessibilityLabel(Text(verbatim: title))
+                    .accessibilityIdentifier(identifier("retentionCurve"))
+            }
+            grid(focus: focus)
+                .accessibilityIdentifier(identifier("retentionGrid"))
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private func identifier(_ part: String) -> String { id.map { "\(part)-\($0)" } ?? part }
+
+    // MARK: Readout
+
+    @ViewBuilder
+    private func readout(_ focus: Int) -> some View {
+        let period = AxisText.period(focus, retention.period)
+        if brokenDown {
+            let shown = Array(retention.rows.prefix(Self.lines))
+            let colors = SeriesStyle.colors(shown.map(\.label))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: period).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink)
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 4) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { index, row in
+                        HStack(spacing: 5) {
+                            Circle().fill(colors[index]).frame(width: 7, height: 7)
+                            Text(verbatim: PlatformStyle.name(row.label)).foregroundStyle(Palette.ink2)
+                            Text(verbatim: rate(row, focus).map(Format.percent) ?? "–").fontWeight(.semibold).foregroundStyle(Palette.ink)
+                        }
+                        .font(.system(size: 12))
+                        .lineLimit(1)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(identifier("retentionReadout"))
+        } else {
+            let mean = retention.mean[safe: focus] ?? nil
+            let latest = latestCohort(at: focus)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(verbatim: mean.map(Format.percent) ?? "–").font(Typeface.number(30)).foregroundStyle(Palette.ink).lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: period + " · " + String(localized: "平均")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink)
+                    if let latest {
+                        HStack(spacing: 4) {
+                            Circle().fill(Self.latestColor).frame(width: 7, height: 7)
+                            Text(verbatim: [String(localized: "最新一批"), label(latest), rate(latest, focus).map(Format.percent) ?? "–"].joined(separator: " · "))
+                        }
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(identifier("retentionReadout"))
+        }
+    }
+
+    /// The newest cohort with the period touched over, drawn as its own line: today's cohorts have not reached
+    /// later periods, so a later period is an older cohort's.
+    private func latestCohort(at focus: Int) -> InsightResult.Retention.Row? {
+        guard !brokenDown, retention.rows.count > 1 else { return nil }
+        return retention.rows.last { rate($0, focus) != nil }
+    }
+
+    static let latestColor = SeriesStyle.palette[1]
+
+    /// A row's share in a period that is over; nil for one to come or under way.
+    private func rate(_ row: InsightResult.Retention.Row, _ period: Int) -> Double? {
+        period == row.partial ? nil : row.rates[safe: period] ?? nil
+    }
+
+    // MARK: Curve
+
+    /// Two periods or more to join.
+    private var curveWorthDrawing: Bool {
+        if brokenDown { return retention.rows.prefix(Self.lines).contains { row in labels.compactMap { rate(row, Int($0)!) }.count >= 2 } }
+        return labels.compactMap { retention.mean[safe: Int($0)!] ?? nil }.count >= 2
+    }
+
+    private var plot: some View {
+        let shown = brokenDown ? Array(retention.rows.prefix(Self.lines)) : []
+        let colors = SeriesStyle.colors(shown.map(\.label))
+        let cohorts = brokenDown ? [] : Array(retention.rows.suffix(Self.rows))
+        let latest = latestCohort(at: selected.flatMap(Int.init) ?? 1)
+        let ceiling = curveTop
+        return CategoryChart(labels: labels, selected: $selected, caption: { AxisText.periods(Int($0) ?? 0, retention.period) }) {
+            // Each cohort, faint, for how far they spread.
+            ForEach(Array(cohorts.enumerated()), id: \.offset) { index, row in
+                ForEach(labels, id: \.self) { label in
+                    if let value = rate(row, Int(label)!) {
+                        LineMark(x: .value("横轴", label), y: .value("数", value), series: .value("部分", "cohort \(index)"))
+                            .foregroundStyle(Palette.faint.opacity(0.7))
+                            .lineStyle(StrokeStyle(lineWidth: 1))
+                            .interpolationMethod(.monotone)
+                    }
+                }
+            }
+            if let latest {
+                ForEach(labels, id: \.self) { label in
+                    if let value = rate(latest, Int(label)!) {
+                        LineMark(x: .value("横轴", label), y: .value("数", value), series: .value("部分", "latest"))
+                            .foregroundStyle(Self.latestColor)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                            .interpolationMethod(.monotone)
+                    }
+                }
+            }
+            if brokenDown {
+                ForEach(Array(shown.enumerated()), id: \.offset) { index, row in
+                    ForEach(labels, id: \.self) { label in
+                        if let value = rate(row, Int(label)!) {
+                            LineMark(x: .value("横轴", label), y: .value("数", value), series: .value("部分", "row \(index)"))
+                                .foregroundStyle(colors[index])
+                                .lineStyle(StrokeStyle(lineWidth: 2))
+                                .interpolationMethod(.monotone)
+                            PointMark(x: .value("横轴", label), y: .value("数", value))
+                                .foregroundStyle(colors[index])
+                                .symbolSize(selected == label ? 36 : 14)
+                        }
+                    }
+                }
+            } else {
+                ForEach(labels, id: \.self) { label in
+                    if let value = retention.mean[safe: Int(label)!] ?? nil {
+                        AreaMark(x: .value("横轴", label), y: .value("数", value), series: .value("部分", "mean"))
+                            .foregroundStyle(LinearGradient(colors: [Palette.ink.opacity(0.14), Palette.ink.opacity(0)], startPoint: .top, endPoint: .bottom))
+                            .interpolationMethod(.monotone)
+                        LineMark(x: .value("横轴", label), y: .value("数", value), series: .value("部分", "mean"))
+                            .foregroundStyle(Palette.ink)
+                            .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                            .interpolationMethod(.monotone)
+                        PointMark(x: .value("横轴", label), y: .value("数", value))
+                            .foregroundStyle(Palette.ink)
+                            .symbolSize(selected == label ? 48 : 16)
+                    }
+                }
+            }
+        }
+        .chartYScale(domain: 0...ceiling)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine().foregroundStyle(Palette.line)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) { Text(verbatim: Format.percent(number)) }
+                }
+            }
+        }
+    }
+
+    /// Room above the highest line drawn.
+    private var curveTop: Double {
+        let drawn = brokenDown
+            ? retention.rows.prefix(Self.lines).flatMap { row in labels.compactMap { rate(row, Int($0)!) } }
+            : retention.rows.suffix(Self.rows).flatMap { row in labels.compactMap { rate(row, Int($0)!) } } + labels.compactMap { retention.mean[safe: Int($0)!] ?? nil }
+        return min(1, max(0.01, (drawn.max() ?? 0.01) * 1.1))
+    }
+
+    // MARK: Grid
+
     /// The largest share after the first period: the darkest cell.
     private var top: Double {
         max(0.01, (retention.rows.flatMap { $0.rates.dropFirst().compactMap { $0 } } + retention.mean.dropFirst().compactMap { $0 }).max() ?? 0.01)
     }
 
-    var body: some View {
+    private var showsSize: Bool { retention.rows.contains { $0.size > 0 } }
+
+    /// Cells widen to fill the card when the periods fit; otherwise the grid scrolls sideways.
+    private func cellWidth(periods: Int) -> CGFloat {
+        let columns = CGFloat(max(1, periods - 1))
+        let fixed = Self.label + (showsSize ? Self.size + Self.gap : 0) + Self.gap * columns
+        guard width > 0 else { return Self.cell }
+        return min(56, max(Self.cell, ((width - fixed) / columns).rounded(.down)))
+    }
+
+    private func grid(focus: Int) -> some View {
         let periods = self.periods
         let top = self.top
-        VStack(alignment: .leading, spacing: 12) {
-            if let next = retention.mean[safe: 1] ?? nil {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(Format.percent(next)).font(Typeface.number(36)).foregroundStyle(Palette.ink)
-                    Text(verbatim: AxisText.period(1, retention.period)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink2)
-                }
-                .accessibilityElement(children: .combine)
-            }
-            Sideways {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 3) {
-                        Color.clear.frame(width: Self.label, height: 1)
+        let cell = cellWidth(periods: periods)
+        // Small shares keep a decimal: 3.2 and 3.8 should not both read 4.
+        let digits = top < 0.2 ? 1 : 0
+        let style = CellStyle(width: cell, top: top, digits: digits)
+        return Sideways {
+            VStack(alignment: .leading, spacing: Self.gap) {
+                HStack(spacing: Self.gap) {
+                    Color.clear.frame(width: Self.label, height: 1)
+                    if showsSize {
                         Image(systemName: "person.2").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.ink2)
                             .frame(width: Self.size, alignment: .trailing)
-                        ForEach(1..<max(2, periods), id: \.self) { period in
-                            Text(verbatim: "\(period)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.ink2)
-                                .frame(width: Self.cell)
-                        }
                     }
-                    .accessibilityHidden(true)
-                    row(label: String(localized: "平均"), size: retention.rows.reduce(0) { $0 + $1.size }, rates: retention.mean, partial: nil, bold: true, periods: periods, top: top)
-                    ForEach(Array(retention.rows.suffix(Self.rows).enumerated()), id: \.offset) { _, item in
-                        row(label: label(item), size: item.size, rates: item.rates, partial: item.partial, bold: false, periods: periods, top: top)
+                    ForEach(1..<max(2, periods), id: \.self) { period in
+                        Text(verbatim: "\(period)")
+                            .font(.system(size: 10, weight: period == focus && selected != nil ? .heavy : .semibold))
+                            .foregroundStyle(period == focus && selected != nil ? Palette.ink : Palette.ink2)
+                            .frame(width: cell)
                     }
+                }
+                .padding(.bottom, 2)
+                .accessibilityHidden(true)
+                row(label: String(localized: "平均"), size: retention.rows.reduce(0) { $0 + $1.size }, rates: retention.mean, partial: nil, bold: true, periods: periods, style: style)
+                    .padding(.bottom, 4)
+                ForEach(Array(retention.rows.suffix(Self.rows).enumerated()), id: \.offset) { _, item in
+                    row(label: label(item), size: item.size, rates: item.rates, partial: item.partial, bold: false, periods: periods, style: style)
                 }
             }
         }
+    }
+
+    private struct CellStyle {
+        var width: CGFloat
+        var top: Double
+        var digits: Int
     }
 
     private func label(_ row: InsightResult.Retention.Row) -> String {
@@ -426,44 +626,58 @@ struct RetentionView: View {
         return Format.period(date, interval: retention.period.lowercased() == "week" ? "day" : retention.period)
     }
 
-    private func row(label: String, size: Double, rates: [Double?], partial: Int?, bold: Bool, periods: Int, top: Double) -> some View {
-        HStack(spacing: 3) {
+    private func row(label: String, size: Double, rates: [Double?], partial: Int?, bold: Bool, periods: Int, style: CellStyle) -> some View {
+        HStack(spacing: Self.gap) {
             Text(verbatim: label).font(.system(size: 11, weight: bold ? .bold : .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .frame(width: Self.label, alignment: .leading)
-            // Some locales (German) never shorten thousands, so the count shrinks to fit.
-            Text(verbatim: Format.compact(Int(size.rounded()))).font(.system(size: 11, weight: bold ? .bold : .regular)).foregroundStyle(Palette.ink2)
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .frame(width: Self.size, alignment: .trailing)
+            if showsSize {
+                // Some locales (German) never shorten thousands, so the count shrinks to fit.
+                Text(verbatim: Format.compact(Int(size.rounded()))).font(.system(size: 11, weight: bold ? .bold : .regular)).foregroundStyle(Palette.ink2)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(width: Self.size, alignment: .trailing)
+            }
             ForEach(1..<max(2, periods), id: \.self) { period in
-                cell(rates[safe: period] ?? nil, partial: period == partial, bold: bold, top: top)
+                cell(rates[safe: period] ?? nil, partial: period == partial, bold: bold, style: style)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: ([label, Format.number(Int(size.rounded()))] + (1..<max(2, periods)).compactMap { period in
-            (rates[safe: period] ?? nil).map {
-                AxisText.period(period, retention.period) + " " + Format.percent($0) + (period == partial ? " " + String(localized: "（还没过完）") : "")
-            }
-        }).joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: spoken(label: label, size: size, rates: rates, partial: partial, periods: periods)))
+    }
+
+    private func spoken(label: String, size: Double, rates: [Double?], partial: Int?, periods: Int) -> String {
+        var parts = [label]
+        if showsSize { parts.append(Format.number(Int(size.rounded()))) }
+        for period in 1..<max(2, periods) {
+            guard let rate = rates[safe: period] ?? nil else { continue }
+            var text = AxisText.period(period, retention.period) + " " + Format.percent(rate)
+            if period == partial { text += " " + String(localized: "（还没过完）") }
+            parts.append(text)
+        }
+        return parts.joined(separator: ", ")
     }
 
     @ViewBuilder
-    private func cell(_ rate: Double?, partial: Bool, bold: Bool, top: Double) -> some View {
+    private func cell(_ rate: Double?, partial: Bool, bold: Bool, style: CellStyle) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
         if let rate, partial {
-            Text(verbatim: Format.decimal(rate * 100, digits: 0))
-                .font(.system(size: 10, weight: bold ? .bold : .semibold))
+            Text(verbatim: Format.decimal(rate * 100, digits: style.digits))
+                .font(.system(size: 10, weight: bold ? .bold : .semibold).monospacedDigit())
                 .foregroundStyle(Palette.ink2)
-                .frame(width: Self.cell, height: 22)
-                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.ink2.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: style.width, height: 24)
+                .overlay(shape.strokeBorder(Palette.ink2.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
         } else if let rate {
-            let strength = 0.06 + 0.74 * min(1, rate / top)
-            Text(verbatim: Format.decimal(rate * 100, digits: 0))
-                .font(.system(size: 10, weight: bold ? .bold : .semibold))
+            let strength = 0.06 + 0.74 * min(1, rate / style.top)
+            Text(verbatim: Format.decimal(rate * 100, digits: style.digits))
+                .font(.system(size: 10, weight: bold ? .bold : .semibold).monospacedDigit())
                 // Where each text colour keeps 4.5:1 against the shade.
                 .foregroundStyle(strength >= 0.56 ? Palette.card : Palette.ink)
-                .frame(width: Self.cell, height: 22)
-                .background(Palette.ink.opacity(strength), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: style.width, height: 24)
+                .background(Palette.ink.opacity(strength), in: shape)
         } else {
-            Color.clear.frame(width: Self.cell, height: 22)
+            shape.fill(Palette.pill.opacity(0.6)).frame(width: style.width, height: 24)
         }
     }
 }
