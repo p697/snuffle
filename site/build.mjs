@@ -139,6 +139,7 @@ const logo = (key) => platforms[key].logo;
 // Line icons, drawn in the yellow of the dark sections (site.css).
 const line = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 const icons = {
+  apple: `<svg viewBox="-1 -0.5 26 26" aria-hidden="true"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>`,
   github: `<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>`,
   globe: line(`<circle cx="12" cy="12" r="9"/><path d="M3 12H21M12 3C14.5 5.6 15.7 8.6 15.7 12S14.5 18.4 12 21C9.5 18.4 8.3 15.4 8.3 12S9.5 5.6 12 3Z"/>`),
   arrow: line(`<path d="M7 17L17 7M8 7H17V16"/>`),
@@ -208,15 +209,16 @@ function preloads(language) {
 const url = (language) => origin + language.path;
 const media = (language, name) => `media/${language.code.toLowerCase()}/${name}.webp`;
 
-// Until the App Store page is up, the iPhone badge is the TestFlight invite, with the app's own icon.
+// Until the App Store page is up, the iPhone badge is the TestFlight invite, paired with the Apple mark.
 function badges(copy) {
-  const badge = (icon, note, name, href) => {
-    const inner = `<img src="${asset(icon).url}" width="28" height="28" alt=""><span><small>${esc(note)}</small><b>${name}</b></span>`;
+  const badge = (mark, note, name, href) => {
+    const inner = `${mark}<span><small>${esc(note)}</small><b>${name}</b></span>`;
     return href ? `<a class="store" href="${esc(href)}">${inner}</a>` : `<span class="store soon">${inner}</span>`;
   };
-  const iPhone = stores.appStore ? badge(logo("appstore"), "", "App Store", stores.appStore)
-    : badge("apple-touch-icon.png", copy.download.beta, "TestFlight", beta.invite);
-  return `<div class="stores">${iPhone}${badge(logo("googleplay"), stores.googlePlay ? "" : copy.download.soon, "Google Play", stores.googlePlay)}</div>`;
+  const image = (icon) => `<img src="${asset(icon).url}" width="28" height="28" alt="">`;
+  const iPhone = stores.appStore ? badge(image(logo("appstore")), "", "App Store", stores.appStore)
+    : badge(icons.apple, copy.download.beta, "TestFlight", beta.invite);
+  return `<div class="stores">${iPhone}${badge(image(logo("googleplay")), stores.googlePlay ? "" : copy.download.soon, "Google Play", stores.googlePlay)}</div>`;
 }
 
 // A QR code for visitors on a computer to scan with their iPhone: the invite, marked with the app's icon, or TestFlight
