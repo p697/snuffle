@@ -45,6 +45,25 @@ final class SourceProblemTests: XCTestCase {
         XCTAssertEqual(found.projects, [lumen.id])
     }
 
+    func testPostHogReconnectCountsAccountsAndTargetsFirstAffectedProject() throws {
+        var second = ferry
+        let firstAccount = try XCTUnwrap(lumen.posthog?.connectionId)
+        second.posthog?.connectionId = firstAccount
+        func reconnect(_ projects: [Project]) throws -> SourceProblem.PostHogReconnect {
+            let snapshots = projects.map { snapshot($0, [(.posthog, .unauthorized)]) }
+            let byId = Dictionary(uniqueKeysWithValues: snapshots.map { ($0.projectId, $0) })
+            return try XCTUnwrap(SourceProblem(projects: projects, snapshot: { byId[$0] }, muted: [])?.posthogReconnect)
+        }
+        XCTAssertEqual(try reconnect([lumen, second]).connectionCount, 1)
+        second.posthog?.connectionId = UUID()
+        let both = try reconnect([second, lumen])
+        XCTAssertEqual(both.connectionCount, 2)
+        XCTAssertEqual(both.projectId, second.id)
+        XCTAssertEqual(both.projectName, second.name)
+        let mixed = problem([snapshot(lumen, [(.posthog, .unauthorized), (.googlePlay, .unauthorized)])])
+        XCTAssertNil(mixed?.posthogReconnect)
+    }
+
     func testMutedSourcesAreNotNamed() throws {
         XCTAssertNil(problem([snapshot(lumen, [(.googlePlay, .unauthorized)]), snapshot(ferry, [])], muted: [.googlePlay]))
         let found = try XCTUnwrap(problem([snapshot(lumen, [(.googlePlay, .unauthorized), (.posthog, .serverError)]), snapshot(ferry, [])], muted: [.googlePlay]))

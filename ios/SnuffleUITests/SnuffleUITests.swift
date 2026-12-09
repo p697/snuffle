@@ -913,6 +913,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["startDemo"].exists)
         // With no projects yet, 添加 starts a new one.
         XCTAssertTrue(app.staticTexts["添加"].exists)
+        XCTAssertFalse(app.staticTexts["reconnectProject"].exists)
         attach(app, name: "connect-start")
         app.buttons["connect-stripe"].tap()
         XCTAssertTrue(app.staticTexts["连接 Stripe"].waitForExistence(timeout: 5))
@@ -950,6 +951,30 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["返回"].tap()
         app.buttons["startDemo"].tap()
         XCTAssertTrue(app.staticTexts["总览"].waitForExistence(timeout: 5))
+    }
+
+    func testPostHogReconnectProjectAndAccount() {
+        for language in ["zh-Hans", "de", "ar"] {
+            let app = makeApp(["-resetState", "-sampleWorkspace", "-samplePostHogReconnect"], language: language)
+            app.launch()
+            app.buttons["noticeAction"].tap()
+            let name = app.staticTexts["reconnectProject"]
+            XCTAssertTrue(name.waitForExistence(timeout: 5))
+            XCTAssertEqual(name.label, "Lumen Notes")
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "studio@example.com")).firstMatch.exists)
+            for control in ["posthogSignIn", "posthogRegion", "sourcePermissions", "connectionBack"] {
+                let button = app.buttons[control]
+                XCTAssertTrue(button.isHittable && app.frame.contains(button.frame), "\(language) \(control)")
+            }
+            attach(app, name: "posthog-reconnect-\(language)")
+            if language == "zh-Hans" {
+                app.buttons["使用密钥连接"].tap()
+                XCTAssertTrue(app.secureTextFields["posthogKey"].waitForExistence(timeout: 5))
+                app.buttons["connectionBack"].tap()
+                XCTAssertTrue(app.buttons["posthogSignIn"].waitForExistence(timeout: 5))
+            }
+            app.terminate()
+        }
     }
 
     func testConnectFlowAndManagementPages() {

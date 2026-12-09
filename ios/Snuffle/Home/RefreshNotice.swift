@@ -14,6 +14,13 @@ struct SourceProblem: Equatable {
         case offline
     }
 
+    struct PostHogReconnect: Equatable {
+        var projectId: UUID
+        var projectName: String
+        var connectionCount: Int
+    }
+
+    var posthogReconnect: PostHogReconnect?
     var kind: Kind
     /// The sources it is about, in registry order (`Connectors.all`); empty when offline.
     var connectors: [ConnectorID]
@@ -42,6 +49,10 @@ struct SourceProblem: Equatable {
         guard !named.isEmpty else { return nil }
         kind = signIn.isEmpty ? .failed : .signIn
         connectors = Connectors.ordered(named.map(\.failure.connector))
+        if kind == .signIn, connectors == [.posthog], let first = named.first?.project, first.posthog != nil {
+            let accounts = Set(named.compactMap { $0.project.posthog?.connectionId })
+            posthogReconnect = PostHogReconnect(projectId: first.id, projectName: first.name, connectionCount: accounts.count)
+        }
         var seen = Set<UUID>()
         self.projects = named.map(\.project.id).filter { seen.insert($0).inserted }
         stoppedAt = named.compactMap { $0.snapshot.readAt[$0.failure.connector] }.min()
@@ -122,7 +133,7 @@ struct RefreshNoticeBar: View {
                 lines(Self.title(problem), Self.detail(problem))
                 if problem.kind == .signIn {
                     if let target = signInTarget(problem) {
-                        action(String(localized: "重新登录")) { sheets.openSignIn(to: target.platform, of: target.project) }
+                        action(problem.posthogReconnect == nil ? String(localized: "重新登录") : String(localized: "重连")) { sheets.openSignIn(to: target.platform, of: target.project) }
                     }
                 } else {
                     action(String(localized: "重试")) { Task { await model.retry() } }
@@ -194,6 +205,11 @@ struct RefreshNoticeBar: View {
     }
 
     private func signInTarget(_ problem: SourceProblem) -> (project: Project, platform: ConnectorID)? {
+        if let reconnect = problem.posthogReconnect {
+            guard let project = model.projects.first(where: { $0.id == reconnect.projectId }),
+                  project.posthog != nil, model.snapshot(project.id)?.failures.contains(where: { $0.connector == .posthog && $0.kind?.needsSignIn == true }) == true else { return nil }
+            return (project, .posthog)
+        }
         for id in problem.projects {
             guard let project = model.projects.first(where: { $0.id == id }), let snapshot = model.snapshot(id) else { continue }
             if let failure = snapshot.failures.first(where: { problem.connectors.contains($0.connector) && $0.kind?.needsSignIn == true }) {
@@ -212,7 +228,10 @@ struct RefreshNoticeBar: View {
     }
 
     private static func title(_ problem: SourceProblem) -> String {
-        switch problem.kind {
+        if let reconnect = problem.posthogReconnect, reconnect.connectionCount > 1 {
+            return String(localized: "待重连的 PostHog 账号：\(Format.number(reconnect.connectionCount))")
+        }
+        return switch problem.kind {
         case .failed, .signIn: problem.summary
         case .offline:
             problem.stoppedAt.map { String(localized: "没联网，数字停在 \(Format.moment($0))") } ?? String(localized: "没联网，这次没读到")
@@ -223,7 +242,12 @@ struct RefreshNoticeBar: View {
         switch problem.kind {
         case .failed:
             problem.stoppedAt.map { String(localized: "受影响的数字停在 \(Format.moment($0))，下次刷新会再试") } ?? String(localized: "这次没读到，下次刷新会再试")
-        case .signIn: String(localized: "重新登录后，数字才会更新")
+        case .signIn:
+            if let reconnect = problem.posthogReconnect {
+                reconnect.connectionCount > 1 ? String(localized: "先连接 \(reconnect.projectName)") : reconnect.projectName
+            } else {
+                String(localized: "重新登录后，数字才会更新")
+            }
         case .offline: nil
         }
     }
