@@ -34,8 +34,6 @@ final class CatPlay {
 
     /// How long a gift's card stays up.
     static let cardShown = 6.5
-    /// How long the share button beside the refresh button waits.
-    static let badgeShown = 30.0
 
     /// The cat away from home after the dot, drawn by `CatPlayLayer`.
     struct Chaser: Equatable {
@@ -80,8 +78,6 @@ final class CatPlay {
     private(set) var award: Award?
     /// The award open on its certificate.
     var certificate: Award?
-    /// The share button beside the refresh button, after a manual refresh with no gift to bring.
-    private(set) var badge = false
     /// Three paws on the other side of the button: the third day in a row (`StreakPaws`).
     private(set) var paws = false
     /// The laser dot, in `space`.
@@ -109,7 +105,6 @@ final class CatPlay {
     @ObservationIgnored private var still: Task<Void, Never>?
     @ObservationIgnored private var cardTimer: Task<Void, Never>?
     @ObservationIgnored private var awardTimer: Task<Void, Never>?
-    @ObservationIgnored private var badgeTimer: Task<Void, Never>?
     @ObservationIgnored private var pawsTimer: Task<Void, Never>?
     @ObservationIgnored private var heartDrain: Task<Void, Never>?
     @ObservationIgnored private var stillAt: CGPoint?
@@ -318,7 +313,6 @@ final class CatPlay {
     }
 
     private func show(_ card: Card) {
-        dismissBadge()
         self.card = card
         AccessibilityNotification.Announcement(CatGiftCard.spoken(card)).post()
         cardTimer?.cancel()
@@ -340,7 +334,6 @@ final class CatPlay {
     /// and comes back up with the award's card. Away from the button, the card comes up alone.
     func bring(_ award: Award) {
         Analytics.awardBrought(award.kind)
-        dismissBadge()
         // The same news is not brought again as the day's gift.
         if case .users(let mark) = award.kind { given.insert("milestone:\(award.projectId):\(mark)") }
         guard phase == .idle || phase == .after, director?.seat == .home, director?.flight == nil else {
@@ -376,26 +369,6 @@ final class CatPlay {
     func dismissAward() {
         awardTimer?.cancel()
         award = nil
-    }
-
-    /// After a manual refresh that went through, the share button comes out beside the refresh button, clear of the
-    /// numbers: nothing is put over them. The day's news on a card is for holding the button. Not while the cat is at
-    /// play or a card is up.
-    func offerAfterRefresh() {
-        guard phase == .idle, chaser == nil, card == nil, award == nil, certificate == nil else { return }
-        badge = true
-        Analytics.shareOffered(.refresh)
-        badgeTimer?.cancel()
-        badgeTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.badgeShown))
-            guard !Task.isCancelled else { return }
-            self?.badge = false
-        }
-    }
-
-    func dismissBadge() {
-        badgeTimer?.cancel()
-        badge = false
     }
 
     /// A refresh on the third day in a row is about to ask for a rating: a paw for each day stamps in beside the
@@ -622,23 +595,13 @@ struct CatPlayLayer: View {
                 if play.paws {
                     StreakPaws(reduceMotion: reduceMotion, stamp: play.stamped)
                         .transition(.opacity)
-                        // Mirroring the share button, on the other side of the cat's head.
+                        // Beside the cat's head on the left of the button.
                         .position(x: play.button.midX - 62 - origin.x, y: play.button.minY - 14 - origin.y)
                         .allowsHitTesting(false)
-                }
-                if play.badge {
-                    ShareBadge {
-                        sheets.openShare(.today(project: nil), from: .refresh)
-                        play.dismissBadge()
-                    }
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity))
-                    // Beside the cat's head on the button, clear of the tabs either side of it.
-                    .position(x: play.button.midX + 57 - origin.x, y: play.button.minY - 16 - origin.y)
                 }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.7), value: play.card?.id)
             .animation(.spring(response: 0.4, dampingFraction: 0.62), value: play.award?.id)
-            .animation(.spring(response: 0.4, dampingFraction: 0.6), value: play.badge)
             .animation(.easeOut(duration: 0.35), value: play.paws)
         }
         .onAppear {
@@ -647,21 +610,14 @@ struct CatPlayLayer: View {
         }
         .onChange(of: reduceMotion) { _, value in play.reduceMotion = value }
         .onChange(of: model.isRefreshing) { _, refreshing in
-            if refreshing {
-                play.abort()
-                play.dismissBadge()
-            }
+            if refreshing { play.abort() }
         }
-        .onChange(of: model.shareOffers) { play.offerAfterRefresh() }
         .onChange(of: model.streakStamps) { play.stampStreak() }
-        // A scroll anywhere puts the share button away.
-        .background { if play.badge { ScrollWatch { play.dismissBadge() } } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { play.abort() } }
         .onChange(of: director.flight != nil || director.seat != .home) { _, away in if away { play.abort() } }
         .onChange(of: tab) {
             play.dismissCard()
             play.dismissAward()
-            play.dismissBadge()
         }
         .onChange(of: model.arrivedAward) { _, award in
             guard let award else { return }

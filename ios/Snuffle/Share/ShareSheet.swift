@@ -89,7 +89,7 @@ struct ShareSheet: View {
     private var projects: [Project] { ShareComposer(model: model).projects() }
 
     private var styles: [ShareStyle] {
-        request.moment.isNumbers ? ShareFigures.styles(several: project == nil && projects.count > 1, period: period, refreshes: model.refreshCountToday) : []
+        request.moment.isNumbers ? ShareFigures.styles(several: project == nil && projects.count > 1) : []
     }
 
     private func content(_ style: ShareStyle) -> ShareContent {
@@ -397,10 +397,9 @@ struct ShareComposer {
     func content(_ moment: ShareMoment, period: SharePeriod = .today, project: UUID? = nil, style: ShareStyle = .big, masked: Bool = false, now: Date = .now) -> ShareContent {
         let refreshes = model.refreshCountToday
         func wrap(_ body: ShareContent.Body) -> ShareContent { ShareContent(body: body, refreshes: refreshes, date: now, wear: model.catWear) }
+        func empty() -> ShareContent { wrap(.numbers([], style: .big, period: .today)) }
         let projects = model.projects
         switch moment {
-        case .today where style == .refreshes:
-            return wrap(.refreshes(refreshes))
         case .today, .week:
             let picked = self.projects(now: now).filter { project == nil || $0.id == project }
             let boards = picked.map {
@@ -409,26 +408,26 @@ struct ShareComposer {
             .filter { !$0.isEmpty }
             return wrap(.numbers(boards, style: style, period: period))
         case .milestone(let id, let mark):
-            guard let found = projects.first(where: { $0.id == id }) else { return wrap(.refreshes(refreshes)) }
+            guard let found = projects.first(where: { $0.id == id }) else { return empty() }
             return wrap(.milestone(found, mark: mark))
         case .award(let award):
-            guard let found = projects.first(where: { $0.id == award.projectId }) else { return wrap(.refreshes(refreshes)) }
+            guard let found = projects.first(where: { $0.id == award.projectId }) else { return empty() }
             let text = AwardText(award)
             // Masked, a money award says only what it counts: 第一笔收入, MRR.
             return wrap(masked ? .award(found, label: nil, value: text.label, words: true) : .award(found, label: text.label, value: text.headline, words: false))
         case .sales(let id):
-            guard let found = projects.first(where: { $0.id == id }) else { return wrap(.refreshes(refreshes)) }
+            guard let found = projects.first(where: { $0.id == id }) else { return empty() }
             let snapshot = today(found.id, now: now)
             let count = Int((snapshot?[.orders] ?? 0).rounded())
             let revenue = masked ? nil : snapshot?[.revenue].map { Format.money($0, currency: found.revenueCurrency) }
             return wrap(.sales(found, count: max(1, count), revenue: revenue))
         case .order(let order):
-            guard let found = projects.first(where: { $0.id == order.projectId }) else { return wrap(.refreshes(refreshes)) }
+            guard let found = projects.first(where: { $0.id == order.projectId }) else { return empty() }
             let place = order.country.map { [MoneyText.flag($0), Format.place($0)].compactMap(\.self).joined(separator: " ") }
             return wrap(.order(found, title: place ?? MoneyText.title(of: order), tag: MoneyText.tag(of: order)?.text,
                                amount: masked ? nil : Format.money(order.amount, currency: found.revenueCurrency)))
         case .review(let review):
-            guard let found = projects.first(where: { $0.id == review.projectId }) else { return wrap(.refreshes(refreshes)) }
+            guard let found = projects.first(where: { $0.id == review.projectId }) else { return empty() }
             let place = review.territory.map { [MoneyText.flag($0), Format.place($0)].compactMap(\.self).joined(separator: " ") }
             return wrap(.review(found, rating: review.rating, title: review.title, body: review.body, place: place))
         case .answer(let turn):

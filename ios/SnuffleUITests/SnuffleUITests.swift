@@ -290,8 +290,6 @@ final class SnuffleUITests: XCTestCase {
     /// the certificate, whose 晒一晒 opens the share panel over it, and 收下 puts it away.
     func testMilestoneRefreshBringsAnAward() {
         let app = openAward("zh-Hans")
-        // The award stands in for the share button after that refresh; 晒一晒 is on its certificate.
-        XCTAssertFalse(app.buttons["shareBadge"].exists)
         app.buttons["awardShare"].tap()
         let save = app.buttons["shareSave"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
@@ -374,7 +372,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
         let gift = app.buttons["catGift"], giftShare = app.buttons["catGiftShare"]
         refresh(app)
-        XCTAssertTrue(app.buttons["shareBadge"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["shareBadge"].exists, "no share button after a refresh")
         XCTAssertFalse(gift.exists, "no card over the numbers after a refresh")
         app.buttons["refreshButton"].press(forDuration: 1.6)
         XCTAssertTrue(giftShare.waitForExistence(timeout: 6))
@@ -391,23 +389,18 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
     }
 
-    /// After a refresh the share button comes out beside the cat, goes away with the tab, and opens the panel for every
-    /// project.
-    func testShareButtonAfterARefresh() {
+    /// A project card's menu opens the share panel for that project and lets the person switch to every project.
+    func testShareCardFromProjectMenu() {
         let app = launch()
-        XCTAssertTrue(app.staticTexts["Lumen Notes"].waitForExistence(timeout: 5))
-        let badge = app.buttons["shareBadge"]
-        refresh(app)
-        XCTAssertTrue(badge.waitForExistence(timeout: 10))
-        attach(app, name: "share-badge")
-        app.buttons["tab-money"].tap()
-        XCTAssertTrue(badge.waitForNonExistence(timeout: 3))
-        app.buttons["tab-today"].tap()
-        refresh(app)
-        XCTAssertTrue(badge.waitForExistence(timeout: 10))
-        badge.tap()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.press(forDuration: 1.2)
+        let share = app.buttons["shareCard"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.tap()
         let save = app.buttons["shareSave"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
+        app.buttons["shareProject-all"].tap()
         XCTAssertTrue(app.buttons["shareProject-all"].isSelected)
         attach(app, name: "share-panel-all")
         app.buttons["shareClose"].tap()

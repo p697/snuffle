@@ -61,8 +61,6 @@ enum ShareMoment: Hashable {
 
 /// Where the share panel was opened from, for analytics.
 enum ShareEntry: String {
-    /// The share button beside the refresh button after a refresh.
-    case refresh
     /// 晒一晒 on a gift the cat brought.
     case gift
     /// A project card's menu.
@@ -94,8 +92,6 @@ enum ShareStyle: String, CaseIterable {
     case receipt
     /// Several projects, a row each.
     case products
-    /// How many times the person refreshed today: the last page of the day's cards.
-    case refreshes
 }
 
 /// The card's paper: the app's accent, ink (drawn in dark mode) or white.
@@ -185,9 +181,9 @@ enum ShareFigures {
         projects.contains { project in weekly.contains { snapshots[project.id]?[$0] != nil } }
     }
 
-    /// The styles for one project or for several, and for the day the refresh count once there is one.
-    static func styles(several: Bool, period: SharePeriod, refreshes: Int) -> [ShareStyle] {
-        (several ? [.products, .receipt] : [.big, .receipt]) + (period == .today && refreshes > 0 ? [.refreshes] : [])
+    /// The styles for one project or for several.
+    static func styles(several: Bool) -> [ShareStyle] {
+        several ? [.products, .receipt] : [.big, .receipt]
     }
 }
 
@@ -196,7 +192,6 @@ struct ShareContent: Equatable {
     enum Body: Equatable {
         /// One project's numbers, or several projects' (`style`).
         case numbers([ShareBoard], style: ShareStyle, period: SharePeriod)
-        case refreshes(Int)
         case milestone(Project, mark: Int)
         /// An award: what it counts over its figure, or, masked, only what it counts.
         case award(Project, label: String?, value: String, words: Bool)
@@ -226,7 +221,6 @@ struct ShareContent: Equatable {
         case .numbers(let boards, _, _):
             if boards.contains(where: { $0.mood == .up }) { return .up }
             return boards.allSatisfy { $0.mood == .down } && !boards.isEmpty ? .down : .flat
-        case .refreshes(let count): return count > 0 ? .up : .flat
         case .sales, .order, .milestone, .award, .review, .answer: return .up
         }
     }
@@ -236,7 +230,7 @@ struct ShareContent: Equatable {
         switch body {
         case .numbers(let boards, _, _): boards.map(\.project)
         case .milestone(let project, _), .award(let project, _, _, _), .sales(let project, _, _), .order(let project, _, _, _), .review(let project, _, _, _, _): [project]
-        case .refreshes, .answer: []
+        case .answer: []
         }
     }
 }

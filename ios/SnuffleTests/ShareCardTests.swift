@@ -54,9 +54,9 @@ final class ShareCardTests: XCTestCase {
     }
 
     func testStylesForOneProjectOrSeveral() {
-        XCTAssertEqual(ShareFigures.styles(several: false, period: .today, refreshes: 0), [.big, .receipt])
-        XCTAssertEqual(ShareFigures.styles(several: true, period: .today, refreshes: 3), [.products, .receipt, .refreshes])
-        XCTAssertEqual(ShareFigures.styles(several: false, period: .week, refreshes: 3), [.big, .receipt])
+        XCTAssertEqual(ShareFigures.styles(several: false), [.big, .receipt])
+        XCTAssertEqual(ShareFigures.styles(several: true), [.products, .receipt])
+        XCTAssertNil(ShareStyle(rawValue: "refreshes"))
     }
 
     func testGiftsBecomeTheirMoments() {
@@ -75,13 +75,12 @@ final class ShareCardTests: XCTestCase {
                                        snapshot: snapshot([.newUsers: 48, .revenue: 120], previous: [.newUsers: 40]), period: .today, masked: false)
         for background in ShareBackground.allCases {
             for style in [ShareStyle.big, .receipt, .products] {
-                let content = ShareContent(body: .numbers([board], style: style, period: .today), refreshes: 3, date: .now)
+                let content = ShareContent(body: .numbers([board], style: style, period: .today), refreshes: 3, date: .now, wear: CatWear(hat: true))
                 let image = try XCTUnwrap(ShareCardView.image(content, background: background, accent: .yellow))
                 XCTAssertEqual(image.size.width * image.scale, 1080)
                 XCTAssertEqual(image.size.height * image.scale, 1350)
             }
         }
-        XCTAssertNotNil(ShareCardView.image(ShareContent(body: .refreshes(7), refreshes: 7, date: .now, wear: CatWear(hat: true)), background: .ink, accent: .yellow))
     }
 
     private func answer(paragraphs: Int) -> ShareContent {
