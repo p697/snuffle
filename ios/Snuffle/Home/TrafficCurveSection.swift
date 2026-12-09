@@ -52,9 +52,10 @@ struct TrafficCurveSection: View {
     }
 
     /// Positive refresh delta for `target` in the current scope (project total or focused surface), only while the
-    /// latest refresh's marks are showing.
+    /// latest refresh's marks are showing. A refresh's rise is today's, so only 今日 marks it: the 24 hours, 7 and 30
+    /// days do not grow by it (people already counted, hours rolling out).
     private func rise(for target: TrafficMetric) -> Int? {
-        guard !isEditing, !isPreview, !fading, stale == nil, let mark else { return nil }
+        guard range == .today, !isEditing, !isPreview, !fading, stale == nil, let mark else { return nil }
         if let surface = selectedSurface {
             let value = mark.trafficSurfaces[surface.id]?[target] ?? 0
             return value > 0 ? value : nil
@@ -97,7 +98,9 @@ struct TrafficCurveSection: View {
         HStack(spacing: 8) {
             leftMeta(series: series)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            // The ranges keep their words whole; the chip or caption beside them gives way instead.
             rangeBar
+                .fixedSize(horizontal: true, vertical: false)
         }
         .frame(minHeight: 24)
     }
@@ -195,8 +198,9 @@ struct TrafficCurveSection: View {
         .minimumScaleFactor(0.8)
     }
 
+    /// Plain words, the chosen one in ink on a soft chip: quieter than a black pill beside the numbers it filters.
     private var rangeBar: some View {
-        HStack(spacing: 1) {
+        HStack(spacing: 0) {
             ForEach(TrafficRange.allCases) { item in
                 let chosen = item == range
                 let locked = item.requiresPro && !canSeeMonth
@@ -214,18 +218,18 @@ struct TrafficCurveSection: View {
                                 .font(.system(size: 8, weight: .bold))
                         }
                     }
-                    .font(.system(size: 11, weight: chosen ? .bold : .semibold))
-                    .foregroundStyle(chosen ? Palette.paper : Palette.ink2)
-                    .padding(.horizontal, 6.5)
-                    .frame(height: 22)
+                    .font(.system(size: 12, weight: chosen ? .bold : .medium))
+                    .foregroundStyle(chosen ? Palette.ink : Palette.mute)
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
                     .background {
                         if chosen {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Palette.ink)
+                            Capsule()
+                                .fill(Palette.track)
                                 .matchedGeometryEffect(id: "trafficRange", in: rangePill)
                         }
                     }
-                    .frame(minHeight: 30)
+                    .frame(minHeight: 32)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -235,9 +239,8 @@ struct TrafficCurveSection: View {
                 .accessibilityIdentifier("trafficRange-\(item.id)")
             }
         }
-        .padding(2)
-        .background(Palette.track, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .padding(.vertical, -4)
+        .padding(.trailing, -4)
         .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.26, dampingFraction: 0.82), value: range)
     }
 
@@ -270,7 +273,7 @@ struct TrafficCurveSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(verbatim: item.shortTitle)
-                        .font(.system(size: 11.5, weight: active ? .bold : .medium))
+                        .font(.system(size: 12, weight: active ? .bold : .medium))
                         .foregroundStyle(active ? Palette.ink : Palette.ink2)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -289,26 +292,21 @@ struct TrafficCurveSection: View {
                         }
                     }
                 }
-                .frame(height: 15)
+                .frame(height: 16)
 
                 if isMonthLoading {
                     ShimmerBar()
-                        .frame(width: 52, height: 18)
-                        .padding(.vertical, 3)
+                        .frame(width: 60, height: 22)
+                        .padding(.vertical, 4)
                 } else {
-                    Odometer(text: valueText, size: NumberSize.fit(valueText, base: 23), color: color)
+                    // As big as the card's other numbers: these three are what the curve is about.
+                    Odometer(text: valueText, size: NumberSize.fit(valueText, base: 28), color: color)
                         .padding(.horizontal, 1)
                         .background(alignment: .bottomLeading) {
-                            Highlighter(on: showDelta, fading: fading, height: 8)
+                            Highlighter(on: showDelta, fading: fading, height: 10)
                         }
-                        .frame(height: 24, alignment: .leading)
+                        .frame(height: 30, alignment: .leading)
                 }
-
-                Capsule()
-                    .fill(isStale ? Palette.ink2 : Palette.ink)
-                    .frame(width: active ? 18 : 0, height: 2)
-                    .opacity(active ? 1 : 0)
-                    .padding(.top, 1)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
@@ -516,8 +514,6 @@ private struct TrafficCurvePlot: View {
     @Environment(\.accent) private var accent
 
     @State private var ripplePhase: CGFloat = 0
-    @State private var badgeOpacity: Double = 0
-    @State private var badgeOffset: CGFloat = 4
 
     private var peak: Int {
         max(1, points.max() ?? 0, previousPoints.max() ?? 0)
@@ -546,8 +542,7 @@ private struct TrafficCurvePlot: View {
                     scrubIndex: scrubIndex,
                     strokeColor: strokeColor,
                     accentColor: accent,
-                    hotTip: hotRise != nil && scrubIndex == nil && !isGhost,
-                    peakLabel: Format.compact(peak)
+                    hotTip: hotRise != nil && scrubIndex == nil && !isGhost
                 )
                 .opacity(isGhost ? 0.16 : (isStale ? 0.58 : 1))
                 .animation(reduceMotion ? .easeOut(duration: 0.16) : .timingCurve(0.2, 0.9, 0.25, 1, duration: 0.45), value: ratios)
@@ -561,48 +556,14 @@ private struct TrafficCurvePlot: View {
                         .position(tip)
                         .allowsHitTesting(false)
                 }
-
-                // Floating "+N" mini pill above the rising endpoint.
-                if let tip, let rise = hotRise, scrubIndex == nil, !isGhost {
-                    let clampedX = min(max(24, tip.x), max(24, size.width - 24))
-                    let yPos = max(8, tip.y - 16)
-                    Text(verbatim: "+\(Format.number(rise))")
-                        .font(.system(size: 10, weight: .heavy).monospacedDigit())
-                        .foregroundStyle(Palette.onAccent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(accent, in: Capsule())
-                        .position(x: clampedX, y: yPos)
-                        .offset(y: badgeOffset)
-                        .opacity(badgeOpacity)
-                        .allowsHitTesting(false)
-                }
             }
         }
+        // The "+N" is already on the metric above; the tip only ripples once.
         .task(id: rippleToken) {
-            guard hotRise != nil else { return }
+            guard hotRise != nil, !reduceMotion else { return }
             ripplePhase = 0
-            badgeOpacity = 0
-            badgeOffset = 4
-            if reduceMotion {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    badgeOpacity = 1
-                    badgeOffset = 0
-                }
-            } else {
-                withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 1.05)) {
-                    ripplePhase = 1
-                }
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) {
-                    badgeOpacity = 1
-                    badgeOffset = 0
-                }
-            }
-            try? await Task.sleep(for: .milliseconds(2600))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.45)) {
-                badgeOpacity = 0
-                badgeOffset = -4
+            withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 1.05)) {
+                ripplePhase = 1
             }
         }
     }
@@ -621,7 +582,7 @@ private struct TrafficCurvePlot: View {
 private enum CurvePlotMetrics {
     static let padL: CGFloat = 2
     static let padR: CGFloat = 4
-    static let padT: CGFloat = 15
+    static let padT: CGFloat = 10
     static let padB: CGFloat = 5
 }
 
@@ -633,7 +594,6 @@ private struct TrafficCurveCanvas: View, Animatable {
     var strokeColor: Color
     var accentColor: Color
     var hotTip: Bool
-    var peakLabel: String
 
     var animatableData: AnimatableCurveRatios {
         get { AnimatableCurveRatios(ratios) }
@@ -657,22 +617,11 @@ private struct TrafficCurveCanvas: View, Animatable {
                 return CGPoint(x: x, y: y)
             }
 
-            // Top dashed guide & bottom baseline.
-            var topLine = Path()
-            topLine.move(to: CGPoint(x: padL, y: padT))
-            topLine.addLine(to: CGPoint(x: size.width - padR, y: padT))
-            context.stroke(topLine, with: .color(Palette.line), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-
+            // Only a baseline: the numbers above give the scale, and the scrub readout each point's value.
             var baseLine = Path()
             baseLine.move(to: CGPoint(x: padL, y: padT + plotH))
             baseLine.addLine(to: CGPoint(x: size.width - padR, y: padT + plotH))
             context.stroke(baseLine, with: .color(Palette.line), lineWidth: 1)
-
-            // Compact peak value label top-right.
-            let peakText = Text(verbatim: peakLabel)
-                .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Palette.mute)
-            context.draw(peakText, at: CGPoint(x: size.width - padR, y: padT - 2), anchor: .bottomTrailing)
 
             // Previous period dashed curve (yesterday 24h or prior 7d).
             if previousRatios.count > 1 {
@@ -692,7 +641,12 @@ private struct TrafficCurveCanvas: View, Animatable {
                 areaPath.closeSubpath()
                 let gradient = Gradient(colors: [strokeColor.opacity(0.15), strokeColor.opacity(0)])
                 context.fill(areaPath, with: .linearGradient(gradient, startPoint: CGPoint(x: 0, y: padT), endPoint: CGPoint(x: 0, y: padT + plotH)))
-                context.stroke(linePath, with: .color(strokeColor), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                // The last bucket is the hour or day still under way, so it always reads low: its segment is dashed
+                // rather than looking like a drop.
+                let settled = smoothPath(currPts, through: currPts.count - 2)
+                let underway = smoothPath(currPts, from: currPts.count - 2)
+                context.stroke(settled, with: .color(strokeColor), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                context.stroke(underway, with: .color(strokeColor), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: [3, 3.5]))
             }
 
             // Scrubbing crosshair or live endpoint dot.
@@ -714,12 +668,13 @@ private struct TrafficCurveCanvas: View, Animatable {
         }
     }
 
-    private func smoothPath(_ pts: [CGPoint]) -> Path {
+    /// A Catmull-Rom curve through `pts`, limited to the segments between the points `from` and `through`.
+    private func smoothPath(_ pts: [CGPoint], from start: Int = 0, through end: Int? = nil) -> Path {
         Path { path in
-            guard let first = pts.first else { return }
-            path.move(to: first)
-            guard pts.count > 1 else { return }
-            for i in 0..<(pts.count - 1) {
+            let last = min(end ?? pts.count - 1, pts.count - 1)
+            guard pts.indices.contains(start), start < last else { return }
+            path.move(to: pts[start])
+            for i in start..<last {
                 let p0 = pts[max(0, i - 1)]
                 let p1 = pts[i]
                 let p2 = pts[i + 1]

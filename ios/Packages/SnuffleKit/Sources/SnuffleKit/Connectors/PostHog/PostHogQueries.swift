@@ -227,7 +227,6 @@ public enum PostHogQueries {
     /// What one column of `counts` holds.
     public enum CountsColumn: Hashable, Sendable {
         case newToday, newYesterday, newWeek, newWeekBefore
-        case newDay(Int)
         case metric(Metric)
         /// What `metric` is set against (`ProjectSnapshot.previous`).
         case previous(Metric)
@@ -242,7 +241,7 @@ public enum PostHogQueries {
     /// 7 days and the 7 before), revenue and orders today and over the last 7 and 30 days (revenue also over the 7 and
     /// 30 before) when an event carries revenue, and each event metric in `events`. Only the revenue event is read 60
     /// days back; the others from yesterday or 14 days back. The columns say what each position holds.
-    public static func counts(settings: MetricSettings, events: [Metric], week: Bool, dailyNew: Bool = false, clock: ProjectClock) -> (sql: String, columns: [CountsColumn])? {
+    public static func counts(settings: MetricSettings, events: [Metric], week: Bool, clock: ProjectClock) -> (sql: String, columns: [CountsColumn])? {
         let today = at(clock.todayStart)
         let days = clock.dayStarts(days: recentDays)
         var columns: [(CountsColumn, String)] = []
@@ -252,15 +251,9 @@ public enum PostHogQueries {
             names.insert(name)
             columns.append((.newToday, people(did: name, "timestamp >= \(today)")))
             columns.append((.newYesterday, people(did: name, "timestamp >= \(at(clock.yesterdayStart)) AND timestamp < \(at(clock.sameTimeYesterday))")))
-            if week || dailyNew {
+            if week {
                 columns.append((.newWeek, people(did: name, "timestamp >= \(at(days[7]))")))
                 columns.append((.newWeekBefore, people(did: name, "timestamp >= \(at(days[0])) AND timestamp < \(at(days[7]))")))
-            }
-            if dailyNew {
-                for (index, start) in days.enumerated() {
-                    let end = index + 1 < days.count ? " AND timestamp < \(at(days[index + 1]))" : ""
-                    columns.append((.newDay(index), people(did: name, "timestamp >= \(at(start))\(end)")))
-                }
             }
         }
         var revenueEvent: String?
@@ -590,26 +583,20 @@ public enum PostHogParsing {
     public struct Counts: Equatable, Sendable {
         public var values: [Metric: Double] = [:]
         public var previous: [Metric: Double] = [:]
-        public var dailyNew: [Int] = []
     }
 
     /// Reads a `counts` row by its columns: new users, revenue and orders land under their metrics or references.
     public static func counts(_ row: [JSONValue], columns: [PostHogQueries.CountsColumn]) -> Counts {
         var counts = Counts()
-        var days: [Int: Int] = [:]
         for (column, value) in zip(columns, row) {
             switch column {
             case .newToday: counts.values[.newUsers] = value.double
             case .newYesterday: counts.previous[.newUsers] = value.double
             case .newWeek: counts.values[.newWeek] = value.double
             case .newWeekBefore: counts.previous[.newWeek] = value.double
-            case .newDay(let index): days[index] = value.int ?? 0
             case .metric(let metric): counts.values[metric] = value.double ?? 0
             case .previous(let metric): counts.previous[metric] = value.double ?? 0
             }
-        }
-        if !days.isEmpty {
-            counts.dailyNew = (0..<PostHogQueries.recentDays).map { days[$0] ?? 0 }
         }
         return counts
     }

@@ -438,6 +438,8 @@ struct LiveProviderTests {
             "us.posthog.com/api/projects/42/query#snuffle_counts": (200, #"{"results":[[17,5]]}"#),
             "us.posthog.com/api/projects/42/query#snuffle_people_today": (200, #"{"results":[[50,54,2,900]]}"#),
             "us.posthog.com/api/projects/42/query#snuffle_people_days": (200, #"{"results":[[531,440,\#(days)]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_traffic_hourly": (200, #"{"results":[]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_traffic_sign_ups": (200, #"{"results":[]}"#),
             // Today, 5 days back (in the week), 10 (the week before), 19 (in the month) and 41 (the month before).
             "api.revenuecat.com/v2/projects/proj1/charts/revenue": (200, #"{"object":"chart_data","measures":[{"display_name":"Revenue"},{"display_name":"Transactions"}],"values":[{"cohort":1791590400,"incomplete":false,"measure":0,"value":7},{"cohort":1791590400,"incomplete":false,"measure":1,"value":1},{"cohort":1793491200,"incomplete":false,"measure":0,"value":5},{"cohort":1793491200,"incomplete":false,"measure":1,"value":1},{"cohort":1794268800,"incomplete":false,"measure":0,"value":4},{"cohort":1794268800,"incomplete":false,"measure":1,"value":1},{"cohort":1794700800,"incomplete":false,"measure":0,"value":10},{"cohort":1794700800,"incomplete":false,"measure":1,"value":2},{"cohort":1795132800,"incomplete":false,"measure":0,"value":3.5},{"cohort":1795132800,"incomplete":false,"measure":1,"value":1}]}"#)
         ])
@@ -475,7 +477,7 @@ struct LiveProviderTests {
 
         // Read ten minutes ago under the same scope: the monthly number is kept until the hour is up.
         let kept = await provider(store: store).refresh(scoped, metrics: [.activeMonth], previous: previous(scoped.metrics.inEffect))
-        #expect(queries() == 4, "today's counts, people and hourly traffic only")
+        #expect(queries() == 5, "today's counts, people, hourly traffic and sign-ups only")
         #expect(kept.snapshot.countedAs == scoped.metrics.inEffect)
         #expect(kept.snapshot.fillingGaps(from: previous(scoped.metrics.inEffect))[.activeMonth] == 1233)
 
@@ -483,7 +485,7 @@ struct LiveProviderTests {
         for other in [nil, everySurface(scoped.metrics)] {
             StubProtocol.reset(["us.posthog.com/api/projects/42/query": (200, #"{"results":[[3,40,120,800]]}"#)])
             let reread = await provider(store: store).refresh(scoped, metrics: [.activeMonth], previous: previous(other))
-            #expect(queries() == 5, "and the month")
+            #expect(queries() == 6, "and the month")
             #expect(reread.snapshot.fillingGaps(from: previous(other))[.activeMonth] != 1233)
         }
     }
@@ -645,7 +647,9 @@ struct LiveProviderTests {
             "us.posthog.com/api/projects/42/query#snuffle_people_today": (200, #"{"results":[[50,54,2,900]]}"#),
             "us.posthog.com/api/projects/42/query#snuffle_people_days_by_surface": (200, #"{"results":[["ios","","u",300,200,\#(days)],["android","","u",250,240,\#(days)],["visitors","","a",90,60,\#(days)],["","","u",531,440,\#(days)],["","","a",90,60,\#(days)],["","","",600,480,\#(days)]]}"#),
             "us.posthog.com/api/projects/42/query#snuffle_first_seen": (200, #"{"results":[["ios",3,1,10,8],["android",2,1,5,5]]}"#),
-            "us.posthog.com/api/projects/42/query#snuffle_tally": (200, #"{"results":[["ios",1000],["android",500]]}"#)
+            "us.posthog.com/api/projects/42/query#snuffle_tally": (200, #"{"results":[["ios",1000],["android",500]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_traffic_hourly": (200, #"{"results":[]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_traffic_sign_ups": (200, #"{"results":[]}"#)
         ])
         var project = project
         project.revenueCat = nil
