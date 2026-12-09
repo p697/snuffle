@@ -706,10 +706,10 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "paywall-settings")
 
         app.buttons["plan-ai.snuffle.pro.monthly"].tap()
-        XCTAssertEqual(purchase.label, "订阅 · $1.99/月")
+        XCTAssertEqual(purchase.label, "订阅 · $2.99/月")
         attach(app, name: "paywall-monthly")
         app.buttons["plan-ai.snuffle.pro.lifetime"].tap()
-        XCTAssertEqual(purchase.label, "买断 · $29.99")
+        XCTAssertEqual(purchase.label, "买断 · $49.90")
 
         app.buttons["closePaywall"].tap()
         XCTAssertFalse(purchase.waitForExistence(timeout: 2))
@@ -745,7 +745,7 @@ final class SnuffleUITests: XCTestCase {
 
         let purchase = app.buttons["purchase"]
         XCTAssertTrue(purchase.waitForExistence(timeout: 5))
-        let lifetime = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '买断 · $29.99'"), object: purchase)
+        let lifetime = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '买断 · $49.90'"), object: purchase)
         XCTAssertEqual(XCTWaiter.wait(for: [lifetime], timeout: 10), .completed, "button says \(purchase.label)")
         XCTAssertFalse(app.buttons["plan-ai.snuffle.pro.monthly"].isEnabled, "the current plan is not sold again")
         XCTAssertTrue(app.staticTexts["当前"].exists)
