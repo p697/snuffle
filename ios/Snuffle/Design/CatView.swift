@@ -424,7 +424,7 @@ struct CatHead: View {
         case .blink: pose.lid = 0.9
         case .flat, .look, .meet, .yawn, .calm, .concerned, .puzzled, .stare, nil: break
         }
-        if state.sleepy, state.sniffing { pose.lid = CatLife.sleepyLid }
+        if state.sleepy, state.sniffing || state.gaze != nil { pose.lid = CatLife.sleepyLid }
         if state.listening {
             pose.leftEar -= 8
             pose.rightEar -= 8

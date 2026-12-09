@@ -390,6 +390,7 @@ final class CatDirector {
             state.out = true
             state.gaze = CGPoint(x: 0, y: -0.35)
             if nudgeMood == .curious { state.listening = true }
+            if nudgeMood == .warm { state.sleepy = true }
         }
         return state
     }
@@ -404,6 +405,21 @@ final class CatDirector {
     }
 
     // MARK: Reacting
+
+    /// Soft slow affectionate blink at home when the person acknowledges a warm late-night check-in.
+    func acknowledgeWarmly() {
+        guard seat == .home, flight == nil else { return }
+        touched()
+        reacting?.cancel()
+        reaction = .calm
+        reactionToken += 1
+        let token = reactionToken
+        reacting = Task { [weak self] in
+            try? await Task.sleep(for: Self.reactionStay(.calm))
+            guard !Task.isCancelled, let self, reactionToken == token else { return }
+            reaction = nil
+        }
+    }
 
     /// An answer came back (`mood` nil: it failed). The cat reacts where it ends up: it may be on its way to 「回答好了」
     /// or back to the refresh button, so it waits for the seat to settle, and for the landing if it jumps.
