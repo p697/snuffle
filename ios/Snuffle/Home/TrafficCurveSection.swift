@@ -261,7 +261,7 @@ struct TrafficCurveSection: View {
         let showDelta = delta != nil && !isMonthLoading && !isMonthFailed
         let valueText = isMonthFailed ? "–" : Format.number(series.total)
         let color: Color = isStale ? Palette.ink2 : (showDelta && colorScheme == .dark ? accent : Palette.ink)
-        let ratio = series.changeRatio
+        let change = series.previousTotal.flatMap { Metric.change(Double(series.total), from: Double($0)) }
 
         return Button {
             guard !isEditing, metric != item else { return }
@@ -270,6 +270,8 @@ struct TrafficCurveSection: View {
                 metric = item
             }
         } label: {
+            // Laid out like the card's stats row: a refresh's rise beside the name, the change on the period before under
+            // the number, so both show at once.
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(verbatim: item.shortTitle)
@@ -277,22 +279,10 @@ struct TrafficCurveSection: View {
                         .foregroundStyle(active ? Palette.ink : Palette.ink2)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    Spacer(minLength: 2)
-                    if !isMonthLoading, !isMonthFailed {
-                        if let delta, showDelta {
-                            DeltaChip(text: "+\(Format.number(delta))", visible: true, size: 9.5)
-                        } else if let ratio {
-                            let up = ratio >= 0
-                            let pct = Format.decimal(abs(ratio) * 100, digits: 1)
-                            Text(verbatim: "\(up ? "▲" : "▼")\(pct)%")
-                                .font(.system(size: 10, weight: .bold).monospacedDigit())
-                                .foregroundStyle(isStale ? Palette.mute : (up ? Palette.up : Palette.bad))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                        }
-                    }
+                    DeltaChip(text: delta.map { "+\(Format.number($0))" }, visible: showDelta, size: 10)
+                        .layoutPriority(1)
                 }
-                .frame(height: 16)
+                .frame(height: 16, alignment: .leading)
 
                 if isMonthLoading {
                     ShimmerBar()
@@ -307,6 +297,13 @@ struct TrafficCurveSection: View {
                         }
                         .frame(height: 30, alignment: .leading)
                 }
+
+                Text(verbatim: isMonthLoading || isMonthFailed ? " " : (change?.text ?? " "))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(isStale ? Palette.mute : (change?.tone.color ?? Palette.ink2))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(height: 16, alignment: .leading)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
