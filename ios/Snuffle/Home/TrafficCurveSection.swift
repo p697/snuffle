@@ -98,7 +98,9 @@ struct TrafficCurveSection: View {
         HStack(spacing: 8) {
             leftMeta(series: series)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            // The ranges keep their words whole; the chip or caption beside them gives way instead.
             rangeBar
+                .fixedSize(horizontal: true, vertical: false)
         }
         .frame(minHeight: 24)
     }
@@ -271,7 +273,7 @@ struct TrafficCurveSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(verbatim: item.shortTitle)
-                        .font(.system(size: 11.5, weight: active ? .bold : .medium))
+                        .font(.system(size: 12, weight: active ? .bold : .medium))
                         .foregroundStyle(active ? Palette.ink : Palette.ink2)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -290,19 +292,20 @@ struct TrafficCurveSection: View {
                         }
                     }
                 }
-                .frame(height: 15)
+                .frame(height: 16)
 
                 if isMonthLoading {
                     ShimmerBar()
-                        .frame(width: 52, height: 18)
-                        .padding(.vertical, 3)
+                        .frame(width: 60, height: 22)
+                        .padding(.vertical, 4)
                 } else {
-                    Odometer(text: valueText, size: NumberSize.fit(valueText, base: 23), color: color)
+                    // As big as the card's other numbers: these three are what the curve is about.
+                    Odometer(text: valueText, size: NumberSize.fit(valueText, base: 28), color: color)
                         .padding(.horizontal, 1)
                         .background(alignment: .bottomLeading) {
-                            Highlighter(on: showDelta, fading: fading, height: 8)
+                            Highlighter(on: showDelta, fading: fading, height: 10)
                         }
-                        .frame(height: 24, alignment: .leading)
+                        .frame(height: 30, alignment: .leading)
                 }
             }
             .padding(.horizontal, 8)
