@@ -73,4 +73,27 @@ final class AskHomeTests: XCTestCase {
         // Re-syncs to the resting card height as soon as all resting conditions hold again.
         XCTAssertEqual(AskHomeSlot.height(current: tall, cardHeight: 52, centered: true, focused: false, keyboardShown: false, dictating: false), 52)
     }
+
+    func testKeyboardDismissOnlyBeginsOnVerticalDownwardPan() {
+        XCTAssertTrue(AskKeyboardDismiss.shouldBegin(velocity: CGPoint(x: 0, y: 120)))
+        XCTAssertTrue(AskKeyboardDismiss.shouldBegin(velocity: CGPoint(x: 40, y: 120)))
+        XCTAssertTrue(AskKeyboardDismiss.shouldBegin(velocity: CGPoint(x: -40, y: 120)))
+        XCTAssertFalse(AskKeyboardDismiss.shouldBegin(velocity: CGPoint(x: 0, y: -120)), "upward scroll")
+        XCTAssertFalse(AskKeyboardDismiss.shouldBegin(velocity: CGPoint(x: 0, y: 0)))
+        XCTAssertFalse(AskKeyboardDismiss.shouldBegin(velocity: CGPoint(x: 200, y: 150)), "mostly horizontal")
+        XCTAssertFalse(AskKeyboardDismiss.shouldBegin(velocity: CGPoint(x: -200, y: 150)), "mostly horizontal")
+    }
+
+    func testKeyboardDismissTriggersOnSteadyDragOrQuickFlick() {
+        // Steady downward drag past the distance threshold.
+        XCTAssertTrue(AskKeyboardDismiss.shouldDismiss(translation: CGPoint(x: 4, y: 18), velocity: CGPoint(x: 0, y: 60)))
+        XCTAssertFalse(AskKeyboardDismiss.shouldDismiss(translation: CGPoint(x: 4, y: 17), velocity: CGPoint(x: 0, y: 60)))
+        XCTAssertFalse(AskKeyboardDismiss.shouldDismiss(translation: CGPoint(x: 22, y: 20), velocity: CGPoint(x: 80, y: 60)), "diagonal sideways")
+
+        // Quick short downward flick.
+        XCTAssertTrue(AskKeyboardDismiss.shouldDismiss(translation: CGPoint(x: 2, y: 10), velocity: CGPoint(x: 0, y: 400)))
+        XCTAssertFalse(AskKeyboardDismiss.shouldDismiss(translation: CGPoint(x: 2, y: 6), velocity: CGPoint(x: 0, y: 500)), "too short")
+        XCTAssertFalse(AskKeyboardDismiss.shouldDismiss(translation: CGPoint(x: 2, y: 10), velocity: CGPoint(x: 350, y: 400)), "sideways flick")
+        XCTAssertFalse(AskKeyboardDismiss.shouldDismiss(translation: CGPoint(x: 0, y: -30), velocity: CGPoint(x: 0, y: -400)), "upward")
+    }
 }

@@ -2261,6 +2261,46 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertEqual(askField(in: app).value as? String, "42")
     }
 
+    func testAskKeyboardDismissesBySwipingDown() {
+        let app = launch(["-askConsented", "-askHistoryFixture", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["tab-ask"].tap()
+        app.buttons["askAll"].tap()
+        app.buttons["askRecent-0"].tap()
+
+        let field = askField(in: app)
+        let keyboard = app.keyboards.firstMatch
+
+        // 1. Swiping down directly from the composer dismisses the keyboard.
+        tapOnceSettled(field)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        let onComposer = field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        onComposer.press(forDuration: 0.05, thenDragTo: onComposer.withOffset(CGVector(dx: 0, dy: 90)))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "swiping down on the composer should dismiss the keyboard")
+
+        // 2. Swiping up in the transcript keeps the keyboard open; a short downward swipe in the transcript dismisses it.
+        tapOnceSettled(field)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        let midTranscript = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+        midTranscript.press(forDuration: 0.05, thenDragTo: midTranscript.withOffset(CGVector(dx: 0, dy: -60)))
+        XCTAssertTrue(keyboard.exists, "swiping up in the transcript should keep the keyboard open")
+        midTranscript.press(forDuration: 0.05, thenDragTo: midTranscript.withOffset(CGVector(dx: 0, dy: 70)))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "swiping down in the transcript should dismiss the keyboard")
+
+        // 3. Tapping blank space in the conversation dismisses the keyboard.
+        tapOnceSettled(field)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)).tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "tapping blank space in the conversation should dismiss the keyboard")
+
+        // 4. On 问问 home, swiping down on the composer dismisses the keyboard too.
+        app.buttons["askNew"].tap()
+        XCTAssertTrue(app.buttons["askTasks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        let onHomeComposer = field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        onHomeComposer.press(forDuration: 0.05, thenDragTo: onHomeComposer.withOffset(CGVector(dx: 0, dy: 90)))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "swiping down on the home composer should dismiss the keyboard")
+    }
+
     /// A long question shows its first lines in its bubble and opens to the rest in place; a short one has nothing to
     /// open.
     func testAskLongQuestionFolds() {
