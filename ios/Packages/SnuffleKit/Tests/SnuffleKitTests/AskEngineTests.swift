@@ -791,7 +791,12 @@ struct AskEngineTests {
         ])
         let tools = AskTools.offered(for: [AskToolsTests.project(posthog: false, appStore: true)])
         var thread = AskThread(api: .responses, model: "official", question: "Q", context: "{}", history: [], tools: tools, locale: nil, timeZone: nil)
-        _ = try await engine(model).answer(&thread) { _ in }
+        var shown: [String] = []
+        _ = try await engine(model).answer(&thread) { event in
+            if case .tools(let calls) = event { shown += calls.map(\.id) }
+            if case .result(let result) = event { shown.append(result.callId) }
+        }
+        #expect(shown.isEmpty, "rejected calls stay out of user-facing progress")
         #expect(model.requests[0]["tools"]?.items?.compactMap { $0["name"]?.string } == tools.map(\.name))
         #expect(thread.steps[0].output == #"{"error":"invalid","detail":"Unknown tool \"events\". Tools: reviews, app_store_release, counting, web_search, benchmarks, think, task_create, task_list, task_update, task_delete, app_read, app_change, app_offer."}"#)
 

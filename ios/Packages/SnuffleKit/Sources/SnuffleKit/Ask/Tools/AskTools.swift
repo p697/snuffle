@@ -48,6 +48,16 @@ public enum AskTools {
     static var cardSources: [String] {
         Connectors.all.map(\.wireName) + ["web", "context"]
     }
+
+    /// The visual category of a tool by wire name.
+    public static func kind(of name: String) -> AskToolKind {
+        if name == SnuffleTools.webSearch.name { return .web }
+        if name == CountingTool.toolName || name == CountingUpdateTool.toolName { return .counting }
+        if name == BenchmarksTool.toolName { return .benchmarks }
+        if TaskTools.handles(name) { return .task }
+        if AppTools.handles(name) { return .app }
+        return .source
+    }
 }
 
 extension AskToolCall {
@@ -74,5 +84,30 @@ extension AskToolCall {
         if AskTools[name]?.isChange == true { return AskTools.changeSource(name) }
         guard let checked = try? AskTools.check(self) else { return nil }
         return checked.source(AskRun.project(checked.project, in: projects))
+    }
+
+    /// All sources the step reads in registry order (one for single-source tools, two for multi-source work or reviews).
+    public func sources(in projects: [Project]) -> [ConnectorID] {
+        if AskTools[name]?.isChange == true { return AskTools.changeSource(name).map { [$0] } ?? [] }
+        guard let checked = try? AskTools.check(self) else { return [] }
+        return checked.sources(AskRun.project(checked.project, in: projects))
+    }
+
+    /// The visual category of this tool call.
+    public var kind: AskToolKind { AskTools.kind(of: name) }
+
+    /// Whether a source or change tool call passes static argument validation against `projects`.
+    public func isValid(in projects: [Project]) -> Bool {
+        guard let spec = AskTools[name] else { return false }
+        switch spec.runner {
+        case .source:
+            guard let checked = try? AskTools.check(self) else { return false }
+            return AskRun.project(checked.project, in: projects) != nil
+        case .change(let runner):
+            guard let checked = try? runner.check(self) else { return false }
+            return AskRun.project(checked.project, in: projects) != nil
+        case .search, .think, .phone:
+            return (try? spec.validate(arguments)) != nil
+        }
     }
 }

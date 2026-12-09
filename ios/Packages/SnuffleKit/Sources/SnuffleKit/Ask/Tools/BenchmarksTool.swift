@@ -4,6 +4,8 @@ import Foundation
 /// states it, with the source, year and page. Only figures checked against their page are kept; a new one is added
 /// the same way.
 struct BenchmarksTool: SourceTool {
+    static let toolName = "benchmarks"
+
     struct Arguments: Equatable, Sendable {
         var topic: Topic?
     }

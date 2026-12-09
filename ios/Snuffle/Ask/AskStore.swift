@@ -10,6 +10,10 @@ nonisolated struct AskStep: Codable, Hashable, Identifiable {
     var title: String
     var detail: String?
     var source: ConnectorID?
+    /// All sources read by this step in registry order (e.g. GitHub + Linear, or App Store + Google Play).
+    var sources: [ConnectorID]?
+    /// Visual category for built-in steps (counting, benchmarks, tasks, app arrangement).
+    var kind: AskToolKind?
     var projectId: UUID?
     /// What was run, for a card's 口径: the HogQL or the API request.
     var query: String?
@@ -24,6 +28,12 @@ nonisolated struct AskStep: Codable, Hashable, Identifiable {
     var own: Bool?
     var searching = false
     var done = false
+
+    /// Every connector this step reads, falling back to `source` for older persisted steps.
+    var resolvedSources: [ConnectorID] {
+        if let sources, !sources.isEmpty { return sources }
+        return source.map { [$0] } ?? []
+    }
 }
 
 nonisolated struct AskTurn: Codable, Hashable, Identifiable {
@@ -913,9 +923,17 @@ final class AskStore {
                 for index in turn.steps.indices { turn.steps[index].done = true }
                 for call in calls where !turn.steps.contains(where: { $0.id == call.id }) {
                     let tool = AskTools[call.name]
-                    turn.steps.append(tool?.isSearch == true
-                        ? AskStep(id: call.id, title: String(localized: "上网搜"), detail: call.arguments["query"]?.string, searching: true)
-                        : AskStep(id: call.id, title: call.title(in: projects), source: call.source(in: projects), own: tool?.isPhone == true ? true : nil))
+                    // Skip calls whose arguments already fail static validation so internal model retries do not flash in the UI.
+                    guard call.isValid(in: projects) else { continue }
+                    if tool?.isSearch == true {
+                        turn.steps.append(AskStep(id: call.id, title: String(localized: "上网搜"), detail: call.arguments["query"]?.string, kind: .web, searching: true))
+                    } else {
+                        let sources = call.sources(in: projects)
+                        turn.steps.append(AskStep(
+                            id: call.id, title: call.title(in: projects), source: call.source(in: projects),
+                            sources: sources.isEmpty ? nil : sources, kind: call.kind, own: tool?.isPhone == true ? true : nil
+                        ))
+                    }
                 }
             }
         case .result(let result):
@@ -923,9 +941,16 @@ final class AskStore {
             update(turnId) { turn in
                 guard let index = turn.steps.firstIndex(where: { $0.id == result.callId }) else { return }
                 if !turn.steps[index].searching {
+                    // Internal argument-validation retries are model self-corrections, not user-facing lookups.
+                    if result.isInvalid && result.failure == nil {
+                        turn.steps.remove(at: index)
+                        return
+                    }
                     turn.steps[index].title = result.title
                     turn.steps[index].detail = result.detail
                     turn.steps[index].source = result.source
+                    let resolved = result.resolvedSources
+                    turn.steps[index].sources = resolved.isEmpty ? nil : resolved
                     turn.steps[index].projectId = result.projectId
                     turn.steps[index].query = result.query
                     turn.steps[index].failure = result.failure
@@ -1349,7 +1374,7 @@ final class AskStore {
         turn.fromTask = true
         turn.byRules = true
         turn.steps = brief.steps.map { result in
-            AskStep(id: result.callId, title: result.title, detail: result.detail, source: result.source, projectId: result.projectId, query: result.query, failure: result.failure, done: true)
+            AskStep(id: result.callId, title: result.title, detail: result.detail, source: result.source, sources: result.sources, projectId: result.projectId, query: result.query, failure: result.failure, done: true)
         }
         let id = append(turn, toTaskConversationOf: task)
         finished = Finished(turn: turn.id, mood: brief.answer.mood)

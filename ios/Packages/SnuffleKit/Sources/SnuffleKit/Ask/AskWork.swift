@@ -109,7 +109,9 @@ enum AskWork {
             missed(reads).map { AskJSON.Field(key: "pushesUnread", value: .string($0)) },
             AskJSON.Field(key: "changes", value: .array(shown.map { $0.json(zone: zone, brief: brief) }))
         ].compactMap { $0 }
-        return AskOutcome(json: .object(fields), detail: String(localized: "\(events.count) 项改动", bundle: .module), source: AskWork.source(project))
+        let readSources = AskWork.sources(project).filter { source in reads.contains { $0.source == source } }
+        let sources = readSources.isEmpty ? AskWork.sources(project) : readSources
+        return AskOutcome(json: .object(fields), detail: String(localized: "\(events.count) 项改动", bundle: .module), source: AskWork.source(project), sources: sources.isEmpty ? nil : sources)
     }
 
     /// Up to this many changes come with their text; at most `maxItems` are listed.
@@ -153,7 +155,9 @@ enum AskWork {
             unread(failures).map { AskJSON.Field(key: "unread", value: $0) },
             AskJSON.Field(key: "items", value: .array(shown.map { $0.json(zone: zone, textLimit: arguments.scope == .reviewRequested ? 0 : 280) }))
         ].compactMap { $0 }
-        return AskOutcome(json: .object(fields), detail: String(localized: "\(found.count) 条", bundle: .module), source: arguments.source ?? AskWork.source(project))
+        let readSources = arguments.source.map { [$0] } ?? AskWork.sources(project).filter { source in reads.contains { $0.source == source } }
+        let sources = readSources.isEmpty ? AskWork.sources(project) : readSources
+        return AskOutcome(json: .object(fields), detail: String(localized: "\(found.count) 条", bundle: .module), source: arguments.source ?? AskWork.source(project), sources: sources.isEmpty ? nil : sources)
     }
 
     // MARK: change_detail
@@ -517,6 +521,7 @@ struct ChangesTool: SourceTool {
     }
 
     func source(_ arguments: Arguments, project: Project?) -> ConnectorID? { AskWork.source(project) }
+    func sources(_ arguments: Arguments, project: Project?) -> [ConnectorID] { project.map(AskWork.sources) ?? [] }
 
     /// The days read: a `from` further back than one read reaches is held at the earliest it does, which the result's
     /// `from` shows, rather than refused.
@@ -632,6 +637,10 @@ struct IssuesTool: SourceTool {
     }
 
     func source(_ arguments: Arguments, project: Project?) -> ConnectorID? { arguments.source ?? AskWork.source(project) }
+    func sources(_ arguments: Arguments, project: Project?) -> [ConnectorID] {
+        if let source = arguments.source { return [source] }
+        return project.map(AskWork.sources) ?? []
+    }
 
     func live(_ arguments: Arguments, project: Project, provider: LiveProvider, cache: RefreshCache) async throws(ToolInvalid) -> AskOutcome {
         let project = try scopedProject(project, repository: arguments.repository)
