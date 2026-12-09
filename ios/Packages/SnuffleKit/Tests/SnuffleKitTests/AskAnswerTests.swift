@@ -27,6 +27,24 @@ struct AskAnswerTests {
         #expect(runs.map(\.card) == [nil, 1, nil, 2, nil])
     }
 
+    @Test func theCitedCardsComeOnceInTheOrderTheTextFirstCitesThem() {
+        #expect(AskText.cited("安卓 41 单[2]，iOS 52 单[1]。\n\n安卓又是 41[2]。") == [2, 1])
+        #expect(AskText.cited("没有引用的数 12。").isEmpty)
+    }
+
+    @Test func aCardDrawsTheDaysBehindItOnlyWhenItStandsForThem() throws {
+        let days = [10.0, 14, 12, 20, 6]
+        let trend = try #require(AskVisual.trend(days.enumerated().map { AskVisual.Point(label: "2026-12-0\($0.offset + 1)", value: $0.element) }, money: false, partialLast: true))
+        #expect(trend.days(behind: 62) == days, "the total")
+        #expect(trend.days(behind: 14) == days, "the average whole day")
+        #expect(trend.days(behind: 20) == days, "the latest whole day")
+        #expect(trend.days(behind: 6) == days, "today so far")
+        #expect(trend.days(behind: 14.4) == days, "rounded as a sentence rounds it")
+        #expect(trend.days(behind: 41) == nil, "a number the days do not explain")
+        let bars = try #require(AskVisual.bars([.init(label: "ios", value: 62), .init(label: "android", value: 3)], money: false))
+        #expect(bars.days(behind: 62) == nil, "only a trend has days")
+    }
+
     @Test func aMarkerAfterTheNumbersUnitCitesBoth() {
         let runs = AskText.runs("今天新增 21 人[1]，收入 9,572 美元[2]，共 3次[3]。")
         #expect(runs.map(\.text) == ["今天新增 ", "21 人", "，收入 ", "9,572 美元", "，共 ", "3次", "。"])

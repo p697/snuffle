@@ -1,13 +1,23 @@
 import SnuffleKit
 import SwiftUI
 
-/// An answer's text, the same while it streams and once it is done so nothing jumps when it finishes: the first
+/// What `AskProse` places between its paragraphs: figures, or the tiles of the numbers a paragraph cites.
+enum AskInsert: Hashable {
+    case figures([AskFigure])
+    /// Cited numbers by card (1-based), in the order the text first cites them.
+    case cards([Int])
+}
+
+/// An answer's text, the same while it streams and once it is done so nothing jumps when it finishes: a short first
 /// paragraph as the conclusion, "- " items with a hanging indent, cited numbers in semibold with a highlighter drawn
 /// under them, each figure after the paragraph that speaks of it, and, while streaming, the newest words fading in.
-struct AskProse<Figure: View>: View {
+struct AskProse<Insert: View>: View {
     var text: String
     /// Cited numbers link to these cards (1-based); none while the answer streams.
     var cards = 0
+    /// Each cited number's tile follows the paragraph, or the list, that first cites it; while the answer streams, its
+    /// place is held so the text below does not move when it comes.
+    var tiles = false
     /// When each stretch of the text arrived, while it streams (`AskArrivals`).
     var arrivals: [AskArrivals.Stretch] = []
     var streaming = false
@@ -22,19 +32,20 @@ struct AskProse<Figure: View>: View {
     var onCite: ((Int) -> Void)?
     /// Optional feedback item offered alongside Copy in the selection edit menu (for own-key answers).
     var feedback: AskSelectionFeedback?
-    /// Draws the figures that follow a paragraph.
-    var figure: ([AskFigure]) -> Figure
+    /// Draws the figures or tiles that follow a paragraph.
+    var insert: (AskInsert) -> Insert
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var scheme
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.stillFigures) private var stillFigures
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(text: String, cards: Int = 0, arrivals: [AskArrivals.Stretch] = [], streaming: Bool = false, paused: Bool = false,
+    init(text: String, cards: Int = 0, tiles: Bool = false, arrivals: [AskArrivals.Stretch] = [], streaming: Bool = false, paused: Bool = false,
          selectable: Bool = false, figures: [AskFigure?] = [], onCite: ((Int) -> Void)? = nil,
-         feedback: AskSelectionFeedback? = nil, @ViewBuilder figure: @escaping ([AskFigure]) -> Figure) {
+         feedback: AskSelectionFeedback? = nil, @ViewBuilder insert: @escaping (AskInsert) -> Insert) {
         self.text = text
         self.cards = cards
+        self.tiles = tiles
         self.arrivals = arrivals
         self.streaming = streaming
         self.paused = paused
@@ -42,7 +53,7 @@ struct AskProse<Figure: View>: View {
         self.figures = figures
         self.onCite = onCite
         self.feedback = feedback
-        self.figure = figure
+        self.insert = insert
     }
 
     private var usesSelectable: Bool { selectable && !streaming && !stillFigures }
@@ -79,8 +90,8 @@ struct AskProse<Figure: View>: View {
                     } else {
                         paragraph(blocks[group[0]])
                     }
-                case .figures(let shown):
-                    figure(shown)
+                case .insert(let inserted):
+                    insert(inserted)
                 }
             }
         }
@@ -94,19 +105,29 @@ struct AskProse<Figure: View>: View {
     private struct Row: Identifiable {
         enum Content {
             case text([Int])
-            case figures([AskFigure])
+            case insert(AskInsert)
         }
 
         var id: String
         var content: Content
     }
 
-    /// Groups text blocks between figures: when `grouped` is true (settled selectable prose), all consecutive text
-    /// blocks between figures share one row so selection spans paragraphs and bullets seamlessly; otherwise consecutive
-    /// items share a row and each other paragraph stands alone. While streaming, figures wait until the line before
-    /// them is whole, so a figure never lands inside a sentence still being written.
+    /// Groups text blocks between figures and tiles: when `grouped` is true (settled selectable prose), all consecutive
+    /// text blocks between them share one row so selection spans paragraphs and bullets seamlessly; otherwise
+    /// consecutive items share a row and each other paragraph stands alone. A paragraph's new citations bring their tiles
+    /// after it, a list's after the whole list, and then its figures. While streaming, figures and tiles wait until the
+    /// line before them is whole, so they never land inside a sentence still being written; tiles cited by a list still
+    /// being written wait at its end.
     private func rows(_ blocks: [AskParagraphs.Block], grouped: Bool) -> [Row] {
         var rows: [Row] = []
+        var cited = Set<Int>()
+        var waiting: [Int] = []
+        func tile() {
+            // Named by its first tile, so it stays the same row as the text above it grows.
+            guard let first = waiting.first else { return }
+            rows.append(Row(id: "c\(first)", content: .insert(.cards(waiting))))
+            waiting = []
+        }
         for (index, block) in blocks.enumerated() {
             if !block.pieces.isEmpty {
                 if let last = rows.last, case .text(let group) = last.content, grouped || (block.item && blocks[group[0]].item) {
@@ -116,9 +137,14 @@ struct AskProse<Figure: View>: View {
                 }
             }
             guard !streaming || block.closed else { continue }
+            if tiles {
+                for card in block.cards where (streaming || card <= cards) && cited.insert(card).inserted { waiting.append(card) }
+                if !(block.item && blocks.indices.contains(index + 1) && blocks[index + 1].item) { tile() }
+            }
             let shown = block.figures.compactMap { figures.indices.contains($0) ? figures[$0] : nil }
-            if !shown.isEmpty { rows.append(Row(id: "f\(index)", content: .figures(shown))) }
+            if !shown.isEmpty { rows.append(Row(id: "f\(index)", content: .insert(.figures(shown)))) }
         }
+        tile()
         return rows
     }
 
@@ -150,7 +176,8 @@ struct AskProse<Figure: View>: View {
             var text: Text
             if let card = piece.card {
                 var string = AttributedString(piece.text)
-                if card <= cards { string.link = URL(string: "snuffle-card://\(card)") }
+                // A picture has nothing to open.
+                if card <= cards, !stillFigures { string.link = URL(string: "snuffle-card://\(card)") }
                 text = Text(string).fontWeight(.semibold).customAttribute(AskCite(at: piece.at ?? 0))
             } else {
                 text = Text(verbatim: piece.text)
@@ -161,10 +188,10 @@ struct AskProse<Figure: View>: View {
     }
 }
 
-extension AskProse where Figure == EmptyView {
+extension AskProse where Insert == EmptyView {
     /// Text alone, as what streamed before a question stopped.
     init(text: String, selectable: Bool = false) {
-        self.init(text: text, selectable: selectable, figure: { _ in EmptyView() })
+        self.init(text: text, selectable: selectable, insert: { _ in EmptyView() })
     }
 }
 
@@ -179,6 +206,9 @@ enum AskParagraphs {
         var figures: [Int] = []
         /// A line break follows it.
         var closed = false
+
+        /// The cards it cites, in order.
+        var cards: [Int] { pieces.compactMap(\.card) }
     }
 
     struct Piece: Hashable {
@@ -199,7 +229,7 @@ enum AskParagraphs {
                 if blocks.isEmpty { waiting += line.figures } else { blocks[blocks.count - 1].figures += line.figures }
                 continue
             }
-            var block = Block(lead: blocks.isEmpty && !line.item, item: line.item, figures: waiting + line.figures, closed: line.closed)
+            var block = Block(lead: blocks.isEmpty && !line.item && lead(line.text), item: line.item, figures: waiting + line.figures, closed: line.closed)
             waiting = []
             for run in AskText.runs(line.text) {
                 let count = run.text.count
@@ -217,6 +247,19 @@ enum AskParagraphs {
         if !waiting.isEmpty { blocks.append(Block(figures: waiting, closed: true)) }
         return blocks
     }
+
+    /// Whether a first paragraph reads as a conclusion: about two lines at most, a CJK character counting as two
+    /// letters. A longer one set large and bold would be a slab, so it reads as the rest do.
+    static func lead(_ text: String) -> Bool {
+        var width = 0
+        for scalar in text.unicodeScalars {
+            width += scalar.value >= 0x2E80 ? 2 : 1
+            if width > leadWidth { return false }
+        }
+        return true
+    }
+
+    static let leadWidth = 90
 
     /// The text's length as `blocks` counts it, for marking where new text begins.
     static func length(_ text: String) -> Int {
