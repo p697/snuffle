@@ -332,6 +332,8 @@ The app, the widgets and SnuffleKit each have a `Localizable.xcstrings` (permiss
 `Snuffle/InfoPlist.xcstrings`). The source language is Simplified Chinese, written directly in the code; the other
 18 languages are the ones YouMind ships: en, zh-Hant, ja, ko, de, es, es-419, fr, it, pt-BR, pt-PT, ru, uk, tr, vi,
 th, hi, ar. A system language outside the list falls back to English (`CFBundleDevelopmentRegion`).
+`UIPrefersShowingLanguageSettings` keeps the per-app Language picker visible in iOS Settings even on single-language
+phones, and 设置 shows the active language and jumps straight there (`UIApplication.openSettingsURLString`).
 
 Writing strings:
 

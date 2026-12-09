@@ -6,6 +6,9 @@
 	<string>$(AppIdentifierPrefix)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<!-- Always show the per-app Language option in iOS Settings, even on a single-language phone. -->
+	<key>UIPrefersShowingLanguageSettings</key>
+	<true/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
