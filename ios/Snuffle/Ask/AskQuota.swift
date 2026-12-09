@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 问问's allowance in words: shares of it, never credits (`server/PROTOCOL.md`, "Quota").
 enum AskQuota {
-    /// Under this a share is nothing worth showing.
+    /// Smaller positive shares are displayed as less than one percent.
     static let sliver = 0.005
 
     /// "76%" to the whole percent, or "不到 1%" for a sliver above nothing.
@@ -43,8 +43,8 @@ extension AskAccount {
     var bonus: Double { share(credits.bonus) }
     var pack: Double { share(credits.pack) }
 
-    /// Packs go on once the allowance is used up.
-    var onBonus: Bool { credits.left <= 0 && bonus >= AskQuota.sliver }
+    /// Available credit, including top-ups, relative to one full cycle.
+    var available: Double { left + bonus }
     var gaugeColor: Color {
         switch state {
         case .ok: Palette.ink
@@ -53,10 +53,7 @@ extension AskAccount {
         }
     }
 
-    /// The gauge: the allowance left, or the packs once it is used up.
-    var gauge: Double { min(1, onBonus ? bonus : left) }
-    /// The gauge's figure: "76%", or the packs ("+50%") once the allowance is used up.
-    var gaugeText: String { onBonus ? "+" + AskQuota.share(bonus) : AskQuota.share(left) }
+    var gaugeText: String { AskQuota.share(available) }
 }
 
 /// Entry to Ask settings on 问问's home: the model in use, or the allowance left. Before account data is available
@@ -112,9 +109,9 @@ struct AskQuotaBadge: View {
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .fixedSize()
-                .contentTransition(.numericText(value: account.gauge))
+                .contentTransition(.numericText(value: account.available))
         }
-        .animation(.snappy, value: account.gauge)
+        .animation(.snappy, value: account.available)
         .padding(.horizontal, 14)
         .frame(height: 44)
         .glassBackground(in: Capsule())
@@ -132,11 +129,11 @@ struct AskLevelBar: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule().fill(Palette.track)
-                Capsule().fill(account.gaugeColor).frame(width: max(account.gauge > 0 ? height : 0, geometry.size.width * account.gauge))
+                Capsule().fill(account.gaugeColor).frame(width: max(account.available > 0 ? height : 0, geometry.size.width * min(1, account.available)))
             }
         }
         .frame(height: height)
-        .animation(.snappy, value: account.gauge)
+        .animation(.snappy, value: account.available)
     }
 }
 

@@ -18,8 +18,7 @@ final class AskClientTests: XCTestCase {
         XCTAssertFalse(pro.isFree)
         XCTAssertEqual(pro.freeTasks, 2)
         XCTAssertEqual(pro.proTasks, 12)
-        XCTAssertFalse(pro.onBonus)
-        XCTAssertEqual(pro.gauge, 0.62, accuracy: 0.0001)
+        XCTAssertEqual(pro.available, 0.62, accuracy: 0.0001)
         XCTAssertEqual(pro.gaugeText, Format.percent(0.62))
         XCTAssertEqual(pro.today, 0.0175, accuracy: 0.0001)
         XCTAssertEqual(pro.pack, 0.5)
@@ -32,10 +31,16 @@ final class AskClientTests: XCTestCase {
         XCTAssertNil(free.officialAPI)
         XCTAssertEqual(free.testPacks?.left, 2)
         // The allowance is used up and the packs go on: the gauge shows them.
-        XCTAssertTrue(free.onBonus)
-        XCTAssertEqual(free.gauge, 1)
+        XCTAssertEqual(free.available, 5)
         // A pack is five free allowances.
-        XCTAssertEqual(free.gaugeText, "+" + Format.percent(5))
+        XCTAssertEqual(free.gaugeText, Format.percent(5))
+
+        var toppedUp = pro
+        toppedUp.credits.left = 1658
+        toppedUp.credits.bonus = 1000
+        XCTAssertEqual(toppedUp.gaugeText, Format.percent(1.33))
+        XCTAssertEqual(AskQuota.share(toppedUp.left), Format.percent(0.83))
+        XCTAssertEqual(AskQuota.share(toppedUp.bonus), Format.percent(0.50))
 
         // Kept between launches with the client's own encoder.
         let kept = try AskClient.decoder.decode(AskAccount.self, from: AskClient.encoder.encode(pro))
