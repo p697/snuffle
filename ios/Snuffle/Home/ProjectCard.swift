@@ -1,10 +1,11 @@
 import SnuffleKit
 import SwiftUI
 
-/// One project on the home screen: a big number with what it is set against and the last 14 days beside it, a row per
-/// surface when two or more were used (the users' surfaces, then those watched alone under "单独看"), and up to two
-/// rows of smaller numbers. Every row has a fixed height and every number stays on screen while refreshing: a short stroke runs round the card's outline, then the digits that changed roll up and the rise
-/// is marked. A number whose source did not answer stays where it was, greyed, with when it stopped under it.
+/// One project on the home screen: a big number with what it is set against, an optional interactive UV / PV / New UV
+/// curve across Today / 24h / 7d / 30d, a row per surface when two or more were used (the users' surfaces, then those
+/// watched alone under "单独看"), and up to two rows of smaller numbers. Every row has a fixed height and every number
+/// stays on screen while refreshing: a short stroke runs round the card's outline, then the digits that changed roll up
+/// and the rise is marked. A number whose source did not answer stays where it was, greyed, with when it stopped under it.
 struct ProjectCard: View {
     @Environment(AppModel.self) private var model
     var project: Project
@@ -26,7 +27,11 @@ struct ProjectCard: View {
             change: change,
             fading: fade.isFaded(.project(project.id)),
             unchanged: change == SnapshotChange.none,
-            locked: !isPreview && model.isLocked(project)
+            locked: !isPreview && model.isLocked(project),
+            trafficMonth: isPreview ? nil : model.trafficMonths[project.id],
+            trafficMonthLoading: !isPreview && model.trafficMonthLoading.contains(project.id),
+            trafficMonthError: isPreview ? nil : model.trafficMonthErrors[project.id],
+            canSeeMonth: model.pro.isPro || model.settings.demoMode
         )
         .equatable()
         .marksSeen(.project(project.id), marked: change != nil, clock: fade)
@@ -41,6 +46,7 @@ private struct CardContent: View, Equatable {
     /// Optional: the card also shows in sheets and previews that RootView does not present.
     @Environment(RootSheets.self) private var sheets: RootSheets?
     @Environment(AskStore.self) private var ask: AskStore?
+    @Environment(AppModel.self) private var model: AppModel?
     let project: Project
     let editing: CardEditing?
     let isPreview: Bool
@@ -50,6 +56,14 @@ private struct CardContent: View, Equatable {
     let fading: Bool
     let unchanged: Bool
     let locked: Bool
+    let trafficMonth: TrafficMonth?
+    let trafficMonthLoading: Bool
+    let trafficMonthError: String?
+    let canSeeMonth: Bool
+
+    @State private var trafficMetric: TrafficMetric = .uv
+    @State private var trafficRange: TrafficRange = .today
+    @State private var selectedSurfaceId: String?
 
     static func == (lhs: CardContent, rhs: CardContent) -> Bool {
         // When editing is active, always let SwiftUI track mutations on the observable CardEditing object.
@@ -62,6 +76,10 @@ private struct CardContent: View, Equatable {
             && lhs.fading == rhs.fading
             && lhs.unchanged == rhs.unchanged
             && lhs.locked == rhs.locked
+            && lhs.trafficMonth == rhs.trafficMonth
+            && lhs.trafficMonthLoading == rhs.trafficMonthLoading
+            && lhs.trafficMonthError == rhs.trafficMonthError
+            && lhs.canSeeMonth == rhs.canSeeMonth
     }
 
     private var mark: SnapshotChange? { fading ? nil : change }
@@ -87,14 +105,41 @@ private struct CardContent: View, Equatable {
     var body: some View {
         let layout = editing?.shown ?? project.card.visible(in: project)
         let rows = surfaceRows(for: layout)
+        let showsTraffic = layout.trend && project.posthog != nil
+        let effectiveTraffic = snapshot?.fallbackTraffic
+        let displayedRows = layout.displayRows(deduplicatingTraffic: showsTraffic && editing == nil)
+        let selectedSurface = selectedSurfaceId.flatMap { id in rows.first { $0.id == id } }
         let whysByMetric = computeWhys(for: layout)
         let whySuggestions = layout.metrics.compactMap { whysByMetric[$0] }
         VStack(alignment: .leading, spacing: 12) {
             header
-            heroRow(layout: layout, whys: whysByMetric)
+            heroRow(layout: layout, whys: whysByMetric, hasSurfaces: !rows.isEmpty)
+            if showsTraffic {
+                Rectangle().fill(Palette.line).frame(height: 1)
+                TrafficCurveSection(
+                    project: project,
+                    traffic: effectiveTraffic,
+                    month: trafficMonth,
+                    monthLoading: trafficMonthLoading,
+                    monthError: trafficMonthError,
+                    selectedSurface: selectedSurface,
+                    metric: $trafficMetric,
+                    range: $trafficRange,
+                    canSeeMonth: canSeeMonth,
+                    compactHeight: !rows.isEmpty,
+                    stale: staleMark(.activeToday, size: 11),
+                    mark: mark,
+                    fading: fading,
+                    isEditing: editing != nil,
+                    isPreview: isPreview,
+                    onSelectRange: selectTrafficRange,
+                    onClearSurface: { selectedSurfaceId = nil },
+                    onRetryMonth: { model?.loadTrafficMonth(for: project, force: true) }
+                )
+            }
             if !rows.isEmpty {
                 Rectangle().fill(Palette.line).frame(height: 1)
-                surfaces(rows, layout: layout)
+                surfaces(rows, layout: layout, showsTraffic: showsTraffic, traffic: effectiveTraffic)
             }
             if let editing, let hidden = hiddenLine {
                 Button { editing.counting = true } label: {
@@ -108,9 +153,9 @@ private struct CardContent: View, Equatable {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("hiddenSurfaces")
             }
-            if !layout.small.isEmpty || editing != nil {
+            if !displayedRows.isEmpty || editing != nil {
                 Rectangle().fill(Palette.line).frame(height: 1)
-                stats(layout: layout, whys: whysByMetric)
+                stats(rows: displayedRows, whys: whysByMetric)
             }
         }
         .padding(.horizontal, 16)
@@ -121,17 +166,51 @@ private struct CardContent: View, Equatable {
             if locked { LockedOverlay() }
         }
         .modifier(CardDropArea(editing: editing))
+        .onChange(of: snapshot?.fetchedAt) { oldValue, newValue in
+            guard !isPreview, oldValue != newValue, trafficRange == .month, canSeeMonth else { return }
+            model?.loadTrafficMonth(for: project, force: true)
+        }
+        .onChange(of: canSeeMonth) { _, allowed in
+            if !allowed, trafficRange == .month { trafficRange = .today }
+        }
         .accessibilityElement(children: editing == nil ? .combine : .contain)
+        .accessibilityActivationPoint(editing == nil ? UnitPoint(x: 0.5, y: 0.14) : UnitPoint(x: 0.5, y: 0.5))
         .accessibilityIdentifier("card-\(project.name)")
         .modifier(SourcesAction(available: !isPreview && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id, opening: failedSource(of: nil)) })
         .accessibilityActions {
             if !isPreview, !locked, let ask {
                 Button("问问") { ask.openHome(scope: project.id) }
             }
+            if !isPreview, !locked, showsTraffic {
+                ForEach(TrafficMetric.allCases) { item in
+                    if item != trafficMetric {
+                        Button(String(localized: "看 \(item.accessibilityName) 曲线")) { trafficMetric = item }
+                    }
+                }
+                ForEach(TrafficRange.allCases) { item in
+                    if item != trafficRange {
+                        Button(String(localized: "切到 \(item.accessibilityTitle(locked: item.requiresPro && !canSeeMonth))")) { selectTrafficRange(item) }
+                    }
+                }
+            }
             ForEach(whySuggestions) { suggestion in
                 Button(suggestion.text) { askWhy(suggestion) }
             }
         }
+    }
+
+    private func selectTrafficRange(_ next: TrafficRange) {
+        if next.requiresPro && !canSeeMonth {
+            sheets?.openPaywall(.history)
+            return
+        }
+        trafficRange = next
+        if next == .month {
+            model?.loadTrafficMonth(for: project)
+        } else {
+            model?.cancelTrafficMonth(for: project.id)
+        }
+        Analytics.overviewTrafficChanged(metric: trafficMetric, range: next, surfaceFiltered: selectedSurfaceId != nil)
     }
 
     // MARK: 为什么？
@@ -179,6 +258,12 @@ private struct CardContent: View, Equatable {
             }
             Spacer(minLength: 8)
             stateLabel
+            if !isPreview {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Palette.faint)
+                    .accessibilityHidden(true)
+            }
         }
         .frame(height: 28)
     }
@@ -202,7 +287,7 @@ private struct CardContent: View, Equatable {
     // MARK: Big numbers
 
     @ViewBuilder
-    private func heroRow(layout: CardLayout, whys: [Metric: AskSuggestions.Suggestion]) -> some View {
+    private func heroRow(layout: CardLayout, whys: [Metric: AskSuggestions.Suggestion], hasSurfaces: Bool) -> some View {
         if layout.big.count > 1 {
             HStack(alignment: .bottom, spacing: editing == nil ? 12 : 8) {
                 ForEach(Array(layout.big.enumerated()), id: \.offset) { index, metric in
@@ -210,26 +295,7 @@ private struct CardContent: View, Equatable {
                 }
             }
         } else if let metric = layout.big.first {
-            HStack(alignment: .bottom, spacing: 12) {
-                slot(.big(0), metric: metric) { hero(metric, base: 54, paired: false, whys: whys) }
-                if layout.trend {
-                    VStack(alignment: .trailing, spacing: 4) {
-                        DayBars(values: snapshot?.dailyActive ?? [], hot: mark?[.activeToday] != nil)
-                            .frame(height: 42)
-                        Text("近 14 天活跃")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Palette.ink2)
-                            .lineLimit(1)
-                    }
-                    // Laid out before the number: it keeps its full width unless the number and its rise need some,
-                    // never for the caption above the number, which shortens instead.
-                    .frame(minWidth: 80, maxWidth: 118)
-                    .layoutPriority(1)
-                    .animation(.spring(response: 0.3, dampingFraction: 0.8), value: heroRise(metric) != nil)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text("近 14 天活跃"))
-                }
-            }
+            slot(.big(0), metric: metric) { hero(metric, base: hasSurfaces && layout.trend ? 46 : 52, paired: false, whys: whys) }
         }
     }
 
@@ -321,11 +387,11 @@ private struct CardContent: View, Equatable {
     // MARK: Surfaces
 
     /// The users' surfaces, then those watched alone under their label.
-    private func surfaces(_ rows: [ProjectSurface], layout: CardLayout) -> some View {
+    private func surfaces(_ rows: [ProjectSurface], layout: CardLayout, showsTraffic: Bool, traffic: TrafficSnapshot?) -> some View {
         let users = rows.filter(\.counted)
         let alone = rows.filter { !$0.counted }
         return VStack(spacing: 0) {
-            ForEach(users) { surfaceRow($0, layout: layout) }
+            ForEach(users) { surfaceRow($0, layout: layout, showsTraffic: showsTraffic, traffic: traffic) }
             if !alone.isEmpty {
                 HStack(spacing: 8) {
                     Text("单独看")
@@ -335,24 +401,51 @@ private struct CardContent: View, Equatable {
                 }
                 .frame(height: 22)
                 .accessibilityHidden(true)
-                ForEach(alone) { surfaceRow($0, layout: layout) }
+                ForEach(alone) { surfaceRow($0, layout: layout, showsTraffic: showsTraffic, traffic: traffic) }
             }
         }
     }
 
     @ViewBuilder
-    private func surfaceRow(_ surface: ProjectSurface, layout: CardLayout) -> some View {
+    private func surfaceRow(_ surface: ProjectSurface, layout: CardLayout, showsTraffic: Bool, traffic: TrafficSnapshot?) -> some View {
         let own = (snapshot?.surfaces ?? []).filter { $0.id == surface.id }
+        let trafficSeries: TrafficSeries? = {
+            guard showsTraffic else { return nil }
+            if trafficRange == .month { return trafficMonth?.bundle(surfaceId: surface.id)[trafficMetric] }
+            return traffic?.bundle(for: trafficRange, surfaceId: surface.id)[trafficMetric]
+        }()
+        let trafficRise: Double? = {
+            guard showsTraffic, !fading else { return nil }
+            let raw = mark?.trafficSurfaces[surface.id]?[trafficMetric] ?? 0
+            return raw > 0 ? Double(raw) : nil
+        }()
+        let barSlots = showsTraffic ? trafficRange.surfaceBarSlots : PostHogQueries.recentDays
+        let barValues: [Int] = {
+            if let trafficSeries, !trafficSeries.points.isEmpty {
+                return trafficSeries.barBuckets(count: barSlots)
+            }
+            return own.first { $0.system.isEmpty }?.days ?? []
+        }()
+        let isFocused = showsTraffic && editing == nil && selectedSurfaceId == surface.id
+        let isDimmed = showsTraffic && trafficRange == .month && trafficMonthLoading
         let row = SurfaceRow(
             surface: surface,
             numbers: own.first { $0.system.isEmpty },
             systems: surface.splitBySystem ? own.filter { !$0.system.isEmpty } : [],
             metric: layout.perSurface,
-            rise: mark?.surfaces[surface.id],
-            fading: fading
+            metricTitleOverride: showsTraffic ? "\(trafficRange.accessibilityTitle(locked: false)) \(trafficMetric.accessibilityName)" : nil,
+            overrideValue: showsTraffic ? trafficSeries?.total : nil,
+            barValues: barValues,
+            barSlots: barSlots,
+            barSpacing: showsTraffic && trafficRange == .week ? 2 : 1,
+            rise: showsTraffic ? trafficRise : mark?.surfaces[surface.id],
+            fading: fading,
+            selected: isFocused,
+            dimmed: isDimmed,
+            compact: showsTraffic
         )
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         if let editing {
-            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
             Button { editing.surface = surface.id } label: {
                 row.padding(.horizontal, 6).contentShape(shape)
             }
@@ -360,6 +453,20 @@ private struct CardContent: View, Equatable {
             .background(editing.surface == surface.id ? accent.opacity(0.3) : .clear, in: shape)
             .padding(.horizontal, -6)
             .accessibilityIdentifier("row-\(surface.id)")
+        } else if showsTraffic && !isPreview {
+            Button {
+                model?.feedback.select()
+                let next = selectedSurfaceId == surface.id ? nil : surface.id
+                withAnimation(.snappy(duration: 0.24)) { selectedSurfaceId = next }
+                Analytics.overviewTrafficChanged(metric: trafficMetric, range: trafficRange, surfaceFiltered: next != nil)
+            } label: {
+                row.padding(.horizontal, 6).contentShape(shape)
+            }
+            .buttonStyle(.plain)
+            .background(isFocused ? Palette.track : .clear, in: shape)
+            .padding(.horizontal, -6)
+            .accessibilityAddTraits(isFocused ? .isSelected : [])
+            .accessibilityIdentifier("trafficSurface-\(surface.id)")
         } else {
             row
         }
@@ -374,8 +481,7 @@ private struct CardContent: View, Equatable {
     // MARK: Small numbers
 
     @ViewBuilder
-    private func stats(layout: CardLayout, whys: [Metric: AskSuggestions.Suggestion]) -> some View {
-        let rows = layout.rows
+    private func stats(rows: [[Metric]], whys: [Metric: AskSuggestions.Suggestion]) -> some View {
         if let editing {
             VStack(spacing: 10) {
                 Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 10) {
@@ -632,16 +738,17 @@ private struct DragTile: View {
 /// Drawn in a single `Canvas` to avoid 14 rounded-rect views + a GeometryReader per sparkline on Home.
 struct DayBars: View {
     var values: [Int]
+    var slots: Int = PostHogQueries.recentDays
     var hot = false
     var spacing: CGFloat = 2
     @Environment(\.accent) private var accent
 
     var body: some View {
-        let slots = PostHogQueries.recentDays
-        let shown = Array(values.suffix(slots))
+        let count = max(1, slots)
+        let shown = Array(values.suffix(count))
         let peak = CGFloat(max(1, shown.max() ?? 1))
-        var ratios = Array(repeating: CGFloat(0), count: slots)
-        let pad = slots - shown.count
+        var ratios = Array(repeating: CGFloat(0), count: count)
+        let pad = count - shown.count
         for index in shown.indices {
             ratios[pad + index] = CGFloat(shown[index]) / peak
         }
@@ -722,24 +829,32 @@ nonisolated private struct Line: Shape {
     }
 }
 
-/// One surface on a card: its picture and name, its systems' people when it is split by system, its last 14 days, and
-/// its number (`CardLayout.perSurface`), marked like the card's own when it rose.
+/// One surface on a card: its picture and name, its systems' people when it is split by system, its vertical bar
+/// chart (following the card's traffic window when the traffic curve is shown, else the last 14 days), and its number.
 private struct SurfaceRow: View {
     var surface: ProjectSurface
     var numbers: SurfaceNumbers?
     var systems: [SurfaceNumbers]
     var metric: Metric
+    var metricTitleOverride: String?
+    var overrideValue: Int?
+    var barValues: [Int]
+    var barSlots: Int
+    var barSpacing: CGFloat
     var rise: Double?
     var fading: Bool
+    var selected: Bool
+    var dimmed: Bool
+    var compact: Bool
 
     var body: some View {
-        let value = numbers?.value(metric)
+        let value = overrideValue ?? numbers?.value(metric)
         let text = metric.text(value.map(Double.init))
         let detail = systems.compactMap { row in row.value(metric).map { "\(PlatformStyle.name(row.system)) \(Format.number($0))" } }.joined(separator: " · ")
         HStack(spacing: 10) {
             Image(systemName: surface.shownIcon.symbol)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(selected ? Palette.ink : Palette.ink2)
                 .frame(width: 22, height: 22)
             // The rise follows the name, as on the small numbers, so the numbers keep one right edge. Short of room the
             // systems' counts go first, then the name's end; the rise and the number keep their size.
@@ -752,25 +867,27 @@ private struct SurfaceRow: View {
                     .fixedSize()
                     name.lineLimit(1)
                 }
-                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 11, collapses: true)
+                DeltaChip(text: rise.map(metric.delta), visible: rise != nil, size: 10.5, collapses: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            DayBars(values: numbers?.days ?? [], hot: rise != nil && !fading, spacing: 1)
+            DayBars(values: barValues, slots: barSlots, hot: rise != nil && !fading, spacing: barSpacing)
                 .frame(width: 52, height: 18)
-            Odometer(text: text, size: NumberSize.fit(text, base: 24), color: Palette.ink)
+                .opacity(dimmed ? 0.42 : 1)
+            Odometer(text: text, size: NumberSize.fit(text, base: compact ? 22 : 24), color: Palette.ink)
                 .padding(.horizontal, 1)
-                .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: fading, height: 9) }
-                .frame(minWidth: 62, alignment: .trailing)
+                .background(alignment: .bottomLeading) { Highlighter(on: rise != nil, fading: fading, height: 8) }
+                .frame(minWidth: 58, alignment: .trailing)
                 .fixedSize()
+                .opacity(dimmed ? 0.42 : 1)
         }
-        .frame(height: 38)
+        .frame(height: compact ? 35 : 38)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: [surface.title, detail, "\(metric.title) \(text)"].filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: [surface.title, detail, "\(metricTitleOverride ?? metric.title) \(text)"].filter { !$0.isEmpty }.joined(separator: ", ")))
     }
 
     private var name: some View {
         Text(verbatim: surface.title)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.system(size: 14, weight: selected ? .bold : .semibold))
             .foregroundStyle(Palette.ink)
     }
 }

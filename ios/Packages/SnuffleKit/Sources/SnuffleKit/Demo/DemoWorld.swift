@@ -327,6 +327,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             func part(_ value: Double?) -> Int { Int(((value ?? 0) * share).rounded()) }
             return SurfaceNumbers(id: surface.id, daily: snapshot.dailyActive.map { part(Double($0)) }, week: part(values[.activeWeek]), weekBefore: part(previous[.activeWeek]), month: part(values[.activeMonth]))
         }
+        snapshot.traffic = demoTraffic(for: project, snapshot: snapshot, surfaces: surfaces, recent: recent, scale: scale)
         // Each surface's own numbers (`Metric.surface`); the total only for the users' surfaces.
         for surface in surfaces.shown {
             let share = DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)
@@ -365,6 +366,178 @@ public struct DemoWorld: Codable, Sendable, Equatable {
             snapshot[.reviewsToAnswer] = Double(reviews.filter { $0.projectId == project.id && $0.needsReply }.count)
         }
         return snapshot
+    }
+
+    /// Deterministic hourly (today + rolling 24h) and 7-day traffic curves for demo mode, matching the snapshot's own
+    /// headline numbers and moving smoothly when `advance` adds new users, active people or page views.
+    private func demoTraffic(for project: Project, snapshot: ProjectSnapshot, surfaces: [ProjectSurface], recent: [ProjectBoard.Day], scale: Double) -> TrafficSnapshot {
+        let clock = ProjectClock(now: simulatedNow, timeZoneIdentifier: project.posthog?.timeZone)
+        let hoursToday = max(1, min(24, clock.hoursSoFar))
+        let hourStart = clock.todayStart.addingTimeInterval(Double(hoursToday - 1) * 3600)
+        // Diurnal traffic weights across 24 hours (quiet overnight, peaks late morning & evening).
+        let weights: [Double] = [
+            0.22, 0.16, 0.12, 0.09, 0.10, 0.13, 0.18, 0.28,
+            0.45, 0.62, 0.74, 0.71, 0.78, 0.73, 0.86, 0.82,
+            0.88, 0.84, 0.79, 0.85, 0.92, 0.80, 0.56, 0.34
+        ]
+
+        func spread(total: Int, count: Int, shift: Double) -> [Int] {
+            guard count > 0 else { return [] }
+            guard total > 0 else { return Array(repeating: 0, count: count) }
+            let raw = (0..<count).map { index in
+                max(0.05, weights[index % 24] * (1.0 + sin(Double(index) * 1.3 + shift) * 0.1))
+            }
+            let sum = raw.reduce(0, +)
+            var out = raw.map { Int((Double(total) * $0 / sum).rounded()) }
+            let diff = total - out.reduce(0, +)
+            out[count - 1] = max(0, out[count - 1] + diff)
+            return out
+        }
+
+        func makeScope(
+            todayUV: Int, prevUV: Int, todayPV: Int, prevPV: Int, todayNew: Int, prevNew: Int,
+            weekUV: Int, weekUVPrev: Int, weekNew: Int, weekNewPrev: Int,
+            dailyUV14: [Int], dailyNew14: [Int], seed: Double
+        ) -> (today: TrafficBundle, rolling: TrafficBundle, week: TrafficBundle) {
+            let yestUVFull = max(prevUV, Int((Double(max(1, prevUV)) / max(0.15, Double(hoursToday) / 24.0)).rounded()))
+            let yestPVFull = max(prevPV, Int((Double(max(1, prevPV)) / max(0.15, Double(hoursToday) / 24.0)).rounded()))
+            let yestNewFull = max(prevNew, Int((Double(max(1, prevNew)) / max(0.15, Double(hoursToday) / 24.0)).rounded()))
+
+            let uvTodayPts = spread(total: max(todayUV, Int(Double(todayUV) * 1.45)), count: hoursToday, shift: seed)
+            let uvYestPts = spread(total: max(yestUVFull, Int(Double(yestUVFull) * 1.45)), count: 24, shift: seed + 0.7)
+            let pvTodayPts = spread(total: todayPV, count: hoursToday, shift: seed + 1.3)
+            let pvYestPts = spread(total: yestPVFull, count: 24, shift: seed + 1.9)
+            let newTodayPts = spread(total: todayNew, count: hoursToday, shift: seed + 2.4)
+            let newYestPts = spread(total: yestNewFull, count: 24, shift: seed + 2.9)
+
+            let uv24Pts = PostHogTraffic.rolling24(uvYestPts + uvTodayPts, hoursToday: hoursToday)
+            let pv24Pts = PostHogTraffic.rolling24(pvYestPts + pvTodayPts, hoursToday: hoursToday)
+            let new24Pts = PostHogTraffic.rolling24(newYestPts + newTodayPts, hoursToday: hoursToday)
+
+            let pvRatio = todayUV > 0 ? max(1.5, Double(todayPV) / Double(todayUV)) : 3.2
+            let dailyPV14 = dailyUV14.enumerated().map { idx, u in
+                idx == dailyUV14.count - 1 ? todayPV : Int((Double(u) * pvRatio * (0.94 + Double(idx % 4) * 0.04)).rounded())
+            }
+            let last7UV = Array(dailyUV14.suffix(7))
+            let prev7UV = dailyUV14.count >= 14 ? Array(dailyUV14.prefix(7)) : []
+            let last7PV = Array(dailyPV14.suffix(7))
+            let prev7PV = dailyPV14.count >= 14 ? Array(dailyPV14.prefix(7)) : []
+            let last7New = Array(dailyNew14.suffix(7))
+            let prev7New = dailyNew14.count >= 14 ? Array(dailyNew14.prefix(7)) : []
+
+            let uv24Total = max(todayUV, Int((Double(todayUV) + Double(yestUVFull) * Double(24 - hoursToday) / 24.0 * 0.82).rounded()))
+            let today = TrafficBundle(
+                uv: TrafficSeries(total: todayUV, previousTotal: prevUV, points: uvTodayPts, previousPoints: uvYestPts),
+                pv: TrafficSeries(total: todayPV, previousTotal: prevPV, points: pvTodayPts, previousPoints: pvYestPts),
+                newUsers: TrafficSeries(total: todayNew, previousTotal: prevNew, points: newTodayPts, previousPoints: newYestPts)
+            )
+            let rolling = TrafficBundle(
+                uv: TrafficSeries(total: uv24Total, previousTotal: yestUVFull, points: uv24Pts),
+                pv: TrafficSeries(total: pv24Pts.reduce(0, +), previousTotal: yestPVFull, points: pv24Pts),
+                newUsers: TrafficSeries(total: new24Pts.reduce(0, +), previousTotal: yestNewFull, points: new24Pts)
+            )
+            let week = TrafficBundle(
+                uv: TrafficSeries(total: weekUV, previousTotal: weekUVPrev, points: last7UV, previousPoints: prev7UV),
+                pv: TrafficSeries(total: last7PV.reduce(0, +), previousTotal: prev7PV.isEmpty ? nil : prev7PV.reduce(0, +), points: last7PV, previousPoints: prev7PV),
+                newUsers: TrafficSeries(total: weekNew, previousTotal: weekNewPrev, points: last7New, previousPoints: prev7New)
+            )
+            return (today, rolling, week)
+        }
+
+        let todayUV = Int((snapshot.values[.activeToday] ?? 0).rounded())
+        let prevUV = Int((snapshot.previous[.activeToday] ?? Double(todayUV) * 0.92).rounded())
+        let todayPV = Int((snapshot.values[.pageviews] ?? Double(todayUV) * 3.4).rounded())
+        let prevPV = Int((Double(todayPV) * 0.91).rounded())
+        let todayNew = Int((snapshot.values[.newUsers] ?? 0).rounded())
+        let prevNew = Int((snapshot.previous[.newUsers] ?? Double(todayNew) * 0.9).rounded())
+        let weekUV = Int((snapshot.values[.activeWeek] ?? 0).rounded())
+        let weekUVPrev = Int((snapshot.previous[.activeWeek] ?? 0).rounded())
+        let weekNew = Int((snapshot.values[.newWeek] ?? 0).rounded())
+        let weekNewPrev = Int((snapshot.previous[.newWeek] ?? 0).rounded())
+        let dailyNew14 = Array(recent.map { Int((Double($0.new.values.reduce(0, +)) * scale).rounded()) }.dropLast()) + [todayNew]
+
+        let rootSeed = Double(project.id.uuid.15 % 17) * 0.37
+        let totalBundles = makeScope(
+            todayUV: todayUV, prevUV: prevUV, todayPV: todayPV, prevPV: prevPV, todayNew: todayNew, prevNew: prevNew,
+            weekUV: weekUV, weekUVPrev: weekUVPrev, weekNew: weekNew, weekNewPrev: weekNewPrev,
+            dailyUV14: snapshot.dailyActive, dailyNew14: dailyNew14, seed: rootSeed
+        )
+
+        var surfacesToday: [String: TrafficBundle] = [:]
+        var surfaces24Hours: [String: TrafficBundle] = [:]
+        var surfacesWeek: [String: TrafficBundle] = [:]
+        for (offset, surface) in project.surfaceRows.enumerated() {
+            let share = DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)
+            let sTodayUV = Int((Double(todayUV) * share).rounded())
+            let sPrevUV = Int((Double(prevUV) * share).rounded())
+            let sTodayPV = Int((Double(todayPV) * share * (surface.counted ? 1.0 : 0.65)).rounded())
+            let sPrevPV = Int((Double(prevPV) * share * (surface.counted ? 1.0 : 0.65)).rounded())
+            let sTodayNew = Int((Double(todayNew) * share).rounded())
+            let sPrevNew = Int((Double(prevNew) * share).rounded())
+            let sWeekUV = Int((Double(weekUV) * share).rounded())
+            let sWeekUVPrev = Int((Double(weekUVPrev) * share).rounded())
+            let sWeekNew = Int((Double(weekNew) * share).rounded())
+            let sWeekNewPrev = Int((Double(weekNewPrev) * share).rounded())
+            let sDailyUV14 = snapshot.dailyActive.map { Int((Double($0) * share).rounded()) }
+            let sDailyNew14 = dailyNew14.map { Int((Double($0) * share).rounded()) }
+            let sb = makeScope(
+                todayUV: sTodayUV, prevUV: sPrevUV, todayPV: sTodayPV, prevPV: sPrevPV, todayNew: sTodayNew, prevNew: sPrevNew,
+                weekUV: sWeekUV, weekUVPrev: sWeekUVPrev, weekNew: sWeekNew, weekNewPrev: sWeekNewPrev,
+                dailyUV14: sDailyUV14, dailyNew14: sDailyNew14, seed: rootSeed + Double(offset + 1) * 1.13
+            )
+            surfacesToday[surface.id] = sb.today
+            surfaces24Hours[surface.id] = sb.rolling
+            surfacesWeek[surface.id] = sb.week
+        }
+
+        return TrafficSnapshot(
+            hourStart: hourStart,
+            hoursToday: hoursToday,
+            today: totalBundles.today,
+            last24Hours: totalBundles.rolling,
+            week: totalBundles.week,
+            surfacesToday: surfacesToday,
+            surfaces24Hours: surfaces24Hours,
+            surfacesWeek: surfacesWeek
+        )
+    }
+
+    /// On-demand 30-day traffic curve for demo mode.
+    public func trafficMonth(for project: Project) -> TrafficMonth? {
+        guard project.posthog != nil, let snap = snapshot(for: project) else { return nil }
+        let surfaces = project.metrics.surfaces ?? DemoWorld.surfaces(project.id)
+        let scale = DemoWorld.scale(project.id, counting: project.metrics.surfaces)
+        let days30 = board(for: project.id, days: 30, total: nil).days
+        let todayUV = Int((snap.values[.activeToday] ?? 0).rounded())
+        let todayPV = Int((snap.values[.pageviews] ?? Double(todayUV) * 3.4).rounded())
+        let todayNew = Int((snap.values[.newUsers] ?? 0).rounded())
+        let pvRatio = todayUV > 0 ? max(1.5, Double(todayPV) / Double(todayUV)) : 3.2
+
+        let uvPts = Array(days30.map { Int((Double($0.active.values.reduce(0, +)) * scale).rounded()) }.dropLast()) + [todayUV]
+        let newPts = Array(days30.map { Int((Double($0.new.values.reduce(0, +)) * scale).rounded()) }.dropLast()) + [todayNew]
+        let pvPts = uvPts.enumerated().map { idx, u in
+            idx == uvPts.count - 1 ? todayPV : Int((Double(u) * pvRatio * (0.93 + Double(idx % 5) * 0.03)).rounded())
+        }
+        let monthUVTotal = Int((snap.values[.activeMonth] ?? Double(uvPts.reduce(0, +)) * 0.4).rounded())
+        let total = TrafficBundle(
+            uv: TrafficSeries(total: monthUVTotal, previousTotal: Int((Double(monthUVTotal) * 0.84).rounded()), points: uvPts),
+            pv: TrafficSeries(total: pvPts.reduce(0, +), previousTotal: Int((Double(pvPts.reduce(0, +)) * 0.82).rounded()), points: pvPts),
+            newUsers: TrafficSeries(total: newPts.reduce(0, +), previousTotal: Int((Double(newPts.reduce(0, +)) * 0.86).rounded()), points: newPts)
+        )
+        var bySurface: [String: TrafficBundle] = [:]
+        for surface in project.surfaceRows {
+            let share = DemoWorld.rowShare(of: surface, in: project.id, counting: surfaces)
+            let sUV = uvPts.map { Int((Double($0) * share).rounded()) }
+            let sPV = pvPts.map { Int((Double($0) * share * (surface.counted ? 1.0 : 0.65)).rounded()) }
+            let sNew = newPts.map { Int((Double($0) * share).rounded()) }
+            let sUVTotal = Int((Double(monthUVTotal) * share).rounded())
+            bySurface[surface.id] = TrafficBundle(
+                uv: TrafficSeries(total: sUVTotal, previousTotal: Int((Double(sUVTotal) * 0.84).rounded()), points: sUV),
+                pv: TrafficSeries(total: sPV.reduce(0, +), previousTotal: Int((Double(sPV.reduce(0, +)) * 0.82).rounded()), points: sPV),
+                newUsers: TrafficSeries(total: sNew.reduce(0, +), previousTotal: Int((Double(sNew.reduce(0, +)) * 0.86).rounded()), points: sNew)
+            )
+        }
+        return TrafficMonth(readAt: simulatedNow, countedAs: project.metrics.inEffect, total: total, surfaces: bySurface)
     }
 
     /// A refresh in the failure scenario: Pocket Ferry's RevenueCat answers nothing, so its numbers stay where the last

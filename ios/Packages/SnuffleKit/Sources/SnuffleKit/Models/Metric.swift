@@ -443,6 +443,17 @@ public struct CardLayout: Codable, Hashable, Sendable {
     public var small: [Metric] { rows.flatMap(\.self) }
     public var metrics: [Metric] { big + small }
 
+    /// The legacy default PostHog traffic row whose metrics are all natively presented by the overview traffic curve module.
+    public static let defaultTrafficRow: [Metric] = [.activeToday, .activeWeek, .newWeek]
+
+    /// Rows drawn beneath the card's surfaces. When the traffic curve module is visible (`deduplicatingTraffic`),
+    /// drops the unmodified legacy default traffic row (`activeToday / activeWeek / newWeek`) so those numbers never
+    /// appear twice, while preserving every custom row and non-traffic connector row.
+    public func displayRows(deduplicatingTraffic: Bool) -> [[Metric]] {
+        guard deduplicatingTraffic else { return rows }
+        return rows.filter { $0 != Self.defaultTrafficRow }
+    }
+
     public subscript(slot: CardSlot) -> Metric? {
         switch slot {
         case .big(let index): big.indices.contains(index) ? big[index] : nil

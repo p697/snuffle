@@ -13,6 +13,8 @@ public struct ProjectSnapshot: Hashable, Sendable {
     public var previous: [Metric: Double]
     /// People active on each of the last 14 days, oldest first; the last is today so far.
     public var dailyActive: [Int]
+    /// Hourly (today + rolling 24h) and 7-day UV/PV/New curves for the card's traffic module, project-wide and per surface.
+    public var traffic: TrafficSnapshot?
     /// Everyone counted in the total, by platform, largest first.
     public var platforms: [PlatformCount]
     /// Each shown surface's active people, and each system's of a surface split by system, when the card may show a
@@ -42,6 +44,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
         values: [Metric: Double] = [:],
         previous: [Metric: Double] = [:],
         dailyActive: [Int] = [],
+        traffic: TrafficSnapshot? = nil,
         platforms: [PlatformCount] = [],
         surfaces: [SurfaceNumbers] = [],
         revenueSource: ConnectorID? = nil,
@@ -59,6 +62,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
         self.values = values
         self.previous = previous
         self.dailyActive = dailyActive
+        self.traffic = traffic
         self.platforms = platforms
         self.surfaces = surfaces
         self.revenueSource = revenueSource
@@ -131,6 +135,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
         if sameDayFailure && sameCounting {
             merged.previous = self.previous.merging(previous.previous) { mine, _ in mine }
             if dailyActive.isEmpty { merged.dailyActive = previous.dailyActive }
+            if traffic == nil { merged.traffic = previous.traffic }
             if platforms.isEmpty { merged.platforms = previous.platforms }
             if surfaces.isEmpty { merged.surfaces = previous.surfaces }
         }
@@ -156,7 +161,7 @@ public struct ProjectSnapshot: Hashable, Sendable {
 
 extension ProjectSnapshot: Codable {
     enum CodingKeys: String, CodingKey {
-        case projectId, fetchedAt, dayStart, values, previous, dailyActive, platforms, surfaces, revenueSource, hourlyReadAt, hourlyRead, failures, readAt, countedAs, userTally, publicReviewsReadAt
+        case projectId, fetchedAt, dayStart, values, previous, dailyActive, traffic, platforms, surfaces, revenueSource, hourlyReadAt, hourlyRead, failures, readAt, countedAs, userTally, publicReviewsReadAt
     }
 
     /// Values are stored by metric id. A cache from before metrics had ids reads as empty: the next refresh fills it.
@@ -168,6 +173,7 @@ extension ProjectSnapshot: Codable {
         values = Self.decodeMetrics(try container.decodeIfPresent([String: Double].self, forKey: .values))
         previous = Self.decodeMetrics(try container.decodeIfPresent([String: Double].self, forKey: .previous))
         dailyActive = try container.decodeIfPresent([Int].self, forKey: .dailyActive) ?? []
+        traffic = (try? container.decodeIfPresent(TrafficSnapshot.self, forKey: .traffic)) ?? nil
         platforms = try container.decodeIfPresent([PlatformCount].self, forKey: .platforms) ?? []
         surfaces = (try? container.decodeIfPresent([SurfaceNumbers].self, forKey: .surfaces)) ?? []
         revenueSource = try container.decodeIfPresent(ConnectorID.self, forKey: .revenueSource)
@@ -194,6 +200,7 @@ extension ProjectSnapshot: Codable {
         try container.encode(Dictionary(uniqueKeysWithValues: values.map { ($0.key.id, $0.value) }), forKey: .values)
         try container.encode(Dictionary(uniqueKeysWithValues: previous.map { ($0.key.id, $0.value) }), forKey: .previous)
         try container.encode(dailyActive, forKey: .dailyActive)
+        try container.encodeIfPresent(traffic, forKey: .traffic)
         try container.encode(platforms, forKey: .platforms)
         if !surfaces.isEmpty { try container.encode(surfaces, forKey: .surfaces) }
         try container.encodeIfPresent(revenueSource, forKey: .revenueSource)
@@ -328,12 +335,15 @@ public struct SnapshotChange: Codable, Hashable, Sendable {
     public var deltas: [Metric: Double]
     /// How much each surface row's number (`CardLayout.perSurface`) changed, by surface id.
     public var surfaces: [String: Double]
+    /// How much each surface's today UV / PV / New UV changed, by surface id, for the overview card's traffic animations.
+    public var trafficSurfaces: [String: TrafficSurfaceDelta]
 
     public static let none = SnapshotChange(deltas: [:])
 
-    public init(deltas: [Metric: Double], surfaces: [String: Double] = [:]) {
+    public init(deltas: [Metric: Double], surfaces: [String: Double] = [:], trafficSurfaces: [String: TrafficSurfaceDelta] = [:]) {
         self.deltas = deltas
         self.surfaces = surfaces
+        self.trafficSurfaces = trafficSurfaces
     }
 
     /// The differences among `metrics` (what a card or the strip shows), and of each surface row's `perSurface` number when
@@ -357,12 +367,25 @@ public struct SnapshotChange: Codable, Hashable, Sendable {
                 surfaces[id] = Double(after - before)
             }
         }
-        self.init(deltas: deltas, surfaces: surfaces)
+        var trafficSurfaces: [String: TrafficSurfaceDelta] = [:]
+        if sameCounting, let oldTraffic = old.traffic, let newTraffic = new.traffic {
+            for (id, after) in newTraffic.surfacesToday {
+                guard let before = oldTraffic.surfacesToday[id] else { continue }
+                let delta = TrafficSurfaceDelta(
+                    uv: after.uv.total - before.uv.total,
+                    pv: after.pv.total - before.pv.total,
+                    newUsers: after.newUsers.total - before.newUsers.total
+                )
+                if !delta.isEmpty { trafficSurfaces[id] = delta }
+            }
+        }
+        self.init(deltas: deltas, surfaces: surfaces, trafficSurfaces: trafficSurfaces)
     }
 
     /// A missing entry has no comparable mark. An empty change represents the quiet card's +0.
     public static func overview(for project: Project, from old: ProjectSnapshot?, to new: ProjectSnapshot) -> Self? {
-        let metrics = project.card.visible(in: project).metrics + MetricsInUse.board + Metric.sales
+        let trafficMetrics: [Metric] = project.posthog != nil && project.card.trend ? [.activeToday, .pageviews, .newUsers] : []
+        let metrics = project.card.visible(in: project).metrics + MetricsInUse.board + Metric.sales + trafficMetrics
         let perSurface = project.surfaceRows.isEmpty ? nil : project.card.perSurface
         let change = Self(from: old, to: new, metrics: metrics, perSurface: perSurface)
         if change.isNews { return change }
@@ -371,21 +394,27 @@ public struct SnapshotChange: Codable, Hashable, Sendable {
 
     /// The positive marks used for celebrations and the other tabs.
     public var increases: Self {
-        Self(deltas: deltas.filter { $0.value > 0 }, surfaces: surfaces.filter { $0.value > 0 })
+        Self(
+            deltas: deltas.filter { $0.value > 0 },
+            surfaces: surfaces.filter { $0.value > 0 },
+            trafficSurfaces: trafficSurfaces.mapValues(\.increases).filter { !$0.value.isEmpty }
+        )
     }
 
-    private enum CodingKeys: CodingKey { case deltas, surfaces }
+    private enum CodingKeys: CodingKey { case deltas, surfaces, trafficSurfaces }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         deltas = ProjectSnapshot.decodeMetrics(try values.decode([String: Double].self, forKey: .deltas))
         surfaces = try values.decode([String: Double].self, forKey: .surfaces)
+        trafficSurfaces = (try? values.decodeIfPresent([String: TrafficSurfaceDelta].self, forKey: .trafficSurfaces)) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(Dictionary(uniqueKeysWithValues: deltas.map { ($0.key.id, $0.value) }), forKey: .deltas)
         try values.encode(surfaces, forKey: .surfaces)
+        if !trafficSurfaces.isEmpty { try values.encode(trafficSurfaces, forKey: .trafficSurfaces) }
     }
 
     /// Each surface's own number for `metric`, by id; a system's people are part of their surface's.
@@ -399,7 +428,7 @@ public struct SnapshotChange: Codable, Hashable, Sendable {
     public var isUp: Bool { deltas.contains { $0.value > 0 && $0.key.rise == .celebrate } }
     public var hasSale: Bool { deltas.contains { $0.value > 0 && $0.key.isSale } }
     /// Anything to mark, including a new review to answer.
-    public var isNews: Bool { !deltas.isEmpty || !surfaces.isEmpty }
+    public var isNews: Bool { !deltas.isEmpty || !surfaces.isEmpty || !trafficSurfaces.isEmpty }
 
     /// Adds another project's deltas, for the strip; surface rows belong to their own card and are not added.
     public mutating func add(_ other: SnapshotChange) {

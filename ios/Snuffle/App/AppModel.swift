@@ -1435,11 +1435,73 @@ final class AppModel {
     /// Reads a project again, quietly, after its counting or surface rows changed.
     private func refreshRecounted(_ project: Project) async {
         boards[project.id] = nil
+        clearTrafficMonth(project.id)
         await reread([project])
     }
 
     /// Boards read while the app is open, by project and range, so going back to a project shows it at once.
     private(set) var boards: [UUID: [Int: ProjectBoard]] = [:]
+
+    /// On-demand 30-day traffic curves cached hourly while the app is open, keyed by project id.
+    private(set) var trafficMonths: [UUID: TrafficMonth] = [:]
+    /// Projects whose 30-day traffic curve is currently being read.
+    private(set) var trafficMonthLoading: Set<UUID> = []
+    /// Error message when a project's 30-day traffic curve failed to load.
+    private(set) var trafficMonthErrors: [UUID: String] = [:]
+    @ObservationIgnored private var trafficMonthTasks: [UUID: Task<Void, Never>] = [:]
+
+    /// Reads a project's 30-day traffic curve on demand (Pro), reusing a fresh hourly cache unless `force` is true.
+    func loadTrafficMonth(for project: Project, force: Bool = false) {
+        guard project.posthog != nil else { return }
+        if !force, let cached = trafficMonths[project.id], cached.isFresh(for: project.metrics, at: Date()) {
+            trafficMonthErrors[project.id] = nil
+            return
+        }
+        trafficMonthTasks[project.id]?.cancel()
+        trafficMonthLoading.insert(project.id)
+        trafficMonthErrors[project.id] = nil
+        let projectId = project.id
+        let activeProvider = provider
+        trafficMonthTasks[projectId] = Task { [weak self] in
+            defer {
+                self?.trafficMonthLoading.remove(projectId)
+                self?.trafficMonthTasks[projectId] = nil
+            }
+            do {
+                let month = try await activeProvider.trafficMonth(for: project)
+                guard !Task.isCancelled, let self else { return }
+                if let month {
+                    self.trafficMonths[projectId] = month
+                    self.trafficMonthErrors[projectId] = nil
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.trafficMonthErrors[projectId] = describe(error)
+            }
+        }
+    }
+
+    /// Cancels an in-flight 30-day traffic curve read when the person switches back to a local range.
+    func cancelTrafficMonth(for projectId: UUID) {
+        trafficMonthTasks.removeValue(forKey: projectId)?.cancel()
+        trafficMonthLoading.remove(projectId)
+    }
+
+    private func clearTrafficMonth(_ projectId: UUID) {
+        cancelTrafficMonth(for: projectId)
+        trafficMonths[projectId] = nil
+        trafficMonthErrors[projectId] = nil
+    }
+
+    private func clearAllTrafficMonths() {
+        for task in trafficMonthTasks.values { task.cancel() }
+        trafficMonthTasks.removeAll()
+        trafficMonthLoading.removeAll()
+        trafficMonths.removeAll()
+        trafficMonthErrors.removeAll()
+    }
 
     /// Reads a project's board for the last `days` days; today's total by platform gives the daily totals.
     func loadBoard(_ project: Project, days: Int) async throws {
@@ -1578,6 +1640,7 @@ final class AppModel {
         if rest != original { save(project: project) }
         if counting {
             boards[project.id] = nil
+            clearTrafficMonth(project.id)
             Analytics.countingChanged(source, settings: project.metrics)
         }
         // The 收入 tab's days were read another way: it reads them again rather than show the old ones.
@@ -1605,6 +1668,7 @@ final class AppModel {
         cache.reviews[project.id] = nil
         cache.listings[project.id] = nil
         boards[project.id] = nil
+        clearTrafficMonth(project.id)
         dashboardLists[project.id] = nil
         openBoards[project.id] = nil
         dashboardNumbers = dashboardNumbers.filter { $0.key.projectId != project.id }
@@ -1693,6 +1757,7 @@ final class AppModel {
     private func switchMode() {
         stripeRevenueChangedAt = [:]
         boards = [:]
+        clearAllTrafficMonths()
         dashboardLists = [:]
         openBoards = [:]
         dashboardNumbers = [:]

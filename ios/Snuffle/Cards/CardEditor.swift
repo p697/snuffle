@@ -158,15 +158,14 @@ struct CardEditor: View {
         }
     }
 
-    /// The bars beside the big number, and a row per surface with what each shows.
+    /// The traffic curve module, and a row per surface with what each shows when the curve is off.
     private var rowsGroup: some View {
         CardGroup {
             Toggle(isOn: Binding(get: { editing.layout.trend }, set: { on in withAnimation(.snappy) { editing.layout.trend = on } })) {
-                Text("近 14 天柱").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text("流量曲线").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
             }
             .toggleStyle(InkToggleStyle())
             .frame(minHeight: 52)
-            .disabled(editing.layout.big.count > 1)
             RowDivider()
             Toggle(isOn: Binding(get: { editing.layout.split }, set: { on in withAnimation(.snappy) { editing.layout.split = on } })) {
                 Text("每端一行").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
@@ -174,7 +173,7 @@ struct CardEditor: View {
             .toggleStyle(InkToggleStyle())
             .frame(minHeight: 52)
             .accessibilityIdentifier("splitRows")
-            if editing.layout.split, (draft.metrics.surfaces?.shown.count ?? 0) >= 2 {
+            if editing.layout.split, !editing.layout.trend, (draft.metrics.surfaces?.shown.count ?? 0) >= 2 {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("每端显示").font(.system(size: 13)).foregroundStyle(Palette.ink2)
                     ChoiceBar<Metric>(
