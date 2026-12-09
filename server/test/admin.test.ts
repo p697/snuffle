@@ -278,7 +278,7 @@ describe("pages", () => {
       attached: "<attached>\n[{\"what\":\"dashboard_chart\",\"title\":\"</pre><script>alert(3)</script>\"}]\n</attached>",
       model: "official",
       steps: [{ name: "events", arguments: { "</pre><b>": 1 }, output: "<iframe>" }],
-      answer: { answer: "</pre><script>", cards: [], followUps: ["<a href=javascript:1>"], links: [] },
+      answer: { answer: "</pre><script>", cards: [], followUps: ["<a href=javascript:1>"], choices: [{ label: "<img src=y>" }], links: [] },
     });
     const { id } = (await first<{ id: number }>("SELECT id FROM feedback"))!;
 

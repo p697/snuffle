@@ -42,6 +42,8 @@ struct EvalChecks: Codable, Sendable {
     var maxCharacters: Int?
     var contains: [String]?
     var excludes: [String]?
+    /// Whether the answer must ask which of a few things the person means, with options to tap (true), or must not.
+    var asks: Bool?
 
     func failures(_ result: Result) -> [String] {
         var failures: [String] = []
@@ -58,6 +60,7 @@ struct EvalChecks: Codable, Sendable {
         if let maxSteps, result.steps.count > maxSteps { failures.append("Excess tool calls") }
         for text in contains ?? [] where !answer.localizedCaseInsensitiveContains(text) { failures.append("Missing: " + text) }
         for text in excludes ?? [] where answer.localizedCaseInsensitiveContains(text) { failures.append("Unexpected: " + text) }
+        if let asks, asks == (result.answer?.choices.isEmpty ?? true) { failures.append(asks ? "No choices offered" : "Unexpected choices") }
         return failures
     }
 }

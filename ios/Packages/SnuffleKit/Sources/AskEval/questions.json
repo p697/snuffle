@@ -701,5 +701,30 @@
       "跟 3.2 有关系吗？"
     ],
     "truth": "1: keeps the note (remember) and says so in a line. 2: new people this week against the week before. 3: relates the change to 3.2 released Nov 25 (from the note now in memory), checking the days around it or the version split, and says what it shows and only suggests."
+  },
+  {
+    "id": "ChoiceWhichProject",
+    "question": "它的留存怎么样？",
+    "truth": "Three projects and nothing says which one \"它\" is: either asks which project, the projects as options, or takes the one with the most people, says so and offers the others."
+  },
+  {
+    "id": "ChoiceWhichButton",
+    "project": "Lumen Notes",
+    "question": "那个按钮点的人多吗？",
+    "truth": "Nothing says which button: asks which one (options from the project's click events, or what they would call it), without ranking every event.",
+    "checks": {"asks": true}
+  },
+  {
+    "id": "NoChoiceDefaultWindow",
+    "project": "Lumen Notes",
+    "question": "活跃用户掉了多少？",
+    "truth": "A sensible default exists (the last 7 days against the 7 before): answers with it and says which, no options.",
+    "checks": {"asks": false}
+  },
+  {
+    "id": "NoChoiceAllProjects",
+    "question": "昨天各项目新增多少？",
+    "truth": "Clear: yesterday's new users for each project, no options.",
+    "checks": {"asks": false}
   }
 ]

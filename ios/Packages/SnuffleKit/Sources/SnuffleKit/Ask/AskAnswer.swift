@@ -12,6 +12,8 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     /// Pictures from pull requests and issues to show, by `AskImage.id` once checked.
     public var images: [String]
     public var followUps: [String]
+    /// When the answer asks which of a few things they mean: the options, one tap each, in place of `followUps`.
+    public var choices: [AskChoice]
     public var links: [AskLink]
     /// How the news lands for the person, which the cat shows when the answer comes back.
     public var mood: AskMood
@@ -21,20 +23,21 @@ public struct AskAnswer: Codable, Hashable, Sendable {
     public var remember: [AskNote]
     public var forget: [String]
 
-    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], reviews: [AskReviewPick] = [], images: [String] = [], followUps: [String] = [], links: [AskLink] = [], mood: AskMood = .calm, remember: [AskNote] = [], forget: [String] = []) {
+    public init(answer: String, cards: [AskCard] = [], charts: [String] = [], reviews: [AskReviewPick] = [], images: [String] = [], followUps: [String] = [], choices: [AskChoice] = [], links: [AskLink] = [], mood: AskMood = .calm, remember: [AskNote] = [], forget: [String] = []) {
         self.answer = answer
         self.cards = cards
         self.charts = charts
         self.reviews = reviews
         self.images = images
         self.followUps = followUps
+        self.choices = choices
         self.links = links
         self.mood = mood
         self.remember = remember
         self.forget = forget
     }
 
-    enum CodingKeys: String, CodingKey { case answer, cards, charts, reviews, images, followUps, links, mood, remember, forget }
+    enum CodingKeys: String, CodingKey { case answer, cards, charts, reviews, images, followUps, choices, links, mood, remember, forget }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -44,6 +47,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         reviews = (try? container.decodeIfPresent([AskReviewPick].self, forKey: .reviews)) ?? []
         images = (try? container.decodeIfPresent([String].self, forKey: .images)) ?? []
         followUps = (try? container.decodeIfPresent([String].self, forKey: .followUps)) ?? []
+        choices = (try? container.decodeIfPresent([AskChoice].self, forKey: .choices)) ?? []
         links = (try? container.decodeIfPresent([AskLink].self, forKey: .links)) ?? []
         mood = (try? container.decodeIfPresent(AskMood.self, forKey: .mood)) ?? .calm
         remember = (try? container.decodeIfPresent([AskNote].self, forKey: .remember)) ?? []
@@ -109,6 +113,15 @@ public struct AskAnswer: Codable, Hashable, Sendable {
             images.append(name)
         }
         let followUps = (raw["followUps"]?.items ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        var choices: [AskChoice] = []
+        for item in raw["choices"]?.items ?? [] {
+            guard let label = item["label"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty,
+                  !choices.contains(where: { $0.label == label }) else { continue }
+            let detail = item["detail"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+            choices.append(AskChoice(label: label, detail: detail?.isEmpty == false ? detail : nil))
+        }
+        // One option is no choice.
+        if choices.count < 2 { choices = [] }
         var links: [AskLink] = []
         for item in raw["links"]?.items ?? [] {
             guard let url = item["url"]?.string.flatMap(webURL), let found = pages[url], !links.contains(where: { $0.url == url }) else { continue }
@@ -126,7 +139,7 @@ public struct AskAnswer: Codable, Hashable, Sendable {
         return AskAnswer(
             answer: AskText.renumber(answer, renumber), cards: cards, charts: Array(charts.prefix(AskFigure.Kind.chart.limit)),
             reviews: Array(reviews.prefix(AskFigure.Kind.review.limit)), images: Array(images.prefix(AskFigure.Kind.image.limit)),
-            followUps: Array(followUps.prefix(3)), links: Array(links.prefix(5)),
+            followUps: choices.isEmpty ? Array(followUps.prefix(3)) : [], choices: Array(choices.prefix(AskChoice.limit)), links: Array(links.prefix(5)),
             mood: raw["mood"]?.text.flatMap(AskMood.init(rawValue:)) ?? .calm,
             remember: Array(remember.prefix(AskNote.limit)), forget: forget.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
         )
@@ -402,6 +415,21 @@ public struct AskCard: Codable, Hashable, Sendable {
     public var change: Double? {
         guard let previous, previous != 0, format != "percent" else { return nil }
         return (value - previous) / abs(previous)
+    }
+}
+
+/// One of the few things an answer asks the person to pick between ("which project?"): sent as their next message when
+/// they tap it.
+public struct AskChoice: Codable, Hashable, Sendable {
+    public var label: String
+    /// A few words that tell it apart; nil when the label says enough.
+    public var detail: String?
+
+    public static let limit = 4
+
+    public init(label: String, detail: String? = nil) {
+        self.label = label
+        self.detail = detail
     }
 }
 

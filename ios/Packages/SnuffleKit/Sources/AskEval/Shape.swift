@@ -12,6 +12,8 @@ struct Shape {
     var placed: Int
     var unplaced: Int
     var labelled: Bool
+    /// It asked which of a few things they mean, with options to tap.
+    var asked: Bool
 
     init(_ answer: AskAnswer) {
         let lines = answer.answer.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -25,11 +27,12 @@ struct Shape {
         placed = answer.answer.matches(of: AskText.figureMarker).count
         unplaced = answer.unplaced.count
         labelled = answer.answer.trimmingCharacters(in: .whitespaces).firstMatch(of: /^(结论|总结|简单说|简单来说|In short|Conclusion|Summary)\s*[:：]/) != nil
+        asked = !answer.choices.isEmpty
     }
 
     /// The summary's columns for a configuration's answers: bullets and pseudo-headings per answer, the share with
-    /// any list, median length, figures placed in the text and shown after it per answer, and answers opening with a
-    /// label.
+    /// any list, median length, figures placed in the text and shown after it per answer, answers opening with a
+    /// label, and answers asking which they mean.
     static func columns(_ answers: [AskAnswer]) -> [String] {
         let shapes = answers.map(Shape.init)
         guard !shapes.isEmpty else { return Array(repeating: "–", count: headers.count) }
@@ -40,9 +43,10 @@ struct Shape {
             "\(shapes.filter { $0.bullets > 0 }.count * 100 / shapes.count)%",
             "\(lengths[lengths.count / 2])",
             mean(\.placed) + " / " + mean(\.unplaced),
-            "\(shapes.filter(\.labelled).count)"
+            "\(shapes.filter(\.labelled).count)",
+            "\(shapes.filter(\.asked).count)"
         ]
     }
 
-    static let headers = ["Bullets / headings", "With a list", "Median characters", "Figures in text / after", "Labelled"]
+    static let headers = ["Bullets / headings", "With a list", "Median characters", "Figures in text / after", "Labelled", "Asked"]
 }

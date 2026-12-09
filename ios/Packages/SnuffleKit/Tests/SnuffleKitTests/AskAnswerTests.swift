@@ -27,6 +27,17 @@ struct AskAnswerTests {
         #expect(runs.map(\.card) == [nil, 1, nil, 2, nil])
     }
 
+    @Test func anAnswerThatAsksOffersItsChoicesInPlaceOfFollowUps() throws {
+        let asked = try #require(AskAnswer.read(#"{"answer":"看哪个项目？","followUps":["都看"],"choices":[{"label":"Lumen","detail":"网页和 iOS"},{"label":"Atlas","detail":" "},{"label":"Lumen","detail":null},{"label":"Ferry","detail":null},{"label":"Quill","detail":null},{"label":"Moss","detail":null}]}"#, pages: [:]))
+        #expect(asked.choices.map(\.label) == ["Lumen", "Atlas", "Ferry", "Quill"], "each once, at most four")
+        #expect(asked.choices.map(\.detail) == ["网页和 iOS", nil, nil, nil])
+        #expect(asked.followUps.isEmpty)
+        let single = try #require(AskAnswer.read(#"{"answer":"好的。","followUps":["接着看"],"choices":[{"label":"Lumen","detail":null}]}"#, pages: [:]))
+        #expect(single.choices.isEmpty && single.followUps == ["接着看"], "one option is no choice")
+        let saved = try JSONDecoder().decode(AskAnswer.self, from: Data(#"{"answer":"旧的","followUps":["再看看"]}"#.utf8))
+        #expect(saved.choices.isEmpty && saved.followUps == ["再看看"])
+    }
+
     @Test func theCitedCardsComeOnceInTheOrderTheTextFirstCitesThem() {
         #expect(AskText.cited("安卓 41 单[2]，iOS 52 单[1]。\n\n安卓又是 41[2]。") == [2, 1])
         #expect(AskText.cited("没有引用的数 12。").isEmpty)

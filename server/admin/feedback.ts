@@ -27,7 +27,7 @@ interface Transcript {
   attached?: string | null;
   model?: string;
   steps?: { name?: string; arguments?: unknown; output?: string }[];
-  answer?: { answer?: string; cards?: unknown[]; followUps?: string[]; links?: unknown[] } | null;
+  answer?: { answer?: string; cards?: unknown[]; followUps?: string[]; choices?: { label?: string }[]; links?: unknown[] } | null;
 }
 
 export async function feedbackDetail(db: D1Database, id: number) {
@@ -56,6 +56,7 @@ export async function feedbackDetail(db: D1Database, id: number) {
     <h2>回答</h2><pre>${answer?.answer ?? ""}</pre>
     ${answer?.cards?.length ? html`<details><summary>卡片 ${answer.cards.length} 张</summary><pre>${JSON.stringify(answer.cards, null, 2)}</pre></details>` : ""}
     ${answer?.followUps?.length ? html`<p class="muted">追问：${answer.followUps.join(" / ")}</p>` : ""}
+    ${answer?.choices?.length ? html`<p class="muted">选项：${answer.choices.map((choice) => choice.label ?? "").join(" / ")}</p>` : ""}
     ${answer?.links?.length ? html`<details><summary>链接</summary><pre>${JSON.stringify(answer.links, null, 2)}</pre></details>` : ""}
     ${transcript.question === undefined ? html`<h2>原始记录</h2><pre>${pretty(row.transcript)}</pre>` : ""}
     <details><summary>管理反馈</summary>
