@@ -466,6 +466,35 @@ struct LiveProviderTests {
         #expect(revenueCall.url?.query()?.contains("start_date=2026-09-22&end_date=2026-11-20") == true, "one call for 60 days")
     }
 
+    /// A project counted by its own activity event still has its page views by day: 7 days of PV are their own sum
+    /// set against the 7 before, never today's PV.
+    @Test func aWeeksPageViewsAreReadBesideACustomActivityEvent() async throws {
+        let uv = (0..<14).map { String($0 + 1) }.joined(separator: ",")
+        let pv = (0..<14).map { String($0 * 10) }.joined(separator: ",")
+        StubProtocol.reset([
+            "us.posthog.com/api/projects/42/query#snuffle_counts": (200, #"{"results":[[17,5]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_people_today": (200, #"{"results":[[50,54,2,211,60,180,400]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_people_days": (200, #"{"results":[[231,344,\#(uv),60,48,\#(pv)]]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_traffic_hourly": (200, #"{"results":[]}"#),
+            "us.posthog.com/api/projects/42/query#snuffle_traffic_sign_ups": (200, #"{"results":[]}"#),
+            "us.posthog.com/api/projects/42/query": (200, #"{"results":[]}"#)
+        ])
+        var project = project
+        project.revenueCat = nil
+        project.metrics.revenue = .none
+        project.metrics.activityEvent = "app_opened"
+        project.card.split = false
+        let result = await provider(store: store).refresh(project, metrics: [.activeToday, .pageviews], previous: nil)
+        #expect(result.snapshot.failures.isEmpty)
+        let week = try #require(result.snapshot.traffic?.week.pv)
+        #expect(week.total == 700 && week.previousTotal == 210, "70…130 against 0…60, not today's 211")
+        #expect(week.points == (7..<14).map { $0 * 10 })
+        #expect(result.snapshot.traffic?.today.pv.total == 211)
+        let sent = try #require(StubProtocol.seen.first { StubProtocol.queryName($0) == "snuffle_people_days" })
+        let body = try #require(sent.httpBodyStream.map(Data.init(reading:)) ?? sent.httpBody)
+        #expect(String(decoding: body, as: UTF8.self).contains("(event = 'app_opened' OR event IN ('$pageview', '$screen'))"))
+    }
+
     @Test func hourlyNumbersReadUnderOtherScopeAreReadAgain() async {
         StubProtocol.reset(["us.posthog.com/api/projects/42/query": (200, #"{"results":[[3,40,120,800]]}"#)])
         let scoped = project

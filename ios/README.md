@@ -97,7 +97,9 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   merges it into another. With 流量曲线 on, the card shows an inline UV / PV / New UV curve across Today / 24h / 7d /
   30d (30d is Pro-gated and loaded on demand). New UV follows the counting: first use, or the sign-up event read
   across every surface, since sign-ups are often sent from a server; a surface row shows "–" for it when sign-ups name
-  no surface, and for surfaces watched alone. A refresh's rises are marked on Today only, the window they add to. With
+  no surface, and for surfaces watched alone. PV counts `$pageview` and `$screen`, read by day beside a custom activity
+  event too; a project or surface whose last 14 days had people but no page views shows "–" and says so rather than 0
+  (`TrafficSnapshot.tracksPageviews`). A refresh's rises are marked on Today only, the window they add to. With
   每端一行 on, the card shows a row for each users' and alone surface that had people in the last 14 days, when two or
   more did, with a vertical bar chart synced to the active traffic window and tapping a row focusing the curve on that
   surface in place. A people number can also be counted for one surface (`Metric.surface`), and

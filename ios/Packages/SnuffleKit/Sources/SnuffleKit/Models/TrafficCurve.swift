@@ -121,6 +121,16 @@ public struct TrafficSnapshot: Codable, Hashable, Sendable {
     /// Whether a surface's new users can be shown.
     public var showsSurfaceNewUsers: Bool { newUsersBySurface ?? true }
 
+    /// Whether `$pageview` and `$screen` reach the project (or one surface): false when its last 14 days had people
+    /// but not one page view, as for a product that names its screens with an event of its own. Its PV is then
+    /// unknown rather than 0. Days never read prove nothing, so they count as tracked.
+    public func tracksPageviews(surfaceId: String? = nil) -> Bool {
+        let fortnight = bundle(for: .week, surfaceId: surfaceId)
+        let views = fortnight.pv.previousPoints + fortnight.pv.points
+        guard !views.isEmpty else { return true }
+        return views.contains { $0 > 0 } || !(fortnight.uv.previousPoints + fortnight.uv.points).contains { $0 > 0 }
+    }
+
     public init(
         hourStart: Date,
         hoursToday: Int,

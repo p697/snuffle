@@ -413,8 +413,10 @@ private struct CardContent: View, Equatable {
         // New users are the users' own: a surface watched alone has none, nor does any surface when sign-ups come from a
         // server. Those show "–" rather than a 0 that reads as nobody.
         let knowsNewUsers = surface.counted && (traffic?.showsSurfaceNewUsers ?? true)
+        // So is PV on a surface that sends no `$pageview` or `$screen`.
+        let knowsPageviews = traffic?.tracksPageviews(surfaceId: surface.id) ?? true
         let trafficSeries: TrafficSeries? = {
-            guard showsTraffic, trafficMetric != .newUsers || knowsNewUsers else { return nil }
+            guard showsTraffic, trafficMetric != .newUsers || knowsNewUsers, trafficMetric != .pv || knowsPageviews else { return nil }
             if trafficRange == .month { return trafficMonth?.bundle(surfaceId: surface.id)[trafficMetric] }
             return traffic?.bundle(for: trafficRange, surfaceId: surface.id)[trafficMetric]
         }()

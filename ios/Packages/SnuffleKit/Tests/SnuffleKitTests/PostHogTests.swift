@@ -101,18 +101,24 @@ struct PostHogTests {
         #expect(today.contains("uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(1795132800) AND event = 'app_opened') AS active_today"))
         #expect(today.contains("uniqExactIf(distinct_id, timestamp >= now() - INTERVAL 1 MINUTE) AS online"))
         #expect(today.contains("countIf(timestamp >= fromUnixTimestamp(1795132800) AND event IN ('$pageview', '$screen')) AS views"))
-        // The fortnight reads only the activity event. The 7 days are whole days counting today, as PostHog's charts
-        // count them, not the last 168 hours.
+        // The fortnight reads the activity event for people and page views for PV, which the activity event would
+        // leave out. The 7 days are whole days counting today, as PostHog's charts count them, not the last 168 hours.
         let fortnight = PostHogQueries.peopleDays(scope, clock: clock)
-        #expect(fortnight.hasSuffix("FROM events WHERE timestamp >= fromUnixTimestamp(\(days[0])) AND \(scope.activeFilter!)"))
-        #expect(fortnight.hasPrefix("SELECT uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(\(days[7]))) AS week, uniqExactIf(distinct_id, timestamp < fromUnixTimestamp(\(days[7]))) AS week_before"))
-        #expect(fortnight.contains("AS d13"))
+        #expect(scope.fortnight == "\(scope.filter!) AND (event = 'app_opened' OR event IN ('$pageview', '$screen'))")
+        #expect(fortnight.hasSuffix("FROM events WHERE timestamp >= fromUnixTimestamp(\(days[0])) AND \(scope.fortnight!)"))
+        #expect(fortnight.hasPrefix("SELECT uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(\(days[7])) AND event = 'app_opened') AS week, uniqExactIf(distinct_id, timestamp < fromUnixTimestamp(\(days[7])) AND event = 'app_opened') AS week_before"))
+        #expect(fortnight.contains("uniqExactIf(distinct_id, timestamp >= fromUnixTimestamp(\(days[13])) AND event = 'app_opened') AS d13"))
         #expect(!fortnight.contains("AS d14"))
+        #expect(fortnight.contains("countIf(event IN ('$pageview', '$screen') AND timestamp >= fromUnixTimestamp(\(days[12])) AND timestamp < fromUnixTimestamp(\(days[13]))) AS pv12"))
+        #expect(fortnight.hasSuffix(") AS pv13 FROM events WHERE timestamp >= fromUnixTimestamp(\(days[0])) AND \(scope.fortnight!)"))
+        #expect(PostHogQueries.peopleDays(PeopleScope(apps), clock: clock).hasSuffix("AND \(PeopleScope(apps).filter!)"), "without an activity event every event counts already")
 
-        let people = PostHogParsing.people(today: [50, 54, 2, 900].map { .number($0) }, days: [531, 440].map { .number($0) } + (0..<14).map { .number(Double($0)) })
+        let numbers: [Double] = [531, 440] + (0..<14).map(Double.init) + [60, 48] + (0..<14).map { Double($0 * 3) }
+        let people = PostHogParsing.people(today: [50, 54, 2, 900].map { .number($0) }, days: numbers.map { .number($0) })
         #expect(people.values == [.activeToday: 50, .online: 2, .pageviews: 900, .activeWeek: 531])
         #expect(people.previous == [.activeToday: 54, .activeWeek: 440])
         #expect(people.daily == Array(0..<14))
+        #expect(people.dailyPV == (0..<14).map { $0 * 3 })
     }
 
     @Test func firstUseIsReadFromTheCountingsFirstDayOrABoundedLookback() {
@@ -406,6 +412,10 @@ struct PostHogTests {
         #expect(days.contains(", 'u', 'a') AS g, "), "users' surfaces add up apart from those watched alone")
         #expect(days.contains("uniqExactIf(person_id, timestamp >= fromUnixTimestamp(\(Int(clock.dayStarts(days: 14)[7].timeIntervalSince1970)))) AS week"))
         #expect(days.hasSuffix("AND \(scope.shown!) GROUP BY ROLLUP(g, s, o) LIMIT 10000"))
+        var counted = settings
+        counted.activityEvent = "app_opened"
+        let byActivity = try #require(PostHogQueries.peopleDaysBySurface(PeopleScope(counted), clock: clock))
+        #expect(byActivity.hasSuffix("AND \(scope.shown!) AND (event = 'app_opened' OR event IN ('$pageview', '$screen')) GROUP BY ROLLUP(g, s, o) LIMIT 10000"), "page views by surface too")
         #expect(scope.users == ["ios", "android", "app"])
         #expect(scope.shown!.hasSuffix("IN ('ios', 'android', 'app', 'visitors')") && scope.filter!.hasSuffix("IN ('ios', 'android', 'app')"), "visitors are read for their row, not counted")
         #expect(PostHogQueries.monthBySurface(PeopleScope(apps), clock: clock)!.hasSuffix("GROUP BY ROLLUP(g, s) LIMIT 10000"))

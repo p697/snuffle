@@ -52,6 +52,20 @@ public struct PeopleScope: Sendable, Equatable {
         return parts.isEmpty ? nil : parts.joined(separator: " AND ")
     }
 
+    /// What the fortnight's scan reads (`PostHogQueries.daysColumns`): the events that count as using the product and
+    /// its page views, which a custom activity event would leave out. Its people columns keep to the activity event.
+    var fortnight: String? { Self.joined(filter, activityOrViews) }
+
+    /// `fortnight` on the shown surfaces: what the scan by surface reads.
+    var shownFortnight: String? { Self.joined(shown, activityOrViews) }
+
+    private var activityOrViews: String? { activity.map { "(\($0) OR \(PostHogTraffic.pageviewCondition))" } }
+
+    private static func joined(_ parts: String?...) -> String? {
+        let kept = parts.compactMap { $0 }
+        return kept.isEmpty ? nil : kept.joined(separator: " AND ")
+    }
+
     /// Where a first-seen scan starts for numbers from `start` on: `lookbackDays` earlier, so someone back after a
     /// short break is not new again, or from the counting's first day, at most half a year back.
     func lookback(from start: Date, days: Int = PostHogQueries.firstSeenLookbackDays) -> Date {
@@ -212,13 +226,13 @@ public enum PostHogQueries {
     /// an event on none), and whether the surface is a users' one (`g` "u") or watched alone ("a"). Rolled up to each
     /// surface's own row (`o` empty) and each group's total (`s` empty), of which the users' is the project's: one
     /// scan reads the rows and the total, and people watched alone never join the total.
-    static func bySurface(_ scope: PeopleScope, _ columns: [String], from start: Date) -> String? {
+    static func bySurface(_ scope: PeopleScope, _ columns: [String], from start: Date, reading condition: String?) -> String? {
         guard let surface = scope.surface else { return nil }
         let system = scope.split.isEmpty ? nil
             : "if(s IN (\(scope.split.map(literal).joined(separator: ", "))), multiIf(\(os) IN ('iOS', 'iPadOS'), 'iOS', \(os) = 'Android', 'Android', '-'), '-')"
         let group = scope.users.isEmpty ? "'a'" : "if(s IN (\(scope.users.map(literal).joined(separator: ", "))), 'u', 'a')"
         let select = ["\(surface) AS s", "\(system ?? "''") AS o", "\(group) AS g"] + columns
-        return "SELECT \(select.joined(separator: ", ")) FROM events WHERE timestamp >= \(at(start))\(and(scope.shownActive)) "
+        return "SELECT \(select.joined(separator: ", ")) FROM events WHERE timestamp >= \(at(start))\(and(condition)) "
             + "GROUP BY ROLLUP(g, s\(system == nil ? "" : ", o"))\(manyRows)"
     }
 
@@ -340,45 +354,43 @@ public enum PostHogQueries {
             "uniqExactIf(\(scope.unit), timestamp >= \(at(clock.todayStart))\(activity)) AS active_today",
             "uniqExactIf(\(scope.unit), timestamp < \(at(clock.sameTimeYesterday))\(activity)) AS active_yesterday",
             "uniqExactIf(\(scope.unit), timestamp >= now() - INTERVAL 1 MINUTE) AS online",
-            "countIf(timestamp >= \(at(clock.todayStart)) AND event IN ('$pageview', '$screen')) AS views",
+            "countIf(timestamp >= \(at(clock.todayStart)) AND \(PostHogTraffic.pageviewCondition)) AS views",
             "uniqExactIf(\(scope.unit), timestamp >= \(rolling24)\(activity)) AS active_24h",
-            "countIf(timestamp < \(at(clock.sameTimeYesterday)) AND event IN ('$pageview', '$screen')) AS views_yesterday",
-            "countIf(timestamp >= \(rolling24) AND event IN ('$pageview', '$screen')) AS views_24h"
+            "countIf(timestamp < \(at(clock.sameTimeYesterday)) AND \(PostHogTraffic.pageviewCondition)) AS views_yesterday",
+            "countIf(timestamp >= \(rolling24) AND \(PostHogTraffic.pageviewCondition)) AS views_24h"
         ]
         return "SELECT \(columns.joined(separator: ", ")) FROM events WHERE timestamp >= \(at(clock.yesterdayStart))\(and(scope.filter))"
     }
 
-    /// The last 14 days' active people in one scan of the activity event alone (cheap: events are stored by name):
-    /// the last 7 days counting today and the 7 before, then each day, today last. Whole days in the project's zone,
-    /// as PostHog's charts count them.
+    /// The last 14 days' active people and page views in one scan of the activity event and page views alone (cheap:
+    /// events are stored by name): the last 7 days counting today and the 7 before, then each day, today last. Whole
+    /// days in the project's zone, as PostHog's charts count them.
     public static func peopleDays(_ scope: PeopleScope, clock: ProjectClock) -> String {
-        "SELECT \(daysColumns(scope, clock: clock).joined(separator: ", ")) FROM events WHERE timestamp >= \(at(clock.dayStarts(days: recentDays)[0]))\(and(scope.activeFilter))"
+        "SELECT \(daysColumns(scope, clock: clock).joined(separator: ", ")) FROM events WHERE timestamp >= \(at(clock.dayStarts(days: recentDays)[0]))\(and(scope.fortnight))"
     }
 
     /// `peopleDays` for each shown surface (and system, `bySurface`) in the same scan, with the users' total: what a
     /// card with a row per surface reads instead. Nil before the project's surfaces were found.
     public static func peopleDaysBySurface(_ scope: PeopleScope, clock: ProjectClock) -> String? {
-        bySurface(scope, daysColumns(scope, clock: clock), from: clock.dayStarts(days: recentDays)[0])
+        bySurface(scope, daysColumns(scope, clock: clock), from: clock.dayStarts(days: recentDays)[0], reading: scope.shownFortnight)
     }
 
+    /// The fortnight's columns over `PeopleScope.fortnight`: people by the activity event, page views by theirs.
     static func daysColumns(_ scope: PeopleScope, clock: ProjectClock) -> [String] {
         let days = clock.dayStarts(days: recentDays)
+        let activity = and(scope.activity)
+        func people(_ condition: String, _ name: String) -> String { "uniqExactIf(\(scope.unit), \(condition)\(activity)) AS \(name)" }
+        func dayBounds(_ index: Int) -> String {
+            "timestamp >= \(at(days[index]))" + (index + 1 < days.count ? " AND timestamp < \(at(days[index + 1]))" : "")
+        }
         var columns = [
-            "uniqExactIf(\(scope.unit), timestamp >= \(at(days[7]))) AS week",
-            "uniqExactIf(\(scope.unit), timestamp < \(at(days[7]))) AS week_before"
+            people("timestamp >= \(at(days[7]))", "week"),
+            people("timestamp < \(at(days[7]))", "week_before")
         ]
-        for (index, start) in days.enumerated() {
-            let end = index + 1 < days.count ? " AND timestamp < \(at(days[index + 1]))" : ""
-            columns.append("uniqExactIf(\(scope.unit), timestamp >= \(at(start))\(end)) AS d\(index)")
-        }
-        columns.append("uniqExactIf(\(scope.unit), timestamp >= \(at(clock.now.addingTimeInterval(-86_400)))) AS active_24h")
-        columns.append("uniqExactIf(\(scope.unit), timestamp >= \(at(clock.yesterdayStart)) AND timestamp < \(at(clock.sameTimeYesterday))) AS active_yesterday_same")
-        if scope.activity == nil {
-            for (index, start) in days.enumerated() {
-                let end = index + 1 < days.count ? " AND timestamp < \(at(days[index + 1]))" : ""
-                columns.append("countIf(event IN ('$pageview', '$screen') AND timestamp >= \(at(start))\(end)) AS pv\(index)")
-            }
-        }
+        columns += days.indices.map { people(dayBounds($0), "d\($0)") }
+        columns.append(people("timestamp >= \(at(clock.now.addingTimeInterval(-86_400)))", "active_24h"))
+        columns.append(people("timestamp >= \(at(clock.yesterdayStart)) AND timestamp < \(at(clock.sameTimeYesterday))", "active_yesterday_same"))
+        columns += days.indices.map { "countIf(\(PostHogTraffic.pageviewCondition) AND \(dayBounds($0))) AS pv\($0)" }
         return columns
     }
 
@@ -428,7 +440,7 @@ public enum PostHogQueries {
 
     /// `month` for each shown surface (and system) in the same scan, with the users' total.
     public static func monthBySurface(_ scope: PeopleScope, clock: ProjectClock) -> String? {
-        bySurface(scope, ["uniqExact(\(scope.unit)) AS people"], from: clock.historyStart(days: 30))
+        bySurface(scope, ["uniqExact(\(scope.unit)) AS people"], from: clock.historyStart(days: 30), reading: scope.shownActive)
     }
 
     /// Everyone counted before `date` (since the counting's first day), by the platform each was first seen on. Scans
@@ -612,7 +624,7 @@ public enum PostHogParsing {
     }
 
     /// The `peopleToday` row (today, yesterday by now, online, views, optional rolling 24h & yesterday views) and the
-    /// `peopleDays` row (the week, the week before, 14 days of UV, optional 24h/yesterday UV & 14 days of PV).
+    /// `peopleDays` row (the week, the week before, 14 days of UV, 24h/yesterday UV and 14 days of PV).
     public static func people(today: [JSONValue], days: [JSONValue]) -> People {
         var people = People()
         if today.count >= 4 {
@@ -759,10 +771,12 @@ public enum PostHogParsing {
         return (total, found)
     }
 
-    /// Each surface's and system's last 14 days from `peopleDaysBySurface`, by the order of `bySurface`.
+    /// Each surface's and system's last 14 days from `peopleDaysBySurface`, by the order of `bySurface`. A row the
+    /// scan found by its page views alone had nobody active: it stays out, as it would have without them.
     public static func surfaceDays(_ rows: [(id: String, system: String, values: [JSONValue])]) -> [SurfaceNumbers] {
-        rows.map { row in
-            SurfaceNumbers(
+        rows.compactMap { row in
+            guard row.values.prefix(2 + PostHogQueries.recentDays).contains(where: { ($0.int ?? 0) > 0 }) else { return nil }
+            return SurfaceNumbers(
                 id: row.id,
                 system: row.system,
                 daily: row.values.dropFirst(2).prefix(PostHogQueries.recentDays).map { $0.int ?? 0 },
