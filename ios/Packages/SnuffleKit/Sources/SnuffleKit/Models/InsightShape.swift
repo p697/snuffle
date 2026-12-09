@@ -645,6 +645,7 @@ extension InsightResult {
         if rows.count == 1, numeric.count == columns.count {
             return .numbers(numeric.map { NamedNumber(name: columns[$0], value: rows[0][$0].double ?? 0) }, format)
         }
+        if let retention = hogQLRetention() { return .retention(retention) }
         let shown = Array(columns.prefix(6))
         return .table(columns: shown, rows: rows.prefix(50).map { row in shown.indices.map { index in index < row.count ? Self.text(row[index]) : "" } })
     }
@@ -713,6 +714,92 @@ extension InsightResult {
             style: style, axis: interval.map { .dates(interval: $0) } ?? .categories, labels: labels, series: series,
             percentStack: settings?["stackBars100"] == .bool(true), format: firstY.format
         ))
+    }
+
+    /// A cohort table written in HogQL, drawn as PostHog's own retention: a date column for the cohort, optionally its
+    /// size, and a share per period in columns named like `D1`, `day_2`, `W3` or `month_4` (consecutive, from 0 or 1).
+    /// Shares are fractions or percentages. When the newest cohort has nothing back yet, its period is the one under
+    /// way, so every older cohort's cell for that same period is still filling up and stays out of the mean.
+    func hogQLRetention() -> Retention? {
+        guard !rows.isEmpty else { return nil }
+        // The period columns, by unit.
+        var found: [String: [(column: Int, period: Int)]] = [:]
+        for (index, name) in columns.enumerated() {
+            if let (unit, period) = Self.retentionColumn(name) { found[unit, default: []].append((index, period)) }
+        }
+        guard let (unit, periodColumns) = found.max(by: { $0.value.count < $1.value.count }), periodColumns.count >= 2 else { return nil }
+        let sorted = periodColumns.sorted { $0.period < $1.period }
+        let first = sorted[0].period
+        guard first <= 1, zip(sorted, sorted.dropFirst()).allSatisfy({ $1.period == $0.period + 1 }) else { return nil }
+        let taken = Set(sorted.map(\.column))
+        func cell(_ row: [JSONValue], _ column: Int) -> JSONValue { column < row.count ? row[column] : .null }
+        // Every share is a number or empty, and at least one is there.
+        guard rows.allSatisfy({ row in sorted.allSatisfy { cell(row, $0.column).double != nil || cell(row, $0.column) == .null } }),
+              rows.contains(where: { row in sorted.contains { cell(row, $0.column).double != nil } }) else { return nil }
+        // The cohort: the first column whose every value is a date.
+        guard let dateColumn = columns.indices.first(where: { index in
+            !taken.contains(index) && rows.allSatisfy { cell($0, index).string.flatMap(Self.day) != nil }
+        }) else { return nil }
+        // The cohort's size: a column of counts, preferring one named for people.
+        let counts = columns.indices.filter { index in
+            index != dateColumn && !taken.contains(index) && rows.allSatisfy { cell($0, index).double != nil || cell($0, index) == .null }
+        }
+        let sizeWords = ["user", "people", "person", "size", "count", "total", "cohort", "new"]
+        let sizeColumn = counts.first { index in sizeWords.contains { columns[index].lowercased().contains($0) } } ?? counts.first
+        let values = rows.flatMap { row in sorted.compactMap { cell(row, $0.column).double } }
+        let scale = values.contains { $0 > 1 } ? 0.01 : 1
+        let periods = sorted.last!.period + 1
+
+        struct Read { var date: Date; var size: Double; var rates: [Double?] }
+        let read = rows.map { row -> Read in
+            var rates = [Double?](repeating: nil, count: periods)
+            rates[0] = 1
+            for item in sorted { rates[item.period] = cell(row, item.column).double.map { $0 * scale } }
+            if first == 0, rates[0] == nil { rates[0] = 1 }
+            return Read(date: Self.day(cell(row, dateColumn).string ?? "")!, size: sizeColumn.flatMap { cell(row, $0).double } ?? 0, rates: rates)
+        }.sorted { $0.date < $1.date }
+
+        let component: Calendar.Component = unit == "week" ? .weekOfYear : unit == "month" ? .month : .day
+        let newest = read.last!
+        let underWay = !newest.rates.dropFirst().contains { $0 != nil }
+        let drawn = read.map { item -> Retention.Row in
+            var partial: Int?
+            if underWay {
+                partial = (1..<periods).first { period in
+                    Self.utc.date(byAdding: component, value: period, to: item.date) == newest.date && item.rates[period] != nil
+                }
+            }
+            return Retention.Row(date: item.date, size: item.size, rates: item.rates, partial: partial)
+        }
+        let weighted = sizeColumn != nil && drawn.contains { $0.size > 0 }
+        let mean: [Double?] = (0..<periods).map { period in
+            if period == 0 { return 1 }
+            let counted = drawn.filter { $0.partial != period && $0.rates[period] != nil && (!weighted || $0.size > 0) }
+            guard !counted.isEmpty else { return nil }
+            if weighted {
+                return counted.reduce(0) { $0 + ($1.rates[period] ?? 0) * $1.size } / counted.reduce(0) { $0 + $1.size }
+            }
+            return counted.reduce(0) { $0 + ($1.rates[period] ?? 0) } / Double(counted.count)
+        }
+        let period = switch unit {
+        case "week": "Week"
+        case "month": "Month"
+        default: "Day"
+        }
+        return Retention(period: period, rows: drawn, mean: mean)
+    }
+
+    /// `D1`, `d_1`, `day1`, `Day 1`, `W2`, `week_2`, `M3`, `month_3`, also after a prefix (`retention_d7`): the unit
+    /// (`day`, `week`, `month`) and the period.
+    static func retentionColumn(_ name: String) -> (String, Int)? {
+        let lowered = name.lowercased().trimmingCharacters(in: .whitespaces)
+        guard let match = lowered.wholeMatch(of: /(?:.*[_ ])?(d|day|w|wk|week|m|mo|month)[_ ]?(\d{1,3})/), let period = Int(match.2) else { return nil }
+        let unit = switch match.1 {
+        case "w", "wk", "week": "week"
+        case "m", "mo", "month": "month"
+        default: "day"
+        }
+        return (unit, period)
     }
 
     /// The period of labels that are all dates ("2026-11-26", "2026-11-26 13:00:00"), from how far apart they are;

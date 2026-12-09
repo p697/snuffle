@@ -1147,7 +1147,8 @@ final class SnuffleUITests: XCTestCase {
         app.launch()
         let project = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(project.waitForExistence(timeout: 5))
-        project.tap()
+        // The header: the middle of the card picks a traffic number.
+        project.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
         let board = app.buttons["boardChip-101"]
         XCTAssertTrue(board.waitForExistence(timeout: 10))
         board.tap()
@@ -1173,6 +1174,51 @@ final class SnuffleUITests: XCTestCase {
         }
         retention.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["问问这张图"].waitForExistence(timeout: 5))
+    }
+
+    /// A cohort table written in HogQL draws as retention: the curve with its readout, and the shaded grid. Touching
+    /// the curve moves the readout to that period.
+    func testHogQLRetentionDrawsACurveAndAGrid() { checkRetention("zh-Hans", average: "平均", latest: "最新一批") }
+    func testHogQLRetentionDrawsACurveAndAGrid_de() { checkRetention("de", average: "Mittel", latest: nil) }
+    func testHogQLRetentionDrawsACurveAndAGrid_ar() { checkRetention("ar", average: nil, latest: nil) }
+
+    private func checkRetention(_ language: String, average: String?, latest: String?) {
+        let app = makeApp(["-resetState", "-sampleWorkspace"], language: language)
+        app.launch()
+        let project = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(project.waitForExistence(timeout: 5))
+        // The header: the middle of the card picks a traffic number.
+        project.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        let board = app.buttons["boardChip-101"]
+        XCTAssertTrue(board.waitForExistence(timeout: 10))
+        board.tap()
+        XCTAssertTrue(app.buttons["chartMenu-1011"].waitForExistence(timeout: 10))
+
+        let title = app.staticTexts["7-day retention: new users"]
+        let top = app.frame.minY + app.frame.height * 0.12
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.065, dy: 0.8))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.065, dy: 0.55))
+        for _ in 0..<30 {
+            if title.exists, (top..<app.frame.midY).contains(title.frame.midY) { break }
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let readout = app.descendants(matching: .any).matching(identifier: "retentionReadout-10112").firstMatch
+        XCTAssertTrue(readout.waitForExistence(timeout: 10), "the readout over the curve")
+        if let average { XCTAssertTrue(readout.label.contains(average), readout.label) }
+        if let latest { XCTAssertTrue(readout.label.contains(latest), readout.label) }
+        let before = readout.label
+        let grid = app.descendants(matching: .any).matching(identifier: "retentionGrid-10112").firstMatch
+        XCTAssertTrue(grid.exists, "the grid under the curve")
+        attach(app, name: "hogql-retention-\(language)")
+
+        // The far right of the curve is its last period.
+        let curve = app.descendants(matching: .any).matching(identifier: "retentionCurve-10112").firstMatch
+        XCTAssertTrue(curve.exists)
+        curve.coordinate(withNormalizedOffset: CGVector(dx: language == "ar" ? 0.12 : 0.92, dy: 0.5)).tap()
+        let moved = NSPredicate(format: "label != %@", before)
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: moved, evaluatedWith: readout)], timeout: 5), .completed, "the readout follows the touch")
+        attach(app, name: "hogql-retention-\(language)-selected")
     }
 
     /// A dashboard chart onto the card: one of its numbers, renamed, as a small number; then as the days of a surface
