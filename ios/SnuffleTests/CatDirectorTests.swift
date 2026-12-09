@@ -404,8 +404,18 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertNotNil(concerned.gaze)
         XCTAssertFalse(concerned.watching)
         XCTAssertFalse(concerned.listening)
+        XCTAssertFalse(concerned.sleepy)
+
+        director.nudgeMood = .warm
+        let warm = director.homeState(CatState())
+        XCTAssertTrue(warm.out)
+        XCTAssertTrue(warm.sleepy)
+        XCTAssertNotNil(warm.gaze)
 
         director.nudgeMood = nil
         XCTAssertFalse(director.homeState(CatState()).out)
+
+        director.acknowledgeWarmly()
+        XCTAssertEqual(director.reaction, .calm)
     }
 }

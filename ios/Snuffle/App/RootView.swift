@@ -298,6 +298,7 @@ private struct FloatingOverlays: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(RootSheets.self) private var sheets
+    @Environment(CatDirector.self) private var director
     @Environment(CatNudgeCoordinator.self) private var nudges
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -342,6 +343,8 @@ private struct FloatingOverlays: View {
                     switch chosen.action {
                     case .ask(let prompt, let projectId):
                         _ = ask.ask(prompt, about: projectId, from: .catNudge)
+                    case .acknowledge:
+                        director.acknowledgeWarmly()
                     }
                 } dismiss: {
                     model.feedback.tap()

@@ -23684,6 +23684,232 @@
         }
       }
     },
+    "夜深啦，我先打个盹，你也别太累着呀" : {
+      "comment" : "Warm, gentle after-midnight cat bubble wishing the person not to overwork.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تأخر الوقت، سآخذ غفوة قصيرة—لا تُرهق نفسك كثيراً."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es ist spät – ich mache ein kleines Nickerchen, übernimm dich nicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's getting late—I'm taking a little catnap, don't wear yourself out."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya es tarde; voy a echar una siestecita, no te canses demasiado."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya es tarde; voy a dar una siestita, no te agotes de más."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il se fait tard, je fais une petite sieste — ne t'épuise pas trop."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "काफ़ी रात हो गई है—मैं थोड़ी झपकी लेती हूँ, आप भी ज़्यादा न थकें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È tardi, io faccio un pisolino: non stancarti troppo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう遅いね。ぼくはちょっとうたた寝するから、無理しないでね"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "밤이 깊었어요. 저는 먼저 잠깐 졸게요, 너무 무리하지 마요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Está tarde — vou tirar um cochilo, não se esgote demais."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já é tarde — vou passar pelas brasas, não te canses demais."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже поздно — я немного вздремну, а ты не переутомляйся."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ดึกแล้วนะ ฉันขอแอบงีบก่อน คุณก็อย่าหักโหมเกินไปล่ะ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vakit geç oldu, ben biraz kestireceğim—sen de kendini çok yorma."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже пізно — я трохи подрімаю, а ти не перевтомлюйся."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khuya rồi, mình chợp mắt chút đây, bạn cũng đừng cố quá sức nhé."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "夜深啦，我先打個盹，你也別太累著呀"
+          }
+        }
+      }
+    },
+    "好呀" : {
+      "comment" : "Gentle short reply button on a late-night cat care bubble.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "طيب"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mach ich"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sounds good"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claro"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claro"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D'accord"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ठीक है"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volentieri"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "うん"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "좋아요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Combinado"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Combinado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Договорились"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ได้เลย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olur"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Домовились"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Được nè"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好呀"
+          }
+        }
+      }
+    },
     "安卓评论和回复" : {
       "localizations" : {
         "ar" : {
@@ -25151,6 +25377,119 @@
         }
       }
     },
+    "忙到现在辛苦啦，数据明早再嗅也来得及" : {
+      "comment" : "Warm after-midnight cat bubble reassuring that numbers can wait until morning.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لقد عملت حتى وقت متأخر—الأرقام تنتظرنا لنلقي نظرة عليها صباحاً."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So spät noch dran – die Zahlen können wir auch morgen früh in Ruhe beschnüffeln."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You've been at it late—the numbers will wait for us to sniff in the morning."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué jornada tan larga; los datos pueden esperar a mañana por la mañana."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué jornada tan larga; los números pueden esperar hasta mañana."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quelle longue journée — les chiffres peuvent attendre demain matin."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "देर तक काम करते रहे—आंकड़े हम कल सुबह भी देख सकते हैं।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Che lunga giornata: i numeri possono aspettare domattina."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遅くまでおつかれさま。数字は明日の朝クンクンしても大丈夫だよ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "늦게까지 수고 많았어요. 숫자는 내일 아침에 다시 맡아봐도 늦지 않아요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dia longo por aí — os números podem esperar para farejarmos amanhã."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dia longo por aí — os números podem esperar até amanhã de manhã."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поздновато уже — цифры спокойно подождут нас до утра."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ทำมาจนดึกเหนื่อยแย่เลย ตัวเลขไว้ค่อยดมพรุ่งนี้เช้าก็ยังทันนะ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu saate kadar yoruldun—sayılara yarın sabah da bakarız."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запізно вже — цифри спокійно зачекають нас до ранку."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Làm tới giờ chắc mệt rồi, số liệu để sáng mai xem tiếp cũng kịp mà."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忙到現在辛苦啦，數據明早再嗅也來得及"
+          }
+        }
+      }
+    },
     "怎么数人" : {
       "localizations" : {
         "ar" : {
@@ -25259,119 +25598,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "怎麼數人"
-          }
-        }
-      }
-    },
-    "总结一下" : {
-      "comment" : "Short CTA on the late-night proactive cat bubble.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لخّص"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zusammenfassen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Summarize"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resumir"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resumir"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Résumer"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "सार बताएँ"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Riassumi"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "まとめる"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "요약해 줘"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resumir"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resumir"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Итоги"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "สรุปให้หน่อย"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Özetle"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Підсумок"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tóm tắt"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "總結一下"
           }
         }
       }
@@ -30434,6 +30660,119 @@
         }
       }
     },
+    "晚安" : {
+      "comment" : "Warm short reply button on a late-night cat care bubble.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصبح على خير"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gute Nacht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Good night"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buenas noches"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buenas noches"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bonne nuit"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "शुभ रात्रि"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buonanotte"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "おやすみ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "잘 자요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boa noite"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boa noite"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Спокойной ночи"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ฝันดีนะ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İyi geceler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На добраніч"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ngủ ngon"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "晚安"
+          }
+        }
+      }
+    },
     "最近 7 天和上周比怎么样？" : {
       "localizations" : {
         "ar" : {
@@ -34932,6 +35271,119 @@
         }
       }
     },
+    "灯还亮着呢，我陪你一会儿，看完就早点睡吧" : {
+      "comment" : "Warm after-midnight cat bubble offering quiet company without rushing.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ما زلت مستيقظاً، سأؤنسك قليلاً—وحين تنتهي خذ قسطاً طيباً من النوم."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch wach? Ich leiste dir kurz Gesellschaft – schlaf gut, sobald du fertig bist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lights still on—I'll keep you company a bit, then get some sleep when you're done."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Aún despierto? Te acompaño un rato y descansa en cuanto termines."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Aún despierto? Te hago compañía un rato y descansa apenas termines."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore debout ? Je te tiens un peu compagnie, puis file te reposer."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "रोशनी अभी भी जल रही है—मैं थोड़ी देर साथ बैठती हूँ, काम होते ही आराम करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancora sveglio? Ti tengo un po' di compagnia, poi riposa appena finisci."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まだ明かりがついてるね。少しそばにいるから、見終わったらゆっくり寝てね"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 불이 켜져 있네요. 잠깐 곁에 있을게요, 다 보면 일찍 자요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda acordado? Faço companhia um pouquinho, depois vá descansar."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda acordado? Faço-te companhia um pouco, depois vai descansar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ещё не спишь? Побуду рядом немного, а как закончишь — ложись отдыхать."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไฟยังเปิดอยู่เลย ฉันอยู่เป็นเพื่อนแป๊บหนึ่ง ดูเสร็จแล้วรีบนอนนะ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hâlâ uyanıksın, sana biraz eşlik edeyim—işin bitince güzelce uyu."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ще не спиш? Побуду поруч трохи, а як закінчиш — лягай відпочивати."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đèn vẫn sáng nè, mình ngồi cùng bạn một lát, xem xong thì ngủ sớm nhé."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "燈還亮著呢，我陪你一會兒，看完就早點睡吧"
+          }
+        }
+      }
+    },
     "用 SQL 查" : {
       "localizations" : {
         "ar" : {
@@ -35040,119 +35492,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用 SQL 查"
-          }
-        }
-      }
-    },
-    "用三句话帮我总结一下今天所有项目的重点，看完好早点休息" : {
-      "comment" : "Question sent to Ask when tapping the late-night summary bubble.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لخّص أهم أحداث اليوم في جميع مشاريعي في ثلاث جمل حتى أخلد للراحة."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fasse die heutigen Highlights aller Projekte in drei Sätzen zusammen, damit ich schlafen gehen kann."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Summarize today's highlights across all my projects in three sentences so I can call it a night."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resúmeme en tres frases lo más importante de hoy en todos mis proyectos para irme a descansar."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resúmeme en tres frases lo más importante de hoy en todos mis proyectos para ir a descansar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Résume en trois phrases l'essentiel d'aujourd'hui pour tous mes projets avant que j'aille dormir."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "आज के सभी प्रोजेक्ट्स की मुख्य बातें तीन वाक्यों में बता दें ताकि मैं आराम कर सकूँ।"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Riassumi in tre frasi i punti salienti di oggi per tutti i progetti così vado a riposare."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今日の全プロジェクトの要点を3文でまとめて。見たら早く寝るよ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "오늘 모든 프로젝트 핵심을 세 문장으로 요약해 줘. 보고 일찍 자려고"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resuma em três frases os destaques de hoje de todos os meus projetos para eu descansar."
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resume em três frases os destaques de hoje de todos os meus projetos para eu descansar."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Подведи итог сегодняшнего дня по всем проектам в трёх предложениях, чтобы я мог пойти спать."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ช่วยสรุปประเด็นสำคัญวันนี้ของทุกโปรเจกต์ใน 3 ประโยคที ดูจบจะได้รีบนอน"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tüm projelerimdeki bugünün öne çıkanlarını üç cümlede özetle de uyuyayım."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Підсумуй головне за сьогодні по всіх проєктах у трьох реченнях, щоб я міг піти відпочивати."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tóm tắt điểm nổi bật hôm nay của tất cả dự án trong ba câu để mình đi ngủ sớm nhé."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用三句話幫我總結一下今天所有專案的重點，看完好早點休息"
           }
         }
       }
@@ -36386,6 +36725,119 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "看這張圖"
+          }
+        }
+      }
+    },
+    "知道啦" : {
+      "comment" : "Friendly short acknowledgement button on a late-night cat care bubble.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حسناً"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles klar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vale"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entendido"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C'est noté"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "समझ गया"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Va bene"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "はーい"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알겠어요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pode deixar"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Está bem"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хорошо"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "รับทราบ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamam"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добре"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biết rồi"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "知道啦"
           }
         }
       }
@@ -39298,6 +39750,119 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "轉換 %@"
+          }
+        }
+      }
+    },
+    "过零点啦，今天辛苦了，早点歇着吧" : {
+      "comment" : "Warm after-midnight cat bubble appreciating the person's day and gently nudging rest.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تجاوزت الساعة منتصف الليل، لقد بذلت جهداً اليوم—خذ قسطاً من الراحة قريباً."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schon nach Mitternacht – du hast heute viel geschafft, gönn dir bald Ruhe."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Past midnight already—you've worked hard today, get some rest soon."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya pasó la medianoche; buen trabajo hoy, descansa pronto."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya pasó la medianoche; buen trabajo hoy, descansa pronto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il est déjà passé minuit — belle journée de travail, repose-toi bientôt."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "आधी रात बीत चुकी है—आज आपने खूब मेहनत की, अब थोड़ा आराम कर लें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È già passata mezzanotte: hai fatto tanto oggi, riposati presto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう日付が変わったよ。今日もおつかれさま、そろそろ休んでね"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "벌써 자정이 지났어요. 오늘 고생 많았어요, 곧 푹 쉬어요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já passou da meia-noite — você trabalhou bem hoje, descanse logo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Já passou da meia-noite — trabalhaste bem hoje, descansa em breve."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже за полночь — отличный день позади, отдыхай поскорее."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เลยเที่ยงคืนแล้วนะ วันนี้เหนื่อยมาทั้งวันแล้ว พักผ่อนเร็วๆ ล่ะ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gece yarısını geçti bile—bugün çok emek verdin, biraz dinlen artık."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже за північ — гарний день позаду, відпочивай поскоріше."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qua nửa đêm rồi, hôm nay bạn vất vả rồi, nghỉ sớm nhé."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過零點啦，今天辛苦了，早點歇著吧"
           }
         }
       }
@@ -43203,119 +43768,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這個月"
-          }
-        }
-      }
-    },
-    "这么晚还在看数呀，要不要我帮你总结一句今天的重点？" : {
-      "comment" : "Warm late-night proactive cat bubble offering a quick summary.",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ما زلت تتابع الأرقام متأخراً؟ هل ألخص لك أهم ما حدث اليوم؟"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch so spät bei den Zahlen? Soll ich dir heute kurz zusammenfassen?"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Still checking numbers late? Want a quick summary of today's highlights?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Aún mirando cifras tan tarde? ¿Quieres un resumen rápido de hoy?"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Aún viendo números tan tarde? ¿Te hago un resumen rápido de hoy?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Encore sur les chiffres à cette heure ? Tu veux un rapide résumé du jour ?"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "इतनी रात में भी आंकड़े देख रहे हैं? क्या आज का छोटा सा सार बताऊँ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ancora sui numeri a quest'ora? Vuoi un breve riassunto di oggi?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "夜遅くまでお疲れさま。今日の要点だけさっとまとめようか？"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "늦은 밤까지 보고 있네요. 오늘 핵심만 짧게 정리해 드릴까요?"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ainda olhando números tão tarde? Quer um resumo rápido de hoje?"
-          }
-        },
-        "pt-PT" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ainda a ver números tão tarde? Queres um resumo rápido de hoje?"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Всё ещё смотришь цифры так поздно? Сделать короткую сводку за день?"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ดึกแล้วยังดูตัวเลขอยู่เลย ให้ฉันสรุปไฮไลต์วันนี้สั้นๆ ไหม?"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu saatte hâlâ sayılara mı bakıyorsun? Bugünü kısaca özetleyeyim mi?"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ще дивишся цифри так пізно? Зробити короткий підсумок дня?"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Khuya rồi vẫn xem số liệu à, để mình tóm tắt nhanh điểm chính hôm nay nhé?"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這麼晚還在看數呀，要不要我幫你總結一句今天的重點？"
           }
         }
       }

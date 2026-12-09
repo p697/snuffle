@@ -22,6 +22,8 @@ public struct CatNudge: Identifiable, Hashable, Sendable {
 
     public enum Action: Hashable, Sendable {
         case ask(prompt: String, projectId: UUID?)
+        /// Warm companion check-in: tapping acknowledges gently without pulling the person into Ask.
+        case acknowledge
     }
 
     /// Stable key used for per-topic cooldown deduplication so the same topic never nags repeatedly.
@@ -79,6 +81,8 @@ public enum CatNudgeEngine {
         public var now: Date
         public var calendar: Calendar
         public var frequency: AppSettings.CatNudgeFrequency
+        /// Rotating index so warm late-night care lines vary naturally across nights.
+        public var lateNightIndex: Int
 
         public init(
             surface: Surface,
@@ -88,7 +92,8 @@ public enum CatNudgeEngine {
             cache: RefreshCache,
             now: Date = Date(),
             calendar: Calendar = .current,
-            frequency: AppSettings.CatNudgeFrequency = .natural
+            frequency: AppSettings.CatNudgeFrequency = .natural,
+            lateNightIndex: Int = 0
         ) {
             self.surface = surface
             self.openProjectId = openProjectId
@@ -98,6 +103,7 @@ public enum CatNudgeEngine {
             self.now = now
             self.calendar = calendar
             self.frequency = frequency
+            self.lateNightIndex = lateNightIndex
         }
     }
 
@@ -314,22 +320,19 @@ public enum CatNudgeEngine {
             }
         }
 
-        // 4. Rare late-night check-in (23:30–03:59) after today's data is fresh (coordinator cools down for 7 days).
+        // 4. Warm after-midnight care check-in (00:00–03:59 local time). Rotates soft, non-preachy cat lines;
+        // coordinator applies an organic 3–5 day variable cooldown so it feels spontaneous rather than clockwork.
         if !context.projects.isEmpty {
-            let refreshedToday = context.cache.lastRefresh.map { context.calendar.isDate($0, inSameDayAs: context.now) } ?? false
             let hour = context.calendar.component(.hour, from: context.now)
-            let minute = context.calendar.component(.minute, from: context.now)
-            let isDeepNight = (hour == 23 && minute >= 30) || hour < 4
-            if refreshedToday, isDeepNight {
-                let message = String(localized: "这么晚还在看数呀，要不要我帮你总结一句今天的重点？", bundle: .module, comment: "Warm late-night proactive cat bubble offering a quick summary.")
-                let prompt = String(localized: "用三句话帮我总结一下今天所有项目的重点，看完好早点休息", bundle: .module, comment: "Question sent to Ask when tapping the late-night summary bubble.")
+            if (0..<4).contains(hour) {
+                let copy = lateNightCopy(at: context.lateNightIndex)
                 items.append(CatNudge(
                     dedupeKey: "lateNight",
                     kind: .lateNight,
                     mood: .warm,
-                    message: message,
-                    cta: String(localized: "总结一下", bundle: .module, comment: "Short CTA on the late-night proactive cat bubble."),
-                    action: .ask(prompt: prompt, projectId: context.openProjectId),
+                    message: copy.message,
+                    cta: copy.cta,
+                    action: .acknowledge,
                     important: false,
                     score: 50.0
                 ))
@@ -343,6 +346,35 @@ public enum CatNudgeEngine {
         return items.sorted { lhs, rhs in
             if lhs.score != rhs.score { return lhs.score > rhs.score }
             return lhs.dedupeKey < rhs.dedupeKey
+        }
+    }
+
+    /// Warm, zero-preachiness late-night lines written from the cat's perspective.
+    public static let lateNightVariantCount = 4
+
+    private static func lateNightCopy(at index: Int) -> (message: String, cta: String) {
+        let slot = ((index % lateNightVariantCount) + lateNightVariantCount) % lateNightVariantCount
+        switch slot {
+        case 0:
+            return (
+                String(localized: "夜深啦，我先打个盹，你也别太累着呀", bundle: .module, comment: "Warm, gentle after-midnight cat bubble wishing the person not to overwork."),
+                String(localized: "晚安", bundle: .module, comment: "Warm short reply button on a late-night cat care bubble.")
+            )
+        case 1:
+            return (
+                String(localized: "过零点啦，今天辛苦了，早点歇着吧", bundle: .module, comment: "Warm after-midnight cat bubble appreciating the person's day and gently nudging rest."),
+                String(localized: "知道啦", bundle: .module, comment: "Friendly short acknowledgement button on a late-night cat care bubble.")
+            )
+        case 2:
+            return (
+                String(localized: "灯还亮着呢，我陪你一会儿，看完就早点睡吧", bundle: .module, comment: "Warm after-midnight cat bubble offering quiet company without rushing."),
+                String(localized: "好呀", bundle: .module, comment: "Gentle short reply button on a late-night cat care bubble.")
+            )
+        default:
+            return (
+                String(localized: "忙到现在辛苦啦，数据明早再嗅也来得及", bundle: .module, comment: "Warm after-midnight cat bubble reassuring that numbers can wait until morning."),
+                String(localized: "晚安", bundle: .module, comment: "Warm short reply button on a late-night cat care bubble.")
+            )
         }
     }
 }

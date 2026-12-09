@@ -147,4 +147,45 @@ final class CatNudgeCoordinatorTests: XCTestCase {
         c4.evaluate(context: makeContext(now: t50h, frequency: .importantOnly, extraTodo: false), blocked: false, delay: .zero)
         XCTAssertEqual(c4.current?.kind, .revenueDrop)
     }
+
+    func testLateNightCareRotatesLinesAndUsesOrganic3To5DayCooldown() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let project = Project(id: projectId, name: "Lumen", tint: .ink, links: [])
+        func lateNightContext(day: Int) -> (Date, CatNudgeEngine.Context) {
+            let dt = calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: 1, minute: 15))!
+            let ctx = CatNudgeEngine.Context(
+                surface: .today, projects: [project], todos: [], cache: RefreshCache(),
+                now: dt, calendar: calendar, frequency: .natural
+            )
+            return (dt, ctx)
+        }
+
+        // Night 1 (Dec 10, 01:15): shows variant 0.
+        let (d1, ctx1) = lateNightContext(day: 10)
+        let c1 = CatNudgeCoordinator(defaults: defaults, storageKey: "test", now: { d1 })
+        c1.evaluate(context: ctx1, blocked: false, delay: .zero)
+        let firstMessage = c1.current?.message
+        XCTAssertEqual(c1.current?.kind, .lateNight)
+        XCTAssertEqual(c1.current?.action, .acknowledge)
+        XCTAssertEqual(c1.tap()?.action, .acknowledge)
+
+        // Nights 2 & 3 (Dec 11, Dec 12): within minimum 3-day cooldown -> stays quiet!
+        for day in [11, 12] {
+            let (dt, ctx) = lateNightContext(day: day)
+            let c = CatNudgeCoordinator(defaults: defaults, storageKey: "test", now: { dt })
+            c.evaluate(context: ctx, blocked: false, delay: .zero)
+            XCTAssertNil(c.current, "Should stay quiet on day \(day) within 3–5 day organic cooldown")
+        }
+
+        // Day 6 (Dec 16, >5 days later): allowed again and rotates to a different warm message!
+        let (d6, ctx6) = lateNightContext(day: 16)
+        let c6 = CatNudgeCoordinator(defaults: defaults, storageKey: "test", now: { d6 })
+        c6.evaluate(context: ctx6, blocked: false, delay: .zero)
+        XCTAssertEqual(c6.current?.kind, .lateNight)
+        XCTAssertNotEqual(c6.current?.message, firstMessage)
+    }
 }
