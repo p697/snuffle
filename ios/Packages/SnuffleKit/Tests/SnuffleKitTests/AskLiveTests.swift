@@ -36,11 +36,15 @@ extension LiveProviderTests {
 
     /// An event's properties are read once, then every call on it checks its names against them without asking again.
     @Test func readsAnEventsPropertiesOnceAndChecksEveryCallAgainstThem() async throws {
-        let catalog = #"{"results":[["deck",["String"],400,4,0,[["Kanji",80,40]],400],["score",["Int64"],400,37,11,[],400],["passed",["Bool"],400,2,0,[],400]]}"#
-        StubProtocol.reset([Self.query: (200, catalog)])
+        let names = #"{"results":[{"property":"$os","sample_count":2,"sample_values":["iOS"]},{"property":"deck","sample_count":4,"sample_values":["Kanji"]},{"property":"score","sample_count":37,"sample_values":["80"]},{"property":"passed","sample_count":2,"sample_values":["true"]}]}"#
+        let catalog = #"{"results":[["deck",400,4,0,[["Kanji",80,40]],400,0,0,0],["score",400,37,11,[],400,37,0,0],["passed",400,2,0,[],400,0,2,0]]}"#
+        let routes = [Self.query + "#snuffle_ask_property_names": (200, names), Self.query: (200, catalog)]
+        StubProtocol.reset(routes)
         let listed = try AskToolsTests.object(await ask("event_properties", #"{"event":"live_review_finished"}"#).output)
         #expect((listed["rows"] as? [[Any]])?.count == 3)
-        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_properties"])
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_property_names", "snuffle_ask_properties"])
+        let read = try #require(StubProtocol.seen.last.flatMap { $0.httpBodyStream.map(Data.init(reading:)) ?? $0.httpBody }.flatMap { String(data: $0, encoding: .utf8) })
+        #expect(read.contains("deck") && !read.contains("$os"), "PostHog's own properties are not read")
 
         StubProtocol.reset([Self.query: (200, #"{"results":[["",400,120,0,0,0,0,0,330,0],["Kanji",80,40,0,0,0,0,0,50,0]]}"#)])
         let stats = await ask("property_stats", #"{"event":"live_review_finished","property":"passed","by":"deck"}"#)
@@ -56,10 +60,10 @@ extension LiveProviderTests {
         #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_window"])
         #expect(window.query?.contains("toFloat(properties['score']) >= 60") == true && window.query?.contains("properties['deck']") == true)
 
-        // An event the catalog has not read yet is read first: one more query, once.
-        StubProtocol.reset([Self.query: (200, catalog)])
+        // An event the catalog has not read yet is read first, once.
+        StubProtocol.reset(routes)
         _ = await ask("funnel", #"{"steps":["live_review_started",{"event":"live_review_shared","where":[{"property":"deck","value":"Kanji"}]}]}"#)
-        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_properties", "snuffle_ask_funnel"])
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_property_names", "snuffle_ask_properties", "snuffle_ask_funnel"])
     }
 
     @Test func readsTheWeekStartForRetentionAndFunnels() async throws {
