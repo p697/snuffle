@@ -574,11 +574,27 @@ private struct AskStatusLine: View {
     @Binding var open: Bool
     /// 问问 is not on screen: what moves stops.
     var paused = false
+    @Environment(CatDirector.self) private var director
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// How long it has been thinking since it last had something to do: 0 just now, 1 a moment on, 2 long.
     @State private var mulled = 0
 
+    private struct ContentPhase: Equatable {
+        var live: Bool
+        var hasSteps: Bool
+        var summary: String?
+        var done: Bool
+    }
+
     var body: some View {
+        let seat = CatSeat.answer(turn.id)
         let peeking = peekingInBox
+        let slotOpen = !peeking && director.holdsRoom(at: seat)
+        let launchingAway = !peeking && director.launching(from: seat)
+        let summaryText = summary
+        let hasContent = live || summaryText != nil || !turn.steps.isEmpty
+        let phase = ContentPhase(live: live, hasSteps: !turn.steps.isEmpty, summary: summaryText, done: turn.status == .done)
+
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 0) {
                 CatSlot(turn: turn.id, active: !peeking, sniffing: false, thinking: live && !peeking && waiting == nil,
@@ -586,23 +602,19 @@ private struct AskStatusLine: View {
                         reading: !live && !peeking && turn.status == .running,
                         found: turn.steps.count(where: { $0.done && $0.failure == nil }),
                         failed: turn.steps.count(where: { $0.done && $0.failure != nil }))
-                if live {
-                    HStack(spacing: 8) {
-                        if !turn.steps.isEmpty {
-                            AskStamps(turn: turn.id, steps: turn.steps, looking: true, paused: paused)
-                        }
-                        AskShimmer(text: status, paused: paused)
-                    }
-                } else if summary != nil || !turn.steps.isEmpty {
-                    summaryButton
+                if hasContent {
+                    statusButton(summary: summaryText, phase: phase)
+                        .transition(.opacity)
                 }
             }
-            .padding(.top, peeking ? 14 : 0)
-            .frame(minHeight: 30, alignment: .leading)
-            .animation(.spring(response: 0.35, dampingFraction: 0.74), value: peeking)
+            .padding(.top, peeking ? 12 : 0)
+            .frame(minHeight: 36, alignment: .leading)
+            .animation(slotAnimation(open: slotOpen, launchingAway: launchingAway, peeking: peeking), value: slotOpen)
+            .animation(peekingAnimation, value: peeking)
+            .animation(contentAnimation, value: hasContent)
             if open, !turn.steps.isEmpty {
                 AskTimeline(steps: turn.steps)
-                    .transition(.opacity.combined(with: .offset(y: -4)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -6)))
             }
         }
         .padding(.top, -4)
@@ -615,6 +627,26 @@ private struct AskStatusLine: View {
                 mulled = 2
             } catch {}
         }
+    }
+
+    private func slotAnimation(open: Bool, launchingAway: Bool, peeking: Bool) -> Animation {
+        if reduceMotion { return .easeOut(duration: 0.16) }
+        if !open && launchingAway {
+            // Wait out the cat's takeoff crouch so the row glides left cleanly as it lifts off.
+            return .spring(response: 0.42, dampingFraction: 0.88).delay(CatJump.crouch)
+        }
+        if peeking {
+            return .spring(response: 0.36, dampingFraction: 0.82)
+        }
+        return .spring(response: 0.38, dampingFraction: 0.84)
+    }
+
+    private var peekingAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.36, dampingFraction: 0.82)
+    }
+
+    private var contentAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.86)
     }
 
     /// The newest step still under way.
@@ -658,34 +690,53 @@ private struct AskStatusLine: View {
             : String(localized: "对一对数字", comment: "The cat, putting together what it looked up.")
     }
 
-    private var summaryButton: some View {
-        Button {
-            withAnimation(.snappy(duration: 0.25)) { open.toggle() }
+    private func statusButton(summary: String?, phase: ContentPhase) -> some View {
+        let canOpen = !live && !turn.steps.isEmpty
+        return Button {
+            guard canOpen else { return }
+            withAnimation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.84)) {
+                open.toggle()
+            }
         } label: {
             HStack(spacing: 6) {
                 if !turn.steps.isEmpty {
-                    AskStamps(turn: turn.id, steps: turn.steps, stacked: turn.status != .running, looking: turn.status == .running, paused: paused)
+                    AskStamps(turn: turn.id, steps: turn.steps, stacked: !live && turn.status != .running,
+                              looking: live || turn.status == .running, paused: paused)
                         .padding(.trailing, 2)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.82, anchor: .leading).combined(with: .opacity))
                 }
-                if let summary {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(turn.status == .done ? Palette.ink : Palette.faint)
-                        .symbolEffect(.bounce, value: turn.status == .done)
-                    Text(summary)
-                }
-                if !turn.steps.isEmpty {
-                    Image(systemName: "chevron.forward")
-                        .font(.metaIcon)
-                        .rotationEffect(.degrees(open ? 90 : 0))
+                if live {
+                    AskShimmer(text: status, paused: paused)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .opacity.combined(with: .offset(y: 4)),
+                            removal: .opacity.combined(with: .offset(y: -3))
+                        ))
+                } else {
+                    if let summary {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(turn.status == .done ? Palette.ink : Palette.faint)
+                            .symbolEffect(.bounce, value: turn.status == .done)
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.65).combined(with: .opacity))
+                        Text(summary)
+                            .contentTransition(.numericText())
+                            .transition(.opacity)
+                    }
+                    if !turn.steps.isEmpty {
+                        Image(systemName: "chevron.forward")
+                            .font(.metaIcon)
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                            .transition(.opacity)
+                    }
                 }
             }
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Palette.ink2)
             .frame(minHeight: 36)
             .contentShape(Rectangle())
+            .animation(contentAnimation, value: phase)
         }
-        .buttonStyle(TactilePressStyle(scale: 0.97))
-        .disabled(turn.steps.isEmpty)
+        .buttonStyle(TactilePressStyle(scale: canOpen ? 0.97 : 1, dim: canOpen ? 0.88 : 1))
+        .accessibilityRemoveTraits(canOpen ? [] : .isButton)
         .accessibilityIdentifier("askTrace")
     }
 
@@ -711,29 +762,37 @@ private struct AskShimmer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
-            if reduceMotion {
-                Text(text).foregroundStyle(Palette.ink2)
-            } else {
-                TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
-                    let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.8) / 2.8
-                    let center = -0.3 + 1.6 * t
-                    Text(text).foregroundStyle(LinearGradient(
-                        stops: [
-                            .init(color: Palette.mute, location: center - 0.18),
-                            .init(color: Palette.ink, location: center),
-                            .init(color: Palette.mute, location: center + 0.18)
-                        ],
-                        startPoint: .leading, endPoint: .trailing
-                    ))
-                }
+        ZStack(alignment: .leading) {
+            label
+                .font(.system(size: 14, weight: .semibold))
+                .lineLimit(1)
+                .id(text)
+                .transition(reduceMotion ? .opacity : .asymmetric(
+                    insertion: .opacity.combined(with: .offset(y: 5)),
+                    removal: .opacity.combined(with: .offset(y: -4))
+                ))
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.86), value: text)
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        if reduceMotion {
+            Text(text).foregroundStyle(Palette.ink2)
+        } else {
+            TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.8) / 2.8
+                let center = -0.3 + 1.6 * t
+                Text(text).foregroundStyle(LinearGradient(
+                    stops: [
+                        .init(color: Palette.mute, location: center - 0.18),
+                        .init(color: Palette.ink, location: center),
+                        .init(color: Palette.mute, location: center + 0.18)
+                    ],
+                    startPoint: .leading, endPoint: .trailing
+                ))
             }
         }
-        .font(.system(size: 14, weight: .semibold))
-        .lineLimit(1)
-        .id(text)
-        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 4)), removal: .opacity))
-        .animation(.easeOut(duration: 0.2), value: text)
     }
 }
 
@@ -768,25 +827,27 @@ private struct AskStamps: View {
                 Text(verbatim: Format.delta(users: hidden))
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Palette.mute)
+                    .contentTransition(.numericText())
                     .padding(.trailing, 1)
+                    .transition(.opacity)
                     .accessibilityHidden(true)
             }
             ForEach(Array(settled.enumerated()), id: \.element.id) { index, step in
                 stamp(step)
                     .zIndex(Double(settled.count - index))
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
                     .accessibilityHidden(true)
             }
             if !active.isEmpty {
                 AskPeekBox(turn: turn, steps: active, paused: paused)
                     .padding(.leading, settled.isEmpty ? 0 : 2)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
             }
         }
         .fixedSize()
-        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.58), value: steps.map(\.done))
-        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.58), value: steps.count)
-        .animation(.snappy(duration: 0.3), value: stacked)
+        .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.36, dampingFraction: 0.78), value: steps.map(\.done))
+        .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.36, dampingFraction: 0.78), value: steps.count)
+        .animation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.84), value: stacked)
     }
 
     private func stamp(_ step: AskStep) -> some View {

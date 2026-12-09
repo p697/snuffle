@@ -320,6 +320,58 @@ final class CatDirectorTests: XCTestCase {
         XCTAssertTrue(director.sitting(at: .home))
     }
 
+    /// An answer's status line opens room as the cat launches toward it and releases room as soon as it launches away,
+    /// while keeping its stage perch active throughout flight (including a mid-air turnaround).
+    func testAnswerRoomTracksFlightTakeoffAndTurnaround() async throws {
+        let answerSeat = CatSeat.answer(turn)
+        let director = sendFromComposer(keyboard: true)
+        XCTAssertTrue(director.expected(at: answerSeat), "perch stays reported while waiting to jump")
+        XCTAssertFalse(director.holdsRoom(at: answerSeat), "no blank gap before the cat starts jumping")
+        XCTAssertFalse(director.launching(from: answerSeat))
+
+        director.keyboardPresented = false
+        director.answerPinned(turn, true)
+        for _ in 0..<20 where director.flight == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let inbound = try XCTUnwrap(director.flight)
+        XCTAssertEqual(inbound.to, answerSeat)
+        XCTAssertTrue(director.holdsRoom(at: answerSeat), "row opens as the cat arcs in")
+        XCTAssertFalse(director.launching(from: answerSeat))
+
+        director.landed(inbound.id, direction: 0)
+        XCTAssertTrue(director.holdsRoom(at: answerSeat))
+        XCTAssertFalse(director.launching(from: answerSeat))
+
+        director.update(CatInputs(askInFront: true))
+        for _ in 0..<20 where director.flight == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let outbound = try XCTUnwrap(director.flight)
+        XCTAssertEqual(outbound.from, answerSeat)
+        XCTAssertEqual(outbound.to, .home)
+        XCTAssertTrue(director.expected(at: answerSeat), "perch stays valid while in flight")
+        XCTAssertFalse(director.holdsRoom(at: answerSeat), "row begins closing once the cat launches away")
+        XCTAssertTrue(director.launching(from: answerSeat), "row waits out the takeoff crouch before sliding")
+
+        // Turning around in the air reopens room for the cat before it lands back on the answer.
+        director.update(CatInputs(askInFront: true, answering: turn))
+        XCTAssertTrue(director.holdsRoom(at: answerSeat))
+        XCTAssertFalse(director.launching(from: answerSeat))
+    }
+
+    /// With Reduce Motion (fade across), room stays open while fading out and closes once the seat moves.
+    func testAnswerRoomTracksFadeAcross() async throws {
+        let answerSeat = CatSeat.answer(turn)
+        let director = try await besideTheAnswer()
+        XCTAssertTrue(director.holdsRoom(at: answerSeat))
+        XCTAssertFalse(director.launching(from: answerSeat))
+
+        director.update(CatInputs(askInFront: true))
+        for _ in 0..<20 where !director.faded { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(director.holdsRoom(at: answerSeat), "room holds while the cat fades out")
+        XCTAssertFalse(director.launching(from: answerSeat))
+
+        for _ in 0..<40 where director.seat != .home { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(director.holdsRoom(at: answerSeat), "room closes once faded away")
+    }
+
     /// The arc starts and ends on the perches and rises above both.
     func testJumpArc() {
         let start = CatPerch(chin: CGPoint(x: 200, y: 700), width: 72)
