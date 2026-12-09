@@ -27,7 +27,8 @@ export function catalogue(models: CatalogModel[], routed: Set<string>) {
     routed.has(model.id) ? html`已配置` : html`<form method="post" action="/models/delete"><input type="hidden" name="id" value="${model.id}"><button class="link">删除</button></form>`,
   ]);
   return html`<h2 id="catalogue">模型目录</h2>
-    <p class="muted">单价为每百万 token 的美元成本。积分按成本 × 1,000 × 倍率计算；倍率小于 1 时由 Snuffle 补贴。</p>
+    <p class="muted">单价为每百万 token 的美元成本。积分按成本 × 1,000 × 倍率计算，倍率小于 1 时由 Snuffle 补贴。</p>
+    <p class="muted">保存后，新倍率从该模型的下一次调用起生效，包括正在回答的问题中的后续调用。</p>
     ${table(["模型", "输入", "缓存读", "缓存写", "输出", "积分倍率", "测评分数 · 每题成本 · 耗时", ""], rows)}
     <details><summary>添加或更新模型</summary>
     <form class="filters" method="post" action="/models">
