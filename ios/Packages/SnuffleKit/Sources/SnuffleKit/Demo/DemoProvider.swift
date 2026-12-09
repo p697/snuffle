@@ -139,6 +139,11 @@ public actor DemoProvider: DataProvider {
         return world.board(for: project.id, days: days, total: total)
     }
 
+    public func trafficMonth(for project: Project) async throws -> TrafficMonth? {
+        try await Task.sleep(for: latency * 2)
+        return world.trafficMonth(for: project)
+    }
+
     public func dashboards(for project: Project) async throws -> [DashboardSummary] {
         try? await Task.sleep(for: latency)
         return DemoDashboards.list(for: project.id)

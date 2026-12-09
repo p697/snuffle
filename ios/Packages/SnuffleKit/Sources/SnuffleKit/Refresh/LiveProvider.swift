@@ -41,6 +41,7 @@ public struct LiveProvider: DataProvider {
         case values([Metric: Double])
         case previous([Metric: Double])
         case dailyActive([Int])
+        case traffic(TrafficSnapshot)
         case firstSeen(PostHogParsing.FirstSeen)
         case surfaceDays([SurfaceNumbers])
         case surfaceMonth([String: Int])
@@ -339,12 +340,13 @@ public struct LiveProvider: DataProvider {
             let events = wanted.filter { if case .event = $0 { true } else { false } }.sorted { $0.id < $1.id }
             let eventNewUsers: Bool = if case .event = settings.newUsers { true } else { false }
             let wantsTotal = wanted.contains(.totalUsers) || wanted.contains { $0.isSurface(.total) }
-            let needsFirstSeen = wantsTotal || (!eventNewUsers && (wanted.contains(.newUsers) || wanted.contains(.newWeek)))
+            let wantsTraffic = project.card.trend
+            let needsFirstSeen = wantsTotal || (!eventNewUsers && (wanted.contains(.newUsers) || wanted.contains(.newWeek) || wantsTraffic))
             // The tally is for the counting in effect; one older than a year is read from the start again.
             let yearAgo = clock.todayStart.addingTimeInterval(-Double(PostHogQueries.tallyLookbackDays) * 86_400)
             let tally = tally.flatMap { $0.before >= yearAgo && $0.before <= clock.todayStart ? $0 : nil }
             return try await withPostHog(link.connectionId) { client in
-                let countsQuery = PostHogQueries.counts(settings: settings, events: events, week: eventNewUsers && wanted.contains(.newWeek), clock: clock)
+                let countsQuery = PostHogQueries.counts(settings: settings, events: events, week: eventNewUsers && (wanted.contains(.newWeek) || wantsTraffic), dailyNew: eventNewUsers && wantsTraffic, clock: clock)
                 async let countsRows: [[JSONValue]] = {
                     guard let countsQuery else { return [] }
                     return try await client.query(projectId: link.projectId, countsQuery.sql, name: "snuffle_counts")
@@ -355,6 +357,14 @@ public struct LiveProvider: DataProvider {
                 let readsSurfaces = !project.surfaceRows.isEmpty || wanted.contains { $0.isSurface(.today) } || wanted.contains { $0.isSurface(.week) }
                 let bySurface = readsSurfaces ? PostHogQueries.peopleDaysBySurface(scope, clock: clock) : nil
                 async let daysRows = client.query(projectId: link.projectId, bySurface ?? PostHogQueries.peopleDays(scope, clock: clock), name: bySurface == nil ? "snuffle_people_days" : "snuffle_people_days_by_surface")
+                async let hourlyRows: [[JSONValue]]? = {
+                    guard wantsTraffic else { return nil }
+                    return try? await client.query(
+                        projectId: link.projectId,
+                        PostHogTraffic.hourly(scope, newUsers: settings.newUsers, clock: clock, bySurface: readsSurfaces),
+                        name: "snuffle_traffic_hourly"
+                    )
+                }()
                 async let firstSeenRows: [[JSONValue]]? = {
                     guard needsFirstSeen else { return nil }
                     return try await client.query(projectId: link.projectId, PostHogQueries.firstSeen(scope, clock: clock), name: "snuffle_first_seen")
@@ -370,17 +380,39 @@ public struct LiveProvider: DataProvider {
                 async let settingsRead = try? client.settings(projectId: link.projectId)
 
                 var parts: [Part] = []
+                var parsedCounts: PostHogParsing.Counts?
                 if let countsQuery, let row = try await countsRows.first {
                     let counts = PostHogParsing.counts(row, columns: countsQuery.columns)
+                    parsedCounts = counts
                     parts += [.values(counts.values), .previous(counts.previous)]
                     if case .posthogEvent = settings.revenue { parts.append(.revenueSource(.posthog)) }
                 }
                 let days = try await daysRows
                 let split = bySurface == nil ? nil : PostHogParsing.bySurface(days)
                 let people = PostHogParsing.people(today: try await todayRows.first ?? [], days: split?.total ?? days.first ?? [])
-                parts += [.values(people.values), .previous(people.previous), .dailyActive(people.daily)]
-                if let split { parts.append(.surfaceDays(PostHogParsing.surfaceDays(split.rows))) }
-                if let rows = try await firstSeenRows { parts.append(.firstSeen(PostHogParsing.firstSeen(rows))) }
+                var peoplePrevious = people.previous
+                if let viewsYesterday = people.viewsYesterday { peoplePrevious[.pageviews] = Double(viewsYesterday) }
+                parts += [.values(people.values), .previous(peoplePrevious), .dailyActive(people.daily)]
+                let surfaceRows = split.map { PostHogParsing.surfaceDays($0.rows) } ?? []
+                let surfaceExtras = split.map { PostHogParsing.surfaceTrafficExtras($0.rows) } ?? [:]
+                if split != nil { parts.append(.surfaceDays(surfaceRows)) }
+                let parsedFirstSeen = try await firstSeenRows.map(PostHogParsing.firstSeen)
+                if let parsedFirstSeen { parts.append(.firstSeen(parsedFirstSeen)) }
+                if wantsTraffic {
+                    let hourly = (await hourlyRows).map { PostHogTraffic.parseHourly($0, hoursToday: clock.hoursSoFar) }
+                    if let traffic = Self.buildTraffic(
+                        people: people,
+                        counts: parsedCounts,
+                        firstSeen: parsedFirstSeen,
+                        hourly: hourly,
+                        surfaceRows: surfaceRows,
+                        surfaceExtras: surfaceExtras,
+                        newUsers: settings.newUsers,
+                        clock: clock
+                    ) {
+                        parts.append(.traffic(traffic))
+                    }
+                }
                 if let rows = try await tallyRows {
                     let counts = PostHogParsing.platformCounts(rows)
                     parts.append(.userTally(tally.map { $0.moved(adding: counts, to: clock.todayStart) } ?? UserTally(byPlatform: counts, before: clock.todayStart)))
@@ -430,6 +462,7 @@ public struct LiveProvider: DataProvider {
             case .values(let values): snapshot.values.merge(values) { $1 }
             case .previous(let values): snapshot.previous.merge(values) { $1 }
             case .dailyActive(let days): snapshot.dailyActive = days
+            case .traffic(let traffic): snapshot.traffic = traffic
             case .firstSeen(let seen): firstSeen = seen
             case .surfaceDays(let surfaces): snapshot.surfaces = surfaces; surfacesRead = true
             case .surfaceMonth(let read): months = read
@@ -814,6 +847,206 @@ public struct LiveProvider: DataProvider {
             listing.anrRate = vitals[.anrRate]
         }
         return listing
+    }
+
+    /// Assembles `TrafficSnapshot` (today, rolling 24h and 7-day UV/PV/New curves, project-wide and per shown surface)
+    /// from the refresh's PostHog query outputs.
+    private static func buildTraffic(
+        people: PostHogParsing.People,
+        counts: PostHogParsing.Counts?,
+        firstSeen: PostHogParsing.FirstSeen?,
+        hourly: PostHogTraffic.HourlyResult?,
+        surfaceRows: [SurfaceNumbers],
+        surfaceExtras: [String: PostHogParsing.SurfaceTrafficExtras],
+        newUsers: MetricSettings.NewUsers,
+        clock: ProjectClock
+    ) -> TrafficSnapshot? {
+        let hoursToday = max(1, min(24, clock.hoursSoFar))
+        let hourStart = clock.todayStart.addingTimeInterval(Double(hoursToday - 1) * 3600)
+        let isEventNew: Bool = if case .event = newUsers { true } else { false }
+
+        // Project-wide hourly arrays (24 yesterday + hoursToday today).
+        let uvHourly = hourly?.total.uv ?? []
+        let pvHourly = hourly?.total.pv ?? []
+        let newHourly: [Int] = isEventNew
+            ? (hourly?.total.newUsers ?? [])
+            : (firstSeen?.hourly ?? [])
+
+        func splitHourly(_ all: [Int]) -> (today: [Int], yesterday: [Int], rolling: [Int]) {
+            guard all.count >= 24 + hoursToday else { return ([], [], []) }
+            let yesterday = Array(all[0..<24])
+            let today = Array(all[24..<(24 + hoursToday)])
+            let rolling = PostHogTraffic.rolling24(all, hoursToday: hoursToday)
+            return (today, yesterday, rolling)
+        }
+
+        let uvH = splitHourly(uvHourly)
+        let pvH = splitHourly(pvHourly)
+        let newH = splitHourly(newHourly)
+
+        let todayUVTotal = Int((people.values[.activeToday] ?? 0).rounded())
+        let todayUVPrev = people.previous[.activeToday].map { Int($0.rounded()) }
+        let todayPVTotal = Int((people.values[.pageviews] ?? Double(pvH.today.reduce(0, +))).rounded())
+        let todayPVPrev = people.viewsYesterday ?? (pvH.yesterday.isEmpty ? nil : pvH.yesterday.prefix(hoursToday).reduce(0, +))
+        let todayNewTotal: Int = isEventNew
+            ? Int((counts?.values[.newUsers] ?? Double(newH.today.reduce(0, +))).rounded())
+            : (firstSeen?.today ?? newH.today.reduce(0, +))
+        let todayNewPrev: Int? = isEventNew
+            ? counts?.previous[.newUsers].map { Int($0.rounded()) }
+            : firstSeen?.yesterday
+
+        let rolling24UVTotal = people.active24h ?? uvH.rolling.reduce(0, +)
+        let rolling24UVPrev = uvH.yesterday.isEmpty ? nil : (people.daily.count >= 2 ? people.daily[people.daily.count - 2] : nil)
+        let rolling24PVTotal = people.views24h ?? pvH.rolling.reduce(0, +)
+        let rolling24PVPrev = pvH.yesterday.isEmpty ? nil : pvH.yesterday.reduce(0, +)
+        let rolling24NewTotal = newH.rolling.isEmpty ? todayNewTotal : newH.rolling.reduce(0, +)
+        let rolling24NewPrev = newH.yesterday.isEmpty ? nil : newH.yesterday.reduce(0, +)
+
+        let last7UV = Array(people.daily.suffix(7))
+        let prev7UV = people.daily.count >= 14 ? Array(people.daily.prefix(7)) : []
+        let last7PV = Array(people.dailyPV.suffix(7))
+        let prev7PV = people.dailyPV.count >= 14 ? Array(people.dailyPV.prefix(7)) : []
+        let rawDailyNew = isEventNew ? (counts?.dailyNew ?? []) : (firstSeen?.daily ?? [])
+        let last7New = Array(rawDailyNew.suffix(7))
+        let prev7New = rawDailyNew.count >= 14 ? Array(rawDailyNew.prefix(7)) : []
+
+        let weekUVTotal = Int((people.values[.activeWeek] ?? Double(last7UV.reduce(0, +))).rounded())
+        let weekUVPrev = people.previous[.activeWeek].map { Int($0.rounded()) }
+        let weekPVTotal = last7PV.isEmpty ? todayPVTotal : last7PV.reduce(0, +)
+        let weekPVPrev = prev7PV.isEmpty ? nil : prev7PV.reduce(0, +)
+        let weekNewTotal: Int = isEventNew
+            ? Int((counts?.values[.newWeek] ?? Double(last7New.reduce(0, +))).rounded())
+            : (firstSeen?.week ?? last7New.reduce(0, +))
+        let weekNewPrev: Int? = isEventNew
+            ? counts?.previous[.newWeek].map { Int($0.rounded()) }
+            : firstSeen?.weekBefore
+
+        let todayBundle = TrafficBundle(
+            uv: TrafficSeries(total: todayUVTotal, previousTotal: todayUVPrev, points: uvH.today, previousPoints: uvH.yesterday),
+            pv: TrafficSeries(total: todayPVTotal, previousTotal: todayPVPrev, points: pvH.today, previousPoints: pvH.yesterday),
+            newUsers: TrafficSeries(total: todayNewTotal, previousTotal: todayNewPrev, points: newH.today, previousPoints: newH.yesterday)
+        )
+        let rollingBundle = TrafficBundle(
+            uv: TrafficSeries(total: rolling24UVTotal, previousTotal: rolling24UVPrev, points: uvH.rolling),
+            pv: TrafficSeries(total: rolling24PVTotal, previousTotal: rolling24PVPrev, points: pvH.rolling),
+            newUsers: TrafficSeries(total: rolling24NewTotal, previousTotal: rolling24NewPrev, points: newH.rolling)
+        )
+        let weekBundle = TrafficBundle(
+            uv: TrafficSeries(total: weekUVTotal, previousTotal: weekUVPrev, points: last7UV, previousPoints: prev7UV),
+            pv: TrafficSeries(total: weekPVTotal, previousTotal: weekPVPrev, points: last7PV, previousPoints: prev7PV),
+            newUsers: TrafficSeries(total: weekNewTotal, previousTotal: weekNewPrev, points: last7New, previousPoints: prev7New)
+        )
+
+        // Per-surface bundles (users' surfaces + watched-alone surfaces).
+        let surfaceMap = Dictionary(surfaceRows.filter(\.system.isEmpty).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let allSurfaceIds = Set(surfaceMap.keys)
+            .union(hourly?.surfaces.keys ?? Dictionary<String, PostHogTraffic.HourlySlice>().keys)
+            .union(surfaceExtras.keys)
+        var surfacesToday: [String: TrafficBundle] = [:]
+        var surfaces24Hours: [String: TrafficBundle] = [:]
+        var surfacesWeek: [String: TrafficBundle] = [:]
+
+        for id in allSurfaceIds {
+            let row = surfaceMap[id]
+            let extra = surfaceExtras[id]
+            let hSlice = hourly?.surfaces[id]
+            let sUVH = splitHourly(hSlice?.uv ?? [])
+            let sPVH = splitHourly(hSlice?.pv ?? [])
+            let sNewHourlyRaw: [Int] = isEventNew
+                ? (hSlice?.newUsers ?? [])
+                : (firstSeen?.hourlyByPlatform[id] ?? [])
+            let sNewH = splitHourly(sNewHourlyRaw)
+
+            let sTodayUV = row?.days.last ?? sUVH.today.reduce(0, +)
+            let sTodayUVPrev = extra?.activeYesterdaySame ?? (sUVH.yesterday.isEmpty ? nil : sUVH.yesterday.prefix(hoursToday).reduce(0, +))
+            let sTodayPV = sPVH.today.reduce(0, +)
+            let sTodayPVPrev = sPVH.yesterday.isEmpty ? nil : sPVH.yesterday.prefix(hoursToday).reduce(0, +)
+            let sTodayNew = isEventNew
+                ? sNewH.today.reduce(0, +)
+                : (firstSeen?.todayByPlatform[id] ?? sNewH.today.reduce(0, +))
+            let sTodayNewPrev = sNewH.yesterday.isEmpty ? nil : sNewH.yesterday.prefix(hoursToday).reduce(0, +)
+
+            let s24UV = extra?.active24h ?? sUVH.rolling.reduce(0, +)
+            let s24UVPrev = (row?.days.count ?? 0) >= 2 ? row?.days[row!.days.count - 2] : nil
+            let s24PV = sPVH.rolling.reduce(0, +)
+            let s24PVPrev = sPVH.yesterday.isEmpty ? nil : sPVH.yesterday.reduce(0, +)
+            let s24New = sNewH.rolling.reduce(0, +)
+            let s24NewPrev = sNewH.yesterday.isEmpty ? nil : sNewH.yesterday.reduce(0, +)
+
+            let sLast7UV = Array((row?.days ?? []).suffix(7))
+            let sPrev7UV = (row?.days.count ?? 0) >= 14 ? Array((row?.days ?? []).prefix(7)) : []
+            let sDailyPV = extra?.dailyPV ?? []
+            let sLast7PV = Array(sDailyPV.suffix(7))
+            let sPrev7PV = sDailyPV.count >= 14 ? Array(sDailyPV.prefix(7)) : []
+            let sDailyNew = isEventNew ? [] : (firstSeen?.dailyByPlatform[id] ?? [])
+            let sLast7New = Array(sDailyNew.suffix(7))
+            let sPrev7New = sDailyNew.count >= 14 ? Array(sDailyNew.prefix(7)) : []
+
+            surfacesToday[id] = TrafficBundle(
+                uv: TrafficSeries(total: sTodayUV, previousTotal: sTodayUVPrev, points: sUVH.today, previousPoints: sUVH.yesterday),
+                pv: TrafficSeries(total: sTodayPV, previousTotal: sTodayPVPrev, points: sPVH.today, previousPoints: sPVH.yesterday),
+                newUsers: TrafficSeries(total: sTodayNew, previousTotal: sTodayNewPrev, points: sNewH.today, previousPoints: sNewH.yesterday)
+            )
+            surfaces24Hours[id] = TrafficBundle(
+                uv: TrafficSeries(total: s24UV, previousTotal: s24UVPrev, points: sUVH.rolling),
+                pv: TrafficSeries(total: s24PV, previousTotal: s24PVPrev, points: sPVH.rolling),
+                newUsers: TrafficSeries(total: s24New, previousTotal: s24NewPrev, points: sNewH.rolling)
+            )
+            surfacesWeek[id] = TrafficBundle(
+                uv: TrafficSeries(total: row?.week ?? sLast7UV.reduce(0, +), previousTotal: row?.weekBefore, points: sLast7UV, previousPoints: sPrev7UV),
+                pv: TrafficSeries(total: sLast7PV.isEmpty ? sTodayPV : sLast7PV.reduce(0, +), previousTotal: sPrev7PV.isEmpty ? nil : sPrev7PV.reduce(0, +), points: sLast7PV, previousPoints: sPrev7PV),
+                newUsers: TrafficSeries(total: sLast7New.isEmpty ? sTodayNew : sLast7New.reduce(0, +), previousTotal: sPrev7New.isEmpty ? nil : sPrev7New.reduce(0, +), points: sLast7New, previousPoints: sPrev7New)
+            )
+        }
+
+        return TrafficSnapshot(
+            hourStart: hourStart,
+            hoursToday: hoursToday,
+            today: todayBundle,
+            last24Hours: rollingBundle,
+            week: weekBundle,
+            surfacesToday: surfacesToday,
+            surfaces24Hours: surfaces24Hours,
+            surfacesWeek: surfacesWeek
+        )
+    }
+
+    public func trafficMonth(for project: Project) async throws -> TrafficMonth? {
+        guard let link = project.posthog else { return nil }
+        return try await RefreshNetwork.$current.withValue(RefreshNetwork()) {
+            let clock = ProjectClock(now: now(), timeZoneIdentifier: link.timeZone)
+            let settings = project.metrics
+            let scope = PeopleScope(settings)
+            let bySurface = !project.surfaceRows.isEmpty
+            let isFirstSeen = settings.newUsers == .firstSeen
+            return try await withPostHog(link.connectionId) { client in
+                async let dayRows = client.query(
+                    projectId: link.projectId,
+                    PostHogTraffic.monthDays(scope, newUsers: settings.newUsers, clock: clock, bySurface: bySurface),
+                    name: "snuffle_traffic_month_days"
+                )
+                async let totalRows = client.query(
+                    projectId: link.projectId,
+                    PostHogTraffic.monthTotals(scope, newUsers: settings.newUsers, clock: clock, bySurface: bySurface),
+                    name: "snuffle_traffic_month_totals"
+                )
+                async let firstSeenRows: [[JSONValue]]? = {
+                    guard isFirstSeen else { return nil }
+                    return try await client.query(
+                        projectId: link.projectId,
+                        PostHogTraffic.monthFirstSeen(scope, clock: clock),
+                        name: "snuffle_traffic_month_new"
+                    )
+                }()
+                return PostHogTraffic.parseMonth(
+                    dayRows: try await dayRows,
+                    totalRows: try await totalRows,
+                    firstSeenRows: try await firstSeenRows,
+                    clock: clock,
+                    countedAs: settings.inEffect
+                )
+            }
+        }
     }
 
     public func reply(to review: Review, text: String, in project: Project) async throws {

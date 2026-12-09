@@ -1,0 +1,174 @@
+import Foundation
+import Testing
+@testable import SnuffleKit
+
+struct TrafficCurveTests {
+    private static let now = Date(timeIntervalSince1970: 1_795_186_800) // 2026-11-20 15:00 UTC
+    private static let clock = ProjectClock(now: now, timeZoneIdentifier: "UTC")
+
+    private static let surfaces: [ProjectSurface] = [
+        ProjectSurface(id: "web", rule: .web(hosts: ["app.example.com"], visitors: false)),
+        ProjectSurface(id: "ios", rule: .app(library: nil, systems: ["iOS", "iPadOS"])),
+        ProjectSurface(id: "visitors", rule: .web(hosts: ["example.com"], visitors: true), role: .alone)
+    ]
+
+    @Test func hourlyQueryUsesRollupWithLimitAndParsesTotalAndAloneSurfaces() {
+        let settings = MetricSettings(newUsers: .event("user_signed_up"), revenue: .none, surfaces: Self.surfaces)
+        let scope = PeopleScope(settings)
+        let sql = PostHogTraffic.hourly(scope, newUsers: settings.newUsers, clock: Self.clock, bySurface: true)
+
+        #expect(sql.contains("GROUP BY ROLLUP(h, g, s)"))
+        #expect(sql.hasSuffix("LIMIT 10000"))
+        #expect(sql.contains("event IN ('$pageview', '$screen')"))
+        #expect(sql.contains("event = 'user_signed_up'"))
+
+        let rows: [[JSONValue]] = [
+            [.number(24), .string("u"), .string(""), .number(40), .number(160), .number(6)],
+            [.number(24), .string("u"), .string("web"), .number(28), .number(110), .number(4)],
+            [.number(24), .string("u"), .string("ios"), .number(15), .number(50), .number(2)],
+            [.number(24), .string("a"), .string("visitors"), .number(95), .number(210), .number(0)],
+            [.number(23), .string("u"), .string(""), .number(32), .number(130), .number(5)]
+        ]
+        let parsed = PostHogTraffic.parseHourly(rows, hoursToday: 16)
+        #expect(parsed.hasEventNewUsers)
+        #expect(parsed.total.uv.count == 40)
+        #expect(parsed.total.uv[24] == 40)
+        #expect(parsed.total.pv[24] == 160)
+        #expect(parsed.total.newUsers[24] == 6)
+        #expect(parsed.total.uv[23] == 32)
+        #expect(parsed.surfaces["web"]?.uv[24] == 28)
+        #expect(parsed.surfaces["visitors"]?.uv[24] == 95)
+        #expect(parsed.surfaces["visitors"]?.pv[24] == 210)
+    }
+
+    @Test func rolling24ExtractsTrailingTwentyFourHours() {
+        let hourly = Array(0..<40)
+        let rolling = PostHogTraffic.rolling24(hourly, hoursToday: 16)
+        #expect(rolling.count == 24)
+        #expect(rolling.first == 16)
+        #expect(rolling.last == 39)
+    }
+
+    @Test func monthParsingUsesExactTotalsAndFirstSeenNewUsers() {
+        let starts = Self.clock.dayStarts(days: 30)
+        let lastDay = Self.clock.dayKey(starts[29])
+        let prevDay = Self.clock.dayKey(starts[28])
+        let dayRows: [[JSONValue]] = [
+            [.string(prevDay), .string("u"), .string(""), .number(100), .number(400)],
+            [.string(lastDay), .string("u"), .string(""), .number(120), .number(500)],
+            [.string(lastDay), .string("u"), .string("web"), .number(80), .number(350)],
+            [.string(lastDay), .string("a"), .string("visitors"), .number(300), .number(600)]
+        ]
+        let totalRows: [[JSONValue]] = [
+            [.string("u"), .string(""), .number(185)],
+            [.string("u"), .string("web"), .number(125)],
+            [.string("a"), .string("visitors"), .number(490)]
+        ]
+        let firstSeenRows: [[JSONValue]] = [
+            [.string(prevDay), .string("web"), .number(10)],
+            [.string(lastDay), .string("web"), .number(14)],
+            [.string(lastDay), .string("ios"), .number(6)]
+        ]
+        let month = PostHogTraffic.parseMonth(dayRows: dayRows, totalRows: totalRows, firstSeenRows: firstSeenRows, clock: Self.clock, countedAs: nil)
+        #expect(month.total.uv.total == 185)
+        #expect(month.total.uv.points.count == 30)
+        #expect(month.total.uv.points[29] == 120)
+        #expect(month.total.pv.total == 900)
+        #expect(month.total.newUsers.total == 30)
+        #expect(month.total.newUsers.points[29] == 20)
+        #expect(month.surfaces["web"]?.uv.total == 125)
+        #expect(month.surfaces["visitors"]?.uv.total == 490)
+        #expect(month.surfaces["visitors"]?.pv.points[29] == 600)
+    }
+
+    @Test func barBucketsCompressLongSeriesAndKeepShortSeries() {
+        let hourly = Array(1...24)
+        let bars12 = TrafficSeries(total: 300, points: hourly).barBuckets(count: 12)
+        #expect(bars12.count == 12)
+        #expect(bars12.first == 2)
+        #expect(bars12.last == 24)
+
+        let short = TrafficSeries(total: 50, points: [10, 20, 20]).barBuckets(count: 12)
+        #expect(short == [10, 20, 20])
+    }
+
+    @Test func cardLayoutDeduplicatesOnlyLegacyDefaultTrafficRowWhenCurveIsShown() {
+        let standard = CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .newWeek]])
+        #expect(standard.displayRows(deduplicatingTraffic: true).isEmpty)
+        #expect(standard.displayRows(deduplicatingTraffic: false) == [[.activeToday, .activeWeek, .newWeek]])
+
+        let withConnector = CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .newWeek], [.mrr, .reviewsToAnswer]])
+        #expect(withConnector.displayRows(deduplicatingTraffic: true) == [[.mrr, .reviewsToAnswer]])
+
+        let custom = CardLayout(big: [.totalUsers], rows: [[.activeToday, .activeWeek, .revenue]])
+        #expect(custom.displayRows(deduplicatingTraffic: true) == [[.activeToday, .activeWeek, .revenue]])
+    }
+
+    @Test func snapshotChangeTracksPerSurfaceTrafficRisesAndQuietStaysNone() throws {
+        let project = Project(
+            name: "Lumen",
+            tint: .ink,
+            posthog: PostHogLink(connectionId: UUID(), projectId: 1, projectName: "Lumen", timeZone: "UTC")
+        )
+        let beforeTraffic = TrafficSnapshot(
+            hourStart: Self.now,
+            hoursToday: 16,
+            today: TrafficBundle(uv: .init(total: 100), pv: .init(total: 400), newUsers: .init(total: 12)),
+            surfacesToday: ["web": TrafficBundle(uv: .init(total: 70), pv: .init(total: 300), newUsers: .init(total: 8))]
+        )
+        let afterTraffic = TrafficSnapshot(
+            hourStart: Self.now,
+            hoursToday: 16,
+            today: TrafficBundle(uv: .init(total: 114), pv: .init(total: 462), newUsers: .init(total: 15)),
+            surfacesToday: ["web": TrafficBundle(uv: .init(total: 81), pv: .init(total: 350), newUsers: .init(total: 10))]
+        )
+        let old = ProjectSnapshot(
+            projectId: project.id, fetchedAt: Self.now, dayStart: Self.clock.todayStart,
+            values: [.totalUsers: 1000, .activeToday: 100, .pageviews: 400, .newUsers: 12],
+            traffic: beforeTraffic, countedAs: project.metrics.inEffect
+        )
+        let quiet = ProjectSnapshot(
+            projectId: project.id, fetchedAt: Self.now, dayStart: Self.clock.todayStart,
+            values: [.totalUsers: 1000, .activeToday: 100, .pageviews: 400, .newUsers: 12],
+            traffic: beforeTraffic, countedAs: project.metrics.inEffect
+        )
+        #expect(SnapshotChange.overview(for: project, from: old, to: quiet) == SnapshotChange.none)
+
+        let risen = ProjectSnapshot(
+            projectId: project.id, fetchedAt: Self.now, dayStart: Self.clock.todayStart,
+            values: [.totalUsers: 1003, .activeToday: 114, .pageviews: 462, .newUsers: 15],
+            traffic: afterTraffic, countedAs: project.metrics.inEffect
+        )
+        let change = try #require(SnapshotChange.overview(for: project, from: old, to: risen))
+        #expect(change[.activeToday] == 14)
+        #expect(change[.pageviews] == 62)
+        #expect(change[.newUsers] == 3)
+        #expect(change.trafficSurfaces["web"] == TrafficSurfaceDelta(uv: 11, pv: 50, newUsers: 2))
+
+        // Codable round-trip preserves trafficSurfaces.
+        let encoded = try JSONEncoder().encode(change)
+        let decoded = try JSONDecoder().decode(SnapshotChange.self, from: encoded)
+        #expect(decoded == change)
+    }
+
+    @Test func demoWorldPopulatesHourlyWeekAndMonthTrafficCurves() throws {
+        var rng = SystemRandomNumberGenerator()
+        let world = DemoWorld.make(now: Self.now, lateInDay: true, random: &rng)
+        let lumen = try #require(DemoWorld.projects.first { $0.id == DemoWorld.lumenId })
+        let snap = try #require(world.snapshot(for: lumen))
+        let traffic = try #require(snap.traffic)
+
+        #expect(traffic.today.uv.total == Int(snap.values[.activeToday] ?? 0))
+        #expect(traffic.today.uv.points.count == traffic.hoursToday)
+        #expect(traffic.today.uv.previousPoints.count == 24)
+        #expect(traffic.last24Hours.uv.points.count == 24)
+        #expect(traffic.week.uv.points.count == 7)
+        #expect(traffic.surfacesToday["visitors"] != nil)
+
+        let month = try #require(world.trafficMonth(for: lumen))
+        #expect(month.total.uv.points.count == 30)
+        #expect(month.total.pv.points.count == 30)
+        #expect(month.total.newUsers.points.count == 30)
+        #expect(month.surfaces["visitors"]?.uv.points.count == 30)
+    }
+}
