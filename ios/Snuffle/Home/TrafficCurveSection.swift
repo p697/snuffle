@@ -43,6 +43,11 @@ struct TrafficCurveSection: View {
 
     private var activeSeries: TrafficSeries { activeBundle[metric] }
 
+    /// PV with no `$pageview` or `$screen` to count shows "–" and says why, rather than a 0 that reads as nobody looked.
+    private func isUntracked(_ item: TrafficMetric) -> Bool {
+        item == .pv && !(traffic?.tracksPageviews(surfaceId: selectedSurface?.id) ?? true)
+    }
+
     private var totalSlots: Int {
         switch range {
         case .today, .last24Hours: 24
@@ -257,11 +262,12 @@ struct TrafficCurveSection: View {
 
     private func metricSlot(_ item: TrafficMetric, series: TrafficSeries, isStale: Bool) -> some View {
         let active = item == metric
-        let delta = rise(for: item)
+        let untracked = isUntracked(item)
+        let delta = untracked ? nil : rise(for: item)
         let showDelta = delta != nil && !isMonthLoading && !isMonthFailed
-        let valueText = isMonthFailed ? "–" : Format.number(series.total)
+        let valueText = isMonthFailed || untracked ? "–" : Format.number(series.total)
         let color: Color = isStale ? Palette.ink2 : (showDelta && colorScheme == .dark ? accent : Palette.ink)
-        let change = series.previousTotal.flatMap { Metric.change(Double(series.total), from: Double($0)) }
+        let change = untracked ? nil : series.previousTotal.flatMap { Metric.change(Double(series.total), from: Double($0)) }
 
         return Button {
             guard !isEditing, metric != item else { return }
@@ -368,6 +374,20 @@ struct TrafficCurveSection: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: totalHeight, maxHeight: totalHeight)
                 .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } else if isUntracked(metric), !isMonthLoading {
+                VStack(spacing: 3) {
+                    Text("没收到页面浏览事件")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.ink2)
+                    Text("PV 统计 $pageview 和 $screen 事件")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Palette.mute)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: totalHeight, maxHeight: totalHeight)
+                .background(Palette.pill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityElement(children: .combine)
             } else {
                 VStack(spacing: 2) {
                     GeometryReader { proxy in

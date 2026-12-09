@@ -70,6 +70,38 @@ struct TrafficCurveTests {
         #expect(found.dailyBySurface["-"] == nil)
     }
 
+    @Test func pageviewsAreUnknownOnlyWhenAFortnightOfPeopleSentNone() {
+        func snapshot(uv: [Int], pv: [Int], surface: (uv: [Int], pv: [Int])? = nil) -> TrafficSnapshot {
+            func bundle(_ uv: [Int], _ pv: [Int]) -> TrafficBundle {
+                TrafficBundle(
+                    uv: TrafficSeries(points: Array(uv.suffix(7)), previousPoints: Array(uv.prefix(max(0, uv.count - 7)))),
+                    pv: TrafficSeries(points: Array(pv.suffix(7)), previousPoints: Array(pv.prefix(max(0, pv.count - 7))))
+                )
+            }
+            return TrafficSnapshot(
+                hourStart: Self.now, hoursToday: 15, week: bundle(uv, pv),
+                surfacesWeek: surface.map { ["ios": bundle($0.uv, $0.pv)] } ?? [:]
+            )
+        }
+        let people = Array(repeating: 3, count: 14)
+        let none = Array(repeating: 0, count: 14)
+        #expect(!snapshot(uv: people, pv: none).tracksPageviews(), "people every day, never a page view: not tracked")
+        #expect(snapshot(uv: people, pv: Array(none.dropLast()) + [1]).tracksPageviews(), "one page view today is enough")
+        #expect(snapshot(uv: none, pv: none).tracksPageviews(), "a quiet project's 0 is a real 0")
+        #expect(snapshot(uv: people, pv: []).tracksPageviews(), "days never read prove nothing")
+        let web = snapshot(uv: people, pv: people, surface: (people, none))
+        #expect(web.tracksPageviews() && !web.tracksPageviews(surfaceId: "ios"), "a surface without page views is unknown on its own")
+        #expect(web.tracksPageviews(surfaceId: "unseen"), "a surface never read proves nothing")
+    }
+
+    @Test func surfaceDaysLeaveOutRowsFoundByPageViewsAlone() {
+        let active: [JSONValue] = [.number(5), .number(2)] + (0..<14).map { .number(Double($0 % 2)) }
+        let viewsOnly: [JSONValue] = Array(repeating: .number(0), count: 16) + [.number(0), .number(0)] + (0..<14).map { _ in .number(7) }
+        let rows = PostHogParsing.surfaceDays([("ios", "", active), ("visitors", "", viewsOnly)])
+        #expect(rows.map(\.id) == ["ios"])
+        #expect(PostHogParsing.surfaceTrafficExtras([("ios", "", active), ("visitors", "", viewsOnly)])["visitors"]?.dailyPV == Array(repeating: 7, count: 14), "its page views still reach its curve")
+    }
+
     @Test func rolling24ExtractsTrailingTwentyFourHours() {
         let hourly = Array(0..<40)
         let rolling = PostHogTraffic.rolling24(hourly, hoursToday: 16)

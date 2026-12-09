@@ -332,8 +332,9 @@ public struct LiveProvider: DataProvider {
     }
 
     /// Every PostHog number a refresh shows, in at most six queries run together: today's people, the last 14 days of
-    /// activity, first use (new users and today's part of the total), event-based counts, and the total's tally when
-    /// it is missing or a day behind. A failure fails them all, so the card never mixes old and new numbers.
+    /// activity and page views, first use (new users and today's part of the total), event-based counts, and the
+    /// total's tally when it is missing or a day behind. A failure fails them all, so the card never mixes old and new
+    /// numbers.
     private func posthogPart(_ project: Project, link: PostHogLink, wanted: Set<Metric>, clock: ProjectClock, scope: PeopleScope, tally: UserTally?) async -> [Part] {
         do {
             let settings = project.metrics
@@ -1033,7 +1034,7 @@ public struct LiveProvider: DataProvider {
 
         let weekUVTotal = Int((people.values[.activeWeek] ?? Double(last7UV.reduce(0, +))).rounded())
         let weekUVPrev = people.previous[.activeWeek].map { Int($0.rounded()) }
-        let weekPVTotal = last7PV.isEmpty ? todayPVTotal : last7PV.reduce(0, +)
+        let weekPVTotal = last7PV.reduce(0, +)
         let weekPVPrev = prev7PV.isEmpty ? nil : prev7PV.reduce(0, +)
         let weekNewTotal: Int = isEventNew
             ? Int((counts?.values[.newWeek] ?? Double(last7New.reduce(0, +))).rounded())
@@ -1113,7 +1114,7 @@ public struct LiveProvider: DataProvider {
             )
             surfacesWeek[id] = TrafficBundle(
                 uv: TrafficSeries(total: row?.week ?? sLast7UV.reduce(0, +), previousTotal: row?.weekBefore, points: sLast7UV, previousPoints: sPrev7UV),
-                pv: TrafficSeries(total: sLast7PV.isEmpty ? sTodayPV : sLast7PV.reduce(0, +), previousTotal: sPrev7PV.isEmpty ? nil : sPrev7PV.reduce(0, +), points: sLast7PV, previousPoints: sPrev7PV),
+                pv: TrafficSeries(total: sLast7PV.reduce(0, +), previousTotal: sPrev7PV.isEmpty ? nil : sPrev7PV.reduce(0, +), points: sLast7PV, previousPoints: sPrev7PV),
                 newUsers: TrafficSeries(total: sLast7New.isEmpty ? sTodayNew : sLast7New.reduce(0, +), previousTotal: sPrev7New.isEmpty ? nil : sPrev7New.reduce(0, +), points: sLast7New, previousPoints: sPrev7New)
             )
         }
