@@ -302,7 +302,9 @@ enum AskOutput {
         if !rows.isEmpty, !project.links(.github).isEmpty {
             fields.append(AskJSON.Field(key: "meaning", value: "A name says less than the code: code with an event's name shows where it is sent and what it means."))
         }
-        return AskOutcome(json: .object(fields), detail: String(localized: "\(rows.count) 个事件", bundle: .module), source: .posthog, query: query)
+        // The ranking the answer shows instead of reciting it: people per event, most first.
+        let bars = AskVisual.bars(rows.map { AskVisual.Point(label: $0.name, value: Double($0.people)) }, money: false)
+        return AskOutcome(json: .object(fields), detail: String(localized: "\(rows.count) 个事件", bundle: .module), source: .posthog, query: query, visual: bars)
     }
 
     // MARK: retention
