@@ -95,6 +95,8 @@ public protocol DataProvider: Sendable {
     /// The project's board for the last `days` days. `total` is today's total by platform, from which the daily
     /// totals are worked back; nil leaves them out.
     func board(for project: Project, days: Int, total: [String: Int]?) async throws -> ProjectBoard
+    /// On-demand 30-day traffic curve (UV, PV, New UV — project total and per shown surface) for the overview card.
+    func trafficMonth(for project: Project) async throws -> TrafficMonth?
     /// The PostHog dashboards of the project.
     func dashboards(for project: Project) async throws -> [DashboardSummary]
     func dashboard(_ ref: DashboardRef, for project: Project) async throws -> DashboardDetail
@@ -133,6 +135,8 @@ public protocol DataProvider: Sendable {
 }
 
 extension DataProvider {
+    public func trafficMonth(for project: Project) async throws -> TrafficMonth? { nil }
+
     public func prepare(_ call: AskToolCall, projects: [Project]) async -> ChangeStep {
         let detail = "This is the demo: nothing can be changed. Say what would change instead."
         return .refused(AskToolResult(callId: call.id, output: AskJSON.obj(["error": "not_available", "detail": .string(detail)]).text, title: call.title(in: projects)))

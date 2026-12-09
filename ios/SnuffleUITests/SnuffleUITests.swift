@@ -1425,6 +1425,50 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "home-customized")
     }
 
+    /// Overview traffic curve switches metrics, time ranges and surface filters in place without navigating away,
+    /// and gates 30d behind Pro for non-Pro workspaces.
+    func testOverviewTrafficCurveSwitching() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        refresh(app)
+
+        let pv = app.buttons["trafficMetric-pv"].firstMatch
+        XCTAssertTrue(pv.waitForExistence(timeout: 5))
+        pv.tap()
+        XCTAssertTrue(app.staticTexts["总览"].exists, "tapping PV must stay on Home")
+        XCTAssertTrue(pv.isSelected)
+
+        let range24h = app.buttons["trafficRange-24h"].firstMatch
+        range24h.tap()
+        XCTAssertTrue(app.staticTexts["总览"].exists, "tapping 24h must stay on Home")
+        XCTAssertTrue(range24h.isSelected)
+
+        let range7d = app.buttons["trafficRange-7d"].firstMatch
+        range7d.tap()
+        XCTAssertTrue(range7d.isSelected)
+
+        let visitors = app.buttons["trafficSurface-visitors"].firstMatch
+        XCTAssertTrue(visitors.waitForExistence(timeout: 5))
+        visitors.tap()
+        XCTAssertTrue(app.staticTexts["总览"].exists, "tapping a surface row must focus curve in place")
+        let clear = app.buttons["clearSurfaceFilter"].firstMatch
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        attach(app, name: "home-traffic-surface-filtered")
+        clear.tap()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+
+        // Non-Pro workspace: 30d opens the Pro paywall.
+        let range30d = app.buttons["trafficRange-30d"].firstMatch
+        let locked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Pro'"), object: range30d)
+        XCTAssertEqual(XCTWaiter.wait(for: [locked], timeout: 5), .completed, "30d should be gated for non-Pro: \(range30d.label)")
+        range30d.tap()
+        XCTAssertTrue(app.buttons["closePaywall"].waitForExistence(timeout: 5))
+        app.buttons["closePaywall"].tap()
+        XCTAssertTrue(app.staticTexts["总览"].waitForExistence(timeout: 5))
+    }
+
     /// A number a connector reads (Google Play's crash rate) is offered on its shelf with its value, and the card
     /// shows it once placed: read through the connection once, not by the project's own read.
     func testConnectorNumberGoesOnTheCard() {

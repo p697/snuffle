@@ -227,6 +227,7 @@ public enum PostHogQueries {
     /// What one column of `counts` holds.
     public enum CountsColumn: Hashable, Sendable {
         case newToday, newYesterday, newWeek, newWeekBefore
+        case newDay(Int)
         case metric(Metric)
         /// What `metric` is set against (`ProjectSnapshot.previous`).
         case previous(Metric)
@@ -241,7 +242,7 @@ public enum PostHogQueries {
     /// 7 days and the 7 before), revenue and orders today and over the last 7 and 30 days (revenue also over the 7 and
     /// 30 before) when an event carries revenue, and each event metric in `events`. Only the revenue event is read 60
     /// days back; the others from yesterday or 14 days back. The columns say what each position holds.
-    public static func counts(settings: MetricSettings, events: [Metric], week: Bool, clock: ProjectClock) -> (sql: String, columns: [CountsColumn])? {
+    public static func counts(settings: MetricSettings, events: [Metric], week: Bool, dailyNew: Bool = false, clock: ProjectClock) -> (sql: String, columns: [CountsColumn])? {
         let today = at(clock.todayStart)
         let days = clock.dayStarts(days: recentDays)
         var columns: [(CountsColumn, String)] = []
@@ -251,9 +252,15 @@ public enum PostHogQueries {
             names.insert(name)
             columns.append((.newToday, people(did: name, "timestamp >= \(today)")))
             columns.append((.newYesterday, people(did: name, "timestamp >= \(at(clock.yesterdayStart)) AND timestamp < \(at(clock.sameTimeYesterday))")))
-            if week {
+            if week || dailyNew {
                 columns.append((.newWeek, people(did: name, "timestamp >= \(at(days[7]))")))
                 columns.append((.newWeekBefore, people(did: name, "timestamp >= \(at(days[0])) AND timestamp < \(at(days[7]))")))
+            }
+            if dailyNew {
+                for (index, start) in days.enumerated() {
+                    let end = index + 1 < days.count ? " AND timestamp < \(at(days[index + 1]))" : ""
+                    columns.append((.newDay(index), people(did: name, "timestamp >= \(at(start))\(end)")))
+                }
             }
         }
         var revenueEvent: String?
@@ -335,11 +342,15 @@ public enum PostHogQueries {
     /// event.
     public static func peopleToday(_ scope: PeopleScope, clock: ProjectClock) -> String {
         let activity = and(scope.activity)
+        let rolling24 = at(clock.now.addingTimeInterval(-86_400))
         let columns = [
             "uniqExactIf(\(scope.unit), timestamp >= \(at(clock.todayStart))\(activity)) AS active_today",
             "uniqExactIf(\(scope.unit), timestamp < \(at(clock.sameTimeYesterday))\(activity)) AS active_yesterday",
             "uniqExactIf(\(scope.unit), timestamp >= now() - INTERVAL 1 MINUTE) AS online",
-            "countIf(timestamp >= \(at(clock.todayStart)) AND event IN ('$pageview', '$screen')) AS views"
+            "countIf(timestamp >= \(at(clock.todayStart)) AND event IN ('$pageview', '$screen')) AS views",
+            "uniqExactIf(\(scope.unit), timestamp >= \(rolling24)\(activity)) AS active_24h",
+            "countIf(timestamp < \(at(clock.sameTimeYesterday)) AND event IN ('$pageview', '$screen')) AS views_yesterday",
+            "countIf(timestamp >= \(rolling24) AND event IN ('$pageview', '$screen')) AS views_24h"
         ]
         return "SELECT \(columns.joined(separator: ", ")) FROM events WHERE timestamp >= \(at(clock.yesterdayStart))\(and(scope.filter))"
     }
@@ -367,6 +378,14 @@ public enum PostHogQueries {
             let end = index + 1 < days.count ? " AND timestamp < \(at(days[index + 1]))" : ""
             columns.append("uniqExactIf(\(scope.unit), timestamp >= \(at(start))\(end)) AS d\(index)")
         }
+        columns.append("uniqExactIf(\(scope.unit), timestamp >= \(at(clock.now.addingTimeInterval(-86_400)))) AS active_24h")
+        columns.append("uniqExactIf(\(scope.unit), timestamp >= \(at(clock.yesterdayStart)) AND timestamp < \(at(clock.sameTimeYesterday))) AS active_yesterday_same")
+        if scope.activity == nil {
+            for (index, start) in days.enumerated() {
+                let end = index + 1 < days.count ? " AND timestamp < \(at(days[index + 1]))" : ""
+                columns.append("countIf(event IN ('$pageview', '$screen') AND timestamp >= \(at(start))\(end)) AS pv\(index)")
+            }
+        }
         return columns
     }
 
@@ -378,15 +397,32 @@ public enum PostHogQueries {
     }
 
     /// People who started using the product in the last 14 days, one row per platform: today, yesterday by now, the
-    /// last 7 days and the 7 before. New users when no event counts them, and today's part of the total.
+    /// last 7 days and the 7 before, followed by 14 daily counts and yesterday/today hourly counts for traffic curves.
     public static func firstSeen(_ scope: PeopleScope, clock: ProjectClock) -> String {
         let days = clock.dayStarts(days: recentDays)
-        let columns = [
+        let hoursToday = max(1, min(24, clock.hoursSoFar))
+        var columns = [
             "countIf(first >= \(at(clock.todayStart))) AS today",
             "countIf(first >= \(at(clock.yesterdayStart)) AND first < \(at(clock.sameTimeYesterday))) AS yesterday",
             "countIf(first >= \(at(days[7]))) AS week",
             "countIf(first < \(at(days[7]))) AS week_before"
         ]
+        for (index, start) in days.enumerated() {
+            let end = index + 1 < days.count ? " AND first < \(at(days[index + 1]))" : ""
+            columns.append("countIf(first >= \(at(start))\(end)) AS d\(index)")
+        }
+        for hour in 0..<(24 + hoursToday) {
+            let start = hour < 24
+                ? clock.yesterdayStart.addingTimeInterval(Double(hour) * 3600)
+                : clock.todayStart.addingTimeInterval(Double(hour - 24) * 3600)
+            let end = hour + 1 < 24 + hoursToday
+                ? (hour + 1 < 24
+                    ? clock.yesterdayStart.addingTimeInterval(Double(hour + 1) * 3600)
+                    : clock.todayStart.addingTimeInterval(Double(hour + 1 - 24) * 3600))
+                : nil
+            let bound = end.map { " AND first < \(at($0))" } ?? ""
+            columns.append("countIf(first >= \(at(start))\(bound)) AS h\(hour)")
+        }
         return "SELECT p, \(columns.joined(separator: ", ")) FROM \(firstUse(scope, from: days[0])) WHERE first >= \(at(days[0])) GROUP BY p\(manyRows)"
     }
 
@@ -554,20 +590,26 @@ public enum PostHogParsing {
     public struct Counts: Equatable, Sendable {
         public var values: [Metric: Double] = [:]
         public var previous: [Metric: Double] = [:]
+        public var dailyNew: [Int] = []
     }
 
     /// Reads a `counts` row by its columns: new users, revenue and orders land under their metrics or references.
     public static func counts(_ row: [JSONValue], columns: [PostHogQueries.CountsColumn]) -> Counts {
         var counts = Counts()
+        var days: [Int: Int] = [:]
         for (column, value) in zip(columns, row) {
             switch column {
             case .newToday: counts.values[.newUsers] = value.double
             case .newYesterday: counts.previous[.newUsers] = value.double
             case .newWeek: counts.values[.newWeek] = value.double
             case .newWeekBefore: counts.previous[.newWeek] = value.double
+            case .newDay(let index): days[index] = value.int ?? 0
             case .metric(let metric): counts.values[metric] = value.double ?? 0
             case .previous(let metric): counts.previous[metric] = value.double ?? 0
             }
+        }
+        if !days.isEmpty {
+            counts.dailyNew = (0..<PostHogQueries.recentDays).map { days[$0] ?? 0 }
         }
         return counts
     }
@@ -576,10 +618,14 @@ public enum PostHogParsing {
         public var values: [Metric: Double] = [:]
         public var previous: [Metric: Double] = [:]
         public var daily: [Int] = []
+        public var active24h: Int?
+        public var viewsYesterday: Int?
+        public var views24h: Int?
+        public var dailyPV: [Int] = []
     }
 
-    /// The `peopleToday` row (today, yesterday by now, online, views) and the `peopleDays` row (the week, the week
-    /// before, then each day).
+    /// The `peopleToday` row (today, yesterday by now, online, views, optional rolling 24h & yesterday views) and the
+    /// `peopleDays` row (the week, the week before, 14 days of UV, optional 24h/yesterday UV & 14 days of PV).
     public static func people(today: [JSONValue], days: [JSONValue]) -> People {
         var people = People()
         if today.count >= 4 {
@@ -588,10 +634,19 @@ public enum PostHogParsing {
             people.values[.online] = today[2].double
             people.values[.pageviews] = today[3].double
         }
+        if today.count >= 7 {
+            people.active24h = today[4].int
+            people.viewsYesterday = today[5].int
+            people.views24h = today[6].int
+        }
         if days.count >= 2 {
             people.values[.activeWeek] = days[0].double
             people.previous[.activeWeek] = days[1].double
-            people.daily = days.dropFirst(2).map { $0.int ?? 0 }
+            people.daily = days.dropFirst(2).prefix(PostHogQueries.recentDays).map { $0.int ?? 0 }
+            let pvStart = 2 + PostHogQueries.recentDays + 2
+            if days.count >= pvStart + PostHogQueries.recentDays {
+                people.dailyPV = days[pvStart..<(pvStart + PostHogQueries.recentDays)].map { $0.int ?? 0 }
+            }
         }
         return people
     }
@@ -602,11 +657,17 @@ public enum PostHogParsing {
         public var week = 0
         public var weekBefore = 0
         public var todayByPlatform: [String: Int] = [:]
+        public var daily: [Int] = []
+        public var dailyByPlatform: [String: [Int]] = [:]
+        public var hourly: [Int] = []
+        public var hourlyByPlatform: [String: [Int]] = [:]
     }
 
     /// The `firstSeen` rows, one per platform, added up.
     public static func firstSeen(_ rows: [[JSONValue]]) -> FirstSeen {
         var result = FirstSeen()
+        let dayStart = 5
+        let hourStart = dayStart + PostHogQueries.recentDays
         for row in rows where row.count >= 5 {
             let platform = row[0].string ?? ""
             let today = row[1].int ?? 0
@@ -615,6 +676,28 @@ public enum PostHogParsing {
             result.week += row[3].int ?? 0
             result.weekBefore += row[4].int ?? 0
             if today > 0 { result.todayByPlatform[platform, default: 0] += today }
+            if row.count >= hourStart {
+                if result.daily.isEmpty { result.daily = Array(repeating: 0, count: PostHogQueries.recentDays) }
+                var pDays = result.dailyByPlatform[platform] ?? Array(repeating: 0, count: PostHogQueries.recentDays)
+                for index in 0..<PostHogQueries.recentDays {
+                    let count = row[dayStart + index].int ?? 0
+                    result.daily[index] += count
+                    pDays[index] += count
+                }
+                if !platform.isEmpty { result.dailyByPlatform[platform] = pDays }
+            }
+            if row.count > hourStart {
+                let slots = row.count - hourStart
+                if result.hourly.count < slots { result.hourly += Array(repeating: 0, count: slots - result.hourly.count) }
+                var pHours = result.hourlyByPlatform[platform] ?? Array(repeating: 0, count: slots)
+                if pHours.count < slots { pHours += Array(repeating: 0, count: slots - pHours.count) }
+                for index in 0..<slots {
+                    let count = row[hourStart + index].int ?? 0
+                    result.hourly[index] += count
+                    pHours[index] += count
+                }
+                if !platform.isEmpty { result.hourlyByPlatform[platform] = pHours }
+            }
         }
         return result
     }
@@ -692,8 +775,36 @@ public enum PostHogParsing {
     /// Each surface's and system's last 14 days from `peopleDaysBySurface`, by the order of `bySurface`.
     public static func surfaceDays(_ rows: [(id: String, system: String, values: [JSONValue])]) -> [SurfaceNumbers] {
         rows.map { row in
-            SurfaceNumbers(id: row.id, system: row.system, daily: row.values.dropFirst(2).map { $0.int ?? 0 }, week: row.values.first?.int ?? 0, weekBefore: row.values.dropFirst().first?.int)
+            SurfaceNumbers(
+                id: row.id,
+                system: row.system,
+                daily: row.values.dropFirst(2).prefix(PostHogQueries.recentDays).map { $0.int ?? 0 },
+                week: row.values.first?.int ?? 0,
+                weekBefore: row.values.dropFirst().first?.int
+            )
         }
+    }
+
+    /// Extra per-surface traffic numbers carried in the tail of `peopleDaysBySurface`: rolling 24h UV, yesterday same-time UV, and 14 days of PV.
+    public struct SurfaceTrafficExtras: Equatable, Sendable {
+        public var active24h: Int?
+        public var activeYesterdaySame: Int?
+        public var dailyPV: [Int]
+    }
+
+    public static func surfaceTrafficExtras(_ rows: [(id: String, system: String, values: [JSONValue])]) -> [String: SurfaceTrafficExtras] {
+        let extraStart = 2 + PostHogQueries.recentDays
+        let pvStart = extraStart + 2
+        var result: [String: SurfaceTrafficExtras] = [:]
+        for row in rows where row.system.isEmpty {
+            let active24h = row.values.count > extraStart ? row.values[extraStart].int : nil
+            let activeYest = row.values.count > extraStart + 1 ? row.values[extraStart + 1].int : nil
+            let dailyPV = row.values.count >= pvStart + PostHogQueries.recentDays
+                ? row.values[pvStart..<(pvStart + PostHogQueries.recentDays)].map { $0.int ?? 0 }
+                : []
+            result[row.id] = SurfaceTrafficExtras(active24h: active24h, activeYesterdaySame: activeYest, dailyPV: dailyPV)
+        }
+        return result
     }
 
     public static func eventStats(_ rows: [[JSONValue]]) -> [EventStat] {

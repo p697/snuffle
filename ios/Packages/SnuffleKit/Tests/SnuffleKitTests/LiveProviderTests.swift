@@ -475,7 +475,7 @@ struct LiveProviderTests {
 
         // Read ten minutes ago under the same scope: the monthly number is kept until the hour is up.
         let kept = await provider(store: store).refresh(scoped, metrics: [.activeMonth], previous: previous(scoped.metrics.inEffect))
-        #expect(queries() == 3, "today's counts and people only")
+        #expect(queries() == 4, "today's counts, people and hourly traffic only")
         #expect(kept.snapshot.countedAs == scoped.metrics.inEffect)
         #expect(kept.snapshot.fillingGaps(from: previous(scoped.metrics.inEffect))[.activeMonth] == 1233)
 
@@ -483,7 +483,7 @@ struct LiveProviderTests {
         for other in [nil, everySurface(scoped.metrics)] {
             StubProtocol.reset(["us.posthog.com/api/projects/42/query": (200, #"{"results":[[3,40,120,800]]}"#)])
             let reread = await provider(store: store).refresh(scoped, metrics: [.activeMonth], previous: previous(other))
-            #expect(queries() == 4, "and the month")
+            #expect(queries() == 5, "and the month")
             #expect(reread.snapshot.fillingGaps(from: previous(other))[.activeMonth] != 1233)
         }
     }

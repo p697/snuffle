@@ -188,6 +188,15 @@ enum Analytics {
         ])
     }
 
+    /// The person switched the traffic curve's range or surface filter on an overview card.
+    static func overviewTrafficChanged(metric: TrafficMetric, range: TrafficRange, surfaceFiltered: Bool) {
+        capture("overview_traffic_changed", [
+            "metric": metric.rawValue,
+            "range": range.rawValue,
+            "surface_filtered": surfaceFiltered,
+        ])
+    }
+
     /// Where a project's counting came from: its PostHog dashboard, the person's own edits, or Snuffle's standard.
     enum CountingSource: String {
         /// `undo`: taken back from 改动记录 or a change's card.
