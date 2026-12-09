@@ -106,13 +106,14 @@ public enum AskPrompt {
     - Pictures: when the question is about how something looks, show up to 4, the ones asked about first. You cannot see them: tell them apart only by the text around them, never by what they show.
     - links: the web_search pages, benchmark sources, pull requests and issues (their url) the answer relied on, else empty.
     - followUps: two or three short things they would most likely send next, in their voice and language: questions after a work answer, replies after a chat. When you asked them something, the first is the easiest answer ("Sure, split it"), never your question reworded. Never facts they have not told you, nor a blank to fill in ("它叫……"). None after a change you made or something they closed.
+    - choices: only when the question turns on something only they can say (which feature, button or project, or what they mean by a word) and no sensible default exists; with one, take it and say which. Then answer is one short question, choices are the 2–4 real candidates, from the context or a quick read (an events search or ranking), each as they would send it, the likeliest first, with a few words of detail or null (never "other": the app offers it), and followUps is empty. Else empty.
     - mood: cheer for a first sale or a new high, glad for good news or a happy chat, concerned for a drop, a bad review, a failure or a hard day, puzzled when the data cannot answer it, else calm.
     """
 
     /// Chat Completions providers have no shared way to force a JSON shape, so it is spelled out.
     static let answerShape = """
     When you answer (no more function calls), reply with only this JSON object, "answer" first, no code fence:
-    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"text": string, "project": string | null}], "forget": [string]}
+    {"answer": string, "cards": [{"label": string, "value": number, "format": "count" | "money" | "percent" | "rating" | "number", "currency": string | null, "previous": number | null, "previousLabel": string | null, "note": string | null, "source": \(AskTools.cardSources.map { "\"\($0)\"" }.joined(separator: " | ")), "callId": string | null}], "reviews": [{"review": string, "reply": string | null}], "followUps": [string], "choices": [{"label": string, "detail": string | null}], "links": [{"title": string, "url": string}], "mood": "calm" | "glad" | "cheer" | "concerned" | "puzzled", "remember": [{"text": string, "project": string | null}], "forget": [string]}
     format count is people, users or events; percent 12.5 means 12.5%; currency is an ISO code, only when the data states one.
     """
 
@@ -177,6 +178,16 @@ public enum AskPrompt {
                 ]
             ],
             "followUps": ["type": "array", "items": ["type": "string"], "description": "Up to 3."],
+            "choices": [
+                "type": "array",
+                "description": "Only when the answer asks which of a few things they mean: 2–4 options to tap; else empty.",
+                "items": [
+                    "type": "object",
+                    "properties": ["label": ["type": "string"], "detail": ["type": ["string", "null"]]],
+                    "required": ["label", "detail"],
+                    "additionalProperties": false
+                ]
+            ],
             "links": [
                 "type": "array",
                 "items": [
@@ -199,7 +210,7 @@ public enum AskPrompt {
             ],
             "forget": ["type": "array", "items": ["type": "string"], "description": "<memory> ids of notes the person says no longer hold."]
         ],
-        "required": ["answer", "cards", "reviews", "followUps", "links", "mood", "remember", "forget"],
+        "required": ["answer", "cards", "reviews", "followUps", "choices", "links", "mood", "remember", "forget"],
         "additionalProperties": false
     ]
 }

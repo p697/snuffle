@@ -12,7 +12,12 @@ struct AskTranscript: View {
     var composer: AskComposerEdge
     /// The newest answer's questions to go on with, at its foot.
     var followUps: [String]
-    var askFollowUp: (String) -> Void
+    /// What the newest answer asks them to pick between, at its foot in place of its questions.
+    var choices: [AskChoice]
+    /// Sends a question tapped at the newest answer's foot.
+    var askNext: (String, Analytics.AskEntry) -> Void
+    /// Brings up the keyboard, to answer the newest answer's question in their own words.
+    var typeOwn: () -> Void
     @Environment(CatDirector.self) private var director
     @Environment(AskStore.self) private var ask
     @Environment(AppModel.self) private var model
@@ -37,12 +42,14 @@ struct AskTranscript: View {
 
     static let page = 30
 
-    init(conversation: AskConversation, composer: AskComposerEdge, followUps: [String] = [],
-         askFollowUp: @escaping (String) -> Void = { _ in }) {
+    init(conversation: AskConversation, composer: AskComposerEdge, followUps: [String] = [], choices: [AskChoice] = [],
+         askNext: @escaping (String, Analytics.AskEntry) -> Void = { _, _ in }, typeOwn: @escaping () -> Void = {}) {
         self.conversation = conversation
         self.composer = composer
         self.followUps = followUps
-        self.askFollowUp = askFollowUp
+        self.choices = choices
+        self.askNext = askNext
+        self.typeOwn = typeOwn
         _arriving = State(initialValue: conversation.turns.last.flatMap { $0.isRunning ? $0.id : nil })
     }
     nonisolated static let topInset: CGFloat = 8
@@ -94,8 +101,12 @@ struct AskTranscript: View {
                         AskTurnView(turn: turn, projectId: conversation.projectId, flying: flight.flying == turn.id,
                                     shownCard: $shownCard)
                             .equatable()
-                        if turn.id == last?.id, !followUps.isEmpty {
-                            AskFollowUps(questions: followUps, live: arriving == turn.id, ask: askFollowUp)
+                        if turn.id == last?.id {
+                            if !choices.isEmpty {
+                                AskChoices(choices: choices, live: arriving == turn.id, choose: { askNext($0, .choice) }, other: typeOwn)
+                            } else if !followUps.isEmpty {
+                                AskFollowUps(questions: followUps, live: arriving == turn.id) { askNext($0, .followUp) }
+                            }
                         }
                     }
                     // As tall as it is, whatever room is kept below it: offered the screen's height, a chart's figures
@@ -274,6 +285,65 @@ private struct AskFollowUps: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("askFollowUps")
+    }
+}
+
+/// What the newest answer asks them to pick between, raised as it waits on them: an option tapped is sent as their
+/// reply, and 其他 brings up the keyboard for their own words.
+private struct AskChoices: View {
+    var choices: [AskChoice]
+    var live: Bool
+    var choose: (String) -> Void
+    var other: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(choices.enumerated()), id: \.element) { index, choice in
+                row("askChoice-\(index + 1)", glyph: "arrow.up") {
+                    choose(choice.label)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: choice.label)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                        if let detail = choice.detail {
+                            Text(verbatim: detail).font(.system(size: 13)).foregroundStyle(Palette.ink2)
+                        }
+                    }
+                }
+                Rectangle().fill(Palette.line).frame(height: 1).padding(.leading, 16)
+            }
+            row("askChoiceOther", glyph: "pencil", action: other) {
+                Text("其他").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink2)
+            }
+        }
+        .cardSurface(raised: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("askChoices")
+        .arrives(AskFollowUps.after, live: live, rise: 6)
+    }
+
+    private func row(_ identifier: String, glyph: String, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+        Button {
+            model.feedback.tap()
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                label().multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: glyph)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink2)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: Corner.stripHeight, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TactilePressStyle(scale: 0.98))
+        .accessibilityIdentifier(identifier)
     }
 }
 

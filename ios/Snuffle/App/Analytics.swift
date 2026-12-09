@@ -415,6 +415,8 @@ enum Analytics {
         case store
         /// A follow-up in a conversation, typed or tapped.
         case followUp = "follow_up"
+        /// One of the options an answer asked them to pick between.
+        case choice
         /// A question about what was attached on another tab (「问问这个数」, 「问问这张图」), typed or one of its
         /// suggested questions.
         case attached

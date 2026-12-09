@@ -49,11 +49,11 @@ projects without some services (`["linear"]`), unlinked as the app does (revenue
 - every tool call with its arguments and output
 - model calls, tokens, cost and seconds
 
-Questions can also declare `checks` for a successful tool call, its arguments, dotted output fields, tools it must not call (`avoid`, such as a button it should not offer), required or excluded answer text and a maximum step count. Failures are written to `results.json` and produce a nonzero exit status. `Answered` measures completion only.
+Questions can also declare `checks` for a successful tool call, its arguments, dotted output fields, tools it must not call (`avoid`, such as a button it should not offer), required or excluded answer text, a maximum step count, and whether the answer must ask which the person means with options to tap (`asks`). Failures are written to `results.json` and produce a nonzero exit status. `Answered` measures completion only.
 
 The summary ends with how the answers are laid out: "- " items and pseudo-headings (a short line a list follows,
 such as "爬虫的特征") per answer, the share with any list, the median length, figures placed in the text and shown after
-it, and answers that open with a label ("结论：").
+it, answers that open with a label ("结论："), and answers that ask which of a few things the person means (`choices`).
 
 Grade the answers blind against the truth notes and the tool outputs. Check four things: every number matches where
 it came from; the answer solves the question; it admits missing data instead of inventing it; it reads well on a phone.

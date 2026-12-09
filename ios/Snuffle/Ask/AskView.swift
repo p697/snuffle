@@ -344,9 +344,12 @@ struct AskView: View {
         VStack(spacing: 0) {
             if let conversation = ask.conversation(id) {
                 conversationHeader(conversation)
-                AskTranscript(conversation: conversation, composer: composerEdge,
-                              followUps: id == ask.openId ? followUps : []) {
-                    send($0, from: .followUp)
+                let next = id == ask.openId ? offering : nil
+                AskTranscript(conversation: conversation, composer: composerEdge, followUps: next?.followUps ?? [],
+                              choices: next?.choices ?? []) {
+                    send($0, from: $1)
+                } typeOwn: {
+                    focused = true
                 }
                 .frame(maxHeight: .infinity)
                 .overlay(alignment: .top) { feedbackReceipt }
@@ -476,11 +479,11 @@ struct AskView: View {
         return AskInput.Chip(label: project.name, project: project) { ask.scope = nil }
     }
 
-    /// The newest answer's questions to go on with, at its foot in the conversation. Not while something attached
-    /// waits to be asked about, nor when no question can be asked.
-    private var followUps: [String] {
-        guard ask.attached.isEmpty, ask.canSend, !ask.isOut, let last = conversation?.turns.last, last.status == .done else { return [] }
-        return last.answer?.followUps ?? []
+    /// The newest answer, whose questions to go on with or options to pick are at its foot in the conversation. Not
+    /// while something attached waits to be asked about, nor when no question can be asked.
+    private var offering: AskAnswer? {
+        guard ask.attached.isEmpty, ask.canSend, !ask.isOut, let last = conversation?.turns.last, last.status == .done else { return nil }
+        return last.answer
     }
 
     private func resumeAcceptedQuestion() {

@@ -1644,6 +1644,39 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.textViews[question].waitForExistence(timeout: 5), "the visible follow-up becomes the next question")
     }
 
+    /// An answer that asks which they mean offers its options in place of questions to go on with: 其他 brings up the
+    /// keyboard, and an option tapped is sent as their reply.
+    func testAskChoicesSendTheTappedOption() throws {
+        let replay: [[String: Any]] = [[
+            "question": "How is conversion doing?",
+            "steps": [],
+            "draft": "Which step do you mean? Sign-up to paid and visit to sign-up move for different reasons.",
+            "answer": [
+                "answer": "Which step do you mean? Sign-up to paid and visit to sign-up move for different reasons.",
+                "followUps": ["Both"],
+                "choices": [["label": "Sign-up to paid", "detail": "Who starts paying"], ["label": "Visit to sign-up", "detail": NSNull()]]
+            ]
+        ]]
+        let file = FileManager.default.temporaryDirectory.appending(path: "ask-replay-\(UUID().uuidString).json")
+        try JSONSerialization.data(withJSONObject: replay).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let app = launch(["-askConsented", "-tab", "ask", "-askReplay", file.path, "-askServer", "http://127.0.0.1:1"])
+        let choices = app.descendants(matching: .any)["askChoices"].firstMatch
+        XCTAssertTrue(choices.waitForExistence(timeout: 30))
+        XCTAssertFalse(app.descendants(matching: .any)["askFollowUps"].firstMatch.exists, "options take the place of questions")
+        if app.buttons["askJump"].exists { app.buttons["askJump"].tap() }
+        attach(app, name: "ask-choices")
+        app.buttons["askChoiceOther"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "其他 brings up the keyboard")
+        let input = askField(in: app)
+        let first = app.buttons["askChoice-1"]
+        XCTAssertTrue(waitUntil(3) { first.frame.maxY <= input.frame.minY }, "the options stay above the input")
+        attach(app, name: "ask-choices-keyboard")
+        first.tap()
+        XCTAssertTrue(choices.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["Sign-up to paid"].waitForExistence(timeout: 5), "the option is the next question")
+    }
+
     /// An answer written while nothing is touched: its words run past the screen, then its chart, cards and next
     /// questions land under them, and none of it scrolls the answer being read. The button goes down to them.
     func testAskAnswerLandsWithoutScrolling() throws {

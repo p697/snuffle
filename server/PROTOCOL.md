@@ -488,6 +488,7 @@ whole object:
   }],
   "reviews": [{ "review": "r3.2", "reply": "Thanks for the report! 2.4.2 fixes the crash on launch…" }],
   "followUps": ["iOS 正常吗？", "Android 留存变了吗？"],
+  "choices": [],
   "links": [{ "title": "…", "url": "https://…" }],
   "mood": "concerned",
   "remember": [],
@@ -530,6 +531,9 @@ whole object:
   `images` by name instead; the app shows those after the text, in that order.
 - `followUps`: up to 3 short things the person is most likely to send next, in their voice and language: questions
   after an answer about their work, replies after a chat. When the answer asked them something, the first answers it.
+- `choices` (2–4, else none): when the answer asks which of a few things they mean, because a guess could change the
+  conclusion, the options (`label`, and `detail` or null). The app shows them under the newest answer in place of
+  `followUps`, sends a tapped `label` as the next question, and offers 其他 to type their own.
 - `mood`: how the news lands for the person, which the app's cat shows as the answer comes back: `cheer` (a first
   sale, a new high), `glad` (good news, a happy chat), `concerned` (a drop, a bad review, a failure, a hard day), `puzzled` (the data cannot answer it) or
   `calm`. Anything else, or none, is `calm`.
