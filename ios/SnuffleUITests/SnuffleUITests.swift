@@ -479,6 +479,29 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(save.waitForNonExistence(timeout: 5))
     }
 
+    /// Tapping 存到相册 saves the share card to Photos and shows the saved toast without crashing.
+    func testShareCardSavesToPhotos() {
+        let app = launch()
+        let card = app.buttons["card-Lumen Notes"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.press(forDuration: 1.2)
+        let share = app.buttons["shareCard"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.tap()
+        let save = app.buttons["shareSave"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        let saved = app.staticTexts["已存到相册"]
+        XCTAssertTrue(waitUntil(15) {
+            if saved.exists { return true }
+            if alert.exists { alert.buttons.element(boundBy: 1).tap() }
+            return false
+        })
+        app.buttons["shareClose"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+    }
+
     /// An answer is shared whole, the panel scrolling through the card (charts on it: `ShareCardTests`).
     func testShareWholeAnswer() {
         let app = launch(["-askConsented", "-askFollowUpFixture", "-askServer", "http://127.0.0.1:1"])

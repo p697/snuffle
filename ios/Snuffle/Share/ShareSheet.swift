@@ -286,9 +286,7 @@ struct ShareSheet: View {
                     return
                 }
                 do {
-                    try await PHPhotoLibrary.shared().performChanges {
-                        PHAssetCreationRequest.forAsset().addResource(with: .photo, data: png, options: nil)
-                    }
+                    try await Self.savePhoto(png)
                     saved = Saved(wechat: Self.wechatOffered)
                     model.feedback.cheer()
                     sent()
@@ -300,6 +298,13 @@ struct ShareSheet: View {
                 sheet.completionWithItemsHandler = { _, completed, _, _ in if completed { sent() } }
                 UIApplication.presentOnTop(sheet)
             }
+        }
+    }
+
+    /// PhotoKit invokes the change block on its own background queue, so it must stay off `@MainActor`.
+    nonisolated static func savePhoto(_ data: Data) async throws {
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
         }
     }
 
