@@ -250,7 +250,7 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   The + beside the input is a system menu: 拍照, or 从相册选 in the system's picker (no library permission), up to ten
   pictures in one go. An inline library in a sheet was tried and dropped: once loaded, the embedded picker lays
   itself out over the whole screen.
-  Ask settings opens from general settings and from the allowance or own-key button on the Ask home and conversation headers. It shows the official allowance, the active model provider and local memory. Model provider marks are adapted from LobeHub Icons (see `Snuffle/ProviderIcons-LICENSE.txt`).
+  Ask settings opens from general settings and from the allowance or own-key button on the Ask home and conversation headers. Its balance includes the remaining cycle allowance and unspent top-ups, expressed as a share of one full cycle. When top-ups are held, the sheet shows both balances separately. It also shows the active model provider and local memory. Model provider marks are adapted from LobeHub Icons (see `Snuffle/ProviderIcons-LICENSE.txt`).
   Outside the app, 问问 is an App Shortcut (`AskIntent`: Spotlight, Siri, the Shortcuts app, the Action button) that
   asks the question it carries about every project, or opens 问问 ready to type; its phrases are in
   `AppShortcuts.xcstrings`, checked like the rest by `scripts/localization.py`.
