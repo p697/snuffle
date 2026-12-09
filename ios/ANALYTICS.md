@@ -64,7 +64,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |
 | `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, ask, tasks, general |
 | `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime, ask_pack: extra 问问 allowance), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
-| `restore_resolved` | "恢复购买" finishes | `source` (paywall, settings), `outcome` (restored, not_found) |
+| `restore_resolved` | "恢复购买" finishes | `source` (paywall), `outcome` (restored, not_found) |
 | `ask_dictation_started` | The microphone started for on-device dictation in Ask | — |
 | `ask_consented` | The person accepts the AI sharing notice (existing text-only consent is renewed on the first photo) | — |
 | `ask_consent_revoked` | The person confirms stopping AI data sharing in Ask settings | — |

@@ -366,7 +366,7 @@ enum Analytics {
         ])
     }
 
-    enum RestoreSource: String { case paywall, settings }
+    enum RestoreSource: String { case paywall }
 
     static func restoreResolved(_ source: RestoreSource, restored: Bool) {
         capture("restore_resolved", ["source": source.rawValue, "outcome": restored ? "restored" : "not_found"])
