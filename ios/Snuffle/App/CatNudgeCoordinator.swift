@@ -2,8 +2,12 @@ import SnuffleKit
 import SwiftUI
 
 /// Decides when the cat peeks up behind the refresh button with a proactive contextual question, enforcing strict
-/// anti-interruption rules: at most once per cold launch, 24-hour per-topic cooldown, automatic retraction when ignored,
-/// and instant suppression whenever the person is refreshing, typing, playing with the cat, or viewing a sheet.
+/// anti-interruption rules across launches:
+/// - Global cooldown between any two bubbles: 6h normally, backing off to 12h / 24h / 48h after consecutive dismissals
+///   or ignores (resetting back to 6h when the person taps a bubble).
+/// - Rolling 24-hour daily cap: at most 2 bubbles in `.natural`, 1 in `.importantOnly`.
+/// - Per-topic cooldown: 48h for anomalies/reviews/ToDos, 7 days for late-night check-ins.
+/// - Immediate recording on presentation so closing the app or switching tabs never re-triggers the same bubble.
 @MainActor
 @Observable
 final class CatNudgeCoordinator {
@@ -18,9 +22,39 @@ final class CatNudgeCoordinator {
     @ObservationIgnored private var pendingTask: Task<Void, Never>?
     @ObservationIgnored private var retireTask: Task<Void, Never>?
 
-    static let cooldownDuration: TimeInterval = 24 * 3600
-    static let defaultDelay: Duration = .milliseconds(1300)
+    static let defaultStorageKey = "snuffle.catNudge.pacing"
+    static let legacyStorageKey = "snuffle.catNudge.cooldowns"
+
+    static let topicCooldown: TimeInterval = 48 * 3600
+    static let lateNightCooldown: TimeInterval = 7 * 86_400
+    static let dayWindow: TimeInterval = 24 * 3600
+    static let defaultDelay: Duration = .milliseconds(2200)
     static let autoRetireDelay: Duration = .seconds(12)
+
+    /// Global minimum gap between any two proactive bubbles, backing off when ignored or dismissed.
+    static func globalCooldown(for ignoredStreak: Int) -> TimeInterval {
+        switch ignoredStreak {
+        case ...0: 6 * 3600
+        case 1: 12 * 3600
+        case 2: 24 * 3600
+        default: 48 * 3600
+        }
+    }
+
+    static func dailyCap(for frequency: AppSettings.CatNudgeFrequency) -> Int {
+        switch frequency {
+        case .natural: 2
+        case .importantOnly: 1
+        case .off: 0
+        }
+    }
+
+    static func topicCooldown(for kind: CatNudge.Kind) -> TimeInterval {
+        switch kind {
+        case .lateNight: lateNightCooldown
+        default: topicCooldown
+        }
+    }
 
     /// Debug launch flag `-catNudgeNow` forces immediate, cooldown-free evaluation for UI tests.
     static var forceNowForTests: Bool {
@@ -31,9 +65,16 @@ final class CatNudgeCoordinator {
         #endif
     }
 
+    struct PacingState: Codable, Equatable {
+        var lastShownAt: TimeInterval?
+        var recentShows: [TimeInterval] = []
+        var topicCooldownUntil: [String: TimeInterval] = [:]
+        var ignoredStreak: Int = 0
+    }
+
     init(
         defaults: UserDefaults = .standard,
-        storageKey: String = "snuffle.catNudge.cooldowns",
+        storageKey: String = CatNudgeCoordinator.defaultStorageKey,
         now: @escaping () -> Date = Date.init
     ) {
         self.defaults = defaults
@@ -57,7 +98,14 @@ final class CatNudgeCoordinator {
         if current != nil { return }
 
         let testing = Self.forceNowForTests
-        if shownThisLaunch, !testing { return }
+        if !testing {
+            if shownThisLaunch { return }
+            guard canShow(at: context.now, frequency: context.frequency) else {
+                pendingTask?.cancel()
+                pendingTask = nil
+                return
+            }
+        }
 
         let cooldowns = testing ? Set<String>() : activeCooldownKeys(at: context.now)
         guard let candidate = CatNudgeEngine.best(for: context, cooldownKeys: cooldowns, metricTitle: metricTitle) else {
@@ -68,38 +116,47 @@ final class CatNudgeCoordinator {
 
         pendingTask?.cancel()
         if testing || delay == .zero {
-            present(candidate, testing: testing)
+            present(candidate, at: context.now, testing: testing)
             return
         }
 
+        let scheduledAt = context.now
         pendingTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, self.current == nil else { return }
-            self.present(candidate, testing: false)
+            let presentAt = max(scheduledAt, self.now())
+            guard self.canShow(at: presentAt, frequency: context.frequency) else { return }
+            self.present(candidate, at: presentAt, testing: false)
         }
     }
 
-    /// The person tapped the bubble to act on it. Returns the nudge so the host can ask or refresh.
+    /// The person tapped the bubble to act on it: resets backoff streak so normal pacing resumes.
     @discardableResult
     func tap() -> CatNudge? {
         guard let nudge = current else { return nil }
         clearTimers()
         current = nil
-        recordCooldown(nudge.dedupeKey, at: now())
+        updateState(at: now()) { state in
+            state.ignoredStreak = 0
+            state.topicCooldownUntil[nudge.dedupeKey] = now().timeIntervalSince1970 + Self.topicCooldown(for: nudge.kind)
+        }
         Analytics.catNudge(.tapped, kind: nudge.kind)
         return nudge
     }
 
-    /// The person explicitly dismissed the bubble (× or swipe down).
+    /// The person explicitly dismissed the bubble (× or swipe down): lengthens the next global cooldown.
     func dismiss() {
         guard let nudge = current else { return }
         clearTimers()
         current = nil
-        recordCooldown(nudge.dedupeKey, at: now())
+        updateState(at: now()) { state in
+            state.ignoredStreak = min(state.ignoredStreak + 1, 4)
+            state.topicCooldownUntil[nudge.dedupeKey] = now().timeIntervalSince1970 + Self.topicCooldown(for: nudge.kind)
+        }
         Analytics.catNudge(.dismissed, kind: nudge.kind)
     }
 
-    /// Hides any active or pending bubble without counting as a manual dismissal (e.g. sheet opened or refresh began).
+    /// Hides any active or pending bubble without incrementing the ignore streak (e.g. sheet opened or refresh began).
     func suppress() {
         clearTimers()
         if current != nil {
@@ -114,24 +171,47 @@ final class CatNudgeCoordinator {
         shownThisLaunch = false
     }
 
-    func activeCooldownKeys(at date: Date) -> Set<String> {
-        let cutoff = date.timeIntervalSince1970 - Self.cooldownDuration
-        let stored = loadCooldowns()
-        return Set(stored.compactMap { $0.value > cutoff ? $0.key : nil })
+    /// Whether global cooldown and daily cap allow presenting another proactive bubble at `date`.
+    func canShow(at date: Date, frequency: AppSettings.CatNudgeFrequency) -> Bool {
+        let cap = Self.dailyCap(for: frequency)
+        guard cap > 0 else { return false }
+        let state = loadState(prunedAt: date)
+        if state.recentShows.count >= cap { return false }
+        if let lastShown = state.lastShownAt {
+            let minGap = Self.globalCooldown(for: state.ignoredStreak)
+            if date.timeIntervalSince1970 - lastShown < minGap { return false }
+        }
+        return true
     }
 
-    private func present(_ nudge: CatNudge, testing: Bool) {
+    func activeCooldownKeys(at date: Date) -> Set<String> {
+        let state = loadState(prunedAt: date)
+        return Set(state.topicCooldownUntil.keys)
+    }
+
+    private func present(_ nudge: CatNudge, at date: Date, testing: Bool) {
         pendingTask = nil
         shownThisLaunch = true
         current = nudge
         Analytics.catNudge(.shown, kind: nudge.kind)
 
         guard !testing else { return }
+        // Record global cooldown, daily count and topic cooldown immediately upon presentation so switching tabs or
+        // killing the app right away never causes back-to-back bubbles on the next open.
+        updateState(at: date) { state in
+            let ts = date.timeIntervalSince1970
+            state.lastShownAt = ts
+            state.recentShows.append(ts)
+            state.topicCooldownUntil[nudge.dedupeKey] = ts + Self.topicCooldown(for: nudge.kind)
+        }
+
         retireTask?.cancel()
         retireTask = Task { [weak self] in
             try? await Task.sleep(for: Self.autoRetireDelay)
             guard !Task.isCancelled, let self, self.current?.dedupeKey == nudge.dedupeKey else { return }
-            self.recordCooldown(nudge.dedupeKey, at: self.now())
+            self.updateState(at: self.now()) { state in
+                state.ignoredStreak = min(state.ignoredStreak + 1, 4)
+            }
             self.current = nil
         }
     }
@@ -143,15 +223,26 @@ final class CatNudgeCoordinator {
         retireTask = nil
     }
 
-    private func recordCooldown(_ key: String, at date: Date) {
-        let cutoff = date.timeIntervalSince1970 - Self.cooldownDuration
-        var map = loadCooldowns().filter { $0.value > cutoff }
-        map[key] = date.timeIntervalSince1970
-        defaults.set(map, forKey: storageKey)
+    private func loadState(prunedAt date: Date) -> PacingState {
+        let ts = date.timeIntervalSince1970
+        var state: PacingState
+        if let data = defaults.data(forKey: storageKey),
+           let decoded = try? JSONDecoder().decode(PacingState.self, from: data) {
+            state = decoded
+        } else {
+            state = PacingState()
+        }
+        state.recentShows = state.recentShows.filter { ts - $0 < Self.dayWindow && $0 <= ts + 60 }
+        state.topicCooldownUntil = state.topicCooldownUntil.filter { $0.value > ts }
+        return state
     }
 
-    private func loadCooldowns() -> [String: TimeInterval] {
-        defaults.dictionary(forKey: storageKey) as? [String: TimeInterval] ?? [:]
+    private func updateState(at date: Date, _ mutate: (inout PacingState) -> Void) {
+        var state = loadState(prunedAt: date)
+        mutate(&state)
+        if let data = try? JSONEncoder().encode(state) {
+            defaults.set(data, forKey: storageKey)
+        }
     }
 }
 
