@@ -170,7 +170,7 @@ struct AskTranscript: View {
         // going: an end that was in view stays in view, and one being scrolled to is still gone to. As the conversation
         // first opens, at its end, this sets the position.
         .onChange(of: visible) {
-            guard !isLanding, endInView || phase == .animating else { return }
+            guard !isLanding, phase != .interacting, endInView || phase == .animating else { return }
             withAnimation(.smooth(duration: 0.3)) { position.scrollTo(edge: .bottom) }
         }
         .onChange(of: last?.status) { _, status in

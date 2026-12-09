@@ -69,6 +69,7 @@ struct AskView: View {
         return composerEdge.top - spotTop + lead < slotTop - 1
     }
     private var canOpenDrawer: Bool { shown && path.isEmpty && !ask.conversations.isEmpty }
+    private var canDismissKeyboard: Bool { shown && focused && !drawer.visible }
     private var slotRests: Bool { centered && !focused && !keyboardShown && dictation.phase == .idle }
 
     private func syncSlotHeight(centered: Bool? = nil) {
@@ -115,6 +116,7 @@ struct AskView: View {
             }
         }
         .overlay { AskFlyingQuestion() }
+        .gesture(KeyboardDismissPan(enabled: canDismissKeyboard) { focused = false })
         .environment(flight)
         .sensoryFeedback(trigger: sent) { _, _ in
             model.settings.haptics ? .impact(weight: .light, intensity: 0.7) : nil
@@ -352,6 +354,8 @@ struct AskView: View {
                     focused = true
                 }
                 .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { if focused { focused = false } }
                 .overlay(alignment: .top) { feedbackReceipt }
             } else {
                 // Deleted while open: nothing to show on the way back.
@@ -550,6 +554,129 @@ private struct UnreadDot: View {
             .background(Palette.paper, in: Circle())
             .offset(x: 1, y: -1)
             .accessibilityHidden(true)
+    }
+}
+
+/// Rules for swiping down to put the keyboard away in 问问.
+enum AskKeyboardDismiss {
+    /// Minimum downward distance (pt) for a steady drag to dismiss the keyboard.
+    static let distance: CGFloat = 18
+    /// Minimum downward distance (pt) and speed (pt/s) for a quick flick to dismiss the keyboard.
+    static let flickDistance: CGFloat = 8
+    static let flickVelocity: CGFloat = 320
+    /// Downward motion must beat sideways motion by this ratio, so horizontal swipes (drawer, back, cursor) win.
+    static let verticalRatio: CGFloat = 1.2
+
+    /// True once a pan moves clearly downward rather than upward or sideways.
+    static func shouldBegin(velocity: CGPoint) -> Bool {
+        velocity.y > 0 && velocity.y > abs(velocity.x) * verticalRatio
+    }
+
+    /// True when the downward drag has gone far enough, or fast enough, to put the keyboard away.
+    static func shouldDismiss(translation: CGPoint, velocity: CGPoint) -> Bool {
+        guard translation.y > 0 else { return false }
+        if translation.y >= distance, translation.y > abs(translation.x) { return true }
+        return translation.y >= flickDistance && velocity.y >= flickVelocity && velocity.y > abs(velocity.x) * verticalRatio
+    }
+}
+
+/// A downward drag anywhere over 问问 (the input bar, its edges, the conversation or the home) puts the keyboard away,
+/// without getting in the way of horizontal swipes, text selection handles, or scrolling a tall draft back to its top.
+private struct KeyboardDismissPan: UIGestureRecognizerRepresentable {
+    var enabled: Bool
+    var dismiss: () -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var enabled = false
+        var dismissed = false
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard enabled else { return false }
+            guard let view = touch.view else { return true }
+            if Self.isTextSelectionControl(view) { return false }
+            if let textView = Self.editableTextView(containing: view), Self.canScrollUp(textView) { return false }
+            return true
+        }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard enabled, let pan = recognizer as? UIPanGestureRecognizer else { return false }
+            return AskKeyboardDismiss.shouldBegin(velocity: pan.velocity(in: pan.view))
+        }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            // Recognize alongside scroll views (the transcript and the input's own text view) so scrolling and
+            // downward dismissal work seamlessly together.
+            other.view is UIScrollView
+        }
+
+        private static func editableTextView(containing view: UIView) -> UITextView? {
+            var current: UIView? = view
+            while let candidate = current {
+                if let textView = candidate as? UITextView, textView.isEditable { return textView }
+                current = candidate.superview
+            }
+            return nil
+        }
+
+        private static func canScrollUp(_ scrollView: UIScrollView) -> Bool {
+            guard scrollView.isScrollEnabled else { return false }
+            let top = -scrollView.adjustedContentInset.top
+            return scrollView.contentSize.height > scrollView.bounds.height + 1 && scrollView.contentOffset.y > top + 1
+        }
+
+        private static func isTextSelectionControl(_ view: UIView) -> Bool {
+            var current: UIView? = view
+            while let candidate = current {
+                let name = String(describing: type(of: candidate))
+                if name.contains("EditMenu") || name.contains("CalloutBar") || name.contains("TextSelection")
+                    || name.contains("SelectionGrabber") || name.contains("SelectionHandle")
+                    || name.contains("TextRangeView") || name.contains("Loupe") || name.contains("Magnifier") {
+                    return true
+                }
+                current = candidate.superview
+            }
+            return false
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.enabled = enabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began:
+            context.coordinator.dismissed = false
+            attemptDismiss(recognizer, coordinator: context.coordinator)
+        case .changed:
+            attemptDismiss(recognizer, coordinator: context.coordinator)
+        case .ended:
+            attemptDismiss(recognizer, coordinator: context.coordinator)
+            context.coordinator.dismissed = false
+        case .cancelled, .failed:
+            context.coordinator.dismissed = false
+        default:
+            break
+        }
+    }
+
+    private func attemptDismiss(_ recognizer: UIPanGestureRecognizer, coordinator: Coordinator) {
+        guard !coordinator.dismissed else { return }
+        let translation = recognizer.translation(in: recognizer.view)
+        let velocity = recognizer.velocity(in: recognizer.view)
+        guard AskKeyboardDismiss.shouldDismiss(translation: translation, velocity: velocity) else { return }
+        coordinator.dismissed = true
+        dismiss()
     }
 }
 
