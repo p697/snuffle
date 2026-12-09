@@ -4,7 +4,7 @@ import SwiftUI
 /// Pages pushed inside 设置.
 enum SettingsRoute: Hashable { case projects, project(UUID), connections, connection(UUID), changes, awards }
 
-/// 设置: Pro, the projects, the connections, 问问's model and memory, how the app looks and refreshes, and demo mode.
+/// 设置: Pro, the projects, the connections, 问问's model and memory, app language, how the app looks and refreshes, and demo mode.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -62,6 +62,7 @@ struct SettingsView: View {
                 if model.settings.demoMode { leaveDemo }
                 pro
                 places
+                language
                 SectionLabel(String(localized: "外观")).padding(.top, 8)
                 appearance
                 SectionLabel(String(localized: "刷新")).padding(.top, 8)
@@ -227,17 +228,42 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
+    /// Opens Snuffle's page in iOS Settings so the person can switch the app language natively (including widgets,
+    /// formatting, Siri shortcuts and RTL layout).
+    private var language: some View {
+        CardGroup {
+            Button {
+                if let url = AppLanguage.settingsURL { openURL(url) }
+            } label: {
+                placeRow(
+                    String(localized: "语言"),
+                    icon: RowIcon(symbol: "globe"),
+                    value: AppLanguage.currentDisplayName,
+                    subtitle: String(localized: "在系统设置中切换"),
+                    trailing: "arrow.up.forward"
+                )
+            }
+            .accessibilityIdentifier("settingsLanguage")
+        }
+        .buttonStyle(.plain)
+    }
+
     /// "PostHog 要重新登录", while a service turns a connection away.
     private var signInWarning: String? {
         model.connections.first(where: model.needsSignIn).map { String(localized: "\($0.connector.displayName) 要重新登录") }
     }
 
-    private func placeRow(_ title: String, icon: RowIcon, value: String = "", subtitle: String? = nil, warning: String? = nil) -> some View {
+    private func placeRow(_ title: String, icon: RowIcon, value: String = "", subtitle: String? = nil, warning: String? = nil, trailing: String = "chevron.forward") -> some View {
         HStack(spacing: 12) {
             icon
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
-                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(Palette.ink2) }
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let warning {
                     HStack(spacing: 6) {
                         Circle().fill(Palette.warn).frame(width: 7, height: 7)
@@ -246,9 +272,16 @@ struct SettingsView: View {
                 }
             }
             Spacer(minLength: 8)
-            Text(value).font(.system(size: 15)).foregroundStyle(Palette.ink2)
-            Image(systemName: "chevron.forward").font(.metaIcon).foregroundStyle(Palette.faint)
+            if !value.isEmpty {
+                Text(value)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Image(systemName: trailing).font(.metaIcon).foregroundStyle(Palette.faint)
         }
+        .padding(.vertical, 4)
         .frame(minHeight: 52)
         .contentShape(Rectangle())
     }
