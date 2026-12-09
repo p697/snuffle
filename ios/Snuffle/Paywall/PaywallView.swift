@@ -159,8 +159,9 @@ struct PaywallView: View {
 
     /// The plan this person is on, marked on its card and not sold again.
     private var current: String? { model.pro.activeProductId }
+    private var isLifetime: Bool { current == ProStore.lifetime }
 
-    private var selected: String { picked ?? (current == nil ? ProStore.yearly : ProStore.lifetime) }
+    private var selected: String { isLifetime ? ProStore.lifetime : (picked ?? (current == nil ? ProStore.yearly : ProStore.lifetime)) }
 
     private var panel: some View {
         VStack(spacing: 0) {
@@ -217,7 +218,7 @@ struct PaywallView: View {
             .animation(.snappy(duration: 0.22), value: isSelected)
         }
         .buttonStyle(CardPressStyle())
-        .disabled(isCurrent)
+        .disabled(isCurrent || isLifetime)
         // Outside the button, so the badge stays sharp on the dimmed current plan.
         .overlay(alignment: .top) {
             if let badge {
@@ -248,11 +249,12 @@ struct PaywallView: View {
             }
         }
         .buttonStyle(PrimaryButtonStyle())
-        .disabled(buying || restoring || selectedProduct == nil || selected == current)
+        .disabled(buying || restoring || isLifetime || selectedProduct == nil || selected == current)
         .accessibilityIdentifier("purchase")
     }
 
     private var callToAction: String {
+        if isLifetime { return String(localized: "已买断") }
         guard let product = selectedProduct else { return model.pro.loadError == nil ? String(localized: "正在获取价格…") : String(localized: "继续") }
         switch selected {
         case ProStore.yearly:
@@ -268,6 +270,8 @@ struct PaywallView: View {
         Group {
             if let message {
                 Text(message).foregroundStyle(Palette.bad)
+            } else if isLifetime {
+                Text("你已拥有全部 Pro 权益，无需再次付费。")
             } else if model.pro.products.isEmpty, model.pro.loadError != nil {
                 HStack(spacing: 2) {
                     Text("没连上 App Store，价格还没加载出来")
