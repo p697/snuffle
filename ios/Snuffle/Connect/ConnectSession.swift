@@ -20,6 +20,10 @@ final class ConnectSession {
     var googleApps: [GooglePlayApp] = []
     /// Signing in again (for more access, or after the service turned the account away): never the saved account.
     @ObservationIgnored var signsInAgain = false
+    var postHogReconnectProject: Project? {
+        guard signsInAgain, let original, original.posthog != nil else { return nil }
+        return original
+    }
     /// The App Store icon fetched for a new project: shown at once, written to disk only when the project is saved.
     @ObservationIgnored private var icon: (version: Int, data: Data)?
     @ObservationIgnored private var iconTask: Task<Void, Never>?

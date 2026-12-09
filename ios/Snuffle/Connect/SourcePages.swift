@@ -195,8 +195,7 @@ struct PostHogSignIn: View {
     }
 
     private var reconnectProject: Project? {
-        guard standalone, session.signsInAgain, let project = session.original, project.posthog != nil else { return nil }
-        return project
+        standalone ? session.postHogReconnectProject : nil
     }
 
     @ViewBuilder private var standaloneActions: some View {
@@ -214,13 +213,13 @@ struct PostHogSignIn: View {
                     }
                     .disabled(busy)
                     .accessibilityIdentifier("connectionBack")
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Text("重连 PostHog")
                         .font(.headline)
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
                     PermissionsButton(platform: .posthog, access: useKey ? .key : .edit)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 HStack(spacing: 14) {
                     ProjectBadge(project: project, size: 54)

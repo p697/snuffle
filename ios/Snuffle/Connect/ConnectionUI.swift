@@ -8,8 +8,15 @@ struct ConnectionDetents: ViewModifier {
     var platform: ConnectorID?
     var session: ConnectSession
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var size = PresentationDetent.height(entryHeight)
-    private var short: PresentationDetent { .height(entryHeight) }
+    @State private var size: PresentationDetent
+    private let short: PresentationDetent
+
+    init(platform: ConnectorID?, session: ConnectSession) {
+        self.platform = platform
+        self.session = session
+        short = .height(platform == .posthog && session.postHogReconnectProject != nil ? 340 : entryHeight)
+        _size = State(initialValue: short)
+    }
 
     private var compact: Bool {
         guard let platform else { return false }
