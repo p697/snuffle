@@ -65,6 +65,7 @@ struct RowIcon: View {
         .foregroundStyle(tint)
         .frame(width: 32, height: 32)
         .background(fill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 

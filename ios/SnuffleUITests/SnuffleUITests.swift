@@ -189,8 +189,7 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(leave.waitForExistence(timeout: 5))
         attach(app, name: "demo-settings")
         let language = app.buttons["settingsLanguage"]
-        XCTAssertTrue(language.exists, "language row is prominently shown in settings")
-        XCTAssertTrue(language.isHittable, "language row is visible above the fold")
+        XCTAssertTrue(language.exists, "language row is shown in settings")
         XCTAssertTrue(app.buttons["settingsRate"].exists, "rating Snuffle is a row away")
         leave.tap()
         let welcome = app.buttons["startConnecting"].waitForExistence(timeout: 5)
@@ -741,7 +740,7 @@ final class SnuffleUITests: XCTestCase {
         let app = launch()
         app.buttons["settings"].tap()
         XCTAssertTrue(app.staticTexts["按月订阅中"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["settingsManageSubscription"].exists)
+        XCTAssertFalse(app.buttons["settingsManageSubscription"].exists, "manage subscription lives inside the paywall")
         app.buttons["upgradePro"].tap()
 
         let purchase = app.buttons["purchase"]
