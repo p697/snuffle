@@ -32,8 +32,13 @@ public enum DashboardReading {
     }
 
     static func tile(_ insight: JSONValue, id: Int, dashboard: DashboardRef) -> InsightTile {
-        let name = insight["name"]?.string ?? insight["derived_name"]?.string ?? "#\(id)"
-        let detail = insight["description"]?.string
+        let rawName = insight["name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let derivedName = insight["derived_name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = (rawName?.isEmpty == false ? rawName : nil) ?? (derivedName?.isEmpty == false ? derivedName : nil) ?? "#\(id)"
+        let rawDetail = insight["description"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = rawDetail?.isEmpty == false ? rawDetail : nil
+        let tags: [String] = if case .array(let items)? = insight["tags"] { items.compactMap(\.string) } else { [] }
+        let dashboards: [Int] = if case .array(let items)? = insight["dashboards"] { items.compactMap(\.int) } else { [] }
         let query = insight["query"]
         let wrapped = ["InsightVizNode", "DataVisualizationNode", "DataTableNode"].contains(query?["kind"]?.string ?? "")
         let source = wrapped ? query?["source"] : query
@@ -43,18 +48,30 @@ public enum DashboardReading {
             let settings = query?["chartSettings"]
             return InsightTile(
                 id: id, name: name, detail: detail, kind: .table, display: query?["display"]?.string, chartSettings: settings, query: source,
-                dashboard: dashboard
+                dashboard: dashboard, tags: tags, dashboards: dashboards
             )
         case .trends, .stickiness:
             let filter = source?[kind == .trends ? "trendsFilter" : "stickinessFilter"]
-            return InsightTile(id: id, name: name, detail: detail, kind: kind, display: filter?["display"]?.string, query: source, dashboard: dashboard)
+            return InsightTile(id: id, name: name, detail: detail, kind: kind, display: filter?["display"]?.string, query: source, dashboard: dashboard, tags: tags, dashboards: dashboards)
         case .funnel:
             let viz = source?["funnelsFilter"]?["funnelVizType"]?.string ?? "steps"
-            return InsightTile(id: id, name: name, detail: detail, kind: .funnel, display: viz, query: source, dashboard: dashboard)
+            return InsightTile(id: id, name: name, detail: detail, kind: .funnel, display: viz, query: source, dashboard: dashboard, tags: tags, dashboards: dashboards)
         case .retention, .lifecycle, .paths:
-            return InsightTile(id: id, name: name, detail: detail, kind: kind, query: source, dashboard: dashboard)
+            return InsightTile(id: id, name: name, detail: detail, kind: kind, query: source, dashboard: dashboard, tags: tags, dashboards: dashboards)
         case .text, .unsupported:
-            return InsightTile(id: id, name: name, detail: detail, kind: .unsupported, query: nil, dashboard: dashboard)
+            return InsightTile(id: id, name: name, detail: detail, kind: .unsupported, query: nil, dashboard: dashboard, tags: tags, dashboards: dashboards)
+        }
+    }
+
+    /// Saved insights returned by PostHog's search endpoint (`GET /api/projects/:id/insights/?search=…`), keeping any
+    /// result PostHog already holds without computing anything.
+    public static func searchHits(_ json: JSONValue) -> [InsightSearchHit] {
+        guard case .array(let results)? = json["results"] else { return [] }
+        return results.compactMap { insight -> InsightSearchHit? in
+            guard insight["deleted"] != .bool(true), let id = insight["id"]?.int else { return nil }
+            let tile = self.tile(insight, id: id, dashboard: DashboardRef(id: 0, name: ""))
+            let cached = cachedResult(insight, for: tile)
+            return InsightSearchHit(tile: tile, cachedResult: cached)
         }
     }
 
@@ -73,8 +90,10 @@ public enum DashboardReading {
         return results.compactMap { item -> DashboardSummary? in
             guard item["deleted"] != .bool(true), let id = item["id"]?.int, let name = item["name"]?.string else { return nil }
             let tags: [String] = if case .array(let tags)? = item["tags"] { tags.compactMap(\.string) } else { [] }
+            let rawDesc = item["description"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let description = rawDesc?.isEmpty == false ? rawDesc : nil
             return DashboardSummary(
-                id: id, name: name, pinned: item["pinned"] == .bool(true), primary: id == primary,
+                id: id, name: name, description: description, pinned: item["pinned"] == .bool(true), primary: id == primary,
                 generated: item["creation_mode"]?.string == "template", tags: tags,
                 lastSeen: (item["last_viewed_at"]?.string ?? item["last_accessed_at"]?.string).flatMap(ISO8601.parse)
             )

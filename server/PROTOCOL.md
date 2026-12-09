@@ -32,7 +32,8 @@ Every `/api/v1/ask/*` body carries `appTransaction`: the JWS of StoreKit's `AppT
 
 Bodies also carry `entitlement`: the JWS (`Transaction.jwsRepresentation`) of the verified Pro transaction in effect
 (`ai.snuffle.pro.monthly`, `.yearly` or `.lifetime`; lifetime when it was bought, even over a subscription that still
-renews), or null. One the server cannot use (invalid or expired) counts as the free plan, not an error. And
+renews), or null. A paid proof must match the signed app transaction in both Apple account ID and StoreKit environment. Missing, mismatched, expired or revoked entitlements resolve to the free plan.
+
 `dayStart`: the start of the person's day (local midnight) as an ISO 8601 time, which the account's `today` counts
 from; optional, and one more than 36 hours old or in the future counts as UTC midnight.
 
@@ -143,8 +144,9 @@ spending ceiling past which its new runs are refused (503 `paused`).
 - `tasks`: the scheduled tasks the plan may keep; `freeTasks` and `proTasks`, what the free plan and Pro keep, for
   the paywall. `byok`: whether own-key questions may search the web.
 - `packs`: JWS of pack transactions (consumable `ai.snuffle.ask.pack`). Each adds the rules' `pack` credits once per
-  transaction id, to the account that sends it first, and is listed in `redeemed` so the app can finish it. A refunded
-  pack takes its credits back.
+  transaction id to its verified owner, and is listed in `redeemed` so the app can finish it. The server reconciles
+  refunded packs from signed transactions and Apple server notifications, including after finish. A partial refund
+  removes the corresponding share of the credits originally granted.
 - `testPacks`: while packs are not on sale, how many free test packs the account can still take this UTC month; null
   when they are off. See Test packs.
 

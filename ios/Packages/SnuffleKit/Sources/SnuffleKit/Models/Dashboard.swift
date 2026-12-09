@@ -4,6 +4,7 @@ import Foundation
 public struct DashboardSummary: Codable, Hashable, Sendable, Identifiable {
     public var id: Int
     public var name: String
+    public var description: String?
     public var pinned: Bool
     /// The project's home dashboard.
     public var primary: Bool
@@ -13,9 +14,10 @@ public struct DashboardSummary: Codable, Hashable, Sendable, Identifiable {
     /// When the person last opened it in PostHog, else when anyone on the team did.
     public var lastSeen: Date?
 
-    public init(id: Int, name: String, pinned: Bool = false, primary: Bool = false, generated: Bool = false, tags: [String] = [], lastSeen: Date? = nil) {
+    public init(id: Int, name: String, description: String? = nil, pinned: Bool = false, primary: Bool = false, generated: Bool = false, tags: [String] = [], lastSeen: Date? = nil) {
         self.id = id
         self.name = name
+        self.description = description
         self.pinned = pinned
         self.primary = primary
         self.generated = generated
@@ -80,10 +82,14 @@ public struct InsightTile: Codable, Hashable, Sendable, Identifiable {
     /// What to post to PostHog's query API; nil when the insight has no query Snuffle can run.
     public var query: JSONValue?
     public var dashboard: DashboardRef
+    public var tags: [String]
+    /// Every PostHog dashboard id this insight sits on, when PostHog returned them.
+    public var dashboards: [Int]
 
     public init(
         id: Int, name: String, detail: String? = nil, kind: Kind, display: String? = nil,
-        chartSettings: JSONValue? = nil, text: String? = nil, query: JSONValue?, dashboard: DashboardRef
+        chartSettings: JSONValue? = nil, text: String? = nil, query: JSONValue?, dashboard: DashboardRef,
+        tags: [String] = [], dashboards: [Int] = []
     ) {
         self.id = id
         self.name = name
@@ -94,6 +100,42 @@ public struct InsightTile: Codable, Hashable, Sendable, Identifiable {
         self.text = text
         self.query = query
         self.dashboard = dashboard
+        self.tags = tags
+        self.dashboards = dashboards
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, detail, kind, display, chartSettings, text, query, dashboard, tags, dashboards
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        detail = try container.decodeIfPresent(String.self, forKey: .detail)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        display = try container.decodeIfPresent(String.self, forKey: .display)
+        chartSettings = try container.decodeIfPresent(JSONValue.self, forKey: .chartSettings)
+        text = try container.decodeIfPresent(String.self, forKey: .text)
+        query = try container.decodeIfPresent(JSONValue.self, forKey: .query)
+        dashboard = try container.decode(DashboardRef.self, forKey: .dashboard)
+        tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+        dashboards = try container.decodeIfPresent([Int].self, forKey: .dashboards) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(detail, forKey: .detail)
+        try container.encode(kind, forKey: .kind)
+        try container.encodeIfPresent(display, forKey: .display)
+        try container.encodeIfPresent(chartSettings, forKey: .chartSettings)
+        try container.encodeIfPresent(text, forKey: .text)
+        try container.encodeIfPresent(query, forKey: .query)
+        try container.encode(dashboard, forKey: .dashboard)
+        if !tags.isEmpty { try container.encode(tags, forKey: .tags) }
+        if !dashboards.isEmpty { try container.encode(dashboards, forKey: .dashboards) }
     }
 
     /// A chart Snuffle can run and draw. Text cards draw from `text` and are never run.
