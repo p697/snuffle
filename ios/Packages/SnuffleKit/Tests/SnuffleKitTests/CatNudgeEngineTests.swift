@@ -149,34 +149,51 @@ struct CatNudgeEngineTests {
         #expect(CatNudgeEngine.best(for: seenCtx)?.kind == .metricDrop)
     }
 
-    @Test func ordinaryDayStaysQuietAndLateNightRequiresDeepNightAndFreshData() {
+    @Test func ordinaryDayStaysQuietAndAfterMidnightRotatesWarmCare() {
         let project = makeProject()
         let morning = date(2026, 12, 9, 9, 0)
         let yesterday = date(2026, 12, 8, 20, 0)
 
-        // Stale cache on an ordinary morning no longer nags to refresh.
+        // Stale cache on an ordinary morning stays quiet.
         let morningCtx = CatNudgeEngine.Context(
             surface: .today, projects: [project], todos: [], cache: RefreshCache(lastRefresh: yesterday),
             now: morning, calendar: gmtCalendar(), frequency: .natural
         )
         #expect(CatNudgeEngine.best(for: morningCtx) == nil)
 
-        // 23:15 is not yet deep night; 23:40 with today's refresh qualifies.
-        let earlyNight = date(2026, 12, 9, 23, 15)
-        let earlyCtx = CatNudgeEngine.Context(
-            surface: .today, projects: [project], todos: [], cache: RefreshCache(lastRefresh: earlyNight.addingTimeInterval(-600)),
-            now: earlyNight, calendar: gmtCalendar(), frequency: .natural
+        // 23:45 is before midnight and stays quiet.
+        let beforeMidnight = date(2026, 12, 9, 23, 45)
+        let preCtx = CatNudgeEngine.Context(
+            surface: .today, projects: [project], todos: [], cache: RefreshCache(lastRefresh: yesterday),
+            now: beforeMidnight, calendar: gmtCalendar(), frequency: .natural
         )
-        #expect(CatNudgeEngine.best(for: earlyCtx) == nil)
+        #expect(CatNudgeEngine.best(for: preCtx) == nil)
 
-        let deepNight = date(2026, 12, 9, 23, 40)
-        let deepCtx = CatNudgeEngine.Context(
-            surface: .today, projects: [project], todos: [], cache: RefreshCache(lastRefresh: deepNight.addingTimeInterval(-600)),
-            now: deepNight, calendar: gmtCalendar(), frequency: .natural
+        // 00:30 after midnight triggers warm care even without having refreshed after midnight, rotating lines.
+        let afterMidnight = date(2026, 12, 10, 0, 30)
+        var messages: Set<String> = []
+        for idx in 0..<CatNudgeEngine.lateNightVariantCount {
+            let nightCtx = CatNudgeEngine.Context(
+                surface: .today, projects: [project], todos: [], cache: RefreshCache(lastRefresh: yesterday),
+                now: afterMidnight, calendar: gmtCalendar(), frequency: .natural, lateNightIndex: idx
+            )
+            let nudge = CatNudgeEngine.best(for: nightCtx)
+            #expect(nudge?.kind == .lateNight)
+            #expect(nudge?.mood == .warm)
+            #expect(nudge?.action == .acknowledge)
+            #expect(nudge?.important == false)
+            if let message = nudge?.message { messages.insert(message) }
+        }
+        #expect(messages.count == CatNudgeEngine.lateNightVariantCount)
+
+        // Both `.importantOnly` and `.off` keep late-night warm care quiet.
+        let importantCtx = CatNudgeEngine.Context(
+            surface: .today, projects: [project], todos: [], cache: RefreshCache(lastRefresh: yesterday),
+            now: afterMidnight, calendar: gmtCalendar(), frequency: .importantOnly
         )
-        #expect(CatNudgeEngine.best(for: deepCtx)?.kind == .lateNight)
+        #expect(CatNudgeEngine.best(for: importantCtx) == nil)
 
-        var offCtx = deepCtx
+        var offCtx = importantCtx
         offCtx.frequency = .off
         #expect(CatNudgeEngine.best(for: offCtx) == nil)
     }

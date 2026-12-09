@@ -26,7 +26,9 @@ final class CatNudgeCoordinator {
     static let legacyStorageKey = "snuffle.catNudge.cooldowns"
 
     static let topicCooldown: TimeInterval = 48 * 3600
-    static let lateNightCooldown: TimeInterval = 7 * 86_400
+    /// Organic 3–5 day cooldown window for after-midnight care so it feels warm and occasional rather than clockwork.
+    static let lateNightMinCooldown: TimeInterval = 72 * 3600
+    static let lateNightMaxCooldown: TimeInterval = 120 * 3600
     static let dayWindow: TimeInterval = 24 * 3600
     static let defaultDelay: Duration = .milliseconds(2200)
     static let autoRetireDelay: Duration = .seconds(12)
@@ -49,10 +51,16 @@ final class CatNudgeCoordinator {
         }
     }
 
-    static func topicCooldown(for kind: CatNudge.Kind) -> TimeInterval {
+    static func topicCooldown(for kind: CatNudge.Kind, at date: Date = Date(), cursor: Int = 0) -> TimeInterval {
         switch kind {
-        case .lateNight: lateNightCooldown
-        default: topicCooldown
+        case .lateNight:
+            // Irregular 3–5 day spread (in whole hours) so late-night check-ins never feel fixed to a schedule.
+            let spanHours = Int((lateNightMaxCooldown - lateNightMinCooldown) / 3600) + 1
+            let daySeed = Int(date.timeIntervalSince1970 / 86_400)
+            let mixed = abs((daySeed &* 37) &+ (cursor &* 13) &+ 7)
+            return lateNightMinCooldown + TimeInterval((mixed % spanHours) * 3600)
+        default:
+            return topicCooldown
         }
     }
 
@@ -70,6 +78,30 @@ final class CatNudgeCoordinator {
         var recentShows: [TimeInterval] = []
         var topicCooldownUntil: [String: TimeInterval] = [:]
         var ignoredStreak: Int = 0
+        var lateNightCursor: Int = 0
+
+        init(
+            lastShownAt: TimeInterval? = nil,
+            recentShows: [TimeInterval] = [],
+            topicCooldownUntil: [String: TimeInterval] = [:],
+            ignoredStreak: Int = 0,
+            lateNightCursor: Int = 0
+        ) {
+            self.lastShownAt = lastShownAt
+            self.recentShows = recentShows
+            self.topicCooldownUntil = topicCooldownUntil
+            self.ignoredStreak = ignoredStreak
+            self.lateNightCursor = lateNightCursor
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            lastShownAt = try c.decodeIfPresent(TimeInterval.self, forKey: .lastShownAt)
+            recentShows = try c.decodeIfPresent([TimeInterval].self, forKey: .recentShows) ?? []
+            topicCooldownUntil = try c.decodeIfPresent([String: TimeInterval].self, forKey: .topicCooldownUntil) ?? [:]
+            ignoredStreak = try c.decodeIfPresent(Int.self, forKey: .ignoredStreak) ?? 0
+            lateNightCursor = try c.decodeIfPresent(Int.self, forKey: .lateNightCursor) ?? 0
+        }
     }
 
     init(
@@ -107,8 +139,11 @@ final class CatNudgeCoordinator {
             }
         }
 
-        let cooldowns = testing ? Set<String>() : activeCooldownKeys(at: context.now)
-        guard let candidate = CatNudgeEngine.best(for: context, cooldownKeys: cooldowns, metricTitle: metricTitle) else {
+        let state = loadState(prunedAt: context.now)
+        var resolvedContext = context
+        resolvedContext.lateNightIndex = state.lateNightCursor
+        let cooldowns = testing ? Set<String>() : Set(state.topicCooldownUntil.keys)
+        guard let candidate = CatNudgeEngine.best(for: resolvedContext, cooldownKeys: cooldowns, metricTitle: metricTitle) else {
             pendingTask?.cancel()
             pendingTask = nil
             return
@@ -136,9 +171,12 @@ final class CatNudgeCoordinator {
         guard let nudge = current else { return nil }
         clearTimers()
         current = nil
-        updateState(at: now()) { state in
+        let date = now()
+        updateState(at: date) { state in
             state.ignoredStreak = 0
-            state.topicCooldownUntil[nudge.dedupeKey] = now().timeIntervalSince1970 + Self.topicCooldown(for: nudge.kind)
+            if state.topicCooldownUntil[nudge.dedupeKey] == nil {
+                state.topicCooldownUntil[nudge.dedupeKey] = date.timeIntervalSince1970 + Self.topicCooldown(for: nudge.kind, at: date, cursor: state.lateNightCursor)
+            }
         }
         Analytics.catNudge(.tapped, kind: nudge.kind)
         return nudge
@@ -149,9 +187,12 @@ final class CatNudgeCoordinator {
         guard let nudge = current else { return }
         clearTimers()
         current = nil
-        updateState(at: now()) { state in
+        let date = now()
+        updateState(at: date) { state in
             state.ignoredStreak = min(state.ignoredStreak + 1, 4)
-            state.topicCooldownUntil[nudge.dedupeKey] = now().timeIntervalSince1970 + Self.topicCooldown(for: nudge.kind)
+            if state.topicCooldownUntil[nudge.dedupeKey] == nil {
+                state.topicCooldownUntil[nudge.dedupeKey] = date.timeIntervalSince1970 + Self.topicCooldown(for: nudge.kind, at: date, cursor: state.lateNightCursor)
+            }
         }
         Analytics.catNudge(.dismissed, kind: nudge.kind)
     }
@@ -200,9 +241,13 @@ final class CatNudgeCoordinator {
         // killing the app right away never causes back-to-back bubbles on the next open.
         updateState(at: date) { state in
             let ts = date.timeIntervalSince1970
+            let cursor = state.lateNightCursor
             state.lastShownAt = ts
             state.recentShows.append(ts)
-            state.topicCooldownUntil[nudge.dedupeKey] = ts + Self.topicCooldown(for: nudge.kind)
+            state.topicCooldownUntil[nudge.dedupeKey] = ts + Self.topicCooldown(for: nudge.kind, at: date, cursor: cursor)
+            if nudge.kind == .lateNight {
+                state.lateNightCursor = (cursor + 1) % CatNudgeEngine.lateNightVariantCount
+            }
         }
 
         retireTask?.cancel()
