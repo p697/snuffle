@@ -188,6 +188,9 @@ final class SnuffleUITests: XCTestCase {
         let leave = app.buttons["settingsLeaveDemo"]
         XCTAssertTrue(leave.waitForExistence(timeout: 5))
         attach(app, name: "demo-settings")
+        let language = app.buttons["settingsLanguage"]
+        XCTAssertTrue(language.exists, "language row is prominently shown in settings")
+        XCTAssertTrue(language.isHittable, "language row is visible above the fold")
         XCTAssertTrue(app.buttons["settingsRate"].exists, "rating Snuffle is a row away")
         leave.tap()
         let welcome = app.buttons["startConnecting"].waitForExistence(timeout: 5)
@@ -3075,6 +3078,7 @@ final class SnuffleUITests: XCTestCase {
         app.buttons["tab-today"].tap()
         app.buttons["settings"].tap()
         XCTAssertTrue(app.buttons["settingsLeaveDemo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settingsLanguage"].exists, "language row shows in \(language)")
         screens.append(app.debugDescription)
         attach(app, name: "\(language)-settings")
         app.buttons["settingsAsk"].tap()
