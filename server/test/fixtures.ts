@@ -78,7 +78,10 @@ export async function sign(payload: Record<string, unknown>, chain: Awaited<Retu
   return `${signingInput}.${b64url(signature)}`;
 }
 
+export const purchaseOwner = "705000000000003";
+
 export const yearly = {
+  appTransactionId: purchaseOwner,
   bundleId: "ai.snuffle.app",
   productId: "ai.snuffle.pro.yearly",
   originalTransactionId: "2000000123",
@@ -101,6 +104,7 @@ export const proYearly = (overrides: Record<string, unknown> = {}) => xcode({ ..
 export const trialYearly = () => proYearly({ offerType: 1, offerDiscountType: "FREE_TRIAL" });
 export const proLifetime = (overrides: Record<string, unknown> = {}) =>
   xcode({
+    appTransactionId: purchaseOwner,
     productId: "ai.snuffle.pro.lifetime",
     originalTransactionId: "3000000001",
     transactionId: "3000000001",
@@ -108,10 +112,11 @@ export const proLifetime = (overrides: Record<string, unknown> = {}) =>
     ...overrides,
   });
 /** The AppTransaction of an Apple Account: its id is the account. */
-export const appTransaction = (appTransactionId: string) =>
+export const appTransaction = (appTransactionId = purchaseOwner) =>
   xcode({ appTransactionId, receiptType: "Xcode", originalApplicationVersion: "1" });
 export const pack = (transactionId: string, overrides: Record<string, unknown> = {}) =>
   xcode({
+    appTransactionId: purchaseOwner,
     productId: "ai.snuffle.ask.pack",
     originalTransactionId: transactionId,
     transactionId,
@@ -421,7 +426,7 @@ export async function readEvents(response: Response): Promise<[string, any][]> {
 }
 
 const TABLES = [
-  "runs", "calls", "adjust", "periods", "wallets", "accounts", "feedback", "spend", "packs", "purchases", "installs",
+  "runs", "calls", "adjust", "periods", "wallets", "accounts", "feedback", "spend", "packs", "storekit_refunds", "purchases", "installs",
   "admin_changes", "admin_links", "alerts", "policy_draft",
 ];
 
