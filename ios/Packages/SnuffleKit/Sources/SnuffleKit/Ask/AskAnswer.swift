@@ -521,6 +521,11 @@ public enum AskText {
         return candidate.contains(where: \.isNumber) ? candidate : text[text.endIndex...]
     }
 
+    /// The cards the text cites, each once, in the order it first cites them.
+    public static func cited(_ text: String) -> [Int] {
+        runs(text).compactMap(\.card).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
     /// Markers renumbered by `map` (old → new); markers not in it are removed.
     public static func renumber(_ text: String, _ map: [Int: Int]) -> String {
         text.replacing(marker) { match in

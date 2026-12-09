@@ -502,7 +502,10 @@ whole object:
 - `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number` (a count or number with a `currency`
   becomes `money`); `source` is `posthog`, `revenuecat`, `stripe`, `app_store`, `google_play`, `web` or `context`; `callId` is
   the tool call the number came from (null for `context` and `web`). The app keeps a card only when its `value`
-  appears in that call's output (or in the context), and drops its `[n]` marker otherwise.
+  appears in that call's output (or in the context), and drops its `[n]` marker otherwise. A kept card shows after
+  the paragraph, or the list, that first cites it (its place held while the answer streams), with the days behind it
+  when its value is the total, average or latest day of that call's trend; a card the text does not cite shows after
+  the text.
 - Figures: `[[name]]` on its own line in `answer` shows a figure there, after the paragraph or item that speaks of
   it. The app draws each from what the phone read, so none of its numbers come from the model, and shows it in place
   as soon as the line before it is whole, while the answer streams; once the answer is done it renames the markers

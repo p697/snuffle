@@ -1637,9 +1637,9 @@ final class AskStore {
                                       money: true, split: "country"), done: true),
         ]
         asked.answer = AskAnswer(
-            answer: "不错的一周：新增 412 人，比上周多 18%；收入 $1,284 基本持平。\n\n涨的主要是周二的精选带来的安装；付费率没跟上。", // l10n-ignore
+            answer: "不错的一周：平均每天活跃 247 人[1]，比上周多 12%，周二上了精选那天冲到 312。\n[[chart1]]\n\n收入 $1,284[2] 和上周差不多，新来的人还没开始付费。\n[[chart2]]", // l10n-ignore
             cards: [
-                AskCard(label: "7 日新增", value: 412, previous: 349, previousLabel: "上周", source: "posthog"), // l10n-ignore
+                AskCard(label: "日均活跃", value: 247, previous: 221, previousLabel: "上周", source: "posthog", callId: "days"), // l10n-ignore
                 AskCard(label: "7 日收入", value: 1_284, format: "money", currency: "USD", previous: 1_301, previousLabel: "上周", source: "revenuecat"), // l10n-ignore
             ],
             charts: ["days", "countries"], followUps: ["第二步掉的人去了哪？", "和上个月比呢？"] // l10n-ignore

@@ -95,6 +95,19 @@ public struct AskVisual: Codable, Hashable, Sendable {
         money ? Format.money(value, currency: currency ?? "USD") : Format.number(Int(value.rounded()))
     }
 
+    /// The days behind `value` when it is this trend's total, its average or latest whole day, or today so far: a
+    /// number card draws them small under it. Nil for any other number, which the days would not explain.
+    public func days(behind value: Double) -> [Double]? {
+        guard kind == .trend, points.count >= 3, value.isFinite else { return nil }
+        let values = points.map(\.value)
+        let whole = partialLast ? Array(values.dropLast()) : values
+        // As a sentence rounds it: to the unit, or half a percent of a large number.
+        let near = { (candidate: Double) in abs(candidate - value) <= max(abs(value) * 0.005, 0.5) }
+        let average = whole.isEmpty ? nil : whole.reduce(0, +) / Double(whole.count)
+        let stands = [values.reduce(0, +), average, whole.last, values.last].compactMap { $0 }.contains(where: near)
+        return stands ? values : nil
+    }
+
     /// A trend that is worth drawing: at least three days, not all zero.
     static func trend(_ points: [Point], money: Bool, currency: String? = nil, partialLast: Bool) -> AskVisual? {
         let points = rounded(points, money: money)

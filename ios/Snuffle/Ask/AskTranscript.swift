@@ -988,10 +988,13 @@ private struct AskAnswerView: View {
                 ask.feedbackTurn = turn
             }
             : nil
-        return AskProse(text: text, cards: answer?.cards.count ?? 0, arrivals: answer == nil ? arrivals.stretches : [],
+        return AskProse(text: text, cards: answer?.cards.count ?? 0, tiles: true, arrivals: answer == nil ? arrivals.stretches : [],
                         streaming: answer == nil, paused: !ask.isVisible, selectable: true, figures: figures,
-                        onCite: showCard, feedback: feedback) { shown in
-            self.figures(shown, at: 0)
+                        onCite: showCard, feedback: feedback) { inserted in
+            switch inserted {
+            case .figures(let shown): self.figures(shown, at: 0)
+            case .cards(let numbers): tiles(numbers)
+            }
         }
         .tint(Palette.ink)
         .environment(\.openURL, OpenURLAction { url in
@@ -1004,35 +1007,20 @@ private struct AskAnswerView: View {
     }
 
     /// Once done: what it kept, made and offers, the figures its text did not place (an answer from before figures
-    /// went into the text keeps them all here), its cards and pages, and copying or rating it; landing, in that order.
+    /// went into the text keeps them all here), the cards it does not cite, its pages, and copying or rating it;
+    /// landing, in that order.
     @ViewBuilder
     private func foot(_ answer: AskAnswer) -> some View {
         ForEach(turn.memory ?? [], id: \.self) { change in MemoryChangeRow(change: change).arrives(0, live: arrivedHere) }
         ForEach(turn.tasks ?? [], id: \.self) { id in TaskCard(id: id).arrives(0, live: arrivedHere) }
         if let refusal = turn.needsPro, !model.pro.isPro { ProOfferRow(refusal: refusal).arrives(0, live: arrivedHere) }
         let unplaced = answer.unplaced
+        let cited = Set(AskText.cited(answer.answer))
+        let loose = answer.cards.indices.map { $0 + 1 }.filter { !cited.contains($0) }
         let cardsAt = unplaced.isEmpty ? 1 : 2
-        let linksAt = cardsAt + (answer.cards.count + 1) / 2
+        let linksAt = cardsAt + (loose.isEmpty ? 0 : 1)
         if !unplaced.isEmpty { figures(unplaced, at: 1) }
-        if !answer.cards.isEmpty {
-            // Two to a row, the pair the same height.
-            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                ForEach(Array(stride(from: 0, to: answer.cards.count, by: 2)), id: \.self) { start in
-                    GridRow {
-                        ForEach(start..<min(start + 2, answer.cards.count), id: \.self) { index in
-                            Button {
-                                model.feedback.tap()
-                                showCard(index + 1)
-                            } label: { AskCardTile(card: answer.cards[index], number: index + 1) }
-                                .buttonStyle(CardPressStyle())
-                                .accessibilityIdentifier("askCard-\(index + 1)")
-                                .arrives(cardsAt + start / 2, live: arrivedHere)
-                        }
-                        if start + 1 == answer.cards.count { Color.clear.gridCellUnsizedAxes(.vertical) }
-                    }
-                }
-            }
-        }
+        if !loose.isEmpty { tiles(loose).arrives(cardsAt, live: arrivedHere) }
         if !answer.links.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(answer.links, id: \.url) { link in
@@ -1047,6 +1035,15 @@ private struct AskAnswerView: View {
     }
 
     // MARK: Figures
+
+    /// Cited numbers' tiles; while the answer streams, their places.
+    private func tiles(_ numbers: [Int]) -> some View {
+        AskCardRow(numbers: numbers, card: { number in
+            answer.flatMap { $0.cards.indices.contains(number - 1) ? $0.cards[number - 1] : nil }
+        }, days: { card in
+            turn.step(for: card)?.visual?.days(behind: card.value)
+        }, open: showCard)
+    }
 
     /// Figures in a row: each chart and review alone, pictures side by side, coming in `at` their place among what
     /// lands.
@@ -1200,57 +1197,6 @@ private struct AskAnswerView: View {
         .accessibilityLabel(label)
         .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityIdentifier(rating > 0 ? "askRateUp" : "askRateDown")
-    }
-}
-
-/// A cited number: its mark as the answer cites it, what it is, its value, and how it moved against what it is set
-/// against. Only the change is coloured.
-private struct AskCardTile: View {
-    var card: AskCard
-    var number: Int
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 6) {
-                Text(verbatim: "\(number)")
-                    .font(.system(size: 10, weight: .heavy))
-                    .foregroundStyle(Palette.ink)
-                    .frame(width: 16, height: 16)
-                    .background(Palette.pill, in: Circle())
-                    .accessibilityHidden(true)
-                Text(card.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink2).lineLimit(2)
-                Spacer(minLength: 0)
-                if let platform = card.platform { PlatformLogo(platform: platform, size: 14) }
-            }
-            Text(card.text(card.value))
-                .font(Typeface.number(30))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            // What it is set against, on its own line so half a screen's width still shows it whole.
-            if card.change != nil || card.previous != nil {
-                HStack(spacing: 5) {
-                    if let change = card.change {
-                        Text(verbatim: (change > 0 ? "▲ " : "▼ ") + Format.percent(abs(change)))
-                            .font(.system(size: 12, weight: .heavy))
-                            .foregroundStyle(change < 0 ? Palette.bad : Palette.up)
-                            .fixedSize()
-                    }
-                    if let previous = card.previous {
-                        Text(verbatim: [card.previousLabel, card.text(previous)].compactMap { $0 }.joined(separator: " "))
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.mute)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .frame(maxWidth: .infinity, minHeight: 104, maxHeight: .infinity, alignment: .topLeading)
-        .cardSurface()
-        .accessibilityElement(children: .combine)
     }
 }
 

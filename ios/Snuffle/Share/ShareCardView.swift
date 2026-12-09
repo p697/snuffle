@@ -545,8 +545,9 @@ private struct ReviewQuote: View {
 }
 
 /// A question to 问问 and its whole answer as the conversation shows it: the conclusion first, items, cited numbers
-/// highlighted, and each chart after the paragraph that speaks of it, then those the text did not place. Pictures and
-/// reviews stay in the app: a review is shared on its own card, and a picture came from someone else's page.
+/// highlighted with their tiles after the paragraph citing them, and each chart after the paragraph that speaks of it,
+/// then those the text did not place. Pictures and reviews stay in the app: a review is shared on its own card, and a
+/// picture came from someone else's page.
 private struct AnswerQuote: View {
     var turn: AskTurn
 
@@ -563,8 +564,13 @@ private struct AnswerQuote: View {
                     .background(Palette.pill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             if let answer = turn.answer {
-                AskProse(text: answer.answer, figures: AskText.figures(in: answer.answer) { answer.figure($0) }) { shown in
-                    charts(shown)
+                AskProse(text: answer.answer, cards: answer.cards.count, tiles: true, figures: AskText.figures(in: answer.answer) { answer.figure($0) }) { inserted in
+                    switch inserted {
+                    case .figures(let shown): charts(shown)
+                    case .cards(let numbers):
+                        AskCardRow(numbers: numbers, card: { answer.cards.indices.contains($0 - 1) ? answer.cards[$0 - 1] : nil },
+                                   days: { turn.step(for: $0)?.visual?.days(behind: $0.value) })
+                    }
                 }
                 charts(answer.unplaced)
             }
