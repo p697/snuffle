@@ -335,8 +335,8 @@ enum Analytics {
         capture("share_sent", properties)
     }
 
-    /// Something offered a share card by itself: the button beside the refresh button, or the strip after a
-    /// screenshot. `shareOpened` counts the ones taken; a × closing it is `dismissed`.
+    /// Something offered a share card by itself: the strip after a screenshot. `shareOpened` counts the ones taken; a ×
+    /// closing it is `dismissed`.
     static func shareOffered(_ entry: ShareEntry, dismissed: Bool = false) {
         capture(dismissed ? "share_offer_dismissed" : "share_offered", ["entry": entry.rawValue])
     }

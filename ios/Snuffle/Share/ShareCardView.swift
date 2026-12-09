@@ -69,7 +69,6 @@ struct ShareCardView: View {
         switch content.body {
         case .numbers(_, _, .today): String(localized: "今日战报")
         case .numbers(_, _, .week): String(localized: "近 7 天战报")
-        case .refreshes: String(localized: "今天的刷新")
         case .milestone, .award: String(localized: "新里程碑")
         case .sales, .order: String(localized: "开单了")
         case .review: String(localized: "收到好评")
@@ -151,11 +150,7 @@ struct ShareCardView: View {
                 Receipt(boards: boards, refreshes: content.refreshes)
             case .products:
                 ProductRows(boards: boards)
-            case .refreshes:
-                EmptyView()
             }
-        case .refreshes(let count):
-            Headline(project: nil, label: String(localized: "今天刷新次数"), value: Format.number(count), highlight: count > 0)
         case .milestone(let project, let mark):
             Headline(project: project, label: String(localized: "总用户刚过"), value: Format.number(mark), highlight: true)
         case .award(let project, let label, let value, let words):

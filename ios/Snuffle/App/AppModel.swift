@@ -130,9 +130,6 @@ final class AppModel {
     private(set) var refreshProgress: Double = 0
     /// From the cat's last reaction until it is back in, when no source failed: the button shows a tick.
     private(set) var refreshDone = false
-    /// Bumped once a refresh the person started has gone through and the cat is back in: the moment to offer a share
-    /// card (`CatPlay.offerAfterRefresh`).
-    private(set) var shareOffers = 0
     /// Bumped when the refresh streak is about to ask for a rating: three paws beside the button (`CatPlay.stampStreak`).
     private(set) var streakStamps = 0
     /// Every card of the running refresh has landed: only its end (the cat's reaction) is left, which a tap cuts short.
@@ -721,8 +718,6 @@ final class AppModel {
         if !settings.demoMode { reviews.refreshed(failed: problem != nil, awarded: award != nil) }
         // The refresh queued next says how it went instead.
         guard queuedRefresh == nil else { return }
-        // An award brought has its own 晒一晒 on its certificate.
-        if run.trigger == .manual, problem == nil, award == nil { shareOffers += 1 }
         // Once the cat is back in, so it never covers the note.
         if case .retrying(let tried) = notice, problem == nil {
             show(.fixed(tried))
