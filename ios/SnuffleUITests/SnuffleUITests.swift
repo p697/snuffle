@@ -779,10 +779,10 @@ final class SnuffleUITests: XCTestCase {
         attach(app, name: "paywall-settings")
 
         app.buttons["plan-ai.snuffle.pro.monthly"].tap()
-        XCTAssertEqual(purchase.label, "订阅 · $1.99/月")
+        XCTAssertEqual(purchase.label, "订阅 · $2.99/月")
         attach(app, name: "paywall-monthly")
         app.buttons["plan-ai.snuffle.pro.lifetime"].tap()
-        XCTAssertEqual(purchase.label, "买断 · $29.99")
+        XCTAssertEqual(purchase.label, "买断 · $49.90")
 
         app.buttons["closePaywall"].tap()
         XCTAssertFalse(purchase.waitForExistence(timeout: 2))
@@ -818,7 +818,7 @@ final class SnuffleUITests: XCTestCase {
 
         let purchase = app.buttons["purchase"]
         XCTAssertTrue(purchase.waitForExistence(timeout: 5))
-        let lifetime = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '买断 · $29.99'"), object: purchase)
+        let lifetime = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '买断 · $49.90'"), object: purchase)
         XCTAssertEqual(XCTWaiter.wait(for: [lifetime], timeout: 10), .completed, "button says \(purchase.label)")
         XCTAssertFalse(app.buttons["plan-ai.snuffle.pro.monthly"].isEnabled, "the current plan is not sold again")
         XCTAssertTrue(app.staticTexts["当前"].exists)
@@ -1823,6 +1823,29 @@ final class SnuffleUITests: XCTestCase {
         let chip = app.descendants(matching: .any)["askAttachment-chart-4242"].firstMatch
         XCTAssertTrue(chip.exists)
         attach(app, name: "ask-quote-typing")
+    }
+
+    func testTopUpAddsToTheVisibleBalance() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
+        for (language, total, cycle, topUp) in [
+            ("zh-Hans", "合计可用", "本期剩余", "加油包（不过期）"),
+            ("de", "Insgesamt verfügbar", "Rest im Zeitraum", "Zusatzguthaben (unbefristet)"),
+            ("ar", "الإجمالي المتاح", "الرصيد المتبقي للدورة", "رصيد الشحن (لا تنتهي صلاحيته)")
+        ] {
+            let app = makeApp(["-resetState", "-sampleWorkspace", "-askConsented", "-tab", "ask",
+                               "-askQuotaFixture", "ok", "-askServer", "http://127.0.0.1:1"], language: language)
+            app.launch()
+            let badge = app.buttons["askQuota"]
+            XCTAssertTrue(badge.waitForExistence(timeout: 10))
+            XCTAssertTrue((badge.value as? String)?.contains("583") == true)
+            badge.tap()
+            for (title, amount) in [(total, "583"), (cycle, "83"), (topUp, "500")] {
+                let label = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, amount)
+                XCTAssertTrue(app.descendants(matching: .any).matching(label).firstMatch.waitForExistence(timeout: 5), title)
+            }
+            attach(app, name: "top-up-balance-\(language)")
+        }
     }
 
     func testSubscriberCanTypeWithStaleFreeQuotaAndOfflineRelay() async throws {
