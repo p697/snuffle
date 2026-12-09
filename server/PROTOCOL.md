@@ -496,8 +496,9 @@ whole object:
 ```
 
 - `answer`: plain text in the person's language (for photos alone, the conversation's or their locale's). An answer
-  about their work is short, conclusion first, in short paragraphs or `- ` bullets; a chat is a friend's reply of a
-  few sentences. No headings or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
+  about their work opens with the answer itself, then a few short paragraphs, the deciding numbers in the sentences
+  and the rest left to figures and cards; `- ` items only for a few alike things to scan. A chat is a friend's reply
+  of a few sentences. No headings, section labels or tables. `[n]` right after a number refers to `cards[n-1]` (in Chinese the model often puts it after
   a short unit, "21 人[1]"; the app cites the number with its unit). Markdown links and bold are removed.
 - `cards` (≤ 6): `format` is `count`, `money`, `percent`, `rating` or `number` (a count or number with a `currency`
   becomes `money`); `source` is `posthog`, `revenuecat`, `stripe`, `app_store`, `google_play`, `web` or `context`; `callId` is

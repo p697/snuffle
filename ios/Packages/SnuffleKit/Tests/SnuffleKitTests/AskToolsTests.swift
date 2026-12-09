@@ -619,10 +619,16 @@ struct AskToolsTests {
         #expect(failed.query?.contains("api.revenuecat.com/v2/projects/demo/charts/revenue") == true)
 
         // Quiet Atlas's iOS purchases sit past its 60 most-sent events: a search finds them, on iOS only.
-        let all = try Self.object(await Self.demo("events", "{}", project: DemoWorld.projects[2]).output)
+        let ranked = await Self.demo("events", "{}", project: DemoWorld.projects[2])
+        let all = try Self.object(ranked.output)
         let listed = try #require(all["rows"] as? [[Any]]).compactMap { $0.first as? String }
         #expect(listed.count == AskQueries.eventsLimit && !listed.contains("subscription_purchased") && all["note"] != nil)
+        // The ranking is drawn rather than recited: people per event, most first, the first few.
+        let bars = try #require(ranked.visual)
+        #expect(bars.kind == .bars && bars.points.count == 8)
+        #expect(bars.points.map(\.value) == bars.points.map(\.value).sorted(by: >))
         let found = await Self.demo("events", #"{"search":["Purchase","checkout"],"platform":"ios"}"#, project: DemoWorld.projects[2])
+        #expect(found.visual == nil, "one event is no ranking")
         let purchases = try #require(try Self.object(found.output)["rows"] as? [[Any]])
         #expect(purchases.first?.first as? String == "subscription_purchased" && purchases.count == 1)
         #expect((purchases.first?[1] as? Int ?? 0) > 0)
