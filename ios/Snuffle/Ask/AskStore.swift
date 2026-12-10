@@ -196,8 +196,9 @@ final class AskStore {
     private(set) var homeToken = 0
     /// The input takes the cursor once 问问 is on screen: a shortcut opened it to type.
     var wantsTyping = false
-    /// A question asked before the person agreed to send questions out: asked once they do.
     var photoWriteFailed = false
+    var projectIssue: AskFailure?
+    /// A question asked before the person agreed to send questions out: asked once they do.
     private(set) var waiting: Waiting?
     /// Whether 问问 is the tab in front and the app is active, so an answer that lands is seen.
     var isVisible = false {
@@ -406,12 +407,18 @@ final class AskStore {
 
     /// Projects a question may read: the one it is about, or every project not locked behind Pro.
     func projects(for projectId: UUID?) -> [Project] {
-        let open = model.projects.filter { !model.isLocked($0) }
-        guard let projectId else { return open }
-        return open.filter { $0.id == projectId }
+        guard let projectId else { return model.projects.filter { !model.isLocked($0) } }
+        guard let project = project(projectId), !model.isLocked(project) else { return [] }
+        return [project]
     }
 
     func project(_ id: UUID?) -> Project? { id.flatMap { id in model.projects.first { $0.id == id } } }
+
+    private func accessFailure(for id: UUID?) -> AskFailure? {
+        guard let id else { return nil }
+        guard let project = project(id) else { return AskFailure(code: "project_removed") }
+        return model.isLocked(project) ? AskFailure(code: "project_locked") : nil
+    }
 
     /// Nothing left to ask with, as of the last account read, and no own key to ask with instead.
     var isOut: Bool { !model.settings.demoMode && balance?.state == .out && ownModel == nil }
@@ -445,7 +452,7 @@ final class AskStore {
     var canSend: Bool { model.settings.demoMode || consented }
 
     /// Asks `question` about one project or all of them, in `conversationId` or a new conversation, and brings 问问
-    /// to the front on it. Returns the new turn; nil when it waits for consent.
+    /// to the front on it. Returns the new turn if the question was accepted.
     @discardableResult
     func ask(_ question: String, about projectId: UUID?, in conversationId: UUID? = nil, attachments: [AskAttachment] = [], photos: [AskPhoto] = [], from entry: Analytics.AskEntry) -> UUID? {
         var text = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxQuestion))
@@ -456,6 +463,12 @@ final class AskStore {
         let demo = model.settings.demoMode
         let existing = conversationId.flatMap { id in all.firstIndex { $0.id == id } }
         if let existing, all[existing].demo != demo { return nil }
+        let target = existing.map { all[$0].projectId } ?? projectId
+        if let failure = accessFailure(for: target) {
+            projectIssue = failure
+            showToken += 1
+            return nil
+        }
         guard demo || (consented && (photos.isEmpty || UserDefaults.standard.bool(forKey: Self.photoConsentKey))) else {
             guard waiting == nil else { return nil }
             waiting = Waiting(request: .question(text, project: projectId, conversation: conversationId, attachments: attachments, photos: photos, entry: entry))
@@ -649,6 +662,13 @@ final class AskStore {
     /// model; otherwise from the start under a new id (the server took the old one).
     func retry(_ turnId: UUID) {
         guard let (c, t) = locate(turnId), all[c].demo == model.settings.demoMode, !all[c].turns[t].isRunning else { return }
+        if let failure = accessFailure(for: all[c].projectId) {
+            finish(turnId, in: all[c].id) {
+                $0.status = .failed
+                $0.failure = failure
+            }
+            return
+        }
         guard canSend else {
             if waiting == nil { waiting = Waiting(request: .retry(turnId)) }
             return
@@ -715,6 +735,7 @@ final class AskStore {
         }
         waiting = nil
         feedbackTurn = nil
+        projectIssue = nil
         scope = nil
         landed = nil
         clearAttached()
@@ -801,6 +822,9 @@ final class AskStore {
             self?.show(event, turnId: turnId, projects: projects)
         }
         do {
+            if conversation.projectId != nil, projects.isEmpty {
+                throw accessFailure(for: conversation.projectId) ?? AskFailure(code: "project_locked")
+            }
             var photoSpecs: [(index: Int, urls: [URL])] = []
             var remaining = AskPhoto.limit
             func queuePhotos(_ id: UUID, count: Int, at index: Int) {
@@ -895,9 +919,10 @@ final class AskStore {
         return AskEngine(
             send: { [weak self] api, request in
                 guard let self, self.canSendToModel else { throw CancellationError() }
-                if let own { return self.own.send(own.model, key: own.key, request: request) }
-                let entitlement = await pro.askEntitlement()
+                let entitlement = own == nil ? await pro.askEntitlement() : nil
                 guard self.canSendToModel else { throw CancellationError() }
+                if let failure = self.accessFailure(for: scope) { throw failure }
+                if let own { return self.own.send(own.model, key: own.key, request: request) }
                 return client.model(runId: runId, feature: feature, conversationId: conversationId, entitlement: entitlement, api: api, request: request) { [weak self] account in
                     self?.remember(account, entitlement: entitlement)
                 }

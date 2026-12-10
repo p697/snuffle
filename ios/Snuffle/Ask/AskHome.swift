@@ -129,19 +129,21 @@ struct AskHome: View {
                         Divider()
                     }
                     ForEach(model.projects) { project in
+                        let locked = model.isLocked(project)
                         Button {
                             ask.scope = project.id
                         } label: {
-                            if scope == project.id {
+                            if locked || scope == project.id {
                                 Label {
                                     Text(verbatim: project.name)
                                 } icon: {
-                                    Image(systemName: "checkmark")
+                                    Image(systemName: locked ? "lock.fill" : "checkmark")
                                 }
                             } else {
                                 Text(verbatim: project.name)
                             }
                         }
+                        .disabled(locked)
                     }
                 } label: {
                     HStack(spacing: 5) {

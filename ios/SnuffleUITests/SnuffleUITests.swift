@@ -2399,6 +2399,54 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForExistence(timeout: 5))
     }
 
+    func testAskScopeDisablesLockedProjects() {
+        for language in ["zh-Hans", "de", "ar"] {
+            let app = makeApp(["-resetState", "-sampleWorkspace", "-tab", "ask"], language: language)
+            app.launch()
+            app.buttons["askQuickScope"].tap()
+            let locked = app.buttons["Quiet Atlas"]
+            XCTAssertTrue(locked.waitForExistence(timeout: 5), language)
+            XCTAssertFalse(locked.isEnabled, language)
+            let available = app.buttons["Pocket Ferry"]
+            XCTAssertTrue(available.isEnabled, language)
+            available.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    func testAskKeepsDraftWhenSelectedProjectLosesPro() async throws {
+        let session = try SKTestSession(configurationFileNamed: "Products")
+        session.resetToDefaultState()
+        session.disableDialogs = true
+        session.clearTransactions()
+        defer { session.clearTransactions() }
+        _ = try await session.buyProduct(identifier: "ai.snuffle.pro.lifetime", options: [])
+        let app = launchLive(["-tab", "ask", "-askServer", "http://127.0.0.1:1"])
+        app.buttons["askQuickScope"].tap()
+        tapMenuItem(app, "Quiet Atlas")
+        let suggestions = app.staticTexts["askSuggestionsHeader"]
+        XCTAssertTrue(suggestions.waitForExistence(timeout: 5))
+        let purchase = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == "ai.snuffle.pro.lifetime" })
+        try session.refundTransaction(identifier: purchase.identifier)
+        XCTAssertTrue(suggestions.waitForNonExistence(timeout: 15), "the selected project just became locked")
+
+        let input = askField(in: app)
+        input.tap()
+        input.typeText("Keep this question")
+        app.buttons["askSend"].tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.staticTexts["开通 Pro 后才能用"].waitForExistence(timeout: 5))
+        alert.buttons["好"].tap()
+        XCTAssertEqual(input.value as? String, "Keep this question")
+        XCTAssertFalse(app.buttons["askConsent"].exists)
+        app.buttons["移除"].tap()
+        app.buttons["askSend"].tap()
+        XCTAssertTrue(app.buttons["askConsent"].waitForExistence(timeout: 5), "the same draft can be sent for all projects")
+        app.buttons["askConsent"].tap()
+        XCTAssertTrue(app.textViews["Keep this question"].waitForExistence(timeout: 8))
+    }
+
     /// Returning home after sending a tall attached composer shrinks the home's slot back to the resting input height
     /// instead of leaving a wide gap between the input and the quick actions.
     func testAskHomeSlotRecoversAfterAttachedQuestionSent() {

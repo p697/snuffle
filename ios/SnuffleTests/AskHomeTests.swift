@@ -1,3 +1,4 @@
+import SnuffleKit
 import SwiftUI
 import XCTest
 @testable import Snuffle
@@ -6,6 +7,43 @@ import XCTest
 @MainActor
 final class AskHomeTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testRemovedScopeBlocksNewQuestionsFollowUpsAndRetriedTaskRuns() async throws {
+        let defaults = UserDefaults.standard
+        let previousConsent = defaults.object(forKey: "askConsent")
+        defer { defaults.set(previousConsent, forKey: "askConsent") }
+        defaults.set(true, forKey: "askConsent")
+        let model = AppModel(credentials: MemoryCredentialStore(), pro: ProStore())
+        let previousMode = model.settings.demoMode
+        defer { model.update { $0.demoMode = previousMode } }
+        model.update { $0.demoMode = false }
+        let ask = AskStore(model: model)
+        let removed = UUID()
+        let count = ask.all.count
+        XCTAssertNil(ask.ask("Draft", about: removed, from: .typed))
+        XCTAssertEqual(ask.projectIssue?.code, "project_removed")
+        XCTAssertEqual(ask.all.count, count)
+        XCTAssertNil(ask.waiting)
+
+        let task = ScheduledTask(kind: .ask, schedule: .morning, projects: [removed], text: "Scheduled question")
+        let run = try XCTUnwrap(ask.ask(for: task))
+        defer { ask.delete(run.conversation) }
+        func checkFailure() async {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while ask.conversation(run.conversation)?.turns.last?.isRunning == true && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            let turn = ask.conversation(run.conversation)?.turns.last
+            XCTAssertEqual(turn?.status, .failed)
+            XCTAssertEqual(turn?.failure?.code, "project_removed")
+            XCTAssertEqual(turn?.steps.count, 0)
+        }
+        await checkFailure()
+        ask.retry(run.turn)
+        await checkFailure()
+        XCTAssertNil(ask.ask("Follow up", about: nil, in: run.conversation, from: .followUp))
+        XCTAssertEqual(ask.conversation(run.conversation)?.turns.count, 1)
+    }
 
     func testTheLineTakesTheFirstThatHolds() {
         XCTAssertEqual(AskHomeLine.pick(firstVisit: true, stale: true), .firstVisit)
