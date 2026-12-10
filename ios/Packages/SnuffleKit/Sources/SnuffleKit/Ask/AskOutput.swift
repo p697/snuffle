@@ -269,9 +269,11 @@ enum AskOutput {
                 [.string(row.value), value(row.current, measure), value(row.previous, measure), AskJSON.change(row.current, from: row.previous) ?? .null]
             })))
             if read.more { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
-            if !measure.isAdditive {
-                fields.append(AskJSON.Field(key: "note", value: "The total counts each person once; the values can add up to more."))
-            }
+        }
+        if !measure.isAdditive {
+            var note = "Distinct across the whole window. For a daily average use metric_daily; whole_days selects a trailing window."
+            if breakdown != .none { note += " Breakdown values can add up to more than the total." }
+            fields.append(AskJSON.Field(key: "note", value: .string(note)))
         }
         let detail: String
         if breakdown == .none {
