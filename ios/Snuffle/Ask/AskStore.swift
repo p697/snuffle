@@ -632,20 +632,38 @@ final class AskStore {
         }
     }
 
+    static func keepsThread(for status: AskTurn.Status?) -> Bool {
+        guard let status else { return false }
+        return status != .stopped
+    }
+
+    static func tracksRetryStart(for turn: AskTurn) -> Bool {
+        turn.failure != .interrupted
+    }
+
+    static func startsFreshOnRetry(_ turn: AskTurn, keptModel: String?, currentModel: String?) -> Bool {
+        turn.status == .stopped || keptModel == nil || keptModel != currentModel || turn.failure?.code == "state"
+    }
+
     /// Asks a question that stopped or failed again: from its last finished step when it has one with the same
     /// model; otherwise from the start under a new id (the server took the old one).
     func retry(_ turnId: UUID) {
-        guard let (c, _) = locate(turnId), all[c].demo == model.settings.demoMode else { return }
+        guard let (c, t) = locate(turnId), all[c].demo == model.settings.demoMode, !all[c].turns[t].isRunning else { return }
         guard canSend else {
             if waiting == nil { waiting = Waiting(request: .retry(turnId)) }
             return
         }
-        var abandoned: UUID?
         let demo = all[c].demo
+        let turn = all[c].turns[t]
+        let tracksStart = Self.tracksRetryStart(for: turn)
+        let projectId = all[c].projectId
+        let hasPhoto = (turn.photoCount ?? 0) > 0
+        let attachments = turn.attachments ?? []
+        var abandoned: UUID?
         let kept = demo ? nil : thread(turnId).load()
         let model = demo ? nil : (ownModel?.model.transcriptName ?? "official")
         update(turnId) { turn in
-            if kept == nil || kept?.model != model || turn.failure?.code == "state" {
+            if Self.startsFreshOnRetry(turn, keptModel: kept?.model, currentModel: model) {
                 // A stopped question was released already; any other may still be running on the server.
                 if !demo, turn.status != .stopped { abandoned = turn.questionId }
                 thread(turnId).remove()
@@ -660,6 +678,9 @@ final class AskStore {
         }
         all[c].updatedAt = .now
         if let abandoned { release(abandoned) }
+        if tracksStart {
+            Analytics.askStarted(.retry, scoped: projectId != nil, ownKey: !demo && ownModel != nil, hasPhoto: hasPhoto, attachments: attachments)
+        }
         run(turnId, in: all[c].id)
     }
 
@@ -834,8 +855,9 @@ final class AskStore {
                 Analytics.askResolved(.answered, steps: turn.steps.count, searches: turn.searches, cards: answer.cards.count, images: answer.images.count, seconds: seconds, ownKey: own != nil, fromTask: turn.fromTask == true)
             }
         } catch {
-            // What finished is kept, so asking again goes on from there.
-            if thread.calls > 0 { file.saveInBackground(thread) }
+            // What finished is kept, so asking again goes on from there — unless the person stopped or deleted it.
+            let status = locate(turnId).map { all[$0.0].turns[$0.1].status }
+            if Self.keepsThread(for: status), thread.calls > 0 { file.saveInBackground(thread) }
             guard !(error is CancellationError), canSendToModel else { return }
             let failure: AskFailure = switch error {
             case let failure as AskFailure: failure

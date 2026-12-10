@@ -6,6 +6,28 @@ enum Tab: String, Hashable {
     case today, money, store = "reviews", ask
 }
 
+/// Counts `app_opened` on initial launch and returns from `.background`, ignoring `.inactive -> .active`
+/// transitions caused by system overlays (StoreKit, permission prompts, OAuth sheets).
+struct AppOpenTracker {
+    private var armed = true
+
+    mutating func record(_ phase: ScenePhase) -> Bool {
+        switch phase {
+        case .background:
+            armed = true
+            return false
+        case .active:
+            guard armed else { return false }
+            armed = false
+            return true
+        case .inactive:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+}
+
 /// Mount each tab on its first visit, then keep its scroll position and navigation while it is hidden.
 struct RootView: View {
     @Environment(AppModel.self) private var model
@@ -36,6 +58,8 @@ struct RootView: View {
     @State private var play = CatPlay()
     /// Proactive contextual speech bubbles offered by the cat behind the refresh button.
     @State private var nudges = CatNudgeCoordinator()
+    /// Tracks launch and returns from `.background` so system overlays (StoreKit, permission prompts) do not re-fire `app_opened`.
+    @State private var openTracker = AppOpenTracker()
     /// Every conversation, pulled out from the left of 问问's home over the tabs.
     @State private var drawer = AskDrawer()
 
@@ -110,7 +134,7 @@ struct RootView: View {
         }
         .onChange(of: tab == .ask && scenePhase == .active, initial: true) { _, visible in ask.isVisible = visible }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { Analytics.appOpened() }
+            if openTracker.record(phase) { Analytics.appOpened() }
             model.reviews.sceneActive(phase == .active)
         }
         .onChange(of: tab) { _, value in

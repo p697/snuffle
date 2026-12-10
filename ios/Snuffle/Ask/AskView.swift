@@ -884,7 +884,7 @@ struct AskInput: View {
 
     /// Ways into what was brought here, inside the input until something is typed.
     private var suggestions: [String] {
-        guard photos.isEmpty, !loadingPhoto, text.isEmpty, ask.canSend, !ask.isOut else { return [] }
+        guard photos.isEmpty, !loadingPhoto, text.isEmpty, !(ask.isOut && ask.consented) else { return [] }
         return ask.attachedSuggestions
     }
 

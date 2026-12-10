@@ -269,7 +269,8 @@ final class AskClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(identity.installId.uuidString.lowercased(), forHTTPHeaderField: "X-Snuffle-Install")
         request.setValue(Self.build, forHTTPHeaderField: "X-Snuffle-Build")
-        for (name, value) in await identity.assertion(for: data, client: self) {
+        let assertionHeaders = await identity.assertion(for: data, client: self)
+        for (name, value) in assertionHeaders {
             request.setValue(value, forHTTPHeaderField: name)
         }
         let bytes: URLSession.AsyncBytes
@@ -292,7 +293,9 @@ final class AskClient {
             case .none:
                 return try await open(path, body, retry: .freshAssertion)
             case .freshAssertion:
-                if await identity.attest(client: self) { return try await open(path, body, retry: .newKey) }
+                if await identity.attest(client: self, replacing: assertionHeaders["X-Snuffle-Key-Id"]) {
+                    return try await open(path, body, retry: .newKey)
+                }
             case .newKey:
                 break
             }
@@ -348,16 +351,28 @@ final class AskIdentity {
     private static let service = "ai.snuffle.ask"
     let installId: UUID
     private var keyId: String?
+    private var attesting: Task<Bool, Never>?
+    private let saveKey: (String) -> Void
 
-    init() {
-        if let stored = Self.read("install").flatMap(UUID.init(uuidString:)) {
-            installId = stored
+    init(installId: UUID? = nil, keyId: String? = nil, saveKey: ((String) -> Void)? = nil) {
+        if let installId {
+            self.installId = installId
+            self.keyId = keyId
+            self.saveKey = saveKey ?? { _ in }
         } else {
-            installId = UUID()
-            Self.write("install", installId.uuidString)
+            if let stored = Self.read("install").flatMap(UUID.init(uuidString:)) {
+                self.installId = stored
+            } else {
+                let fresh = UUID()
+                self.installId = fresh
+                Self.write("install", fresh.uuidString)
+            }
+            self.keyId = Self.read("attestKey")
+            self.saveKey = { Self.write("attestKey", $0) }
         }
-        keyId = Self.read("attestKey")
     }
+
+    var currentKeyId: String? { keyId }
 
     private var service: DCAppAttestService { .shared }
 
@@ -373,21 +388,37 @@ final class AskIdentity {
     }
 
     /// Makes a new key and has the server check its attestation. True when the server took it.
-    func attest(client: AskClient) async -> Bool {
+    func attest(client: AskClient, replacing failedKeyId: String? = nil) async -> Bool {
         guard service.isSupported else { return false }
-        struct Challenge: Decodable { var challenge: String }
-        struct Attestation: Encodable { var keyId: String; var attestation: String; var challenge: String }
-        do {
-            let challenge = try AskClient.decoder.decode(Challenge.self, from: try await client.post("api/v1/attest/challenge", [String: String]())).challenge
-            let key = try await service.generateKey()
-            let attestation = try await service.attestKey(key, clientDataHash: Data(SHA256.hash(data: Data(challenge.utf8))))
-            _ = try await client.post("api/v1/attest", Attestation(keyId: key, attestation: attestation.base64EncodedString(), challenge: challenge))
-            keyId = key
-            Self.write("attestKey", key)
-            return true
-        } catch {
-            return false
+        return await attest(replacing: failedKeyId) { [service] in
+            struct Challenge: Decodable { var challenge: String }
+            struct Attestation: Encodable { var keyId: String; var attestation: String; var challenge: String }
+            do {
+                let challenge = try AskClient.decoder.decode(Challenge.self, from: try await client.post("api/v1/attest/challenge", [String: String]())).challenge
+                let key = try await service.generateKey()
+                let attestation = try await service.attestKey(key, clientDataHash: Data(SHA256.hash(data: Data(challenge.utf8))))
+                _ = try await client.post("api/v1/attest", Attestation(keyId: key, attestation: attestation.base64EncodedString(), challenge: challenge))
+                return key
+            } catch {
+                return nil
+            }
         }
+    }
+
+    /// Coalesces concurrent attestations and skips a retry when another request already replaced `failedKeyId`.
+    func attest(replacing failedKeyId: String? = nil, perform: @escaping @MainActor () async -> String?) async -> Bool {
+        if let failedKeyId, let keyId, keyId != failedKeyId { return true }
+        if let attesting { return await attesting.value }
+        let task = Task { @MainActor [weak self] () -> Bool in
+            guard let self, let key = await perform() else { return false }
+            self.keyId = key
+            self.saveKey(key)
+            return true
+        }
+        attesting = task
+        let ok = await task.value
+        if attesting == task { attesting = nil }
+        return ok
     }
 
     private static func read(_ account: String) -> String? { AskKeychain.read(service: service, account: account) }
