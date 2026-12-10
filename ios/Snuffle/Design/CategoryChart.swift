@@ -86,6 +86,8 @@ struct CategoryChart<Marks: ChartContent>: View {
 struct ChartPan: UIGestureRecognizerRepresentable {
     var isEnabled = true
     var end: () -> Void = {}
+    /// Called on gesture cancellation; defaults to `end` when unset.
+    var cancel: (() -> Void)? = nil
     var inspect: (CGPoint) -> Void
 
     final class Direction: NSObject, UIGestureRecognizerDelegate {
@@ -94,7 +96,11 @@ struct ChartPan: UIGestureRecognizerRepresentable {
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard isEnabled, let pan = recognizer as? UIPanGestureRecognizer else { return false }
             let velocity = pan.velocity(in: pan.view)
-            return abs(velocity.x) > abs(velocity.y)
+            if velocity.x != 0 || velocity.y != 0 {
+                return abs(velocity.x) > abs(velocity.y)
+            }
+            let translation = pan.translation(in: pan.view)
+            return abs(translation.x) > abs(translation.y)
         }
     }
 
@@ -115,8 +121,10 @@ struct ChartPan: UIGestureRecognizerRepresentable {
         switch recognizer.state {
         case .began where isEnabled, .changed where isEnabled:
             inspect(context.converter.location(in: .local))
-        case .ended, .cancelled:
+        case .ended:
             end()
+        case .cancelled, .failed:
+            (cancel ?? end)()
         default:
             break
         }

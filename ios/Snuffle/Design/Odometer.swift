@@ -10,6 +10,8 @@ struct Odometer: View {
     var color: Color = Palette.ink
     /// Turned on when a refresh read the same number: the last digit starts to roll on and drops back.
     var nudge = false
+    /// Disabled during live chart scrubbing so rapid value updates stay crisp instead of stacking digit rolls.
+    var animated = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Only a moving number needs separate columns. Give a new roll the digits that were on screen.
@@ -21,7 +23,7 @@ struct Odometer: View {
 
     var body: some View {
         Group {
-            if let motion, !reduceMotion {
+            if let motion, animated, !reduceMotion {
                 columns(from: motion.from)
                     .task(id: motion.id) {
                         // Release the columns after even the slowest digit and its spring have settled.
@@ -45,10 +47,13 @@ struct Odometer: View {
             }
         }
         .onChange(of: text) { old, _ in
-            if !reduceMotion { motion = Motion(from: old) }
+            if animated, !reduceMotion { motion = Motion(from: old) }
+        }
+        .onChange(of: animated) { _, on in
+            if !on { motion = nil }
         }
         .onChange(of: nudge) { _, on in
-            if on, !reduceMotion { motion = Motion(from: motion?.from ?? text) }
+            if on, animated, !reduceMotion { motion = Motion(from: motion?.from ?? text) }
         }
         .fixedSize()
         // Numbers read left to right in every language; one view per character would otherwise reverse in Arabic.
