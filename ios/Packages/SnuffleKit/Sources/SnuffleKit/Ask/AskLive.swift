@@ -162,11 +162,13 @@ extension LiveProvider {
         guard let scan = AskQueries.scan(measure, settings: project.metrics) else { return AskRun.noPostHog() }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
         let pair = try AskWindowPair.resolve(window, range: range, clock: clock)
-        let sql = AskQueries.window(scan, settings: project.metrics, pair: pair, breakdown: breakdown, platform: platform)
+        let sql = AskQueries.window(scan, settings: project.metrics, pair: pair, breakdown: breakdown, platform: platform, includeEventCounts: measure.includesEventCounts)
         switch await query(link, sql, name: "snuffle_ask_window") {
         case .failure(let failure): return failure.outcome
         case .success(let rows):
-            return AskOutput.window(Self.window(rows, split: breakdown != .none), measure: measure, project: project, window: window, pair: pair, breakdown: breakdown, platform: platform, now: now, query: sql)
+            var read = Self.window(rows, split: breakdown != .none)
+            if rows.isEmpty && measure.includesEventCounts { read.eventCounts[""] = (0, 0) }
+            return AskOutput.window(read, measure: measure, project: project, window: window, pair: pair, breakdown: breakdown, platform: platform, now: now, query: sql)
         }
     }
 
@@ -174,7 +176,9 @@ extension LiveProvider {
     static func window(_ rows: [[JSONValue]], split: Bool) -> AskOutput.Window {
         guard split else {
             let row = rows.first ?? []
-            return AskOutput.Window(current: row.first?.double ?? 0, previous: row.count > 1 ? row[1].double ?? 0 : 0)
+            var read = AskOutput.Window(current: row.first?.double ?? 0, previous: row.count > 1 ? row[1].double ?? 0 : 0)
+            if row.count >= 4 { read.eventCounts[""] = (row[2].int ?? 0, row[3].int ?? 0) }
+            return read
         }
         var read = AskOutput.Window(current: 0, previous: 0)
         for row in rows where row.count >= 3 {
@@ -186,19 +190,33 @@ extension LiveProvider {
                 read.rows.append((name, current, previous))
             } else {
                 read.more = true
+                continue
             }
+            if row.count >= 5 { read.eventCounts[name] = (row[3].int ?? 0, row[4].int ?? 0) }
         }
         return read
     }
 
     func askRetention(_ arguments: RetentionTool.Arguments, project: Project, now: Date) async throws(ToolInvalid) -> AskOutcome {
         guard let link = project.posthog else { return AskRun.noPostHog() }
-        try AskQueries.check(platform: arguments.platform, settings: project.metrics)
+        try arguments.check(project.metrics)
+        var arguments = arguments
+        if let event = arguments.entryEvent(project.metrics), !arguments.startFilters.isEmpty {
+            switch await catalog(link, event: event, now: now) {
+            case .failure(let failure): return failure.outcome
+            case .success(let read): arguments.startFilters = try read.catalog.check(arguments.startFilters)
+            }
+        }
+        if let event = arguments.returning ?? project.metrics.activityEvent, !arguments.returnFilters.isEmpty {
+            switch await catalog(link, event: event, now: now) {
+            case .failure(let failure): return failure.outcome
+            case .success(let read): arguments.returnFilters = try read.catalog.check(arguments.returnFilters)
+            }
+        }
         let clock = ProjectClock(now: now, timeZoneIdentifier: link.timeZone)
         let mondays = await weekStartsMonday(link)
-        let starts = Self.weekStarts(arguments.weeks, mondays: mondays, clock: clock)
-        let sql = AskQueries.retention(settings: project.metrics, firstWeek: starts[0], mode: mondays ? 1 : 0, clock: clock, byDay: arguments.byDay,
-                                       platform: arguments.platform, start: arguments.start, returning: arguments.returning)
+        let span = try arguments.dates(clock: clock, mondays: mondays)
+        let sql = AskQueries.retention(settings: project.metrics, span: span, mode: mondays ? 1 : 0, clock: clock, arguments: arguments)
         switch await query(link, sql, name: "snuffle_ask_retention") {
         case .failure(let failure): return failure.outcome
         case .success(let rows):
@@ -211,7 +229,7 @@ extension LiveProvider {
                     read.cohorts[week, default: [:]][later] = row[2].int ?? 0
                 }
             }
-            return AskOutput.retention(read, arguments, project: project, weeks: starts.map { AskDay($0, in: clock.timeZone) }, mondays: mondays, query: sql)
+            return AskOutput.retention(read, arguments, project: project, span: span, clock: clock, mondays: mondays, query: sql)
         }
     }
 

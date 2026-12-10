@@ -264,6 +264,29 @@ struct AskToolsTests {
         #expect(refused?.detail.contains("lib:posthog-react-native") == true)
     }
 
+    @Test func keepsCohortAdmissionAndReturnPredicatesIndependent() throws {
+        #expect(Self.refusal("retention", #"{"return_platform":"app:mobile"}"#)?.contains("return action") == true)
+        #expect(Self.refusal("retention", #"{"use_activity":true,"return_platform":"app:mobile"}"#) == nil)
+        #expect(Self.refusal("retention", #"{"use_activity":true,"returning":"lesson_done"}"#) != nil)
+        #expect(AskQueries.systems("app:mobile", settings: Self.settings) == ["iOS", "iPadOS", "Android"])
+        let admission = AskFilter(property: "channel", op: .equals, value: .text("partner"))
+        let lesson = AskFilter(property: "mode", op: .equals, value: .text("guided"))
+        let args = RetentionTool.Arguments(weeks: 4, byDay: true, start: "course_joined", returning: "lesson_done",
+                                          returnPlatform: "app:android", startFilters: [admission], returnFilters: [lesson])
+        let span = try Self.span("2026-10-08", "2026-10-13")
+        let sql = AskQueries.retention(settings: Self.settings, span: span, mode: 1, clock: Self.clock, arguments: args)
+        let entry = try #require(sql.components(separatedBy: "minIf(").last?.components(separatedBy: ") AS d0,").first)
+        let back = try #require(sql.components(separatedBy: "groupUniqArrayIf(").last?.components(separatedBy: ") AS days").first)
+        #expect(entry.contains("course_joined") && entry.contains("partner") && !entry.contains("Android") && !entry.contains("guided"))
+        #expect(back.contains("lesson_done") && back.contains("guided") && back.contains("Android") && !back.contains("partner"))
+        #expect(sql.contains("d0 >= toDate('2026-10-08') AND d0 <= toDate('2026-10-13')"))
+        #expect(span.cohortWeeks(mondays: true, zone: Self.clock.timeZone).map(\.description) == ["2026-10-05", "2026-10-12"])
+        #expect(sql.contains("timestamp < \(PostHogQueries.at(span.last.adding(days: 31, in: Self.clock.timeZone).start(in: Self.clock.timeZone)))"))
+        let unconfigured = MetricSettings(newUsers: .firstSeen, revenue: .none)
+        #expect(throws: ToolInvalid.self) { try RetentionTool.Arguments(weeks: 4, startFilters: [admission]).check(unconfigured) }
+        #expect(throws: ToolInvalid.self) { try RetentionTool.Arguments(weeks: 4, returnFilters: [lesson]).check(unconfigured) }
+    }
+
     @Test func boundsTheOtherQueries() throws {
         let events = AskQueries.events(days: 7, clock: Self.clock)
         #expect(events.contains("timestamp >= \(PostHogQueries.at(Self.clock.historyStart(days: 7)))"))
@@ -274,25 +297,26 @@ struct AskToolsTests {
 
         let firstWeek = LiveProvider.weekStarts(8, mondays: true, clock: Self.clock)[0]
         #expect(firstWeek == ISO8601.parse("2026-09-28T00:00:00Z"), "8 Mondays back, this week's last")
-        let retention = AskQueries.retention(settings: Self.settings, firstWeek: firstWeek, mode: 1, clock: Self.clock)
+        let cohort = try RetentionTool.Arguments(weeks: 8).dates(clock: Self.clock, mondays: true)
+        let retention = AskQueries.retention(settings: Self.settings, span: cohort, mode: 1, clock: Self.clock, arguments: .init(weeks: 8))
         let zone = PostHogQueries.literal(Self.clock.timeZone.identifier)
         #expect(retention.contains("minIf(toDate(toTimeZone(timestamp, \(zone))), event = 'user_signed_up') AS d0"), "cohorts by the new-user event")
         #expect(retention.contains("toStartOfWeek(d0, 1) AS w0") && retention.contains("ARRAY JOIN laters AS later"))
         #expect(retention.contains("timestamp >= \(PostHogQueries.at(firstWeek))") && retention.contains("HAVING d0 >= toDate('2026-09-28')"))
         #expect(retention.hasSuffix("LIMIT 200"))
-        let firstSeen = AskQueries.retention(settings: MetricSettings(newUsers: .firstSeen, revenue: .none), firstWeek: firstWeek, mode: 0, clock: Self.clock)
+        let firstSeen = AskQueries.retention(settings: MetricSettings(newUsers: .firstSeen, revenue: .none), span: cohort, mode: 0, clock: Self.clock, arguments: .init(weeks: 8))
         #expect(firstSeen.contains("toStartOfWeek(d0, 0)") && firstSeen.contains("SELECT person_id AS u"))
         let lookback = PeopleScope(MetricSettings(newUsers: .firstSeen, revenue: .none)).lookback(from: firstWeek)
         #expect(firstSeen.contains("WHERE timestamp >= \(PostHogQueries.at(lookback))"), "unseen in the lookback before")
-        let onPlatform = AskQueries.retention(settings: Self.settings, firstWeek: firstWeek, mode: 1, clock: Self.clock, platform: "ios")
+        let onPlatform = AskQueries.retention(settings: Self.settings, span: cohort, mode: 1, clock: Self.clock, arguments: .init(weeks: 8, platform: "ios"))
         #expect(!onPlatform.contains("user_signed_up") && onPlatform.contains(" = 'ios'"), "new to the platform, not a signup sent from a server")
         // By day, one platform, an install event and a returning event.
-        let byDay = AskQueries.retention(settings: Self.settings, firstWeek: firstWeek, mode: 1, clock: Self.clock, byDay: true,
-                                         platform: "ios", start: "Application Installed", returning: "Application Opened")
-        #expect(byDay.contains("minIf(toDate(toTimeZone(timestamp, \(zone))), event = 'Application Installed') AS d0"))
-        #expect(byDay.contains("groupUniqArrayIf(toDate(toTimeZone(timestamp, \(zone))), event = 'Application Opened' AND timestamp >= \(PostHogQueries.at(firstWeek))) AS days"))
+        let byDay = AskQueries.retention(settings: Self.settings, span: cohort, mode: 1, clock: Self.clock, arguments: .init(weeks: 8, byDay: true,
+                                         platform: "ios", start: "Application Installed", returning: "Application Opened"))
+        #expect(byDay.contains("minIf(toDate(toTimeZone(timestamp, \(zone))), (event = 'Application Installed') AND"))
+        #expect(byDay.contains("groupUniqArrayIf(toDate(toTimeZone(timestamp, \(zone))), (event = 'Application Opened') AND"))
         #expect(byDay.contains(" = 'ios'") && byDay.contains("ARRAY JOIN [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 30] AS k"))
-        #expect(byDay.contains("addDays(d0, k) < toDate('\(Self.clock.dayKey(Self.clock.todayStart))')") && byDay.hasSuffix("LIMIT 208"))
+        #expect(byDay.contains("addDays(d0, k) < toDate('\(Self.clock.dayKey(Self.clock.todayStart))')") && byDay.hasSuffix("LIMIT 240"))
 
         // Engagement: whole days to yesterday, per platform with the total read again, kept to one platform alone.
         let week = try EngagementTool.span(AskRange(), now: Self.now, zone: Self.clock.timeZone)
@@ -603,6 +627,14 @@ struct AskToolsTests {
         #expect(await Self.demo("metric_window", #"{"metric":"active_users"}"#, project: lumen).visual == nil, "one number is a card")
         let ratings = try #require(await Self.demo("reviews", "{}", project: lumen).visual)
         #expect(ratings.kind == .ratings && ratings.ratings?.map(\.platform) == [.appStore, .googlePlay])
+    }
+
+    @Test func demoAgreesOnTheSizeOfAOneTimeEntryEvent() async throws {
+        let project = DemoWorld.projects[0]
+        let cohort = try Self.object(await Self.demo("retention", #"{"start":"trial_activated","start_where":[{"property":"started_on","value":"browser"}],"returning":"review_finished","return_where":[{"property":"passed","value":true}],"return_platform":"app:android","from":"2026-11-10","to":"2026-11-16"}"#, project: project).output)
+        let usage = try Self.object(await Self.demo("metric_window", #"{"metric":"event","event":"trial_activated","where":[{"property":"started_on","value":"browser"}],"from":"2026-11-10","to":"2026-11-16"}"#, project: project).output)
+        let audience = try #require((usage["total"] as? [String: Any])?["current"] as? Int)
+        #expect(audience > 0 && cohort["cohortPeople"] as? Int == audience)
     }
 
     @Test func demoMatchesTheCardAndItsOwnNumbers() async throws {

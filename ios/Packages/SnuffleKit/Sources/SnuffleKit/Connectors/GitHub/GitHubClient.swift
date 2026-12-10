@@ -176,6 +176,9 @@ public struct GitHubClient: Sendable {
             throw SourceError.invalidResponse(.github, HTTPClient.detail(from: body))
         }
         guard let data = object["data"], data != .null else {
+            if object["errors"]?.items?.contains(where: { $0["type"]?.string == "RATE_LIMITED" }) == true {
+                throw SourceError.rateLimited(.github)
+            }
             throw SourceError.http(.github, 200, object["errors"]?.items?.first?["message"]?.string ?? HTTPClient.detail(from: body))
         }
         return data
