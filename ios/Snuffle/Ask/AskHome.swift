@@ -7,12 +7,10 @@ import SwiftUI
 /// conversation that is still going or has an answer not read yet.
 struct AskHome: View {
     var scope: UUID?
-    /// The input's height at rest, for its slot.
+    /// The input card's height while on the home, for its slot.
     var slotHeight: CGFloat
     /// The input is in its slot: the line, actions and questions show; on their way back, staggered in.
     var settled: Bool
-    /// The person is typing or dictating: the actions and questions make way.
-    var typing: Bool
     /// The keys pushed the input up over the line.
     var lifted: Bool
     /// Where the slot's top is in the page (`AskHome.page`), for the input.
@@ -88,17 +86,14 @@ struct AskHome: View {
 
     @ViewBuilder
     private func belowComposer(_ suggestions: [AskSuggestions.Suggestion], stale: Bool) -> some View {
-        let shown = typing ? [] : suggestions
-        let showActions = !typing && hasQuickActions
         VStack(spacing: 20) {
-            if showActions {
+            if hasQuickActions {
                 quickActions
             }
-            if !shown.isEmpty {
-                suggestionsSection(shown, stale: stale)
+            if !suggestions.isEmpty {
+                suggestionsSection(suggestions, stale: stale)
             }
         }
-        .animation(.snappy(duration: 0.25), value: typing)
     }
 
     /// Quick-action modifiers directly below the input: @ charts & dashboards, project scope, and the 8:00 brief.
@@ -319,21 +314,13 @@ enum AskHomeLine: Equatable {
     }
 }
 
-/// Keeps the home slot's height matched to the input card whenever the input rests on the home. While typing,
-/// dictating, or pushed into a conversation, it holds its last resting height so the input grows downward without
-/// shifting the slot.
+/// Keeps the home slot's height matched to the input card whenever the input is on the home. While pushed into a
+/// conversation, it holds its last height so the slot does not shift before the input returns.
 enum AskHomeSlot {
     static let initial: CGFloat = 52
 
-    static func height(
-        current: CGFloat,
-        cardHeight: CGFloat,
-        centered: Bool,
-        focused: Bool,
-        keyboardShown: Bool,
-        dictating: Bool
-    ) -> CGFloat {
-        guard centered, !focused, !keyboardShown, !dictating, cardHeight > 0 else { return current }
+    static func height(current: CGFloat, cardHeight: CGFloat, centered: Bool) -> CGFloat {
+        guard centered, cardHeight > 0 else { return current }
         return cardHeight
     }
 }

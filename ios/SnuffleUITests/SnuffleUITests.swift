@@ -2447,6 +2447,52 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.textViews["Keep this question"].waitForExistence(timeout: 8))
     }
 
+    /// Focusing the keyboard on 问问's home keeps the quick-action pills and suggested questions visible below the
+    /// composer instead of hiding them, and keeps the slot aligned when the composer grows while focused.
+    func testAskHomeKeepsBelowComposerWhenFocused() { checkAskHomeFocusedLayout(language: "zh-Hans") }
+    func testAskHomeFocusedGermanLayout() { checkAskHomeFocusedLayout(language: "de") }
+    func testAskHomeFocusedArabicLayout() { checkAskHomeFocusedLayout(language: "ar") }
+
+    private func checkAskHomeFocusedLayout(language: String) {
+        let app = makeApp(["-resetState", "-demo", "-askConsented", "-askHistoryFixture", "-tab", "ask"], language: language)
+        app.launch()
+        let field = askField(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 5), language)
+        tapOnceSettled(field)
+
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), language)
+        _ = composerGapAboveKeyboard(in: app)
+
+        let quickAttach = app.buttons["askQuickAttach"]
+        let quickScope = app.buttons["askQuickScope"]
+        let header = app.staticTexts["askSuggestionsHeader"]
+        let suggestion = app.buttons["askSuggestion-0"]
+        XCTAssertTrue(quickAttach.waitForExistence(timeout: 5), language)
+        XCTAssertTrue(quickScope.exists, language)
+        XCTAssertTrue(header.exists, language)
+        XCTAssertTrue(suggestion.exists, language)
+        XCTAssertGreaterThan(quickAttach.frame.minY, field.frame.maxY, "quick actions must stay below the focused composer (\(language))")
+        XCTAssertLessThanOrEqual(quickAttach.frame.maxY, keyboard.frame.minY, "quick actions must remain visible above the keyboard (\(language))")
+        attach(app, name: "ask-home-focused-\(language)")
+
+        // Adding a project scope chip while focused grows the composer without overlapping the quick actions.
+        quickScope.tap()
+        let lumen = app.buttons["Lumen Notes"].firstMatch
+        XCTAssertTrue(lumen.waitForExistence(timeout: 5), language)
+        lumen.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForExistence(timeout: 5), language)
+        let deadline = Date.now.addingTimeInterval(5)
+        var gap = CGFloat.greatestFiniteMagnitude
+        while Date.now < deadline {
+            gap = quickAttach.frame.minY - field.frame.maxY
+            if gap > 0, gap < 40 { break }
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.2))
+        }
+        XCTAssertGreaterThan(gap, 0, "growing focused composer overlapped quick actions (\(language)): \(gap)")
+        XCTAssertLessThan(gap, 40, "unexpected gap below focused composer with chip (\(language)): \(gap)")
+    }
+
     /// Returning home after sending a tall attached composer shrinks the home's slot back to the resting input height
     /// instead of leaving a wide gap between the input and the quick actions.
     func testAskHomeSlotRecoversAfterAttachedQuestionSent() {
