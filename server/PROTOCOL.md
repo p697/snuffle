@@ -296,6 +296,7 @@ tool call. It holds only the projects in scope (one, or all when the person asks
     "id": "5f2c9a1e",
     "name": "Clawket",
     "timeZone": "Asia/Shanghai",
+    "lastFullWeek": { "from": "2026-11-23", "to": "2026-11-29" },
     "currency": "USD",
     "sources": ["posthog", "googlePlay"],
     "notConnected": ["revenueCat", "appStore"],

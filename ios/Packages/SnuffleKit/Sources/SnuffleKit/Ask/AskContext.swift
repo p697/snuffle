@@ -43,7 +43,19 @@ public enum AskContext {
             "notConnected": .array(Connectors.ids.filter { !project.connectors.contains($0) }.map { .string($0.rawValue) }),
             "counting": counting(project)
         ]
-        if let zone = project.posthog?.timeZone { fields["timeZone"] = .string(zone) }
+        if project.posthog != nil {
+            let zone = AskOutput.zone(project)
+            fields["timeZone"] = .string(project.posthog?.timeZone ?? zone.identifier)
+            var calendar = Calendar(identifier: .iso8601)
+            calendar.timeZone = zone
+            if let week = calendar.dateInterval(of: .weekOfYear, for: now) {
+                let monday = AskDay(week.start, in: zone)
+                fields["lastFullWeek"] = [
+                    "from": .string(monday.adding(days: -7, in: zone).description),
+                    "to": .string(monday.adding(days: -1, in: zone).description)
+                ]
+            }
+        }
         if project.metrics.revenue == .stripe {
             fields["currency"] = .string(project.revenueCurrency)
         } else if project.revenueCat != nil {

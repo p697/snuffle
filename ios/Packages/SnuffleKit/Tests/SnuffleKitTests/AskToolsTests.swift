@@ -8,6 +8,14 @@ struct AskToolsTests {
     static let clock = ProjectClock(now: now, timeZoneIdentifier: "UTC")
     static let account = UUID()
 
+    @Test func contextAnchorsTheLastFullWeekInTheProjectTimeZone() throws {
+        // Monday in UTC, still Sunday on the US west coast.
+        let instant = try #require(ISO8601.parse("2027-01-04T01:00:00Z"))
+        let json = AskContext.make(projects: [Self.project()], cache: RefreshCache(), now: instant)
+        let week = try #require(JSONValue.parse(json)?["projects"]?.items?.first?["lastFullWeek"])
+        #expect(week["from"]?.string == "2026-12-28" && week["to"]?.string == "2027-01-03")
+    }
+
     @Test func trailingWholeDaysEndAtLocalMidnightAcrossDST() throws {
         let args = try Self.read(MetricDailyTool(), #"{"metric":"active_users","whole_days":2}"#)
         let zone = try #require(TimeZone(identifier: "America/Los_Angeles"))
