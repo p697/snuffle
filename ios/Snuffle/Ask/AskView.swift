@@ -38,8 +38,8 @@ struct AskView: View {
     @State private var composerEdge = AskComposerEdge()
     /// The input sits in the home's slot rather than at the foot: springs over as the pages change.
     @State private var centered = true
-    /// The top of the home's slot for the input, down its page (`AskHome.page`), and the input's height at rest that
-    /// it keeps.
+    /// The top of the home's slot for the input, down its page (`AskHome.page`), and the input card's height that
+    /// it keeps while on the home.
     @State private var slotTop: CGFloat?
     @State private var slotHeight: CGFloat = AskHomeSlot.initial
     /// Where the input's layer starts on screen, for the input's own place on screen.
@@ -70,16 +70,12 @@ struct AskView: View {
     }
     private var canOpenDrawer: Bool { shown && path.isEmpty && !ask.conversations.isEmpty }
     private var canDismissKeyboard: Bool { shown && focused && !drawer.visible }
-    private var slotRests: Bool { centered && !focused && !keyboardShown && dictation.phase == .idle }
 
     private func syncSlotHeight(centered: Bool? = nil) {
         slotHeight = AskHomeSlot.height(
             current: slotHeight,
             cardHeight: cardHeight,
-            centered: centered ?? self.centered,
-            focused: focused,
-            keyboardShown: keyboardShown,
-            dictating: dictation.phase != .idle
+            centered: centered ?? self.centered
         )
     }
 
@@ -149,11 +145,9 @@ struct AskView: View {
                 guard old != home else { return centered = home }
                 withAnimation(.spring(duration: 0.45, bounce: 0)) { centered = home }
             }
-            // The slot keeps the input's height at rest; typing taller, it grows down over the questions, which make way.
-            // Re-sync whenever the input returns to rest, not only when its height changes, so a taller card cleared in
-            // a conversation or under the keyboard does not leave a stale gap.
+            // Keep the slot matched to the input card while on the home, and re-sync on return from a conversation
+            // so a taller card cleared in a conversation does not leave a stale gap.
             .onChange(of: cardHeight) { _, _ in syncSlotHeight() }
-            .onChange(of: slotRests) { _, _ in syncSlotHeight() }
             .onChange(of: ask.homeToken) {
                 path.removeAll()
                 drawer.close()
@@ -267,13 +261,13 @@ struct AskView: View {
     private var home: some View {
         VStack(spacing: 0) {
             homeHeader
-            AskHome(scope: scope, slotHeight: slotHeight, settled: centered, typing: focused || dictation.phase != .idle,
-                    lifted: lifted, slotMoved: { slotTop = $0 }) {
+            AskHome(scope: scope, slotHeight: slotHeight, settled: centered, lifted: lifted,
+                    slotMoved: { slotTop = $0 }) {
                 open($0, from: .home)
             } openAll: {
                 openDrawer()
             } attach: {
-                resumeTypingAfterPicker = false
+                resumeTypingAfterPicker = focused
                 focused = false
                 picking = true
             } edit: { question in
