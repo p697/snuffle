@@ -1116,8 +1116,15 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.buttons["口径"].exists)
         attach(app, name: "project-menu")
         app.buttons["项目设置"].tap()
-        XCTAssertTrue(app.buttons["projectIcon"].waitForExistence(timeout: 5))
+        let iconButton = app.buttons["projectIcon"]
+        XCTAssertTrue(iconButton.waitForExistence(timeout: 5))
         attach(app, name: "editor")
+        iconButton.tap()
+        XCTAssertTrue(app.buttons["从相册选"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["同步 App Store 图标"].exists)
+        XCTAssertTrue(app.buttons["同步 Google Play 图标"].exists)
+        attach(app, name: "editor-icon-menu")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9)).tap()
         app.swipeUp()
         attach(app, name: "editor-metrics")
     }

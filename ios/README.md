@@ -124,8 +124,10 @@ SwiftUI app (iOS 18+), a widget extension, and `SnuffleKit`, the package both sh
   open the same flow locked to that project. A new project connects one source (PostHog follows the counting of its own
   dashboards when they show one, `PostHogLinker`), then shows the card with the sources as tiles; a project that goes by
   the name of a saved one missing those sources is offered to go into it (`Workspace.sameProduct`). The screens explain little in
-  words: the tiles, logos and defaults carry it. Store names drop their tagline and the App Store icon
-  becomes the project's picture. `Projects/` holds the board (the people numbers, charts by platform, each number's
+  words: the tiles, logos and defaults carry it. Store names drop their tagline and the App Store or Google Play icon
+  becomes the project's picture automatically (including when a store is connected later or merged in) unless the
+  person already picked a picture or reverted to the monogram; the project icon menu also syncs from any connected
+  store on demand. `Projects/` holds the board (the people numbers, charts by platform, each number's
   definition, its sources), with everything to change in one menu; one folder per tab. Under a project's name, chips
   switch between that board and its PostHog dashboards (`DashboardBoard.swift`): the starred ones, or until any are
   starred the home dashboard, the ones Snuffle follows and recently opened pinned ones (`DashboardShelf.starters`), plus

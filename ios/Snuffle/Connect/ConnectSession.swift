@@ -24,7 +24,7 @@ final class ConnectSession {
         guard signsInAgain, let original, original.posthog != nil else { return nil }
         return original
     }
-    /// The App Store icon fetched for a new project: shown at once, written to disk only when the project is saved.
+    /// The store icon fetched for a new project: shown at once, written to disk only when the project is saved.
     @ObservationIgnored private var icon: (version: Int, data: Data)?
     @ObservationIgnored private var iconTask: Task<Void, Never>?
 
@@ -96,23 +96,15 @@ final class ConnectSession {
         if project.name.isEmpty { project.name = Project.shortName(listing) }
     }
 
-    /// Uses the App Store icon as a new project's picture unless the person chose one. Without a URL at hand (an app
-    /// listed by a key) the app is looked up by its id in the phone's storefront, then the US one.
-    func adoptIcon(_ url: URL?, appId: String) {
-        guard isNewProject else { return }
+    /// Uses a connected store's icon as a new project's picture unless the project already has one or the person chose
+    /// a picture or monogram.
+    func adoptIcon(from source: ProjectIcons.StoreSource, knownURL: URL? = nil) {
+        guard isNewProject, project.canAutoAdoptIcon else { return }
         iconTask?.cancel()
         iconTask = Task {
-            var found = url
-            if found == nil {
-                for country in [Locale.current.region?.identifier.lowercased(), "us"].compactMap({ $0 }) {
-                    if let icon = try? await PublicAppStoreClient().lookup(appId: appId, country: country)?.icon {
-                        found = icon
-                        break
-                    }
-                }
-            }
-            guard let found, let (data, _) = try? await URLSession.shared.data(from: found), let image = UIImage(data: data),
-                  !Task.isCancelled, project.appStore?.appId == appId, project.iconVersion == icon?.version,
+            guard let data = await ProjectIcons.fetchStoreIconData(from: source, knownURL: knownURL),
+                  let image = UIImage(data: data),
+                  !Task.isCancelled, project.matchesIconSource(source), project.canAutoAdoptIcon,
                   let staged = ProjectIcons.stage(image, for: project) else { return }
             icon = staged
             project.iconVersion = staged.version
@@ -126,9 +118,11 @@ final class ConnectSession {
         if (try? ProjectIcons.write(icon.data, for: project.id, version: icon.version)) == nil { project.iconVersion = nil }
     }
 
-    /// The project went into another one: its icon is not needed.
-    func dropIcon() {
+    /// Hands over the staged icon bytes when this draft merges into an existing project, discarding the staging task.
+    func takeStagedIcon() -> Data? {
         iconTask?.cancel()
-        icon = nil
+        defer { icon = nil }
+        guard let icon, project.iconVersion == icon.version else { return nil }
+        return icon.data
     }
 }

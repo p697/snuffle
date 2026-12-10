@@ -7,6 +7,7 @@ struct ProjectEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Project
+    @State private var iconEdited = false
     @State private var confirmDelete = false
     /// The 添加 step opened from a source tile.
     @State private var opening: Opening?
@@ -62,6 +63,14 @@ struct ProjectEditor: View {
         .sheet(item: $opening, onDismiss: takeSources) { opening in
             AddProjectFlow(model: model, target: .project(draft.id), locked: true, opening: opening.route)
         }
+        .onChange(of: savedIconVersion) { _, newVersion in
+            guard !iconEdited, draft.canAutoAdoptIcon, let newVersion else { return }
+            draft.iconVersion = newVersion
+        }
+    }
+
+    private var savedIconVersion: Int? {
+        model.workspace.projects.first { $0.id == draft.id }?.iconVersion
     }
 
     /// Every source as a tile, as on the project page: a connected one opens it, a missing one connects it.
@@ -84,6 +93,9 @@ struct ProjectEditor: View {
     private func takeSources() {
         guard let saved = model.workspace.projects.first(where: { $0.id == draft.id }) else { return dismiss() }
         draft.takeSources(from: saved)
+        if !iconEdited, draft.canAutoAdoptIcon, let version = saved.iconVersion {
+            draft.iconVersion = version
+        }
     }
 
     private var header: some View {
@@ -107,7 +119,7 @@ struct ProjectEditor: View {
     private var identity: some View {
         VStack(spacing: 12) {
             HStack(spacing: 16) {
-                ProjectIconPicker(project: $draft)
+                ProjectIconPicker(project: $draft) { iconEdited = true }
                 TextField("项目名称", text: $draft.name)
                     .font(.system(size: 22, weight: .heavy))
                     .foregroundStyle(Palette.ink)
@@ -133,6 +145,7 @@ struct ProjectEditor: View {
         rest.name = original.name
         rest.tint = original.tint
         rest.iconVersion = original.iconVersion
+        rest.iconCustomized = original.iconCustomized
         rest.includeInRefresh = original.includeInRefresh
         rest.metrics = original.metrics
         let source: Analytics.CountingSource = draft.metrics.dashboard != nil ? .dashboard : draft.metrics.isStandardPeople ? .standard : .manual
