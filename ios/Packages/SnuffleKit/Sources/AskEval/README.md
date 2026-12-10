@@ -65,7 +65,8 @@ form for its own sake, put the two answers in random order, and use a model from
 For a business outcome by platform, compare the event's own origin property with the SDK that sent the event.
 A backend can report outcomes for multiple clients. `event_properties` returns reporting SDKs from the same bounded
 sample as business properties (up to 10,000 recent sends); the daily metric can filter on a discovered origin across
-all senders. Its `whole_days` option covers complete days through yesterday in the project time zone, with each full
+all senders. Event-defined `new_users` accepts these filters and always counts distinct people; first-seen metrics
+reject event-property filters. The daily tool’s `whole_days` option covers complete days through yesterday in the project time zone, with each full
 day included even when it had zero events. Windows longer than a week include the median and the last seven days'
 average. With a breakdown these statistics describe the total column.
 

@@ -32,15 +32,15 @@ enum AskOutput {
         case .event:
             let name = quoted(measure.event ?? "")
             text = measure.people ? "distinct people (person_id) on \(name) events\(senders)" : "number of \(name) events\(senders)"
-            if let filters = filterText(measure.filters) {
-                text += "; \(filters)"
-                if platform == nil { text += "; these conditions describe event fields, with no SDK filter" }
-            }
         case .revenue, .orders:
             guard case .posthogEvent(let event, let property) = settings.revenue else { return "" }
             text = measure.metric == .revenue
                 ? "sum of the \(quoted(property)) property of \(quoted(event)) events, in the amounts the events carry"
                 : "number of \(quoted(event)) events"
+        }
+        if let filters = filterText(measure.filters) {
+            text += "; \(filters)"
+            if platform == nil { text += "; these conditions describe event fields, with no SDK filter" }
         }
         if let platform { text += "; \(platformText(platform, settings: settings))" }
         return text + "; days in \(zone(project).identifier)"

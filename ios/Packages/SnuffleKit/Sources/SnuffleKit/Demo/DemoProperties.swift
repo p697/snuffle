@@ -160,10 +160,10 @@ extension AskDemo {
     }
 
     /// `measure` with its conditions and split checked against the demo event, as live checks them.
-    func checked(_ measure: AskMeasure, project: Project) throws(ToolInvalid) -> AskMeasure {
+    func checked(_ input: AskMeasure, project: Project) throws(ToolInvalid) -> AskMeasure {
+        var measure = try input.resolvingEvent(in: project.metrics)
         guard let event = measure.event, !measure.filters.isEmpty || measure.property != nil else { return measure }
         let catalog = catalog(event, project: project)
-        var measure = measure
         measure.filters = try catalog.check(measure.filters)
         if let property = measure.property { _ = try catalog.split(property) }
         return measure

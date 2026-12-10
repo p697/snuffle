@@ -463,8 +463,8 @@ struct MetricArguments {
             throw ToolInvalid(detail: "breakdown \"product\" is for revenue and orders in metric_window.")
         }
         let filters = try read.filters()
-        if metric != .event, !filters.isEmpty || breakdown == .property {
-            throw ToolInvalid(detail: "\"where\" and breakdown \"property\" are for metric \"event\".")
+        if metric != .event && metric != .newUsers, !filters.isEmpty || breakdown == .property {
+            throw ToolInvalid(detail: "\"where\" and breakdown \"property\" need event or event-defined new_users.")
         }
         if (breakdown == .property) != (property != nil) {
             throw ToolInvalid(detail: "breakdown \"property\" goes with \"property\", the event property to split by.")
@@ -478,25 +478,25 @@ struct MetricArguments {
         ToolParameter(
             "metric",
             ToolParameter.string(
-                "revenue and orders: the project's PostHog revenue event (counting.revenue); Stripe and RevenueCat have their own functions. Other payment events: metric \"event\".",
+                "new_users: distinct people on the project's counting rule; for event-defined registrations, use new_users with where on the observed origin property. revenue and orders: the project's PostHog revenue event (counting.revenue); Stripe and RevenueCat have their own functions. Other payment events: metric \"event\".",
                 values: AskMetric.allCases.map(\.rawValue)
             ),
             optional: false
         ),
         ToolParameter("event", ToolParameter.string("PostHog event name, for metric \"event\" only.")),
-        ToolParameter("count", ToolParameter.string("For metric \"event\": distinct people (default) or times.", values: Count.allCases.map(\.rawValue)))
+        ToolParameter("count", ToolParameter.string("For metric \"event\": people for users/accounts (default); times for event occurrences, including repeats.", values: Count.allCases.map(\.rawValue)))
     ]
 
     static let breakdowns = AskBreakdown.allCases.filter { $0 != .product }.map(\.rawValue)
     static let breakdownNote = "property: by the event property named in \"property\". A value an event does not carry is \"(none)\"."
     /// For metric `event`: which of its sends count, and the property breakdown `property` splits by.
     static let properties = [
-        ToolParameter("where", AskFilter.parameter("For metric \"event\": count only its sends that meet these.")),
-        ToolParameter("property", ToolParameter.string("For breakdown \"property\" with metric \"event\": one of its properties with split true in event_properties."))
+        ToolParameter("where", AskFilter.parameter("For event or event-defined new_users: keep records matching these properties.")),
+        ToolParameter("property", ToolParameter.string("For breakdown \"property\" with event or event-defined new_users: one of its properties with split true in event_properties."))
     ]
     static let platform = ToolParameter(
         "platform",
-        ToolParameter.string("Filter the sender of the event (or the configured platform property). For an attributed event count, use metric event and where on its verified property. Sender names: ios, android (what any app sent from that system), web, a surface id from counting.platforms or counting.watchedAlone, or a value of the project's platform property.")
+        ToolParameter.string("Filter the sender of the event (or the configured platform property). For attributed outcomes, use where on the verified origin property. Sender names: ios, android (what any app sent from that system), web, a surface id from counting.platforms or counting.watchedAlone, or a value of the project's platform property.")
     )
 
     static func day(_ name: String, _ what: String) -> ToolParameter {

@@ -85,7 +85,7 @@ public enum AskQueries {
         case .newUsers:
             switch settings.newUsers {
             case .event(let name):
-                return Scan(value: Aggregate(function: "uniqExact", argument: "person_id"), filter: "event = \(PostHogQueries.literal(name))")
+                return Scan(value: Aggregate(function: "uniqExact", argument: "person_id"), filter: sends(of: name, measure.filters), property: measure.property)
             case .firstSeen:
                 return Scan(value: Aggregate(function: "count", argument: nil), filter: nil, firstSeen: scope)
             }

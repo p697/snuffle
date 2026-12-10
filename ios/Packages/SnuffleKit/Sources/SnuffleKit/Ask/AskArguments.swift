@@ -50,6 +50,17 @@ struct AskMeasure: Equatable, Sendable {
         self.property = property
     }
 
+    /// Resolve property filters against this project's configured event, retaining the new-user counting unit.
+    func resolvingEvent(in settings: MetricSettings) throws(ToolInvalid) -> AskMeasure {
+        guard metric == .newUsers, !filters.isEmpty || property != nil else { return self }
+        guard case .event(let name) = settings.newUsers else {
+            throw ToolInvalid(detail: "This project counts new users by first seen. It has no outcome event to filter by property.")
+        }
+        var resolved = self
+        resolved.event = name
+        return resolved
+    }
+
     /// Adds up across days and breakdown values: totals, not distinct people.
     var isAdditive: Bool {
         switch metric {

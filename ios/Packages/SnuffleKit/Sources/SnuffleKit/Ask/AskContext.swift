@@ -94,7 +94,7 @@ public enum AskContext {
             switch settings.newUsers {
             case .event(let name):
                 let origin = settings.platformProperty.map { "platform property: \($0)" }
-                    ?? "for origin by platform inspect event_properties on this event before choosing a filter"
+                    ?? "for origin by platform inspect event_properties, then filter new_users with where"
                 fields["newUsers"] = .string("distinct people on \(name) across senders; \(origin)")
             case .firstSeen: fields["newUsers"] = .string("first seen")
             }

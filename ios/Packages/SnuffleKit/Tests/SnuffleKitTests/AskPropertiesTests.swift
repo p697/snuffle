@@ -67,7 +67,7 @@ struct AskPropertiesTests {
     }
 
     @Test func refusesPropertiesWhereTheyDoNotApply() {
-        #expect(AskToolsTests.refusal("metric_window", #"{"metric":"active_users","where":[{"property":"a","op":"=","value":1}]}"#)?.contains("metric \"event\"") == true)
+        #expect(AskToolsTests.refusal("metric_window", #"{"metric":"active_users","where":[{"property":"a","op":"=","value":1}]}"#)?.contains("event-defined new_users") == true)
         #expect(AskToolsTests.refusal("metric_window", #"{"metric":"event","event":"e","breakdown":"property"}"#)?.contains("\"property\"") == true)
         #expect(AskToolsTests.refusal("metric_daily", #"{"metric":"event","event":"e","breakdown":"country","property":"deck"}"#) != nil)
         #expect(AskToolsTests.refusal("property_stats", #"{"event":"e"}"#)?.contains("\"property\" is required") == true)
