@@ -2399,20 +2399,49 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForExistence(timeout: 5))
     }
 
-    func testAskScopeDisablesLockedProjects() {
+    func testAskLockedProjectPaywallPreservesSelectionAndDraft() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
         for language in ["zh-Hans", "de", "ar"] {
             let app = makeApp(["-resetState", "-sampleWorkspace", "-tab", "ask"], language: language)
             app.launch()
-            app.buttons["askQuickScope"].tap()
-            let locked = app.buttons["Quiet Atlas"]
-            XCTAssertTrue(locked.waitForExistence(timeout: 5), language)
-            XCTAssertFalse(locked.isEnabled, language)
-            let available = app.buttons["Pocket Ferry"]
-            XCTAssertTrue(available.isEnabled, language)
-            available.tap()
-            XCTAssertTrue(app.descendants(matching: .any)["askInputChip"].waitForExistence(timeout: 5))
+            let menu = app.buttons["askQuickScope"]
+            menu.tap()
+            tapMenuItem(app, "Pocket Ferry")
+            let field = askField(in: app)
+            field.tap()
+            field.typeText("Draft")
+            menu.tap()
+            tapMenuItem(app, "Quiet Atlas")
+            let perk = app.descendants(matching: .any)["perk-projects"]
+            XCTAssertTrue(perk.waitForExistence(timeout: 5), language)
+            XCTAssertTrue(perk.isSelected, language)
+            app.buttons["closePaywall"].tap()
+            XCTAssertTrue(app.staticTexts["Pocket Ferry"].waitForExistence(timeout: 5), language)
+            XCTAssertEqual(field.value as? String, "Draft", language)
+            XCTAssertFalse(app.buttons["askBack"].exists)
             app.terminate()
         }
+    }
+
+    func testAskLockedProjectIsSelectedAfterPurchaseEvenWithNoCredits() throws {
+        let session = try startFreeStoreKitSession()
+        defer { session.clearTransactions() }
+        let app = launchLive(["-tab", "ask", "-askConsented", "-askQuotaFixture", "out", "-askServer", "http://127.0.0.1:1"])
+        let field = askField(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(field.isEnabled)
+        app.buttons["askQuickScope"].tap()
+        tapMenuItem(app, "Quiet Atlas")
+        let purchase = app.buttons["purchase"]
+        XCTAssertTrue(purchase.waitForExistence(timeout: 5))
+        app.buttons["plan-ai.snuffle.pro.monthly"].tap()
+        XCTAssertTrue(waitUntil(10) { purchase.isEnabled })
+        purchase.tap()
+        XCTAssertTrue(purchase.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Quiet Atlas"].waitForExistence(timeout: 5))
+        XCTAssertTrue(field.isEnabled)
+        XCTAssertFalse(app.buttons["askBack"].exists)
     }
 
     func testAskKeepsDraftWhenSelectedProjectLosesPro() async throws {
