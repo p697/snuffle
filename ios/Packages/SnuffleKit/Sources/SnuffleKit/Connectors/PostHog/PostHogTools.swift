@@ -296,7 +296,7 @@ struct RetentionTool: PostHogTool {
     private enum Period: String, CaseIterable { case week, day }
 
     let name = "retention"
-    let summary = "Cohort retention. Set from/to for the dates people join; returns may occur later. Entry and return each have their own event, property filters and sender platform. Use start_where for an outcome's origin and return_platform for the client activity asked about. Day N is exact, by project calendar day."
+    let summary = "Cohort retention. One from/to enrollment range returns counts and rates per cohort week and pooled across weeks; follow-up extends past to. Entry and return each have their own event, property filters and sender platform. Use start_where for an outcome's origin and return_platform for the client activity asked about. Day N is exact, by project calendar day."
     let parameters = [
         ToolParameter("weeks", ToolParameter.integer("4–12, default 8. Rolling cohort weeks without dates; weekly output shows this many intervals including week 0.")),
         ToolParameter("period", ToolParameter.string("week: later calendar weeks; day: exactly N calendar days after entry (default with dates).", values: Period.allCases.map(\.rawValue))),
