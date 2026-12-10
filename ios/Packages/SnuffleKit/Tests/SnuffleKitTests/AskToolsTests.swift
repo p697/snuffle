@@ -265,6 +265,10 @@ struct AskToolsTests {
     }
 
     @Test func keepsCohortAdmissionAndReturnPredicatesIndependent() throws {
+        #expect(Self.refusal("retention", #"{"return_platform":"app:mobile"}"#)?.contains("return action") == true)
+        #expect(Self.refusal("retention", #"{"use_activity":true,"return_platform":"app:mobile"}"#) == nil)
+        #expect(Self.refusal("retention", #"{"use_activity":true,"returning":"lesson_done"}"#) != nil)
+        #expect(AskQueries.systems("app:mobile", settings: Self.settings) == ["iOS", "iPadOS", "Android"])
         let admission = AskFilter(property: "channel", op: .equals, value: .text("partner"))
         let lesson = AskFilter(property: "mode", op: .equals, value: .text("guided"))
         let args = RetentionTool.Arguments(weeks: 4, byDay: true, start: "course_joined", returning: "lesson_done",

@@ -229,9 +229,7 @@ struct AskDemo: Sendable {
             let joined = first.days(through: last)
             let sizes = (0..<joined).map { offset in
                 let day = first.adding(days: offset, in: clock.timeZone)
-                let platform = arguments.entrySurface
-                let surface = platform == "app:ios" ? "ios" : platform == "app:android" ? "android" : platform
-                return parts(measure, day: board[day], project: project, platform: surface).values.reduce(0, +)
+                return parts(measure, day: board[day], project: project, platform: arguments.entrySurface).values.reduce(0, +)
             }
             let size = Int((sizes.reduce(0, +) * firstShare).rounded())
             if arguments.byDay {
@@ -365,7 +363,7 @@ struct AskDemo: Sendable {
             return [only: total.rounded()]
         }
         let events = DemoWorld.askEvents(project.id)
-        var parts: [String: Double] = switch measure.metric {
+        let parts: [String: Double] = switch measure.metric {
         case .activeUsers: day.active.mapValues(Double.init)
         case .newUsers: day.new.mapValues { (Double($0) * share(measure.event, measure.filters, project: project)).rounded() }
         case .pageviews:
@@ -376,8 +374,13 @@ struct AskDemo: Sendable {
         case .revenue: spread(day.revenue ?? 0, whole: false)
         case .orders: spread(pace.averageOrder > 0 ? ((day.revenue ?? 0) / pace.averageOrder).rounded() : 0)
         }
-        if let platform { parts = parts.filter { $0.key == platform } }
-        return parts
+        switch platform {
+        case "app:mobile": return parts.filter { $0.key == "ios" || $0.key == "android" }
+        case "app:ios": return parts.filter { $0.key == "ios" }
+        case "app:android": return parts.filter { $0.key == "android" }
+        case let name?: return parts.filter { $0.key == name }
+        case nil: return parts
+        }
     }
 
     /// A day's platform parts split by `breakdown`; empty without one.

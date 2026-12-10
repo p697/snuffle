@@ -304,15 +304,16 @@ struct RetentionTool: PostHogTool {
         MetricArguments.day("to", "Last cohort entry day, inclusive; does not end follow-up"),
         ToolParameter("platform", ToolParameter.string("Optional legacy shared sender for both stages; without start this measures first use on the platform. Use separate stage filters for business outcomes.")),
         ToolParameter("start", ToolParameter.string("First matching entry event; default the project's new-user definition.")),
-        ToolParameter("returning", ToolParameter.string("Name the event for the requested return action (look it up with events). Omit only for general activity retention.")),
+        ToolParameter("returning", ToolParameter.string("Event for the requested return action. Discover its exact name with events.")),
+        ToolParameter("use_activity", ["type": "boolean", "description": "Set true only to measure general activity as defined by the project. For dated or stage-specific cohorts choose this or a returning event."]),
         ToolParameter("start_where", AskFilter.parameter("Attribution or other properties on the entry event, from event_properties.")),
         ToolParameter("return_where", AskFilter.parameter("Properties on the return event only.")),
         ToolParameter("start_platform", ToolParameter.string("Sender of the entry event only. Omit for an outcome attributed across senders.")),
-        ToolParameter("return_platform", ToolParameter.string("Sender of the return activity only. Use a project surface, or app:ios (iOS and iPadOS across app SDKs), app:android (Android app SDKs)."))
+        ToolParameter("return_platform", ToolParameter.string("Sender of the return activity only. Use app:mobile across mobile SDKs, app:ios for iPhone and iPad across SDKs, app:android for Android across SDKs. A named SDK surface measures that implementation alone."))
     ]
     let shapes: [ToolResultShape] = [.retention]
     let doc = ToolDoc(
-        arguments: "`project`, `weeks`, `period`, `from`, `to`, `platform`, `start`, `returning`, `start_where`, `return_where`, `start_platform`, `return_platform`",
+        arguments: "`project`, `weeks`, `period`, `from`, `to`, `platform`, `start`, `returning` or `use_activity`, `start_where`, `return_where`, `start_platform`, `return_platform`",
         result: "Weekly cohorts over the entry dates, with independent entry and return conditions. Day N includes returned and eligible people, and the pooled percentage over completed observation days."
     )
 
@@ -323,10 +324,22 @@ struct RetentionTool: PostHogTool {
         guard platform == nil || (startPlatform == nil && returnPlatform == nil) else {
             throw ToolInvalid(detail: "Use platform for both stages or set their sender platforms separately.")
         }
+        let returning = try read.text("returning")
+        let activity = read.values["use_activity"]
+        guard activity == nil || activity == .null || activity == .bool(true) || activity == .bool(false) else {
+            throw ToolInvalid(detail: "use_activity must be a boolean.")
+        }
+        let scoped = range.from != nil || startPlatform != nil || returnPlatform != nil || read.has("start_where") || read.has("return_where")
+        if returning != nil && activity == .bool(true) {
+            throw ToolInvalid(detail: "Choose one return definition: a returning event or the project's general activity.")
+        }
+        if scoped && returning == nil && activity != .bool(true) {
+            throw ToolInvalid(detail: "Choose the return action. Look up the requested action with events and pass returning. For general activity retention pass use_activity=true.")
+        }
         return Arguments(
             weeks: try read.int("weeks", in: 4...12, default: 8),
             byDay: try read.choice("period", Period.self, default: range.from == nil ? .week : .day) == .day,
-            platform: platform, start: try read.text("start"), returning: try read.text("returning"),
+            platform: platform, start: try read.text("start"), returning: returning,
             startPlatform: startPlatform, returnPlatform: returnPlatform,
             startFilters: try read.filters("start_where"), returnFilters: try read.filters("return_where"), range: range
         )

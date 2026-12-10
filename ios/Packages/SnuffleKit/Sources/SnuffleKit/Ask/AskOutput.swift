@@ -88,8 +88,9 @@ enum AskOutput {
     /// A platform as a definition names it: "ios" or "android" that no surface is named after reads every app on that
     /// system, which the bare name leaves open (the website on a phone sends the same system).
     static func platformScope(_ value: String, in project: Project) -> String {
-        if value.lowercased() == "app:ios" { return "iOS and iPadOS apps across SDKs" }
-        if value.lowercased() == "app:android" { return "Android apps across SDKs" }
+        if value == "app:mobile" { return "iPhone, iPad and Android apps across SDKs" }
+        if value == "app:ios" { return "iOS and iPadOS apps across SDKs" }
+        if value == "app:android" { return "Android apps across SDKs" }
         let name = platformName(value, in: project)
         return AskQueries.systems(value, settings: project.metrics) == nil ? name : "\(name) (any of its apps on \(name), not the website)"
     }

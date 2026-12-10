@@ -60,6 +60,7 @@ public enum AskQueries {
     /// The systems `platform` names when it is "ios" or "android" and the project's surfaces have no platform by that
     /// name; nil otherwise.
     static func systems(_ platform: String, settings: MetricSettings) -> [String]? {
+        if platform == "app:mobile" { return ["iOS", "iPadOS", "Android"] }
         if platform == "app:ios" { return ["iOS", "iPadOS"] }
         if platform == "app:android" { return ["Android"] }
         guard settings.platformProperty == nil, let surfaces = settings.surfaces, !surfaces.contains(where: { $0.id == platform }) else { return nil }
