@@ -659,8 +659,12 @@ final class AskStore {
         turn.failure != .interrupted
     }
 
-    static func startsFreshOnRetry(_ turn: AskTurn, keptModel: String?, currentModel: String?) -> Bool {
-        turn.status == .stopped || keptModel == nil || keptModel != currentModel || turn.failure?.code == "state"
+    static func startsFreshOnRetry(_ turn: AskTurn, kept: AskThread?, currentModel: String?, project: Project?) -> Bool {
+        guard turn.status != .stopped, turn.failure?.code != "state", let kept, kept.model == currentModel else { return true }
+        guard let project else { return false }
+        // A scoped checkpoint from an older build may have been created while the project was locked.
+        guard case .array(let saved)? = JSONValue.parse(kept.context)?["projects"], saved.count == 1 else { return true }
+        return saved[0]["id"]?.string != AskContext.id(project)
     }
 
     /// Asks a question that stopped or failed again: from its last finished step when it has one with the same
@@ -688,7 +692,7 @@ final class AskStore {
         let kept = demo ? nil : thread(turnId).load()
         let model = demo ? nil : (ownModel?.model.transcriptName ?? "official")
         update(turnId) { turn in
-            if Self.startsFreshOnRetry(turn, keptModel: kept?.model, currentModel: model) {
+            if Self.startsFreshOnRetry(turn, kept: kept, currentModel: model, project: project(projectId)) {
                 // A stopped question was released already; any other may still be running on the server.
                 if !demo, turn.status != .stopped { abandoned = turn.questionId }
                 thread(turnId).remove()
