@@ -1544,6 +1544,28 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["总览"].waitForExistence(timeout: 5))
     }
 
+    /// Tapping anywhere on a locked project card opens the paywall rather than navigating into the project detail.
+    func testLockedProjectCardOpensPaywallFromAnywhere() {
+        let app = makeApp(["-resetState", "-sampleWorkspace"])
+        app.launch()
+        let card = app.buttons["card-Quiet Atlas"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        for _ in 0..<6 {
+            if card.frame.maxY < app.buttons["tab-today"].frame.minY && card.frame.minY > 120 { break }
+            app.swipeUp(velocity: .fast)
+        }
+        XCTAssertLessThan(card.frame.maxY, app.buttons["tab-today"].frame.minY)
+
+        for offset in [CGVector(dx: 0.25, dy: 0.15), CGVector(dx: 0.5, dy: 0.5), CGVector(dx: 0.75, dy: 0.85)] {
+            card.coordinate(withNormalizedOffset: offset).tap()
+            let close = app.buttons["closePaywall"]
+            XCTAssertTrue(close.waitForExistence(timeout: 5), "tapping locked card at \(offset) should open paywall")
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["总览"].exists, "closing paywall should remain on overview, not project detail")
+        }
+    }
+
     /// A number a connector reads (Google Play's crash rate) is offered on its shelf with its value, and the card
     /// shows it once placed: read through the connection once, not by the project's own read.
     func testConnectorNumberGoesOnTheCard() {

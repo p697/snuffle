@@ -158,6 +158,7 @@ private struct CardContent: View, Equatable {
                 stats(rows: displayedRows, whys: whysByMetric)
             }
         }
+        .allowsHitTesting(!locked)
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 16)
@@ -165,6 +166,7 @@ private struct CardContent: View, Equatable {
         .overlay {
             if locked { LockedOverlay() }
         }
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .modifier(CardDropArea(editing: editing))
         .onChange(of: snapshot?.fetchedAt) { oldValue, newValue in
             // A refresh rereads the 60-day scan only once its hourly cache is stale: 30 days barely move within an hour.
@@ -177,7 +179,7 @@ private struct CardContent: View, Equatable {
         .accessibilityElement(children: editing == nil ? .combine : .contain)
         .accessibilityActivationPoint(editing == nil ? UnitPoint(x: 0.5, y: 0.14) : UnitPoint(x: 0.5, y: 0.5))
         .accessibilityIdentifier("card-\(project.name)")
-        .modifier(SourcesAction(available: !isPreview && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id, opening: failedSource(of: nil)) })
+        .modifier(SourcesAction(available: !isPreview && !locked && !(snapshot?.failures.isEmpty ?? true)) { sheets?.openSources(project.id, opening: failedSource(of: nil)) })
         .accessibilityActions {
             if !isPreview, !locked, let ask {
                 Button("问问") { ask.openHome(scope: project.id) }
@@ -1045,22 +1047,15 @@ private struct SourcesAction: ViewModifier {
 }
 
 private struct LockedOverlay: View {
-    @Environment(RootSheets.self) private var sheets: RootSheets?
-
     var body: some View {
         RoundedRectangle(cornerRadius: 24, style: .continuous)
             .fill(Palette.paper.opacity(0.82))
             .overlay {
-                Button {
-                    sheets?.openPaywall(.projects)
-                } label: {
-                    Label("免费版刷新前两个项目，升级 Pro 刷新全部", systemImage: "lock.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
+                Label("免费版刷新前两个项目，升级 Pro 刷新全部", systemImage: "lock.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
             }
     }
 }
