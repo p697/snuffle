@@ -59,20 +59,17 @@ final class AskHomeTests: XCTestCase {
         XCTAssertEqual(conversation([AskTurn(question: "")]).subject(existing: [a]), .chat)
     }
 
-    func testHomeSlotFollowsCardHeightAtRestAndHoldsOtherwise() {
-        // Follows the card while resting on the home (including growing for attachments and shrinking back).
-        let tall = AskHomeSlot.height(current: 52, cardHeight: 229, centered: true, focused: false, keyboardShown: false, dictating: false)
+    func testHomeSlotFollowsCardHeightOnHomeAndHoldsInConversation() {
+        // Follows the card while on the home (including growing for attachments, chips, or multi-line input).
+        let tall = AskHomeSlot.height(current: 52, cardHeight: 229, centered: true)
         XCTAssertEqual(tall, 229)
 
-        // Holds its height when cleared in a conversation, while focused, under the keyboard, or while dictating.
-        XCTAssertEqual(AskHomeSlot.height(current: tall, cardHeight: 52, centered: false, focused: false, keyboardShown: false, dictating: false), 229)
-        XCTAssertEqual(AskHomeSlot.height(current: tall, cardHeight: 52, centered: true, focused: true, keyboardShown: false, dictating: false), 229)
-        XCTAssertEqual(AskHomeSlot.height(current: tall, cardHeight: 52, centered: true, focused: false, keyboardShown: true, dictating: false), 229)
-        XCTAssertEqual(AskHomeSlot.height(current: tall, cardHeight: 52, centered: true, focused: false, keyboardShown: false, dictating: true), 229)
-        XCTAssertEqual(AskHomeSlot.height(current: tall, cardHeight: 0, centered: true, focused: false, keyboardShown: false, dictating: false), 229)
+        // Holds its height while pushed into a conversation or before the card is measured.
+        XCTAssertEqual(AskHomeSlot.height(current: tall, cardHeight: 52, centered: false), 229)
+        XCTAssertEqual(AskHomeSlot.height(current: tall, cardHeight: 0, centered: true), 229)
 
-        // Re-syncs to the resting card height as soon as all resting conditions hold again.
-        XCTAssertEqual(AskHomeSlot.height(current: tall, cardHeight: 52, centered: true, focused: false, keyboardShown: false, dictating: false), 52)
+        // Re-syncs to the card height as soon as the input returns to the home.
+        XCTAssertEqual(AskHomeSlot.height(current: tall, cardHeight: 52, centered: true), 52)
     }
 
     func testKeyboardDismissOnlyBeginsOnVerticalDownwardPan() {
