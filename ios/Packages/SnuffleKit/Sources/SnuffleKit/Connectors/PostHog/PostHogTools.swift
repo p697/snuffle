@@ -71,12 +71,12 @@ struct EventPropertiesTool: PostHogTool {
     }
 
     let name = "event_properties"
-    let summary = "The properties one event carries, from its newest sends of the last 30 days: name, type (number, boolean, text), the share of sends that carry it, distinct values, whether it can split counts, and its most sent values. Call it before where, breakdown \"property\" or property_stats on that event."
+    let summary = "For an outcome by platform, inspect this event first: reporting SDKs and the event’s own attribution fields. From its newest sends of the last 30 days: name, type (number, boolean, text), the share of sends that carry it, distinct values, whether it can split counts, and its most sent values. Call it before where, breakdown \"property\" or property_stats on that event."
     let parameters = [ToolParameter("event", ToolParameter.string("PostHog event name, from events."), optional: false)]
     let shapes: [ToolResultShape] = []
     let doc = ToolDoc(
         arguments: "`project`, `event`",
-        result: "The event's own properties (PostHog's `$` ones left out) in its newest sends of the last 30 days (≤ 10,000; ≤ 40 properties): type (`number`, `boolean`, `text`), share of sends carrying it, distinct values, whether it splits counts (few values, most sent by more than one person), and its most sent values that at least two people sent."
+        result: "Reporting SDKs ($lib) and the event's own properties in its newest sends of the last 30 days (≤ 10,000; ≤ 40 properties): type (`number`, `boolean`, `text`), share of sends carrying it, distinct values, whether it splits counts (few values, most sent by more than one person), and its most sent values that at least two people sent."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
@@ -164,20 +164,29 @@ struct MetricDailyTool: PostHogTool {
     }
 
     let name = "metric_daily"
-    let summary = "A metric per day, optionally one column per breakdown value (top 8 and \"(other)\"). Default: the last 14 days. Never add up daily distinct people: use metric_window for a period."
+    let summary = "A metric per day, optionally one column per breakdown value (top 8 and \"(other)\"). Returns whole-day statistics (for the total column); filter to the requested population for its average. Default: the last 14 days. Never add up daily distinct people: use metric_window for a period."
     let parameters = MetricArguments.measure + [
+        ToolParameter("whole_days", ToolParameter.integer("For a typical daily level over the last N complete days (1–92), ending yesterday in the project's time zone. Use instead of from/to.")),
         MetricArguments.day("from", "First day"), MetricArguments.day("to", "Last day"),
         ToolParameter("breakdown", ToolParameter.string(MetricArguments.breakdownNote, values: MetricArguments.breakdowns)), MetricArguments.platform
     ] + MetricArguments.properties
     let shapes: [ToolResultShape] = [.trend]
     let doc = ToolDoc(
-        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), `breakdown`, `platform`, `where`, `property`",
+        arguments: "`project`, `metric`, `event`, `count`, `from`, `to` (default the last 14 days), or `whole_days` ending yesterday, `breakdown`, `platform`, `where`, `property`",
         result: "One row per day (≤ 92 days), optionally one column per breakdown value (top 8 and `(other)`)."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
         let metric = try MetricArguments(read, daily: true)
-        return Arguments(measure: metric.measure, range: try read.range(), breakdown: metric.breakdown, platform: metric.platform)
+        var range = try read.range()
+        if read.has("whole_days") {
+            guard range.from == nil, range.to == nil else { throw ToolInvalid(detail: "Use whole_days or from/to for one date range.") }
+            guard let number = read.values["whole_days"]?.double, let days = Int(exactly: number), (1...AskSpan.maxDays).contains(days) else {
+                throw ToolInvalid(detail: "whole_days must be a whole number from 1 to \(AskSpan.maxDays).")
+            }
+            range.wholeDays = days
+        }
+        return Arguments(measure: metric.measure, range: range, breakdown: metric.breakdown, platform: metric.platform)
     }
 
     func title(_ arguments: Arguments, project: Project?) -> String {
@@ -487,7 +496,7 @@ struct MetricArguments {
     ]
     static let platform = ToolParameter(
         "platform",
-        ToolParameter.string("Keep one platform as the card names it: ios, android (what any app sent from that system), web, a surface id from counting.platforms or counting.watchedAlone, or a value of the project's platform property.")
+        ToolParameter.string("Filter the sender of the event (or the configured platform property). For an attributed event count, use metric event and where on its verified property. Sender names: ios, android (what any app sent from that system), web, a surface id from counting.platforms or counting.watchedAlone, or a value of the project's platform property.")
     )
 
     static func day(_ name: String, _ what: String) -> ToolParameter {

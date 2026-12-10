@@ -177,6 +177,8 @@ struct EventCatalog: Equatable, Sendable {
     /// Sends read: the newest, at most `sample`.
     var sampled: Int
     var properties: [EventProperty]
+    /// Reporting SDKs seen for at least two people in the same bounded sample.
+    var reportingSDKs: [EventProperty.Value] = []
 
     static let days = 30
     static let sample = 10_000
@@ -264,6 +266,11 @@ struct EventCatalog: Equatable, Sendable {
                       (parts[2].int ?? 0) >= 2 else { return nil }
                 return EventProperty.Value(value: value, sends: parts[1].int ?? 0)
             }
+            if name == "$lib" {
+                catalog.reportingSDKs = Array(top.prefix(EventCatalog.topValues))
+                continue
+            }
+            guard catalog.properties.count < EventCatalog.limit else { continue }
             catalog.properties.append(EventProperty(
                 name: name, kind: kind, sends: row[1].int ?? 0, distinctValues: values, rare: row[3].int ?? 0,
                 top: Array(top.prefix(EventCatalog.topValues))
@@ -371,13 +378,13 @@ extension AskQueries {
     /// `event_properties`: `names` (PostHog lists them, `PostHogClient.propertyNames`) over `event`'s newest
     /// `EventCatalog.sample` sends of the last 30 days, most carried first, each with its distinct values, values only
     /// one person sent, its most sent values with their people, and what its values read as. One query over at most
-    /// that many rows, each property read by name: PostHog refuses to compute on the whole properties column. With no
-    /// names, only the sends read.
+    /// that many rows, each property read by name. The extra row is the reporting SDK, kept apart from business fields.
     static func catalog(event: String, names: [String], clock: ProjectClock) -> String {
         let sends = "event = \(PostHogQueries.literal(event)) AND timestamp >= \(PostHogQueries.at(clock.historyStart(days: EventCatalog.days)))"
         let sampled = "SELECT count() FROM (SELECT 1 FROM events WHERE \(sends) ORDER BY timestamp DESC LIMIT \(EventCatalog.sample))"
-        guard !names.isEmpty else { return sampled }
-        let pairs = names.map { "tuple(\(PostHogQueries.literal($0)), toString(\(PostHogQueries.property($0))))" }.joined(separator: ", ")
+        let fields = names.map { "tuple(\(PostHogQueries.literal($0)), toString(\(PostHogQueries.property($0))))" }
+        let sdk = "tuple('$lib', ifNull(toString(properties.$lib), '(unreported)'))"
+        let pairs = ([sdk] + fields).joined(separator: ", ")
         let sample = "SELECT person_id, [\(pairs)] AS pairs FROM events WHERE \(sends) ORDER BY timestamp DESC LIMIT \(EventCatalog.sample)"
         let values = "SELECT tupleElement(kv, 1) AS k, substring(tupleElement(kv, 2), 1, 60) AS v, count() AS n, uniqExact(person_id) AS p "
             + "FROM (\(sample)) ARRAY JOIN pairs AS kv WHERE tupleElement(kv, 2) IS NOT NULL GROUP BY k, v"
@@ -385,7 +392,7 @@ extension AskQueries {
         let kinds = "countIf(isNotNull(toFloat(v))) AS numbers, countIf(v IN ('true', 'false')) AS booleans, "
             + "countIf(startsWith(v, '[') OR startsWith(v, '{')) AS nested"
         return "SELECT k, sum(n) AS sends, count() AS distinct_values, countIf(p < 2) AS rare, \(top) AS top, (\(sampled)) AS sampled, \(kinds) "
-            + "FROM (\(values)) GROUP BY k ORDER BY sends DESC, k LIMIT \(EventCatalog.limit)"
+            + "FROM (\(values)) GROUP BY k ORDER BY (k = '$lib') DESC, sends DESC, k LIMIT \(EventCatalog.limit + 1)"
     }
 
     /// A checked condition on an event's property.
@@ -448,7 +455,7 @@ extension AskOutput {
         var fields: [AskJSON.Field] = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
             AskJSON.Field(key: "event", value: .string(catalog.event)),
-            AskJSON.Field(key: "definition", value: .string("the properties of the newest \(catalog.sampled) sends of '\(catalog.event)' in the last \(EventCatalog.days) days (at most \(EventCatalog.sample)), PostHog's own $ properties left out (platform, app_version and country are breakdowns of their own); top values only those at least two people sent; split: whether breakdown \"property\" and property_stats' \"by\" take it")),
+            AskJSON.Field(key: "definition", value: .string("the properties of the newest \(catalog.sampled) sends of '\(catalog.event)' in the last \(EventCatalog.days) days (at most \(EventCatalog.sample)), reportingSDKs are [sender library, sampled sends]; rows are the event’s own fields; top values only those at least two people sent; split: whether breakdown \"property\" and property_stats' \"by\" take it")),
             AskJSON.Field(key: "sampled", value: .int(catalog.sampled)),
             AskJSON.Field(key: "columns", value: ["property", "type", "sendsPercent", "distinctValues", "split", "topValues"]),
             AskJSON.Field(key: "rows", value: .array(catalog.properties.map { property in
@@ -461,6 +468,11 @@ extension AskOutput {
                 return [.string(property.name), .string(property.kind.rawValue), share, .int(property.distinctValues), .bool(property.splittable), .array(top)]
             }))
         ]
+        if !catalog.reportingSDKs.isEmpty {
+            fields.append(AskJSON.Field(key: "reportingSDKs", value: .array(catalog.reportingSDKs.map {
+                [.string($0.value), .int($0.sends)]
+            })))
+        }
         if catalog.properties.count >= EventCatalog.limit { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
         let detail = String(localized: "\(catalog.properties.count) 个属性", bundle: .module)
         return AskOutcome(json: .object(fields), detail: detail, source: .posthog, query: query)

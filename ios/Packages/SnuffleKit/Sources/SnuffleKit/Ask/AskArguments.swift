@@ -160,6 +160,8 @@ struct AskDay: Comparable, Hashable, Sendable, CustomStringConvertible {
 struct AskRange: Equatable, Sendable {
     var from: AskDay?
     var to: AskDay?
+    /// A trailing window ending yesterday in the project’s time zone.
+    var wholeDays: Int?
 }
 
 /// A range settled against the project's clock: whole days from `first` through `last`, read as
@@ -187,8 +189,8 @@ struct AskSpan: Equatable, Sendable {
     static func resolve(_ range: AskRange, defaultDays: Int, now: Date, zone: TimeZone) throws(ToolInvalid) -> AskSpan {
         let today = AskDay(now, in: zone)
         if let from = range.from, from > today { throw ToolInvalid(detail: "\"from\" is after today (\(today)).") }
-        let last = min(range.to ?? today, today)
-        let first = range.from ?? last.adding(days: -(defaultDays - 1), in: zone)
+        let last = range.wholeDays == nil ? min(range.to ?? today, today) : today.adding(days: -1, in: zone)
+        let first = range.from ?? last.adding(days: 1 - (range.wholeDays ?? defaultDays), in: zone)
         let span = AskSpan(first: first, last: last, zone: zone, today: today)
         guard span.days <= maxDays else {
             throw ToolInvalid(detail: "The range is \(span.days) days; at most \(maxDays) are read at once.")

@@ -164,6 +164,7 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     /// Events only 问问's tools read, past the 60 most-sent: Quiet Atlas's many small map events, and its iOS
     /// purchases (`onlyOn`), which no billing source counts. Kept out of `events` so the refresh's draws stay the same.
     static let longTail: [UUID: [(name: String, perDay: Double, peopleShare: Double)]] = [
+        lumenId: [("trial_activated", 120, 1), ("invite_redeemed", 40, 1)],
         atlasId: ["map", "route", "place", "layer", "search", "offline", "share", "settings"].enumerated().flatMap { area in
             ["opened", "closed", "tapped", "viewed", "changed", "saved", "shown", "dismissed"].enumerated().map { action in
                 ("\(area.element)_\(action.element)", 160 - Double(area.offset * 16 + action.offset * 2), 0.5)
@@ -172,7 +173,10 @@ public struct DemoWorld: Codable, Sendable, Equatable {
     ]
 
     /// Demo events sent from one platform only, by project.
-    static let onlyOn: [UUID: [String: String]] = [atlasId: ["paywall_subscribe_tapped": "ios", "subscription_purchased": "ios"]]
+    static let onlyOn: [UUID: [String: String]] = [
+        lumenId: ["trial_activated": "server", "invite_redeemed": "server"],
+        atlasId: ["paywall_subscribe_tapped": "ios", "subscription_purchased": "ios"]
+    ]
 
     /// Every event 问问's tools read for a demo project.
     static func askEvents(_ projectId: UUID) -> [(name: String, perDay: Double, peopleShare: Double)] {

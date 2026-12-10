@@ -7,6 +7,7 @@ struct AskPropertiesTests {
     /// Rows as `AskQueries.catalog` returns them: property, sends, distinct values, rare values, top values ([value,
     /// sends, people]), the sends read, and how many distinct values are numbers, true or false, lists or objects.
     static let rows: [[JSONValue]] = [
+        ["$lib", 400, 2, 1, [["backend", 390, 120], ["rare", 10, 1]], 400, 0, 0, 0],
         ["deck", 400, 4, 0, [["Spanish", 160, 90], ["Kanji", 80, 40], ["Solo", 3, 1]], 400, 0, 0, 0],
         ["score", 400, 37, 11, [["80", 60, 40], ["90", 50, 30]], 400, 37, 0, 0],
         ["passed", 400, 2, 0, [["true", 350, 120], ["false", 50, 30]], 400, 0, 2, 0],
@@ -22,6 +23,8 @@ struct AskPropertiesTests {
     @Test func readsWhatAnEventCarries() throws {
         let catalog = Self.catalog
         #expect(catalog.sampled == 400 && catalog.properties.map(\.name) == ["deck", "score", "passed", "user_ref"], "lists and objects are left out")
+        #expect(catalog.reportingSDKs == [.init(value: "backend", sends: 390)])
+        #expect(catalog["$lib"] == nil)
         #expect(catalog["score"]?.kind == .number && catalog["passed"]?.kind == .boolean && catalog["deck"]?.kind == .text)
         #expect(catalog["deck"]?.top.map(\.value) == ["Spanish", "Kanji"], "a value one person sent is never listed")
         #expect(catalog["score"]?.top.first == EventProperty.Value(value: "80", sends: 60))
@@ -95,12 +98,12 @@ struct AskPropertiesTests {
 
     @Test func boundsThePropertyQueries() throws {
         let catalog = AskQueries.catalog(event: "review_finished", names: ["deck", "it's"], clock: AskToolsTests.clock)
-        #expect(catalog.contains("ORDER BY timestamp DESC LIMIT \(EventCatalog.sample)") && catalog.hasSuffix("LIMIT \(EventCatalog.limit)"))
+        #expect(catalog.contains("ORDER BY timestamp DESC LIMIT \(EventCatalog.sample)") && catalog.hasSuffix("LIMIT \(EventCatalog.limit + 1)"))
         #expect(catalog.contains("x.3 >= 2"), "values two people sent")
         #expect(catalog.contains(#"tuple('it\'s', toString(properties['it\'s']))"#) && !catalog.contains("JSONExtractKeys(properties)"),
                 "each property read by name: PostHog refuses to compute on the whole properties column")
-        let sendsOnly = AskQueries.catalog(event: "review_finished", names: [], clock: AskToolsTests.clock)
-        #expect(sendsOnly.hasPrefix("SELECT count() FROM") && sendsOnly.hasSuffix("LIMIT \(EventCatalog.sample))"))
+        let sdkOnly = AskQueries.catalog(event: "review_finished", names: [], clock: AskToolsTests.clock)
+        #expect(sdkOnly.contains("tuple('$lib',") && sdkOnly.contains("ORDER BY timestamp DESC LIMIT \(EventCatalog.sample)"))
         let span = try AskSpan.resolve(AskRange(), defaultDays: 30, now: AskToolsTests.now, zone: TimeZone(identifier: "UTC")!)
         let score = try #require(Self.catalog["score"]), passed = try #require(Self.catalog["passed"]), deck = try #require(Self.catalog["deck"])
         let filters = [AskFilter(property: "deck", op: .equals, value: .text("Kanji"))]

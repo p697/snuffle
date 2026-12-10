@@ -60,6 +60,21 @@ it came from; the answer solves the question; it admits missing data instead of 
 Graders that are language models favor lists, headings and length over what people prefer: tell them not to reward
 form for its own sake, put the two answers in random order, and use a model from another family when you can.
 
+## Platform attribution and complete days
+
+For a business outcome by platform, compare the event's own origin property with the SDK that sent the event.
+A backend can report outcomes for multiple clients. `event_properties` returns reporting SDKs from the same bounded
+sample as business properties (up to 10,000 recent sends); the daily metric can filter on a discovered origin across
+all senders. Its `whole_days` option covers complete days through yesterday in the project time zone, with each full
+day included even when it had zero events. Windows longer than a week include the median and the last seven days'
+average. With a breakdown these statistics describe the total column.
+
+Use `OutcomeOrigin` and `OutcomeUnknown` for attributed and unattributable backend events, `A3` for a client-reported
+purchase, and `L4` for platform and version comparisons. For a live comparison, repeat the same question in fresh
+threads on both builds, keep the model, effort and project fixed, and grade the filter, date range and final figures.
+Report model rounds, tool calls and elapsed answer time separately. Run a fresh process to measure a cold phone-side
+property catalog.
+
 ## An answer that shows nothing, 2026-12-09
 
 Once in about 580 answers (P22's second turn on Sonnet low) the answer was the word "placeholder", after 37 s and

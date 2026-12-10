@@ -8,6 +8,33 @@ struct AskToolsTests {
     static let clock = ProjectClock(now: now, timeZoneIdentifier: "UTC")
     static let account = UUID()
 
+    @Test func trailingWholeDaysEndAtLocalMidnightAcrossDST() throws {
+        let args = try Self.read(MetricDailyTool(), #"{"metric":"active_users","whole_days":2}"#)
+        let zone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let now = try #require(ISO8601.parse("2026-03-10T03:00:00Z")) // March 9 locally
+        let span = try AskSpan.resolve(args.range, defaultDays: 14, now: now, zone: zone)
+        #expect(span.first.description == "2026-03-07" && span.last.description == "2026-03-08")
+        #expect(span.partialDay == nil && span.end.timeIntervalSince(span.start) == 47 * 3600)
+        #expect(Self.refusal("metric_daily", #"{"metric":"active_users","whole_days":93}"#) != nil)
+        #expect(Self.refusal("metric_daily", #"{"metric":"active_users","whole_days":7,"to":"2026-03-08"}"#) != nil)
+    }
+
+    @Test func typicalDailyCountUsesCompleteDaysAndFillsMissingDays() throws {
+        let span = try AskSpan.resolve(.init(from: AskDay("2026-11-12"), to: AskDay("2026-11-20")),
+                                       defaultDays: 14, now: Self.now, zone: .gmt)
+        let days = span.dayList(in: .gmt)
+        var rows = AskOutput.Daily()
+        for (offset, day) in days.enumerated() where offset != 1 {
+            rows.total[day] = offset == 8 ? 1000 : Double(offset)
+        }
+        let result = AskOutput.daily(rows, measure: AskMeasure(.event, event: "activated"), project: Self.project(),
+                                     span: span, breakdown: .none, platform: nil, query: nil)
+        let summary = try #require(try Self.object(result.json.text)["summary"] as? [String: Any])
+        #expect(summary["averageWholeDay"] as? Double == 3.4)
+        #expect(summary["medianWholeDay"] as? Double == 3.5)
+        #expect(summary["last7WholeDaysAverage"] as? Double == 3.9)
+    }
+
     static func arguments(_ json: String) -> JSONValue {
         try! JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
     }

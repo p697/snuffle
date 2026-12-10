@@ -80,7 +80,10 @@ public enum AskContext {
             fields["people"] = .string(settings.unit == .install ? "install" : "person")
             fields["active"] = .string(settings.activityEvent.map { "event \($0)" } ?? "any event")
             switch settings.newUsers {
-            case .event(let name): fields["newUsers"] = .string("people who sent \(name)")
+            case .event(let name):
+                let origin = settings.platformProperty.map { "platform property: \($0)" }
+                    ?? "for origin by platform inspect event_properties on this event before choosing a filter"
+                fields["newUsers"] = .string("distinct people on \(name) across senders; \(origin)")
             case .firstSeen: fields["newUsers"] = .string("first seen")
             }
             if !settings.conditions.isEmpty { fields["conditions"] = .array(settings.conditions.map(JSONValue.string)) }

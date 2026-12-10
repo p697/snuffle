@@ -81,6 +81,11 @@ struct DemoSends: Sendable {
     private static let cards: [(Double, Double)] = [(10, 0.5), (20, 0.35), (30, 0.15)]
 
     private static let lumen: [String: DemoSends] = [
+        "trial_activated": DemoSends([
+            (0.25, ["started_on": .text("iPhone app")], [:]),
+            (0.15, ["started_on": .text("Android app")], [:]),
+            (0.60, ["started_on": .text("browser")], [:])
+        ]),
         "review_started": DemoSends(decks.map { deck in
             (deck.share, ["deck": .text(deck.name)], ["cards": cards])
         }),
@@ -141,7 +146,10 @@ extension AskDemo {
             ))
         }
         properties.sort { ($0.sends, $1.name) > ($1.sends, $0.name) }
-        return EventCatalog(event: event, sampled: sampled, properties: properties)
+        let surface = DemoWorld.onlyOn[project.id]?[event]
+        let sdk = ["server": "posthog-node", "ios": "posthog-ios"]
+        let reported = surface.flatMap { sdk[$0] }.map { [EventProperty.Value(value: $0, sends: sampled)] } ?? []
+        return EventCatalog(event: event, sampled: sampled, properties: properties, reportingSDKs: reported)
     }
 
     func properties(_ event: String, project: Project) -> AskOutcome {
