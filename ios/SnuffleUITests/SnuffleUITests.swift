@@ -3529,6 +3529,39 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
+    /// Scrubbing across the 收入 bar chart commits the landed day on release without jumpy layout, and clearing returns to the period.
+    func testRevenueBarsScrubCommitsDay() {
+        for language in ["zh-Hans", "de", "ar"] {
+            let app = makeApp(["-resetState", "-demo"], language: language)
+            app.launch()
+            app.buttons["tab-money"].tap()
+
+            let bars = app.descendants(matching: .any)["revenueBars"].firstMatch
+            XCTAssertTrue(bars.waitForExistence(timeout: 8), "Revenue bars should appear in \(language)")
+            XCTAssertTrue(app.buttons.matching(identifier: "order").firstMatch.waitForExistence(timeout: 8), "Orders should finish loading in \(language)")
+
+            let chip = app.buttons["moneyDayChip"]
+            XCTAssertFalse(chip.exists, "No day chip should be shown before scrubbing in \(language)")
+
+            let start = bars.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+            let end = bars.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.05)
+
+            XCTAssertTrue(chip.waitForExistence(timeout: 5), "Releasing a scrub should commit the landed day in \(language)")
+            XCTAssertTrue(app.frame.contains(chip.frame), "Day chip should stay within screen bounds in \(language)")
+            attach(app, name: "money-scrub-committed-\(language)")
+
+            // Scrubbing again while a day is already selected updates the day cleanly.
+            let secondEnd = bars.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
+            end.press(forDuration: 0.05, thenDragTo: secondEnd, withVelocity: .slow, thenHoldForDuration: 0.05)
+            XCTAssertTrue(chip.exists, "Day chip should remain visible after scrubbing to another day in \(language)")
+
+            chip.tap()
+            XCTAssertTrue(chip.waitForNonExistence(timeout: 5), "Tapping the day chip should return to the period in \(language)")
+            app.terminate()
+        }
+    }
+
     /// Whether `condition` came true within `seconds`, for what no element's existence shows.
     private func waitUntil(_ seconds: Double, _ condition: () -> Bool) -> Bool {
         let deadline = Date.now.addingTimeInterval(seconds)

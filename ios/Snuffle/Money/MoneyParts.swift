@@ -2,7 +2,8 @@ import SnuffleKit
 import SwiftUI
 
 /// The last 30 days' money, today on the right: the days added up are dark, the rest faded, refunds hang below the
-/// line. A tap picks a day (or lets it go). With several projects each day stacks their colours.
+/// line. A tap picks a day (or lets it go), and a horizontal drag scrubs across days before committing on release.
+/// With several projects each day stacks their colours.
 struct RevenueBars: View {
     struct Part {
         var color: Color
@@ -14,9 +15,14 @@ struct RevenueBars: View {
     var currency = "USD"
     var range: Range<Int>
     var picked: Int?
+    /// True while a horizontal drag is actively scrubbing across columns.
+    var scrubbing = false
     /// Today's bar takes the accent while a refresh's "+$" is up.
     var hot: Bool
+    var canScrub = true
     var pick: (Int) -> Void
+    var onScrub: (Int) -> Void = { _ in }
+    var onScrubEnd: (Bool) -> Void = { _ in }
     @Environment(AppModel.self) private var model: AppModel?
     @Environment(\.accent) private var accent
     @Environment(\.layoutDirection) private var layoutDirection
@@ -24,6 +30,15 @@ struct RevenueBars: View {
 
     private static let up: CGFloat = 72
     private static let down: CGFloat = 32
+
+    /// Maps an x position along the bar strip to its day index (0 = today), respecting layout direction.
+    static func dayIndex(at x: CGFloat, width: CGFloat, count: Int, layoutDirection: LayoutDirection) -> Int? {
+        guard width > 0, count > 0 else { return nil }
+        let clamped = max(0, min(width - 0.5, x))
+        let slot = Int(clamped / width * CGFloat(count))
+        let visual = max(0, min(count - 1, slot))
+        return layoutDirection == .rightToLeft ? visual : (count - 1 - visual)
+    }
 
     var body: some View {
         let peak = max(0.01, days.map { $0.reduce(0) { $0 + max(0, $1.value) } }.max() ?? 0)
@@ -46,21 +61,22 @@ struct RevenueBars: View {
                     .accessibilityAddTraits(picked == index ? .isSelected : [])
                 }
             }
+            .contentShape(Rectangle())
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
-            .gesture(RevenueBarsPan { x in
-                guard stripWidth > 0, !days.isEmpty else { return }
-                let clamped = max(0, min(stripWidth - 0.5, x))
-                let slot = Int(clamped / stripWidth * CGFloat(days.count))
-                let visual = max(0, min(days.count - 1, slot))
-                let dayIndex = layoutDirection == .rightToLeft ? visual : (days.count - 1 - visual)
-                if picked != dayIndex {
-                    model?.feedback.select()
-                    pick(dayIndex)
+            .gesture(ChartPan(
+                isEnabled: canScrub && !days.isEmpty,
+                end: { onScrubEnd(true) },
+                cancel: { onScrubEnd(false) }
+            ) { location in
+                if let index = Self.dayIndex(at: location.x, width: stripWidth, count: days.count, layoutDirection: layoutDirection) {
+                    onScrub(index)
                 }
             })
             .overlay(alignment: .top) {
                 Palette.line.frame(height: 1).offset(y: Self.up).allowsHitTesting(false)
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("revenueBars")
             HStack {
                 Text(verbatim: MoneyText.day(days.count - 1))
                 Spacer()
@@ -72,7 +88,7 @@ struct RevenueBars: View {
             .foregroundStyle(Palette.mute)
             .accessibilityHidden(true)
         }
-        .animation(.easeOut(duration: 0.2), value: range)
+        .animation(scrubbing ? nil : .easeOut(duration: 0.2), value: range)
         .animation(.easeOut(duration: 0.3), value: hot)
     }
 
@@ -85,7 +101,7 @@ struct RevenueBars: View {
             VStack(spacing: 1) {
                 if rises.isEmpty {
                     // A day without money keeps a stub, so the 30 days still read as days.
-                    Palette.line.frame(height: 2)
+                    (inRange && (picked != nil || scrubbing) ? Palette.ink : Palette.line).frame(height: 2)
                 } else {
                     ForEach(rises.indices.reversed(), id: \.self) { part in
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -108,40 +124,17 @@ struct RevenueBars: View {
         }
         .padding(.horizontal, 1.5)
         .frame(maxWidth: .infinity)
+        .background {
+            if scrubbing, inRange {
+                Palette.faint.frame(width: 1)
+            }
+        }
         .contentShape(Rectangle())
     }
 
     private func color(_ color: Color, index: Int, inRange: Bool) -> Color {
         guard inRange else { return color.opacity(0.25) }
         return hot && index == 0 ? accent : color
-    }
-}
-
-/// Horizontal scrub recognizer over `RevenueBars` that rejects vertical gestures so the Money page scrolls cleanly.
-private struct RevenueBarsPan: UIGestureRecognizerRepresentable {
-    var scrub: (CGFloat) -> Void
-
-    final class Direction: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            return abs(velocity.x) > abs(velocity.y)
-        }
-    }
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Direction { Direction() }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        if recognizer.state == .began || recognizer.state == .changed {
-            scrub(context.converter.location(in: .local).x)
-        }
     }
 }
 

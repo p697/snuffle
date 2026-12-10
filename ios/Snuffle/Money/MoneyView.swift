@@ -12,6 +12,8 @@ struct MoneyView: View {
     @AppStorage(RevenuePeriod.storageKey) private var period: RevenuePeriod = .month
     /// A day picked on the chart (0 is today): it stands in for the period until cleared.
     @State private var day: Int?
+    /// Live preview day while dragging horizontally across the bars; commits to `day` on release.
+    @State private var scrubDay: Int?
     /// The project picked above the card; nil is every project.
     @State private var picked: UUID?
     @State private var split: RevenueDetail.Split = .country
@@ -67,6 +69,7 @@ struct MoneyView: View {
                     if page.earning.count > 1 {
                         ProjectPicker(projects: page.earning, picked: page.scope, identifier: "moneyScope", includesAll: page.canCombine) { id in
                             picked = id
+                            scrubDay = nil
                             allOrders = false
                         }
                     }
@@ -99,6 +102,9 @@ struct MoneyView: View {
                 await model.readRevenueDetails()
             }
             .refreshable { await model.refreshAll() }
+            .onChange(of: shown) { _, visible in
+                if !visible { scrubDay = nil }
+            }
             .sheet(item: $opened) { row in OrderSheet(project: row.project, order: row.order) }
             .sheet(item: $connecting) { request in DirectConnectModal(request: request) }
             .sheet(item: $editingRevenue) { project in
@@ -129,41 +135,60 @@ struct MoneyView: View {
     // MARK: The card
 
     private func hero(_ page: MoneyPage) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let currency = page.currency ?? "USD"
+        let scrubbing = scrubDay != nil
+        let preview = scrubDay.map { page.daySummary($0) }
+        let restingText = period.revenue.text(page.total, currency: currency)
+        let restingFitted = NumberSize.fit(restingText, base: 64)
+        let restingSize = page.rise == nil ? restingFitted : min(restingFitted, 52)
+        let displayText = preview.map { period.revenue.text($0.revenue, currency: currency) } ?? restingText
+        let displaySize = scrubbing ? min(NumberSize.fit(displayText, base: 64), restingSize) : restingSize
+        return VStack(alignment: .leading, spacing: 14) {
             ChoiceBar(options: RevenuePeriod.allCases.map { (Optional($0), $0.label) }, selection: Binding {
                 day == nil ? period : nil
             } set: { choice in
                 guard let choice else { return }
                 period = choice
                 day = nil
+                scrubDay = nil
                 allOrders = false
             })
             .accessibilityIdentifier("revenuePeriod")
             if let day {
-                dayChip(day)
+                dayChip(scrubDay ?? day)
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
             VStack(alignment: .leading, spacing: 6) {
-                let totalText = period.revenue.text(page.total, currency: page.currency ?? "USD")
-                let fittedSize = NumberSize.fit(totalText, base: 64)
-                total(page, text: totalText, size: page.rise == nil ? fittedSize : min(fittedSize, 52))
+                total(page, text: displayText, size: displaySize, lockedHeight: scrubbing ? restingSize : nil, animated: !scrubbing)
                 summary(page)
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.ink2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .opacity(scrubbing ? 0 : 1)
+                    .overlay(alignment: .topLeading) {
+                        if let scrubDay, let preview {
+                            scrubSummary(day: scrubDay, sum: preview, currency: currency, showsDate: day == nil)
+                        }
+                    }
             }
             .marksSeen(.money(page.scope), marked: page.marked != nil)
             RevenueBars(
-                days: page.bars, currency: page.currency ?? "USD",
-                range: page.range,
-                picked: day,
-                hot: page.rise != nil && page.range.contains(0),
+                days: page.bars, currency: currency,
+                range: scrubDay.map { $0..<($0 + 1) } ?? page.range,
+                picked: scrubDay ?? day,
+                scrubbing: scrubbing,
+                hot: !scrubbing && page.rise != nil && page.range.contains(0),
+                canScrub: page.complete,
                 pick: { picked in
                     withAnimation(.snappy(duration: 0.22)) {
+                        scrubDay = nil
                         day = picked == day ? nil : picked
                         allOrders = false
                     }
-                }
+                },
+                onScrub: scrub,
+                onScrubEnd: endScrub
             )
             if page.shown.count > 1 {
                 RowDivider()
@@ -182,10 +207,32 @@ struct MoneyView: View {
         }
     }
 
+    private func scrub(_ index: Int) {
+        guard scrubDay != index else { return }
+        scrubDay = index
+        model.feedback.select()
+    }
+
+    private func endScrub(commit: Bool) {
+        guard let landed = scrubDay else { return }
+        if commit, landed != day {
+            withAnimation(.snappy(duration: 0.22)) {
+                day = landed
+                scrubDay = nil
+                allOrders = false
+            }
+        } else {
+            scrubDay = nil
+        }
+    }
+
     private func dayChip(_ day: Int) -> some View {
         Button {
             model.feedback.select()
-            withAnimation(.snappy(duration: 0.22)) { self.day = nil }
+            withAnimation(.snappy(duration: 0.22)) {
+                self.day = nil
+                self.scrubDay = nil
+            }
         } label: {
             HStack(spacing: 6) {
                 Text(verbatim: MoneyText.day(day))
@@ -202,27 +249,65 @@ struct MoneyView: View {
         }
         .buttonStyle(TactilePressStyle(scale: 0.94))
         .accessibilityHint(Text("取消选中这一天"))
+        .accessibilityIdentifier("moneyDayChip")
     }
 
-    private func total(_ page: MoneyPage, text: String, size: CGFloat) -> some View {
+    private func total(_ page: MoneyPage, text: String, size: CGFloat, lockedHeight: CGFloat?, animated: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Odometer(text: text, size: size)
+            Odometer(text: text, size: size, animated: animated)
             DeltaChip(text: page.rise.map { period.revenue.delta($0, currency: page.currency ?? "USD") }, visible: page.rise != nil, size: 15)
+                .opacity(lockedHeight == nil ? 1 : 0)
         }
+        .frame(height: lockedHeight, alignment: .leading)
+    }
+
+    /// Live single-line readout shown in place of the period summary while scrubbing, keeping the chart fixed under the finger.
+    private func scrubSummary(day: Int, sum: RevenueDetail.Day, currency: String, showsDate: Bool) -> some View {
+        HStack(spacing: 6) {
+            if showsDate {
+                Text(verbatim: MoneyText.day(day))
+                    .font(.system(size: 12, weight: .heavy))
+                    .foregroundStyle(Palette.onAccent)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 1)
+                    .background(accent, in: Capsule())
+                    .fixedSize()
+            }
+            summaryText(orders: sum.orders, refunds: sum.refunds, proceeds: sum.proceeds, before: nil, currency: currency)
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.ink2)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
 
     /// "6 笔 · 退款 1 笔 · 到手 $62.66 · 前 7 天 $6.27 ▲": each part only when it is known.
     private func summary(_ page: MoneyPage) -> Text {
+        summaryText(
+            orders: page.orders,
+            refunds: page.sum.refunds,
+            proceeds: page.complete ? page.sum.proceeds : nil,
+            before: page.before,
+            currency: page.currency ?? "USD"
+        )
+    }
+
+    private func summaryText(
+        orders count: Int?,
+        refunds: Int,
+        proceeds: Double?,
+        before: (amount: Double, up: Bool?)?,
+        currency: String
+    ) -> Text {
         var parts: [Text] = []
-        let count = page.orders, refunds = page.sum.refunds
         if let count, count > 0 { parts.append(Text("\(count) 笔", comment: "Number of sales, after the revenue amount.")) }
         if refunds > 0 { parts.append(Text("退款 \(refunds) 笔")) }
         if count == 0, refunds == 0 { parts.append(Text("没有订单")) }
-        if page.complete, let proceeds = page.sum.proceeds, (count ?? 0) > 0 || refunds > 0 {
-            parts.append(Text("到手 \(Format.money(proceeds, currency: page.currency ?? "USD"))"))
+        if let proceeds, (count ?? 0) > 0 || refunds > 0 {
+            parts.append(Text("到手 \(Format.money(proceeds, currency: currency))"))
         }
-        if let before = page.before {
-            let label = period.before(Format.money(before.amount, currency: page.currency ?? "USD"))
+        if let before {
+            let label = period.before(Format.money(before.amount, currency: currency))
             if let up = before.up {
                 parts.append(label + Text(verbatim: up ? " ▲" : " ▼").fontWeight(.heavy).foregroundStyle(up ? Palette.up : Palette.bad))
             } else {
@@ -520,6 +605,16 @@ struct MoneyPage {
     var sourceProject: Project? {
         if capable.count == 1 { return capable[0] }
         return scope.flatMap { id in capable.first { $0.id == id } }
+    }
+
+    /// Lightweight single-day total for live scrubbing without recomputing orders or splits.
+    func daySummary(_ index: Int) -> RevenueDetail.Day {
+        let single = index..<(index + 1)
+        var total = RevenueDetail.Day(proceeds: 0)
+        for project in shown {
+            if let detail = details[project.id] { total.add(detail.total(single)) }
+        }
+        return total
     }
 
     /// The days' money: the refresh's own total for a period, the detail's for a picked day.
