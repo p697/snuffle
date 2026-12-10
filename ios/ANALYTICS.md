@@ -66,7 +66,7 @@ Business charts use `client_app = 'snuffle_ios' AND app_environment = 'release' 
 | `share_offer_dismissed` | The person closed that offer with its × | `entry` |
 | `refresh_stopped` | The person stops a refresh before every card has landed | `trigger`, `completed_projects` (cards committed before the stop) |
 | `refresh_source_failed` | One source could not be read in a refresh (one per source per refresh) | `platform`, `error_kind` |
-| `paywall_viewed` | The paywall opens | `reason`: projects, history, widgets, ask, tasks, cat, general |
+| `paywall_viewed` | The paywall opens | `reason`: projects (includes tapping a locked project in the Ask scope menu), history, widgets, ask, tasks, cat, general |
 | `purchase_resolved` | The purchase sheet ends | `plan` (monthly, yearly, lifetime, ask_pack: extra 问问 allowance), `reason`, `trial`, `outcome` (purchased, pending, cancelled, failed) |
 | `restore_resolved` | "恢复购买" finishes | `source` (paywall), `outcome` (restored, not_found) |
 | `ask_dictation_started` | The microphone started for on-device dictation in Ask | — |

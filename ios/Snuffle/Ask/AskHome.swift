@@ -24,6 +24,7 @@ struct AskHome: View {
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
+    @Environment(RootSheets.self) private var sheets
     @Environment(\.displayScale) private var scale
     @AppStorage("briefOfferHidden") private var briefOfferHidden = false
 
@@ -124,21 +125,24 @@ struct AskHome: View {
                         Divider()
                     }
                     ForEach(model.projects) { project in
-                        let locked = model.isLocked(project)
                         Button {
-                            ask.scope = project.id
+                            if model.isLocked(project) {
+                                sheets.openPaywall(.projects)
+                            } else {
+                                ask.scope = project.id
+                            }
                         } label: {
-                            if locked || scope == project.id {
+                            if scope == project.id {
                                 Label {
                                     Text(verbatim: project.name)
                                 } icon: {
-                                    Image(systemName: locked ? "lock.fill" : "checkmark")
+                                    Image(systemName: "checkmark")
                                 }
                             } else {
                                 Text(verbatim: project.name)
                             }
                         }
-                        .disabled(locked)
+                        .accessibilityHint(Text("看看 Pro"), isEnabled: model.isLocked(project))
                     }
                 } label: {
                     HStack(spacing: 5) {
@@ -150,7 +154,6 @@ struct AskHome: View {
                     .modifier(ActionPillFace(dashed: false))
                 }
                 .buttonStyle(ChipPress())
-                .disabled(ask.isOut && ask.consented)
                 .modifier(Arrival(index: 1, settled: settled))
                 .accessibilityIdentifier("askQuickScope")
             }
