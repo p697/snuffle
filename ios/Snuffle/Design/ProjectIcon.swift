@@ -158,6 +158,52 @@ enum ProjectIcons {
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    /// Which connected store can supply a project's icon.
+    enum StoreSource: Hashable, Sendable {
+        case appStore(appId: String, countries: [String])
+        case googlePlay(packageName: String)
+
+        var connector: ConnectorID {
+            switch self {
+            case .appStore: .appStore
+            case .googlePlay: .googlePlay
+            }
+        }
+    }
+
+    /// Downloads the store icon image bytes for `source`, trying `knownURL` first when available.
+    static func fetchStoreIconData(from source: StoreSource, knownURL: URL? = nil, http: HTTPClient = HTTPClient()) async -> Data? {
+        if let knownURL, let data = await downloadImage(from: knownURL, connector: source.connector, http: http) {
+            return data
+        }
+        guard !Task.isCancelled else { return nil }
+        let url: URL? = switch source {
+        case .appStore(let appId, let countries):
+            await PublicAppStoreClient(http: http).iconURL(
+                appId: appId,
+                countries: countries,
+                home: PublicAppStoreClient.home(region: Locale.current.region?.identifier)
+            )
+        case .googlePlay(let packageName):
+            await StorePageClient(http: http).googlePlayIcon(
+                packageName: packageName,
+                countries: [Locale.current.region?.identifier.lowercased(), "us"].compactMap { $0 }
+            )
+        }
+        guard let url, !Task.isCancelled else { return nil }
+        return await downloadImage(from: url, connector: source.connector, http: http)
+    }
+
+    private static func downloadImage(from url: URL, connector: ConnectorID, http: HTTPClient) async -> Data? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        guard let data = try? await http.send(request, connector: connector),
+              !data.isEmpty,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0 else { return nil }
+        return data
+    }
+
     /// The centre square, scaled down to `pixelSize`.
     private nonisolated static func squared(_ image: UIImage) -> UIImage {
         let side = min(image.size.width, image.size.height)
@@ -172,14 +218,17 @@ enum ProjectIcons {
     }
 }
 
-/// The badge with a small camera: choose a photo, take one, or go back to the letter.
+/// The badge with a small camera: choose a photo, take one, sync from a connected store, or go back to the letter.
 struct ProjectIconPicker: View {
     @Binding var project: Project
     var size: CGFloat = 56
+    var onEdit: (() -> Void)? = nil
     @Environment(\.accent) private var accent
     @State private var choosingPhoto = false
     @State private var photo: PhotosPickerItem?
     @State private var takingPhoto = false
+    @State private var syncing = false
+    @State private var syncTask: Task<Void, Never>?
     @State private var error: String?
 
     var body: some View {
@@ -188,11 +237,29 @@ struct ProjectIconPicker: View {
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button("拍一张", systemImage: "camera") { takingPhoto = true }
             }
+            ForEach(project.iconStoreSources, id: \.self) { source in
+                Button(String(localized: "同步 \(source.connector.displayName) 图标"), systemImage: "arrow.clockwise") {
+                    syncFromStore(source)
+                }
+            }
             if project.iconVersion != nil {
-                Button("用回首字母", systemImage: "textformat") { project.iconVersion = nil }
+                Button("用回首字母", systemImage: "textformat") {
+                    syncTask?.cancel()
+                    syncing = false
+                    project.iconVersion = nil
+                    project.iconCustomized = true
+                    onEdit?()
+                }
             }
         } label: {
+            let shape = RoundedRectangle(cornerRadius: size * 0.29, style: .continuous)
             ProjectBadge(project: project, size: size)
+                .overlay {
+                    if syncing {
+                        shape.fill(Color.black.opacity(0.35))
+                            .overlay { ProgressView().tint(.white) }
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "camera.fill")
                         .font(.system(size: 11, weight: .bold))
@@ -209,6 +276,8 @@ struct ProjectIconPicker: View {
         .photosPicker(isPresented: $choosingPhoto, selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in
             guard let item else { return }
+            syncTask?.cancel()
+            syncing = false
             Task {
                 defer { photo = nil }
                 guard let data = try? await item.loadTransferable(type: Data.self) else {
@@ -217,6 +286,8 @@ struct ProjectIconPicker: View {
                 }
                 do {
                     project.iconVersion = try await ProjectIcons.save(data: data, for: project)
+                    project.iconCustomized = true
+                    onEdit?()
                 } catch {
                     self.error = String(localized: "读不出这张图片")
                 }
@@ -226,6 +297,8 @@ struct ProjectIconPicker: View {
             CameraPicker { image in
                 takingPhoto = false
                 if let image {
+                    syncTask?.cancel()
+                    syncing = false
                     Task { await use(image) }
                 }
             }
@@ -236,13 +309,63 @@ struct ProjectIconPicker: View {
         } message: {
             Text(error ?? "")
         }
+        .onDisappear { syncTask?.cancel() }
     }
 
     private func use(_ image: UIImage) async {
         do {
             project.iconVersion = try await ProjectIcons.saveAsync(image, for: project)
+            project.iconCustomized = true
+            onEdit?()
         } catch {
             self.error = describe(error)
+        }
+    }
+
+    private func syncFromStore(_ source: ProjectIcons.StoreSource) {
+        syncTask?.cancel()
+        syncing = true
+        syncTask = Task {
+            defer { syncing = false }
+            guard let data = await ProjectIcons.fetchStoreIconData(from: source) else {
+                guard !Task.isCancelled else { return }
+                error = String(localized: "在 \(source.connector.displayName) 上没读到图标")
+                return
+            }
+            guard !Task.isCancelled else { return }
+            do {
+                project.iconVersion = try await ProjectIcons.save(data: data, for: project)
+                project.iconCustomized = false
+                onEdit?()
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.error = String(localized: "读不出这张图片")
+            }
+        }
+    }
+}
+
+extension Project {
+    /// Connected stores that can supply this project's icon, in display order.
+    var iconStoreSources: [ProjectIcons.StoreSource] {
+        var sources: [ProjectIcons.StoreSource] = []
+        if let app = appStore { sources.append(.appStore(appId: app.appId, countries: app.countries)) }
+        if let play = googlePlay { sources.append(.googlePlay(packageName: play.packageName)) }
+        return sources
+    }
+
+    func iconStoreSource(for platform: ConnectorID) -> ProjectIcons.StoreSource? {
+        switch platform {
+        case .appStore: appStore.map { .appStore(appId: $0.appId, countries: $0.countries) }
+        case .googlePlay: googlePlay.map { .googlePlay(packageName: $0.packageName) }
+        default: nil
+        }
+    }
+
+    func matchesIconSource(_ source: ProjectIcons.StoreSource) -> Bool {
+        switch source {
+        case .appStore(let appId, _): appStore?.appId == appId
+        case .googlePlay(let packageName): googlePlay?.packageName == packageName
         }
     }
 }
