@@ -11,6 +11,7 @@ enum AskOutput {
         let settings = project.metrics
         let unit = settings.unit == .install ? "installations (distinct_id)" : "people (person_id)"
         let surfaces = surfaceText(settings) + conditionText(settings)
+        let senders = platform == nil ? ", across reporting SDKs" : ""
         var text: String
         switch measure.metric {
         case .activeUsers:
@@ -19,7 +20,7 @@ enum AskOutput {
         case .newUsers:
             switch settings.newUsers {
             case .event(let name):
-                text = "distinct people (person_id) who sent \(quoted(name)), from any surface"
+                text = "distinct people (person_id) on \(quoted(name)) events\(senders)"
             case .firstSeen:
                 let lookback = settings.since.map { "counted from \(AskDay($0, in: zone(project)))" }
                     ?? "nothing counted in the \(PostHogQueries.firstSeenLookbackDays) days before"
@@ -30,8 +31,11 @@ enum AskOutput {
             text = "$pageview and $screen events \(surfaces)"
         case .event:
             let name = quoted(measure.event ?? "")
-            text = measure.people ? "distinct people (person_id) who sent \(name), from any surface" : "times \(name) was sent, from any surface"
-            if let filters = filterText(measure.filters) { text += "; \(filters)" }
+            text = measure.people ? "distinct people (person_id) on \(name) events\(senders)" : "number of \(name) events\(senders)"
+            if let filters = filterText(measure.filters) {
+                text += "; \(filters)"
+                if platform == nil { text += "; these conditions describe event fields, with no SDK filter" }
+            }
         case .revenue, .orders:
             guard case .posthogEvent(let event, let property) = settings.revenue else { return "" }
             text = measure.metric == .revenue
