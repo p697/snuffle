@@ -43,7 +43,19 @@ public enum AskContext {
             "notConnected": .array(Connectors.ids.filter { !project.connectors.contains($0) }.map { .string($0.rawValue) }),
             "counting": counting(project)
         ]
-        if let zone = project.posthog?.timeZone { fields["timeZone"] = .string(zone) }
+        if project.posthog != nil {
+            let zone = AskOutput.zone(project)
+            fields["timeZone"] = .string(project.posthog?.timeZone ?? zone.identifier)
+            var calendar = Calendar(identifier: .iso8601)
+            calendar.timeZone = zone
+            if let week = calendar.dateInterval(of: .weekOfYear, for: now) {
+                let monday = AskDay(week.start, in: zone)
+                fields["lastFullWeek"] = [
+                    "from": .string(monday.adding(days: -7, in: zone).description),
+                    "to": .string(monday.adding(days: -1, in: zone).description)
+                ]
+            }
+        }
         if project.metrics.revenue == .stripe {
             fields["currency"] = .string(project.revenueCurrency)
         } else if project.revenueCat != nil {
@@ -80,7 +92,10 @@ public enum AskContext {
             fields["people"] = .string(settings.unit == .install ? "install" : "person")
             fields["active"] = .string(settings.activityEvent.map { "event \($0)" } ?? "any event")
             switch settings.newUsers {
-            case .event(let name): fields["newUsers"] = .string("people who sent \(name)")
+            case .event(let name):
+                let origin = settings.platformProperty.map { "platform property: \($0)" }
+                    ?? "for origin by platform inspect event_properties, then filter new_users with where"
+                fields["newUsers"] = .string("distinct people on \(name) across senders; \(origin)")
             case .firstSeen: fields["newUsers"] = .string("first seen")
             }
             if !settings.conditions.isEmpty { fields["conditions"] = .array(settings.conditions.map(JSONValue.string)) }

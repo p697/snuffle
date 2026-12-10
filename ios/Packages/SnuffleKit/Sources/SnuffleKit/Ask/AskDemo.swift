@@ -180,6 +180,7 @@ struct AskDemo: Sendable {
 
     /// The card's own numbers where the window is one the card shows, so the answer matches the card.
     private func card(_ measure: AskMeasure, window: AskWindow, project: Project) -> (Double, Double)? {
+        guard measure.filters.isEmpty else { return nil }
         let metric: Metric? = switch (measure.metric, window) {
         case (.activeUsers, .today): .activeToday
         case (.activeUsers, .last7): .activeWeek
@@ -342,7 +343,7 @@ struct AskDemo: Sendable {
         let events = DemoWorld.askEvents(project.id)
         var parts: [String: Double] = switch measure.metric {
         case .activeUsers: day.active.mapValues(Double.init)
-        case .newUsers: day.new.mapValues(Double.init)
+        case .newUsers: day.new.mapValues { (Double($0) * share(measure.event, measure.filters, project: project)).rounded() }
         case .pageviews:
             spread(events.filter { $0.name == "$pageview" || $0.name == "$screen" }.reduce(0) { $0 + $1.perDay } * level)
         case .event:

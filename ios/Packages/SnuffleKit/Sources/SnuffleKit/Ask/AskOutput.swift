@@ -11,6 +11,7 @@ enum AskOutput {
         let settings = project.metrics
         let unit = settings.unit == .install ? "installations (distinct_id)" : "people (person_id)"
         let surfaces = surfaceText(settings) + conditionText(settings)
+        let senders = platform == nil ? ", across reporting SDKs" : ""
         var text: String
         switch measure.metric {
         case .activeUsers:
@@ -19,7 +20,7 @@ enum AskOutput {
         case .newUsers:
             switch settings.newUsers {
             case .event(let name):
-                text = "distinct people (person_id) who sent \(quoted(name)), from any surface"
+                text = "distinct people (person_id) on \(quoted(name)) events\(senders)"
             case .firstSeen:
                 let lookback = settings.since.map { "counted from \(AskDay($0, in: zone(project)))" }
                     ?? "nothing counted in the \(PostHogQueries.firstSeenLookbackDays) days before"
@@ -30,13 +31,16 @@ enum AskOutput {
             text = "$pageview and $screen events \(surfaces)"
         case .event:
             let name = quoted(measure.event ?? "")
-            text = measure.people ? "distinct people (person_id) who sent \(name), from any surface" : "times \(name) was sent, from any surface"
-            if let filters = filterText(measure.filters) { text += "; \(filters)" }
+            text = measure.people ? "distinct people (person_id) on \(name) events\(senders)" : "number of \(name) events\(senders)"
         case .revenue, .orders:
             guard case .posthogEvent(let event, let property) = settings.revenue else { return "" }
             text = measure.metric == .revenue
                 ? "sum of the \(quoted(property)) property of \(quoted(event)) events, in the amounts the events carry"
                 : "number of \(quoted(event)) events"
+        }
+        if let filters = filterText(measure.filters) {
+            text += "; \(filters)"
+            if platform == nil { text += "; these conditions describe event fields, with no SDK filter" }
         }
         if let platform { text += "; \(platformText(platform, settings: settings))" }
         return text + "; days in \(zone(project).identifier)"
@@ -107,7 +111,7 @@ enum AskOutput {
         measure.metric == .revenue ? Format.money(number) : Format.number(Int(number.rounded()))
     }
 
-    static func header(_ project: Project, _ measure: AskMeasure, platform: String?) -> [AskJSON.Field] {
+    static func header(_ project: Project, _ measure: AskMeasure, breakdown: AskBreakdown, platform: String?) -> [AskJSON.Field] {
         var fields = [
             AskJSON.Field(key: "project", value: .string(AskRun.id(of: project))),
             AskJSON.Field(key: "metric", value: .string(measure.metric.rawValue))
@@ -118,6 +122,17 @@ enum AskOutput {
         }
         fields.append(AskJSON.Field(key: "definition", value: .string(definition(measure, project: project, platform: platform))))
         if let platform { fields.append(AskJSON.Field(key: "platform", value: .string(platform))) }
+        if project.metrics.platformProperty == nil, platform != nil || breakdown == .platform {
+            let event: String? = switch measure.metric {
+            case .newUsers: if case .event(let name) = project.metrics.newUsers { name } else { nil }
+            case .event: measure.event
+            case .orders, .revenue: if case .posthogEvent(let name, _) = project.metrics.revenue { name } else { nil }
+            case .activeUsers, .pageviews: nil
+            }
+            if let event {
+                fields.append(AskJSON.Field(key: "platformScope", value: .string("Sender surface. To attribute the outcome across senders, inspect event_properties for \(quoted(event)) and filter on its origin field.")))
+            }
+        }
         return fields
     }
 
@@ -149,7 +164,7 @@ enum AskOutput {
         let names = read.values.keys.filter { $0 != AskQueries.other }
             .sorted { (read.values[$0]!.values.reduce(0, +), $1) > (read.values[$1]!.values.reduce(0, +), $0) }
             + (read.values[AskQueries.other] == nil ? [] : [AskQueries.other])
-        var fields = header(project, measure, platform: platform)
+        var fields = header(project, measure, breakdown: breakdown, platform: platform)
         fields.append(AskJSON.Field(key: "timeZone", value: .string(zone.identifier)))
         fields += spanFields(span)
         let rows: [AskJSON]
@@ -173,13 +188,24 @@ enum AskOutput {
         // Whole days only: today is not over.
         let whole = days.filter { $0 != span.partialDay }.map { (day: $0, value: read.total[$0] ?? 0) }
         var summary: [AskJSON.Field] = []
+        if breakdown != .none { summary.append(AskJSON.Field(key: "series", value: "total")) }
         if measure.isAdditive {
             summary.append(AskJSON.Field(key: "sum", value: value(days.reduce(0) { $0 + (read.total[$1] ?? 0) }, measure)))
         }
         if let high = whole.max(by: { $0.value < $1.value }), let low = whole.min(by: { $0.value < $1.value }) {
+            func statistic(_ value: Double) -> AskJSON {
+                measure.metric == .revenue ? .amount(value) : .number(value, digits: 1)
+            }
             let average = whole.reduce(0) { $0 + $1.value } / Double(whole.count)
+            if whole.count > 7 {
+                let sorted = whole.map(\.value).sorted()
+                let median = (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+                let recent = whole.suffix(7).reduce(0) { $0 + $1.value } / 7
+                summary.append(AskJSON.Field(key: "medianWholeDay", value: statistic(median)))
+                summary.append(AskJSON.Field(key: "last7WholeDaysAverage", value: statistic(recent)))
+            }
             summary += [
-                AskJSON.Field(key: "averageWholeDay", value: measure.metric == .revenue ? .amount(average) : .number(average, digits: 1)),
+                AskJSON.Field(key: "averageWholeDay", value: statistic(average)),
                 AskJSON.Field(key: "highest", value: [.string(high.day.description), value(high.value, measure)]),
                 AskJSON.Field(key: "lowest", value: [.string(low.day.description), value(low.value, measure)])
             ]
@@ -229,7 +255,7 @@ enum AskOutput {
             if let partial = span.partialDay, until == nil { fields.append(AskJSON.Field(key: "partialDay", value: .string(partial.description))) }
             return .object(fields)
         }
-        var fields = header(project, measure, platform: platform)
+        var fields = header(project, measure, breakdown: breakdown, platform: platform)
         fields.append(AskJSON.Field(key: "window", value: .string(window.rawValue)))
         fields.append(AskJSON.Field(key: "current", value: describe(pair.current, until: pair.sameTime ? pair.current.end : nil)))
         fields.append(AskJSON.Field(key: "previous", value: describe(pair.previous, until: pair.sameTime ? pair.previous.end : nil)))
@@ -247,9 +273,11 @@ enum AskOutput {
                 [.string(row.value), value(row.current, measure), value(row.previous, measure), AskJSON.change(row.current, from: row.previous) ?? .null]
             })))
             if read.more { fields.append(AskJSON.Field(key: "more", value: .bool(true))) }
-            if !measure.isAdditive {
-                fields.append(AskJSON.Field(key: "note", value: "The total counts each person once; the values can add up to more."))
-            }
+        }
+        if !measure.isAdditive {
+            var note = "Distinct across the whole window. For a daily average use metric_daily; whole_days selects a trailing window."
+            if breakdown != .none { note += " Breakdown values can add up to more than the total." }
+            fields.append(AskJSON.Field(key: "note", value: .string(note)))
         }
         let detail: String
         if breakdown == .none {

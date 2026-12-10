@@ -50,6 +50,17 @@ struct AskMeasure: Equatable, Sendable {
         self.property = property
     }
 
+    /// Resolve property filters against this project's configured event, retaining the new-user counting unit.
+    func resolvingEvent(in settings: MetricSettings) throws(ToolInvalid) -> AskMeasure {
+        guard metric == .newUsers, !filters.isEmpty || property != nil else { return self }
+        guard case .event(let name) = settings.newUsers else {
+            throw ToolInvalid(detail: "This project counts new users by first seen. It has no outcome event to filter by property.")
+        }
+        var resolved = self
+        resolved.event = name
+        return resolved
+    }
+
     /// Adds up across days and breakdown values: totals, not distinct people.
     var isAdditive: Bool {
         switch metric {
@@ -160,6 +171,8 @@ struct AskDay: Comparable, Hashable, Sendable, CustomStringConvertible {
 struct AskRange: Equatable, Sendable {
     var from: AskDay?
     var to: AskDay?
+    /// A trailing window ending yesterday in the project’s time zone.
+    var wholeDays: Int?
 }
 
 /// A range settled against the project's clock: whole days from `first` through `last`, read as
@@ -187,8 +200,8 @@ struct AskSpan: Equatable, Sendable {
     static func resolve(_ range: AskRange, defaultDays: Int, now: Date, zone: TimeZone) throws(ToolInvalid) -> AskSpan {
         let today = AskDay(now, in: zone)
         if let from = range.from, from > today { throw ToolInvalid(detail: "\"from\" is after today (\(today)).") }
-        let last = min(range.to ?? today, today)
-        let first = range.from ?? last.adding(days: -(defaultDays - 1), in: zone)
+        let last = range.wholeDays == nil ? min(range.to ?? today, today) : today.adding(days: -1, in: zone)
+        let first = range.from ?? last.adding(days: 1 - (range.wholeDays ?? defaultDays), in: zone)
         let span = AskSpan(first: first, last: last, zone: zone, today: today)
         guard span.days <= maxDays else {
             throw ToolInvalid(detail: "The range is \(span.days) days; at most \(maxDays) are read at once.")

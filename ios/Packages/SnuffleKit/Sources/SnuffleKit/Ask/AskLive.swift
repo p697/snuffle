@@ -67,7 +67,8 @@ extension LiveProvider {
     }
 
     /// `measure` with its conditions and split checked against its event's properties; as it is without either.
-    private func checked(_ measure: AskMeasure, link: PostHogLink, now: Date) async throws(ToolInvalid) -> Result<AskMeasure, AskFailure> {
+    private func checked(_ input: AskMeasure, settings: MetricSettings, link: PostHogLink, now: Date) async throws(ToolInvalid) -> Result<AskMeasure, AskFailure> {
+        let measure = try input.resolvingEvent(in: settings)
         guard let event = measure.event, !measure.filters.isEmpty || measure.property != nil else { return .success(measure) }
         switch await catalog(link, event: event, now: now) {
         case .failure(let failure): return .failure(failure)
@@ -116,7 +117,7 @@ extension LiveProvider {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         guard let link = project.posthog else { return AskRun.noPostHog() }
         var measure = measure
-        switch try await checked(measure, link: link, now: now) {
+        switch try await checked(measure, settings: project.metrics, link: link, now: now) {
         case .failure(let failure): return failure.outcome
         case .success(let checked): measure = checked
         }
@@ -154,7 +155,7 @@ extension LiveProvider {
         if let unavailable = AskRun.unavailable(measure, in: project) { return unavailable }
         guard let link = project.posthog else { return AskRun.noPostHog() }
         var measure = measure
-        switch try await checked(measure, link: link, now: now) {
+        switch try await checked(measure, settings: project.metrics, link: link, now: now) {
         case .failure(let failure): return failure.outcome
         case .success(let checked): measure = checked
         }

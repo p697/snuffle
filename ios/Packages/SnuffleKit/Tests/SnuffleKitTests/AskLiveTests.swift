@@ -34,6 +34,50 @@ extension LiveProviderTests {
         #expect((events["rows"] as? [[Any]])?.count == 2)
     }
 
+    @Test func attributesBusinessEventsAcrossSendersUsingTheirOwnField() async throws {
+        let names = #"{"results":[{"property":"origin_device"},{"property":"$lib"}]}"#
+        let rows = #"{"results":[["$lib",60,2,0,[["server",50,49],["iphone-sdk",10,10]],60,0,0,0],["origin_device",60,2,0,[["phone",40,39],["browser",20,20]],60,0,0,0]]}"#
+        StubProtocol.reset([
+            Self.query + "#snuffle_ask_property_names": (200, names),
+            Self.query + "#snuffle_ask_properties": (200, rows),
+            Self.query + "#snuffle_ask_daily": (200, #"{"results":[["2026-11-19",39]]}"#)
+        ])
+        let event = "trial_confirmed"
+        let catalog = try AskToolsTests.object(await ask("event_properties", #"{"event":"trial_confirmed"}"#).output)
+        #expect((catalog["reportingSDKs"] as? [[Any]])?.count == 2)
+        let result = await ask("metric_daily", #"{"metric":"event","event":"trial_confirmed","where":[{"property":"origin_device","op":"=","value":"phone"}],"from":"2026-11-19","to":"2026-11-19"}"#)
+        let sql = try #require(result.query)
+        #expect(sql.contains("uniqExact(person_id)") && sql.contains(event) && sql.contains("properties['origin_device']") && sql.contains("'phone'"))
+        #expect(!sql.contains("$lib") && !sql.contains("$os"), "keep both sources of the attributed event")
+        #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_property_names", "snuffle_ask_properties", "snuffle_ask_daily"])
+    }
+
+    @Test func filteredNewUsersKeepsTheConfiguredEventAndPeopleUnit() async throws {
+        var project = self.project
+        project.metrics.newUsers = .event("signup_confirmed")
+        let names = #"{"results":[{"property":"entry_client"}]}"#
+        // Forty phone sends by 39 people; repeated registration reports must count once per person.
+        let catalog = #"{"results":[["entry_client",60,2,0,[["phone",40,39],["web",20,20]],60,0,0,0]]}"#
+        StubProtocol.reset([
+            Self.query + "#snuffle_ask_property_names": (200, names),
+            Self.query + "#snuffle_ask_properties": (200, catalog),
+            Self.query + "#snuffle_ask_daily": (200, #"{"results":[["2026-11-19",39]]}"#),
+            Self.query + "#snuffle_ask_window": (200, #"{"results":[[39,20]]}"#)
+        ])
+        let args = #"{"metric":"new_users","where":[{"property":"entry_client","op":"=","value":"phone"}],"from":"2026-11-19","to":"2026-11-19"}"#
+        for name in ["metric_daily", "metric_window"] {
+            let result = await ask(name, args, project: project)
+            let output = try AskToolsTests.object(result.output)
+            let sql = try #require(result.query)
+            #expect(output["metric"] as? String == "new_users" && output["count"] as? String == "people")
+            #expect(sql.contains("uniqExact") && sql.contains("person_id") && sql.contains("signup_confirmed"))
+            #expect(sql.contains("properties['entry_client']") && !sql.contains("$lib"))
+        }
+        project.metrics.newUsers = .firstSeen
+        let refused = try AskToolsTests.object(await ask("metric_daily", args, project: project).output)
+        #expect(refused["error"] as? String == "invalid")
+    }
+
     /// An event's properties are read once, then every call on it checks its names against them without asking again.
     @Test func readsAnEventsPropertiesOnceAndChecksEveryCallAgainstThem() async throws {
         let names = #"{"results":[{"property":"$os","sample_count":2,"sample_values":["iOS"]},{"property":"deck","sample_count":4,"sample_values":["Kanji"]},{"property":"score","sample_count":37,"sample_values":["80"]},{"property":"passed","sample_count":2,"sample_values":["true"]}]}"#

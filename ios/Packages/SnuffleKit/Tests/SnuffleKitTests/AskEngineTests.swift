@@ -117,7 +117,7 @@ struct AskEngineTests {
         let responses = AskDialect.request(.responses, items: thread.items, tools: AskTools.all, final: false)
         #expect(responses["tool_choice"] == "auto")
         #expect(responses["input"]?.items?.count == 3)
-        #expect(responses["input"]?.items?.last?["content"]?.items?.map { $0["text"]?.text ?? "" } == ["<context>\n{}\n</context>", "Locale zh-Hans. Time zone Asia/Tokyo.", "Q"])
+        #expect(responses["input"]?.items?.last?["content"]?.items?.map { $0["text"]?.text ?? "" } == ["<context>\n{}\n</context>", "Locale zh-Hans. Device time zone Asia/Tokyo.", "Q"])
         let window = try #require(responses["tools"]?.items?.first { $0["name"] == "metric_window" })
         #expect(window["strict"] == true)
         #expect(window["parameters"]?["properties"]?["project"]?["type"] == ["string", "null"])
@@ -248,7 +248,7 @@ struct AskEngineTests {
         let opening = Self.text(changed.items[2])
         #expect(opening.contains(#""numbers":[60]"#) && !opening.contains("unchanged"))
         #expect(opening.contains("<memory>\n(none)\n</memory>"))
-        #expect(opening.contains("Locale zh-Hans. Time zone Asia/Tokyo."))
+        #expect(opening.contains("Locale zh-Hans. Device time zone Asia/Tokyo."))
     }
 
     /// Past twelve earlier turns the older half goes at once, and the next question says everything again, since

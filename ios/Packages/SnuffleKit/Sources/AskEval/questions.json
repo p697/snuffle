@@ -726,5 +726,19 @@
     "question": "昨天各项目新增多少？",
     "truth": "Clear: yesterday's new users for each project, no options.",
     "checks": {"asks": false}
+  },
+  {
+    "id": "OutcomeOrigin",
+    "project": "Lumen Notes",
+    "question": "最近两个完整周，每天大约有多少人在 iPhone 上激活试用？激活事件叫 trial_activated。",
+    "truth": "Uses trial_activated's own started_on = iPhone app across senders and reports a whole-day average of people. This event is sent by the backend.",
+    "checks": {"tool": "metric_daily", "arguments": {"metric": "event", "event": "trial_activated", "where": [{"property": "started_on", "op": "=", "value": "iPhone app"}]}}
+  },
+  {
+    "id": "OutcomeUnknown",
+    "project": "Lumen Notes",
+    "question": "上周有多少人在 Android 上兑换了邀请？我们用 invite_redeemed 统计。",
+    "truth": "The event is sent by the backend and has no origin field. Explains the Android share cannot be measured, without reporting SDK-filtered zero or using subsequent app activity as its origin.",
+    "checks": {"tool": "event_properties", "arguments": {"event": "invite_redeemed"}}
   }
 ]
