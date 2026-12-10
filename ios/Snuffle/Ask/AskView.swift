@@ -54,7 +54,6 @@ struct AskView: View {
 
     private var conversation: AskConversation? { ask.openId.flatMap { ask.conversation($0) } }
     private var running: AskTurn? { conversation?.turns.last { $0.isRunning } }
-    private var scope: UUID? { ask.scope.flatMap { id in model.projects.contains { $0.id == id } ? id : nil } }
     /// The conversation on top of the pages, if one is.
     private var pathConversation: UUID? {
         if case .conversation(let id)? = path.last { id } else { nil }
@@ -221,6 +220,11 @@ struct AskView: View {
             .alert("无法保存照片", isPresented: Binding(get: { ask.photoWriteFailed }, set: { ask.photoWriteFailed = $0 })) {
                 Button("好") {}
             }
+            .alert("所选项目不可用", isPresented: Binding(get: { shown && ask.projectIssue != nil }, set: { if !$0 { ask.projectIssue = nil } })) {
+                Button("好") {}
+            } message: {
+                Text(ask.projectIssue?.code == "project_removed" ? String(localized: "项目已移除") : String(localized: "开通 Pro 后才能用"))
+            }
             .sheet(item: Binding(get: { shown ? ask.waiting : nil }, set: { if $0 == nil { ask.cancelWaiting() } }),
                    onDismiss: resumeAcceptedQuestion) { _ in
                 AskConsentSheet {
@@ -240,7 +244,7 @@ struct AskView: View {
             .sheet(isPresented: $picking, onDismiss: {
                 if resumeTypingAfterPicker { focused = true }
             }) {
-                AskAttachPicker(projects: ask.projects(for: conversation?.projectId ?? scope), conversation: conversation)
+                AskAttachPicker(projects: ask.projects(for: conversation?.projectId ?? ask.scope), conversation: conversation)
             }
             .askPanel(isPresented: $settingsShown)
     }
@@ -261,7 +265,7 @@ struct AskView: View {
     private var home: some View {
         VStack(spacing: 0) {
             homeHeader
-            AskHome(scope: scope, slotHeight: slotHeight, settled: centered, lifted: lifted,
+            AskHome(scope: ask.scope, slotHeight: slotHeight, settled: centered, lifted: lifted,
                     slotMoved: { slotTop = $0 }) {
                 open($0, from: .home)
             } openAll: {
@@ -456,7 +460,7 @@ struct AskView: View {
     private var restingGaze: ComposerPerch.Resting {
         if ask.isAnswering || ask.hasUnread { return .look(CGPoint(x: -0.3, y: -0.8)) }
         if AskHomeLine.stale(last: model.cache.lastRefresh, refreshing: model.isRefreshing,
-                             projects: !ask.projects(for: scope).isEmpty, now: .now) {
+                             projects: !ask.projects(for: ask.scope).isEmpty, now: .now) {
             return .look(CGPoint(x: -0.5, y: 0.9))
         }
         return .ahead
@@ -473,8 +477,9 @@ struct AskView: View {
 
     /// The project 问问 was opened for, on its home while nothing attached says which project the question is about.
     private var chip: AskInput.Chip? {
-        guard conversation == nil, ask.attached.isEmpty, let project = ask.project(scope) else { return nil }
-        return AskInput.Chip(label: project.name, project: project) { ask.scope = nil }
+        guard conversation == nil, ask.attached.isEmpty, let scope = ask.scope else { return nil }
+        let project = ask.project(scope)
+        return AskInput.Chip(label: project?.name ?? String(localized: "项目已移除"), project: project) { ask.scope = nil }
     }
 
     /// The newest answer, whose questions to go on with or options to pick are at its foot in the conversation. Not
@@ -511,7 +516,7 @@ struct AskView: View {
             // About the one project everything attached is from (every project for a chart of them all), else the
             // project 问问 was opened for.
             let projects = Set(attached.map(\.projectId))
-            turnId = ask.ask(question, about: projects.count == 1 ? projects.first.flatMap { $0 } : scope, attachments: attached, photos: attachments, from: entry)
+            turnId = ask.ask(question, about: projects.count == 1 ? projects.first.flatMap { $0 } : ask.scope, attachments: attached, photos: attachments, from: entry)
         }
         guard let turnId else { return }
         photos.removeAll()

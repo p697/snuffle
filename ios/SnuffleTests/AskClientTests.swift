@@ -162,22 +162,29 @@ final class AskClientTests: XCTestCase {
         XCTAssertTrue(AskStore.keepsThread(for: .failed))
         XCTAssertTrue(AskStore.keepsThread(for: .running))
 
+        let project = DemoWorld.projects[0]
+        var kept = AskThread(api: .responses, model: "official", question: "q", context: #"{"projects":[]}"#,
+                             history: [], tools: [], locale: nil, timeZone: nil)
         var stopped = AskTurn(question: "q")
         stopped.status = .stopped
-        XCTAssertTrue(AskStore.startsFreshOnRetry(stopped, keptModel: "official", currentModel: "official"))
+        XCTAssertTrue(AskStore.startsFreshOnRetry(stopped, kept: kept, currentModel: "official", project: nil))
         XCTAssertTrue(AskStore.tracksRetryStart(for: stopped))
 
         var interrupted = AskTurn(question: "q")
         interrupted.status = .failed
         interrupted.failure = .interrupted
-        XCTAssertFalse(AskStore.startsFreshOnRetry(interrupted, keptModel: "official", currentModel: "official"))
+        XCTAssertFalse(AskStore.startsFreshOnRetry(interrupted, kept: kept, currentModel: "official", project: nil))
         XCTAssertFalse(AskStore.tracksRetryStart(for: interrupted))
+        XCTAssertTrue(AskStore.startsFreshOnRetry(interrupted, kept: kept, currentModel: "official", project: project))
+        kept.context = AskContext.make(projects: [project], cache: RefreshCache(), now: .now)
+        XCTAssertFalse(AskStore.startsFreshOnRetry(interrupted, kept: kept, currentModel: "official", project: project))
+        XCTAssertTrue(AskStore.startsFreshOnRetry(interrupted, kept: kept, currentModel: "official", project: DemoWorld.projects[1]))
 
         var failed = AskTurn(question: "q")
         failed.status = .failed
         failed.failure = .offline
-        XCTAssertFalse(AskStore.startsFreshOnRetry(failed, keptModel: "official", currentModel: "official"))
+        XCTAssertFalse(AskStore.startsFreshOnRetry(failed, kept: kept, currentModel: "official", project: nil))
         XCTAssertTrue(AskStore.tracksRetryStart(for: failed))
-        XCTAssertTrue(AskStore.startsFreshOnRetry(failed, keptModel: "other", currentModel: "official"))
+        XCTAssertTrue(AskStore.startsFreshOnRetry(failed, kept: kept, currentModel: "other", project: nil))
     }
 }

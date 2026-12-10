@@ -1625,7 +1625,7 @@ private struct AskFailureView: View {
                     }
                 }
             }
-            if signIn != nil || code == "plan" || canRetry {
+            if signIn != nil || offersPro || canRetry {
                 HStack(spacing: 8) {
                     if let signIn {
                         Button(String(localized: "重新登录 \(signIn.platform.displayName)")) {
@@ -1635,7 +1635,7 @@ private struct AskFailureView: View {
                         }
                         .buttonStyle(WideButtonStyle(role: canRetry ? .secondary : .primary))
                     }
-                    if code == "plan" {
+                    if offersPro {
                         Button(String(localized: "看看 Pro")) { sheets.openPaywall(.ask) }
                             .buttonStyle(WideButtonStyle())
                     }
@@ -1654,7 +1654,9 @@ private struct AskFailureView: View {
 
     private var code: String { turn.failure?.code ?? "" }
 
-    private var canRetry: Bool { !["upgrade", "quota", "plan", "blocked", "attest"].contains(code) }
+    private var offersPro: Bool { code == "plan" || code == "project_locked" }
+
+    private var canRetry: Bool { !["upgrade", "quota", "plan", "blocked", "attest", "project_removed"].contains(code) }
 
     /// Under the title: an own provider's own words; when the week comes back; or that nothing was charged. A run that
     /// failed on our side gets its points back, one refused never took any (`PROTOCOL.md`, "Quota"); one cut off
@@ -1662,7 +1664,7 @@ private struct AskFailureView: View {
     private var note: String? {
         if turn.ownKey == true { return turn.failure?.message }
         if code == "quota" { return turn.failure?.resetsAt.map(AskQuota.reset) }
-        guard turn.status == .failed, !["offline", "interrupted", "state"].contains(code) else { return nil }
+        guard turn.status == .failed, !["offline", "interrupted", "state", "project_removed", "project_locked"].contains(code) else { return nil }
         return String(localized: "没扣额度")
     }
 
@@ -1683,7 +1685,8 @@ private struct AskFailureView: View {
         case "region": return String(localized: "问问暂不支持你所在的地区")
         case "upgrade": return String(localized: "更新 Snuffle 后才能接着问")
         case "quota": return String(localized: "额度用完了")
-        case "plan": return String(localized: "开通 Pro 后才能用")
+        case "plan", "project_locked": return String(localized: "开通 Pro 后才能用")
+        case "project_removed": return String(localized: "项目已移除")
         case "blocked": return String(localized: "这个账户暂时不能用问问")
         case "attest": return String(localized: "这台设备没通过校验")
         case "invalid": return String(localized: "这个问题发不出去，换个说法试试")
