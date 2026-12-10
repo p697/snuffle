@@ -412,11 +412,16 @@ final class AskStore {
         return [project]
     }
 
-    func project(_ id: UUID?) -> Project? { id.flatMap { id in model.projects.first { $0.id == id } } }
-
-    private func accessFailure(for id: UUID?) -> AskFailure? {
+    func project(_ id: UUID?, at index: Int? = nil) -> Project? {
         guard let id else { return nil }
-        guard let project = project(id) else { return AskFailure(code: "project_removed") }
+        let projects = model.projects
+        if let index, projects.indices.contains(index), projects[index].id == id { return projects[index] }
+        return projects.first { $0.id == id }
+    }
+
+    private func accessFailure(for id: UUID?, at index: Int? = nil) -> AskFailure? {
+        guard let id else { return nil }
+        guard let project = project(id, at: index) else { return AskFailure(code: "project_removed") }
         return model.isLocked(project) ? AskFailure(code: "project_locked") : nil
     }
 
@@ -784,6 +789,7 @@ final class AskStore {
         guard canSendToModel, let conversation = conversation(conversationId),
               let turn = conversation.turns.first(where: { $0.id == turnId }) else { return }
         let projects = projects(for: conversation.projectId)
+        let scopeFailure = projects.isEmpty ? accessFailure(for: conversation.projectId) : nil
         let own = ownModel
         let file = thread(turnId)
         var thread: AskThread
@@ -817,14 +823,12 @@ final class AskStore {
         beginBackground(turnId)
         defer { endBackground(turnId) }
 
-        let engine = engine(turn: turn, conversation: conversation, own: own, projects: projects)
+        let engine = engine(turn: turn, conversation: conversation, own: own)
         let progress: (AskEngine.Progress) -> Void = { [weak self] event in
             self?.show(event, turnId: turnId, projects: projects)
         }
         do {
-            if conversation.projectId != nil, projects.isEmpty {
-                throw accessFailure(for: conversation.projectId) ?? AskFailure(code: "project_locked")
-            }
+            if let scopeFailure { throw scopeFailure }
             var photoSpecs: [(index: Int, urls: [URL])] = []
             var remaining = AskPhoto.limit
             func queuePhotos(_ id: UUID, count: Int, at index: Int) {
@@ -903,13 +907,15 @@ final class AskStore {
 
     /// The engine for one question: model calls through the relay or to the own provider, tools on the phone, web
     /// searches through snuffle.ai.
-    private func engine(turn: AskTurn, conversation: AskConversation, own: (model: AskOwnModel, key: String)?, projects: [Project]) -> AskEngine {
+    private func engine(turn: AskTurn, conversation: AskConversation, own: (model: AskOwnModel, key: String)?) -> AskEngine {
         let runId = turn.questionId.uuidString.lowercased()
         let conversationId = conversation.id.uuidString.lowercased()
         let feature = turn.fromTask == true ? "task_ask" : "ask"
         let turnId = turn.id
         let asked = conversation.id
         let scope = conversation.projectId
+        // Model rounds recheck access after StoreKit answers. Reuse the position while the project stays there.
+        let index = scope.flatMap { id in model.projects.firstIndex { $0.id == id } }
         let fromTask = turn.fromTask == true
         let client = client
         let pro = model.pro
@@ -921,7 +927,7 @@ final class AskStore {
                 guard let self, self.canSendToModel else { throw CancellationError() }
                 let entitlement = own == nil ? await pro.askEntitlement() : nil
                 guard self.canSendToModel else { throw CancellationError() }
-                if let failure = self.accessFailure(for: scope) { throw failure }
+                if let failure = self.accessFailure(for: scope, at: index) { throw failure }
                 if let own { return self.own.send(own.model, key: own.key, request: request) }
                 return client.model(runId: runId, feature: feature, conversationId: conversationId, entitlement: entitlement, api: api, request: request) { [weak self] account in
                     self?.remember(account, entitlement: entitlement)
@@ -932,7 +938,10 @@ final class AskStore {
                     return AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
                 }
                 // As they are now: a change earlier in this question may have changed one, or added one.
-                let projects = self.current(projects, scope: scope)
+                let projects = self.projects(for: scope)
+                if scope != nil, projects.isEmpty {
+                    return AskToolResult(callId: call.id, output: #"{"error":"unavailable"}"#, title: call.name)
+                }
                 if AskTools[call.name]?.isChange == true {
                     return await self.changeTool(call, turnId: turnId, conversationId: asked, projects: projects)
                 }
@@ -1254,13 +1263,6 @@ final class AskStore {
         }
     }
 
-    /// `projects` as the person's projects are now: for a question about every project, a project added while it
-    /// waited too.
-    private func current(_ projects: [Project], scope: UUID?) -> [Project] {
-        if scope == nil { return self.projects(for: nil) }
-        return projects.map { project in model.projects.first { $0.id == project.id } ?? project }
-    }
-
     private func setChange(_ id: String, in turnId: UUID, _ edit: (inout AskChange) -> Void) {
         update(turnId) { turn in
             guard let index = turn.changes?.firstIndex(where: { $0.id == id }) else { return }
@@ -1328,7 +1330,7 @@ final class AskStore {
         }
         Analytics.askOffer(offer.kind, outcome: settled.status)
         guard settled.status == .done else { return .offered(settled, title: title, project: nil, tools: []) }
-        let now = current(projects, scope: scope)
+        let now = self.projects(for: scope)
         let added = AskTools.offered(for: now).map(\.name).filter { !toolsBefore.contains($0) }
         return .offered(settled, title: title, project: model.projects.first { $0.id == settled.projectId }, tools: added)
     }
