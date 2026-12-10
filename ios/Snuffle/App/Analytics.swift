@@ -452,6 +452,8 @@ enum Analytics {
         case search
         /// Proactive cat speech bubble above the refresh button.
         case catNudge = "cat_nudge"
+        /// Manual retry of a stopped or failed question (重新问 / 再试一次); background resume does not send `ask_started`.
+        case retry
     }
 
     static func askStarted(_ entry: AskEntry, scoped: Bool, ownKey: Bool, hasPhoto: Bool, attachments: [AskAttachment]) {

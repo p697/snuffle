@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Snuffle
 
@@ -95,5 +96,25 @@ final class AskHomeTests: XCTestCase {
         XCTAssertFalse(AskKeyboardDismiss.shouldDismiss(translation: CGPoint(x: 2, y: 6), velocity: CGPoint(x: 0, y: 500)), "too short")
         XCTAssertFalse(AskKeyboardDismiss.shouldDismiss(translation: CGPoint(x: 2, y: 10), velocity: CGPoint(x: 350, y: 400)), "sideways flick")
         XCTAssertFalse(AskKeyboardDismiss.shouldDismiss(translation: CGPoint(x: 0, y: -30), velocity: CGPoint(x: 0, y: -400)), "upward")
+    }
+
+    func testAppOpenTrackerIgnoresTransientInactiveOverlays() {
+        var tracker = AppOpenTracker()
+        // Initial launch counts once even if SwiftUI reports `.inactive` first.
+        XCTAssertFalse(tracker.record(.inactive))
+        XCTAssertTrue(tracker.record(.active))
+        XCTAssertFalse(tracker.record(.active))
+
+        // StoreKit, Face ID, permission prompts and OAuth sheets bounce `.inactive -> .active`.
+        XCTAssertFalse(tracker.record(.inactive))
+        XCTAssertFalse(tracker.record(.active))
+
+        // Only returning from `.background` arms the next `.active`.
+        XCTAssertFalse(tracker.record(.inactive))
+        XCTAssertFalse(tracker.record(.background))
+        XCTAssertFalse(tracker.record(.inactive))
+        XCTAssertTrue(tracker.record(.active))
+        XCTAssertFalse(tracker.record(.inactive))
+        XCTAssertFalse(tracker.record(.active))
     }
 }

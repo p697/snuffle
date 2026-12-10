@@ -93,4 +93,91 @@ final class AskClientTests: XCTestCase {
         XCTAssertEqual(AskOwnModel(provider: .custom, model: "m", base: " http://192.168.1.2:11434/v1 ").baseURL?.absoluteString, "http://192.168.1.2:11434/v1")
         XCTAssertEqual(AskOwnModel(provider: .openrouter, model: "x/y").transcriptName, "openrouter:x/y")
     }
+
+    func testIdentityCoalescesConcurrentAttestationsAndSkipsAlreadyReplacedKey() async {
+        @MainActor final class State {
+            var attempts = 0
+            var persisted: [String] = []
+        }
+        let state = State()
+        let identity = AskIdentity(installId: UUID(), keyId: nil) { state.persisted.append($0) }
+        async let first = identity.attest {
+            state.attempts += 1
+            try? await Task.sleep(for: .milliseconds(30))
+            return "key-1"
+        }
+        async let second = identity.attest {
+            state.attempts += 1
+            return "key-2"
+        }
+        let results = await [first, second]
+        XCTAssertEqual(results, [true, true])
+        XCTAssertEqual(state.attempts, 1, "concurrent callers share one attestation")
+        XCTAssertEqual(identity.currentKeyId, "key-1")
+        XCTAssertEqual(state.persisted, ["key-1"])
+
+        // A retry carrying an older failed key skips re-attestation once another request already rotated it.
+        let skipped = await identity.attest(replacing: "key-0") {
+            state.attempts += 1
+            return "key-3"
+        }
+        XCTAssertTrue(skipped)
+        XCTAssertEqual(state.attempts, 1)
+        XCTAssertEqual(identity.currentKeyId, "key-1")
+
+        // A retry carrying the current key rotates it once.
+        let rotated = await identity.attest(replacing: "key-1") {
+            state.attempts += 1
+            return "key-2"
+        }
+        XCTAssertTrue(rotated)
+        XCTAssertEqual(state.attempts, 2)
+        XCTAssertEqual(identity.currentKeyId, "key-2")
+        XCTAssertEqual(state.persisted, ["key-1", "key-2"])
+    }
+
+    func testIdentityAllowsRetryAfterFailedAttestation() async {
+        @MainActor final class State { var attempts = 0 }
+        let state = State()
+        let identity = AskIdentity(installId: UUID(), keyId: nil)
+        let first = await identity.attest {
+            state.attempts += 1
+            return nil
+        }
+        XCTAssertFalse(first)
+        XCTAssertNil(identity.currentKeyId)
+
+        let second = await identity.attest {
+            state.attempts += 1
+            return "key-recovered"
+        }
+        XCTAssertTrue(second)
+        XCTAssertEqual(state.attempts, 2)
+        XCTAssertEqual(identity.currentKeyId, "key-recovered")
+    }
+
+    func testStopAndDeleteDoNotKeepThreadAndManualRetryStartsFreshAndTracksStart() {
+        XCTAssertFalse(AskStore.keepsThread(for: .stopped))
+        XCTAssertFalse(AskStore.keepsThread(for: nil))
+        XCTAssertTrue(AskStore.keepsThread(for: .failed))
+        XCTAssertTrue(AskStore.keepsThread(for: .running))
+
+        var stopped = AskTurn(question: "q")
+        stopped.status = .stopped
+        XCTAssertTrue(AskStore.startsFreshOnRetry(stopped, keptModel: "official", currentModel: "official"))
+        XCTAssertTrue(AskStore.tracksRetryStart(for: stopped))
+
+        var interrupted = AskTurn(question: "q")
+        interrupted.status = .failed
+        interrupted.failure = .interrupted
+        XCTAssertFalse(AskStore.startsFreshOnRetry(interrupted, keptModel: "official", currentModel: "official"))
+        XCTAssertFalse(AskStore.tracksRetryStart(for: interrupted))
+
+        var failed = AskTurn(question: "q")
+        failed.status = .failed
+        failed.failure = .offline
+        XCTAssertFalse(AskStore.startsFreshOnRetry(failed, keptModel: "official", currentModel: "official"))
+        XCTAssertTrue(AskStore.tracksRetryStart(for: failed))
+        XCTAssertTrue(AskStore.startsFreshOnRetry(failed, keptModel: "other", currentModel: "official"))
+    }
 }
