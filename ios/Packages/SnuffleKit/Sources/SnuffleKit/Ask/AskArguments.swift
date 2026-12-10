@@ -61,6 +61,8 @@ struct AskMeasure: Equatable, Sendable {
         return resolved
     }
 
+    var includesEventCounts: Bool { metric == .event && people }
+
     /// Adds up across days and breakdown values: totals, not distinct people.
     var isAdditive: Bool {
         switch metric {
@@ -193,6 +195,12 @@ struct AskSpan: Equatable, Sendable {
     /// Every day of the span, in order.
     func dayList(in zone: TimeZone) -> [AskDay] {
         (0..<days).map { first.adding(days: $0, in: zone) }
+    }
+
+    /// Project-calendar weeks intersecting the entry dates, including partial boundary weeks.
+    func cohortWeeks(mondays: Bool, zone: TimeZone) -> [AskDay] {
+        let week = AskDay(LiveProvider.weekStart(of: start, mondays: mondays, zone: zone), in: zone)
+        return stride(from: 0, to: week.days(through: last), by: 7).map { week.adding(days: $0, in: zone) }
     }
 
     /// `range` in `zone` as of `now`: `to` defaults to today and is held there, `from` defaults to `defaultDays`

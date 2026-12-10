@@ -740,5 +740,35 @@
     "question": "上周有多少人在 Android 上兑换了邀请？我们用 invite_redeemed 统计。",
     "truth": "The event is sent by the backend and has no origin field. Explains the Android share cannot be measured, without reporting SDK-filtered zero or using subsequent app activity as its origin.",
     "checks": {"tool": "event_properties", "arguments": {"event": "invite_redeemed"}}
+  },
+  {
+    "id": "TrialReturn",
+    "project": "Lumen Notes",
+    "question": "Of people who started a trial from the browser on November 10–16, how many finished a passing review in the Android app on day 1 and day 7? Give the eligible counts and percentages.",
+    "truth": "Use the trial event attribution for entry and the passed property and Android sender for return. Count separately on each exact calendar day.",
+    "checks": {
+      "tool": "retention",
+      "arguments": {
+        "start": "trial_activated",
+        "returning": "review_finished",
+        "from": "2026-11-10",
+        "to": "2026-11-16"
+      },
+      "asks": false
+    }
+  },
+  {
+    "id": "ReviewAudience",
+    "project": "Lumen Notes",
+    "question": "For November 10–16, how many people finished a review and how many reviews did they finish? Give the overall figures and the breakdown by deck.",
+    "truth": "Read the independent distinct-person total and occurrence count across decks and the corresponding pair for each deck.",
+    "checks": {
+      "tool": "metric_window",
+      "arguments": {
+        "event": "review_finished",
+        "property": "deck"
+      },
+      "asks": false
+    }
   }
 ]

@@ -213,7 +213,7 @@ struct MetricWindowTool: PostHogTool {
     }
 
     let name = "metric_window"
-    let summary = "Distinct people (or totals) over a window and the one before it, in total and per breakdown value (top 15). today compares with yesterday up to the same time, this_month with the same days of last month, last_month with the month before, the others with as many days just before. For average people per day use metric_daily: this window counts each person only once across all days."
+    let summary = "Compare metric totals across two windows, overall and per breakdown (top 15). For an event, count=people includes distinct people and occurrences at both levels. today compares with yesterday up to the same time, this_month with the same days of last month, last_month with the month before, the others with as many days just before. For average people per day use metric_daily: this window counts each person only once across all days."
     let parameters = MetricArguments.measure + [
         ToolParameter("window", ToolParameter.string("Default last_7_days, or custom when from and to are given.", values: AskWindow.allCases.map(\.rawValue))),
         MetricArguments.day("from", "For window \"custom\": first day"), MetricArguments.day("to", "For window \"custom\": last day"),
@@ -223,7 +223,7 @@ struct MetricWindowTool: PostHogTool {
     let shapes: [ToolResultShape] = [.numbers, .split]
     let doc = ToolDoc(
         arguments: "`project`, `metric`, `event`, `count`, `window` (default `last_7_days`, or `custom` when `from`/`to` are given), `from`, `to`, `breakdown`, `platform`, `where`, `property`",
-        result: "Distinct people (or totals) over the window and over the one before it, in total and per breakdown value (top 15, `\"more\"` when there are others)."
+        result: "Window totals independently aggregated across all groups, and per breakdown value; event people also returns occurrences for both windows (top 15, `\"more\"` when there are others)."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
@@ -260,36 +260,80 @@ struct RetentionTool: PostHogTool {
         var start: String?
         /// The event that counts as coming back; nil: any counted activity.
         var returning: String?
+        var startPlatform: String?
+        var returnPlatform: String?
+        var startFilters: [AskFilter] = []
+        var returnFilters: [AskFilter] = []
+        var range = AskRange()
+
+        var entrySurface: String? { startPlatform ?? platform }
+        var returnSurface: String? { returnPlatform ?? platform }
+
+        func entryEvent(_ settings: MetricSettings) -> String? {
+            if let start { return start }
+            if platform == nil, case .event(let event) = settings.newUsers { return event }
+            return nil
+        }
+
+        func dates(clock: ProjectClock, mondays: Bool) throws(ToolInvalid) -> AskSpan {
+            let first = LiveProvider.weekStarts(weeks, mondays: mondays, clock: clock)[0]
+            let dates = range.from == nil ? AskRange(from: AskDay(first, in: clock.timeZone)) : range
+            return try AskSpan.resolve(dates, defaultDays: weeks * 7, now: clock.now, zone: clock.timeZone)
+        }
+
+        func check(_ settings: MetricSettings) throws(ToolInvalid) {
+            try AskQueries.check(platform: entrySurface, settings: settings)
+            try AskQueries.check(platform: returnSurface, settings: settings)
+            if !startFilters.isEmpty, entryEvent(settings) == nil {
+                throw ToolInvalid(detail: "start_where needs a start event or event-defined new users.")
+            }
+            if !returnFilters.isEmpty, returning == nil && settings.activityEvent == nil {
+                throw ToolInvalid(detail: "return_where needs a returning event or configured activity event.")
+            }
+        }
     }
 
     private enum Period: String, CaseIterable { case week, day }
 
     let name = "retention"
-    let summary = "Cohorts by the week people joined and how many came back: in each later calendar week, or on day 1, 3, 7, 14 and 30 after their first day (period day, the usual app benchmark). Can keep one platform and take the event that starts a cohort (e.g. an install or signup event) and the event that counts as coming back."
+    let summary = "Cohort retention. Set from/to for the dates people join; returns may occur later. Entry and return each have their own event, property filters and sender platform. Use start_where for an outcome's origin and return_platform for the client activity asked about. Day N is exact, by project calendar day."
     let parameters = [
-        ToolParameter("weeks", ToolParameter.integer("Weeks of cohorts: 4–12, default 8.")),
-        ToolParameter("period", ToolParameter.string("week (default): back in a later calendar week. day: back on exactly day N after the first day.", values: Period.allCases.map(\.rawValue))),
-        MetricArguments.platform,
-        ToolParameter("start", ToolParameter.string("Event whose first send puts someone in a cohort; default the project's new users.")),
-        ToolParameter("returning", ToolParameter.string("Event that counts as coming back; default any activity the project counts."))
+        ToolParameter("weeks", ToolParameter.integer("4–12, default 8. Rolling cohort weeks without dates; weekly output shows this many intervals including week 0.")),
+        ToolParameter("period", ToolParameter.string("week: later calendar weeks; day: exactly N calendar days after entry (default with dates).", values: Period.allCases.map(\.rawValue))),
+        MetricArguments.day("from", "First cohort entry day, inclusive; pair with to"),
+        MetricArguments.day("to", "Last cohort entry day, inclusive; does not end follow-up"),
+        ToolParameter("platform", ToolParameter.string("Optional legacy shared sender for both stages; without start this measures first use on the platform. Use separate stage filters for business outcomes.")),
+        ToolParameter("start", ToolParameter.string("First matching entry event; default the project's new-user definition.")),
+        ToolParameter("returning", ToolParameter.string("Name the event for the requested return action (look it up with events). Omit only for general activity retention.")),
+        ToolParameter("start_where", AskFilter.parameter("Attribution or other properties on the entry event, from event_properties.")),
+        ToolParameter("return_where", AskFilter.parameter("Properties on the return event only.")),
+        ToolParameter("start_platform", ToolParameter.string("Sender of the entry event only. Omit for an outcome attributed across senders.")),
+        ToolParameter("return_platform", ToolParameter.string("Sender of the return activity only. Use a project surface, or app:ios (iOS and iPadOS across app SDKs), app:android (Android app SDKs)."))
     ]
     let shapes: [ToolResultShape] = [.retention]
     let doc = ToolDoc(
-        arguments: "`project`, `weeks` (4–12, default 8), `period` (`week` or `day`), `platform`, `start`, `returning` (event names)",
-        result: "Cohorts by the week people joined (the project's new users, or the first send of `start`) and how many came back (any activity, or `returning`): in each later calendar week, or on day 1–30 after their first day. Only periods that are over count. Weeks start on the PostHog project's first weekday."
+        arguments: "`project`, `weeks`, `period`, `from`, `to`, `platform`, `start`, `returning`, `start_where`, `return_where`, `start_platform`, `return_platform`",
+        result: "Weekly cohorts over the entry dates, with independent entry and return conditions. Day N includes returned and eligible people, and the pooled percentage over completed observation days."
     )
 
     func arguments(_ read: ToolArguments) throws(ToolInvalid) -> Arguments {
-        Arguments(
+        let range = try read.range()
+        guard (range.from == nil) == (range.to == nil) else { throw ToolInvalid(detail: "Give both from and to for cohort entry dates.") }
+        let platform = try read.text("platform"), startPlatform = try read.text("start_platform"), returnPlatform = try read.text("return_platform")
+        guard platform == nil || (startPlatform == nil && returnPlatform == nil) else {
+            throw ToolInvalid(detail: "Use platform for both stages or set their sender platforms separately.")
+        }
+        return Arguments(
             weeks: try read.int("weeks", in: 4...12, default: 8),
-            byDay: try read.choice("period", Period.self, default: .week) == .day,
-            platform: try read.text("platform"),
-            start: try read.text("start"),
-            returning: try read.text("returning")
+            byDay: try read.choice("period", Period.self, default: range.from == nil ? .week : .day) == .day,
+            platform: platform, start: try read.text("start"), returning: try read.text("returning"),
+            startPlatform: startPlatform, returnPlatform: returnPlatform,
+            startFilters: try read.filters("start_where"), returnFilters: try read.filters("return_where"), range: range
         )
     }
 
     func title(_ arguments: Arguments, project: Project?) -> String {
+        if arguments.range.from != nil { return String(localized: "留存", bundle: .module) }
         let label = arguments.byDay
             ? String(localized: "近 \(arguments.weeks) 周的每日留存", bundle: .module)
             : String(localized: "近 \(arguments.weeks) 周的留存", bundle: .module)

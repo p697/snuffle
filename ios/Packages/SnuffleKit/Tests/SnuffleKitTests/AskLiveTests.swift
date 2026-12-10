@@ -110,6 +110,19 @@ extension LiveProviderTests {
         #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_property_names", "snuffle_ask_properties", "snuffle_ask_funnel"])
     }
 
+    @Test func countsOverlappingEventAudiencesOnceInTheTotal() async throws {
+        StubProtocol.reset([Self.query: (200, #"{"results":[["",3,1,5,2],["web",2,1,3,2],["android",2,0,2,0]]}"#)])
+        let result = await ask("metric_window", #"{"metric":"event","event":"lesson_finished","count":"people","breakdown":"platform"}"#)
+        let sql = try #require(result.query)
+        #expect(sql.contains("uniqExactIf(person_id") && sql.contains("countIf(") && sql.contains("GROUP BY ROLLUP(b)"))
+        let object = try AskToolsTests.object(result.output)
+        let total = try #require(object["total"] as? [String: Any])
+        #expect(total["current"] as? Int == 3 && total["currentEvents"] as? Int == 5)
+        #expect(total["previous"] as? Int == 1 && total["previousEvents"] as? Int == 2)
+        let rows = try #require(object["rows"] as? [[Any]])
+        #expect(rows.compactMap { $0[1] as? Int } == [2, 2] && rows.compactMap { $0[4] as? Int } == [3, 2])
+    }
+
     @Test func readsTheWeekStartForRetentionAndFunnels() async throws {
         StubProtocol.reset([
             "us.posthog.com/api/projects/42/": (200, #"{"timezone":"UTC","week_start_day":1}"#),
@@ -139,10 +152,15 @@ extension LiveProviderTests {
         let byDay = try AskToolsTests.object(daily.output)
         #expect(byDay["columns"] as? [String] == ["cohort", "new", "day1", "day3", "day7", "day14", "day30"])
         let dayRows = try #require(byDay["rows"] as? [[Any]])
-        #expect(dayRows.count == 2 && dayRows[0][1] as? Int == 50 && dayRows[0][2] as? Double == 20 && dayRows[0][3] is NSNull)
+        #expect(dayRows.count == 2 && dayRows[0][1] as? Int == 50 && dayRows[0][2] as? [Int] == [10, 50, 20] && dayRows[0][3] is NSNull)
+        #expect(dayRows[1][4] as? [Int] == [1, 20, 5], "the seven-day denominator is smaller than this cohort")
         let averages = try #require(byDay["averagePercent"] as? [String: Any])
         #expect(averages["day1"] as? Double == 17.8 && averages["day7"] as? Double == 8.6, "16 of 90, 6 of 70")
-        #expect((byDay["definition"] as? String)?.contains("first seen on iOS that week") == true && (byDay["definition"] as? String)?.contains("both counted on iOS only") == true)
+        let definition = try #require(byDay["definition"] as? String)
+        #expect(definition.contains("first seen") && definition.components(separatedBy: "sender: iOS").count == 3)
+        #expect(byDay["cohortPeople"] as? Int == 90)
+        #expect((byDay["returnedPeople"] as? [String: Int])?["day7"] == 6)
+        #expect((byDay["averageOverPeople"] as? [String: Int])?["day7"] == 70)
         let days = try #require(daily.visual?.retention)
         #expect(days.period == "Day" && days.rows.count == 2 && days.rows[1].rates[1] == 0.15 && days.rows[1].rates[7] == 0.05)
         #expect(days.rows[1].partial == 2 && days.rows[1].rates[2] == nil, "nobody's day 2 is over yet")

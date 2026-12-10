@@ -60,6 +60,8 @@ public enum AskQueries {
     /// The systems `platform` names when it is "ios" or "android" and the project's surfaces have no platform by that
     /// name; nil otherwise.
     static func systems(_ platform: String, settings: MetricSettings) -> [String]? {
+        if platform == "app:ios" { return ["iOS", "iPadOS"] }
+        if platform == "app:android" { return ["Android"] }
         guard settings.platformProperty == nil, let surfaces = settings.surfaces, !surfaces.contains(where: { $0.id == platform }) else { return nil }
         switch platform.lowercased() {
         case "ios": return ["iOS", "iPadOS"]
@@ -206,15 +208,15 @@ public enum AskQueries {
     /// `metric_window`: the count over `pair.current` and over `pair.previous` in one scan; with a breakdown, the
     /// total first (empty value, from ROLLUP) and the `windowTop` values with most in the current window, one more
     /// row telling whether there are others.
-    static func window(_ scan: Scan, settings: MetricSettings, pair: AskWindowPair, breakdown: AskBreakdown, platform: String?) -> String {
+    static func window(_ scan: Scan, settings: MetricSettings, pair: AskWindowPair, breakdown: AskBreakdown, platform: String?, includeEventCounts: Bool = false) -> String {
         let start = min(pair.previous.start, pair.current.start)
         let end = max(pair.previous.end, pair.current.end)
         let read = source(scan, settings: settings, breakdown: breakdown, platform: platform, start: start, end: end)
         let value = scan.firstSeen == nil ? scan.value : Aggregate(function: "count", argument: nil)
-        let columns = [
-            "\(value.when(between(read.time, pair.current.start, pair.current.end))) AS current",
-            "\(value.when(between(read.time, pair.previous.start, pair.previous.end))) AS previous"
-        ]
+        let current = between(read.time, pair.current.start, pair.current.end)
+        let previous = between(read.time, pair.previous.start, pair.previous.end)
+        var columns = ["\(value.when(current)) AS current", "\(value.when(previous)) AS previous"]
+        if includeEventCounts { columns += ["countIf(\(current)) AS current_events", "countIf(\(previous)) AS previous_events"] }
         // Events between two windows apart (this month so far against the same days of the last) are not read; first
         // use needs every event in between, so its subquery reads them anyway.
         let apart = scan.firstSeen == nil && pair.previous.end < pair.current.start
@@ -231,56 +233,50 @@ public enum AskQueries {
     /// The days after someone's first day that `retention` by day reads: each of the first two weeks, then day 30.
     public static let retentionDays = Array(0...14) + [30]
 
-    /// `retention`: cohorts by the week of each person's first day since `firstWeek`, and who came back. Cohorts are
-    /// people who first sent `start` then; else, on one platform, people first seen there (nothing counted there in
-    /// the lookback before); else new users as the project counts them: people who first sent its new-user event, or
-    /// people first seen. Coming back is sending `returning`, or else any counted activity. With `platform`, both are
-    /// kept to that platform.
-    /// Weekly: rows of cohort, weeks after (0 is the cohort itself) and people, by calendar week, starting on Sunday
-    /// (`mode` 0) or Monday (1) as the PostHog project says. By day: rows of cohort, day N after each person's first day
-    /// (`retentionDays`), the people whose day N is over, and how many of them came back on it. One scan, one row per
-    /// person with the days they came back.
-    static func retention(settings: MetricSettings, firstWeek: Date, mode: Int, clock: ProjectClock, byDay: Bool = false,
-                          platform: String? = nil, start: String? = nil, returning: String? = nil) -> String {
-        let settings = counting(settings, platform: platform)
-        let scope = PeopleScope(settings)
+    /// One bounded event scan for first matching entry and distinct return dates per person.
+    /// The lookback excludes repeat entrants. The entry end never cuts off later returns.
+    static func retention(settings: MetricSettings, span: AskSpan, mode: Int, clock: ProjectClock,
+                          arguments: RetentionTool.Arguments) -> String {
+        let entryScope = PeopleScope(counting(settings, platform: arguments.entrySurface))
+        let returnScope = PeopleScope(counting(settings, platform: arguments.returnSurface))
         let zone = PostHogQueries.literal(clock.timeZone.identifier)
         let day = "toDate(toTimeZone(timestamp, \(zone)))"
-        let active = scope.activeFilter ?? "1"
-        let back = returning.map { "event = \(PostHogQueries.literal($0))" } ?? active
-        let entry: String
-        var unit = "person_id"
-        switch (start, settings.newUsers) {
-        case (let start?, _): entry = "event = \(PostHogQueries.literal(start))"
-        case (nil, .event(let name)) where platform == nil: entry = "event = \(PostHogQueries.literal(name))"
-        // New to the platform (first counted event there): a new-user event is often sent from a server, on no platform.
-        case (nil, _):
-            entry = active
-            unit = scope.unit
+        func scoped(_ filter: String, platform: String?) -> String {
+            guard let platform else { return filter }
+            if let systems = systems(platform, settings: settings) {
+                return "(\(filter)) AND (\(PostHogQueries.condition(.app(library: nil, systems: systems))))"
+            }
+            return "(\(filter)) AND \(named(platformExpression(settings, asked: platform))) = \(PostHogQueries.literal(platform))"
         }
-        // The entry is read from the lookback before, so someone who sent it then (a reinstall, a second sign-up) is
-        // not new again; coming back counts from the first week.
-        let from = scope.lookback(from: firstWeek)
-        let since = "timestamp >= \(PostHogQueries.at(firstWeek))"
-        var conditions = ["timestamp >= \(PostHogQueries.at(from))", "(\(entry) OR (\(back) AND \(since)))"]
-        if let platform {
-            conditions.append("\(named(platformExpression(settings, asked: platform))) = \(PostHogQueries.literal(platform))")
-        }
+        let event = arguments.entryEvent(settings)
+        let entry = scoped(event.map { sends(of: $0, arguments.startFilters) } ?? entryScope.activeFilter ?? "1",
+                           platform: arguments.entrySurface)
+        let activity = arguments.returning.map { sends(of: $0, arguments.returnFilters) }
+            ?? ([returnScope.activeFilter ?? "1"] + arguments.returnFilters.map(condition)).joined(separator: " AND ")
+        let back = scoped(activity, platform: arguments.returnSurface)
+        let unit = event == nil ? entryScope.unit : "person_id"
+        let from = entryScope.lookback(from: span.start)
+        let since = "timestamp >= \(PostHogQueries.at(span.start))"
+        let followDays = arguments.byDay ? retentionDays.last! : 7 * arguments.weeks - 1
+        let until = min(clock.now, span.last.adding(days: followDays + 1, in: clock.timeZone).start(in: clock.timeZone))
+        let conditions = ["timestamp >= \(PostHogQueries.at(from))", "timestamp < \(PostHogQueries.at(until))",
+                          "((\(entry)) OR ((\(back)) AND \(since)))"]
         let people = "SELECT \(unit) AS u, minIf(\(day), \(entry)) AS d0, groupUniqArrayIf(\(day), \(back) AND \(since)) AS days FROM events "
-            + "WHERE \(conditions.joined(separator: " AND ")) GROUP BY u HAVING d0 >= toDate(\(PostHogQueries.literal(clock.dayKey(firstWeek))))"
-        if byDay {
+            + "WHERE \(conditions.joined(separator: " AND ")) GROUP BY u HAVING d0 >= toDate(\(PostHogQueries.literal(span.first.description))) "
+            + "AND d0 <= toDate(\(PostHogQueries.literal(span.last.description))) AND countIf(\(entry)) > 0"
+        if arguments.byDay {
             let today = "toDate(\(PostHogQueries.literal(clock.dayKey(clock.todayStart))))"
             let days = retentionDays.map(String.init).joined(separator: ", ")
             return "SELECT toString(toStartOfWeek(d0, \(mode))) AS cohort, k, countIf(k = 0 OR addDays(d0, k) < \(today)) AS eligible, "
                 + "countIf(k > 0 AND addDays(d0, k) < \(today) AND has(days, addDays(d0, k))) AS back FROM (\(people)) "
-                + "ARRAY JOIN [\(days)] AS k GROUP BY cohort, k ORDER BY cohort, k LIMIT \(13 * retentionDays.count)"
+                + "ARRAY JOIN [\(days)] AS k GROUP BY cohort, k ORDER BY cohort, k LIMIT \(15 * retentionDays.count)"
         }
         // Each person's weeks after their own (0 always, for the cohort itself), from the days they came back.
         let laters = "arrayConcat([0], arrayFilter(l -> l > 0, arrayDistinct(arrayMap(x -> intDiv(dateDiff('day', w0, toStartOfWeek(x, \(mode))), 7), "
             + "arrayFilter(x -> x >= d0, days)))))"
         return "SELECT toString(w0) AS cohort, later, count() AS people FROM "
             + "(SELECT toStartOfWeek(d0, \(mode)) AS w0, \(laters) AS laters FROM (\(people))) "
-            + "ARRAY JOIN laters AS later GROUP BY w0, later ORDER BY w0, later LIMIT 200"
+            + "ARRAY JOIN laters AS later WHERE later < \(arguments.weeks) GROUP BY w0, later ORDER BY w0, later LIMIT 200"
     }
 
     /// `engagement`: over the whole days of `span`, per platform (as the card names each event's) and in total

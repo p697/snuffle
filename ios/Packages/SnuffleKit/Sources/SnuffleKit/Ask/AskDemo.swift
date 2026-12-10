@@ -143,15 +143,15 @@ struct AskDemo: Sendable {
         let additive = measure.isAdditive || DemoWorld.askEvents(project.id).first { $0.name == measure.event }.map { $0.peopleShare >= 1 } == true
         /// A span's count and its values: days added up, or people over several days counted once (fewer than the
         /// days' sum). Yesterday, set against today so far, only up to the same time.
-        func count(_ span: AskSpan, upTo share: Double = 1, platform: String? = platform) -> (total: Double, values: [String: Double]) {
+        func count(_ span: AskSpan, upTo share: Double = 1, platform: String? = platform, counting: AskMeasure = measure) -> (total: Double, values: [String: Double]) {
             var total: [Double] = [], values: [String: [Double]] = [:]
             for day in span.dayList(in: zone) {
-                let parts = parts(measure, day: board[day], project: project, platform: platform).mapValues { $0 * share }
+                let parts = parts(counting, day: board[day], project: project, platform: platform).mapValues { $0 * share }
                 total.append(parts.values.reduce(0, +))
-                for (name, value) in split(parts, breakdown, measure: measure, project: project, day: day) { values[name, default: []].append(value) }
+                for (name, value) in split(parts, breakdown, measure: counting, project: project, day: day) { values[name, default: []].append(value) }
             }
             func combine(_ days: [Double]) -> Double {
-                additive || days.count <= 1 ? days.reduce(0, +) : (days.reduce(0, +) / Double(days.count) * Self.distinct(Double(days.count))).rounded()
+                counting.isAdditive || additive || days.count <= 1 ? days.reduce(0, +) : (days.reduce(0, +) / Double(days.count) * Self.distinct(Double(days.count))).rounded()
             }
             return (combine(total), values.mapValues(combine))
         }
@@ -172,9 +172,18 @@ struct AskDemo: Sendable {
         read.rows = ranked.prefix(AskQueries.windowTop).map {
             ($0, scaled(current.values[$0]!, scale.current), scaled(previous.values[$0] ?? 0, scale.previous))
         }
+        if measure.includesEventCounts {
+            var events = measure
+            events.people = false
+            let eventsNow = count(pair.current, counting: events), eventsBefore = count(pair.previous, upTo: sameTime, counting: events)
+            read.eventCounts[""] = (Int(eventsNow.total), Int(eventsBefore.total))
+            for row in read.rows {
+                read.eventCounts[row.value] = (Int(eventsNow.values[row.value] ?? 0), Int(eventsBefore.values[row.value] ?? 0))
+            }
+        }
         read.more = ranked.count > AskQueries.windowTop
         let scan = AskQueries.scan(measure, settings: project.metrics)
-        let query = scan.map { AskQueries.window($0, settings: project.metrics, pair: pair, breakdown: breakdown, platform: platform) }
+        let query = scan.map { AskQueries.window($0, settings: project.metrics, pair: pair, breakdown: breakdown, platform: platform, includeEventCounts: measure.includesEventCounts) }
         return AskOutput.window(read, measure: measure, project: project, window: window, pair: pair, breakdown: breakdown, platform: platform, now: now, query: query)
     }
 
@@ -194,43 +203,58 @@ struct AskDemo: Sendable {
     }
 
     func retention(_ arguments: RetentionTool.Arguments, project: Project) throws(ToolInvalid) -> AskOutcome {
-        guard project.posthog != nil, let pace = pace(project) else { return AskRun.noPostHog() }
-        try AskQueries.check(platform: arguments.platform, settings: project.metrics)
+        guard project.posthog != nil, pace(project) != nil else { return AskRun.noPostHog() }
+        try arguments.check(project.metrics)
+        var arguments = arguments
+        let entry = arguments.entryEvent(project.metrics)
+        if let event = entry, !arguments.startFilters.isEmpty { arguments.startFilters = try catalog(event, project: project).check(arguments.startFilters) }
+        let returning = arguments.returning ?? project.metrics.activityEvent
+        if let event = returning, !arguments.returnFilters.isEmpty { arguments.returnFilters = try catalog(event, project: project).check(arguments.returnFilters) }
         let clock = clock(project)
+        let span = try arguments.dates(clock: clock, mondays: mondays)
+        let starts = span.cohortWeeks(mondays: mondays, zone: clock.timeZone)
         let weeks = arguments.weeks
-        let starts = LiveProvider.weekStarts(weeks, mondays: mondays, clock: clock)
         let firstWeek = [DemoWorld.lumenId: 0.42, DemoWorld.ferryId: 0.35, DemoWorld.atlasId: 0.28][project.id] ?? 0.3
-        // One platform holds about half the people; an event that starts a cohort, a third of the new ones.
-        let share = (arguments.platform == nil ? 1 : 0.5) * (arguments.start == nil ? 1 : 0.35)
-        let today = clock.todayStart
+        let board = board(project, reaching: span.first, zone: clock.timeZone)
+        let measure = AskMeasure(arguments.start == nil ? .newUsers : .event, event: entry, filters: arguments.startFilters)
+        let repeated = arguments.start != nil && DemoWorld.askEvents(project.id).contains { $0.name == entry && $0.peopleShare < 1 }
+        let days = Double(span.days)
+        let firstShare = repeated ? Self.distinct(days) / days : 1
+        let returnShare = share(returning, arguments.returnFilters, project: project)
+            * (arguments.returnSurface == nil || arguments.returnSurface == arguments.entrySurface ? 1 : 0.5)
+        let today = AskDay(now, in: clock.timeZone)
         var read = AskOutput.Retention()
-        for (index, start) in starts.enumerated() {
-            let days = min(7, now.timeIntervalSince(start) / 86_400)
-            let size = Int(pace.yesterdayTotal * days * share * (0.8 + 0.2 * Double(index) / Double(max(1, weeks - 1))))
-            let week = AskDay(start, in: clock.timeZone)
+        for week in starts {
+            let first = max(week, span.first), last = min(week.adding(days: 6, in: clock.timeZone), span.last)
+            let joined = first.days(through: last)
+            let sizes = (0..<joined).map { offset in
+                let day = first.adding(days: offset, in: clock.timeZone)
+                let platform = arguments.entrySurface
+                let surface = platform == "app:ios" ? "ios" : platform == "app:android" ? "android" : platform
+                return parts(measure, day: board[day], project: project, platform: surface).values.reduce(0, +)
+            }
+            let size = Int((sizes.reduce(0, +) * firstShare).rounded())
             if arguments.byDay {
-                // Members joined evenly over the week's days so far; day N is over for those who joined N+ days ago.
-                let joined = max(1, min(7, Int(today.timeIntervalSince(start) / 86_400)))
                 var cells = [0: (eligible: size, back: 0)]
                 for day in AskQueries.retentionDays.dropFirst() {
-                    let over = (0..<joined).filter { start.addingTimeInterval(Double($0 + day) * 86_400) < today }.count
+                    let over = max(0, min(joined, first.days(through: today) - day - 1))
                     let eligible = size * over / joined
                     guard eligible > 0 else { continue }
-                    cells[day] = (eligible, Int(Double(eligible) * firstWeek * 0.8 * pow(Double(day), -0.55)))
+                    cells[day] = (eligible, Int(Double(eligible) * returnShare * firstWeek * 0.8 * pow(Double(day), -0.55)))
                 }
                 read.days[week] = cells
             } else {
                 var cells = [0: size]
-                for later in 1..<max(1, weeks - index) {
-                    let partial = index + later == weeks - 1 ? 0.6 : 1
-                    cells[later] = Int(Double(size) * firstWeek * pow(Double(later), -0.5) * partial)
+                let age = (week.days(through: today) - 1) / 7
+                for later in 1..<weeks where later <= age {
+                    let partial = later == age ? 0.6 : 1
+                    cells[later] = Int(Double(size) * returnShare * firstWeek * pow(Double(later), -0.5) * partial)
                 }
                 read.cohorts[week] = cells
             }
         }
-        let query = AskQueries.retention(settings: project.metrics, firstWeek: starts[0], mode: mondays ? 1 : 0, clock: clock, byDay: arguments.byDay,
-                                         platform: arguments.platform, start: arguments.start, returning: arguments.returning)
-        return AskOutput.retention(read, arguments, project: project, weeks: starts.map { AskDay($0, in: clock.timeZone) }, mondays: mondays, query: query)
+        let query = AskQueries.retention(settings: project.metrics, span: span, mode: mondays ? 1 : 0, clock: clock, arguments: arguments)
+        return AskOutput.retention(read, arguments, project: project, span: span, clock: clock, mondays: mondays, query: query)
     }
 
     func engagement(_ arguments: EngagementTool.Arguments, project: Project) throws(ToolInvalid) -> AskOutcome {
