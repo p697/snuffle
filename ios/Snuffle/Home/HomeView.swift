@@ -185,8 +185,18 @@ struct HomeView: View {
     }
 
     private func projectCard(_ project: Project, canReorder: Bool) -> some View {
-        NavigationLink(value: project.id) {
-            ProjectCard(project: project)
+        Group {
+            if model.isLocked(project) {
+                Button {
+                    sheets.openPaywall(.projects)
+                } label: {
+                    ProjectCard(project: project)
+                }
+            } else {
+                NavigationLink(value: project.id) {
+                    ProjectCard(project: project)
+                }
+            }
         }
         .buttonStyle(CardPressStyle())
         .contextMenu {
