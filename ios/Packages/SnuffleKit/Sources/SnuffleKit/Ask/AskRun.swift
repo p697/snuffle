@@ -103,8 +103,9 @@ enum AskRun {
     static func failed(_ platform: ConnectorID, _ error: Error, query: String? = nil) -> AskOutcome {
         let failure = LiveProvider.failure(platform, error)
         let signIn = failure.kind?.needsSignIn == true
+        let code = failure.kind == .rateLimited ? "rate_limited" : signIn ? "sign_in" : "failed"
         return AskOutcome(
-            json: .obj(["error": .string(signIn ? "sign_in" : "failed"), "source": .string(sourceName(platform)), "detail": .string(failure.message)]),
+            json: .obj(["error": .string(code), "source": .string(sourceName(platform)), "detail": .string(failure.message)]),
             detail: signIn
                 ? String(localized: "\(platform.displayName) 要重新登录", bundle: .module)
                 : String(localized: "\(platform.displayName) 没读到", bundle: .module),

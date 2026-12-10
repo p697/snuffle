@@ -102,7 +102,7 @@ struct CodeTool: SourceTool {
     static let places = 3
 
     let name = "code"
-    let summary = "The product's own code in its GitHub repositories (default branch). search: files where all its words appear, such as an event name (\"purchase_succeeded\"), a screen, a feature or a setting, with the lines that matched (up to 10 files). path: one file with numbered lines, or a folder's entries; around keeps the lines near a word. For event meaning, follow its tracking call to the executing code. A declaration lists allowed outcomes; the callback or branch shows which action actually happened. Use a known path and around for follow-up reads."
+    let summary = "The product's own code in its GitHub repositories (default branch). search: files where all its words appear, such as an event name (\"purchase_succeeded\"), a screen, a feature or a setting, with the lines that matched (up to 10 files). path: one file with numbered lines, or a folder's entries; around keeps the lines near a word. For event meaning, follow its tracking call to the executing code. A declaration lists allowed outcomes; the callback or branch shows which action actually happened. Use a known path and around for follow-up reads. If search is rate_limited, stop searching; file reads use a separate quota."
     let parameters = [
         ToolParameter("search", ToolParameter.string("Words or a name all of which a file must contain, as written in code (often English): \"paywall_shown\", \"onboarding step\". At most five words.")),
         ToolParameter("path", ToolParameter.string("A file or folder from a search result or a pull request, e.g. \"apps/mobile/src/services/analytics/events.ts\"; \"\" is the repository's top folder.")),

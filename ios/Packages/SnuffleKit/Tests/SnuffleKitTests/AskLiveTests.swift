@@ -110,6 +110,20 @@ extension LiveProviderTests {
         #expect(StubProtocol.seen.compactMap(StubProtocol.queryName) == ["snuffle_ask_property_names", "snuffle_ask_properties", "snuffle_ask_funnel"])
     }
 
+    @Test func distinguishesGitHubThrottlingFromMissingPermission() async throws {
+        let route = "api.github.com/search/code"
+        let url = try #require(URL(string: "https://" + route))
+        let client = provider(store: store).http
+        StubProtocol.reset([route: (403, #"{"message":"API rate limit exceeded"}"#)])
+        await #expect(throws: SourceError.rateLimited(.github)) { try await client.send(URLRequest(url: url), connector: .github) }
+        let throttle = AskRun.failed(.github, SourceError.rateLimited(.github))
+        #expect(throttle.failure?.kind == .rateLimited && throttle.json.text.contains("rate_limited"))
+        StubProtocol.reset([route: (403, #"{"message":"Resource not accessible"}"#)])
+        await #expect(throws: SourceError.forbidden(.github, "Resource not accessible")) { try await client.send(URLRequest(url: url), connector: .github) }
+        let limited = Data(#"{"data":null,"errors":[{"type":"RATE_LIMITED","message":"Try again later"}]}"#.utf8)
+        #expect(throws: SourceError.rateLimited(.github)) { try GitHubClient.data(from: limited) }
+    }
+
     @Test func countsOverlappingEventAudiencesOnceInTheTotal() async throws {
         StubProtocol.reset([Self.query: (200, #"{"results":[["",3,1,5,2],["web",2,1,3,2],["android",2,0,2,0]]}"#)])
         let result = await ask("metric_window", #"{"metric":"event","event":"lesson_finished","count":"people","breakdown":"platform"}"#)

@@ -127,7 +127,12 @@ public struct HTTPClient: Sendable {
             if connector == .posthog, PostHogOAuth.authenticationFailed(data) {
                 throw SourceError.unauthorized(connector)
             }
-            throw SourceError.forbidden(connector, connector == .stripe ? HTTPURLResponse.localizedString(forStatusCode: 403) : Self.detail(from: data))
+            let detail = connector == .stripe ? HTTPURLResponse.localizedString(forStatusCode: 403) : Self.detail(from: data)
+            if connector == .github, http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
+                || http.value(forHTTPHeaderField: "Retry-After") != nil || detail.localizedCaseInsensitiveContains("rate limit") {
+                throw SourceError.rateLimited(connector)
+            }
+            throw SourceError.forbidden(connector, detail)
         case 400 where connector == .posthog && request.url?.lastPathComponent == "token"
                 && JSONValue.parse(data)?["error"]?.string == "invalid_grant":
             throw SourceError.unauthorized(connector)
