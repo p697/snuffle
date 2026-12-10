@@ -25,7 +25,6 @@ struct AskHome: View {
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
     @Environment(RootSheets.self) private var sheets
-    @State private var projectToUnlock: UUID?
     @Environment(\.displayScale) private var scale
     @AppStorage("briefOfferHidden") private var briefOfferHidden = false
 
@@ -57,11 +56,6 @@ struct AskHome: View {
         }
         .overlay(alignment: .top) { live.padding(.top, 4) }
         .animation(.snappy(duration: 0.3), value: liveState)
-        .onChange(of: sheets.paywall) { previous, current in
-            guard previous == .projects, current == nil, let id = projectToUnlock else { return }
-            projectToUnlock = nil
-            if model.pro.isPro, ask.project(id) != nil { ask.scope = id }
-        }
         #if DEBUG
         .task { await askAtLaunch() }
         #endif
@@ -131,26 +125,24 @@ struct AskHome: View {
                         Divider()
                     }
                     ForEach(model.projects) { project in
-                        let locked = model.isLocked(project)
                         Button {
                             if model.isLocked(project) {
-                                projectToUnlock = project.id
                                 sheets.openPaywall(.projects)
                             } else {
                                 ask.scope = project.id
                             }
                         } label: {
-                            if locked || scope == project.id {
+                            if scope == project.id {
                                 Label {
                                     Text(verbatim: project.name)
                                 } icon: {
-                                    Image(systemName: locked ? "lock.fill" : "checkmark")
+                                    Image(systemName: "checkmark")
                                 }
                             } else {
                                 Text(verbatim: project.name)
                             }
                         }
-                        .accessibilityHint(Text("看看 Pro"), isEnabled: locked)
+                        .accessibilityHint(Text("看看 Pro"), isEnabled: model.isLocked(project))
                     }
                 } label: {
                     HStack(spacing: 5) {

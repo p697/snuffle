@@ -2424,7 +2424,7 @@ final class SnuffleUITests: XCTestCase {
         }
     }
 
-    func testAskLockedProjectIsSelectedAfterPurchaseEvenWithNoCredits() throws {
+    func testAskLockedProjectCanBePickedAfterPurchaseEvenWithNoCredits() throws {
         let session = try startFreeStoreKitSession()
         defer { session.clearTransactions() }
         let app = launchLive(["-tab", "ask", "-askConsented", "-askQuotaFixture", "out", "-askServer", "http://127.0.0.1:1"])
@@ -2439,6 +2439,9 @@ final class SnuffleUITests: XCTestCase {
         XCTAssertTrue(waitUntil(10) { purchase.isEnabled })
         purchase.tap()
         XCTAssertTrue(purchase.waitForNonExistence(timeout: 15))
+        XCTAssertFalse(app.descendants(matching: .any)["askInputChip"].exists, "the purchase leaves the scope unchanged")
+        app.buttons["askQuickScope"].tap()
+        tapMenuItem(app, "Quiet Atlas")
         XCTAssertTrue(app.staticTexts["Quiet Atlas"].waitForExistence(timeout: 5))
         XCTAssertTrue(field.isEnabled)
         XCTAssertFalse(app.buttons["askBack"].exists)
