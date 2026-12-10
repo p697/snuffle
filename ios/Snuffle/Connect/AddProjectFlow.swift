@@ -93,12 +93,15 @@ struct AddProjectFlow: View {
                 // The parent owns any project icon fetch running while a second source is connected.
                 var project = setup.draft.project
                 project.iconVersion = session.project.iconVersion
+                project.iconCustomized = session.project.iconCustomized
                 session.project = project
-                if setup.platform == .appStore, let app = project.appStore {
-                    session.adoptIcon(setup.draft.listingIcon, appId: app.appId)
+                let iconURL = setup.platform == .appStore ? setup.draft.listingIcon : nil
+                if setup.platform == .appStore { session.listingIcon = iconURL }
+                if session.isNewProject, let source = project.iconStoreSource(for: setup.platform) {
+                    session.adoptIcon(from: source, knownURL: iconURL)
                 }
                 connecting = nil
-                linked(added: setup.platform)
+                linked(added: setup.platform, iconURL: iconURL)
             }
             .environment(setup.draft)
         }
@@ -173,13 +176,16 @@ struct AddProjectFlow: View {
     }
 
     /// A source linked: a new project goes on to its summary, a saved one keeps it now and is read again.
-    private func linked(added: ConnectorID) {
+    private func linked(added: ConnectorID, iconURL: URL? = nil) {
         if enablePostHogRevenue, added == .posthog, session.project.posthog != nil, session.project.metrics.revenue == .none {
             session.project.metrics.revenue = .posthogEvent(event: "purchase", valueProperty: "value")
         }
         guard let original = session.original else { return showConnected() }
         let saved = session.finished
         model.save(project: saved)
+        if saved.canAutoAdoptIcon, let source = saved.iconStoreSource(for: added) {
+            model.adoptStoreIcon(for: saved.id, from: source, knownURL: iconURL)
+        }
         Task { await model.reread([saved]) }
         choose(saved.id)
         path.removeAll()
@@ -199,16 +205,27 @@ struct AddProjectFlow: View {
 
     private func finish() {
         session.keepIcon()
-        model.save(project: session.finished)
+        let saved = session.finished
+        model.save(project: saved)
+        if saved.canAutoAdoptIcon, let source = saved.iconStoreSources.first {
+            model.adoptStoreIcon(for: saved.id, from: source, knownURL: source.connector == .appStore ? session.listingIcon : nil)
+        }
         dismiss()
         Task { await model.refreshAll(trigger: .connect) }
     }
 
     /// The new sources go into the project the person already had for this product, instead of a second one.
     private func merge(into twin: Project) {
-        session.dropIcon()
-        let merged = twin.merging(session.finished)
+        let staged = session.takeStagedIcon()
+        var merged = twin.merging(session.finished)
+        if merged.canAutoAdoptIcon, let staged, let image = UIImage(data: staged),
+           let version = try? ProjectIcons.save(image, for: merged) {
+            merged.iconVersion = version
+        }
         model.save(project: merged)
+        if merged.canAutoAdoptIcon, let source = merged.iconStoreSources.first {
+            model.adoptStoreIcon(for: merged.id, from: source, knownURL: source.connector == .appStore ? session.listingIcon : nil)
+        }
         dismiss()
         Task { await model.refresh([merged], trigger: .connect) }
     }
@@ -490,6 +507,7 @@ private struct ConnectedPage: View {
         key.name = ""
         key.tint = .ink
         key.iconVersion = nil
+        key.iconCustomized = false
         // Taking the surfaces the first preview found must not read it again; changing them does.
         if key.metrics.surfaces == foundSurfaces { key.metrics.surfaces = nil }
         return key

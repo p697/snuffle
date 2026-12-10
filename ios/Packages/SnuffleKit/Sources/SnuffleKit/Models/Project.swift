@@ -27,9 +27,12 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
     /// Its PostHog events that record a completed payment (`PaymentEvent`), looked for again weekly; nil until first
     /// looked for.
     public var payments: PaymentEvents?
-    /// Set when the person picked a picture for the project; bumped on every change. The picture lives only on this
+    /// Set when the project has a local picture; bumped on every change. The picture lives only on this
     /// phone (`SharedContainer.projectIcon`), so it is lost with the app, like the rest of the local data.
     public var iconVersion: Int?
+    /// True when the person explicitly chose a picture or reverted to the monogram, so connecting a store later does
+    /// not replace their choice.
+    public var iconCustomized: Bool
     /// Stores the person said the product is not on, so the 商店 tab stops offering to connect them.
     public var storesLeftOut: Set<ConnectorID>
 
@@ -44,6 +47,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         cardCharts: [InsightTile] = [],
         dashboardChecked: Bool = false,
         iconVersion: Int? = nil,
+        iconCustomized: Bool = false,
         storesLeftOut: Set<ConnectorID> = []
     ) {
         self.id = id
@@ -53,6 +57,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         self.links = links
         self.metrics = metrics
         self.iconVersion = iconVersion
+        self.iconCustomized = iconCustomized
         self.storesLeftOut = storesLeftOut
         self.cardCharts = cardCharts
         self.dashboardChecked = dashboardChecked
@@ -76,18 +81,19 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         cardCharts: [InsightTile] = [],
         dashboardChecked: Bool = false,
         iconVersion: Int? = nil,
+        iconCustomized: Bool = false,
         storesLeftOut: Set<ConnectorID> = []
     ) {
         self.init(
             id: id, name: name, tint: tint, includeInRefresh: includeInRefresh,
             links: [posthog?.sourceLink, revenueCat?.sourceLink, appStore?.sourceLink, googlePlay?.sourceLink].compactMap { $0 },
             metrics: metrics, card: card, cardCharts: cardCharts, dashboardChecked: dashboardChecked,
-            iconVersion: iconVersion, storesLeftOut: storesLeftOut
+            iconVersion: iconVersion, iconCustomized: iconCustomized, storesLeftOut: storesLeftOut
         )
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, tint, includeInRefresh, links, metrics, card, cardCharts, boards, dashboardChecked, revenueChecked, payments, iconVersion, storesLeftOut
+        case id, name, tint, includeInRefresh, links, metrics, card, cardCharts, boards, dashboardChecked, revenueChecked, payments, iconVersion, iconCustomized, storesLeftOut
     }
 
     public init(from decoder: Decoder) throws {
@@ -101,6 +107,7 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         metrics = try container.decode(MetricSettings.self, forKey: .metrics)
         if let saved = try? container.decodeIfPresent(SavedRoles.self, forKey: .metrics), saved.isLegacy { metrics.migratingRoles() }
         iconVersion = try container.decodeIfPresent(Int.self, forKey: .iconVersion)
+        iconCustomized = try container.decodeIfPresent(Bool.self, forKey: .iconCustomized) ?? false
         cardCharts = try container.decodeIfPresent([InsightTile].self, forKey: .cardCharts) ?? []
         boards = try container.decodeIfPresent([DashboardRef].self, forKey: .boards)
         dashboardChecked = try container.decodeIfPresent(Bool.self, forKey: .dashboardChecked) ?? false
@@ -133,11 +140,15 @@ public struct Project: Codable, Identifiable, Hashable, Sendable {
         try container.encode(revenueChecked, forKey: .revenueChecked)
         try container.encodeIfPresent(payments, forKey: .payments)
         try container.encodeIfPresent(iconVersion, forKey: .iconVersion)
+        try container.encode(iconCustomized, forKey: .iconCustomized)
         try container.encode(storesLeftOut, forKey: .storesLeftOut)
     }
 
     /// The letter on the project's square badge.
     public var monogram: String { name.first.map { String($0).uppercased() } ?? "?" }
+
+    /// Whether connecting a store should automatically adopt its icon.
+    public var canAutoAdoptIcon: Bool { iconVersion == nil && !iconCustomized }
 
     /// A store listing's name without the tagline stores encourage: "Isaac Codex: TBOI Guide & Wiki" → "Isaac Codex".
     /// A name whose part before the separator is too short to stand alone is kept whole.

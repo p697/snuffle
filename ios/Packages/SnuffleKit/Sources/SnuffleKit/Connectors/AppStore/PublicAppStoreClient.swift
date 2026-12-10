@@ -94,6 +94,16 @@ public struct PublicAppStoreClient: Sendable {
         return try PublicAppStoreParsing.apps(data).first
     }
 
+    /// The app's store icon URL, checking `countries` first and falling back to `home` and the US storefront.
+    public func iconURL(appId: String, countries: [String] = [], home: String = "us") async -> URL? {
+        for country in Self.unique(countries + [home, "us"]) {
+            if let icon = try? await lookup(appId: appId, country: country)?.icon {
+                return icon
+            }
+        }
+        return nil
+    }
+
     /// The newest reviews written in each of `countries` (up to 50 each, a request each), read together. One country
     /// that fails fails them all, so the reviews kept from the last read are never replaced by a part of them.
     public func reviews(appId: String, countries: [String], projectId: UUID) async throws -> [Review] {
@@ -253,6 +263,7 @@ public enum PublicAppStoreParsing {
                 let bundleId: String?
                 let artistName: String?
                 let artworkUrl100: String?
+                let artworkUrl512: String?
                 let averageUserRating: Double?
                 let userRatingCount: Int?
                 let version: String?
@@ -274,7 +285,7 @@ public enum PublicAppStoreParsing {
                 name: name,
                 bundleId: bundleId,
                 developer: item.artistName,
-                icon: item.artworkUrl100.flatMap(URL.init(string:)),
+                icon: (item.artworkUrl512 ?? item.artworkUrl100).flatMap(URL.init(string:)),
                 rating: count > 0 ? item.averageUserRating : nil,
                 ratingCount: count,
                 version: item.version,

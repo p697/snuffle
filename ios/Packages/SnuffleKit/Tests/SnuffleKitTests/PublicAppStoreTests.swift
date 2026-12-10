@@ -18,6 +18,9 @@ struct PublicAppStoreTests {
         #expect(apps[0].rating == 4.70512 && apps[0].ratingCount == 2140)
         #expect(apps[0].icon?.absoluteString == "https://example.com/100x100bb.jpg")
         #expect(apps[1].rating == nil, "an app nobody rated has no rating, not 0")
+
+        let hiRes = #"{"resultCount":1,"results":[{"wrapperType":"software","trackId":1,"trackName":"Hi","bundleId":"com.example.hi","artworkUrl100":"https://example.com/100.jpg","artworkUrl512":"https://example.com/512.jpg"}]}"#
+        #expect(try PublicAppStoreParsing.apps(Data(hiRes.utf8)).first?.icon?.absoluteString == "https://example.com/512.jpg")
     }
 
     @Test func parsesTheReviewsFeedInEveryShape() throws {

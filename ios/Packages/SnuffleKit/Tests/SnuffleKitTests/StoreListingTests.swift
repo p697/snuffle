@@ -46,6 +46,41 @@ struct StoreListingTests {
         #expect(StorePageParsing.googlePlay("<html></html>") == StoreListing())
     }
 
+    @Test func readsAGooglePlayIconFromPageHTML() {
+        let full = """
+        <html>
+        <meta property="og:image" content="https://play-lh.googleusercontent.com/icon=s0-br30">
+        <img src="https://play-lh.googleusercontent.com/icon=w240-h480" srcset="https://play-lh.googleusercontent.com/icon=w480-h960 2x" alt="Icon image" itemprop="image" />
+        </html>
+        """
+        #expect(StorePageParsing.googlePlayIcon(full)?.absoluteString == "https://play-lh.googleusercontent.com/icon=w480-h960",
+                "prefers the full-bleed 2x icon over og:image")
+
+        let singleRes = #"<img data-src="https://bad.example/x.png" src="https://play-lh.googleusercontent.com/icon=w240-h480&amp;v=1" alt="Icon image" itemprop="image" />"#
+        #expect(StorePageParsing.googlePlayIcon(singleRes)?.absoluteString == "https://play-lh.googleusercontent.com/icon=w240-h480&v=1")
+
+        let ogOnly = #"<meta content="https://play-lh.googleusercontent.com/og-icon=s0-br30" property="og:image">"#
+        #expect(StorePageParsing.googlePlayIcon(ogOnly)?.absoluteString == "https://play-lh.googleusercontent.com/og-icon=s0-br30")
+
+        #expect(StorePageParsing.googlePlayIcon(#"<meta property="og:image" content="http://insecure.example/icon.png">"#) == nil)
+        #expect(StorePageParsing.googlePlayIcon("<html></html>") == nil)
+    }
+
+    @Test func tracksWhetherAProjectCanAutoAdoptAnIcon() throws {
+        var fresh = Project(name: "Lumen", tint: .ink)
+        #expect(fresh.canAutoAdoptIcon)
+
+        fresh.iconVersion = 1
+        #expect(!fresh.canAutoAdoptIcon, "a project with a picture already keeps it")
+
+        fresh.iconVersion = nil
+        fresh.iconCustomized = true
+        #expect(!fresh.canAutoAdoptIcon, "reverting to the monogram explicitly stops automatic store sync")
+
+        let decoded = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(fresh))
+        #expect(decoded.iconCustomized && !decoded.canAutoAdoptIcon)
+    }
+
     @Test func readsTheNewestVersionsReviewState() throws {
         let json = """
         {"data":[

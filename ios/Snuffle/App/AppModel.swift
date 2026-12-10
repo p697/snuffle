@@ -141,6 +141,7 @@ final class AppModel {
     @ObservationIgnored private var heldReviews: [String: ToDo] = [:]
 
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
+    @ObservationIgnored private var iconAdoptionTasks: [UUID: (id: UUID, task: Task<Void, Never>)] = [:]
     /// Counts refreshes' marks, so store ratings read for an earlier refresh get none.
     @ObservationIgnored private var markRound = 0
     @ObservationIgnored private var personalRead: Task<Void, Never>?
@@ -1226,7 +1227,49 @@ final class AppModel {
         syncAnalytics()
         Analytics.projectSaved(project, isNew: index == nil, projectCount: workspace.projects.count)
         SharedContainer.removeProjectIcons(project.id, keeping: project.iconVersion)
+        if !project.canAutoAdoptIcon {
+            iconAdoptionTasks.removeValue(forKey: project.id)?.task.cancel()
+        }
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// Adopts a connected store's icon for a saved project that still has its default monogram (and whose person did
+    /// not explicitly clear its picture). Owned here so dismissing the connect sheet never drops the fetch.
+    @discardableResult
+    func adoptStoreIcon(for projectId: UUID, from source: ProjectIcons.StoreSource, knownURL: URL? = nil, http: HTTPClient = HTTPClient()) -> Task<Void, Never>? {
+        guard !settings.demoMode,
+              let project = workspace.projects.first(where: { $0.id == projectId }),
+              project.canAutoAdoptIcon,
+              project.matchesIconSource(source) else { return nil }
+        iconAdoptionTasks.removeValue(forKey: projectId)?.task.cancel()
+        let token = UUID()
+        let task = Task { [weak self] in
+            defer {
+                if let self, self.iconAdoptionTasks[projectId]?.id == token {
+                    self.iconAdoptionTasks[projectId] = nil
+                }
+            }
+            guard let data = await ProjectIcons.fetchStoreIconData(from: source, knownURL: knownURL, http: http),
+                  !Task.isCancelled,
+                  let self,
+                  let current = self.workspace.projects.first(where: { $0.id == projectId }),
+                  current.canAutoAdoptIcon,
+                  current.matchesIconSource(source),
+                  let version = try? await ProjectIcons.save(data: data, for: current) else { return }
+            guard !Task.isCancelled,
+                  let index = self.workspace.projects.firstIndex(where: { $0.id == projectId }),
+                  self.workspace.projects[index].canAutoAdoptIcon,
+                  self.workspace.projects[index].matchesIconSource(source) else {
+                let keep = self.workspace.projects.first(where: { $0.id == projectId })?.iconVersion
+                SharedContainer.removeProjectIcons(projectId, keeping: keep)
+                return
+            }
+            var updated = self.workspace.projects[index]
+            updated.iconVersion = version
+            self.save(project: updated)
+        }
+        iconAdoptionTasks[projectId] = (token, task)
+        return task
     }
 
     /// Saves a card layout for `project`, or for every project when `everywhere` (each project's own events stay
@@ -1659,6 +1702,7 @@ final class AppModel {
     }
 
     func delete(project: Project) {
+        iconAdoptionTasks.removeValue(forKey: project.id)?.task.cancel()
         workspace.projects.removeAll { $0.id == project.id }
         ensureChangeLogLoaded()
         changeLog.forget(project: project.id)

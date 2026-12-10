@@ -21,12 +21,34 @@ public struct StorePageClient: Sendable {
     /// The app's Google Play page as `country`'s store shows it, in English so its date reads one way; nil when
     /// Google has no public page for it (not released yet, or testing only). The rating on it is that country's own.
     public func googlePlay(packageName: String, country: String) async throws -> StoreListing? {
+        guard let html = try await googlePlayHTML(packageName: packageName, country: country) else { return nil }
+        return StorePageParsing.googlePlay(html)
+    }
+
+    /// The app's Google Play icon URL in `country`'s store; nil when Google has no public page or icon for it.
+    public func googlePlayIcon(packageName: String, country: String) async throws -> URL? {
+        guard let html = try await googlePlayHTML(packageName: packageName, country: country) else { return nil }
+        return StorePageParsing.googlePlayIcon(html)
+    }
+
+    /// The app's Google Play icon URL across candidate countries (e.g. phone region then US).
+    public func googlePlayIcon(packageName: String, countries: [String]) async -> URL? {
+        var seen = Set<String>()
+        for country in countries.map({ $0.lowercased() }) where seen.insert(country).inserted {
+            if let icon = try? await googlePlayIcon(packageName: packageName, country: country) {
+                return icon
+            }
+        }
+        return nil
+    }
+
+    private func googlePlayHTML(packageName: String, country: String) async throws -> String? {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._"))
         guard !packageName.isEmpty, packageName.unicodeScalars.allSatisfy(allowed.contains),
               country.count == 2, country.allSatisfy({ $0.isASCII && $0.isLetter }),
               let url = URL(string: "https://play.google.com/store/apps/details?id=\(packageName)&hl=en&gl=\(country.lowercased())") else { return nil }
         do {
-            return StorePageParsing.googlePlay(String(decoding: try await page(url, connector: .googlePlay), as: UTF8.self))
+            return String(decoding: try await page(url, connector: .googlePlay), as: UTF8.self)
         } catch SourceError.http(.googlePlay, 404, _) {
             return nil
         }
@@ -91,6 +113,53 @@ public enum StorePageParsing {
             listing.updated = playDate(month: String(match.1), day: Int(match.2), year: Int(match.3))
         }
         return listing
+    }
+
+    /// The app icon URL on a Google Play page. Prefers the full-bleed `alt="Icon image"` image (2x from `srcset` when
+    /// present, else `src`) over `og:image`, which carries rounded corners baked in.
+    public static func googlePlayIcon(_ html: String) -> URL? {
+        for match in html.matches(of: #/<img\b[^>]*>/#) {
+            let tag = String(match.0)
+            guard tag.contains("alt=\"Icon image\"") || tag.contains("alt='Icon image'"),
+                  tag.contains("itemprop=\"image\"") || tag.contains("itemprop='image'") else { continue }
+            if let srcset = attribute("srcset", in: tag),
+               let first = srcset.split(separator: ",").first?.split(whereSeparator: \.isWhitespace).first,
+               let url = httpsURL(String(first)) {
+                return url
+            }
+            if let src = attribute("src", in: tag), let url = httpsURL(src) {
+                return url
+            }
+        }
+        for match in html.matches(of: #/<meta\b[^>]*>/#) {
+            let tag = String(match.0)
+            guard attribute("property", in: tag) == "og:image",
+                  let content = attribute("content", in: tag),
+                  let url = httpsURL(content) else { continue }
+            return url
+        }
+        return nil
+    }
+
+    private static func attribute(_ name: String, in tag: String) -> String? {
+        for quote in ["\"", "'"] {
+            var search = tag.startIndex..<tag.endIndex
+            let prefix = "\(name)=\(quote)"
+            while let range = tag.range(of: prefix, range: search) {
+                let boundary = range.lowerBound == tag.startIndex || tag[tag.index(before: range.lowerBound)].isWhitespace
+                if boundary, let end = tag[range.upperBound...].firstIndex(of: Character(quote)) {
+                    return tag[range.upperBound..<end].replacingOccurrences(of: "&amp;", with: "&")
+                }
+                search = range.upperBound..<tag.endIndex
+            }
+        }
+        return nil
+    }
+
+    private static func httpsURL(_ raw: String) -> URL? {
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https", url.host != nil else { return nil }
+        return url
     }
 
     private static let monthNumbers: [String: Int] = [
