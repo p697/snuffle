@@ -35,14 +35,17 @@ class VerificationTests(unittest.TestCase):
             self.assertIn(verify.PHOTO, lanes[0]["executed"])
             self.assertIn(verify.UNIT, lanes[0]["executed"])
 
-    def test_pressure_fallback_moves_all_pending_cases_and_keeps_reused_evidence(self):
-        for level in ("1", "2", "4", ""):
+    def test_busy_host_moves_pending_cases_and_keeps_reused_evidence(self):
+        for pressure, pgrep, devices, parallel in [("1", 1, 3, True), ("1", 1, 4, False), ("1", 0, 0, False),
+                                                   ("2", 1, 0, False), ("4", 1, 0, False), ("", 1, 0, False)]:
             lanes = [dict(executed=["A"]), dict(executed=["B"], reused=["C"])]
-            with patch.object(verify.sp, "run") as query, patch("builtins.print"):
-                query.return_value.stdout = level
+            commands = [sp.CompletedProcess([], 0, pressure), sp.CompletedProcess([], pgrep)]
+            booted = json.dumps({"devices": {"runtime": [{}] * devices}})
+            with patch.object(verify.sp, "run", side_effect=commands), patch.object(verify, "output", return_value=booted), \
+                    patch("builtins.print"):
                 verify.limit_concurrency(lanes)
-            self.assertEqual(lanes[0]["executed"], ["A"] if level == "1" else ["A", "B"])
-            self.assertEqual(lanes[1]["executed"], ["B"] if level == "1" else [])
+            self.assertEqual(lanes[0]["executed"], ["A"] if parallel else ["A", "B"])
+            self.assertEqual(lanes[1]["executed"], ["B"] if parallel else [])
             self.assertEqual(lanes[1]["reused"], ["C"])
 
     def test_reuse_requires_exact_inputs_and_device_and_never_renews_hits(self):

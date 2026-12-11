@@ -397,8 +397,8 @@ cd ios/Packages/SnuffleKit && swift test
 Use the verification script from a worktree. It builds once with XcodeGen and Xcode, then uses
 `test-without-building` and checks localization. With six or more UI cases, quick verification balances them
 by recent duration across up to two idle iOS 27 iPhones on the same runtime. App unit tests and photo
-selection run on the first phone. When macOS reports memory pressure or its state is unavailable, all
-pending tests use one simulator. Full, purchase, explicit `SNUFFLE_SIMULATOR=<UUID>` (including a renamed
+selection run on the first phone. When macOS reports memory pressure, the pressure state is unknown,
+another xcodebuild is running, or four or more simulators are already booted, pending tests use one simulator. Full, purchase, explicit `SNUFFLE_SIMULATOR=<UUID>` (including a renamed
 Duo) and `--serial` runs use one simulator. Only simulators started by the script are shut down.
 Each run leaves its JSON summary and per-device `.xcresult` bundles under `ios/build/verification`.
 

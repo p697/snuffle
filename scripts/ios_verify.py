@@ -140,14 +140,19 @@ def plan(cases, devices, history, fingerprint, purchases):
     return lanes
 
 
+def can_split():
+    # Check after compilation. Other tasks may have started while Xcode was building.
+    pressure = sp.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], capture_output=True, text=True)
+    if pressure.stdout.strip() != "1" or sp.run(["pgrep", "-x", "xcodebuild"], capture_output=True).returncode != 1:
+        return False
+    # Six active simulators caused paging and timing failures on the release machine.
+    booted = json.loads(output("xcrun", "simctl", "list", "devices", "booted", "-j"))["devices"]
+    return sum(map(len, booted.values())) < 4
+
+
 def limit_concurrency(lanes):
-    # Only launch a second simulator under normal macOS memory pressure.
-    if len(lanes) < 2 or not all(lane["executed"] for lane in lanes):
-        return
-    pressure = sp.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
-                      capture_output=True, text=True)
-    if pressure.stdout.strip() != "1":
-        print("Memory pressure elevated or unavailable. Running pending checks on one simulator.")
+    if len(lanes) == 2 and all(lane["executed"] for lane in lanes) and not can_split():
+        print("Busy host. Running pending checks on one simulator.")
         lanes[0]["executed"].extend(lanes[1]["executed"])
         lanes[1]["executed"].clear()
 
