@@ -12,26 +12,10 @@ CONFIG = Path.home() / ".config/snuffle/asc.json"
 
 def token(config):
     # Use macOS CryptoKit. Pass the private key through stdin, never argv or the environment.
-    signer = """
-import CryptoKit
-import Foundation
-func encode(_ data: Data) -> String {
-    data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
-        .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-}
-let input = try JSONDecoder().decode([String:String].self, from: FileHandle.standardInput.readDataToEndOfFile())
-let key = try P256.Signing.PrivateKey(pemRepresentation: input["pem"]!)
-let header = ["alg": "ES256", "kid": input["key"]!, "typ": "JWT"]
-let now = Int(Date().timeIntervalSince1970)
-var claims: [String:Any] = ["iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"]
-if let issuer = input["issuer"] { claims["iss"] = issuer } else { claims["sub"] = "user" }
-let body = try [header, claims].map { try encode(JSONSerialization.data(withJSONObject: $0)) }.joined(separator: ".")
-print(try body + "." + encode(key.signature(for: Data(body.utf8)).rawRepresentation))
-"""
     values = {"key": config["key"], "pem": Path(config["path"]).expanduser().read_text().strip()}
     if config.get("issuer"):
         values["issuer"] = config["issuer"]
-    return sp.check_output(["xcrun", "swift", "-"], input=json.dumps(values), text=True,
+    return sp.check_output(["xcrun", "swift", str(Path(__file__).with_name("asc-token.swift"))], input=json.dumps(values), text=True,
                            stderr=sp.DEVNULL, timeout=60).strip()
 
 
@@ -47,6 +31,9 @@ def status(response):
         return state
     included = {(i["type"], i["id"]): i["attributes"] for i in response.get("included", [])}
     links = build["relationships"]
+    app = links["app"]["data"]
+    if included[("apps", app["id"])]["bundleId"] != "ai.snuffle.app":
+        return "WRONG_APP"
     detail = links["buildBetaDetail"]["data"]
     if not detail:
         return "PROCESSING"
@@ -66,7 +53,7 @@ def wait(version, build):
     config = json.loads(CONFIG.read_text())
     query = urlencode({"filter[app]": config["app"], "filter[preReleaseVersion.version]": version,
                        "filter[preReleaseVersion.platform]": "IOS", "filter[version]": build,
-                       "include": "buildBetaDetail,betaGroups", "limit": 2})
+                       "include": "app,buildBetaDetail,betaGroups", "limit": 2})
     deadline = time.monotonic() + 600
     request = Request("https://api.appstoreconnect.apple.com/v1/builds?" + query,
                       headers={"Authorization": "Bearer " + token(config)})

@@ -68,15 +68,20 @@ def balance(cases, count, durations, units=True):
     return lanes
 
 
-def inputs():
+def source_inputs():
     # Local overrides, a dirty tree or a custom test environment must never produce reusable evidence.
     if (any((IOS / "Config" / name).exists() for name in ("Local.xcconfig", "Secrets.xcconfig"))
             or any(k.startswith("TEST_RUNNER_") for k in os.environ)
             or os.getenv("XCODE_XCCONFIG_FILE") or output("git", "status", "--porcelain", "--", ".", "../scripts")):
         return None
     return dict(ios=output("git", "rev-parse", "HEAD:ios"), scripts=output("git", "rev-parse", "HEAD:scripts"),
-                xcode=output("xcodebuild", "-version"), generator=output("xcodegen", "--version"),
-                dependencies=hashlib.sha256(LOCKFILE.read_bytes()).hexdigest())
+                xcode=output("xcodebuild", "-version"), generator=output("xcodegen", "--version"))
+
+
+def inputs(source):
+    if source:
+        return dict(source, dependencies=hashlib.sha256(LOCKFILE.read_bytes()).hexdigest())
+    return None
 
 
 def device_key(device):
@@ -94,7 +99,7 @@ def previous(directory):
             if (0 <= time.time() - data["time"] < 86400 and isinstance(data.get("durations"), dict)
                     and isinstance(data.get("lanes"), list) and isinstance(data.get("passed"), bool)):
                 yield data
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, FileNotFoundError):
             continue
 
 
@@ -137,25 +142,30 @@ def plan(cases, devices, history, fingerprint, purchases):
 
 def test_results(path, expected):
     data = json.loads(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(path)))
-    def walk(node):
-        yield node
-        for child in node.get("children", []):
-            yield from walk(child)
-    nodes = [item for root in data["testNodes"] for item in walk(root)]
-    cases = {n["name"].removesuffix("()"): n.get("durationInSeconds", 0)
-             for n in nodes if n["nodeType"] == "Test Case" and n.get("result") == "Passed"}
+
+    def walk(nodes):
+        for node in nodes:
+            yield node
+            yield from walk(node.get("children", []))
+
+    bundles = {node["nodeType"]: node for node in walk(data["testNodes"])
+               if node["nodeType"].endswith("test bundle") and node.get("result") == "Passed"}
+    if STORE in expected and UNIT not in expected:
+        raise RuntimeError("Purchase coverage requires the app suite")
     if UNIT in expected:
-        if not any(n["name"].removesuffix(".xctest") == UNIT and n.get("result") == "Passed" for n in nodes):
-            raise RuntimeError("Missing app unit tests")
-        cases[UNIT] = 0
-    if STORE in expected:
-        if not any(n["name"] == "ProStoreTests" and n.get("result") == "Passed" for n in nodes):
+        unit = bundles.get("Unit test bundle", {})
+        nodes = list(walk(unit.get("children", [])))
+        if unit.get("name") != UNIT or not nodes or any(n.get("result") == "Skipped" for n in nodes):
+            raise RuntimeError("Missing or skipped app unit tests")
+        if STORE in expected and not any(n["name"] == "ProStoreTests" and n.get("result") == "Passed" for n in nodes):
             raise RuntimeError("Missing purchase tests")
-        cases[STORE] = 0
-    missing = set(expected) - cases.keys()
+    ui = bundles.get("UI test bundle", {})
+    cases = {n["name"].removesuffix("()"): n["durationInSeconds"]
+             for n in walk(ui.get("children", [])) if n["nodeType"] == "Test Case" and n.get("result") == "Passed"}
+    missing = set(expected) - {UNIT, STORE} - cases.keys()
     if missing:
         raise RuntimeError(f"Tests missing or skipped: {sorted(missing)}")
-    return {k: cases[k] for k in expected if k not in (UNIT, STORE)}
+    return cases
 
 
 def seed(device):
@@ -222,10 +232,11 @@ def main(argv=None):
     stamp = f"{args.mode}-{time.time_ns()}"
     commit = output("git", "rev-parse", "HEAD")
     print(f"Verifying {commit} ({args.mode})")
+    source = None if full else source_inputs()
     run("xcodegen", "generate", "--quiet")
     run("xcodebuild", "build-for-testing", *PROJECT, "-destination", "id=" + devices[0]["udid"],
         "COMPILER_INDEX_STORE_ENABLE=NO", seconds=1800)
-    fingerprint = None if full else inputs()
+    fingerprint = inputs(source)
     report = dict(commit=commit, inputs=fingerprint, time=time.time(), passed=False, lanes=[], durations={},
                   buildSeconds=round(time.monotonic() - started, 1))
     report["lanes"] = plan([] if full else cases, devices, history, fingerprint if args.reuse else None, args.purchases)
@@ -239,7 +250,7 @@ def main(argv=None):
             for task in tasks:
                 report["durations"].update(task.result())
         run("python3", "scripts/localization.py", "check", "--derived-data", str(DD))
-        if fingerprint and (inputs() != fingerprint or output("git", "rev-parse", "HEAD") != commit):
+        if fingerprint and (inputs(source_inputs()) != fingerprint or output("git", "rev-parse", "HEAD") != commit):
             raise RuntimeError("Verification inputs changed while tests ran")
         report["passed"] = True
     finally:

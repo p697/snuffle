@@ -1,6 +1,7 @@
 """Run with python3 -B scripts/test_ios_release.py. No simulator, credentials or Apple writes."""
 import json
 from pathlib import Path
+import subprocess as sp
 import tempfile
 import time
 import unittest
@@ -78,17 +79,44 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(testflight.retryable("Uploading to App Store Connect… TLS failure"))
         self.assertFalse(testflight.retryable("Upload succeeded. TLS failure"))
 
+    def test_upload_failure_keeps_archive_and_never_retries_ambiguous_transfer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            receipt = directory / "receipt.json"
+            record = dict(version="1.2.3", build="42", commit="a" * 40, binaries={})
+            def transfer(command, **kwargs):
+                kwargs["stdout"].write("Uploading to App Store Connect… TLS failure")
+                return sp.CompletedProcess(command, 1)
+            with patch.object(testflight, "IOS", directory), patch.object(testflight, "check_source"), \
+                    patch.object(testflight, "check_archive", return_value={}), \
+                    patch.object(testflight.sp, "run", side_effect=transfer) as send:
+                with patch("builtins.print"), self.assertRaises(SystemExit):
+                    testflight.upload(directory / "archive", receipt, record)
+                send.assert_called_once()
+            self.assertEqual("uploading", json.loads(receipt.read_text())["stage"])
+
+    def test_only_matching_archive_can_be_sent(self):
+        record = dict(version="1.2.3", build="42", commit="a" * 40, binaries={"app": "old"})
+        with patch.object(testflight, "check_source"), patch.object(testflight, "check_archive", return_value={}), \
+                patch.object(testflight.sp, "run") as send, self.assertRaises(SystemExit):
+            testflight.upload(Path("archive"), Path("receipt"), record)
+        send.assert_not_called()
+
     def test_team_and_testing_are_both_required(self):
         build = dict(attributes=dict(processingState="PROCESSING"),
-                     relationships=dict(buildBetaDetail=dict(data=dict(id="d")), betaGroups=dict(data=[dict(id="g")])))
+                     relationships=dict(app=dict(data=dict(id="a")), buildBetaDetail=dict(data=dict(id="d")), betaGroups=dict(data=[dict(id="g")])))
         detail = dict(type="buildBetaDetails", id="d", attributes=dict(internalBuildState="READY_FOR_BETA_TESTING"))
         group = dict(type="betaGroups", id="g", attributes=dict(name="Team", isInternalGroup=True))
-        response = dict(data=[build], included=[detail, group])
+        app = dict(type="apps", id="a", attributes=dict(bundleId="ai.snuffle.app"))
+        response = dict(data=[build], included=[detail, group, app])
         self.assertEqual("PROCESSING", asc.status(response))
         build["attributes"]["processingState"] = "VALID"
         self.assertEqual("READY_FOR_BETA_TESTING", asc.status(response))
         detail["attributes"]["internalBuildState"] = "IN_BETA_TESTING"
         self.assertEqual("TESTING", asc.status(response))
+        app["attributes"]["bundleId"] = "other"
+        self.assertEqual("WRONG_APP", asc.status(response))
+        app["attributes"]["bundleId"] = "ai.snuffle.app"
         group["attributes"]["isInternalGroup"] = False
         self.assertEqual("NO_TEAM", asc.status(response))
         self.assertEqual("NOT_VISIBLE", asc.status(dict(data=[])))

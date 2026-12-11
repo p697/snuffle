@@ -31,12 +31,12 @@ udid=$(python3 -c '
 import json, sys
 named = sys.argv[2]
 for d in json.load(open(sys.argv[1]))["result"]["devices"]:
-  h, c = d["hardwareProperties"], d["connectionProperties"]
-  if h.get("reality") != "physical" or h.get("deviceType") != "iPhone":
-      continue
-  chosen = named in (h.get("udid"), d["deviceProperties"].get("name")) if named else c.get("transportType") == "wired"
-  if chosen:
-      print(h["udid"]); break
+    h, c = d["hardwareProperties"], d["connectionProperties"]
+    if h.get("reality") != "physical" or h.get("deviceType") != "iPhone":
+        continue
+    chosen = named in (h.get("udid"), d["deviceProperties"].get("name")) if named else c.get("transportType") == "wired"
+    if chosen:
+        print(h["udid"]); break
 ' "$list" "${SNUFFLE_DEVICE:-}")
 if [ -z "$udid" ]; then
   if [ -n "${SNUFFLE_DEVICE:-}" ]; then echo "No iPhone named $SNUFFLE_DEVICE." >&2; else echo "No iPhone connected by cable." >&2; fi
