@@ -397,7 +397,8 @@ cd ios/Packages/SnuffleKit && swift test
 Use the verification script from a worktree. It builds once with XcodeGen and Xcode, then uses
 `test-without-building` and checks localization. With six or more UI cases, quick verification balances them
 by recent duration across up to two idle iOS 27 iPhones on the same runtime. App unit tests and photo
-selection run on the first phone. Full, purchase, explicit `SNUFFLE_SIMULATOR=<UUID>` (including a renamed
+selection run on the first phone. When macOS reports memory pressure or its state is unavailable, all
+pending tests use one simulator. Full, purchase, explicit `SNUFFLE_SIMULATOR=<UUID>` (including a renamed
 Duo) and `--serial` runs use one simulator. Only simulators started by the script are shut down.
 Each run leaves its JSON summary and per-device `.xcresult` bundles under `ios/build/verification`.
 
@@ -549,8 +550,9 @@ The App Store record is "Snuffle" (`ai.snuffle.app`, team C8TM82D73W). Pro uses 
 2. Before distributing a build to external testers or submitting to App Store review, use full regression for
    the release commit. The `iOS full regression` workflow runs nightly on `main` and can be started early with
    `gh workflow run ios-regression.yml --ref main`. Add `-f purchases=true` when purchasing changes. Check for a
-   successful run for the exact release SHA with the command below. A purchase change needs a run titled
-   `iOS full regression (with purchases)`. For local full verification, also run the SnuffleKit tests.
+   successful run with `gh run list --workflow ios-regression.yml --branch main --commit "$commit" --status success --json displayTitle,url`.
+   A purchase change needs a run titled `iOS full regression (with purchases)`. For local full verification,
+   also run the SnuffleKit tests.
 3. For an authorized internal release, run the following from the release worktree under the storage
    guard. Supply the actual affected UI cases. Do not run a separate verification or patch the script.
    The release command checks the local main history without fetching, verifies the selection, checks

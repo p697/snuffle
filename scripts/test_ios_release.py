@@ -35,6 +35,16 @@ class VerificationTests(unittest.TestCase):
             self.assertIn(verify.PHOTO, lanes[0]["executed"])
             self.assertIn(verify.UNIT, lanes[0]["executed"])
 
+    def test_pressure_fallback_moves_all_pending_cases_and_keeps_reused_evidence(self):
+        for level in ("1", "2", "4", ""):
+            lanes = [dict(executed=["A"]), dict(executed=["B"], reused=["C"])]
+            with patch.object(verify.sp, "run") as query, patch("builtins.print"):
+                query.return_value.stdout = level
+                verify.limit_concurrency(lanes)
+            self.assertEqual(lanes[0]["executed"], ["A"] if level == "1" else ["A", "B"])
+            self.assertEqual(lanes[1]["executed"], ["B"] if level == "1" else [])
+            self.assertEqual(lanes[1]["reused"], ["C"])
+
     def test_reuse_requires_exact_inputs_and_device_and_never_renews_hits(self):
         lanes = verify.plan(verify.SMOKE, self.devices, [], None, False)
         history = [dict(passed=True, inputs="tree", lanes=lanes)]

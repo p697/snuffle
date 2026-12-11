@@ -140,6 +140,18 @@ def plan(cases, devices, history, fingerprint, purchases):
     return lanes
 
 
+def limit_concurrency(lanes):
+    # Only launch a second simulator under normal macOS memory pressure.
+    if len(lanes) < 2 or not all(lane["executed"] for lane in lanes):
+        return
+    pressure = sp.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
+                      capture_output=True, text=True)
+    if pressure.stdout.strip() != "1":
+        print("Memory pressure elevated or unavailable. Running pending checks on one simulator.")
+        lanes[0]["executed"].extend(lanes[1]["executed"])
+        lanes[1]["executed"].clear()
+
+
 def test_results(path, expected):
     data = json.loads(output("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(path)))
 
@@ -240,6 +252,7 @@ def main(argv=None):
     report = dict(commit=commit, inputs=fingerprint, time=time.time(), passed=False, lanes=[], durations={},
                   buildSeconds=round(time.monotonic() - started, 1))
     report["lanes"] = plan([] if full else cases, devices, history, fingerprint if args.reuse else None, args.purchases)
+    limit_concurrency(report["lanes"])
     for lane in report["lanes"]:
         if lane["reused"]:
             print("Reused:", lane["reused"])
