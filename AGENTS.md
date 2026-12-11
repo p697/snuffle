@@ -29,10 +29,12 @@ folder's README. Product and architecture follow the code; fix docs you find sta
 
 ## Builds and deploys
 
-- Anything installed on the owner's iPhone or uploaded to TestFlight is built by `scripts/ios-build.sh device` or
-  `scripts/ios-build.sh testflight`. Both sync the primary checkout and build it at the latest main, so a build
-  always maps to a merged commit. Unmerged work is checked in its worktree (simulator or tests), not packaged,
-  unless the owner asks to preview it.
+- Use `scripts/ios-build.sh device` for the owner's iPhone. For TestFlight, fetch main **once at request time**,
+  record its full SHA and create a dedicated worktree at that SHA. Never reselect main on retry or resume.
+  Run `scripts/ios-build.sh testflight --commit <SHA> [--purchases] <affected UI test names...>` there under
+  the storage guard. This command verifies, archives, uploads and checks distribution. Do not run a separate
+  quick pass first. See "Release" in `ios/README.md` for the smoke-only case, recovery and Team confirmation.
+  Unmerged work stays on simulators unless the owner asks to preview it.
 - TestFlight uploads, App Store submissions and anything public need the owner's explicit go-ahead each time.
 - snuffle.ai and admin.snuffle.ai (the owner's view of 问问, `server/admin/`) deploy only through
   `.github/workflows/deploy.yml` on merge to main. Do not run `wrangler deploy` locally.
@@ -70,15 +72,17 @@ folder's README. Product and architecture follow the code; fix docs you find sta
 - Test what the change touches:
   - site: `cd site && pnpm install --frozen-lockfile && pnpm run check`
   - SnuffleKit: `cd ios/Packages/SnuffleKit && swift test`
-  - app: run the app unit tests and the UI cases for the changed screens on iOS 27. Add German and Arabic for
+  - release tooling: `python3 -B scripts/test_ios_release.py`. Never upload to exercise the pipeline.
+  - app: use `scripts/ios-verify.sh quick <cases...>` on the final committed tree so a later internal release
+    can reuse the successful checks. Run the app unit tests and the UI cases for the changed screens on iOS 27. Add German and Arabic for
     layout changes. For any UI or navigation change, verify on an iPhone Duo simulator (outer display + adaptive
     layout unit tests, plus regular-width layout check when adding or changing screens). Check all localized strings
     after building. Every `xcodebuild test` passes
     `-test-timeouts-enabled YES -maximum-test-execution-time-allowance 180` (as `scripts/ios-verify.sh` does) and
     runs under `timeout`, so a hang fails instead of waiting: the first run on a new simulator can hang on
     StoreKit's cold start and never return.
-  - internal TestFlight: verify the latest merged commit with `scripts/ios-verify.sh quick` and the UI cases
-    affected since the last uploaded build. Its default smoke cases cover launch, refresh and Ask consent. For
+  - internal TestFlight: include the UI cases affected since the last uploaded build in the command above.
+    Its default smoke cases cover launch, refresh and Ask consent. For
     purchases, sign-in, permissions or shared navigation, exercise the affected flows and include `--purchases`
     when purchasing changes. Reuse successful checks when they cover identical inputs.
   - external TestFlight and App Store review: require full iOS regression for the release commit. Reuse the

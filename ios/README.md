@@ -394,9 +394,12 @@ cd ios && xcodegen generate
 cd ios/Packages/SnuffleKit && swift test
 ```
 
-Use the verification script from a worktree. It warms one iOS 27 iPhone simulator, runs the app unit tests,
-checks localization from the build, and leaves the `.xcresult` under `ios/build/verification`. Pass a simulator UUID
-as `SNUFFLE_SIMULATOR` to select it explicitly. A simulator booted by the script is shut down when it exits.
+Use the verification script from a worktree. It builds once with XcodeGen and Xcode, then uses
+`test-without-building` and checks localization. With six or more UI cases, quick verification balances them
+by recent duration across up to two idle iOS 27 iPhones on the same runtime. App unit tests and photo
+selection run on the first phone. Full, purchase, explicit `SNUFFLE_SIMULATOR=<UUID>` (including a renamed
+Duo) and `--serial` runs use one simulator. Only simulators started by the script are shut down.
+Each run leaves its JSON summary and per-device `.xcresult` bundles under `ios/build/verification`.
 
 ```bash
 scripts/ios-verify.sh quick testNewChatLiftsComposerAboveKeyboard
@@ -410,6 +413,14 @@ screens. For layout changes, include `testLanguage_de` and `testLanguage_ar`. Fu
 cases. Each test has a three-minute timeout. In either mode, use `--purchases` for changes to purchasing to
 include the StoreKit unit tests. The photo selection test needs at
 least ten photos in the simulator library. The regression workflow seeds it with the site's public demo screenshots.
+
+Run quick verification on the final committed source to record reusable checks. Development runs always
+execute the selected tests unless given `--reuse`. Internal releases automatically use `--reuse`. The last
+24 local reports in the common Git directory are eligible for 24 hours. Matching requires the same iOS
+and scripts trees, resolved packages, Xcode, XcodeGen, runtime, model and simulator. Only newly executed
+checks earn a timestamp. Failures invalidate earlier matches. Dirty inputs, local build overrides, custom
+test runner variables and Duo posture checks do not provide reusable coverage. The simulator build and
+localization still run. Skipped or absent selected UI tests block quick verification.
 
 The run scheme uses `Snuffle/Products.storekit`, so purchases work in the simulator without App Store Connect.
 
@@ -530,23 +541,42 @@ sends both its callback and its Setup URL (with "Redirect on update") to `https:
 The App Store record is "Snuffle" (`ai.snuffle.app`, team C8TM82D73W). Pro uses the product IDs in
 `Products.storekit`. Build from the latest merged `main`. TestFlight upload requires the owner's go-ahead.
 
-1. Select the commit from `origin/main`. For internal TestFlight, run quick verification with the UI cases
-   affected since the last upload. Exercise changed purchase, sign-in, permission and shared navigation flows,
-   and add `--purchases` for purchase changes. Reuse successful checks when they cover identical inputs.
+1. Fetch `origin/main` once when the request arrives. Save the full SHA from that fetch and create an
+   isolated clean release worktree there. Use that worktree and SHA for the entire release, including retries.
+   Compare with the last uploaded build. Pass affected UI cases (including changed purchase, sign-in,
+   permission and shared navigation flows) and add `--purchases` when purchasing changed. Use `--smoke-only`
+   only when no extra UI cases apply. Complete any required Duo visual QA separately.
 2. Before distributing a build to external testers or submitting to App Store review, use full regression for
    the release commit. The `iOS full regression` workflow runs nightly on `main` and can be started early with
    `gh workflow run ios-regression.yml --ref main`. Add `-f purchases=true` when purchasing changes. Check for a
    successful run for the exact release SHA with the command below. A purchase change needs a run titled
    `iOS full regression (with purchases)`. For local full verification, also run the SnuffleKit tests.
-3. Use the verified full SHA as `SNUFFLE_RELEASE_COMMIT`. The build script syncs the primary checkout and
-   stops before archiving if `main` advanced beyond that commit. Review the new changes before building.
+3. For an authorized internal release, run the following from the release worktree under the storage
+   guard. Supply the actual affected UI cases. Do not run a separate verification or patch the script.
+   The release command checks the local main history without fetching, verifies the selection, checks
+   signatures, version stamps, privacy manifests, export compliance and dSYMs, then uploads.
 
 ```bash
-commit=$(git rev-parse origin/main)
-gh run list --workflow ios-regression.yml --branch main --commit "$commit" --status success --json displayTitle,url
-SNUFFLE_RELEASE_COMMIT="$commit" scripts/ios-build.sh testflight
-scripts/ios-build.sh device
+scripts/ios-build.sh testflight --commit "$commit" testNewChatLiftsComposerAboveKeyboard
+# Alternative when only the standard smoke flows apply:
+scripts/ios-build.sh testflight --commit "$commit" --smoke-only
 ```
+
+The archive and private receipt live in the project's protected `deliveries/testflight-<version>-<build>-<sha>`
+directory. The receipt includes the pinned SHA, fresh and reused checks, timings and distribution stage.
+Resume a status check with `--commit "$commit" --status-only`. An uncertain upload stops. Check Apple and
+the worktree's private upload log first. Only when the upload did not land, use `--commit "$commit"
+--retry-upload` to retry the same verified archive. Never repeat an accepted upload.
+
+Optional read-only status polling uses `~/.config/snuffle/asc.json` outside the repository. Set `app` to
+the numeric app ID, `key` to the key ID, `path` to a private local .p8 path, and `issuer` to the issuer ID
+(omit for individual keys). Keep both files private. The check polls every 20 seconds for up to ten minutes
+for the exact iOS version and build in the internal Team group with active internal testing. Exit 3 requires
+checking TestFlight → Team → Builds in App Store Connect, including when API credentials are unavailable.
+Record the observed status in the delivery and report success only after Team shows Testing.
+Keep the five newest TestFlight deliveries and remove the release worktree after confirmation.
+
+For a connected device, run `scripts/ios-build.sh device` (this still syncs the primary checkout).
 
 Both stamp the build number with the commit count of main; 问问's server tells builds below its `min_build` to
 update, and debug builds (build 1) only work against a local server. Signing uses the Apple ID signed into Xcode. Bump `MARKETING_VERSION` in `project.yml` for a new version.

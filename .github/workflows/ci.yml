@@ -42,6 +42,14 @@ jobs:
             kit: ["ios/Packages/SnuffleKit/**", "!ios/**/*.md"]
             protocol: ["server/PROTOCOL.md"]
             workflow: [".github/workflows/ci.yml"]
+            release: ["scripts/**"]
+      - uses: actions/checkout@v4
+        if: steps.filter.outputs.release == 'true'
+        with:
+          sparse-checkout: scripts
+      - name: Release script tests
+        if: steps.filter.outputs.release == 'true'
+        run: python3 -B scripts/test_ios_release.py
 
   site:
     needs: changes
