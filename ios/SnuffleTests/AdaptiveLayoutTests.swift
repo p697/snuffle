@@ -82,19 +82,21 @@ final class AdaptiveLayoutTests: XCTestCase {
             horizontalSizeClass: .regular,
             verticalSizeClass: .regular,
             windowSize: CGSize(width: 951, height: 669),
-            safeAreaInsets: EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0),
+            safeAreaInsets: EdgeInsets(top: 12, leading: 0, bottom: 20, trailing: 80),
             verticalToolbarEdge: nil,
             hingePartiallyOpen: false
         )
 
         XCTAssertEqual(metrics.chrome, .leadingRail)
-        XCTAssertEqual(metrics.contentWidth, 951 - AdaptiveMetrics.leadingRailWidth, accuracy: 0.5)
+        XCTAssertEqual(metrics.contentWidth, 951 - 80 - AdaptiveMetrics.leadingRailWidth, accuracy: 0.5)
         XCTAssertTrue(metrics.isRegularWidth)
         XCTAssertTrue(metrics.usesDualPane)
         XCTAssertFalse(metrics.usesWideSingleColumn)
         XCTAssertTrue(metrics.isShortHeight)
         XCTAssertTrue(metrics.usesSideRail)
         XCTAssertFalse(metrics.hasOuterRail)
+        XCTAssertTrue(metrics.hasHorizontalSafeAreaStrip)
+        XCTAssertEqual(metrics.paneTopPadding, 14)
         XCTAssertEqual(metrics.paneGap, 0)
     }
 

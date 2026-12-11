@@ -333,26 +333,29 @@ by `AdaptiveLayoutHost` at `RootView`.
 
 ### Screen & component guidelines
 
-- **Dual-pane inner landscape (`adaptive.usesDualPane`, `contentWidth >= 720`)**:
-  - **总览 (`HomeView`)**: hinge-aligned Master-Detail workspace (`~44%` project list + live `ProjectDetailView` on the
+- **Dual-pane inner landscape (`adaptive.usesDualPane`, `contentWidth >= 680`, after subtracting both the `84 pt` leading rail and iOS 27's trailing `~80 pt` status strip)**:
+  - **Unified pane header & button standard**: every top-level pane (left and right) uses `.padding(.top, adaptive.paneTopPadding)` (`14 pt` on regular width, `8 pt` on compact) so top controls share one horizontal baseline. All circular header action buttons are uniform `44 × 44 pt` `RoundIconButton`s with `8 pt` spacing — never mix a smaller text capsule beside `44 pt` circles in the same header row. Keep titles and status lines single-line with `.minimumScaleFactor` so names never wrap awkwardly.
+  - **Master-Detail selection**: never wrap the selected `ProjectCard` in an outer black stroke border (which doubles up with `refreshLift`'s animated border during refresh). Use soft elevation + a subtle `1 pt` `Palette.line` outline (hidden while `loading`) and highlight the active card's trailing chevron in a `24 × 24 pt` `accent` circle pointing into the detail pane.
+  - **总览 (`HomeView`)**: hinge-aligned Master-Detail workspace (`~46%` project list + live `ProjectDetailView` on the
     right, with a one-tap `全宽看板` / `恢复双栏` toggle). Fold↔unfold transitions preserve the open project between the
     pushed navigation stack and `selectedProjectId`.
-  - **收入 (`MoneyView`)**: left pane (`~51%`) holds hero + breakdown; right pane (`~49%`) holds subscriptions + orders.
-  - **商店 (`StoreView`)**: left pane (`~45%`) holds ratings, KPI tiles and filters; right pane (`~55%`) holds the
-    independent scrollable reviews workbench.
-  - **问问 (`AskView`)**: replaces the slide-out drawer with a collapsible `268 pt` persistent history sidebar;
-    transcript and composer stay centered at `readableWidth(580)`.
+  - **收入 (`MoneyView`)**: balanced 50/50 two-pane split (hero + breakdown left; subscriptions + orders right).
+  - **商店 (`StoreView`)**: left pane (`~46%`) holds store health, ratings and KPI tiles; right pane (`~54%`) pins the
+    `待回复 / 全部` segmented filter at the top above the scrollable reviews workbench.
+  - **问问 (`AskView`)**: replaces the slide-out drawer with a collapsible `256 pt` persistent history sidebar (2-line
+    readable titles, `sidebar.left` toggle button aligned to `paneTopPadding`, redundant home unread pill hidden while
+    open); transcript and composer stay centered at `readableWidth(580)`.
   - **Posters (`WelcomeView`, `PaywallView`)**: 50/50 horizontal split with a floating elevated `CatPanel` when the
-    container width is `>= 740 pt` (narrower system page sheets remain single-column).
+    container width is `>= 740 pt` (narrower system page sheets remain single-column; always pass
+    `ignoresSafeAreaEdges: []` on inverted perk row backgrounds so they never bleed over headers).
   - **Partially folded posture (`DeviceHinge.Status.partiallyOpen`)**: `adaptive.paneGap` expands to `24 pt` around the
     center hinge so interactive controls never straddle the physical crease.
-- **Wide single-column inner portrait (`adaptive.usesWideSingleColumn`, `500–719 pt`)**: `ProjectCard` switches to a
-  horizontal 2-column card (hero + surfaces left, `TrafficCurveSection` right), `ToDoCard` expands up to 4 columns per
-  row, `StoreView` lays out `ReviewCard`s in a 2-column grid, and `MoneyView` pairs breakdown and subscriptions side by
-  side.
+- **Wide single-column inner portrait (`adaptive.usesWideSingleColumn`, `500–679 pt`)**: keep dense cards (`ProjectCard`,
+  `ReviewCard`, `MoneyView` breakdown/subscriptions) full-width so surface labels, store badges, and financial figures
+  never crush or wrap vertically; expand `ToDoCard` up to 4 columns (3×2 for 5–6 items) to use the wider row cleanly.
 - **Container-width grids (`ProjectDetailView`, `DashboardBoard`)**: measure their own container width (`>= 680 pt` /
   `>= 660 pt`) to switch to 4-column `NumberTile` rows and 2-column chart grids when full-width.
-- **Full-bleed posters, modals & outer-display safety**:
+- **Full-bleed posters, modals & safe-area safety**:
   - Call `.disableVerticalToolbarIfAvailable()` (`toolbarVerticalBehavior(.disabled)` on iOS 27.1+) on full-bleed
     posters and modal sheets (`WelcomeView`, `PaywallView`, `SettingsView`, `AwardCertificate`, `ShareSheet`,
     `TasksView`, `CardEditor`, and `View.sheetPage()`) so they span edge-to-edge without an empty trailing gutter on
@@ -360,8 +363,8 @@ by `AdaptiveLayoutHost` at `RootView`.
   - Tighten top/bottom clearances when `adaptive.isShortHeight` (`sceneHeight < 710`) so `CatPanel` ears never overlap
     content above them.
   - Never apply negative horizontal bleed (`padding(.horizontal, -16)`) to horizontal scroll strips (`ProjectPicker`,
-    `boardChips`) when `adaptive.hasOuterRail`; keep them `.clipped()` inside the safe area so chips never slide behind
-    the clock or `<` back button.
+    `boardChips`) when `adaptive.hasHorizontalSafeAreaStrip` or `adaptive.usesDualPane`; keep them `.clipped()` inside
+    the safe area so chips never slide behind the clock, `<` back button, or dual-pane divider.
   - Keep `CatStage` and `CatPlayLayer` on `.ignoresSafeArea()` and clamp floating cards (`CatGiftCard`, `AwardCard`,
     `StreakPaws`) inside the active viewport so side-rail interactions never clip off-screen.
 

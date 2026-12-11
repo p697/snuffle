@@ -1136,7 +1136,8 @@ final class SnuffleUITests: XCTestCase {
         app.launch()
         let card = app.buttons["card-Lumen Notes"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        card.tap()
+        // Tap the card header rather than the vertical midpoint, where the inline traffic metric buttons sit before refresh.
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.12)).tap()
         let web = app.buttons["boardChip-103"]
         XCTAssertTrue(web.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["boardChip-101"].exists, "the main dashboard comes first")

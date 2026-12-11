@@ -129,8 +129,9 @@ struct PaywallView: View {
             if showsClose { closeButton }
         }
         .foregroundStyle(colors.ink)
+        .frame(minHeight: 44)
         .padding(.horizontal, 24)
-        .padding(.top, adaptive.isShortHeight ? 10 : 16)
+        .padding(.top, adaptive.isShortHeight && !usesSplitLayout ? 10 : 16)
     }
 
     private var closeButton: some View {
@@ -194,7 +195,7 @@ struct PaywallView: View {
         .padding(.vertical, tight ? 2 : size < 44 ? 3 : size < 60 ? 4 : 8)
         .padding(.horizontal, focused ? 12 : 0)
         .foregroundStyle(focused ? colors.fill : colors.ink)
-        .background(focused ? colors.ink : .clear)
+        .background(focused ? colors.ink : .clear, ignoresSafeAreaEdges: [])
         .padding(.horizontal, focused ? -12 : 0)
         .overlay(alignment: .top) { Rectangle().fill(colors.ink).frame(height: 2) }
         .accessibilityElement(children: .ignore)

@@ -46,7 +46,7 @@ struct StoreView: View {
             ScrollViewReader { scroller in
                 Group {
                     if adaptive.usesDualPane, !storeProjects.isEmpty {
-                        let leftWidth = min(396, max(340, adaptive.contentWidth * 0.45))
+                        let leftWidth = min(404, max(376, adaptive.contentWidth * 0.48))
                         HStack(spacing: 0) {
                             ScrollView {
                                 VStack(spacing: 12) {
@@ -61,10 +61,9 @@ struct StoreView: View {
                                     } else {
                                         StoreOverview(projects: storeProjects) { pick($0.id) }
                                     }
-                                    reviewControls(answers: answers, toAnswer: toAnswer)
                                 }
                                 .padding(.horizontal, 16)
-                                .padding(.top, 8)
+                                .padding(.top, adaptive.paneTopPadding)
                                 .padding(.bottom, 24)
                             }
                             .scrollIndicators(.hidden)
@@ -81,7 +80,8 @@ struct StoreView: View {
 
                             ScrollView {
                                 LazyVStack(spacing: 12) {
-                                    Color.clear.frame(height: 1).id(Self.top)
+                                    reviewControls(answers: answers, toAnswer: toAnswer)
+                                        .id(Self.top)
                                     if reviews.isEmpty { empty(answers: answers) }
                                     ForEach(reviews) { review in
                                         let project = projectsByID[review.projectId]
@@ -97,7 +97,7 @@ struct StoreView: View {
                                     if let focused, offersKey(for: focused) { keyRow(focused) }
                                 }
                                 .padding(.horizontal, 16)
-                                .padding(.top, 10)
+                                .padding(.top, adaptive.paneTopPadding)
                                 .padding(.bottom, 24)
                             }
                             .scrollIndicators(.hidden)
@@ -134,38 +134,22 @@ struct StoreView: View {
                                     }
                                     reviewControls(answers: answers, toAnswer: toAnswer)
                                     if reviews.isEmpty { empty(answers: answers) }
-                                    if adaptive.usesWideSingleColumn, reviews.count >= 2 {
-                                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 12) {
-                                            ForEach(reviews) { review in
-                                                let project = projectsByID[review.projectId]
-                                                ReviewCard(review: review, project: project, showsProject: focused == nil) {
-                                                    if review.canReply {
-                                                        replying = review
-                                                    } else if let project, !model.settings.demoMode {
-                                                        sheets.openSignIn(to: .appStore, of: project)
-                                                    }
-                                                }
-                                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                                    ForEach(reviews) { review in
+                                        let project = projectsByID[review.projectId]
+                                        ReviewCard(review: review, project: project, showsProject: focused == nil) {
+                                            if review.canReply {
+                                                replying = review
+                                            } else if let project, !model.settings.demoMode {
+                                                sheets.openSignIn(to: .appStore, of: project)
                                             }
                                         }
-                                    } else {
-                                        ForEach(reviews) { review in
-                                            let project = projectsByID[review.projectId]
-                                            ReviewCard(review: review, project: project, showsProject: focused == nil) {
-                                                if review.canReply {
-                                                    replying = review
-                                                } else if let project, !model.settings.demoMode {
-                                                    sheets.openSignIn(to: .appStore, of: project)
-                                                }
-                                            }
-                                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                                        }
+                                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
                                     }
                                     if let focused, offersKey(for: focused) { keyRow(focused) }
                                 }
                             }
                             .padding(.horizontal, 16)
-                            .padding(.top, 8)
+                            .padding(.top, adaptive.paneTopPadding)
                             .padding(.bottom, 24)
                         }
                         .scrollIndicators(.hidden)

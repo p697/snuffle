@@ -13,6 +13,8 @@ struct AskHome: View {
     var settled: Bool
     /// The keys pushed the input up over the line.
     var lifted: Bool
+    /// Hidden when the persistent sidebar on iPhone Duo inner landscape already lists every unread conversation.
+    var showsUnreadPill = true
     /// Where the slot's top is in the page (`AskHome.page`), for the input.
     var slotMoved: (CGFloat) -> Void
     var open: (UUID) -> Void
@@ -55,7 +57,7 @@ struct AskHome: View {
                 .accessibilityHidden(true)
             belowComposer(suggestions, stale: line == .stale)
         }
-        .overlay(alignment: .top) { live.padding(.top, 4) }
+        .overlay(alignment: .top) { if showsUnreadPill { live.padding(.top, 4) } }
         .animation(.snappy(duration: 0.3), value: liveState)
         #if DEBUG
         .task { await askAtLaunch() }

@@ -75,7 +75,7 @@ struct HomeView: View {
                         .background(Palette.paper)
                         .transition(.opacity)
                     } else {
-                        let masterWidth = min(392, max(340, adaptive.contentWidth * 0.44))
+                        let masterWidth = min(384, max(336, adaptive.contentWidth * 0.46))
                         HStack(spacing: 0) {
                             overviewList(cards: cards, todos: todos, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: true, activeId: detailProject.id)
                                 .frame(width: masterWidth)
@@ -174,7 +174,7 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(.top, adaptive.paneTopPadding)
             // Leave a gap above the floating refresh button at the end of the overview.
             .padding(.bottom, 24)
             .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: showsToDos)
@@ -261,13 +261,12 @@ struct HomeView: View {
     }
 
     private func projectCard(_ project: Project, canReorder: Bool, dualPane: Bool, selected: Bool) -> some View {
-        let wide = !dualPane && adaptive.usesWideSingleColumn
-        return Group {
+        Group {
             if model.isLocked(project) {
                 Button {
                     sheets.openPaywall(.projects)
                 } label: {
-                    ProjectCard(project: project, wideLayout: wide)
+                    ProjectCard(project: project)
                 }
             } else if dualPane {
                 Button {
@@ -276,11 +275,11 @@ struct HomeView: View {
                         selectedProjectId = project.id
                     }
                 } label: {
-                    ProjectCard(project: project, wideLayout: false, selected: selected)
+                    ProjectCard(project: project, selected: selected)
                 }
             } else {
                 NavigationLink(value: project.id) {
-                    ProjectCard(project: project, wideLayout: wide)
+                    ProjectCard(project: project)
                 }
             }
         }
@@ -353,7 +352,7 @@ private struct HomeHeader: View {
     /// the status do not fit on one line (long languages), the status sits under the title instead of shrinking away.
     /// Each layout is sized for the widest the header gets, resting or refreshing, so it never switches mid-refresh.
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 8) {
             HomeHeadingLayout {
                 ZStack(alignment: .leadingFirstTextBaseline) {
                     HomeTitle.rest

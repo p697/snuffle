@@ -192,6 +192,7 @@ struct AskHistoryDrawer: View {
     @Environment(AskStore.self) private var ask
     @Environment(TaskStore.self) private var tasks
     @Environment(AskDrawer.self) private var drawer
+    @Environment(\.adaptive) private var adaptive
     @State private var query = ""
     @FocusState private var searching: Bool
 
@@ -211,8 +212,8 @@ struct AskHistoryDrawer: View {
                     }
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 10)
-                .padding(.bottom, 2)
+                .padding(.top, adaptive.paneTopPadding)
+                .padding(.bottom, 4)
             }
             searchField
                 .padding(.horizontal, 12)
@@ -336,7 +337,7 @@ struct AskHistoryDrawer: View {
                     ask.open(conversation.id)
                     if !sidebarMode { drawer.close() }
                 } label: {
-                    AskHistoryRow(conversation: conversation)
+                    AskHistoryRow(conversation: conversation, compact: sidebarMode)
                 }
                 .buttonStyle(TactilePressStyle(scale: 0.98))
                 .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
@@ -360,30 +361,56 @@ struct AskHistoryDrawer: View {
 /// that it is still being answered. One not read yet is bold, with a dot.
 private struct AskHistoryRow: View {
     var conversation: AskConversation
+    var compact = false
     @Environment(TaskStore.self) private var tasks
 
     var body: some View {
-        HStack(spacing: 12) {
-            AskConversationIcon(conversation: conversation, size: 30)
-            Text(title)
-                .font(.system(size: 15, weight: conversation.unread ? .bold : .semibold))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
+        HStack(spacing: compact ? 10 : 12) {
+            AskConversationIcon(conversation: conversation, size: compact ? 28 : 30)
+            if compact {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 14, weight: conversation.unread ? .bold : .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 5) {
+                        if conversation.unread {
+                            Circle().fill(Palette.ink).frame(width: 6, height: 6).accessibilityLabel(Text("有新回答"))
+                        }
+                        if conversation.isRunning {
+                            Text("正在回答…")
+                        } else {
+                            Text(verbatim: when)
+                        }
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.mute)
+                    .lineLimit(1)
+                }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
-                if conversation.unread {
-                    Circle().fill(Palette.ink).frame(width: 8, height: 8).accessibilityLabel(Text("有新回答"))
+                .padding(.vertical, 8)
+            } else {
+                Text(title)
+                    .font(.system(size: 15, weight: conversation.unread ? .bold : .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    if conversation.unread {
+                        Circle().fill(Palette.ink).frame(width: 8, height: 8).accessibilityLabel(Text("有新回答"))
+                    }
+                    if conversation.isRunning {
+                        Text("正在回答…")
+                    } else {
+                        Text(verbatim: when)
+                    }
                 }
-                if conversation.isRunning {
-                    Text("正在回答…")
-                } else {
-                    Text(verbatim: when)
-                }
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.mute)
+                .lineLimit(1)
+                .fixedSize()
             }
-            .font(.system(size: 13))
-            .foregroundStyle(Palette.mute)
-            .lineLimit(1)
-            .fixedSize()
         }
         .frame(minHeight: 56)
         .contentShape(Rectangle())

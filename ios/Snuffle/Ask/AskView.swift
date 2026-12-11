@@ -172,7 +172,7 @@ struct AskView: View {
                     focusOnHomeArrival = true
                     ask.goHome()
                 }
-                .frame(width: 268)
+                .frame(width: 256)
                 .transition(.move(edge: .leading).combined(with: .opacity))
             }
             followingPages(layers)
@@ -286,6 +286,7 @@ struct AskView: View {
         VStack(spacing: 0) {
             homeHeader
             AskHome(scope: ask.scope, slotHeight: slotHeight, settled: centered, lifted: lifted,
+                    showsUnreadPill: !showsPersistentSidebar,
                     slotMoved: { slotTop = $0 }) {
                 open($0, from: .home)
             } openAll: {
@@ -327,12 +328,16 @@ struct AskView: View {
         HStack(alignment: .center, spacing: 10) {
             if !ask.conversations.isEmpty {
                 RoundIconButton(label: String(localized: "全部对话"), action: openDrawer) {
-                    HistoryLines()
-                        .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .frame(width: 22, height: 22)
-                        .flipsForRightToLeftLayoutDirection(true)
+                    if adaptive.usesDualPane {
+                        Image(systemName: "sidebar.left")
+                    } else {
+                        HistoryLines()
+                            .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .frame(width: 22, height: 22)
+                            .flipsForRightToLeftLayoutDirection(true)
+                    }
                 }
-                .overlay(alignment: .topTrailing) { if ask.hasUnread { UnreadDot() } }
+                .overlay(alignment: .topTrailing) { if !showsPersistentSidebar, ask.hasUnread { UnreadDot() } }
                 .accessibilityValue(ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
                 .accessibilityIdentifier("askAll")
                 .transition(.opacity)
@@ -352,7 +357,7 @@ struct AskView: View {
             .accessibilityIdentifier("askTasks")
         }
         .padding(.horizontal, 16)
-        .padding(.top, 8)
+        .padding(.top, adaptive.paneTopPadding)
         .padding(.bottom, 4)
         .animation(.snappy(duration: 0.25), value: ask.conversations.isEmpty)
     }
@@ -390,18 +395,13 @@ struct AskView: View {
     private func conversationHeader(_ conversation: AskConversation) -> some View {
         HStack(spacing: 10) {
             if adaptive.usesDualPane, !ask.conversations.isEmpty {
-                RoundIconButton(label: String(localized: "全部对话"), action: openDrawer) {
-                    HistoryLines()
-                        .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .frame(width: 22, height: 22)
-                        .flipsForRightToLeftLayoutDirection(true)
-                }
-                .overlay(alignment: .topTrailing) {
-                    if !sidebarShown, ask.conversations.contains(where: { $0.unread && $0.id != conversation.id }) {
-                        UnreadDot()
+                RoundIconButton(systemName: "sidebar.left", label: String(localized: "全部对话"), action: openDrawer)
+                    .overlay(alignment: .topTrailing) {
+                        if !sidebarShown, ask.conversations.contains(where: { $0.unread && $0.id != conversation.id }) {
+                            UnreadDot()
+                        }
                     }
-                }
-                .accessibilityIdentifier("askAll")
+                    .accessibilityIdentifier("askAll")
             } else {
                 AskBackButton(unread: ask.conversations.contains { $0.unread && $0.id != conversation.id })
             }
@@ -414,7 +414,7 @@ struct AskView: View {
             .accessibilityIdentifier("askNew")
         }
         .padding(.horizontal, 16)
-        .padding(.top, 4)
+        .padding(.top, adaptive.paneTopPadding)
         .padding(.bottom, 6)
     }
 
