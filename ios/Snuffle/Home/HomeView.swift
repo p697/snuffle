@@ -75,7 +75,7 @@ struct HomeView: View {
                         .background(Palette.paper)
                         .transition(.opacity)
                     } else {
-                        let masterWidth = min(384, max(336, adaptive.contentWidth * 0.46))
+                        let masterWidth = min(408, max(356, adaptive.contentWidth * 0.46))
                         HStack(spacing: 0) {
                             overviewList(cards: cards, todos: todos, showsToDos: showsToDos, canReorder: canReorder, projects: projects, dualPane: true, activeId: detailProject.id)
                                 .frame(width: masterWidth)

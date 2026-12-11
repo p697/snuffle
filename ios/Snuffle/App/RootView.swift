@@ -114,6 +114,12 @@ private struct RootContent: View {
         }
         .modifier(RootSheetHost(keyFlow: $keyFlow))
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                // Defensive reset so a keyboard dismissed during app switching, folding, or sheet transitions
+                // can never leave bottom chrome stuck hidden.
+                typing = false
+                director.keyboardPresented = false
+            }
             if phase == .background {
                 SharedContainer.flushWrites()
                 return
@@ -182,75 +188,57 @@ private struct RootContent: View {
     /// slides aside for 问问's drawer.
     private var tabs: some View {
         AskDrawerHost { pages }
+            .enableVerticalToolbarIfAvailable()
     }
 
     private var pages: some View {
-        let hideCompactChrome = typing || (tab == .today && sheets.homeSearching)
-        let effectiveClearance: CGFloat = adaptive.chrome == .bottomBar ? barHeight : 0
-        return Group {
-            switch adaptive.chrome {
-            case .leadingRail:
-                HStack(spacing: 0) {
-                    LeadingNavRail(tab: $tab)
-                    ZStack(alignment: .bottom) {
-                        tabStack(clearance: 0)
-                        FloatingOverlays(
-                            tab: $tab,
-                            barHeight: 0,
-                            landed: $landed,
-                            screenshot: $screenshot
-                        )
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            case .outerRail(let edge):
-                ZStack(alignment: .bottom) {
-                    tabStack(clearance: 0)
-                    if !hideCompactChrome {
-                        FloatingOverlays(
-                            tab: $tab,
-                            barHeight: 0,
-                            landed: $landed,
-                            screenshot: $screenshot
-                        )
-                    }
-                }
-                .overlay {
-                    if !hideCompactChrome {
-                        OuterSideRail(tab: $tab, edge: edge, width: adaptive.outerRailWidth)
-                            .frame(
-                                maxWidth: .infinity,
-                                maxHeight: .infinity,
-                                alignment: edge == .trailing ? .bottomTrailing : .bottomLeading
-                            )
-                            .ignoresSafeArea(edges: [edge == .trailing ? .trailing : .leading, .bottom])
-                            .transition(.move(edge: edge == .trailing ? .trailing : .leading).combined(with: .opacity))
-                    }
-                }
-                .animation(.easeOut(duration: 0.22), value: hideCompactChrome)
+        let hideBottomBar = typing || (tab == .today && sheets.homeSearching)
+        let usesBottomBar = adaptive.chrome == .bottomBar
+        let effectiveClearance: CGFloat = usesBottomBar ? barHeight : 0
+        return ZStack(alignment: .bottom) {
+            // Single stable tab stack across all postures so folding/unfolding never destroys tab state or scroll position.
+            tabStack(clearance: effectiveClearance)
+            if usesBottomBar {
+                // The bar stays down while the keyboard is up or global search is open, so the search results and input
+                // get the full screen. Pinned to the screen's foot, it leaves downward from where it was rather than from
+                // above the keys, and so does the cat on its button.
+                Group { if !hideBottomBar {
+                    TabBar(tab: $tab)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                            if abs(barHeight - height) > 0.5 { barHeight = height }
+                        }
+                        .transition(.move(edge: .bottom))
+                    FloatingOverlays(
+                        tab: $tab,
+                        barHeight: barHeight,
+                        landed: $landed,
+                        screenshot: $screenshot
+                    )
+                } }
+                .animation(.easeOut(duration: 0.22), value: hideBottomBar)
                 .ignoresSafeArea(.keyboard, edges: .bottom)
-            case .bottomBar:
-                ZStack(alignment: .bottom) {
-                    tabStack(clearance: effectiveClearance)
-                    // The bar stays down while the keyboard is up or global search is open, so the search results and input
-                    // get the full screen. Pinned to the screen's foot, it leaves downward from where it was rather than from
-                    // above the keys, and so does the cat on its button.
-                    Group { if !hideCompactChrome {
-                        TabBar(tab: $tab)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                                if abs(barHeight - height) > 0.5 { barHeight = height }
-                            }
-                            .transition(.move(edge: .bottom))
-                        FloatingOverlays(
-                            tab: $tab,
-                            barHeight: barHeight,
-                            landed: $landed,
-                            screenshot: $screenshot
-                        )
-                    } }
-                    .animation(.easeOut(duration: 0.22), value: hideCompactChrome)
+            } else {
+                FloatingOverlays(
+                    tab: $tab,
+                    barHeight: 0,
+                    landed: $landed,
+                    screenshot: $screenshot
+                )
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+            }
+        }
+        .overlay {
+            if case .verticalRail(let edge) = adaptive.chrome {
+                // Always mounted while in vertical-rail mode (never gated on keyboard notifications) so the rail
+                // appears synchronously on frame 0 and can never disappear transiently on Duo outer or inner landscape.
+                VerticalSideRail(tab: $tab, width: adaptive.verticalRailWidth)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: edge == .trailing ? .bottomTrailing : .bottomLeading
+                    )
+                    .ignoresSafeArea(edges: [edge == .trailing ? .trailing : .leading, .bottom])
                     .ignoresSafeArea(.keyboard, edges: .bottom)
-                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in offerCard() }
@@ -281,6 +269,7 @@ private struct RootContent: View {
             director.keyboardPresented = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            typing = false
             director.keyboardPresented = false
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
@@ -341,6 +330,7 @@ private struct RootContent: View {
                 .opacity(tab == value ? 1 : 0)
                 .allowsHitTesting(tab == value)
                 .accessibilityHidden(tab != value)
+                .zIndex(tab == value ? 1 : 0)
         }
     }
 }
@@ -551,7 +541,7 @@ private extension Tab {
     }
 }
 
-/// Shared tab button used by `TabBar`, `OuterSideRail`, and `LeadingNavRail` so glyphs, badges, haptics,
+/// Shared tab button used by `TabBar` and `VerticalSideRail` so glyphs, badges, haptics,
 /// and UI-test identifiers stay identical across all device forms.
 private struct TabNavButton: View {
     @Binding var tab: Tab
@@ -559,7 +549,8 @@ private struct TabNavButton: View {
     var title: String
     var dot: Color? = nil
     var thinking = false
-    var compact = false
+    /// Spacious vertical-rail sizing for iPhone Duo's floating side pill: larger icons and crisp 12 pt labels.
+    var verticalRail = false
     @Environment(AskStore.self) private var ask
 
     var body: some View {
@@ -569,12 +560,12 @@ private struct TabNavButton: View {
             if selected, value == .ask { ask.goHome() }
             tab = value
         } label: {
-            VStack(spacing: compact ? 2 : 4) {
+            VStack(spacing: verticalRail ? 4 : 4) {
                 icon(selected: selected)
                     .accessibilityHidden(true)
-                    .font(.system(size: compact ? 18 : 20, weight: .medium))
+                    .font(.system(size: verticalRail ? 20 : 20, weight: .medium))
                     .foregroundStyle(selected ? Palette.card : thinking ? Palette.ink : Palette.mute)
-                    .frame(width: compact ? 48 : 56, height: compact ? 28 : 32)
+                    .frame(width: verticalRail ? 52 : 56, height: verticalRail ? 30 : 32)
                     .background(Palette.ink.opacity(selected ? 1 : 0), in: Capsule())
                     .overlay(alignment: .topTrailing) {
                         if !thinking, let dot {
@@ -586,12 +577,12 @@ private struct TabNavButton: View {
                         }
                     }
                 Text(title)
-                    .font(.system(size: compact ? 10.5 : 11, weight: selected ? .bold : .medium))
+                    .font(.system(size: verticalRail ? 12 : 11, weight: selected ? .bold : .semibold))
                     .foregroundStyle(selected ? Palette.ink : Palette.mute)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.75)
             }
-            .frame(maxWidth: .infinity, minHeight: compact ? 46 : 50)
+            .frame(maxWidth: .infinity, minHeight: verticalRail ? 56 : 50)
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.15), value: selected)
             .animation(.easeOut(duration: 0.2), value: thinking)
@@ -621,6 +612,7 @@ private struct TabBar: View {
     @Binding var tab: Tab
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
+    @Environment(\.adaptive) private var adaptive
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -634,6 +626,8 @@ private struct TabBar: View {
             TabNavButton(tab: $tab, value: .ask, title: String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, thinking: tab != .ask && ask.isAnswering)
                 .accessibilityValue(tab != .ask && ask.isAnswering ? Text("正在回答…") : ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
         }
+        .frame(maxWidth: adaptive.isRegularWidth ? 520 : .infinity)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .background {
@@ -654,118 +648,40 @@ private struct TabBar: View {
     }
 }
 
-/// iPhone Duo outer-display vertical refresh rail: sits inside iOS 27's asymmetric side strip BELOW the camera,
-/// vertical clock, status ring, and pushed `<` back button so the bottom 112pt returns to content while the yellow
-/// refresh button lands right in the one-handed bottom-corner thumb zone.
-private struct OuterSideRail: View {
+/// Unified iPhone Duo vertical navigation spine for BOTH the folded outer display (466×678) AND unfolded inner
+/// landscape (951×669): occupies iOS 27's asymmetric side vertical strip directly below the camera, vertical clock,
+/// signal ring, and pushed `<` back button. Pairs a floating Liquid Glass tab capsule with a standalone yellow refresh
+/// button + open-air cat peeking stage in the bottom thumb corner.
+private struct VerticalSideRail: View {
     @Binding var tab: Tab
-    var edge: HorizontalEdge
     var width: CGFloat
     @Environment(AppModel.self) private var model
     @Environment(AskStore.self) private var ask
     @Environment(\.adaptive) private var adaptive
 
     var body: some View {
-        let isTrailing = edge == .trailing
-        let railHeight = max(360, adaptive.sceneHeight - AdaptiveMetrics.outerRailTopClearance)
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: isTrailing ? 24 : 0,
-            bottomLeadingRadius: 0,
-            bottomTrailingRadius: 0,
-            topTrailingRadius: isTrailing ? 0 : 24,
-            style: .continuous
-        )
-        VStack(spacing: 4) {
-            VStack(spacing: 4) {
-                TabNavButton(tab: $tab, value: .today, title: String(localized: "总览"), compact: true)
-                TabNavButton(tab: $tab, value: .money, title: String(localized: "收入"), compact: true)
-                TabNavButton(tab: $tab, value: .store, title: String(localized: "商店"), dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil, compact: true)
-                TabNavButton(tab: $tab, value: .ask, title: String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, thinking: tab != .ask && ask.isAnswering, compact: true)
+        let railHeight = max(380, adaptive.sceneHeight - AdaptiveMetrics.verticalRailTopClearance)
+        let pillShape = RoundedRectangle(cornerRadius: 34, style: .continuous)
+        VStack(spacing: 0) {
+            VStack(spacing: 6) {
+                TabNavButton(tab: $tab, value: .today, title: String(localized: "总览"), verticalRail: true)
+                TabNavButton(tab: $tab, value: .money, title: String(localized: "收入"), verticalRail: true)
+                TabNavButton(tab: $tab, value: .store, title: String(localized: "商店"), dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil, verticalRail: true)
+                TabNavButton(tab: $tab, value: .ask, title: String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, thinking: tab != .ask && ask.isAnswering, verticalRail: true)
                     .accessibilityValue(tab != .ask && ask.isAnswering ? Text("正在回答…") : ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
             }
-            .padding(.top, 10)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 10)
+            .frame(width: min(70, max(62, width - 12)))
+            .glassBackground(in: pillShape)
+            .shadow(color: Palette.shadow.opacity(0.08), radius: 12, y: 4)
 
-            Spacer(minLength: 42)
+            Spacer(minLength: 48)
 
-            RefreshButton(size: 62, tab: tab)
+            RefreshButton(size: adaptive.isRegularWidth ? 68 : 66, tab: tab)
                 .padding(.bottom, 18)
         }
         .frame(width: width, height: railHeight)
-        .background {
-            shape
-                .fill(Palette.card)
-                .overlay {
-                    shape
-                        .strokeBorder(Palette.line, lineWidth: 1)
-                        .padding(isTrailing ? .trailing : .leading, -1)
-                        .padding(.bottom, -1)
-                }
-                .clipShape(shape)
-                .shadow(color: Palette.shadow.opacity(0.06), radius: 10, x: isTrailing ? -3 : 3, y: -2)
-        }
-        .sensoryFeedback(trigger: tab) { _, _ in
-            model.settings.haptics ? .impact(flexibility: .rigid, intensity: 0.7) : nil
-        }
-    }
-}
-
-/// iPhone Duo unfolded inner-display navigation rail: sits along the leading edge with the yellow refresh button and
-/// peeking cat anchored in the bottom-left thumb pedestal, well clear of the center fold hinge.
-private struct LeadingNavRail: View {
-    @Binding var tab: Tab
-    @Environment(AppModel.self) private var model
-    @Environment(AskStore.self) private var ask
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Button {
-                tab = .today
-            } label: {
-                VStack(spacing: 5) {
-                    Circle()
-                        .fill(Palette.ink)
-                        .frame(width: 30, height: 30)
-                        .overlay(
-                            RefreshArrow()
-                                .stroke(Palette.paper, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                                .frame(width: 15, height: 15)
-                        )
-                    Text(verbatim: "Snuffle")
-                        .font(.system(size: 11, weight: .heavy))
-                        .foregroundStyle(Palette.ink)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 14)
-                .padding(.bottom, 12)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHidden(true)
-
-            Spacer(minLength: 8)
-
-            VStack(spacing: 8) {
-                TabNavButton(tab: $tab, value: .today, title: String(localized: "总览"))
-                TabNavButton(tab: $tab, value: .money, title: String(localized: "收入"))
-                TabNavButton(tab: $tab, value: .store, title: String(localized: "商店"), dot: tab != .store && model.hasUnseenReviews ? Palette.bad : nil)
-                TabNavButton(tab: $tab, value: .ask, title: String(localized: "问问"), dot: ask.hasUnread ? Palette.ink : nil, thinking: tab != .ask && ask.isAnswering)
-                    .accessibilityValue(tab != .ask && ask.isAnswering ? Text("正在回答…") : ask.hasUnread ? Text("有新回答") : Text(verbatim: ""))
-            }
-            .padding(.horizontal, 8)
-
-            Spacer(minLength: 42)
-
-            RefreshButton(size: 72, tab: tab)
-                .padding(.bottom, 18)
-        }
-        .frame(width: AdaptiveMetrics.leadingRailWidth)
-        .frame(maxHeight: .infinity)
-        .background {
-            Palette.card
-                .overlay(alignment: .trailing) { Palette.line.frame(width: 1) }
-                .ignoresSafeArea(edges: [.top, .bottom, .leading])
-        }
         .sensoryFeedback(trigger: tab) { _, _ in
             model.settings.haptics ? .impact(flexibility: .rigid, intensity: 0.7) : nil
         }

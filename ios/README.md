@@ -319,28 +319,34 @@ by `AdaptiveLayoutHost` at `RootView`.
 
 ### Chrome modes (`AdaptiveMetrics.Chrome`)
 
-- **Standard slab iPhone & Split View (`bottomBar`)**: floating bottom `TabBar` with centered `76 pt` yellow
-  `RefreshButton`. Scrolling pages pad their bottom with `.clearsTabBar()`.
-- **iPhone Duo outer display (`466 × 678 pt`, `.outerRail(edge)`)**: detected via iOS 27.1+
-  `@Environment(\.toolbarVerticalEdge)` (with an asymmetric safe-area fallback). Removes the bottom tab bar to reclaim
-  vertical height and hosts `OuterSideRail` inside the system's trailing (or RTL leading) vertical strip below the top
-  `224 pt` clearance reserved for the camera hole, vertical clock, status ring, and pushed `<` back button. Houses the
-  4 compact tabs and a `62 pt` yellow `RefreshButton` with the peeking cat.
-- **iPhone Duo unfolded inner display (`669 × 951 pt` portrait / `951 × 669 pt` landscape, `.leadingRail`)**: activated
-  when `horizontalSizeClass == .regular` and `width >= 600`. Renders an `84 pt` `LeadingNavRail` along the leading edge
-  with the Snuffle mark, 4 vertical tabs, and the `72 pt` yellow `RefreshButton` + peeking cat in the bottom-left thumb
-  pedestal, completely clear of the center fold crease.
+Following Apple's iOS 27 HIG for iPhone Duo, navigation uses two chrome modes driven synchronously by
+`AdaptiveLayoutHost`'s wrapping `GeometryReader` and `@Environment(\.toolbarVerticalEdge)` (with an asymmetric
+safe-area fallback):
+
+- **Bottom Tab Bar (`.bottomBar`)**: used whenever no vertical system bar is active — standard slab iPhones, Duo
+  unfolded inner portrait (`669 × 951 pt`, inner tabs centered to `520 pt` max width inside the full-width bar), and
+  compact Split View panes. Hosts the floating `TabBar` with centered `76 pt` yellow `RefreshButton`; scrolling pages
+  pad their bottom with `.clearsTabBar()`.
+- **Unified Vertical Side Rail (`.verticalRail(edge)`)**: used on **both** iPhone Duo's folded outer display
+  (`466 × 678 pt`) **and** unfolded inner landscape (`951 × 669 pt`), occupying iOS 27's asymmetric side vertical strip
+  directly below the `234 pt` top clearance reserved for the camera hole, vertical clock, signal ring, and pushed `<`
+  back button. Pairs a floating Liquid Glass tab capsule (`68 pt` wide, 4 roomy `56 pt`-tall tabs with `20 pt` icons
+  and `12 pt` labels) with an open-air cat peeking stage and a standalone floating `66–68 pt` yellow `RefreshButton` in
+  the bottom thumb corner. Keeping tabs inside the system's trailing strip eliminates the empty right column on inner
+  landscape and reclaims the full `~867 pt` width for dual-pane content. `VerticalSideRail` stays mounted whenever
+  `.verticalRail` is active (never gated on keyboard notifications), and `RootView` keeps a single stable `tabStack` so
+  fold/unfold transitions preserve scroll position and navigation state.
 
 ### Screen & component guidelines
 
-- **Dual-pane inner landscape (`adaptive.usesDualPane`, `contentWidth >= 680`, after subtracting both the `84 pt` leading rail and iOS 27's trailing `~80 pt` status strip)**:
-  - **Unified pane header & button standard**: every top-level pane (left and right) uses `.padding(.top, adaptive.paneTopPadding)` (`14 pt` on regular width, `8 pt` on compact) so top controls share one horizontal baseline. All circular header action buttons are uniform `44 × 44 pt` `RoundIconButton`s with `8 pt` spacing — never mix a smaller text capsule beside `44 pt` circles in the same header row. Keep titles and status lines single-line with `.minimumScaleFactor` so names never wrap awkwardly.
+- **Dual-pane inner landscape (`adaptive.usesDualPane`, `contentWidth >= 680`, ~`867 pt` after the trailing vertical rail)**:
+  - **Unified pane header & button standard**: every top-level pane (left and right) uses `.padding(.top, adaptive.paneTopPadding)` (`14 pt` on Duo / regular width, `8 pt` on standard slab iPhone) so top controls share one horizontal baseline and stay clear of Duo's rounded top corners when the status bar is vertical. All circular header action buttons are uniform `44 × 44 pt` `RoundIconButton`s with `8 pt` spacing — never mix a smaller text capsule beside `44 pt` circles in the same header row. Keep titles and status lines single-line with `.minimumScaleFactor` so names never wrap awkwardly.
   - **Master-Detail selection**: never wrap the selected `ProjectCard` in an outer black stroke border (which doubles up with `refreshLift`'s animated border during refresh). Use soft elevation + a subtle `1 pt` `Palette.line` outline (hidden while `loading`) and highlight the active card's trailing chevron in a `24 × 24 pt` `accent` circle pointing into the detail pane.
   - **总览 (`HomeView`)**: hinge-aligned Master-Detail workspace (`~46%` project list + live `ProjectDetailView` on the
     right, with a one-tap `全宽看板` / `恢复双栏` toggle). Fold↔unfold transitions preserve the open project between the
     pushed navigation stack and `selectedProjectId`.
   - **收入 (`MoneyView`)**: balanced 50/50 two-pane split (hero + breakdown left; subscriptions + orders right).
-  - **商店 (`StoreView`)**: left pane (`~46%`) holds store health, ratings and KPI tiles; right pane (`~54%`) pins the
+  - **商店 (`StoreView`)**: left pane (`~47%`) holds store health, ratings and KPI tiles; right pane (`~53%`) pins the
     `待回复 / 全部` segmented filter at the top above the scrollable reviews workbench.
   - **问问 (`AskView`)**: replaces the slide-out drawer with a collapsible `256 pt` persistent history sidebar (2-line
     readable titles, `sidebar.left` toggle button aligned to `paneTopPadding`, redundant home unread pill hidden while
@@ -350,9 +356,10 @@ by `AdaptiveLayoutHost` at `RootView`.
     `ignoresSafeAreaEdges: []` on inverted perk row backgrounds so they never bleed over headers).
   - **Partially folded posture (`DeviceHinge.Status.partiallyOpen`)**: `adaptive.paneGap` expands to `24 pt` around the
     center hinge so interactive controls never straddle the physical crease.
-- **Wide single-column inner portrait (`adaptive.usesWideSingleColumn`, `500–679 pt`)**: keep dense cards (`ProjectCard`,
-  `ReviewCard`, `MoneyView` breakdown/subscriptions) full-width so surface labels, store badges, and financial figures
-  never crush or wrap vertically; expand `ToDoCard` up to 4 columns (3×2 for 5–6 items) to use the wider row cleanly.
+- **Wide single-column inner portrait (`adaptive.usesWideSingleColumn`, `500–679 pt`)**: enjoys the full `669 pt` width
+  with the centered bottom `TabBar`; keep dense cards (`ProjectCard`, `ReviewCard`, `MoneyView` breakdown/subscriptions)
+  full-width so surface labels, store badges, and financial figures never crush or wrap vertically; expand `ToDoCard` up
+  to 4 columns (3×2 for 5–6 items) to use the wider row cleanly.
 - **Container-width grids (`ProjectDetailView`, `DashboardBoard`)**: measure their own container width (`>= 680 pt` /
   `>= 660 pt`) to switch to 4-column `NumberTile` rows and 2-column chart grids when full-width.
 - **Full-bleed posters, modals & safe-area safety**:
@@ -373,7 +380,7 @@ by `AdaptiveLayoutHost` at `RootView`.
 1. Run `AdaptiveLayoutTests` alongside the normal unit tests.
 2. Boot an `iPhone Duo` (`iPhone19,4`, iOS 27.2+) simulator and visually verify the changed screen on the outer display
    (Light + Dark mode): no clipped bottom chrome, no trailing gutter on posters/sheets, no horizontal chip bleed under
-   the clock or `<` back button, and clean `OuterSideRail` clearance.
+   the clock or `<` back button, and clean `VerticalSideRail` clearance.
 3. Verify regular-width layouts (`usesWideSingleColumn` and `usesDualPane`) and RTL (`testLanguage_ar`) + long strings
    (`testLanguage_de`) whenever adding or reshaping screens.
 

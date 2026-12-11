@@ -46,7 +46,7 @@ struct StoreView: View {
             ScrollViewReader { scroller in
                 Group {
                     if adaptive.usesDualPane, !storeProjects.isEmpty {
-                        let leftWidth = min(404, max(376, adaptive.contentWidth * 0.48))
+                        let leftWidth = min(420, max(384, adaptive.contentWidth * 0.47))
                         HStack(spacing: 0) {
                             ScrollView {
                                 VStack(spacing: 12) {
