@@ -64,7 +64,7 @@ struct MoneyView: View {
         NavigationStack {
             Group {
                 if adaptive.usesDualPane, !page.earning.isEmpty {
-                    let leftWidth = min(408, max(340, adaptive.contentWidth * 0.50))
+                    let leftWidth = min(440, max(360, adaptive.contentWidth * 0.50))
                     HStack(spacing: 0) {
                         ScrollView {
                             VStack(spacing: 12) {

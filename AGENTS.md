@@ -46,12 +46,12 @@ folder's README. Product and architecture follow the code; fix docs you find sta
 - **Every feature ships adapted for iPhone Duo.** Never hardcode device models or assume a tall portrait slab
   screen. Drive layouts from `@Environment(\.adaptive)` (`AdaptiveMetrics`), size classes, container width,
   `toolbarVerticalEdge`, and `DeviceHinge` across all four postures: standard iPhone (`bottomBar`), Duo outer display
-  (`466 × 678 pt`, asymmetric trailing `outerRail`, short height), Duo inner portrait (`669 × 951 pt`, `leadingRail`,
-  wide single column), and Duo inner landscape (`951 × 669 pt`, `leadingRail`, hinge-aligned dual-pane). Full-bleed
-  posters and sheets must call `.disableVerticalToolbarIfAvailable()`, keep horizontal scroll strips clipped inside
-  the safe area when `adaptive.hasOuterRail`, keep interactive controls off the center fold crease, and clamp any
-  floating overlays or cat stage elements within the active viewport. Architecture and QA checklist: "iPhone Duo &
-  Adaptive Layout" in `ios/README.md`.
+  (`466 × 678 pt`, trailing `verticalRail`, short height), Duo inner portrait (`669 × 951 pt`, centered `bottomBar`,
+  wide single column), and Duo inner landscape (`951 × 669 pt`, trailing `verticalRail`, hinge-aligned dual-pane).
+  Full-bleed posters and sheets must call `.disableVerticalToolbarIfAvailable()`, keep horizontal scroll strips clipped
+  inside the safe area when `adaptive.hasHorizontalSafeAreaStrip || adaptive.usesDualPane`, keep interactive controls
+  off the center fold crease, and clamp any floating overlays or cat stage elements within the active viewport.
+  Architecture and QA checklist: "iPhone Duo & Adaptive Layout" in `ios/README.md`.
 - **Every feature ships localized.** A change that adds or edits user-facing text (screens, alerts, errors,
   VoiceOver labels, widgets, App Intents, permission prompts) translates it into all 18 other languages in the same
   PR, and formats numbers, money and dates with `Format` (SnuffleKit) instead of hand-built strings. CI runs

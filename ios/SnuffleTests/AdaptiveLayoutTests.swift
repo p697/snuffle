@@ -20,12 +20,13 @@ final class AdaptiveLayoutTests: XCTestCase {
         XCTAssertFalse(metrics.usesDualPane)
         XCTAssertFalse(metrics.usesWideSingleColumn)
         XCTAssertFalse(metrics.isShortHeight)
-        XCTAssertFalse(metrics.hasOuterRail)
         XCTAssertFalse(metrics.usesSideRail)
+        XCTAssertFalse(metrics.hasHorizontalSafeAreaStrip)
+        XCTAssertEqual(metrics.paneTopPadding, 8)
         XCTAssertEqual(metrics.paneGap, 0)
     }
 
-    func testDuoOuterDisplayUsesTrailingOuterRailFromEnvironmentTrait() {
+    func testDuoOuterDisplayUsesTrailingVerticalRailFromEnvironmentTrait() {
         let metrics = AdaptiveMetrics.resolve(
             horizontalSizeClass: .compact,
             verticalSizeClass: .regular,
@@ -35,12 +36,13 @@ final class AdaptiveLayoutTests: XCTestCase {
             hingePartiallyOpen: false
         )
 
-        XCTAssertEqual(metrics.chrome, .outerRail(.trailing))
-        XCTAssertEqual(metrics.outerRailWidth, 84, accuracy: 0.5)
+        XCTAssertEqual(metrics.chrome, .verticalRail(.trailing))
+        XCTAssertEqual(metrics.verticalRailWidth, 84, accuracy: 0.5)
         XCTAssertEqual(metrics.contentWidth, 382, accuracy: 0.5)
-        XCTAssertTrue(metrics.hasOuterRail)
         XCTAssertTrue(metrics.usesSideRail)
+        XCTAssertTrue(metrics.hasHorizontalSafeAreaStrip)
         XCTAssertTrue(metrics.isShortHeight)
+        XCTAssertEqual(metrics.paneTopPadding, 14)
         XCTAssertFalse(metrics.isRegularWidth)
         XCTAssertFalse(metrics.usesDualPane)
         XCTAssertFalse(metrics.usesWideSingleColumn)
@@ -56,8 +58,8 @@ final class AdaptiveLayoutTests: XCTestCase {
             hingePartiallyOpen: false
         )
 
-        XCTAssertEqual(metrics.chrome, .outerRail(.trailing))
-        XCTAssertEqual(metrics.outerRailWidth, 84, accuracy: 0.5)
+        XCTAssertEqual(metrics.chrome, .verticalRail(.trailing))
+        XCTAssertEqual(metrics.verticalRailWidth, 84, accuracy: 0.5)
         XCTAssertTrue(metrics.isShortHeight)
     }
 
@@ -71,30 +73,30 @@ final class AdaptiveLayoutTests: XCTestCase {
             hingePartiallyOpen: false
         )
 
-        XCTAssertEqual(metrics.chrome, .outerRail(.leading))
-        XCTAssertEqual(metrics.outerRailWidth, 84, accuracy: 0.5)
+        XCTAssertEqual(metrics.chrome, .verticalRail(.leading))
+        XCTAssertEqual(metrics.verticalRailWidth, 84, accuracy: 0.5)
         XCTAssertEqual(metrics.contentWidth, 382, accuracy: 0.5)
-        XCTAssertTrue(metrics.hasOuterRail)
+        XCTAssertTrue(metrics.usesSideRail)
     }
 
-    func testDuoInnerLandscapeUsesLeadingRailAndDualPane() {
+    func testDuoInnerLandscapeUsesUnifiedTrailingVerticalRailAndDualPane() {
         let metrics = AdaptiveMetrics.resolve(
             horizontalSizeClass: .regular,
             verticalSizeClass: .regular,
             windowSize: CGSize(width: 951, height: 669),
             safeAreaInsets: EdgeInsets(top: 12, leading: 0, bottom: 20, trailing: 80),
-            verticalToolbarEdge: nil,
+            verticalToolbarEdge: .trailing,
             hingePartiallyOpen: false
         )
 
-        XCTAssertEqual(metrics.chrome, .leadingRail)
-        XCTAssertEqual(metrics.contentWidth, 951 - 80 - AdaptiveMetrics.leadingRailWidth, accuracy: 0.5)
+        XCTAssertEqual(metrics.chrome, .verticalRail(.trailing))
+        XCTAssertEqual(metrics.verticalRailWidth, AdaptiveMetrics.defaultVerticalRailWidth, accuracy: 0.5)
+        XCTAssertEqual(metrics.contentWidth, 951 - AdaptiveMetrics.defaultVerticalRailWidth, accuracy: 0.5)
         XCTAssertTrue(metrics.isRegularWidth)
         XCTAssertTrue(metrics.usesDualPane)
         XCTAssertFalse(metrics.usesWideSingleColumn)
         XCTAssertTrue(metrics.isShortHeight)
         XCTAssertTrue(metrics.usesSideRail)
-        XCTAssertFalse(metrics.hasOuterRail)
         XCTAssertTrue(metrics.hasHorizontalSafeAreaStrip)
         XCTAssertEqual(metrics.paneTopPadding, 14)
         XCTAssertEqual(metrics.paneGap, 0)
@@ -105,17 +107,18 @@ final class AdaptiveLayoutTests: XCTestCase {
             horizontalSizeClass: .regular,
             verticalSizeClass: .regular,
             windowSize: CGSize(width: 951, height: 669),
-            safeAreaInsets: EdgeInsets(top: 24, leading: 0, bottom: 20, trailing: 0),
-            verticalToolbarEdge: nil,
+            safeAreaInsets: EdgeInsets(top: 12, leading: 0, bottom: 20, trailing: 80),
+            verticalToolbarEdge: .trailing,
             hingePartiallyOpen: true
         )
 
+        XCTAssertEqual(metrics.chrome, .verticalRail(.trailing))
         XCTAssertTrue(metrics.usesDualPane)
         XCTAssertTrue(metrics.isPartiallyFolded)
         XCTAssertEqual(metrics.paneGap, 24)
     }
 
-    func testDuoInnerPortraitUsesLeadingRailAndWideSingleColumn() {
+    func testDuoInnerPortraitUsesBottomBarAndFullWidthSingleColumn() {
         let metrics = AdaptiveMetrics.resolve(
             horizontalSizeClass: .regular,
             verticalSizeClass: .regular,
@@ -125,12 +128,14 @@ final class AdaptiveLayoutTests: XCTestCase {
             hingePartiallyOpen: false
         )
 
-        XCTAssertEqual(metrics.chrome, .leadingRail)
-        XCTAssertEqual(metrics.contentWidth, 669 - AdaptiveMetrics.leadingRailWidth, accuracy: 0.5)
+        XCTAssertEqual(metrics.chrome, .bottomBar)
+        XCTAssertEqual(metrics.contentWidth, 669, accuracy: 0.5)
         XCTAssertTrue(metrics.isRegularWidth)
         XCTAssertFalse(metrics.usesDualPane)
         XCTAssertTrue(metrics.usesWideSingleColumn)
         XCTAssertFalse(metrics.isShortHeight)
+        XCTAssertFalse(metrics.usesSideRail)
+        XCTAssertEqual(metrics.paneTopPadding, 14)
     }
 
     func testSplitViewHalfScreenFallsBackToBottomBar() {
